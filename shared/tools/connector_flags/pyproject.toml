@@ -1,0 +1,29 @@
+[project]
+name = "connector-flags"
+version = "0.1.0"
+description = "OpenCTI connector flags: checks the criteria of a manifest flag, then enables it."
+requires-python = ">=3.12"
+dependencies = [
+    "click>=8.0",
+    "connector-linter",
+]
+
+[project.scripts]
+connector-flags = "connector_flags.__main__:cli"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["connector_flags"]
+
+[tool.uv.sources]
+connector-linter = { path = "../connector_linter", editable = true }
+
+[dependency-groups]
+dev = [
+    "black>=26.3.1",
+    "isort>=8.0.1",
+    "pytest>=8.0",
+]
