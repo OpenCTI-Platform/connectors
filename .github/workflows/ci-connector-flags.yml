@@ -1,0 +1,188 @@
+name: Connector Flags
+
+# Advisory only. It tells a contributor when a connector they changed meets the
+# criteria of a manifest flag such as manager_supported, and how to enable it
+# with `connector-flags apply`. It also tells them when a flag that is already on
+# no longer meets the criteria that decide whether its config schema can be
+# generated. It never fails a PR and is not a required check.
+on:
+  pull_request:
+
+concurrency:
+  group: connector-flags-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  detect:
+    name: Detect changed connectors with a flag to check
+    runs-on: ubuntu-latest
+    outputs:
+      has_connectors: ${{ steps.select.outputs.has_connectors }}
+      connector_paths: ${{ steps.select.outputs.connector_paths }}
+      run_tests: ${{ steps.select.outputs.run_tests }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: select
+        name: Select changed connectors with a flag
+        env:
+          RELEASE_REF: ${{ github.base_ref }}
+        run: python .github/scripts/build_flags_matrix.py
+
+  advise:
+    name: Check which flags can be enabled or have regressed
+    needs: detect
+    if: needs.detect.outputs.has_connectors == 'true'
+    runs-on: ubuntu-latest
+    # The job never fails the PR: findings are annotations, a job summary and a
+    # comment, and the step ends with `exit 0` whatever the tool does.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        with:
+          enable-cache: false
+          python-version: "3.12"
+
+      - name: Create virtual environment
+        run: uv venv
+
+      - name: Install connector-flags
+        run: uv pip install ./shared/tools/connector_linter ./shared/tools/connector_flags
+
+      # `--schema-generation-only` narrows the check of flags that are already on to
+      # the criteria that decide whether the config schema can be generated, so a
+      # long-standing gap on an old connector is not reported as a regression.
+      # Flags that are off always get the full check.
+      #
+      # `connector_paths` is built by build_flags_matrix.py, which keeps only paths
+      # made of letters, digits and `._/-`, so splitting it on whitespace is safe.
+      # It goes through the environment, never through ${{ }} in the script, and
+      # `set -f` turns globbing off as a second guard.
+      - name: Run connector-flags
+        env:
+          CONNECTOR_PATHS: ${{ needs.detect.outputs.connector_paths }}
+        run: |
+          set -f
+          : > suggestions.md
+          # shellcheck disable=SC2086
+          uv run connector-flags check $CONNECTOR_PATHS --schema-generation-only --format github || true
+          # shellcheck disable=SC2086
+          uv run connector-flags check $CONNECTOR_PATHS --schema-generation-only --format markdown >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+          # shellcheck disable=SC2086
+          uv run connector-flags check $CONNECTOR_PATHS --schema-generation-only --only-activatable --only-regressed --format markdown > suggestions.md 2>/dev/null || true
+          exit 0
+
+      - name: Upload suggestions
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: connector-flags-suggestions
+          path: suggestions.md
+          if-no-files-found: ignore
+          retention-days: 1
+
+  # Posts one sticky comment listing the connectors that can enable a flag and the
+  # flags that are on but have regressed, and removes it once there is nothing left
+  # to report. Same pattern as
+  # vclint-comment in ci-connector-verified-linter.yml. Skipped on fork PRs,
+  # whose token is read-only: they still get the annotations and the summary.
+  comment:
+    name: Comment flag findings on PR
+    needs:
+      - detect
+      - advise
+    if: |
+      always() &&
+      needs.detect.result == 'success' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Download suggestions
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        continue-on-error: true
+        with:
+          name: connector-flags-suggestions
+          path: suggestions
+
+      # Same pin as the github-script steps of ci-connector-verified-linter.yml.
+      - name: Create, update or remove the comment
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- connector-flags-bot -->';
+            const file = 'suggestions/suggestions.md';
+            // GitHub rejects comments over 65536 characters.
+            const suggestions = fs.existsSync(file)
+              ? fs.readFileSync(file, 'utf8').trim().slice(0, 60000)
+              : '';
+
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+            const existing = comments.find(c => c.body.includes(marker));
+
+            if (!suggestions) {
+              if (existing) {
+                await github.rest.issues.deleteComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  comment_id: existing.id,
+                });
+              }
+              return;
+            }
+
+            const body = `${marker}\n${suggestions}`;
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body,
+              });
+            }
+
+  tests:
+    name: Test connector-flags
+    needs: detect
+    if: needs.detect.outputs.run_tests == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        with:
+          enable-cache: false
+          python-version: "3.12"
+
+      - name: Run tests
+        working-directory: shared/tools/connector_flags
+        run: uv run --locked pytest
