@@ -81,22 +81,50 @@ _paths_argument = click.argument(
     default=False,
     help="Report only the connectors that can enable a flag.",
 )
+@click.option(
+    "--only-regressed",
+    is_flag=True,
+    default=False,
+    help="Report only the flags that are on but no longer meet their criteria. "
+    "Combined with --only-activatable, report both.",
+)
+@click.option(
+    "--schema-generation-only",
+    is_flag=True,
+    default=False,
+    help="For a flag that is already on, check only the criteria that decide "
+    "whether its config schema can still be generated. Flags that are off "
+    "always get the full check.",
+)
 def check(
     paths: tuple[Path, ...],
     flag_names: tuple[str, ...],
     output_format: str,
     only_activatable: bool,
+    only_regressed: bool,
+    schema_generation_only: bool,
 ) -> None:
-    """Report which flags each connector can enable. Read only.
+    """Report which flags each connector can enable, and which no longer hold.
 
     For every PATH (a connector directory) and every flag, says whether the
     flag is activatable, and otherwise which criteria fail and how to fix
-    them. Always exits 0: this is advice, not a gate.
+    them. A flag that is already on is checked too: it is reported as
+    regressed when a required criterion no longer holds. Nothing is ever
+    written, and the exit code is always 0: this is advice, not a gate.
     """
     flags = _select_flags(flag_names)
-    reports = [evaluate_flag(path, flag) for path in paths for flag in flags]
-    if only_activatable:
-        reports = [r for r in reports if r.status is FlagStatus.ACTIVATABLE]
+    reports = [
+        evaluate_flag(path, flag, schema_generation_only=schema_generation_only)
+        for path in paths
+        for flag in flags
+    ]
+    if only_activatable or only_regressed:
+        wanted = set()
+        if only_activatable:
+            wanted.add(FlagStatus.ACTIVATABLE)
+        if only_regressed:
+            wanted.add(FlagStatus.REGRESSED)
+        reports = [r for r in reports if r.status in wanted]
 
     output = _FORMATTERS[output_format](reports)
     if output:

@@ -16,7 +16,7 @@ from connector_flags.models import (
     FlagReport,
     FlagStatus,
 )
-from connector_flags.registry import FlagDefinition
+from connector_flags.registry import FlagDefinition, PostActivateError
 from connector_linter.models import ConnectorContext
 
 MANIFEST_RELATIVE_PATH = Path("__metadata__") / "connector_manifest.json"
@@ -54,17 +54,24 @@ def _error(connector: Path, flag: FlagDefinition, message: str) -> FlagReport:
 
 
 def _is_active(ctx: ConnectorContext, flag: FlagDefinition) -> bool:
-    return ctx.manifest.get(flag.key) is True
+    return isinstance(ctx.manifest, dict) and ctx.manifest.get(flag.key) is True
 
 
 def _evaluate(
-    connector: Path, ctx: ConnectorContext, flag: FlagDefinition
+    connector: Path,
+    ctx: ConnectorContext,
+    flag: FlagDefinition,
+    schema_generation_only: bool = False,
 ) -> FlagReport:
-    if _is_active(ctx, flag):
-        return FlagReport(connector, flag.key, FlagStatus.ALREADY_ACTIVE)
+    active = _is_active(ctx, flag)
+    # The subset only applies to a flag that is already on, where a regression is
+    # looked for. "Activatable" must always mean that every required criterion holds.
+    subset = schema_generation_only and active
 
     outcomes: list[CriterionOutcome] = []
     for criterion in flag.criteria:
+        if subset and not criterion.schema_generation:
+            continue
         try:
             result = criterion.func(ctx)
         except Exception as err:
@@ -74,6 +81,7 @@ def _evaluate(
                     criterion.name,
                     False,
                     f"Criterion raised {type(err).__name__}: {err}",
+                    blocking=criterion.blocking,
                 )
             )
             continue
@@ -84,28 +92,34 @@ def _evaluate(
                 result.passed,
                 result.reason,
                 result.hint,
+                criterion.blocking,
             )
         )
 
-    status = (
-        FlagStatus.ACTIVATABLE
-        if all(outcome.passed for outcome in outcomes)
-        else FlagStatus.BLOCKED
-    )
+    failing = any(not o.passed and o.blocking for o in outcomes)
+    if active:
+        status = FlagStatus.REGRESSED if failing else FlagStatus.ALREADY_ACTIVE
+    else:
+        status = FlagStatus.BLOCKED if failing else FlagStatus.ACTIVATABLE
     return FlagReport(connector, flag.key, status, outcomes)
 
 
-def evaluate_flag(connector: Path, flag: FlagDefinition) -> FlagReport:
+def evaluate_flag(
+    connector: Path, flag: FlagDefinition, schema_generation_only: bool = False
+) -> FlagReport:
     """Read-only: say whether ``flag`` can be enabled on ``connector``.
 
-    A flag that is already ``true`` is reported as such without evaluating its
-    criteria: a flag is never reconsidered once on.
+    A flag that is already ``true`` has its criteria evaluated too, to catch a
+    regression: it is ``REGRESSED`` when a required criterion no longer holds,
+    ``ALREADY_ACTIVE`` otherwise. Nothing is ever written. With
+    ``schema_generation_only``, an active flag is checked against the criteria
+    that decide whether its config schema can still be generated.
     """
     try:
         ctx = ConnectorContext.load(connector)
     except ValueError as err:
         return _error(connector, flag, str(err))
-    return _evaluate(connector, ctx, flag)
+    return _evaluate(connector, ctx, flag, schema_generation_only)
 
 
 def apply_flag(
@@ -122,6 +136,11 @@ def apply_flag(
         ctx = ConnectorContext.load(connector)
     except ValueError as err:
         return _error(connector, flag, str(err))
+
+    # An active flag is never touched, whatever its criteria say: a regression is
+    # reported by `check`, and fixing it is a decision for a person.
+    if _is_active(ctx, flag):
+        return FlagReport(connector, flag.key, FlagStatus.ALREADY_ACTIVE)
 
     report = _evaluate(connector, ctx, flag)
     if report.status is not FlagStatus.ACTIVATABLE:
@@ -143,6 +162,8 @@ def apply_flag(
     failure = "the post-activation step failed"
     try:
         succeeded = bool(flag.post_activate(ctx))
+    except PostActivateError as err:
+        failure = f"the post-activation step failed: {err}"
     except Exception as err:
         failure = f"the post-activation step raised {type(err).__name__}: {err}"
     finally:

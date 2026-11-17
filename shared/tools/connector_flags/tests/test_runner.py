@@ -2,7 +2,7 @@
 
 import pytest
 from connector_flags.models import Criterion, FlagStatus
-from connector_flags.registry import FlagDefinition, FlagRegistry
+from connector_flags.registry import FlagDefinition, FlagRegistry, PostActivateError
 from connector_flags.runner import apply_flag, evaluate_flag
 from support import MANIFEST_RELATIVE_PATH, manifest_text
 
@@ -44,16 +44,31 @@ def test_failing_criterion_blocks_with_reason_and_hint(fake_flag, make_connector
     )
 
 
-def test_active_flag_is_reported_active_without_running_criteria(
-    fake_flag, make_connector
-):
+def test_active_flag_whose_criteria_hold_is_reported_active(fake_flag, make_connector):
     connector = make_connector(manifest_text(KEY, "true"))
-    (connector / "BLOCK").write_text("")  # criteria would fail
 
     report = evaluate_flag(connector, FlagRegistry.get(KEY))
 
     assert report.status is FlagStatus.ALREADY_ACTIVE
-    assert report.outcomes == []
+    assert [o.passed for o in report.outcomes] == [True]
+
+
+def test_active_flag_whose_criteria_fail_is_reported_regressed(
+    fake_flag, make_connector
+):
+    connector = make_connector(manifest_text(KEY, "true") + "\n")
+    (connector / "BLOCK").write_text("")
+    path = _manifest(connector)
+    before, mtime = path.read_bytes(), path.stat().st_mtime_ns
+
+    report = evaluate_flag(connector, FlagRegistry.get(KEY))
+
+    assert report.status is FlagStatus.REGRESSED
+    assert [o.id for o in report.failed] == ["F1"]
+    # Read only: evaluating an active flag never writes.
+    assert path.read_bytes() == before
+    assert path.stat().st_mtime_ns == mtime
+    assert fake_flag.calls == []
 
 
 def test_a_raising_criterion_is_a_failed_criterion_not_a_crash(
@@ -214,3 +229,146 @@ def test_rollback_does_not_disable_a_flag_that_was_already_true(
 
     assert report.status is FlagStatus.ALREADY_ACTIVE
     assert _manifest(connector).read_bytes() == after_first
+
+
+def test_post_activate_error_message_is_shown_as_is(fake_flag, make_connector):
+    connector = make_connector(manifest_text(KEY))
+    fake_flag.post_result = PostActivateError("mise run gs exited with 1")
+
+    report = apply_flag(connector, FlagRegistry.get(KEY))
+
+    assert report.status is FlagStatus.ROLLED_BACK
+    assert report.message == (
+        "Manifest restored: the post-activation step failed: mise run gs exited with 1"
+    )
+
+
+def test_a_manifest_that_is_not_an_object_does_not_crash_evaluation(
+    fake_flag, make_connector
+):
+    connector = make_connector("[1, 2]")
+
+    report = evaluate_flag(connector, FlagRegistry.get(KEY))
+
+    assert (
+        report.status is FlagStatus.ACTIVATABLE
+    )  # fake flag has no manifest criterion
+
+
+# ---------------------------------------------------------------------------
+# Advisory (non blocking) criteria
+# ---------------------------------------------------------------------------
+
+
+def test_a_failing_advisory_criterion_does_not_block(advisory_flag, make_connector):
+    connector = make_connector(manifest_text("advisory_flag"))
+    (connector / "NOTE").write_text("")
+
+    report = evaluate_flag(connector, FlagRegistry.get("advisory_flag"))
+
+    assert report.status is FlagStatus.ACTIVATABLE
+    assert report.failed == []
+    assert [o.id for o in report.advisories] == ["A2"]
+    assert report.advisories[0].blocking is False
+
+
+def test_a_failing_blocking_criterion_still_blocks_next_to_an_advisory_one(
+    advisory_flag, make_connector
+):
+    connector = make_connector(manifest_text("advisory_flag"))
+    (connector / "BLOCK").write_text("")
+    (connector / "NOTE").write_text("")
+
+    report = evaluate_flag(connector, FlagRegistry.get("advisory_flag"))
+
+    assert report.status is FlagStatus.BLOCKED
+    assert [o.id for o in report.failed] == ["A1"]
+    assert [o.id for o in report.advisories] == ["A2"]
+
+
+def test_apply_activates_despite_a_failing_advisory_criterion(
+    advisory_flag, make_connector
+):
+    connector = make_connector(manifest_text("advisory_flag"))
+    (connector / "NOTE").write_text("")
+
+    report = apply_flag(connector, FlagRegistry.get("advisory_flag"))
+
+    assert report.status is FlagStatus.ACTIVATED
+    assert b'"advisory_flag": true' in _manifest(connector).read_bytes()
+    assert [o.id for o in report.advisories] == ["A2"]
+
+
+# ---------------------------------------------------------------------------
+# Already-active flags: regressions and the schema-generation subset
+# ---------------------------------------------------------------------------
+
+
+def test_active_flag_with_only_an_advisory_failure_is_not_regressed(
+    advisory_flag, make_connector
+):
+    connector = make_connector(manifest_text("advisory_flag", "true"))
+    (connector / "NOTE").write_text("")
+
+    report = evaluate_flag(connector, FlagRegistry.get("advisory_flag"))
+
+    assert report.status is FlagStatus.ALREADY_ACTIVE
+    assert [o.id for o in report.advisories] == ["A2"]
+
+
+def test_schema_generation_only_keeps_just_the_tagged_criteria(
+    schema_flag, make_connector
+):
+    connector = make_connector(manifest_text("schema_flag", "true"))
+    (connector / "X").write_text("")  # a non-schema criterion fails
+
+    full = evaluate_flag(connector, FlagRegistry.get("schema_flag"))
+    subset = evaluate_flag(
+        connector, FlagRegistry.get("schema_flag"), schema_generation_only=True
+    )
+
+    assert full.status is FlagStatus.REGRESSED
+    assert subset.status is FlagStatus.ALREADY_ACTIVE
+    assert [o.id for o in subset.outcomes] == ["S1"]
+
+
+def test_schema_generation_only_still_catches_a_schema_failure(
+    schema_flag, make_connector
+):
+    connector = make_connector(manifest_text("schema_flag", "true"))
+    (connector / "S").write_text("")
+
+    report = evaluate_flag(
+        connector, FlagRegistry.get("schema_flag"), schema_generation_only=True
+    )
+
+    assert report.status is FlagStatus.REGRESSED
+    assert [o.id for o in report.failed] == ["S1"]
+
+
+def test_schema_generation_only_never_shortens_the_check_of_an_inactive_flag(
+    schema_flag, make_connector
+):
+    # "activatable" must mean every required criterion holds.
+    connector = make_connector(manifest_text("schema_flag", "false"))
+    (connector / "X").write_text("")
+
+    report = evaluate_flag(
+        connector, FlagRegistry.get("schema_flag"), schema_generation_only=True
+    )
+
+    assert report.status is FlagStatus.BLOCKED
+    assert [o.id for o in report.outcomes] == ["S1", "X1"]
+
+
+def test_apply_leaves_a_regressed_flag_alone(fake_flag, make_connector):
+    connector = make_connector(manifest_text(KEY, "true"))
+    (connector / "BLOCK").write_text("")
+    path = _manifest(connector)
+    before = path.read_bytes()
+
+    report = apply_flag(connector, FlagRegistry.get(KEY))
+
+    assert report.status is FlagStatus.ALREADY_ACTIVE
+    assert path.read_bytes() == before
+    assert fake_flag.calls == []

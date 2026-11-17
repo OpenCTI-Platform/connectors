@@ -27,6 +27,13 @@ class Criterion:
     id: str
     name: str
     func: CriterionFunction
+    # A non-blocking criterion is still evaluated and reported, but a connector
+    # that fails it can enable the flag. Flip it to True to make it required.
+    blocking: bool = True
+    # Marks a criterion that decides whether the config schema can still be
+    # generated. `check --schema-generation-only` runs only these on a flag that
+    # is already on, to catch a regression without the noise of the others.
+    schema_generation: bool = False
 
 
 @dataclass(frozen=True)
@@ -38,6 +45,7 @@ class CriterionOutcome:
     passed: bool
     reason: str = ""
     hint: str | None = None
+    blocking: bool = True
 
 
 class FlagStatus(StrEnum):
@@ -46,6 +54,7 @@ class FlagStatus(StrEnum):
     ACTIVATABLE = "activatable"
     BLOCKED = "blocked"
     ALREADY_ACTIVE = "already active"
+    REGRESSED = "regressed"
     ACTIVATED = "activated"
     ROLLED_BACK = "rolled back"
     ERROR = "error"
@@ -68,4 +77,10 @@ class FlagReport:
 
     @property
     def failed(self) -> list[CriterionOutcome]:
-        return [o for o in self.outcomes if not o.passed]
+        """Failed criteria that keep the flag from being enabled."""
+        return [o for o in self.outcomes if not o.passed and o.blocking]
+
+    @property
+    def advisories(self) -> list[CriterionOutcome]:
+        """Failed criteria that do not block: worth fixing, not required."""
+        return [o for o in self.outcomes if not o.passed and not o.blocking]

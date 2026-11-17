@@ -78,3 +78,53 @@ def fake_flag(_clean_registry):
     FakeFlag.calls = []
     FakeFlag.post_result = True
     return FakeFlag
+
+
+@pytest.fixture()
+def advisory_flag(_clean_registry):
+    """A flag with one blocking and one advisory criterion, both controllable."""
+
+    def _blocking(ctx):
+        ok = not (ctx.path / "BLOCK").exists()
+        return CriterionResult(ok, "" if ok else "BLOCK present", "remove BLOCK")
+
+    def _advisory(ctx):
+        ok = not (ctx.path / "NOTE").exists()
+        return CriterionResult(ok, "" if ok else "NOTE present", "remove NOTE")
+
+    @FlagRegistry.register
+    class AdvisoryFlag(FlagDefinition):
+        key = "advisory_flag"
+        description = "d"
+        criteria = (
+            Criterion("A1", "blocking one", _blocking),
+            Criterion("A2", "advisory one", _advisory, blocking=False),
+        )
+
+    return AdvisoryFlag
+
+
+@pytest.fixture()
+def schema_flag(_clean_registry):
+    """Two blocking criteria: S1 matters for schema generation, X1 does not.
+
+    The criteria fail when the marker file ``S`` or ``X`` exists.
+    """
+
+    def _marker(name):
+        def _check(ctx):
+            ok = not (ctx.path / name).exists()
+            return CriterionResult(ok, "" if ok else f"{name} present", "remove it")
+
+        return _check
+
+    @FlagRegistry.register
+    class SchemaFlag(FlagDefinition):
+        key = "schema_flag"
+        description = "d"
+        criteria = (
+            Criterion("S1", "schema one", _marker("S"), schema_generation=True),
+            Criterion("X1", "other one", _marker("X")),
+        )
+
+    return SchemaFlag

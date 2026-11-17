@@ -7,6 +7,10 @@ from connector_flags.models import Criterion
 from connector_linter.models import ConnectorContext
 
 
+class PostActivateError(Exception):
+    """A post-activation step failed. The message is shown as is to the user."""
+
+
 class FlagDefinition:
     """Base class of a flag.
 

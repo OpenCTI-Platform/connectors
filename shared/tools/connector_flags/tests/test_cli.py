@@ -76,6 +76,7 @@ def test_check_json_format(fake_flag, make_connector):
             "passed": True,
             "reason": "",
             "hint": None,
+            "blocking": True,
         }
     ]
 
@@ -178,3 +179,105 @@ def test_apply_without_flag_option_exits_zero_when_nothing_is_activatable(
     result = _run("apply", str(connector))
 
     assert result.exit_code == 0
+
+
+# --- already-active flags ---------------------------------------------------
+
+
+def test_check_reports_a_regression_on_an_active_flag_and_never_writes(
+    fake_flag, make_connector
+):
+    connector = make_connector(manifest_text(KEY, "true"))
+    (connector / "BLOCK").write_text("")
+    before = _manifest(connector).read_bytes()
+
+    result = _run("check", str(connector), "--flag", KEY)
+
+    assert result.exit_code == 0
+    assert "regressed" in result.output
+    assert "BLOCK file present" in result.output
+    assert _manifest(connector).read_bytes() == before
+
+
+def test_check_reports_an_active_flag_that_still_holds_as_active(
+    fake_flag, make_connector
+):
+    connector = make_connector(manifest_text(KEY, "true"))
+
+    result = _run("check", str(connector), "--flag", KEY)
+
+    assert result.exit_code == 0
+    assert "already active" in result.output
+
+
+def test_check_only_regressed_keeps_the_regressions(fake_flag, make_connector):
+    ok = make_connector(manifest_text(KEY, "true"), name="ok")
+    broken = make_connector(manifest_text(KEY, "true"), name="broken")
+    (broken / "BLOCK").write_text("")
+    ready = make_connector(manifest_text(KEY), name="ready")
+
+    result = _run(
+        "check",
+        str(ok),
+        str(broken),
+        str(ready),
+        "--flag",
+        KEY,
+        "--only-regressed",
+        "--format",
+        "json",
+    )
+
+    assert [e["connector"] for e in json.loads(result.output)] == [str(broken)]
+
+
+def test_check_both_only_options_are_a_union(fake_flag, make_connector):
+    ok = make_connector(manifest_text(KEY, "true"), name="ok")
+    broken = make_connector(manifest_text(KEY, "true"), name="broken")
+    (broken / "BLOCK").write_text("")
+    ready = make_connector(manifest_text(KEY), name="ready")
+
+    result = _run(
+        "check",
+        str(ok),
+        str(broken),
+        str(ready),
+        "--flag",
+        KEY,
+        "--only-activatable",
+        "--only-regressed",
+        "--format",
+        "json",
+    )
+
+    assert sorted(e["connector"] for e in json.loads(result.output)) == sorted(
+        [str(broken), str(ready)]
+    )
+
+
+def test_check_schema_generation_only_option(schema_flag, make_connector):
+    connector = make_connector(manifest_text("schema_flag", "true"))
+    (connector / "X").write_text("")  # not a schema-generation criterion
+
+    full = _run("check", str(connector), "--flag", "schema_flag")
+    subset = _run(
+        "check", str(connector), "--flag", "schema_flag", "--schema-generation-only"
+    )
+
+    assert "regressed" in full.output
+    assert "already active" in subset.output
+
+
+def test_apply_on_a_regressed_flag_changes_nothing_and_exits_zero(
+    fake_flag, make_connector
+):
+    connector = make_connector(manifest_text(KEY, "true"))
+    (connector / "BLOCK").write_text("")
+    before = _manifest(connector).read_bytes()
+
+    result = _run("apply", str(connector), "--flag", KEY)
+
+    assert result.exit_code == 0
+    assert "already active" in result.output
+    assert _manifest(connector).read_bytes() == before
+    assert fake_flag.calls == []

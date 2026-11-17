@@ -37,6 +37,11 @@ def format_text(reports: list[FlagReport]) -> str:
             lines.append(f"  {outcome.id} {outcome.name}: {outcome.reason}")
             if outcome.hint:
                 lines.append(f"    hint: {outcome.hint}")
+        if report.status in (FlagStatus.ACTIVATABLE, FlagStatus.BLOCKED):
+            for outcome in report.advisories:
+                lines.append(f"  note {outcome.id} {outcome.name}: {outcome.reason}")
+                if outcome.hint:
+                    lines.append(f"    hint: {outcome.hint}")
     return "\n".join(lines)
 
 
@@ -61,6 +66,7 @@ def format_json(reports: list[FlagReport]) -> str:
                         "passed": outcome.passed,
                         "reason": outcome.reason,
                         "hint": outcome.hint,
+                        "blocking": outcome.blocking,
                     }
                     for outcome in report.outcomes
                 ],
@@ -88,8 +94,8 @@ def format_github(reports: list[FlagReport]) -> str:
     """GitHub Actions workflow commands.
 
     Only what is actionable is annotated: a ``::notice`` on the manifest of a
-    connector that can enable a flag, and a ``::warning`` when the tool itself
-    failed. Blocked connectors stay silent, because most legacy connectors are
+    connector that can enable a flag, a ``::warning`` on a flag that is on but no
+    longer meets its criteria, and a ``::warning`` when the tool itself failed. Blocked connectors stay silent, because most legacy connectors are
     blocked and an annotation on each would only be noise. The markdown
     formatter lists them.
     """
@@ -100,10 +106,19 @@ def format_github(reports: list[FlagReport]) -> str:
         if report.status is FlagStatus.ACTIVATABLE:
             title = _escape_property(f"{report.flag} can be enabled")
             message = _escape_data(
-                f"{connector} meets every {report.flag} criterion. "
+                f"{connector} meets the required {report.flag} criteria. "
                 f"Enable it with: {_apply_command(report)}"
             )
             lines.append(f"::notice file={file},title={title}::{message}")
+        elif report.status is FlagStatus.REGRESSED:
+            title = _escape_property(f"{report.flag} is on but required criteria fail")
+            failing = "; ".join(f"{o.id} {o.reason}" for o in report.failed)
+            message = _escape_data(
+                f"{connector}: {report.flag} is on but {len(report.failed)} required "
+                f"criteria no longer hold ({failing}). "
+                f"See: connector-flags check {connector}"
+            )
+            lines.append(f"::warning file={file},title={title}::{message}")
         elif report.status is FlagStatus.ERROR:
             title = _escape_property(f"{report.flag} could not be checked")
             message = _escape_data(f"{connector}: {report.message}")
@@ -119,12 +134,14 @@ def format_github(reports: list[FlagReport]) -> str:
 def format_markdown(reports: list[FlagReport]) -> str:
     """Markdown for a job summary or a pull request comment.
 
-    Already active flags are left out: there is nothing to advise.
+    Already active flags that still meet their criteria are left out: there is
+    nothing to advise.
     """
     ready = [r for r in reports if r.status is FlagStatus.ACTIVATABLE]
     blocked = [r for r in reports if r.status is FlagStatus.BLOCKED]
+    regressed = [r for r in reports if r.status is FlagStatus.REGRESSED]
     errors = [r for r in reports if r.status is FlagStatus.ERROR]
-    if not (ready or blocked or errors):
+    if not (ready or blocked or regressed or errors):
         return ""
 
     out = ["### Connector flags", ""]
@@ -133,9 +150,32 @@ def format_markdown(reports: list[FlagReport]) -> str:
         out += ["#### Ready to enable", ""]
         for report in ready:
             out.append(
-                f"- `{report.connector.as_posix()}` meets every `{report.flag}` "
-                f"criterion. Enable it with `{_apply_command(report)}`."
+                f"- `{report.connector.as_posix()}` meets the required `{report.flag}` "
+                f"criteria. Enable it with `{_apply_command(report)}`."
             )
+            if report.advisories:
+                out.append("  - Not required yet, worth fixing:")
+                for outcome in report.advisories:
+                    detail = f"    - **{outcome.id}** {outcome.name}: {outcome.reason}"
+                    if outcome.hint:
+                        detail += f" (hint: {outcome.hint})"
+                    out.append(detail)
+        out.append("")
+
+    if regressed:
+        out += ["#### Active but no longer meeting the criteria", ""]
+        for report in regressed:
+            count = len(report.failed)
+            noun = "criterion" if count == 1 else "criteria"
+            out.append(
+                f"- `{report.connector.as_posix()}`: `{report.flag}` is on, "
+                f"{count} {noun} now failing"
+            )
+            for outcome in report.failed:
+                detail = f"  - **{outcome.id}** {outcome.name}: {outcome.reason}"
+                if outcome.hint:
+                    detail += f" (hint: {outcome.hint})"
+                out.append(detail)
         out.append("")
 
     if blocked:
