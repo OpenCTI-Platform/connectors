@@ -3,13 +3,14 @@ name: connector-manager-supported-migration
 description: >-
   Migrate a legacy OpenCTI connector to manager-supported mode without
   restructuring it: Pydantic settings on connectors-sdk, wired into the existing
-  code, manifest flag, generated config schema and tests, one commit per step.
-  Use when asked to migrate a connector to manager-supported or catalog mode, to
-  replace get_config_variable or config.yml loading with ConnectorSettings /
-  BaseConnectorSettings, or to migrate several connectors in parallel. Input: a
-  connector path (e.g. "external-import/vxvault") and the GitHub issue number.
-  Not for building a new connector or for the full verified rework (package
-  restructuring, schedule_iso, logging, STIX IDs).
+  code, and tests, then the manifest flag and generated config schema through
+  connector-flags, one commit per step. Use when asked to migrate a connector to
+  manager-supported or catalog mode, to replace get_config_variable or
+  config.yml loading with ConnectorSettings / BaseConnectorSettings, or to
+  migrate several connectors in parallel. Input: a connector path (e.g.
+  "external-import/vxvault") and the GitHub issue number. Not for building a new
+  connector or for the full verified rework (package restructuring,
+  schedule_iso, logging, STIX IDs).
 ---
 
 # Manager-supported migration
@@ -35,7 +36,7 @@ you are back at the root afterwards. Edit and commit only under `<path>`.
 ## Hard rules
 
 - MUST have a connector path and a GitHub issue number. NEVER guess either.
-- MUST commit after each of the 6 steps, before starting the next. NEVER batch steps.
+- MUST commit after each of the 5 steps, before starting the next. NEVER batch steps.
 - NEVER restructure, rename or move files or classes, convert the scheduling loop to
   `schedule_iso`, or refactor logging, converters or STIX IDs. Stop and report instead.
 - NEVER delete an existing file. The only renames allowed are those of Step 1.
@@ -43,7 +44,7 @@ you are back at the root afterwards. Edit and commit only under `<path>`.
 - MUST unwrap every `SecretStr` with `.get_secret_value()` where it leaves the settings (Step 3).
 - NEVER edit outside `<path>` or the working directory you were given. NEVER push, NEVER open a
   pull request.
-- NEVER report success with fewer than 6 commits or a failing validation command.
+- NEVER report success with fewer than 5 commits or a failing validation command.
 
 ## Inputs
 
@@ -109,9 +110,9 @@ In scope:
 1. Normalize the config files and requirements.
 2. Add a `settings.py` that mirrors the existing variables.
 3. Swap config loading for the settings in the existing code, in place.
-4. Set `manager_supported` to `true` in the manifest.
-5. Generate the config schema and its documentation.
-6. Add tests for the settings and their wiring.
+4. Add tests for the settings and their wiring.
+5. Set `manager_supported` to `true` and generate the config schema and its
+   documentation, with `connector-flags apply`.
 
 Out of scope (the broader "verified" work, done separately, see
 `templates/<type>/` for the target layout):
@@ -144,8 +145,8 @@ question, report when it is a failure.
   `settings.<section>.<field>` directly, derived values move into the class that
   uses them, and the imports and test references to the removed class go away.
 - Commit signing is configured but fails: report it, do not commit unsigned.
-- `mise run gs`, flake8 or the tests still fail after two fix attempts: report
-  the failing output.
+- `connector-flags apply`, flake8 or the tests still fail after two fix
+  attempts: report the failing output.
 
 ## Pre-flight
 
@@ -187,7 +188,7 @@ get_config_variable("ENV_VAR_NAME", ["section", "key"], config, isNumber, defaul
 
 One commit per step, made as soon as the step is done and before the next
 one starts. Each commit is a reviewable unit, so never batch steps. Print
-`Step N/6 done: <message>` after each one.
+`Step N/5 done: <message>` after each one.
 
 Before every commit, format the connector (versions pinned by CI in
 `ci-requirements.txt`, see `AGENTS.md`):
@@ -208,10 +209,13 @@ Messages, in order:
 1. feat(<name>): normalize config files for manager-supported migration (#<issue>)
 2. feat(<name>): add Pydantic settings for manager-supported mode (#<issue>)
 3. feat(<name>): use Pydantic settings in existing connector code (#<issue>)
-4. feat(<name>): set manager_supported to true in connector manifest (#<issue>)
-5. feat(<name>): generate connector config schema for manager-supported mode (#<issue>)
-6. feat(<name>): add unit tests for manager-supported mode (#<issue>)
+4. feat(<name>): add unit tests for manager-supported mode (#<issue>)
+5. feat(<name>): enable manager_supported and generate connector config schema (#<issue>)
 ```
+
+The tests come before the flag because the flag's criteria require them.
+`connector-flags apply` writes the flag and generates the schema in one go, so
+they share commit 5.
 
 Do not push and do not open a pull request. CI rejects unsigned commits, so
 the person who ships the branch makes sure the commits are signed (jj signs
@@ -452,50 +456,9 @@ the client would send the masked value and the API answers 401.
 
 Commit 3.
 
-## Step 4: manifest
+## Step 4: tests
 
-In `__metadata__/connector_manifest.json`, set `"manager_supported": true`.
-Change nothing else: `verified`, `last_verified_date` and the other fields
-belong to maintainers.
-
-Commit 4.
-
-## Step 5: generate the config schema and update the README
-
-```bash
-mise run gs <path>
-```
-
-It writes `__metadata__/connector_config_schema.json` and
-`__metadata__/CONNECTOR_CONFIG_DOC.md`. Never edit those by hand.
-
-- It must exit 0. An `ImportError` on `ConnectorSettings` means the generator
-  cannot find it: add the `src/__init__.py` re-export described in Step 2 (or
-  fix the `ConfigLoader` export) and rerun.
-- The task builds its own Python 3.12 environment and installs this
-  checkout's `connectors-sdk`. That SDK pins an exact pycti. If the connector
-  pins an older pycti, dependency resolution fails: report it rather than
-  bumping pycti inside this migration (`AGENTS.md` says to rebase on the
-  latest `master` first).
-- Check the result: `required` lists `OPENCTI_URL`, `OPENCTI_TOKEN` and the
-  connector's required variables, and every setting has a property.
-
-Then replace the README configuration section (usually "Configuration") with a
-link to the generated document, as in `templates/<type>/README.md`:
-
-```markdown
-Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
-```
-
-- Delete the parameter tables of that section: the generated document lists
-  every variable. Keep the other sections and any prose that is not a table.
-- If `CONNECTOR_MAX_TLP` appears in the generated schema and `grep -rn max_tlp
-  <path>/src` finds no read of it, add under the link: `> **Note:**
-  CONNECTOR_MAX_TLP is listed there, but the connector does not check it yet.`
-
-Commit 5, with the README and any `src/__init__.py`.
-
-## Step 6: tests
+Written before the flag is set: its criteria require them.
 
 Follow `templates/<type>/tests/` for layout and pins.
 
@@ -584,7 +547,58 @@ Define a `StubConnectorSettings` with realistic values from
    does, and assert that `config` is the stub, the helper comes from it, and
    the custom values reach the objects that use them.
 
-Commit 6.
+Commit 4.
+
+## Step 5: set the flag, generate the schema and update the README
+
+`manager_supported` is never edited by hand. From `shared/tools/connector_flags`,
+with `mise` installed:
+
+```bash
+cd shared/tools/connector_flags && uv run connector-flags apply ../../../<path> --flag manager_supported
+```
+
+`apply` first checks the criteria of the flag (the end state of Steps 1 to 4:
+settings, wiring, config files, dependencies, tests, linter checks VC104, VC305
+and VC325). Only when they all hold does it write `"manager_supported": true`,
+then run `mise run gs <path>`, which writes `__metadata__/connector_config_schema.json`
+and `__metadata__/CONNECTOR_CONFIG_DOC.md`. If `mise run gs` fails, the tool puts
+the manifest back as it was. Never edit the flag, the schema or the doc by hand.
+The criteria are listed in `shared/tools/connector_flags/README.md`.
+
+- Exit 0: the flag is on. The manifest diff is one line, `false` to `true`.
+- Exit 1: the output gives each failing criterion with its reason and a hint, or
+  the output of the failed `mise run gs`. Fix the cause in the step that owns it
+  (a `fix(<name>): <what> (#<issue>)` commit, or `jj squash --into <change>`),
+  then run the command again. Do not set the flag yourself to get past a failure.
+- An `ImportError` on `ConnectorSettings` means the generator cannot find it:
+  add the `src/__init__.py` re-export described in Step 2 (or fix the
+  `ConfigLoader` export) and rerun.
+- The task builds its own Python 3.12 environment and installs this
+  checkout's `connectors-sdk`. That SDK pins an exact pycti. If the connector
+  pins an older pycti, dependency resolution fails: report it rather than
+  bumping pycti inside this migration (`AGENTS.md` says to rebase on the
+  latest `master` first).
+- Check the result: `required` lists `OPENCTI_URL`, `OPENCTI_TOKEN` and the
+  connector's required variables, and every setting has a property.
+
+Then replace the README configuration section (usually "Configuration") with a
+link to the generated document, as in `templates/<type>/README.md`:
+
+```markdown
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
+```
+
+- Delete the parameter tables of that section: the generated document lists
+  every variable. Keep the other sections and any prose that is not a table.
+- If `CONNECTOR_MAX_TLP` appears in the generated schema and `grep -rn max_tlp
+  <path>/src` finds no read of it, add under the link: `> **Note:**
+  CONNECTOR_MAX_TLP is listed there, but the connector does not check it yet.`
+
+The flag, the generated files, the README and any `src/__init__.py` go in one
+commit.
+
+Commit 5.
 
 ## Validation
 
@@ -623,7 +637,7 @@ when the VCS makes that easy (`jj squash --into <change>`).
 ## Report
 
 Before reporting, list the commits (`jj log` or `git log --show-signature`) and
-confirm the six migration commits exist. If fewer, say so and do not report
+confirm the five migration commits exist. If fewer, say so and do not report
 success. With several connectors, give one block per connector.
 
 | Step | Commit | Status |
@@ -641,16 +655,16 @@ Then:
   copied prefix (`CONNECTOR_TEMPLATE_*`), connector-linter findings, verified
   work (restructuring, `schedule_iso`, logging, STIX IDs).
 
-Done when: the six commits exist with the messages above, each ending with the
+Done when: the five commits exist with the messages above, each ending with the
 issue reference; `ConnectorSettings` has a connector-specific config with a
-unique UUIDv4 `id` default; `mise run gs` exits 0; flake8, connector-linter,
-deptry and the tests pass; the manifest says `manager_supported: true`; no file
+unique UUIDv4 `id` default; `connector-flags apply` exits 0; flake8,
+connector-linter, deptry and the tests pass; the manifest says `manager_supported: true`; no file
 was deleted, split or renamed beyond Step 1 and an approved pass-through
 config class.
 
 ## Follow-ups, only when asked
 
-Reviews often ask for these after the six steps. Each one is its own commit.
+Reviews often ask for these after the five steps. Each one is its own commit.
 
 - **Rename a variable** (wrong prefix, misleading name): add the new field
   and turn the old one into a `DeprecatedField` pointing at it
