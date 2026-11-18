@@ -7,6 +7,7 @@ from connectors_sdk import (
     BaseConfigModel,
     BaseConnectorSettings,
     BaseExternalImportConnectorConfig,
+    DatetimeFromIsoString,
     ListFromString,
 )
 from pydantic import Field, PositiveInt, SecretStr, model_validator
@@ -67,12 +68,13 @@ class SekoiaConfig(BaseConfigModel):
         ),
         default="d6092c37-d8d7-45c3-8aff-c4dc26030608",
     )
-    start_date: str | None = Field(
+    start_date: DatetimeFromIsoString = Field(
         description=(
-            "The date to start consuming data from. "
-            "May be in the formats YYYY-MM-DD or YYYY-MM-DDT00:00:00."
+            "Date from which data import should start "
+            "(ISO 8601 datetime or duration, e.g. '2023-10-01' or 'P90D'). "
+            "Default: 90 days ago. Only used on the first run, when no state exists."
         ),
-        default=None,
+        default="P90D",  # type: ignore[arg-type]
     )
     limit: PositiveInt = Field(
         description="The number of elements to fetch in each request. Defaults to 200, maximum 2000.",
