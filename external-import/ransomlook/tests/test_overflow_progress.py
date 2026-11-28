@@ -1,0 +1,343 @@
+"""Progress controls for bounded retry state during a replay window."""
+
+from copy import deepcopy
+from datetime import datetime, timezone
+from types import MethodType
+
+import connector.connector as coordinator
+import pytest
+from connector.api_client import RansomLookAPIClient
+from connector.recovery import RecoveryState, RecoveryStateError
+
+from .test_connector import make_connector
+
+
+class Clock(datetime):
+    current = datetime(2026, 11, 21, 12, tzinfo=timezone.utc)
+
+    @classmethod
+    def now(cls, tz=None):
+        return cls.current if tz else cls.current.replace(tzinfo=None)
+
+
+@pytest.fixture
+def overflow_source(monkeypatch):
+    monkeypatch.setattr(coordinator, "datetime", Clock)
+    Clock.current = datetime(2026, 11, 21, 12, tzinfo=timezone.utc)
+    rows = [
+        {
+            "group_name": "group",
+            "post_title": f"Victim {number:02}",
+            "discovered": "2026-11-20T00:00:00Z",
+            "revision": "original",
+        }
+        for number in range(20)
+    ]
+    requests = []
+    deliveries = []
+    state = {"value": None}
+    detail_revisions = {}
+
+    def create_connector():
+        connector = make_connector(
+            enrich_actor_profiles=False,
+            import_post_evidence=False,
+            import_location_evidence=False,
+            import_torrents=False,
+            import_leaks=False,
+            import_analyses=False,
+            import_notes=False,
+            import_wallets=False,
+            import_infrastructure=False,
+            max_requests_per_run=10,
+            max_pending_claims=1,
+            replay_window_days=0,
+        )
+        connector.client.get_post = MethodType(
+            RansomLookAPIClient.get_post, connector.client
+        )
+        connector.helper.get_state.side_effect = lambda: deepcopy(state["value"])
+        connector.helper.set_state.side_effect = lambda value: state.update(
+            value=deepcopy(value)
+        )
+
+        def get(path, **kwargs):
+            connector.client._consume_attempt()
+            params = kwargs.get("params") or {}
+            requests.append((path, deepcopy(params)))
+            if path == "posts":
+                return [
+                    deepcopy(row)
+                    for row in rows
+                    if params["from"] <= row["discovered"][:10] <= params["to"]
+                ]
+            if path.startswith("group/"):
+                return [{}, []]
+            if path.startswith("post/"):
+                row = next(row for row in rows if row["post_title"] == params["title"])
+                revision = detail_revisions.get(params["title"], row["revision"])
+                return {"description": f"detail {revision}"}
+            raise AssertionError(f"Unexpected synthetic source route: {path}")
+
+        connector.client._get = get
+
+        def deliver(objects, _name):
+            deliveries.extend(obj for obj in objects if obj.type == "report")
+            return None, 1
+
+        connector._deliver_objects = deliver
+        return connector
+
+    return (
+        create_connector(),
+        rows,
+        requests,
+        deliveries,
+        state,
+        create_connector,
+        detail_revisions,
+    )
+
+
+def test_overflow_advances_past_successful_claims(overflow_source):
+    connector, rows, _requests, deliveries, _state, _restart, _details = overflow_source
+    expected = {row["post_title"] for row in rows}
+    for _ in range(24):
+        connector.process_message()
+        delivered = {report.name.rsplit(" - ", 1)[-1] for report in deliveries}
+        if delivered == expected:
+            break
+
+    assert delivered == expected
+
+
+def test_overflow_rechecks_changed_indexed_claim(overflow_source):
+    connector, rows, requests, deliveries, _state, _restart, _details = overflow_source
+    connector.process_message()
+    assert deliveries
+    title = deliveries[0].name.rsplit(" - ", 1)[-1]
+    next(row for row in rows if row["post_title"] == title)["revision"] = "changed"
+    before = sum(
+        path.startswith("post/") and params["title"] == title
+        for path, params in requests
+    )
+
+    for _ in range(24):
+        connector.process_message()
+        if any(
+            report.name.endswith(title) and "detail changed" in report.description
+            for report in deliveries
+        ):
+            break
+
+    assert (
+        sum(
+            path.startswith("post/") and params["title"] == title
+            for path, params in requests
+        )
+        > before
+    )
+    assert any(
+        report.name.endswith(title) and "detail changed" in report.description
+        for report in deliveries
+    )
+
+
+def test_overflow_recovers_after_restart_each_cycle(overflow_source):
+    connector, rows, _requests, deliveries, state, restart, _details = overflow_source
+    expected = {row["post_title"] for row in rows}
+    for _ in range(48):
+        connector.process_message()
+        assert state["value"] is not None
+        delivered = {report.name.rsplit(" - ", 1)[-1] for report in deliveries}
+        if delivered == expected:
+            break
+        connector = restart()
+
+    assert delivered == expected
+
+
+def test_failed_delivery_does_not_commit_recovery_progress(
+    overflow_source, monkeypatch
+):
+    connector, _rows, _requests, deliveries, state, _restart, _details = overflow_source
+    connector.process_message()
+    persisted_before = deepcopy(state["value"])
+    recovery_before = persisted_before["claims"]["recovery"]
+    assert recovery_before["receipts"]
+    assert not persisted_before["claims"].get("last_successful_run")
+
+    original_deliver = connector._deliver_objects
+    attempted_titles = set()
+
+    def fail_delivery(objects, _name):
+        attempted_titles.update(
+            obj.name.rsplit(" - ", 1)[-1] for obj in objects if obj.type == "report"
+        )
+        raise RuntimeError("synthetic delivery failure")
+
+    monkeypatch.setattr(connector, "_deliver_objects", fail_delivery)
+    with pytest.raises(RuntimeError, match="synthetic delivery failure"):
+        connector.process_message()
+    assert attempted_titles
+    assert state["value"] == persisted_before
+    assert connector._recovery.export() == recovery_before
+
+    monkeypatch.setattr(connector, "_deliver_objects", original_deliver)
+    delivered_before = len(deliveries)
+    connector.process_message()
+    retried_titles = {
+        report.name.rsplit(" - ", 1)[-1] for report in deliveries[delivered_before:]
+    }
+    assert attempted_titles <= retried_titles
+    assert len(state["value"]["claims"]["recovery"]["receipts"]) > len(
+        recovery_before["receipts"]
+    )
+
+
+def test_recovery_and_connector_state_are_loaded_once_per_run(
+    overflow_source, monkeypatch
+):
+    connector, _rows, _requests, _deliveries, _state, _restart, _details = (
+        overflow_source
+    )
+    connector.process_message()
+    original_load = connector._load_state
+    state_loads = []
+
+    def load_state():
+        state_loads.append(None)
+        return original_load()
+
+    original_recovery_load = RecoveryState.load
+    recovery_loads = []
+
+    def load_recovery(*args):
+        recovery_loads.append(None)
+        return original_recovery_load(*args)
+
+    monkeypatch.setattr(connector, "_load_state", load_state)
+    monkeypatch.setattr(RecoveryState, "load", load_recovery)
+    connector.process_message()
+    assert len(state_loads) == 1
+    assert len(recovery_loads) == 1
+
+
+def test_invalid_recovery_receipt_is_rejected_before_delivery(
+    overflow_source, monkeypatch
+):
+    connector, _rows, _requests, deliveries, _state, _restart, _details = (
+        overflow_source
+    )
+    original_collect = connector._collect_cycle
+
+    def collect_with_invalid_receipt(*args):
+        cycle = original_collect(*args)
+        key = next(iter(cycle.processed_claim_keys))
+        cycle.claim_fingerprints[key] = "invalid"
+        return cycle
+
+    monkeypatch.setattr(connector, "_collect_cycle", collect_with_invalid_receipt)
+    with pytest.raises(RecoveryStateError, match="Invalid delivered"):
+        connector.process_message()
+    assert not deliveries
+
+
+def test_overflow_includes_late_claim_before_cursor_advances(overflow_source):
+    connector, rows, _requests, deliveries, state, _restart, _details = overflow_source
+    for row in rows:
+        row["discovered"] = "2026-11-20T12:00:00Z"
+    connector.process_message()
+    assert deliveries
+    late = {
+        "group_name": "group",
+        "post_title": "Late arrival",
+        "discovered": "2026-11-20T00:00:00Z",
+        "revision": "original",
+    }
+    rows.insert(0, late)
+    expected = {row["post_title"] for row in rows}
+
+    for _ in range(48):
+        connector.process_message()
+        delivered = {report.name.rsplit(" - ", 1)[-1] for report in deliveries}
+        cursor = state["value"]["claims"].get("last_successful_run")
+        if cursor and cursor[:10] > late["discovered"][:10]:
+            assert delivered == expected
+            break
+    else:
+        pytest.fail("Claims cursor did not advance after recovering the window")
+
+
+def test_overflow_refreshes_changed_detail_before_cursor_advances(overflow_source):
+    connector, rows, _requests, deliveries, state, _restart, details = overflow_source
+    connector.process_message()
+    assert deliveries
+    title = deliveries[0].name.rsplit(" - ", 1)[-1]
+    details[title] = "changed without index update"
+    expected = {row["post_title"] for row in rows}
+
+    for _ in range(48):
+        connector.process_message()
+        cursor = state["value"]["claims"].get("last_successful_run")
+        if cursor and cursor[:10] > rows[0]["discovered"][:10]:
+            delivered = {report.name.rsplit(" - ", 1)[-1] for report in deliveries}
+            assert delivered == expected
+            assert any(
+                report.name.endswith(title)
+                and "detail changed without index update" in report.description
+                for report in deliveries
+            )
+            break
+    else:
+        pytest.fail("Claims cursor did not advance after recovering the window")
+
+
+def test_overflow_prefers_updated_index_over_stale_retry_context(
+    overflow_source, monkeypatch
+):
+    connector, rows, _requests, _deliveries, state, _restart, _details = overflow_source
+    for row in rows:
+        row["website"] = "https://old.example"
+
+    # Stop when the final sweep has processed at least half the claims and a
+    # pending retry still carries the previous website in its saved context.
+    for _ in range(48):
+        connector.process_message()
+        claims_state = state["value"]["claims"]
+        recovery = claims_state.get("recovery") or {}
+        refreshed = sum(
+            receipt["phase"] == "refresh"
+            for receipt in recovery.get("receipts", {}).values()
+        )
+        pending = list(claims_state.get("pending_claims", {}).values())
+        if recovery.get("phase") == "refresh" and refreshed >= 10 and pending:
+            break
+    else:
+        pytest.fail("Did not reach a partially completed recovery refresh")
+
+    retry = pending[0]
+    assert retry["context"]["website"] == "https://old.example"
+    title = retry["post_title"]
+    next(row for row in rows if row["post_title"] == title)[
+        "website"
+    ] = "https://new.example"
+    seen_websites = []
+    original = connector._create_claim_graph
+
+    def capture(group, post, *args, **kwargs):
+        if post["post_title"] == title:
+            seen_websites.append(post.get("website"))
+        return original(group, post, *args, **kwargs)
+
+    monkeypatch.setattr(connector, "_create_claim_graph", capture)
+    for _ in range(48):
+        connector.process_message()
+        cursor = state["value"]["claims"].get("last_successful_run")
+        if cursor and cursor[:10] > "2026-11-20":
+            break
+    else:
+        pytest.fail("Claims cursor did not advance after recovering the window")
+
+    assert seen_websites
+    assert seen_websites[0] == "https://new.example"

@@ -4,13 +4,77 @@ from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
 import pytest
-from connector.api_client import DeferredPostWindow, PostBatch, RansomLookAPIError
+from connector.api_client import (
+    POST_RECORD_BUDGET_EXHAUSTED,
+    DeferredPostWindow,
+    PostBatch,
+    RansomLookAPIError,
+    RansomLookCycleBudgetExhausted,
+)
 
 from .test_connector import make_connector
 
 
 def window_record(start="2026-01-01", end="2026-01-01"):
     return {"status": "pending", "start": start, "end": end}
+
+
+@pytest.mark.parametrize("deferred", [False, True])
+def test_first_range_budget_exhaustion_without_returned_progress_propagates(deferred):
+    connector = make_connector(enrich_actor_profiles=False)
+    connector.client.get_posts = MagicMock(
+        side_effect=RansomLookCycleBudgetExhausted("budget exhausted")
+    )
+    day = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    windows = {"old": window_record()} if deferred else {}
+
+    with pytest.raises(RansomLookCycleBudgetExhausted, match="budget exhausted"):
+        connector._collect_cycle(day, day, {}, deferred_windows=windows)
+    connector.client.get_posts.assert_called_once()
+
+
+def test_zero_record_budget_defers_without_using_a_request():
+    connector = make_connector(enrich_actor_profiles=False, max_records_per_endpoint=1)
+    connector.client._get = MagicMock()
+    day = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    cycle = connector._collect_cycle(
+        day, day, {}, pending_claims={"reserved": {"status": "pending"}}
+    )
+
+    assert [window.reason for window in cycle.deferred_windows] == [
+        POST_RECORD_BUDGET_EXHAUSTED
+    ]
+    connector.client._get.assert_not_called()
+
+
+@pytest.mark.parametrize("deferred", [False, True])
+@pytest.mark.parametrize("failure_kind", ["budget", "transport", "source"])
+def test_budget_exhaustion_after_returned_progress(deferred, failure_kind):
+    connector = make_connector(enrich_actor_profiles=False)
+    failure = RansomLookCycleBudgetExhausted("budget exhausted")
+    if failure_kind == "transport":
+        failure.transport_reason = "timeout"
+    elif failure_kind == "source":
+        failure.source_failure = True
+    connector.client.get_posts = MagicMock(side_effect=[PostBatch([], []), failure])
+    windows = {"first": window_record()}
+    if deferred:
+        windows["second"] = window_record("2026-01-02", "2026-01-02")
+    day = datetime(2026, 1, 3, tzinfo=timezone.utc)
+
+    if failure_kind != "budget":
+        with pytest.raises(RansomLookCycleBudgetExhausted) as raised:
+            connector._collect_cycle(day, day, {}, deferred_windows=windows)
+        assert raised.value is failure
+    else:
+        cycle = connector._collect_cycle(day, day, {}, deferred_windows=windows)
+        assert cycle.resolved_deferred_keys == {"first"}
+        assert any(
+            window.reason == connector.REQUEST_BUDGET_WINDOW_REASON
+            for window in cycle.deferred_windows
+        )
+    assert connector.client.get_posts.call_count == 2
 
 
 def test_successful_matching_deferred_window_fetches_index_once():
@@ -193,7 +257,8 @@ def test_invalid_window_is_not_hidden_by_a_successful_retry():
     start = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
     end = datetime(2026, 1, 1, 6, tzinfo=timezone.utc)
 
-    with pytest.raises(RansomLookAPIError, match="start is after"):
+    with pytest.raises(ValueError, match="start is after"):
         connector._collect_cycle(
             start, end, {}, deferred_windows={"old": window_record()}
         )
+    connector.client._get.assert_not_called()

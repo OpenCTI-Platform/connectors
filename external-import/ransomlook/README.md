@@ -145,7 +145,11 @@ For an intentional one-shot run, set `CONNECTOR_RUN_AND_TERMINATE=true` and `CON
   Receipts are limited to 10,000 entries per type and contain no source bodies.
 - HTTP 429 responses and source-wide refusal stop the run and stage a
   source-specific cooldown. The connector respects `Retry-After` seconds or HTTP
-  dates; when no usable value is supplied, it waits one hour. A 403 from the posts
+  dates, including zero seconds. A zero value still stops the current run but
+  does not impose an additional cooldown. For 429 or source-wide refusal, it
+  waits one hour when no usable value is supplied. An HTTP 503 with a valid
+  future `Retry-After` also stages a cooldown;
+  other 503 responses follow the normal transient retry policy. A 403 from the posts
   index or from two distinct core resources triggers this cooldown; different
   post-title query parameters count as distinct resources, so two item-specific
   refusals can also trigger it. Optional endpoint refusals remain isolated. A
@@ -157,7 +161,24 @@ For an intentional one-shot run, set `CONNECTOR_RUN_AND_TERMINATE=true` and `CON
 - After the first successful claims checkpoint, changing `RANSOMLOOK_INITIAL_HISTORY_DAYS` alone does not start another backfill. To intentionally re-run an older interval, stop the connector, clear this connector's saved state, set the larger lookback, and restart it.
 - Later runs replay one day before the saved cursor. Stable IDs make this safe and allow late upstream publications to be collected.
 - The connector does not emit Report main content. Screenshot and HTML evidence remain available through Report files and Artifacts only.
-- Claims are requested in at-most-seven-day chunks and deduplicated across chunk boundaries. An oversized multi-day response is recursively subdivided within a request cap. An unpageable single day is persisted as bounded deferred work, so later ranges continue instead of pinning the normal cursor.
+- Claims are requested in at-most-seven-day chunks and deduplicated across chunk
+  boundaries. An oversized multi-day response is recursively subdivided within a
+  request cap. Completed subranges are retained when the local request or time
+  budget is exhausted; unfinished ranges are deferred. Reaching the record or
+  subdivision capacity also defers unvisited ranges without treating them as
+  failed attempts. An unpageable single day is persisted as bounded deferred
+  work, so later ranges continue instead of pinning the normal cursor.
+- When a claims window cannot advance, recovery keeps content-free receipts for
+  delivered claims to avoid repeating completed work. Recovery is limited to
+  10,000 receipts; exceeding this limit reports a failure instead of silently
+  discarding progress. During recovery, unchanged claims may wait longer than
+  the normal six-hour refresh interval. A final refresh of the window is required
+  before its checkpoint advances. That refresh can span multiple runs; changes
+  or late claims appearing after their date was scanned may require a replay
+  window to be picked up. If unresolved date ranges cannot fit in the configured
+  retry state, the run fails visibly; increase `RANSOMLOOK_MAX_PENDING_CLAIMS`.
+  Like cooldown state, recovery state reaches OpenCTI through the helper's
+  heartbeat and can be lost if the process exits before the next heartbeat.
 - Dedicated-post detail, run-budget evidence rejection, and transient claim-scoped context failures create bounded per-claim retry records. These records carry only the minimum route/context required to retry outside the overlap window. Retry count/age limits turn terminal work into a blocked audit record rather than silently dropping it or polling forever.
 - Actor-profile retry records are admitted only while actor enrichment is enabled. Disabling the feature performs no pending profile calls and clears the obsolete backlog after the claims checkpoint succeeds.
 - Group metadata enrichment is best-effort. If an all-history group response exceeds the configured limit, the connector fetches only each current claim's dedicated post and continues importing the core graph.
@@ -192,7 +213,10 @@ Verify `OPENCTI_URL`, `OPENCTI_TOKEN`, and network reachability. The connector u
 
 ### RansomLook requests fail or time out
 
-Confirm HTTPS access to the configured API host. Set `CONNECTOR_LOG_LEVEL=debug` to inspect request failures. HTTP 429 defers collection until the source cooldown expires; transient 5xx responses are retried automatically.
+Confirm HTTPS access to the configured API host. Set `CONNECTOR_LOG_LEVEL=debug`
+to inspect request failures. HTTP 429 and HTTP 503 with a valid future
+`Retry-After` defer collection until the source cooldown expires; other transient
+5xx responses are retried automatically.
 
 ### No objects are imported
 

@@ -7,13 +7,16 @@ from collections import Counter
 from collections.abc import Callable, Iterator
 from copy import deepcopy
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from heapq import nsmallest
 from itertools import islice
 from typing import Any, Literal
 
 import stix2
 from connector.api_client import (
+    POST_RECORD_BUDGET_EXHAUSTED,
+    POST_REQUEST_BUDGET_EXHAUSTED,
+    POST_SUBDIVISION_BUDGET_EXHAUSTED,
     DeferredPostWindow,
     RansomLookAPIClient,
     RansomLookAPIError,
@@ -25,6 +28,7 @@ from connector.api_client import (
 )
 from connector.converter import RansomLookConverter
 from connector.evidence import EvidenceBudget, EvidenceDecoder, EvidencePayload
+from connector.recovery import RecoveryCapacityError, RecoveryState
 from connector.settings import ConnectorSettings
 from connectors_sdk.exceptions.connector_errors import (
     ProviderApiConnectionError,
@@ -87,6 +91,14 @@ class RansomLookConnector:
     SHA256_HEX_LENGTH = 64
     CLAIM_REFRESH = timedelta(hours=6)
     PROFILE_REFRESH = timedelta(hours=24)
+    REQUEST_BUDGET_WINDOW_REASON = POST_REQUEST_BUDGET_EXHAUSTED
+    CAPACITY_WINDOW_REASONS = frozenset(
+        {
+            POST_RECORD_BUDGET_EXHAUSTED,
+            REQUEST_BUDGET_WINDOW_REASON,
+            POST_SUBDIVISION_BUDGET_EXHAUSTED,
+        }
+    )
 
     def __init__(
         self, config: ConnectorSettings, helper: OpenCTIConnectorHelper
@@ -122,6 +134,7 @@ class RansomLookConnector:
         self.metrics = RunMetrics()
         self._unsafe_claim_cursor = False
         self._fetch_cache: dict[str, Any] = {}
+        self._recovery: RecoveryState | None = None
         self._run_cache_namespace: str | None = None
 
     def _cache_namespace(self) -> str:
@@ -319,18 +332,40 @@ class RansomLookConnector:
             },
         )
 
-    def _window(self, now: datetime) -> tuple[datetime, datetime]:
+    def _window(
+        self,
+        now: datetime,
+        state: dict[str, Any] | None = None,
+        recovery: RecoveryState | None = None,
+    ) -> tuple[datetime, datetime]:
         """Calculate a replay-safe import window.
 
         Args:
             now: Current UTC time.
+            state: Previously loaded connector state, if available.
+            recovery: Previously loaded recovery state, if available.
 
         Returns:
             Inclusive start and end times. Subsequent runs replay one day so late
             upstream publications are not lost.
         """
-        state = self._load_state()
-        cursor = state["claims"].get("last_successful_run")
+        if state is None:
+            state = self._load_state()
+        claims = state.get("claims", {})
+        if not isinstance(claims, dict):
+            raise ValueError(
+                f"Invalid RansomLook claims state: {type(claims).__name__}"
+            )
+        recovery_raw = claims.get("recovery")
+        if recovery is None and recovery_raw is not None:
+            recovery = RecoveryState.load(
+                recovery_raw,
+                self._run_cache_namespace or self._cache_namespace(),
+                self.FETCH_CACHE_MAX_ENTRIES,
+            )
+        if recovery is not None:
+            return recovery.start, recovery.end
+        cursor = claims.get("last_successful_run")
         if cursor:
             try:
                 cursor_time = self.converter.parse_timestamp(cursor)
@@ -388,6 +423,8 @@ class RansomLookConnector:
         route_registry: dict[str, dict[str, Any]] | None = None,
     ) -> CollectionCycle:
         """Build separately deliverable claim and actor-profile work."""
+        if start > end:
+            raise ValueError("RansomLook post window start is after its end")
         self._reset_evidence_budget()
         self.metrics = RunMetrics()
         self.client.begin_run()
@@ -424,10 +461,16 @@ class RansomLookConnector:
         deferred_metadata: dict[str, dict[str, Any]] = {}
         resolved_deferred: set[str] = set()
         successful_ranges: set[tuple[str, str]] = set()
+        # Budget exceptions carry no partial batch; only returned ranges count.
+        attempted_ranges: set[tuple[str, str]] = set()
+        index_budget_exhausted = False
         deferred_attempts_remaining = self.config.ransomlook.max_pages_per_endpoint
         remaining_collection_budget = max(0, record_limit - pending_quota)
         for key, record in active_deferred:
             if remaining_collection_budget <= 0 or deferred_attempts_remaining <= 0:
+                break
+            if self.client.remaining_requests <= 0:
+                index_budget_exhausted = True
                 break
             deferred_attempts_remaining -= 1
             try:
@@ -438,11 +481,18 @@ class RansomLookConnector:
             except (TypeError, ValueError):
                 resolved_deferred.add(key)
                 continue
-            retry_batch = self.client.get_posts(
-                retry_start,
-                retry_end,
-                record_budget=remaining_collection_budget,
-            )
+            try:
+                retry_batch = self.client.get_posts(
+                    retry_start,
+                    retry_end,
+                    record_budget=remaining_collection_budget,
+                )
+            except RansomLookCycleBudgetExhausted as exc:
+                if not attempted_ranges or exc.transport_reason or exc.source_failure:
+                    raise
+                index_budget_exhausted = True
+                break
+            attempted_ranges.add((retry_start_date, retry_end_date))
             if hasattr(retry_batch, "posts") and hasattr(
                 retry_batch, "deferred_windows"
             ):
@@ -456,6 +506,10 @@ class RansomLookConnector:
             )
             resolved_deferred.add(key)
             if retry_deferred:
+                index_budget_exhausted = any(
+                    window.reason == self.REQUEST_BUDGET_WINDOW_REASON
+                    for window in retry_deferred
+                )
                 for window in retry_deferred:
                     newly_deferred.append(window)
                     deferred_metadata[
@@ -463,16 +517,43 @@ class RansomLookConnector:
                     ] = dict(record)
             else:
                 successful_ranges.add((retry_start_date, retry_end_date))
+            if index_budget_exhausted:
+                break
 
         normal_range = (start.date().isoformat(), end.date().isoformat())
-        if start > end or normal_range not in successful_ranges:
+        resume_deferred = self._recovery is not None and bool(active_deferred)
+        if normal_range not in successful_ranges and not resume_deferred:
             normal_budget = max(0, record_limit - pending_quota - len(posts))
-            batch = self.client.get_posts(start, end, record_budget=normal_budget)
-            if hasattr(batch, "posts") and hasattr(batch, "deferred_windows"):
-                posts.extend(batch.posts)
-                newly_deferred.extend(batch.deferred_windows)
-            else:  # compatibility for isolated adapters and test doubles
-                posts.extend(batch)
+            if index_budget_exhausted or self.client.remaining_requests <= 0:
+                if normal_range not in attempted_ranges:
+                    newly_deferred.append(
+                        DeferredPostWindow(
+                            *normal_range, self.REQUEST_BUDGET_WINDOW_REASON
+                        )
+                    )
+            else:
+                try:
+                    batch = self.client.get_posts(
+                        start, end, record_budget=normal_budget
+                    )
+                except RansomLookCycleBudgetExhausted as exc:
+                    if (
+                        not attempted_ranges
+                        or exc.transport_reason
+                        or exc.source_failure
+                    ):
+                        raise
+                    newly_deferred.append(
+                        DeferredPostWindow(
+                            *normal_range, self.REQUEST_BUDGET_WINDOW_REASON
+                        )
+                    )
+                else:
+                    if hasattr(batch, "posts") and hasattr(batch, "deferred_windows"):
+                        posts.extend(batch.posts)
+                        newly_deferred.extend(batch.deferred_windows)
+                    else:  # compatibility for isolated adapters and test doubles
+                        posts.extend(batch)
         unique_deferred = {
             (
                 self._canonical_deferred_date(window.start),
@@ -537,7 +618,15 @@ class RansomLookConnector:
                 self.metrics.skipped_posts += 1
                 existing_post, _, _, existing_discovered = existing
                 if discovered >= existing_discovered:
-                    indexed_post = self._merge_post_records(existing_post, indexed_post)
+                    if indexed_post.get("_ransomlook_retry"):
+                        # Retry context is a fallback; nonempty index fields win.
+                        indexed_post = self._merge_post_records(
+                            indexed_post, existing_post
+                        )
+                    else:
+                        indexed_post = self._merge_post_records(
+                            existing_post, indexed_post
+                        )
                     route_bucket[discovered_key] = (
                         indexed_post,
                         group_name,
@@ -670,8 +759,16 @@ class RansomLookConnector:
                 ).encode()
             ).hexdigest()
             previous = self._fetch_cache.get("claims", {}).get(state_key, {})
+            recovery = self._recovery
             if (
-                state_key not in pending_claims
+                recovery is not None
+                and state_key not in pending_claims
+                and recovery.matches(state_key, fingerprint)
+            ):
+                continue
+            if (
+                recovery is None
+                and state_key not in pending_claims
                 # Fetch records that will leave the next date-based window,
                 # even if their freshness period has not expired.
                 and discovered.date()
@@ -743,7 +840,9 @@ class RansomLookConnector:
                 metadata, full_posts, group_complete = self._try_get_group_data(
                     group_name
                 )
-            except RansomLookCycleBudgetExhausted:
+            except RansomLookCycleBudgetExhausted as exc:
+                if exc.source_failure or exc.transport_reason:
+                    raise
                 self._retain_request_budget_claims(
                     group_posts, incomplete, pending_claims
                 )
@@ -787,7 +886,9 @@ class RansomLookConnector:
                         dedicated_post, detail_complete = self._get_post_data(
                             group_name, post_title
                         )
-                except RansomLookCycleBudgetExhausted:
+                except RansomLookCycleBudgetExhausted as exc:
+                    if exc.source_failure or exc.transport_reason:
+                        raise
                     self._retain_request_budget_claims(
                         group_posts[post_index:],
                         incomplete,
@@ -1114,25 +1215,36 @@ class RansomLookConnector:
         post: dict[str, Any],
         reasons: list[str],
         previous: dict[str, Any] | None,
+        *,
+        attempted: bool = True,
     ) -> dict[str, Any]:
         """Build one bounded retry record, blocking terminal hot loops."""
         now = datetime.now(timezone.utc)
         previous = previous if isinstance(previous, dict) else {}
+        previous_attempts = self._retry_attempts_or_block(
+            previous.get("attempts", 0), "claim"
+        )
         attempts = min(
             self.config.ransomlook.max_claim_retries,
-            int(previous.get("attempts", 0)) + 1,
+            previous_attempts + int(attempted),
         )
-        first_failed_at = previous.get("first_failed_at")
+        first_failed_at = previous.get("first_failed_at") if previous_attempts else None
+        age = timedelta(0)
+        fallback_failure_time = (
+            now.isoformat() if attempted or previous_attempts else None
+        )
         if not isinstance(first_failed_at, str):
-            first_failed_at = now.isoformat()
-        try:
-            age = now - self.converter.parse_timestamp(first_failed_at)
-        except (TypeError, ValueError):
-            first_failed_at = now.isoformat()
-            age = timedelta(0)
+            first_failed_at = fallback_failure_time
+        if isinstance(first_failed_at, str):
+            try:
+                age = now - self.converter.parse_timestamp(first_failed_at)
+            except (TypeError, ValueError, OverflowError):
+                first_failed_at = fallback_failure_time
         status = "pending"
-        if attempts >= self.config.ransomlook.max_claim_retries or age >= timedelta(
-            days=self.config.ransomlook.retry_max_age_days
+        if (
+            previous.get("status") == "blocked"
+            or attempts >= self.config.ransomlook.max_claim_retries
+            or age >= timedelta(days=self.config.ransomlook.retry_max_age_days)
         ):
             status = "blocked"
         context: dict[str, str] = {}
@@ -1166,6 +1278,29 @@ class RansomLookConnector:
         if not isinstance(value, int) or isinstance(value, bool) or value < 0:
             return None
         return min(value, maximum)
+
+    @staticmethod
+    def _parse_retry_attempts(value: Any) -> int | None:
+        """Normalize nonnegative integer retry counts, including saved strings."""
+        if isinstance(value, bool) or not isinstance(value, (int, str)):
+            return None
+        try:
+            attempts = int(value)
+        except (ValueError, OverflowError):
+            return None
+        return attempts if attempts >= 0 else None
+
+    def _retry_attempts_or_block(
+        self, value: Any, scope: Literal["claim", "deferred-window"]
+    ) -> int:
+        """Keep unknown retry history from being treated as a fresh attempt."""
+        attempts = self._parse_retry_attempts(value)
+        if attempts is not None:
+            return attempts
+        self.helper.connector_logger.warning(
+            "Invalid RansomLook retry count; blocking work", meta={"scope": scope}
+        )
+        return self.config.ransomlook.max_claim_retries
 
     @staticmethod
     def _error_kind(exc: BaseException) -> str:
@@ -1424,6 +1559,7 @@ class RansomLookConnector:
                 indexed_post,
                 ["request-budget"],
                 pending_claims.get(state_key),
+                attempted=False,
             )
 
     def _try_create_group_notes(
@@ -2561,31 +2697,52 @@ class RansomLookConnector:
             result.pop(key, None)
         for window in cycle.deferred_windows:
             key = self._deferred_window_key(window.start, window.end)
-            previous = (
-                cycle.deferred_window_metadata.get(key)
-                or current.get(key)
-                or result.get(key)
-                or {}
+            previous = current.get(key) or result.get(key) or {}
+            inherited = cycle.deferred_window_metadata.get(key)
+            if inherited:
+                try:
+                    inherited_key = self._deferred_window_key(
+                        inherited.get("start"), inherited.get("end")
+                    )
+                except (TypeError, ValueError):
+                    inherited_key = None
+                if inherited_key == key:
+                    previous = inherited
+            capacity_only = window.reason in self.CAPACITY_WINDOW_REASONS
+            previous_attempts = self._retry_attempts_or_block(
+                previous.get("attempts", 0), "deferred-window"
             )
             attempts = min(
                 self.config.ransomlook.max_claim_retries,
-                int(previous.get("attempts", 0)) + 1,
+                previous_attempts + int(not capacity_only),
             )
-            first_failed_at = previous.get("first_failed_at")
-            if not isinstance(first_failed_at, str):
+            first_failed_at = (
+                previous.get("first_failed_at") if previous_attempts else None
+            )
+            if capacity_only:
+                if not isinstance(first_failed_at, str):
+                    first_failed_at = None
+                else:
+                    try:
+                        self.converter.parse_timestamp(first_failed_at)
+                    except (TypeError, ValueError, OverflowError):
+                        first_failed_at = None
+            if not capacity_only and not isinstance(first_failed_at, str):
                 first_failed_at = now.isoformat()
             status = (
                 "blocked"
-                if attempts >= self.config.ransomlook.max_claim_retries
+                if previous.get("status") == "blocked"
+                or attempts >= self.config.ransomlook.max_claim_retries
                 else "pending"
             )
-            try:
-                if now - self.converter.parse_timestamp(first_failed_at) >= timedelta(
-                    days=self.config.ransomlook.retry_max_age_days
-                ):
-                    status = "blocked"
-            except (TypeError, ValueError):
-                first_failed_at = now.isoformat()
+            if not capacity_only:
+                try:
+                    if now - self.converter.parse_timestamp(
+                        first_failed_at
+                    ) >= timedelta(days=self.config.ransomlook.retry_max_age_days):
+                        status = "blocked"
+                except (TypeError, ValueError, OverflowError):
+                    first_failed_at = now.isoformat()
             start_date = self._canonical_deferred_date(window.start)
             end_date = self._canonical_deferred_date(window.end)
             result[key] = {
@@ -2596,11 +2753,83 @@ class RansomLookConnector:
                 "first_failed_at": first_failed_at,
                 "status": status,
             }
+        self._coalesce_capacity_windows(result)
+        if self._recovery is not None or any(
+            record.get("status") == "pending"
+            and record.get("reason") in self.CAPACITY_WINDOW_REASONS
+            for record in result.values()
+        ):
+            pending_count = sum(
+                record.get("status") == "pending" for record in result.values()
+            )
+            limit = self.config.ransomlook.max_pending_claims
+            if pending_count > limit:
+                self.helper.connector_logger.warning(
+                    "RansomLook deferred window capacity exhausted",
+                    {"limit": limit, "pending_windows": pending_count},
+                )
+                raise RecoveryCapacityError(
+                    "Deferred RansomLook windows exceed the retry state limit "
+                    f"(pending={pending_count}, limit={limit})"
+                )
         return self._compact_retry_records(
             result,
             self.config.ransomlook.max_pending_claims,
             "deferred-window",
         )
+
+    def _coalesce_capacity_windows(self, result: dict[str, dict[str, Any]]) -> None:
+        """Merge eligible capacity windows in place while preserving retry history."""
+        # Preserve subdivision boundaries: merging can recreate an oversized parent.
+        candidates: list[tuple[date, date, str]] = []
+        for key, record in result.items():
+            attempts = self._parse_retry_attempts(record.get("attempts"))
+            if attempts is not None:
+                record["attempts"] = attempts
+            if (
+                record.get("status") == "pending"
+                and attempts == 0
+                and record.get("reason") in self.CAPACITY_WINDOW_REASONS
+                and record.get("reason") != POST_SUBDIVISION_BUDGET_EXHAUSTED
+            ):
+                try:
+                    # Legacy boundaries can be timestamps whose UTC date differs.
+                    start = self.converter.parse_timestamp(record["start"]).date()
+                    end = self.converter.parse_timestamp(record["end"]).date()
+                except (KeyError, TypeError, ValueError, OverflowError):
+                    continue
+                if start <= end:
+                    candidates.append((start, end, key))
+        candidates.sort()
+        groups: list[list[tuple[date, date, str]]] = []
+        group_end = None
+        for candidate in candidates:
+            if group_end is not None and (candidate[0] - group_end).days <= 1:
+                groups[-1].append(candidate)
+                group_end = max(group_end, candidate[1])
+            else:
+                groups.append([candidate])
+                group_end = candidate[1]
+        for group in groups:
+            if len(group) < 2:
+                continue
+            start = group[0][0].isoformat()
+            end = max(item[1] for item in group).isoformat()
+            merged_key = self._deferred_window_key(start, end)
+            group_keys = {item[2] for item in group}
+            if merged_key in result and merged_key not in group_keys:
+                continue
+            record = dict(result[group[0][2]])
+            # Keep the request-budget reason if any merged range had it.
+            if any(
+                result[key].get("reason") == self.REQUEST_BUDGET_WINDOW_REASON
+                for key in group_keys
+            ):
+                record["reason"] = self.REQUEST_BUDGET_WINDOW_REASON
+            record.update(start=start, end=end, attempts=0, first_failed_at=None)
+            for key in group_keys:
+                result.pop(key)
+            result[merged_key] = record
 
     def _next_route_registry(
         self,
@@ -2673,27 +2902,38 @@ class RansomLookConnector:
         now = datetime.now(timezone.utc)
         self._working_state = None
         self._unsafe_claim_cursor = False
+        self._recovery = None
         outcome = "failed"
         self.client.begin_run()
         self.metrics = RunMetrics()
         self._reset_evidence_budget()
         try:
-            start, end = self._window(now)
+            self._run_cache_namespace = self._cache_namespace()
+            state = self._load_state()
+            claims = state.get("claims")
+            if not isinstance(claims, dict):
+                raise ValueError(
+                    f"Invalid RansomLook claims state: {type(claims).__name__}"
+                )
+            self._recovery = RecoveryState.load(
+                claims.get("recovery"),
+                self._run_cache_namespace,
+                self.FETCH_CACHE_MAX_ENTRIES,
+            )
+            start, end = self._window(now, state, self._recovery)
             self.helper.connector_logger.info(
                 "Starting RansomLook import",
                 {"start": start.isoformat(), "end": end.isoformat()},
             )
-            state = self._load_state()
             self._working_state = deepcopy(state)
-            self._run_cache_namespace = self._cache_namespace()
             self._fetch_cache = self._load_fetch_cache(state.get("fetch_cache"))
             self.client.restore_cooldown(state.get("source_cooldown"))
             self.client.on_cooldown = self._persist_source_cooldown
             self.client.check_cooldown()
             self._working_state.pop("source_cooldown", None)
-            pending_claims = deepcopy(state["claims"].get("pending_claims", {}))
-            deferred_windows = deepcopy(state["claims"].get("deferred_windows", {}))
-            route_registry = deepcopy(state["claims"].get("route_registry", {}))
+            pending_claims = deepcopy(claims.get("pending_claims", {}))
+            deferred_windows = deepcopy(claims.get("deferred_windows", {}))
+            route_registry = deepcopy(claims.get("route_registry", {}))
             pending_group_records = deepcopy(
                 state["enrichment"].get("pending_groups", {})
             )
@@ -2714,9 +2954,57 @@ class RansomLookConnector:
                 route_registry,
             )
             next_claims = self._next_pending_claims(pending_claims, cycle)
-            next_deferred = self._next_deferred_windows(deferred_windows, cycle, now)
+            try:
+                next_deferred = self._next_deferred_windows(
+                    deferred_windows, cycle, now
+                )
+            except RecoveryCapacityError:
+                # Preserve the original backfill bounds even when none of the
+                # collected work can be checkpointed within the state limit.
+                if self._recovery is None:
+                    self._recovery = RecoveryState.create(
+                        self._run_cache_namespace,
+                        start,
+                        end,
+                        self.FETCH_CACHE_MAX_ENTRIES,
+                    )
+                    self._working_state["claims"]["recovery"] = self._recovery.export()
+                    self._save_state()
+                raise
             next_routes = self._next_route_registry(route_registry, cycle, now)
-            ledger = deepcopy(state["claims"].get("revision_ledger", {}))
+            completed_claims = (
+                cycle.processed_claim_keys - cycle.incomplete_claims.keys()
+            )
+            needs_recovery = self._unsafe_claim_cursor or any(
+                window.reason in self.CAPACITY_WINDOW_REASONS
+                for window in cycle.deferred_windows
+            )
+            if needs_recovery and self._recovery is None:
+                self._recovery = RecoveryState.create(
+                    self._run_cache_namespace, start, end, self.FETCH_CACHE_MAX_ENTRIES
+                )
+            recovery_receipts = {
+                key: cycle.claim_fingerprints[key]
+                for key in completed_claims
+                if key in cycle.claim_fingerprints
+            }
+            if self._recovery is not None:
+                # Validate before delivery without mutating committed receipts.
+                try:
+                    self._recovery.validate_stage(recovery_receipts)
+                except RecoveryCapacityError:
+                    self.helper.connector_logger.warning(
+                        "RansomLook recovery receipt capacity exhausted",
+                        {"limit": self.FETCH_CACHE_MAX_ENTRIES},
+                    )
+                    if claims.get("recovery") is None:
+                        self._working_state["claims"][
+                            "recovery"
+                        ] = self._recovery.export()
+                        self._save_state()
+                    raise
+
+            ledger = deepcopy(claims.get("revision_ledger", {}))
             if cycle.claims:
                 versioned_claims, staged_ledger = self._version_objects(
                     cycle.claims, ledger, now, retention_at=end
@@ -2735,9 +3023,8 @@ class RansomLookConnector:
                 message = "No new RansomLook intelligence found"
                 self.helper.connector_logger.info(message)
 
-            completed_claims = (
-                cycle.processed_claim_keys - cycle.incomplete_claims.keys()
-            )
+            if self._recovery is not None:
+                self._recovery.stage(recovery_receipts)
             self._save_fetch_cache(
                 "claims",
                 {
@@ -2769,10 +3056,32 @@ class RansomLookConnector:
                 "actor-profile",
             )
             claims_end = None if self._unsafe_claim_cursor else end
-            if claims_end is None:
+            if self._recovery is not None:
+                recovery_complete = (
+                    not self._unsafe_claim_cursor
+                    and not any(
+                        r.get("status") == "pending" for r in next_claims.values()
+                    )
+                    and not any(
+                        r.get("status") == "pending" for r in next_deferred.values()
+                    )
+                )
+                if recovery_complete and self._recovery.phase == "collect":
+                    self._recovery.begin_refresh()
+                    recovery_complete = False
+                if recovery_complete:
+                    self._working_state["claims"].pop("recovery", None)
+                else:
+                    claims_end = None
+                    self._working_state["claims"]["recovery"] = self._recovery.export()
+            if self._unsafe_claim_cursor:
                 self.helper.connector_logger.warning(
                     "Retaining RansomLook claims cursor because retry state overflowed",
                     {"retry_state_evictions": self.metrics.retry_state_evictions},
+                )
+            elif claims_end is None:
+                self.helper.connector_logger.info(
+                    "Retaining RansomLook claims cursor during bounded recovery"
                 )
             self._save_state(
                 claims_end=claims_end,
@@ -3144,6 +3453,9 @@ class RansomLookConnector:
             raw_pending_claims = {}
         pending_claims: dict[str, dict[str, Any]] = {}
         for _key, value in raw_pending_claims.items():
+            attempts = self._parse_retry_attempts(
+                value.get("attempts") if isinstance(value, dict) else None
+            )
             if (
                 not isinstance(value, dict)
                 or value.get("status") not in {"pending", "blocked"}
@@ -3152,10 +3464,10 @@ class RansomLookConnector:
                 or not isinstance(value.get("post_title"), str)
                 or not 0 < len(value["post_title"]) <= 1024
                 or normalized_timestamp(value.get("discovered")) is None
-                or not valid_attempts(value.get("attempts"))
+                or not valid_attempts(attempts)
             ):
                 continue
-            attempts = min(value["attempts"], self.config.ransomlook.max_claim_retries)
+            attempts = min(attempts, self.config.ransomlook.max_claim_retries)
             first_failed_at = normalized_timestamp(
                 value.get("first_failed_at"), optional=True
             )
@@ -3208,20 +3520,25 @@ class RansomLookConnector:
             raw_deferred = {}
         deferred_windows: dict[str, dict[str, Any]] = {}
         for _key, value in raw_deferred.items():
+            attempts = self._parse_retry_attempts(
+                value.get("attempts") if isinstance(value, dict) else None
+            )
             if (
                 not isinstance(value, dict)
                 or value.get("status") not in {"pending", "blocked"}
                 or normalized_timestamp(value.get("start")) is None
                 or normalized_timestamp(value.get("end")) is None
-                or not valid_attempts(value.get("attempts"))
+                or not valid_attempts(attempts)
             ):
                 continue
-            first_failed_at = normalized_timestamp(value.get("first_failed_at"))
-            if first_failed_at is None:
+            first_failed_at = normalized_timestamp(
+                value.get("first_failed_at"), optional=True
+            )
+            if value.get("first_failed_at") is not None and first_failed_at is None:
                 continue
             start_date = self._canonical_deferred_date(value.get("start"))
             end_date = self._canonical_deferred_date(value.get("end"))
-            attempts = min(value["attempts"], self.config.ransomlook.max_claim_retries)
+            attempts = min(attempts, self.config.ransomlook.max_claim_retries)
             key = self._deferred_window_key(start_date, end_date)
             deferred_windows[key] = {
                 "start": start_date,
@@ -3235,6 +3552,8 @@ class RansomLookConnector:
                     else value["status"]
                 ),
             }
+        if len(deferred_windows) > self.config.ransomlook.max_pending_claims:
+            self._coalesce_capacity_windows(deferred_windows)
         deferred_windows = self._compact_retry_records(
             deferred_windows,
             self.config.ransomlook.max_pending_claims,
@@ -3307,21 +3626,22 @@ class RansomLookConnector:
         for key, value in raw_pending_groups.items():
             if not isinstance(key, str):
                 continue
+            attempts = self._parse_retry_attempts(
+                value.get("attempts") if isinstance(value, dict) else None
+            )
             if (
                 isinstance(value, dict)
                 and isinstance(value.get("name"), str)
                 and 0 < len(value["name"]) <= 512
                 and value.get("status") in {"pending", "blocked"}
-                and valid_attempts(value.get("attempts"))
+                and valid_attempts(attempts)
             ):
                 first_failed_at = normalized_timestamp(
                     value.get("first_failed_at"), optional=True
                 )
                 if value.get("first_failed_at") is not None and first_failed_at is None:
                     continue
-                attempts = min(
-                    value["attempts"], self.config.ransomlook.max_enrichment_retries
-                )
+                attempts = min(attempts, self.config.ransomlook.max_enrichment_retries)
                 pending_groups[key] = {
                     "name": value["name"],
                     "attempts": attempts,

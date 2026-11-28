@@ -11,6 +11,10 @@ from urllib.parse import quote
 import requests
 from pycti import OpenCTIConnectorHelper
 
+POST_RECORD_BUDGET_EXHAUSTED = "post collection record budget exhausted"
+POST_REQUEST_BUDGET_EXHAUSTED = "post collection request budget exhausted"
+POST_SUBDIVISION_BUDGET_EXHAUSTED = "post subdivision budget exhausted"
+
 
 class RansomLookAPIError(RuntimeError):
     """Represent a normalized failure while querying the RansomLook API."""
@@ -51,6 +55,7 @@ class RansomLookCycleBudgetExhausted(RuntimeError):
     def __init__(self, *args: object) -> None:
         super().__init__(*args)
         self.transport_reason: str | None = None
+        self.source_failure = False
 
 
 class RansomLookPostWindowTooLarge(RansomLookAPIError):
@@ -208,25 +213,53 @@ class RansomLookAPIClient:
                 self._COOLDOWN_MESSAGE.format(self.retry_not_before.isoformat())
             )
 
-    def _defer_source(self, response: requests.Response, path: str) -> None:
-        now = datetime.now(timezone.utc)
-        value = response.headers.get("Retry-After")
-        deadline = None
+    @staticmethod
+    def _retry_after_deadline(value: str | None, now: datetime) -> datetime | None:
+        """Parse a usable deadline.
+
+        Zero seconds returns ``now``; an HTTP date must be later than ``now``.
+        Callers may require a future deadline depending on the response status.
+        """
+        if now.utcoffset() is None:
+            raise ValueError("RansomLook retry reference time must be timezone-aware")
         if value is not None:
             try:
                 seconds = int(value)
                 if seconds >= 0:
-                    deadline = now + timedelta(seconds=seconds)
+                    return now + timedelta(seconds=seconds)
             except (ValueError, TypeError, OverflowError):
                 try:
                     parsed = parsedate_to_datetime(value)
                     if parsed.utcoffset() is not None:
                         deadline = parsed.astimezone(timezone.utc)
+                        if deadline > now:
+                            return deadline
                 except (TypeError, ValueError, OverflowError):
                     pass
-        self.retry_not_before = deadline or now + timedelta(
-            seconds=self._DEFAULT_COOLDOWN_SECONDS
-        )
+        return None
+
+    def _defer_source(
+        self,
+        response: requests.Response,
+        path: str,
+        deadline: datetime | None = None,
+    ) -> None:
+        if deadline is None:
+            now = datetime.now(timezone.utc)
+            parsed_deadline = self._retry_after_deadline(
+                response.headers.get("Retry-After"), now
+            )
+            proposed_deadline = parsed_deadline or now + timedelta(
+                seconds=self._DEFAULT_COOLDOWN_SECONDS
+            )
+            retry_source = "retry_after" if parsed_deadline is not None else "default"
+        else:
+            if deadline.utcoffset() is None:
+                raise ValueError("RansomLook cooldown deadline must be timezone-aware")
+            proposed_deadline = deadline.astimezone(timezone.utc)
+            retry_source = "retry_after"
+        if self.retry_not_before is None or proposed_deadline > self.retry_not_before:
+            self.retry_not_before = proposed_deadline
         category = self._endpoint_category(path)
         if self.on_cooldown is not None:
             try:
@@ -238,9 +271,7 @@ class RansomLookAPIClient:
                         "status_code": response.status_code,
                         "endpoint": category,
                         "retry_not_before": self.retry_not_before.isoformat(),
-                        "retry_source": (
-                            "retry_after" if deadline is not None else "default"
-                        ),
+                        "retry_source": retry_source,
                         "request_attempts": self.request_attempts,
                     },
                 )
@@ -251,7 +282,7 @@ class RansomLookAPIClient:
             self._COOLDOWN_MESSAGE.format(self.retry_not_before.isoformat()),
             status_code=response.status_code,
             endpoint=category,
-            retry_source="retry_after" if deadline is not None else "default",
+            retry_source=retry_source,
         )
 
     @property
@@ -336,6 +367,13 @@ class RansomLookAPIClient:
                         )
                     if response.status_code == 429:
                         self._defer_source(response, normalized_path)
+                    if response.status_code == 503:
+                        now = datetime.now(timezone.utc)
+                        deadline = self._retry_after_deadline(
+                            response.headers.get("Retry-After"), now
+                        )
+                        if deadline is not None and deadline > now:
+                            self._defer_source(response, normalized_path, deadline)
                     if response.status_code == 403 and not optional_capability:
                         resource = json.dumps(
                             [normalized_path, params], sort_keys=True, default=str
@@ -406,6 +444,7 @@ class RansomLookAPIClient:
             raise
         except RansomLookCycleBudgetExhausted as exc:
             exc.transport_reason = self._transport_reason(last_error)
+            exc.source_failure = last_error is not None
             raise
         except RansomLookAPIError as exc:
             self.helper.connector_logger.debug(
@@ -567,20 +606,34 @@ class RansomLookAPIClient:
                     DeferredPostWindow(
                         start.date().isoformat(),
                         end.date().isoformat(),
-                        "post collection record budget exhausted",
+                        POST_RECORD_BUDGET_EXHAUSTED,
                     )
                 ],
             )
         subdivisions = 0
+        completed_any = False
+        budget_exhausted = False
 
         def fetch_range(window_start: date, window_end: date) -> None:
-            nonlocal posts, subdivisions
+            nonlocal posts, subdivisions, completed_any, budget_exhausted
+            if len(posts) >= collection_limit or budget_exhausted:
+                reason = (
+                    POST_REQUEST_BUDGET_EXHAUSTED
+                    if budget_exhausted
+                    else POST_RECORD_BUDGET_EXHAUSTED
+                )
+                deferred.append(
+                    DeferredPostWindow(
+                        window_start.isoformat(), window_end.isoformat(), reason
+                    )
+                )
+                return
             if subdivisions >= self.max_pages:
                 deferred.append(
                     DeferredPostWindow(
                         window_start.isoformat(),
                         window_end.isoformat(),
-                        "post subdivision budget exhausted",
+                        POST_SUBDIVISION_BUDGET_EXHAUSTED,
                     )
                 )
                 return
@@ -599,11 +652,32 @@ class RansomLookAPIClient:
                 validated = [self._evidence_record(post, "posts") for post in chunk]
                 candidate_posts = self._deduplicate_posts([*posts, *validated])
                 if len(candidate_posts) > collection_limit:
+                    if window_start == window_end:
+                        # The response fits max_records; only this run's remaining
+                        # collection quota prevents it from being accepted.
+                        deferred.append(
+                            DeferredPostWindow(
+                                window_start.isoformat(),
+                                window_end.isoformat(),
+                                POST_RECORD_BUDGET_EXHAUSTED,
+                            )
+                        )
+                        return
                     raise RansomLookPostWindowTooLarge(
                         "RansomLook posts collection exceeds the cycle record limit"
                     )
-            except RansomLookCycleBudgetExhausted:
-                raise
+            except RansomLookCycleBudgetExhausted as exc:
+                if not completed_any or exc.source_failure or exc.transport_reason:
+                    raise
+                budget_exhausted = True
+                deferred.append(
+                    DeferredPostWindow(
+                        window_start.isoformat(),
+                        window_end.isoformat(),
+                        POST_REQUEST_BUDGET_EXHAUSTED,
+                    )
+                )
+                return
             except (RansomLookPostWindowTooLarge, RansomLookAPIError) as exc:
                 oversize = isinstance(exc, RansomLookPostWindowTooLarge) or any(
                     marker in str(exc) for marker in ("size limit", "record limit")
@@ -625,6 +699,7 @@ class RansomLookAPIClient:
                 fetch_range(midpoint + timedelta(days=1), window_end)
                 return
             posts = candidate_posts
+            completed_any = True
 
         window_start = start.date()
         end_date = end.date()
