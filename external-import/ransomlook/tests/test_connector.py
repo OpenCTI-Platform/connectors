@@ -1976,6 +1976,15 @@ def test_run_and_terminate_delegates_to_sdk_scheduler():
     )
 
 
+def test_empty_delivery_does_not_create_work():
+    connector = make_connector()
+
+    with pytest.raises(ValueError, match="contains no objects"):
+        connector._deliver_objects([], "empty")
+
+    connector.helper.api.work.initiate_work.assert_not_called()
+
+
 def test_large_logical_delivery_uses_bounded_helper_sends_and_fails_atomically():
     connector = make_connector(max_objects_per_bundle=500)
     objects = [SimpleNamespace(id=f"object--{index}") for index in range(1441)]

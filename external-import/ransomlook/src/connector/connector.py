@@ -3376,6 +3376,8 @@ class RansomLookConnector:
 
     def _deliver_objects(self, objects: list[Any], name: str) -> tuple[str | None, int]:
         """Deliver one atomic work unit and close its work item."""
+        if not objects:
+            raise ValueError("RansomLook logical delivery contains no objects")
         work_id = self.helper.api.work.initiate_work(
             self.helper.connect_id, name, is_multipart=True
         )
