@@ -19,6 +19,37 @@ def window_record(start="2026-01-01", end="2026-01-01"):
     return {"status": "pending", "start": start, "end": end}
 
 
+@pytest.mark.parametrize(
+    "window,batch,expected",
+    [
+        (None, PostBatch([], []), True),
+        (window_record("2026-01-01", "2026-01-02"), PostBatch([], []), True),
+        (window_record(), PostBatch([], []), False),
+        (
+            None,
+            PostBatch(
+                [],
+                [DeferredPostWindow("2026-01-02", "2026-01-02", "budget")],
+            ),
+            False,
+        ),
+        (None, [], False),
+    ],
+)
+def test_full_window_scanned_requires_complete_index_batch(window, batch, expected):
+    connector = make_connector(enrich_actor_profiles=False)
+    connector._recovery = object()
+    connector.client.get_posts = MagicMock(return_value=batch)
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    end = datetime(2026, 1, 2, tzinfo=timezone.utc)
+
+    cycle = connector._collect_cycle(
+        start, end, {}, deferred_windows={"old": window} if window else {}
+    )
+
+    assert cycle.full_window_scanned is expected
+
+
 @pytest.mark.parametrize("deferred", [False, True])
 def test_first_range_budget_exhaustion_without_returned_progress_propagates(deferred):
     connector = make_connector(enrich_actor_profiles=False)

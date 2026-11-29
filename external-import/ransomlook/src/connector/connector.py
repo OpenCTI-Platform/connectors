@@ -18,6 +18,7 @@ from connector.api_client import (
     POST_REQUEST_BUDGET_EXHAUSTED,
     POST_SUBDIVISION_BUDGET_EXHAUSTED,
     DeferredPostWindow,
+    PostBatch,
     RansomLookAPIClient,
     RansomLookAPIError,
     RansomLookCapabilityUnavailable,
@@ -61,6 +62,7 @@ class CollectionCycle:
     route_registry_updates: dict[str, dict[str, Any]] = field(default_factory=dict)
     deferred_window_metadata: dict[str, dict[str, Any]] = field(default_factory=dict)
     claim_fingerprints: dict[str, str] = field(default_factory=dict)
+    full_window_scanned: bool = False
 
 
 @dataclass
@@ -461,6 +463,8 @@ class RansomLookConnector:
         deferred_metadata: dict[str, dict[str, Any]] = {}
         resolved_deferred: set[str] = set()
         successful_ranges: set[tuple[str, str]] = set()
+        normal_range = (start.date().isoformat(), end.date().isoformat())
+        full_window_scanned = False
         # Budget exceptions carry no partial batch; only returned ranges count.
         attempted_ranges: set[tuple[str, str]] = set()
         index_budget_exhausted = False
@@ -517,10 +521,14 @@ class RansomLookConnector:
                     ] = dict(record)
             else:
                 successful_ranges.add((retry_start_date, retry_end_date))
+                if (
+                    isinstance(retry_batch, PostBatch)
+                    and (retry_start_date, retry_end_date) == normal_range
+                ):
+                    full_window_scanned = True
             if index_budget_exhausted:
                 break
 
-        normal_range = (start.date().isoformat(), end.date().isoformat())
         resume_deferred = self._recovery is not None and bool(active_deferred)
         if normal_range not in successful_ranges and not resume_deferred:
             normal_budget = max(0, record_limit - pending_quota - len(posts))
@@ -552,6 +560,8 @@ class RansomLookConnector:
                     if hasattr(batch, "posts") and hasattr(batch, "deferred_windows"):
                         posts.extend(batch.posts)
                         newly_deferred.extend(batch.deferred_windows)
+                        if isinstance(batch, PostBatch) and not batch.deferred_windows:
+                            full_window_scanned = True
                     else:  # compatibility for isolated adapters and test doubles
                         posts.extend(batch)
         unique_deferred = {
@@ -1077,6 +1087,7 @@ class RansomLookConnector:
             route_updates,
             deferred_metadata,
             claim_fingerprints,
+            full_window_scanned,
         )
 
     @staticmethod
@@ -2926,6 +2937,17 @@ class RansomLookConnector:
                 {"start": start.isoformat(), "end": end.isoformat()},
             )
             self._working_state = deepcopy(state)
+            if self._unsafe_claim_cursor:
+                if self._recovery is None:
+                    self._recovery = RecoveryState.create(
+                        self._run_cache_namespace,
+                        start,
+                        end,
+                        self.FETCH_CACHE_MAX_ENTRIES,
+                    )
+                elif self._recovery.phase == "refresh":
+                    self._recovery.resweep_required = True
+                self._working_state["claims"]["recovery"] = self._recovery.export()
             self._fetch_cache = self._load_fetch_cache(state.get("fetch_cache"))
             self.client.restore_cooldown(state.get("source_cooldown"))
             self.client.on_cooldown = self._persist_source_cooldown
@@ -3057,6 +3079,8 @@ class RansomLookConnector:
             )
             claims_end = None if self._unsafe_claim_cursor else end
             if self._recovery is not None:
+                if self._unsafe_claim_cursor and self._recovery.phase == "refresh":
+                    self._recovery.resweep_required = True
                 recovery_complete = (
                     not self._unsafe_claim_cursor
                     and not any(
@@ -3069,6 +3093,11 @@ class RansomLookConnector:
                 if recovery_complete and self._recovery.phase == "collect":
                     self._recovery.begin_refresh()
                     recovery_complete = False
+                elif recovery_complete and self._recovery.resweep_required:
+                    self._recovery.resweep_required = False
+                    # A complete scan after the last eviction satisfies the
+                    # resweep; deferred-only or partial scans do not.
+                    recovery_complete = cycle.full_window_scanned
                 if recovery_complete:
                     self._working_state["claims"].pop("recovery", None)
                 else:

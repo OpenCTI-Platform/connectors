@@ -52,6 +52,7 @@ class RecoveryState:
         self.namespace = namespace
         self.limit = limit
         self.phase = "collect"
+        self.resweep_required = False
         self._receipts: dict[str, dict[str, str]] = {}
 
     @classmethod
@@ -68,6 +69,8 @@ class RecoveryState:
         timezone-aware ``start`` and ``end`` timestamps, a ``phase`` of
         ``collect`` or ``refresh``, and ``receipts`` mapping lowercase SHA-256
         keys to dicts with a lowercase SHA-256 ``fingerprint`` and ``phase``.
+        An optional boolean ``resweep_required`` records an unfinished rescan;
+        legacy refresh states without it require a rescan.
         Timestamps are normalized to UTC. Invalid bounds, digests, phases, or
         receipts fail closed; receipts exceeding ``limit`` raise a capacity error.
         A namespace change retains the bounds but resets validated receipts and phase.
@@ -86,6 +89,9 @@ class RecoveryState:
         receipts = raw.get("receipts")
         if phase not in ("collect", "refresh") or not isinstance(receipts, dict):
             raise RecoveryStateError("Invalid recovery phase or receipts")
+        resweep_required = raw.get("resweep_required", phase == "refresh")
+        if not isinstance(resweep_required, bool):
+            raise RecoveryStateError("Invalid recovery resweep requirement")
         if len(receipts) > limit:
             raise RecoveryCapacityError("Recovery receipt limit exceeded")
         for key, receipt in receipts.items():
@@ -102,6 +108,7 @@ class RecoveryState:
                 "phase": receipt["phase"],
             }
         recovery.phase = phase
+        recovery.resweep_required = resweep_required
         if original_namespace != namespace:
             return cls(namespace, recovery.start, recovery.end, limit)
         return recovery
@@ -144,5 +151,6 @@ class RecoveryState:
             "start": self.start.isoformat(),
             "end": self.end.isoformat(),
             "phase": self.phase,
+            "resweep_required": self.resweep_required,
             "receipts": {key: dict(value) for key, value in self._receipts.items()},
         }

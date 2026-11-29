@@ -68,6 +68,20 @@ def test_export_is_independent_of_state():
     assert state.matches(FIRST, FINGERPRINT)
 
 
+def test_resweep_requirement_survives_restart_and_legacy_refresh_is_reswept():
+    state = RecoveryState.create(NAMESPACE, START, END, 1)
+    state.begin_refresh()
+    state.resweep_required = True
+    assert RecoveryState.load(state.export(), NAMESPACE, 1).resweep_required
+
+    legacy = state.export()
+    del legacy["resweep_required"]
+    assert RecoveryState.load(legacy, NAMESPACE, 1).resweep_required
+
+    legacy["phase"] = "collect"
+    assert not RecoveryState.load(legacy, NAMESPACE, 1).resweep_required
+
+
 @pytest.mark.parametrize(
     "field,value",
     [
@@ -75,6 +89,7 @@ def test_export_is_independent_of_state():
         ("start", "2026-01-01T00:00:00"),
         ("end", "2025-01-01T00:00:00+00:00"),
         ("phase", "unknown"),
+        ("resweep_required", "false"),
         ("receipts", {FIRST: {"fingerprint": FINGERPRINT, "phase": "refresh"}}),
         ("receipts", {FIRST: {"fingerprint": "bad", "phase": "collect"}}),
     ],
