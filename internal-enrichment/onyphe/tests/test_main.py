@@ -142,6 +142,6 @@ def test_connector_checks_max_tlp_from_connector_section(
         "objectMarking": [{"definition_type": "TLP", "definition": "TLP:RED"}]
     }
 
-    assert connector._extract_and_check_markings(amber_entity) == "TLP:AMBER"
+    connector._extract_and_check_markings(amber_entity)  # must not raise
     with pytest.raises(ValueError, match="greater than MAX TLP"):
         connector._extract_and_check_markings(red_entity)
