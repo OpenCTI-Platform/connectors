@@ -1,0 +1,15 @@
+services:
+  connector-recorded-future-risk-lists:
+    image: opencti/connector-recorded-future-risk-lists:latest
+    environment:
+      - OPENCTI_URL=http://localhost
+      - OPENCTI_TOKEN=ChangeMe
+      - CONNECTOR_ID=ChangeMe
+      # - CONNECTOR_DURATION_PERIOD=PT6H
+      - RECORDED_FUTURE_RISK_LISTS_TOKEN=ChangeMe
+      # - RECORDED_FUTURE_RISK_LISTS_TLP=amber+strict
+      # - RECORDED_FUTURE_RISK_LISTS_RISK_LISTS=ip,domain,url,hash,vulnerability
+      # - RECORDED_FUTURE_RISK_LISTS_RISK_LIST_THRESHOLD=70
+      # - RECORDED_FUTURE_RISK_LISTS_RISKRULES_AS_LABEL=false
+      # - RECORDED_FUTURE_RISK_LISTS_RISKLIST_RELATED_ENTITIES=Malware,Threat Actor,MitreAttackIdentifier
+    restart: always

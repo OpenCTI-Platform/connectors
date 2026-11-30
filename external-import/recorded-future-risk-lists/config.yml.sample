@@ -1,0 +1,17 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  id: 'ChangeMe'
+  name: 'Recorded Future Risk Lists' # optional
+  log_level: 'error' # optional
+  duration_period: 'PT6H' # optional, ISO-8601 duration between two runs (default: 'PT6H')
+
+recorded_future_risk_lists:
+  token: 'ChangeMe'
+  tlp: 'amber+strict' # optional (default: 'amber+strict')
+  risk_lists: 'ip,domain,url,hash,vulnerability' # optional (default: all)
+  risk_list_threshold: 70 # optional, minimum risk score (default: 70)
+  riskrules_as_label: false # optional (default: false)
+  risklist_related_entities: 'Malware,Threat Actor,MitreAttackIdentifier' # optional (default: all)

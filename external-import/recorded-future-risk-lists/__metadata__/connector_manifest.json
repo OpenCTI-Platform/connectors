@@ -1,0 +1,27 @@
+{
+  "title": "Recorded Future Risk Lists",
+  "slug": "recorded-future-risk-lists",
+  "description": "Imports the Recorded Future Risk Lists (IP, Domain, URL, Hash and Vulnerability) as indicators, observables and vulnerabilities, with their risk score, triggered risk rules and related Malware, Threat Actors and MITRE ATT&CK techniques.\n\nThe lists are read from the Recorded Future Fusion v3 files API. A list whose file did not change since the last run is not downloaded again, and the others are sent in batched bundles, one OpenCTI work per list.\n\nThis connector runs separately from the Recorded Future connector, which keeps importing Analyst Notes, Alerts, Playbook Alerts and Threat Maps.",
+  "short_description": "Imports the Recorded Future Risk Lists (IP, Domain, URL, Hash, Vulnerability) from the Fusion v3 API, as indicators and vulnerabilities with their risk score and related threats.",
+  "logo": "external-import/recorded-future-risk-lists/__metadata__/logo.png",
+  "use_cases": [
+    "Detection & Response Enablement",
+    "Vulnerability & Exploit Awareness"
+  ],
+  "solution_categories": [
+    "Threat Intelligence Feed"
+  ],
+  "license_type": "Commercial",
+  "contact": null,
+  "verified": false,
+  "last_verified_date": null,
+  "playbook_supported": false,
+  "max_confidence_level": 55,
+  "support_version": ">=6.8.12",
+  "subscription_link": "https://www.recordedfuture.com/get-started",
+  "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/recorded-future-risk-lists",
+  "manager_supported": true,
+  "container_version": "rolling",
+  "container_image": "opencti/connector-recorded-future-risk-lists",
+  "container_type": "EXTERNAL_IMPORT"
+}
