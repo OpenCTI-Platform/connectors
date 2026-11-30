@@ -14,6 +14,8 @@ Architecture::
         └── WorkManager              → context manager: open work → send → close work
 """
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Generic, cast
 
@@ -25,9 +27,37 @@ from connectors_sdk.connectors.external_import.base_data_processor import (
 from connectors_sdk.connectors.external_import.report_connector_errors import (
     report_connector_errors,
 )
+from connectors_sdk.exceptions.error_store import ErrorStore
 from connectors_sdk.logger._class_logger import _ClassLoggerMixin
 from connectors_sdk.states.states import ExternalImportConnectorState
 from pycti import OpenCTIConnectorHelper
+from pydantic import BaseModel
+
+
+@contextmanager
+def _restore_state_on_error(state: BaseModel) -> Iterator[None]:
+    """Undo the changes made to ``state`` in the block if the block raises.
+
+    Declared fields and extra fields are put back as they were before the block,
+    and the extra fields added in the block are removed. The exception is
+    re-raised. Private attributes (such as the pycti helper) are not touched.
+
+    Args:
+        state: The connector state, shared by every data processor.
+
+    Yields:
+        Nothing: the block runs with the state as it is.
+    """
+    snapshot = state.model_dump()
+    try:
+        yield
+    except Exception:
+        # Extra fields added in the block are removed, the others are put back
+        for name in set(state.model_extra or {}) - set(snapshot):
+            delattr(state, name)
+        for name, value in snapshot.items():
+            setattr(state, name, value)
+        raise
 
 
 class ExternalImportConnector(_ClassLoggerMixin, Generic[SettingsT, StateT]):
@@ -39,7 +69,8 @@ class ExternalImportConnector(_ClassLoggerMixin, Generic[SettingsT, StateT]):
     - Scheduling (periodic execution via ``schedule_process``)
     - Error reporting: the errors of each run are reported to OpenCTI (see
       ``report_connector_errors``)
-    - Running one or more ``BaseDataProcessor`` instances
+    - Running one or more ``BaseDataProcessor`` instances. A failing processor
+      does not stop the next ones
 
     The ``OpenCTIConnectorHelper`` is created lazily in ``_init_dependencies()``
     (called by ``start()``), so the connector can be instantiated without
@@ -131,6 +162,28 @@ class ExternalImportConnector(_ClassLoggerMixin, Generic[SettingsT, StateT]):
             )
             processor.post_init()
 
+    def _run_data_processors(self) -> None:
+        """Run the connector's data processors, one after the other.
+
+        A failing processor does not stop the next ones. Its error is logged and
+        recorded in the ``ErrorStore``, so that it is reported to OpenCTI, and its
+        changes to the state are undone. The changes of the other processors are
+        kept.
+        """
+        for processor in self.data_processors:
+            try:
+                with _restore_state_on_error(self.state):
+                    processor.process()
+            except Exception as err:
+                self.logger.exception(
+                    "Data processor failed",
+                    meta={
+                        "data_processor": type(processor).__name__,
+                        "error": str(err),
+                    },
+                )
+                ErrorStore().record_error(err)
+
     def callback(self) -> None:
         """Main processing method for the connector.
 
@@ -138,7 +191,11 @@ class ExternalImportConnector(_ClassLoggerMixin, Generic[SettingsT, StateT]):
 
         1. Load the connector state from OpenCTI
         2. Run each ``BaseDataProcessor`` inside its ``WorkManager`` context
-        3. Update state with ``last_run``
+        3. Update state with ``last_run`` and save it on OpenCTI
+
+        A processor that raises does not stop the next ones: its error is logged
+        and recorded in the ``ErrorStore``, and its changes to the state are undone
+        (see ``_run_data_processors()``).
 
         ``start()`` gives this method to pycti through ``report_connector_errors``,
         which reports the errors of each run to OpenCTI. An error that escapes this
@@ -164,8 +221,7 @@ class ExternalImportConnector(_ClassLoggerMixin, Generic[SettingsT, StateT]):
             self.logger.info("Connector has never run before")
 
         self.logger.info("Running connector's data processors")
-        for processor in self.data_processors:
-            processor.process()
+        self._run_data_processors()
 
         self.state.last_run = datetime.now(tz=timezone.utc)
         self.state.save()
@@ -173,11 +229,12 @@ class ExternalImportConnector(_ClassLoggerMixin, Generic[SettingsT, StateT]):
             "Connector's state saved on OpenCTI",
             meta={"state": self.state.to_json()},
         )
-
         self.logger.info(
-            "Connector's run completed, 'last_run' datetime stored in state",
+            "Connector's 'last_run' datetime stored in state",
             meta={"last_run": self.state.last_run.isoformat()},
         )
+
+        self.logger.info("Connector's run completed")
 
     def start(self) -> None:
         """Start the connector with scheduled execution.

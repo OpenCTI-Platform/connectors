@@ -1,5 +1,6 @@
 # pragma: no cover
 # type: ignore
+import logging
 from datetime import datetime, timezone
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -168,11 +169,12 @@ class TestExternalImportConnector:
 
     @patch(PATCH_HELPER)
     def test_callback_success(
-        self, mock_helper_cls: MagicMock, mock_settings: MagicMock
+        self, mock_helper_cls: MagicMock, mock_settings: MagicMock, caplog
     ):
         helper = _make_helper_mock()
         mock_helper_cls.return_value = helper
         state = _make_state_mock()
+        caplog.set_level(logging.INFO)
 
         proc = DummyProcessor()
         connector = ExternalImportConnector(
@@ -184,6 +186,7 @@ class TestExternalImportConnector:
         state.load.assert_called_once_with(force=True)
         state.save.assert_called_once()
         assert state.last_run is not None
+        assert caplog.records[-1].getMessage() == "Connector's run completed"
 
     @patch(PATCH_HELPER)
     def test_callback_with_last_run(
@@ -204,7 +207,28 @@ class TestExternalImportConnector:
         state.save.assert_called_once()
 
     @patch(PATCH_HELPER)
-    def test_callback_processor_error_ends_the_run(
+    def test_callback_processor_exception_is_logged(
+        self, mock_helper_cls: MagicMock, mock_settings: MagicMock, caplog
+    ):
+        mock_helper_cls.return_value = _make_helper_mock()
+        state = _make_state_mock()
+
+        connector = ExternalImportConnector(
+            settings=mock_settings, data_processors=[FailingProcessor()], state=state
+        )
+        connector._init_dependencies()
+        connector.callback()
+
+        [record] = [r for r in caplog.records if r.levelno == logging.ERROR]
+        assert record.getMessage() == "Data processor failed"
+        assert record.attributes == {
+            "data_processor": "FailingProcessor",
+            "error": "collect failed",
+        }
+        assert record.exc_info is not None
+
+    @patch(PATCH_HELPER)
+    def test_callback_failing_processor_does_not_stop_the_next_ones(
         self, mock_helper_cls: MagicMock, mock_settings: MagicMock
     ):
         helper = _make_helper_mock()
@@ -217,11 +241,108 @@ class TestExternalImportConnector:
             state=state,
         )
         connector._init_dependencies()
+        connector.callback()
 
-        with pytest.raises(RuntimeError, match="collect failed"):
-            connector.callback()
-        helper.send_stix2_bundle.assert_not_called()
-        state.save.assert_not_called()
+        helper.send_stix2_bundle.assert_called_once()
+
+    @patch(PATCH_HELPER)
+    def test_callback_failing_processor_discards_state_changes(
+        self, mock_helper_cls: MagicMock, mock_settings: MagicMock, caplog
+    ):
+        class CheckpointState(ExternalImportConnectorState):
+            cursor: str | None = None
+            pages: list[int] | None = None
+
+        class CheckpointProcessor(DummyProcessor):
+            """Move the checkpoints, as a processor does when it succeeds."""
+
+            def collect(self) -> list[str]:
+                self.state.cursor = "B"
+                return ["raw"]
+
+        class CheckpointThenFailProcessor(FailingProcessor):
+            """Change the state, then fail."""
+
+            def collect(self) -> Any:
+                self.state.cursor = "C"
+                self.state.pages.append(2)  # changed in place
+                self.state.legacy_key = "changed"  # extra field loaded from OpenCTI
+                self.state.new_key = "added"  # extra field added by the processor
+                raise RuntimeError("collect failed")
+
+        helper = _make_helper_mock()
+        helper.get_state.return_value = {
+            "cursor": "A",
+            "pages": [1],
+            "legacy_key": "x",
+        }
+        mock_helper_cls.return_value = helper
+        caplog.set_level(logging.INFO)
+
+        connector = ExternalImportConnector(
+            settings=mock_settings,
+            data_processors=[CheckpointProcessor(), CheckpointThenFailProcessor()],
+            state=CheckpointState(),
+        )
+        connector._init_dependencies()
+        connector.callback()
+
+        # Saved with the first processor's change, without the failing one's
+        helper.set_state.assert_called_once()
+        saved = helper.set_state.call_args.args[0]
+        assert saved["last_run"] is not None
+        assert {k: v for k, v in saved.items() if k != "last_run"} == {
+            "cursor": "B",
+            "pages": [1],
+            "legacy_key": "x",
+        }
+        assert caplog.records[-1].getMessage() == "Connector's run completed"
+
+    @patch(PATCH_HELPER)
+    def test_callback_records_an_unexpected_processor_error_as_it_is(
+        self, mock_helper_cls: MagicMock, mock_settings: MagicMock
+    ):
+        mock_helper_cls.return_value = _make_helper_mock()
+
+        connector = ExternalImportConnector(
+            settings=mock_settings,
+            data_processors=[FailingProcessor()],
+            state=_make_state_mock(),
+        )
+        connector._init_dependencies()
+        ErrorStore().start_recording()
+        connector.callback()
+
+        [error] = ErrorStore().stop_recording()
+        assert type(error) is RuntimeError
+        assert str(error) == "collect failed"
+
+    @patch(PATCH_HELPER)
+    def test_callback_records_a_raised_connector_error_once(
+        self, mock_helper_cls: MagicMock, mock_settings: MagicMock
+    ):
+        class ConnectorErrorProcessor(BaseDataProcessor):
+            work_name = "Source down"
+
+            def collect(self) -> Any:
+                raise ProviderApiServerError("source down")
+
+            def transform(self, data: Any) -> list[Any]:
+                return []
+
+        mock_helper_cls.return_value = _make_helper_mock()
+
+        connector = ExternalImportConnector(
+            settings=mock_settings,
+            data_processors=[ConnectorErrorProcessor()],
+            state=_make_state_mock(),
+        )
+        connector._init_dependencies()
+        ErrorStore().start_recording()
+        connector.callback()
+
+        [error] = ErrorStore().stop_recording()
+        assert type(error) is ProviderApiServerError
 
     @patch(PATCH_HELPER)
     def test_callback_handled_error_is_recorded_and_the_state_saved(
@@ -339,7 +460,7 @@ class TestExternalImportConnector:
         assert type(error) is ProviderApiServerError
 
     @patch(PATCH_HELPER)
-    def test_run_reports_the_error_to_pycti(
+    def test_run_reports_every_error_to_pycti(
         self, mock_helper_cls: MagicMock, mock_settings: MagicMock
     ):
         class SkipThenFailProcessor(DummyProcessor):
@@ -357,7 +478,7 @@ class TestExternalImportConnector:
 
         connector = ExternalImportConnector(
             settings=mock_settings,
-            data_processors=[SkipThenFailProcessor()],
+            data_processors=[SkipThenFailProcessor(), FailingProcessor()],
             state=_make_state_mock(),
         )
         connector.start()
@@ -368,6 +489,7 @@ class TestExternalImportConnector:
         assert [type(e) for e in exc_info.value.exceptions] == [
             DataConversionError,
             ProviderApiServerError,
+            RuntimeError,
         ]
 
     @patch(PATCH_HELPER)
