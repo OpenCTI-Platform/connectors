@@ -101,6 +101,7 @@ class ConnectorClient:
             except ProviderApiError as err:
                 if not self.config.urlhaus.community_configured:
                     raise
+                self.state.fell_back_to_community = True
                 # The message of a Spamhaus error holds no secret
                 self.helper.connector_logger.warning(
                     "[API] Spamhaus commercial API unavailable, "

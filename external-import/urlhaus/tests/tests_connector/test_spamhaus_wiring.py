@@ -148,6 +148,36 @@ def test_should_fall_back_from_the_checkpoint_when_commercial_mode_fails_mid_run
     assert urls == ["http://commercial.example/x", "http://community.example/x"]
 
 
+def test_should_keep_the_commercial_checkpoint_after_a_fallback_to_the_export():
+    connector = ConnectorURLhaus.__new__(ConnectorURLhaus)
+    connector.helper = MagicMock()
+    connector.helper.get_state.return_value = {"last_processed_entry": 100.0}
+    connector.state = ConnectorState()
+    connector.client = make_client(
+        auth_key=AUTH_KEY, spamhaus_username=USERNAME, spamhaus_password=PASSWORD
+    )
+    connector.client.state = connector.state
+    connector.config = connector.client.config
+
+    def pages():
+        yield [ITEM]
+        raise ProviderApiServerError("cannot answer")
+
+    connector.client.spamhaus = MagicMock()
+    connector.client.spamhaus.paginate.return_value = pages()
+    connector.client.session.get.return_value.text = CSV_BODY.replace(
+        "2026-01-01", "2026-03-01"
+    )
+    connector.converter_to_stix = MagicMock()
+
+    connector.process_message()
+
+    # Neither the page read before the failure nor the export moves the checkpoint
+    assert connector.state.last_processed_entry_new > 100.0
+    saved = connector.helper.set_state.call_args.args[0]
+    assert saved["last_processed_entry"] == 100.0
+
+
 def test_should_raise_the_credentials_hint_when_only_commercial_mode_is_set():
     client = make_client(spamhaus_username=USERNAME, spamhaus_password=PASSWORD)
     client.spamhaus = MagicMock()
