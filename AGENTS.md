@@ -127,8 +127,11 @@ persistence. A data processor only fetches and converts.
 - Skip and log (WARNING) a single item that fails to convert instead of
   failing the whole run, and advance a checkpoint only past items that
   converted.
-- State is saved once, after every processor succeeds. An exception in any
-  processor discards all checkpoints of that run.
+- A processor raises errors it cannot handle, it never swallows them. The base
+  class reports every error of the run to OpenCTI, and a failing processor
+  does not stop the next ones.
+- State is saved once, at the end of the run. The changes a failing processor
+  made to the state are undone; the other processors keep theirs.
 - State fields are JSON-friendly types (`str`, `int`, timezone-aware
   `datetime`, `None`) defaulting to `None`. State holds checkpoints, not a
   cache.
