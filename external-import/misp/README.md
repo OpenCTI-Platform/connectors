@@ -232,7 +232,7 @@ The errors of each run are reported to OpenCTI with the standard connector error
 |---|---|---|
 | API key rejected by MISP | `api.authentication` | The run fails until `MISP_KEY` is fixed |
 | MISP unreachable, TLS error, response cut off | `api.connection` | The run fails, the next run tries again |
-| Request timed out (`MISP_REQUEST_TIMEOUT`, 300 seconds by default) | `api.timeout` | The run fails, the next run tries again |
+| Request timed out (`MISP_REQUEST_TIMEOUT`) | `api.timeout` | The run fails, the next run tries again |
 | MISP refuses the search (e.g. a filter it does not accept) | `api.unknown` | The run fails |
 | MISP answers 5xx | `api.server` | The run fails, the next run tries again |
 | Batch that cannot be sent to OpenCTI | `octi.unreachable` | The run fails |
