@@ -8,6 +8,7 @@ from connectors_sdk.shared.spamhaus import SpamhausClient
 from external_import_connector.client_api import ConnectorClient
 from external_import_connector.connector import ConnectorState, ConnectorURLhaus
 from external_import_connector.settings import UrlhausConfig
+from pycti import __version__ as pycti_version
 
 AUTH_KEY = "community-auth-key"
 USERNAME = "analyst@example.com"
@@ -57,7 +58,9 @@ def test_should_create_the_spamhaus_client_with_an_explicit_user_agent():
     client = make_client(spamhaus_username=USERNAME, spamhaus_password=PASSWORD)
 
     assert isinstance(client.spamhaus, SpamhausClient)
-    assert client.spamhaus.session_headers == {"User-Agent": "OpenCTI-urlhaus/rolling"}
+    assert client.spamhaus.session_headers == {
+        "User-Agent": f"OpenCTI-urlhaus/{pycti_version}"
+    }
 
 
 def test_should_send_the_explicit_user_agent_when_downloading_the_community_export():
@@ -67,7 +70,7 @@ def test_should_send_the_explicit_user_agent_when_downloading_the_community_expo
         ConnectorState(),
     )
 
-    assert client.session.headers["User-Agent"] == "OpenCTI-urlhaus/rolling"
+    assert client.session.headers["User-Agent"] == f"OpenCTI-urlhaus/{pycti_version}"
 
 
 def test_should_import_from_spamhaus_when_commercial_credentials_are_set():

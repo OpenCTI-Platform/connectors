@@ -9,14 +9,15 @@ from connectors_sdk.exceptions.error import DataRetrievalError
 from connectors_sdk.shared.spamhaus import SpamhausClient
 from dateutil.parser import parse
 from external_import_connector.spamhaus_urls import SpamhausUrlsClient
+from pycti import __version__ as pycti_version
 
 # Seconds to wait for the server; the recent export is about 30 MB.
 REQUEST_TIMEOUT = 300
 # Short connector name and version of the explicit User-Agent sent on every
-# request (`OpenCTI-<connector>/<version>`); the version is the manifest's
-# `container_version`.
+# request (`OpenCTI-<connector>/<version>`); the version is the one of pycti,
+# as in the other abuse.ch connectors.
 USER_AGENT_NAME = "urlhaus"
-USER_AGENT_VERSION = "rolling"
+USER_AGENT_VERSION = pycti_version
 
 
 class ConnectorClient:
