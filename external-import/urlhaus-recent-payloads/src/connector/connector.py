@@ -116,6 +116,14 @@ class URLHausRecentPayloads:
                             f"Skipping {sha256} seen at {first_seen} as it is older than {last_first_seen}."
                         )
                         continue
+                # The payload is handled from here, imported or filtered out: both move
+                # the checkpoint, otherwise strict filters would keep `since` in place.
+                if (
+                    newest_first_seen_datetime is None
+                    or new_first_seen_datetime > newest_first_seen_datetime
+                ):
+                    newest_first_seen = first_seen
+                    newest_first_seen_datetime = new_first_seen_datetime
                 if self.skip_unknown_filetypes and file_type == "unknown":
                     self.helper.log_info(
                         f"Skipping {sha256} as it was an unknown file type."
@@ -187,13 +195,6 @@ class URLHausRecentPayloads:
                         fromId=response["id"],
                         toId=entities[0]["id"],
                     )
-                if (
-                    newest_first_seen_datetime is None
-                    or new_first_seen_datetime > newest_first_seen_datetime
-                ):
-                    newest_first_seen = first_seen
-                    newest_first_seen_datetime = new_first_seen_datetime
-
             # Saved once the batch is done: the checkpoint never moves past a payload
             # of this run that was not handled.
             if newest_first_seen is not None and (

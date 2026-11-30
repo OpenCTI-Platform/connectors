@@ -371,6 +371,32 @@ def test_checkpoint_never_moves_backwards(fake_client):
     assert client.paginate_calls[0][1]["since"] == "2026-11-19T09:00:00Z"
 
 
+def test_checkpoint_moves_past_payloads_the_filters_skip(fake_client):
+    connector = build(make_settings(**COMMERCIAL, skip_unknown_filetypes=True))
+    helper = connector.helper
+    helper.get_state.return_value = {"last_first_seen": "2026-11-19 09:00:00"}
+    (client,) = fake_client.instances
+    client.pages = [
+        [
+            {
+                **spamhaus_item(first_seen="2026-11-19T12:00:00Z"),
+                "file_type": "unknown",
+            },
+            {
+                **spamhaus_item(first_seen="2026-11-19T10:00:00Z"),
+                "file_type": "unknown",
+            },
+        ]
+    ]
+
+    connector.process()
+
+    # Nothing is imported, but the filtered payloads were handled: `since` moves on
+    helper.api.stix_cyber_observable.upload_artifact.assert_not_called()
+    saved = [call.args[0] for call in helper.set_state.call_args_list]
+    assert saved == [{"last_first_seen": "2026-11-19 12:00:00"}]
+
+
 def test_a_corrupt_sample_is_skipped_without_failing_the_run(fake_client):
     content = b"MZ synthetic sample"
     good_sha = hashlib.sha256(content).hexdigest()
