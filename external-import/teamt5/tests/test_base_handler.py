@@ -385,6 +385,20 @@ class TestPushObjectsPartialPushFlag:
         assert pushed == 2
         assert handler.partial_push is False
 
+    def test_bundle_download_is_sent_once(self):
+        # Retrying every bundle during an outage would block the run: a failed
+        # bundle holds ``last_run`` instead, and the next run retries it
+        handler = self._make_handler_for_push([None])
+        bundle_refs = [
+            {"stix_url": "https://example.invalid/a", "created_at": 1700000000}
+        ]
+
+        handler.push_objects(work_id="work--x", bundle_refs=bundle_refs)
+
+        handler.client.request_data.assert_called_once_with(
+            "https://example.invalid/a", max_attempts=1
+        )
+
     def test_partial_push_true_when_some_bundles_skipped(self):
         # Mix of: missing ``stix_url`` (skipped before any client call),
         # transport-failed bundle download (None), valid bundle.

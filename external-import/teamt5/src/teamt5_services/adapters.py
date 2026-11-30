@@ -1,4 +1,7 @@
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Iterator, Optional
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -11,9 +14,33 @@ NOT_RETRIED_STATUSES = frozenset({501, 505, 511})
 RETRY_METHODS = frozenset({"GET", "HEAD"})
 
 
+# The attempts allowed by ``limit_attempts`` in the current context, if any
+_attempts_limit: ContextVar[Optional[int]] = ContextVar("attempts_limit", default=None)
+
+
 def is_retried_status(status_code: int) -> bool:
     """Tell whether a response status is a server error worth retrying."""
     return status_code >= 500 and status_code not in NOT_RETRIED_STATUSES
+
+
+@contextmanager
+def limit_attempts(attempts: int) -> Iterator[None]:
+    """Send the requests of this block at most ``attempts`` times each.
+
+    It overrides the ``max_attempts`` of the ``RetryingAdapter`` for the requests
+    sent in the block only, redirects included, and only in the current thread:
+    the adapter, shared by every request of a session, is left unchanged.
+
+    :param attempts: The number of attempts, the first one included: ``1`` sends
+        each request once.
+    """
+    if attempts < 1:
+        raise ValueError(f"attempts must be at least 1, not {attempts}")
+    token = _attempts_limit.set(attempts)
+    try:
+        yield
+    finally:
+        _attempts_limit.reset(token)
 
 
 class RetryingAdapter(HTTPAdapter):
@@ -25,6 +52,8 @@ class RetryingAdapter(HTTPAdapter):
     while the body is read, or a server error status (see ``is_retried_status``),
     waiting ``backoff * 2 ** (attempt - 1)`` seconds between two attempts (1, 2,
     4, 8 seconds with the default backoff).
+
+    ``limit_attempts`` overrides ``max_attempts`` for the requests sent in its block.
 
     When every attempt fails, the last outcome is returned as is: the last server
     error response, or the last exception raised. The caller sees one call, whatever
@@ -49,10 +78,12 @@ class RetryingAdapter(HTTPAdapter):
     def send(self, request, **kwargs) -> requests.Response:
         if request.method not in RETRY_METHODS:
             return super().send(request, **kwargs)
+        limit = _attempts_limit.get()
+        max_attempts = self.max_attempts if limit is None else limit
         # The count is local: every call has its own ``max_attempts``
         attempt = 1
         while True:
-            last_attempt = attempt >= self.max_attempts
+            last_attempt = attempt >= max_attempts
             try:
                 response = super().send(request, **kwargs)
                 if not is_retried_status(response.status_code) or last_attempt:

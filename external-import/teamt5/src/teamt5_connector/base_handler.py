@@ -228,8 +228,11 @@ class BaseHandler(ABC):
             # it is recorded as a data error, so the run reports why. The cause of
             # a failed download is recorded by the client.
 
-            # Retrieve the STIX Bundle corresponding to the bundle reference
-            stix_bundle = self.client.request_data(bundle_url)
+            # Retrieve the STIX Bundle corresponding to the bundle reference. It is
+            # sent once, not retried: during an outage, retrying every bundle of a
+            # run would block it for hours. A failed bundle holds ``last_run``, so
+            # the next run downloads it again.
+            stix_bundle = self.client.request_data(bundle_url, max_attempts=1)
             if stix_bundle is None:
                 ErrorStore().record_error(
                     DataNotFoundError(

@@ -551,6 +551,23 @@ class TestSessionRetries:
         assert send.call_count == 2
         assert empty_error_store.get_errors() == []
 
+    def test_max_attempts_limits_one_call(self, client, empty_error_store):
+        with patch.object(
+            HTTPAdapter,
+            "send",
+            side_effect=[_http_response(503, b""), _http_response(200)],
+        ) as send:
+            payload = client.request_data(
+                f"{LISTING_URL}/some-alias.stix", max_attempts=1
+            )
+            # The next call is retried again
+            next_payload = client.request_data(LISTING_URL)
+
+        assert payload is None
+        assert next_payload == {"success": True}
+        assert send.call_count == 2
+        assert [type(e).code for e in empty_error_store.get_errors()] == ["api.server"]
+
 
 class TestRequestDataBodyNotAnObject:
     """A body that is valid JSON but not an object is an invalid response, so

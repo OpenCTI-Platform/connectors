@@ -15,7 +15,7 @@ from connectors_sdk import (
     ProviderApiTimeoutError,
     ProviderApiUnknownError,
 )
-from teamt5_services.adapters import RetryingAdapter
+from teamt5_services.adapters import RetryingAdapter, limit_attempts
 from teamt5_services.auth import JWTClientCredentialAuth, TokenRequestError
 
 # The standardized error raised for each HTTP status the TeamT5 API answers with
@@ -172,7 +172,11 @@ class Teamt5Client:
         # populated, so no further branch is needed here.
 
     def request_data(
-        self, url: str, params=None, throttle: bool = False
+        self,
+        url: str,
+        params=None,
+        throttle: bool = False,
+        max_attempts: int = _MAX_ATTEMPTS,
     ) -> Optional[dict]:
         """
         Make a GET request to a TeamT5 API URL and return the decoded JSON body.
@@ -188,14 +192,17 @@ class Teamt5Client:
             on a run with many bundles, an unconditional one-second
             sleep after every GET would silently add minutes to the
             wall-clock time of every cycle.
+        :param max_attempts: The number of attempts of the request, the first one
+            included (see ``RetryingAdapter``): ``1`` sends it once.
         :return: The decoded JSON object of the response on success, or ``None`` on failure (HTTP error, network error, or a body that is not a JSON object), recorded in the ``ErrorStore`` as the matching standardized error. A request fails only once its retries are exhausted (see ``RetryingAdapter``).
         """
         timeout = 15
 
         try:
-            response = self.session.get(
-                url, params=params, timeout=timeout
-            )  # This GET is retried on network errors, timeouts and server errors by the RetryingAdapter mounted on the session
+            # This GET is retried on network errors, timeouts and server errors
+            # by the RetryingAdapter mounted on the session, up to max_attempts
+            with limit_attempts(max_attempts):
+                response = self.session.get(url, params=params, timeout=timeout)
             response.raise_for_status()  # Raises only HTTPError, which is a RequestException subclass, on 4xx/5xx responses
             payload = response.json()
             if not isinstance(payload, dict):

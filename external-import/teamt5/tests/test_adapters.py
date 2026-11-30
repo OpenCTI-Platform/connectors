@@ -9,7 +9,11 @@ from unittest.mock import patch
 import pytest
 import requests
 from requests.adapters import HTTPAdapter
-from teamt5_services.adapters import RetryingAdapter, is_retried_status
+from teamt5_services.adapters import (
+    RetryingAdapter,
+    is_retried_status,
+    limit_attempts,
+)
 
 
 class _Response:
@@ -150,6 +154,32 @@ def test_attempts_and_backoff_are_configurable(sleep):
     assert response.status_code == 500
     assert send.call_count == 2
     assert _sleeps(sleep) == [0.5]
+
+
+def test_limit_attempts_overrides_max_attempts(sleep):
+    with limit_attempts(1):
+        response, send = _send([_Response(503), _Response(200)])
+
+    assert response.status_code == 503
+    assert send.call_count == 1
+    sleep.assert_not_called()
+
+
+def test_limit_attempts_applies_to_its_block_only(sleep):
+    with limit_attempts(1):
+        pass
+
+    response, send = _send([_Response(503), _Response(200)])
+
+    assert response.status_code == 200
+    assert send.call_count == 2
+
+
+@pytest.mark.parametrize("attempts", [0, -1])
+def test_limit_attempts_requires_one_attempt(attempts):
+    with pytest.raises(ValueError):
+        with limit_attempts(attempts):
+            pass
 
 
 def test_head_request_is_retried(sleep):
