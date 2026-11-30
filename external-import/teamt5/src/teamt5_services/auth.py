@@ -64,7 +64,7 @@ class JWTClientCredentialAuth(AuthBase):
         self._lock = threading.Lock()
 
     # --- token handling -------------------------------------------------
-    def _is_expired(self) -> bool:
+    def _is_missing_or_expired(self) -> bool:
         return self.expires_at is None or time.monotonic() >= (
             self.expires_at - self.leeway
         )
@@ -119,7 +119,7 @@ class JWTClientCredentialAuth(AuthBase):
     # --- requests integration -------------------------------------------
     def __call__(self, request: requests.PreparedRequest) -> requests.PreparedRequest:
         token = self.access_token
-        if self._is_expired():  # proactive refresh
+        if self._is_missing_or_expired():  # proactive refresh
             self._refresh(token)
         request.headers["Authorization"] = f"Bearer {self.access_token}"
         request.register_hook("response", self._retry_on_401)
