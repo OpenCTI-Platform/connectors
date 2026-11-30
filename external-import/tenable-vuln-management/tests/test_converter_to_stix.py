@@ -330,42 +330,69 @@ def test_converter_to_stix_make_mac_address(mock_helper, mock_config, fake_asset
     assert mac_address_none is None
 
 
-def test_converter_to_stix_make_ipv4_address(mock_helper, mock_config, fake_asset):
-    # Given a converter to stix instance
-    converter_to_stix = ConverterToStix(
-        helper=mock_helper, config=mock_config, default_marking="TLP:CLEAR"
-    )
-    asset = fake_asset
-
-    # When calling make_ipv4_address
-    ipv4_address = converter_to_stix._make_ipv4_address(asset=asset)
-
-    # Then a valid IPAddress object should be returned
-    assert ipv4_address.version == "v4"
-    assert ipv4_address.value == "203.0.113.71"
-    assert len(ipv4_address.resolves_to_mac_addresses) == 1
-
-
-def test_converter_to_stix_make_ipv6_address(mock_helper, mock_config, fake_asset):
+@pytest.mark.parametrize(
+    "version, expected_value",
+    [
+        pytest.param("v4", "203.0.113.71", id="ipv4"),
+        pytest.param("v6", "2001:db8:199e:6fb9:2edd:67f0:3f30:c7", id="ipv6"),
+    ],
+)
+def test_converter_to_stix_make_ip_address(
+    mock_helper, mock_config, fake_asset, version, expected_value
+):
     # Given a converter to stix instance
     converter_to_stix = ConverterToStix(
         helper=mock_helper, config=mock_config, default_marking="TLP:CLEAR"
     )
 
-    # Case 1: Asset with a valid IPv6 address
-    asset_with_ipv6 = fake_asset
-    ipv6_address = converter_to_stix._make_ipv6_address(asset_with_ipv6)
+    # When calling _make_ip_address with the asset IP address
+    ip_address = converter_to_stix._make_ip_address(
+        asset=fake_asset, value=expected_value, version=version
+    )
 
-    # Then it should return a valid IPAddress object
-    assert ipv6_address.version == "v6"
-    assert ipv6_address.value == "2001:db8:199e:6fb9:2edd:67f0:3f30:c7"
+    # Then a valid IPAddress object should be returned, linked to the MAC address
+    assert ip_address.version == version
+    assert ip_address.value == expected_value
+    assert len(ip_address.resolves_to_mac_addresses) == 1
 
-    # Case 2: Asset without an IPv6 address
-    asset_without_ipv6 = fake_asset.model_copy(update={"ipv6": None})
-    ipv6_address_none = converter_to_stix._make_ipv6_address(asset_without_ipv6)
+
+def test_converter_to_stix_make_ip_address_without_mac_address(
+    mock_helper, mock_config, fake_asset
+):
+    # Given a converter to stix instance
+    converter_to_stix = ConverterToStix(
+        helper=mock_helper, config=mock_config, default_marking="TLP:CLEAR"
+    )
+
+    # And an asset without MAC address
+    asset_without_mac = fake_asset.model_copy(update={"mac_address": None})
+
+    # When calling _make_ip_address
+    ip_address = converter_to_stix._make_ip_address(
+        asset=asset_without_mac, value=asset_without_mac.ipv4, version="v4"
+    )
+
+    # Then the IPAddress does not resolve to any MAC address
+    assert ip_address.resolves_to_mac_addresses is None
+
+
+@pytest.mark.parametrize("version", ["v4", "v6"])
+@pytest.mark.parametrize("value", [None, ""])
+def test_converter_to_stix_make_ip_address_with_no_value(
+    mock_helper, mock_config, fake_asset, version, value
+):
+    # Given a converter to stix instance
+    converter_to_stix = ConverterToStix(
+        helper=mock_helper, config=mock_config, default_marking="TLP:CLEAR"
+    )
+
+    # When calling _make_ip_address without IP address value (e.g. IPv6-only host)
+    ip_address = converter_to_stix._make_ip_address(
+        asset=fake_asset, value=value, version=version
+    )
 
     # Then it should return None
-    assert ipv6_address_none is None
+    assert ip_address is None
 
 
 def test_converter_to_stix_make_hostname(mock_helper, mock_config, fake_asset):
@@ -596,24 +623,6 @@ def test_converter_to_stix_process_asset_without_operating_system(
     )  # ipv4, hostname, mac, ipv6, domain_name (no operating_system)
     # Relationships should match observables count
     assert len(result["relationships"]) == 5
-
-
-def test_converter_to_stix_make_ipv4_address_with_none(
-    mock_helper, mock_config, fake_asset
-):
-    # Given a converter to stix instance
-    converter_to_stix = ConverterToStix(
-        helper=mock_helper, config=mock_config, default_marking="TLP:CLEAR"
-    )
-
-    # And an asset without IPv4 address (e.g. IPv6-only host)
-    asset_without_ipv4 = fake_asset.model_copy(update={"ipv4": None})
-
-    # When calling make_ipv4_address
-    ipv4_address = converter_to_stix._make_ipv4_address(asset=asset_without_ipv4)
-
-    # Then it should return None
-    assert ipv4_address is None
 
 
 @pytest.mark.parametrize(
