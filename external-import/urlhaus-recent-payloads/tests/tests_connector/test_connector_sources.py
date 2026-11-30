@@ -9,10 +9,10 @@ from unittest.mock import MagicMock
 import pytest
 import pyzipper
 from connector import ConnectorSettings, URLHausRecentPayloads
-from connectors_sdk import ApiNotFoundError
-from connectors_sdk.shared.spamhaus import (
-    SpamhausAuthenticationError,
-    SpamhausUnavailableError,
+from connectors_sdk import (
+    ApiNotFoundError,
+    ProviderApiAuthenticationError,
+    ProviderApiServerError,
 )
 from helpers import (
     AUTH_KEY,
@@ -200,8 +200,8 @@ def test_commercial_mode_skips_an_item_that_cannot_be_mapped(fake_client):
 @pytest.mark.parametrize(
     "error",
     [
-        pytest.param(SpamhausUnavailableError("api down"), id="unavailable"),
-        pytest.param(SpamhausAuthenticationError("rejected"), id="rejected"),
+        pytest.param(ProviderApiServerError("api down"), id="unavailable"),
+        pytest.param(ProviderApiAuthenticationError("rejected"), id="rejected"),
     ],
 )
 def test_commercial_failure_falls_back_to_the_community_auth_key(
@@ -224,9 +224,9 @@ def test_commercial_failure_falls_back_to_the_community_auth_key(
 def test_commercial_only_failure_is_not_swallowed(fake_client, community_get):
     connector = build(make_settings(**COMMERCIAL))
     (client,) = fake_client.instances
-    client.paginate_error = SpamhausUnavailableError("api down")
+    client.paginate_error = ProviderApiServerError("api down")
 
-    with pytest.raises(SpamhausUnavailableError):
+    with pytest.raises(ProviderApiServerError):
         connector.get_recent_payloads(since=None)
 
     community_get.assert_not_called()
@@ -235,7 +235,7 @@ def test_commercial_only_failure_is_not_swallowed(fake_client, community_get):
 def test_process_asks_to_check_the_credentials_when_they_are_rejected(fake_client):
     connector = build(make_settings(**COMMERCIAL))
     (client,) = fake_client.instances
-    client.paginate_error = SpamhausAuthenticationError("rejected")
+    client.paginate_error = ProviderApiAuthenticationError("rejected")
     connector.helper.get_state.return_value = None
 
     connector.process()
@@ -288,7 +288,7 @@ def test_commercial_download_failure_falls_back_to_the_community_download(
     community_get.return_value.content = b"raw"
     connector = build(make_settings(**BOTH))
     (client,) = fake_client.instances
-    client.sample = SpamhausUnavailableError("api down")
+    client.sample = ProviderApiServerError("api down")
 
     result = connector.download_payload("exe", "ignored", sha256="abc")
 

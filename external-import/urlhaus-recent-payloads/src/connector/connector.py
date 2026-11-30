@@ -11,12 +11,12 @@ from connector.payloads_client import (
     to_utc_iso,
 )
 from connector.settings import ConnectorSettings
-from connectors_sdk import ApiNotFoundError
-from connectors_sdk.shared.spamhaus import (
-    SpamhausAuthenticationError,
-    SpamhausClient,
-    SpamhausCommercialError,
+from connectors_sdk import (
+    ApiNotFoundError,
+    ProviderApiAuthenticationError,
+    ProviderApiError,
 )
+from connectors_sdk.shared.spamhaus import SpamhausClient
 from pycti import OpenCTIConnectorHelper
 from pycti import __version__ as pycti_version
 
@@ -196,13 +196,13 @@ class URLHausRecentPayloads:
         except (KeyboardInterrupt, SystemExit):
             self.helper.log_info("Connector stop")
             sys.exit(0)
-        except SpamhausAuthenticationError:
+        except ProviderApiAuthenticationError:
             self.helper.connector_logger.error(
                 "Spamhaus rejected the credentials: check the Spamhaus credentials "
                 "(URLHAUS_RECENT_PAYLOADS_SPAMHAUS_USERNAME and "
                 "URLHAUS_RECENT_PAYLOADS_SPAMHAUS_PASSWORD)"
             )
-        except SpamhausCommercialError as err:
+        except ProviderApiError as err:
             self.helper.connector_logger.error(
                 "The Spamhaus API could not be used and no community Auth-Key is "
                 "configured to fall back on",
@@ -247,11 +247,11 @@ class URLHausRecentPayloads:
         if self.commercial_active:
             try:
                 return self._get_spamhaus_payloads(since)
-            except SpamhausCommercialError as err:
+            except ProviderApiError as err:
                 self._fall_back_to_community(err)
         return self._get_community_payloads()
 
-    def _fall_back_to_community(self, err: SpamhausCommercialError) -> None:
+    def _fall_back_to_community(self, err: ProviderApiError) -> None:
         """Switch the run to the community Auth-Key, or re-raise when there is none."""
         if self.api_key is None:
             raise err
@@ -317,7 +317,7 @@ class URLHausRecentPayloads:
                     meta={"sha256": sha256},
                 )
                 return None
-            except SpamhausCommercialError as err:
+            except ProviderApiError as err:
                 self._fall_back_to_community(err)
             download_url = f"{self.api_url}download/{sha256}/"
         resp = requests.get(download_url, headers={"Auth-Key": self.api_key})
