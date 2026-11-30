@@ -33,10 +33,13 @@ Risk Lists from one connector to the other does not duplicate anything.
   not grow with the size of the list.
 - Rows are sent in bundles of about 5,000 objects, with the entities shared by
   several rows (malware, techniques) sent once per bundle.
-- Rows below `RECORDED_FUTURE_RISK_LISTS_RISK_LIST_THRESHOLD`, or whose `LastSeen` is older
-  than the last run, are skipped.
+- Rows below `RECORDED_FUTURE_RISK_LISTS_RISK_LIST_THRESHOLD` are skipped, and
+  so are rows whose `LastSeen` is older than the newest `LastSeen` of the last
+  file imported for that list.
 - A list outside the subscription (HTTP 403, typically the vulnerability list)
-  is skipped with a warning.
+  is skipped with a warning. A list that cannot be read (other HTTP error,
+  network error) is skipped with a warning and read again on the next run; the
+  other lists are not affected.
 
 ## Configuration variables
 
@@ -47,6 +50,14 @@ variables keep the names of the `recorded-future` connector, with the
 
 When running both connectors, set `RECORDED_FUTURE_PULL_RISK_LIST=false` on the
 `recorded-future` connector.
+
+Differences with the risk list settings of the `recorded-future` connector:
+
+| Legacy setting | In this connector |
+|---|---|
+| `RECORDED_FUTURE_RISK_LIST_THRESHOLD_<LIST>` (one threshold per list) | Not supported: `RECORDED_FUTURE_RISK_LISTS_RISK_LIST_THRESHOLD` applies to every list, vulnerabilities included (default `70`). Leave it empty to import every entry. |
+| `RECORDED_FUTURE_TA_TO_INTRUSION_SET` | Not supported: threat actors are always imported as Threat Actor (Group). |
+| `RECORDED_FUTURE_RISKLIST_RELATED_ENTITIES` values `Hash` and `URL` | Accepted, but ignored with a warning. |
 
 ## Deployment
 

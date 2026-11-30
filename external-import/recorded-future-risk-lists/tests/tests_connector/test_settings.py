@@ -165,3 +165,36 @@ def test_settings_should_raise_when_invalid_input(settings_dict, field_name):
     # The original pydantic error, naming the exact field that failed, is kept
     # as this exception's `__cause__` (see `ConnectorSettings.__init__`).
     assert field_name in str(err.value.__cause__)
+
+
+def _settings(recorded_future_risk_lists):
+    class FakeConnectorSettings(ConnectorSettings):
+        @classmethod
+        def _load_config_dict(cls, _, handler) -> dict[str, Any]:
+            return handler(
+                {
+                    "opencti": {"url": "http://localhost:8080", "token": "t"},
+                    "recorded_future_risk_lists": {
+                        "token": "t",
+                        **recorded_future_risk_lists,
+                    },
+                }
+            )
+
+    return FakeConnectorSettings().recorded_future_risk_lists
+
+
+def test_empty_threshold_imports_every_entry():
+    """`RISK_LIST_THRESHOLD=` (empty env var) means no threshold."""
+    assert _settings({"risk_list_threshold": ""}).risk_list_threshold is None
+
+
+def test_legacy_related_entities_value_is_accepted():
+    """The legacy default, with Hash and URL, still validates."""
+    config = _settings(
+        {
+            "risklist_related_entities": "Malware,Hash,URL,Threat Actor,MitreAttackIdentifier"
+        }
+    )
+
+    assert len(config.risklist_related_entities) == 5

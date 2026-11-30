@@ -62,3 +62,16 @@ def test_has_vulnerability_module_raises_on_server_error(monkeypatch):
 
     with pytest.raises(ApiServerError):
         client.has_vulnerability_module()
+
+
+def test_iter_csv_rows_reads_cells_larger_than_the_default_csv_limit(monkeypatch):
+    client = FusionClient("token", user_agent="test")
+    links = "x" * 200_000  # default csv.field_size_limit() is 131,072
+    content = f"Name,Links\n1.2.3.4,{links}\n".encode()
+    monkeypatch.setattr(
+        client, "_raw_request", MagicMock(return_value=_response(content))
+    )
+
+    rows = list(client.iter_csv_rows("/public/opencti/default_ip.csv"))
+
+    assert rows[0]["Links"] == links

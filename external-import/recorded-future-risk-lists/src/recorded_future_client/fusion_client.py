@@ -14,6 +14,7 @@ from connectors_sdk import BaseClientApi
 FUSION_V3_URL = "https://api.recordedfuture.com/fusion/v3"
 VULNERABILITY_RISKLIST_URL = "https://api.recordedfuture.com/v2/vulnerability/risklist"
 _DOWNLOAD_CHUNK_SIZE = 1024 * 1024
+_MAX_FIELD_SIZE = 2**31 - 1  # sys.maxsize overflows the C long on Windows
 
 
 class FusionClient(BaseClientApi):
@@ -78,6 +79,9 @@ class FusionClient(BaseClientApi):
                 for chunk in response.iter_content(_DOWNLOAD_CHUNK_SIZE):
                     file.write(chunk)
             file.seek(0)
+            # `Links` and `EvidenceDetails` hold JSON that can exceed the
+            # default 128 KB limit of a csv field
+            csv.field_size_limit(_MAX_FIELD_SIZE)
             yield from csv.DictReader(
                 io.TextIOWrapper(file, encoding="utf-8", newline="")
             )
