@@ -11,7 +11,7 @@ from connectors_sdk import (
     ListFromString,
 )
 from connectors_sdk.shared.spamhaus import AbuseChAuthConfigMixin
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import ConfigDict, Field, SecretStr, field_validator, model_validator
 
 EXPORT_URL_TEMPLATE = (
     "https://urlhaus-api.abuse.ch/v2/files/exports/{auth_key}/recent.csv"
@@ -151,6 +151,10 @@ class ConnectorSettings(BaseConnectorSettings):
     """
     Override `BaseConnectorSettings` to include `ExternalImportConnectorConfig` and `UrlhausConfig`.
     """
+
+    # A validation error of this model echoes the raw input, which holds the Spamhaus
+    # password in clear text: pydantic decides on the model that raises the error.
+    model_config = ConfigDict(hide_input_in_errors=True)
 
     connector: ExternalImportConnectorConfig = Field(
         default_factory=ExternalImportConnectorConfig
