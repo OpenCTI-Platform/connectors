@@ -2,12 +2,9 @@ from unittest.mock import MagicMock
 
 import pytest
 import requests
+from connectors_sdk import ProviderApiAuthenticationError, ProviderApiServerError
 from connectors_sdk.exceptions.error import DataRetrievalError
-from connectors_sdk.shared.spamhaus import (
-    SpamhausAuthenticationError,
-    SpamhausClient,
-    SpamhausUnavailableError,
-)
+from connectors_sdk.shared.spamhaus import SpamhausClient
 from external_import_connector.client_api import ConnectorClient
 from external_import_connector.connector import ConnectorState, ConnectorURLhaus
 from external_import_connector.settings import UrlhausConfig
@@ -96,9 +93,9 @@ def test_should_prefer_commercial_mode_when_both_modes_are_configured():
 @pytest.mark.parametrize(
     "error",
     [
-        pytest.param(SpamhausUnavailableError("Spamhaus cannot answer"), id="down"),
+        pytest.param(ProviderApiServerError("Spamhaus cannot answer"), id="down"),
         pytest.param(
-            SpamhausAuthenticationError("Spamhaus rejected the login"), id="rejected"
+            ProviderApiAuthenticationError("Spamhaus rejected the login"), id="rejected"
         ),
     ],
 )
@@ -118,7 +115,7 @@ def test_should_not_leak_secrets_when_falling_back_to_the_community_export():
         auth_key=AUTH_KEY, spamhaus_username=USERNAME, spamhaus_password=PASSWORD
     )
     client.spamhaus = MagicMock()
-    client.spamhaus.paginate.side_effect = SpamhausUnavailableError("cannot answer")
+    client.spamhaus.paginate.side_effect = ProviderApiServerError("cannot answer")
 
     rows_of(client)
 
@@ -137,7 +134,7 @@ def test_should_fall_back_from_the_checkpoint_when_commercial_mode_fails_mid_run
 
     def pages():
         yield [ITEM]
-        raise SpamhausUnavailableError("cannot answer")
+        raise ProviderApiServerError("cannot answer")
 
     client.spamhaus = MagicMock()
     client.spamhaus.paginate.return_value = pages()
@@ -154,11 +151,11 @@ def test_should_fall_back_from_the_checkpoint_when_commercial_mode_fails_mid_run
 def test_should_raise_the_credentials_hint_when_only_commercial_mode_is_set():
     client = make_client(spamhaus_username=USERNAME, spamhaus_password=PASSWORD)
     client.spamhaus = MagicMock()
-    client.spamhaus.paginate.side_effect = SpamhausAuthenticationError(
+    client.spamhaus.paginate.side_effect = ProviderApiAuthenticationError(
         "Spamhaus rejected the login (HTTP 401): check the Spamhaus credentials"
     )
 
-    with pytest.raises(SpamhausAuthenticationError, match="check the Spamhaus"):
+    with pytest.raises(ProviderApiAuthenticationError, match="check the Spamhaus"):
         rows_of(client)
 
     client.session.get.assert_not_called()
@@ -174,7 +171,7 @@ def test_should_report_the_credentials_hint_on_the_work_without_secrets():
         spamhaus_username=USERNAME, spamhaus_password=PASSWORD
     )
     connector.client.spamhaus = MagicMock()
-    connector.client.spamhaus.paginate.side_effect = SpamhausAuthenticationError(
+    connector.client.spamhaus.paginate.side_effect = ProviderApiAuthenticationError(
         "Spamhaus rejected the login (HTTP 401): check the Spamhaus credentials"
     )
     connector.converter_to_stix = MagicMock()

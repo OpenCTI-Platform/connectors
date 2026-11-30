@@ -4,8 +4,9 @@ from io import StringIO
 from typing import Generator
 
 import requests
+from connectors_sdk import ProviderApiError
 from connectors_sdk.exceptions.error import DataRetrievalError
-from connectors_sdk.shared.spamhaus import SpamhausClient, SpamhausCommercialError
+from connectors_sdk.shared.spamhaus import SpamhausClient
 from dateutil.parser import parse
 from external_import_connector.spamhaus_urls import SpamhausUrlsClient
 
@@ -88,7 +89,7 @@ class ConnectorClient:
         export is downloaded instead.
         :param params: undefine
         :return: lists of url
-        :raises SpamhausCommercialError: when the commercial API cannot be used and
+        :raises ProviderApiError: when the commercial API cannot be used and
             no Auth-Key is set
         """
         if self.spamhaus is not None:
@@ -97,7 +98,7 @@ class ConnectorClient:
                     self.spamhaus, self.helper, self.config, self.state
                 ).get_entities()
                 return
-            except SpamhausCommercialError as err:
+            except ProviderApiError as err:
                 if not self.config.urlhaus.community_configured:
                     raise
                 # The message of a Spamhaus error holds no secret

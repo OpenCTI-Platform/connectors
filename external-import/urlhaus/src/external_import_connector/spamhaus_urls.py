@@ -69,7 +69,7 @@ class SpamhausUrlsClient:
     def get_entities(self) -> Generator[list[list[str]], None, None]:
         """Yield the rows of each page, advancing the checkpoint in the state.
 
-        :raises SpamhausCommercialError: when the commercial API cannot be used
+        :raises ProviderApiError: when the commercial API cannot be used
         """
         pages = self.spamhaus.paginate(
             URLS_PATH,

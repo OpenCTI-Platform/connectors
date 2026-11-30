@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
 import pytest
-from connectors_sdk.shared.spamhaus import SpamhausUnavailableError
+from connectors_sdk import ProviderApiServerError
 from external_import_connector.connector import ConnectorState
 from external_import_connector.converter_to_stix import ConverterToStix
 from external_import_connector.spamhaus_urls import (
@@ -155,12 +155,12 @@ def test_should_yield_no_row_and_keep_checkpoint_when_no_item_is_returned():
 def test_should_propagate_commercial_error_when_the_api_fails_mid_run():
     def pages():
         yield [make_item(id=1)]
-        raise SpamhausUnavailableError("Spamhaus cannot answer (HTTP 503)")
+        raise ProviderApiServerError("Spamhaus cannot answer (HTTP 503)")
 
     client, spamhaus, _ = make_client([])
     spamhaus.paginate.return_value = pages()
 
-    with pytest.raises(SpamhausUnavailableError):
+    with pytest.raises(ProviderApiServerError):
         collect(client)
 
 
