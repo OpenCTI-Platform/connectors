@@ -36,6 +36,17 @@ class RelatedEntityType(StrEnum):
     MALWARE = "Malware"
     THREAT_ACTOR = "Threat Actor"
     MITRE_ATTACK_IDENTIFIER = "MitreAttackIdentifier"
+    # Accepted so the legacy default value still validates, but not imported
+    HASH = "Hash"
+    URL = "URL"
+
+
+UNSUPPORTED_RELATED_ENTITY_TYPES = {RelatedEntityType.HASH, RelatedEntityType.URL}
+
+
+def _empty_to_none(value: object) -> object:
+    """Read an empty environment variable as "not set"."""
+    return None if value == "" else value
 
 
 class ExternalImportConnectorConfig(BaseExternalImportConnectorConfig):
@@ -86,7 +97,7 @@ class RecordedFutureConfig(BaseConfigModel):
         "Available: ip, domain, url, hash, vulnerability.",
         default=list(RiskList),
     )
-    risk_list_threshold: int | None = Field(
+    risk_list_threshold: Annotated[int | None, BeforeValidator(_empty_to_none)] = Field(
         description="Minimum risk score (0-100) of an imported entry. "
         "Leave empty to import every entry.",
         default=70,
@@ -101,8 +112,13 @@ class RecordedFutureConfig(BaseConfigModel):
         list[RelatedEntityType], BeforeValidator(parse_comma_separated_list)
     ] = Field(
         description="Comma-separated related entity types to import. "
-        "Available: Malware, Threat Actor, MitreAttackIdentifier.",
-        default=list(RelatedEntityType),
+        "Available: Malware, Threat Actor, MitreAttackIdentifier. "
+        "Hash and URL, accepted by the `recorded-future` connector, are ignored.",
+        default=[
+            RelatedEntityType.MALWARE,
+            RelatedEntityType.THREAT_ACTOR,
+            RelatedEntityType.MITRE_ATTACK_IDENTIFIER,
+        ],
     )
 
 

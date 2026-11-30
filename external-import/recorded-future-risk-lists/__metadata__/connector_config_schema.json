@@ -120,13 +120,15 @@
         "Threat Actor",
         "MitreAttackIdentifier"
       ],
-      "description": "Comma-separated related entity types to import. Available: Malware, Threat Actor, MitreAttackIdentifier.",
+      "description": "Comma-separated related entity types to import. Available: Malware, Threat Actor, MitreAttackIdentifier. Hash and URL, accepted by the `recorded-future` connector, are ignored.",
       "items": {
         "description": "Recorded Future entity types imported from the `Links` column.",
         "enum": [
           "Malware",
           "Threat Actor",
-          "MitreAttackIdentifier"
+          "MitreAttackIdentifier",
+          "Hash",
+          "URL"
         ],
         "title": "RelatedEntityType",
         "type": "string"

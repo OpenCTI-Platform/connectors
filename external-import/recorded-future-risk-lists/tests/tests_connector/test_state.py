@@ -2,6 +2,7 @@
 
 import json
 from datetime import UTC, datetime
+from unittest.mock import MagicMock
 
 from connector import ConnectorState
 from connector.settings import RiskList
@@ -24,3 +25,15 @@ def test_connector_state_fields_are_json_serializable():
     state = ConnectorState(last_run=datetime(2024, 1, 1, tzinfo=UTC), ip_etag='"abc"')
 
     json.dumps(state.model_dump(mode="json"))
+
+
+def test_forced_load_drops_checkpoints_not_stored_on_opencti():
+    """A checkpoint set by a failed run must not survive into the next run."""
+    state = ConnectorState()
+    state.inject_dependencies(MagicMock(get_state=lambda: {"domain_etag": '"d"'}))
+    state.ip_etag = '"set by a failed run"'
+
+    state.load(force=True)
+
+    assert state.ip_etag is None
+    assert state.domain_etag == '"d"'
