@@ -59,14 +59,40 @@ def test_retrieve_data_re_raises_a_download_error(connector, helper, error):
     helper.metric.inc.assert_called_once_with("client_error_count")
 
 
-def test_run_re_raises_the_error_of_a_run(connector, helper):
+def test_run_gives_the_callback_to_the_scheduler_of_pycti(connector, helper):
+    connector.run()
+
+    helper.schedule_process.assert_called_once_with(
+        message_callback=connector.process, duration_period=60
+    )
+
+
+def test_process_re_raises_the_error_of_a_run(connector, helper):
     error = RuntimeError("boom")
-    helper.get_run_and_terminate.return_value = False
     connector.process_data = MagicMock(side_effect=error)
 
-    with patch("src.__main__.time.sleep"):
-        with pytest.raises(RuntimeError) as raised:
-            connector.run()
+    with pytest.raises(RuntimeError) as raised:
+        connector.process()
 
     assert raised.value is error
-    helper.log_error.assert_called_once_with("boom")
+    helper.metric.state.assert_called_with("idle")
+
+
+@pytest.mark.parametrize("stop", [KeyboardInterrupt, SystemExit])
+def test_process_stops_the_connector_cleanly(connector, helper, stop):
+    connector.process_data = MagicMock(side_effect=stop)
+
+    with pytest.raises(SystemExit) as raised:
+        connector.process()
+
+    assert raised.value.code == 0
+    helper.metric.state.assert_any_call("stopped")
+
+
+def test_process_does_not_run_before_the_interval_has_passed(connector, helper):
+    with patch("src.__main__.get_unixtime_now", return_value=1_000_000):
+        helper.get_state.return_value = {"last_run": 1_000_000 - 3600}
+
+        connector.process()
+
+    helper.api.work.initiate_work.assert_not_called()

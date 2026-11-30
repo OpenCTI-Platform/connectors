@@ -17,6 +17,9 @@ from .constants import (
     STATEMENT_MARKINGS,
 )
 
+# Seconds between two checks of the interval
+CHECK_PERIOD = 60
+
 
 def time_from_unixtime(timestamp):
     if not timestamp:
@@ -405,27 +408,28 @@ class Mitre:
         self.helper.set_state({"last_run": unixtime_now})
         self.helper.api.work.to_processed(work_id, message)
 
-    def run(self):
-        get_run_and_terminate = getattr(self.helper, "get_run_and_terminate", None)
+    def process(self):
+        """One check of the connector, called by the scheduler of pycti.
 
-        if callable(get_run_and_terminate) and self.helper.get_run_and_terminate():
+        The errors of the run are not caught: pycti reports them to OpenCTI.
+        """
+        try:
             self.process_data()
-            self.helper.force_ping()
-            return
+        except (KeyboardInterrupt, SystemExit):
+            self.helper.log_info("Connector stop")
+            self.helper.metric.state("stopped")
+            sys.exit(0)
+        finally:
+            self.helper.metric.state("idle")
 
-        while True:
-            try:
-                self.process_data()
-            except (KeyboardInterrupt, SystemExit):
-                self.helper.log_info("Connector stop")
-                self.helper.metric.state("stopped")
-                sys.exit(0)
-            except Exception as e:
-                self.helper.log_error(str(e))
-                raise
-            finally:
-                self.helper.metric.state("idle")
-                time.sleep(60)
+    def run(self):
+        # Wake up every minute, like the `while True` loop on `master` until 7.261127.0:
+        # process_data decides if the interval since the last run has passed.
+        # pycti runs it once and exits when run_and_terminate is set.
+        self.helper.schedule_process(
+            message_callback=self.process,
+            duration_period=CHECK_PERIOD,
+        )
 
 
 if __name__ == "__main__":
