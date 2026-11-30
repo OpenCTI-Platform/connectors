@@ -432,6 +432,22 @@ class TestRequests:
 
         assert "cannot be reached" not in str(excinfo.value)
 
+    def test_a_json_decode_error_from_the_transport_is_an_invalid_response(
+        self, client
+    ):
+        # ``BaseClientApi`` wraps a malformed JSON body in an ``ApiClientError``, so
+        # this drives the raw ``requests`` JSONDecodeError mapping directly.
+        error = requests.exceptions.JSONDecodeError("Expecting value", "<html>", 0)
+        with patch.object(
+            client, "_raw_request", return_value=_login_ok(expires=self._expires())
+        ):
+            with patch.object(client, "_get", side_effect=error):
+                with pytest.raises(ProviderApiInvalidResponseError) as excinfo:
+                    client.get_json("/threatfox/v1/iocs")
+
+        assert "not valid JSON for /threatfox/v1/iocs" in str(excinfo.value)
+        assert excinfo.value.__cause__ is error
+
     def test_single_relogin_on_401_then_retry(self, client):
         with patch.object(
             client,
