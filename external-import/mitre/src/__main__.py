@@ -75,7 +75,7 @@ class Mitre:
         )
         self.interval = days_to_seconds(self.mitre_interval)
 
-    def retrieve_data(self, url: str) -> Optional[dict]:
+    def retrieve_data(self, url: str) -> dict:
         """
         Retrieve data from the given url.
 
@@ -86,8 +86,13 @@ class Mitre:
 
         Returns
         -------
-        str
-            A string with the content or None in case of failure.
+        dict
+            The STIX bundle.
+
+        Raises
+        ------
+        urllib.error.URLError
+            When the url cannot be retrieved.
         """
         try:
             # Fetch json bundle from MITRE
@@ -139,7 +144,7 @@ class Mitre:
         ) as urllib_error:
             self.helper.log_error(f"Error retrieving url {url}: {urllib_error}")
             self.helper.metric.inc("client_error_count")
-        return None
+            raise
 
     @staticmethod
     def remove_statement_marking(stix_bundle: dict):
