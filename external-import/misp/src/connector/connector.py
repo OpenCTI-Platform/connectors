@@ -837,18 +837,22 @@ class Misp:
                 # the same event again during the next run.
                 if attribute_ts_filtering and max_attr_timestamp_seen:
                     # Persist the attribute timestamp high-water mark.
-                    # Add 1 to avoid reprocessing the last attribute.
+                    # Add 1 to avoid reprocessing the last attribute, but never
+                    # go past the start of the run: one future-dated attribute
+                    # would otherwise drop every attribute added until then.
+                    last_attribute_timestamp = min(
+                        int(max_attr_timestamp_seen) + 1, int(now.timestamp())
+                    )
                     self.work_manager.update_state(
                         state_update={
-                            "last_attribute_timestamp": int(max_attr_timestamp_seen) + 1
+                            "last_attribute_timestamp": last_attribute_timestamp
                         }
                     )
                     self.logger.info(
                         "Updated last_attribute_timestamp in state",
                         {
                             "prefix": LOG_PREFIX,
-                            "last_attribute_timestamp": int(max_attr_timestamp_seen)
-                            + 1,
+                            "last_attribute_timestamp": last_attribute_timestamp,
                         },
                     )
 

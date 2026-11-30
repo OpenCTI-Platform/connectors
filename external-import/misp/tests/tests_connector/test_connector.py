@@ -1713,7 +1713,7 @@ class TestGetMaxAttributeTimestamp:
         assert connector._get_max_attribute_timestamp(event) == 0
 
 
-@freeze_time("2026-01-01 00:00:00")
+@freeze_time("2026-02-01 00:00:00")
 def test_process_events_resume_with_attribute_filtering_does_not_crash(
     mock_opencti_connector_helper, mock_py_misp
 ):
@@ -2680,3 +2680,27 @@ def test_flush_failure_is_recorded_and_the_run_goes_on(
     assert error_store.get_errors() == [failure]
     mock_logger.warning.assert_called_once()
     mock_logger.error.assert_not_called()
+
+
+@freeze_time("2026-02-01 00:00:00")
+def test_last_attribute_timestamp_is_capped_at_the_start_of_the_run(
+    mock_opencti_connector_helper, mock_py_misp
+):
+    """One future-dated attribute must not move the cutoff ahead of real time:
+    every attribute added until then would be dropped."""
+    config_dict = deepcopy(minimal_config_dict)
+    config_dict["misp"]["datetime_attribute"] = "publish_timestamp"
+    config_dict["misp"]["attribute_timestamp_filtering"] = True
+    connector = fake_misp_connector(config_dict)
+    now = int(datetime(2026, 2, 1, tzinfo=timezone.utc).timestamp())
+    event_ts = int(datetime(2026, 1, 15, tzinfo=timezone.utc).timestamp())
+    future_ts = int(datetime(2027, 1, 1, tzinfo=timezone.utc).timestamp())
+    event = _make_event_with_attributes(
+        "1",
+        event_ts,
+        attributes=[{"id": "1", "timestamp": str(future_ts), "value": "1.2.3.4"}],
+    )
+
+    state, _, _ = _run_process_events(connector, [event])
+
+    assert state["last_attribute_timestamp"] == now
