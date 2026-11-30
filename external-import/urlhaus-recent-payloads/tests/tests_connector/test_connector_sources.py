@@ -302,24 +302,31 @@ def test_commercial_download_failure_falls_back_to_the_community_download(
 
 
 def test_checkpoint_never_moves_backwards(fake_client):
-    content = b"MZ synthetic sample"
-    sha256 = hashlib.sha256(content).hexdigest()
+    contents = {
+        "12": b"MZ synthetic sample, seen at 12:00",
+        "10": b"MZ synthetic sample, seen at 10:00",
+    }
+    shas = {hour: hashlib.sha256(data).hexdigest() for hour, data in contents.items()}
+    by_sha = {shas[hour]: encrypted_zip(data) for hour, data in contents.items()}
     connector = build(make_settings(**COMMERCIAL))
     helper = connector.helper
     helper.get_state.return_value = {"last_first_seen": "2026-11-19 09:00:00"}
     helper.api.stix_cyber_observable.read.return_value = None  # not in OpenCTI yet
     (client,) = fake_client.instances
-    client.sample = encrypted_zip(content)
-    # Newest first: processing the second item must not lower the checkpoint.
+    client.get_bytes = lambda path, params=None: by_sha[path.rsplit("/", 1)[-1]]
+    # Newest first: the 10:00 payload is after the 09:00 checkpoint, so it must be
+    # imported even though the 12:00 one was handled before it.
     client.pages = [
         [
-            spamhaus_item(sha256, "2026-11-19T12:00:00Z"),
-            spamhaus_item(sha256, "2026-11-19T10:00:00Z"),
+            spamhaus_item(shas["12"], "2026-11-19T12:00:00Z"),
+            spamhaus_item(shas["10"], "2026-11-19T10:00:00Z"),
         ]
     ]
 
     connector.process()
 
+    uploads = helper.api.stix_cyber_observable.upload_artifact.call_args_list
+    assert sorted(call.kwargs["file_name"] for call in uploads) == sorted(shas.values())
     saved = [call.args[0] for call in helper.set_state.call_args_list]
     assert saved == [{"last_first_seen": "2026-11-19 12:00:00"}]
     assert client.paginate_calls[0][1]["since"] == "2026-11-19T09:00:00Z"
