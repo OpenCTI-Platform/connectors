@@ -28,7 +28,8 @@ class JWTClientCredentialAuth(AuthBase):
 
     - before a request, when the current one expires within ``leeway`` seconds;
     - once, when the server answers 401 (revoked token, clock skew...): the
-      request is then sent again once with the new token.
+      request is then sent again once with the new token. A request that went
+      out without the token (after a redirect to another host) is not retried.
 
     A failed token request raises a ``TokenRequestError``, from the request that
     needed the token.
@@ -128,7 +129,12 @@ class JWTClientCredentialAuth(AuthBase):
     def _retry_on_401(self, response: requests.Response, **kwargs) -> requests.Response:
         if response.status_code != 401:
             return response
-        sent = response.request.headers.get("Authorization", "").removeprefix("Bearer ")
+        # The hook also runs on each redirect hop, and ``requests`` removes
+        # ``Authorization`` on a redirect to another host (``rebuild_auth``): the
+        # token is only sent again where it was sent in the first place.
+        if "Authorization" not in response.request.headers:
+            return response
+        sent = response.request.headers["Authorization"].removeprefix("Bearer ")
         self._refresh(sent)  # reactive refresh
 
         response.content  # drain and release the connection

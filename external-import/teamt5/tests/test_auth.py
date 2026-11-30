@@ -13,7 +13,11 @@ API_URL = "https://api.example.org/api/v2/reports"
 
 class _FakeAdapter(BaseAdapter):
     """A transport adapter answering with the given status codes, in order, and
-    recording the ``Authorization`` header of each request it sends."""
+    recording the ``Authorization`` header of each request it sends (``None`` when
+    it has none).
+
+    A status code may come with a redirect target, as ``(302, "https://...")``.
+    """
 
     def __init__(self, status_codes):
         super().__init__()
@@ -21,9 +25,13 @@ class _FakeAdapter(BaseAdapter):
         self.sent_tokens = []
 
     def send(self, request, **kwargs):
-        self.sent_tokens.append(request.headers["Authorization"])
+        self.sent_tokens.append(request.headers.get("Authorization"))
         response = requests.Response()
-        response.status_code = self.status_codes.pop(0)
+        status = self.status_codes.pop(0)
+        if isinstance(status, tuple):
+            status, location = status
+            response.headers["Location"] = location
+        response.status_code = status
         response._content = b"{}"
         response.request = request
         response.url = request.url
@@ -178,6 +186,35 @@ def test_401_with_a_token_already_replaced_retries_without_refreshing(
 
     assert response.status_code == 200
     token_post.assert_called_once()
+    assert adapter.sent_tokens == ["Bearer token-1", "Bearer token-1", "Bearer token-2"]
+
+
+def test_401_after_a_redirect_to_another_host_is_not_retried(auth, token_post, clock):
+    # ``requests`` removes the token on a redirect to another host: the 401 of that
+    # host must not get it back
+    token_post.return_value = _token_response("token-1", expires_in=3600)
+    session, adapter = _session(auth, [(302, "https://cdn.example.net/bundle"), 401])
+
+    response = session.get(API_URL)
+
+    assert response.status_code == 401
+    assert [r.status_code for r in response.history] == [302]
+    assert adapter.sent_tokens == ["Bearer token-1", None]
+    token_post.assert_called_once()
+
+
+def test_401_after_a_redirect_on_the_same_host_is_retried(auth, token_post, clock):
+    token_post.side_effect = [
+        _token_response("token-1", expires_in=3600),
+        _token_response("token-2", expires_in=3600),
+    ]
+    session, adapter = _session(
+        auth, [(302, "https://api.example.org/api/v2/other"), 401, 200]
+    )
+
+    response = session.get(API_URL)
+
+    assert response.status_code == 200
     assert adapter.sent_tokens == ["Bearer token-1", "Bearer token-1", "Bearer token-2"]
 
 
