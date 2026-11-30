@@ -174,6 +174,14 @@ The SDK only defines the errors connectors use. When none fits, propose a new er
             )
     ```
 
+- **`ExternalImportConnector`: nothing to add, raise from the data processors**
+
+    → `ExternalImportConnector.start()` wraps `callback` with `report_connector_errors`, so the errors of each run reach pycti. A subclass that overrides `callback` is wrapped the same way.
+
+    → A data processor that raises does not stop the next ones. Its error is logged with its traceback and recorded as it is, and its changes to the state are undone. The other processors keep their changes, and the state is saved at the end of the run.
+
+    → An error that escapes `callback` (for example, the state cannot be loaded) ends the run, and is reported too.
+
 ## Example
 
 Non working example of error handling in a connector:
