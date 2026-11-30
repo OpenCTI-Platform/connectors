@@ -15,6 +15,7 @@ import asyncio
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from src.connector.cve_connector import CVEConnector
 from src.services.converter.vulnerability_to_stix2 import CVEConverter
 
@@ -80,12 +81,22 @@ def _make_connector(runs: list[list], work_ids: list[str]) -> CVEConnector:
     return connector
 
 
-def _run(connector: CVEConnector) -> None:
-    """Run process_data once, with a last_run older than the interval."""
+def _run(connector: CVEConnector, error: str | None = None) -> None:
+    """Run process_data once, with a last_run older than the interval.
+
+    A failing run raises its error, so pycti can report it to OpenCTI: pass the
+    expected error message to check it.
+    """
     last_run = int(datetime.now(tz=timezone.utc).timestamp()) - INTERVAL - 1
     connector.helper.get_state.return_value = {"last_run": last_run}
     with patch("src.connector.cve_connector.time.sleep"):
-        connector.process_data()
+        if error is None:
+            connector.process_data()
+        else:
+            # The error may arrive wrapped in an ExceptionGroup by the TaskGroup.
+            with pytest.raises(Exception) as raised:
+                connector.process_data()
+            assert error in CVEConnector._format_exception(raised.value)
 
 
 def _sent_work_ids(connector: CVEConnector) -> list[str]:
@@ -142,7 +153,7 @@ def test_failed_run_closes_its_work_in_error():
         work_ids=["work_1", "work_2"],
     )
 
-    _run(connector)
+    _run(connector, error="NVD unavailable")
 
     connector.helper.api.work.to_processed.assert_called_once()
     call = connector.helper.api.work.to_processed.call_args
@@ -163,7 +174,7 @@ def test_run_failing_before_any_bundle_has_no_work_to_close():
         work_ids=["work_1"],
     )
 
-    _run(connector)
+    _run(connector, error="Invalid apiKey")
 
     assert "Invalid apiKey" in connector.helper.connector_logger.error.call_args.args[0]
     connector.helper.api.work.initiate_work.assert_not_called()
@@ -172,7 +183,7 @@ def test_run_failing_before_any_bundle_has_no_work_to_close():
 
 
 def test_failure_to_close_the_work_does_not_hide_the_run_error():
-    """If closing the failed run's work fails, the run's error is still logged."""
+    """If closing the failed run's work fails, the run's error is still raised."""
     connector = _make_connector(
         runs=[
             [["CVE-2024-0001"], RuntimeError("NVD unavailable")],
@@ -185,10 +196,8 @@ def test_failure_to_close_the_work_does_not_hide_the_run_error():
         None,
     ]
 
-    _run(connector)
+    _run(connector, error="NVD unavailable")
 
-    error_message = connector.helper.connector_logger.error.call_args.args[0]
-    assert "NVD unavailable" in error_message
     connector.helper.connector_logger.warning.assert_called_once()
 
     _run(connector)
@@ -205,3 +214,14 @@ def test_run_without_vulnerabilities_starts_no_work():
     connector.helper.api.work.initiate_work.assert_not_called()
     connector.helper.api.work.to_processed.assert_not_called()
     connector.helper.set_state.assert_called_once()
+
+
+def test_run_lets_pycti_schedule_and_catch_the_errors_of_process_data():
+    """pycti runs process_data, so the errors it raises reach OpenCTI."""
+    connector = _make_connector(runs=[], work_ids=[])
+
+    connector.run()
+
+    connector.helper.schedule_process.assert_called_once_with(
+        message_callback=connector.process_data, duration_period=60
+    )

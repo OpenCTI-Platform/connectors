@@ -35,14 +35,13 @@ class CVEConnector:
         Main execution loop procedure for CVE connector
         """
         self.helper.connector_logger.info("[CONNECTOR] Fetching datasets...")
-        get_run_and_terminate = getattr(self.helper, "get_run_and_terminate", None)
-        if callable(get_run_and_terminate) and self.helper.get_run_and_terminate():
-            self.process_data()
-            self.helper.force_ping()
-        else:
-            while True:
-                self.process_data()
-                time.sleep(60)
+        self.helper.schedule_process(
+            message_callback=self.process_data,
+            # Up to release 7.261127.0, run() called process_data every 60
+            # seconds in a "while True" loop. Keep that cadence: process_data
+            # checks the configured interval (in hours) itself.
+            duration_period=60,
+        )
 
     def update_connector_state(self, current_time: int) -> None:
         """
@@ -346,6 +345,8 @@ class CVEConnector:
             error_msg = f"[CONNECTOR] Error while processing data: {detail}"
             self.helper.connector_logger.error(error_msg, meta={"error": detail})
             self._close_work_in_error(error_msg)
+            # pycti catches the error and reports it to OpenCTI
+            raise
 
     def _close_work_in_error(self, message: str) -> None:
         """Close the work of a failed run in error."""
