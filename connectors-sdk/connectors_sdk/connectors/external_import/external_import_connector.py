@@ -14,7 +14,6 @@ Architecture::
         └── WorkManager              → context manager: open work → send → close work
 """
 
-import sys
 from datetime import datetime, timezone
 from typing import Generic, cast
 
@@ -22,6 +21,9 @@ from connectors_sdk.connectors.external_import.base_data_processor import (
     BaseDataProcessor,
     SettingsT,
     StateT,
+)
+from connectors_sdk.connectors.external_import.report_connector_errors import (
+    report_connector_errors,
 )
 from connectors_sdk.logger._class_logger import _ClassLoggerMixin
 from connectors_sdk.states.states import ExternalImportConnectorState
@@ -35,7 +37,8 @@ class ExternalImportConnector(_ClassLoggerMixin, Generic[SettingsT, StateT]):
 
     - State management (``last_run`` tracking via ``ExternalImportConnectorState``)
     - Scheduling (periodic execution via ``schedule_process``)
-    - Error handling and logging
+    - Error reporting: the errors of each run are reported to OpenCTI (see
+      ``report_connector_errors``)
     - Running one or more ``BaseDataProcessor`` instances
 
     The ``OpenCTIConnectorHelper`` is created lazily in ``_init_dependencies()``
@@ -137,49 +140,44 @@ class ExternalImportConnector(_ClassLoggerMixin, Generic[SettingsT, StateT]):
         2. Run each ``BaseDataProcessor`` inside its ``WorkManager`` context
         3. Update state with ``last_run``
 
-        Override this method for fully custom processing logic.
+        ``start()`` gives this method to pycti through ``report_connector_errors``,
+        which reports the errors of each run to OpenCTI. An error that escapes this
+        method (for example, the state cannot be loaded) is reported too.
+
+        Override this method for fully custom processing logic. ``start()`` wraps
+        the override the same way.
         """
         self.logger.info("Connector's run starting")
 
-        try:
-            self.state.load(force=True)
+        self.state.load(force=True)
+        self.logger.info(
+            "Connector's state loaded from OpenCTI",
+            meta={"state": self.state.to_json()},
+        )
+
+        if self.state.last_run:
             self.logger.info(
-                "Connector's state loaded from OpenCTI",
-                meta={"state": self.state.to_json()},
-            )
-
-            if self.state.last_run:
-                self.logger.info(
-                    "Connector's 'last_run' datetime found in state",
-                    meta={"last_run": self.state.last_run.isoformat()},
-                )
-            else:
-                self.logger.info("Connector has never run before")
-
-            self.logger.info("Running connector's data processors")
-            for processor in self.data_processors:
-                processor.process()
-
-            self.state.last_run = datetime.now(tz=timezone.utc)
-            self.state.save()
-            self.logger.info(
-                "Connector's state saved on OpenCTI",
-                meta={"state": self.state.to_json()},
-            )
-
-            self.logger.info(
-                "Connector's run completed, 'last_run' datetime stored in state",
+                "Connector's 'last_run' datetime found in state",
                 meta={"last_run": self.state.last_run.isoformat()},
             )
+        else:
+            self.logger.info("Connector has never run before")
 
-        except (KeyboardInterrupt, SystemExit):
-            self.logger.info("Connector stopped by user or system")
-            sys.exit(0)
-        except Exception as err:
-            self.logger.exception(
-                "Unexpected error during connector run",
-                meta={"error": str(err)},
-            )
+        self.logger.info("Running connector's data processors")
+        for processor in self.data_processors:
+            processor.process()
+
+        self.state.last_run = datetime.now(tz=timezone.utc)
+        self.state.save()
+        self.logger.info(
+            "Connector's state saved on OpenCTI",
+            meta={"state": self.state.to_json()},
+        )
+
+        self.logger.info(
+            "Connector's run completed, 'last_run' datetime stored in state",
+            meta={"last_run": self.state.last_run.isoformat()},
+        )
 
     def start(self) -> None:
         """Start the connector with scheduled execution.
@@ -187,6 +185,10 @@ class ExternalImportConnector(_ClassLoggerMixin, Generic[SettingsT, StateT]):
         Calls ``_init_dependencies()`` to create the helper and wire up components,
         then uses ``OpenCTIConnectorHelper.schedule_process`` to run ``callback``
         at the interval defined by ``connector.duration_period`` in the configuration.
+
+        ``callback`` is wrapped with ``report_connector_errors``, so the errors of
+        each run are reported to OpenCTI, even when a subclass overrides
+        ``callback``.
 
         The scheduler also checks the connector's queue size. If ``CONNECTOR_QUEUE_THRESHOLD``
         is set and the queue exceeds the threshold, the main process will be paused
@@ -200,6 +202,6 @@ class ExternalImportConnector(_ClassLoggerMixin, Generic[SettingsT, StateT]):
 
         self._init_dependencies()
         self._helper.schedule_process(
-            message_callback=self.callback,
+            message_callback=report_connector_errors(self.callback),
             duration_period=self.settings.connector.duration_period.total_seconds(),
         )
