@@ -95,6 +95,10 @@ class URLHausRecentPayloads:
             recent_payloads_list = self.get_recent_payloads(
                 since=last_first_seen_datetime
             )
+            # Newest `firstseen` handled in this run. The cutoff above stays the one of
+            # the run start: payloads are not sorted, so it must not follow this value.
+            newest_first_seen = None
+            newest_first_seen_datetime = None
             for recent_payload_dict in recent_payloads_list:
                 self.helper.log_debug(f"Processing: {recent_payload_dict}")
                 sha256 = recent_payload_dict["sha256_hash"]
@@ -183,13 +187,19 @@ class URLHausRecentPayloads:
                         toId=entities[0]["id"],
                     )
                 if (
-                    last_first_seen_datetime is None
-                    or new_first_seen_datetime > last_first_seen_datetime
+                    newest_first_seen_datetime is None
+                    or new_first_seen_datetime > newest_first_seen_datetime
                 ):
-                    # Payloads come newest first: never move the checkpoint backwards.
-                    last_first_seen = first_seen
-                    last_first_seen_datetime = new_first_seen_datetime
-                    self.helper.set_state({"last_first_seen": first_seen})
+                    newest_first_seen = first_seen
+                    newest_first_seen_datetime = new_first_seen_datetime
+
+            # Saved once the batch is done: the checkpoint never moves past a payload
+            # of this run that was not handled.
+            if newest_first_seen is not None and (
+                last_first_seen_datetime is None
+                or newest_first_seen_datetime > last_first_seen_datetime
+            ):
+                self.helper.set_state({"last_first_seen": newest_first_seen})
 
             self.helper.log_info("Processing completed successfully")
 
