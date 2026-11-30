@@ -387,21 +387,28 @@ class Mitre:
             self.helper.connect_id, friendly_name
         )
 
-        self.helper.log_info("Fetching MITRE datasets...")
-        for url in self.mitre_urls:
-            self.helper.log_debug(f"Fetching {url}...")
-            data = self.retrieve_data(url)
+        try:
+            self.helper.log_info("Fetching MITRE datasets...")
+            for url in self.mitre_urls:
+                self.helper.log_debug(f"Fetching {url}...")
+                data = self.retrieve_data(url)
 
-            if not data:
-                continue
+                if not data:
+                    continue
 
-            self.helper.send_stix2_bundle(
-                json.dumps(data),
-                entities_types=self.helper.connect_scope,
-                work_id=work_id,
-                update=True,
+                self.helper.send_stix2_bundle(
+                    json.dumps(data),
+                    entities_types=self.helper.connect_scope,
+                    work_id=work_id,
+                    update=True,
+                )
+                self.helper.metric.inc("record_send", len(data["objects"]))
+        except Exception as err:
+            # The work is closed in error, then pycti receives the error
+            self.helper.api.work.to_processed(
+                work_id, f"Connector failed: {err}", in_error=True
             )
-            self.helper.metric.inc("record_send", len(data["objects"]))
+            raise
 
         message = f"Connector successfully run, storing last_run as {time_now}"
         self.helper.log_info(message)

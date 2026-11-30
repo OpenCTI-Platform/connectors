@@ -96,3 +96,55 @@ def test_process_does_not_run_before_the_interval_has_passed(connector, helper):
         connector.process()
 
     helper.api.work.initiate_work.assert_not_called()
+
+
+def test_process_data_closes_the_work_in_error_and_re_raises(connector, helper):
+    error = urllib.error.URLError("unreachable")
+    helper.get_state.return_value = None
+    helper.api.work.initiate_work.return_value = "work-id"
+
+    with patch("src.__main__.urllib.request.urlopen", side_effect=error):
+        with pytest.raises(urllib.error.URLError) as raised:
+            connector.process_data()
+
+    assert raised.value is error
+    helper.api.work.to_processed.assert_called_once_with(
+        "work-id", "Connector failed: <urlopen error unreachable>", in_error=True
+    )
+    # last_run is not stored: the next check runs again
+    helper.set_state.assert_not_called()
+
+
+def test_process_data_closes_the_work_in_error_when_sending_fails(connector, helper):
+    helper.get_state.return_value = None
+    helper.api.work.initiate_work.return_value = "work-id"
+    helper.send_stix2_bundle.side_effect = RuntimeError("queue down")
+    bundle = {"objects": [{"type": "malware", "id": "malware--1"}]}
+
+    with patch(
+        "src.__main__.urllib.request.urlopen",
+        return_value=io.BytesIO(json.dumps(bundle).encode()),
+    ):
+        with pytest.raises(RuntimeError, match="queue down"):
+            connector.process_data()
+
+    helper.api.work.to_processed.assert_called_once_with(
+        "work-id", "Connector failed: queue down", in_error=True
+    )
+    helper.set_state.assert_not_called()
+
+
+def test_process_data_closes_the_work_as_processed_on_success(connector, helper):
+    helper.get_state.return_value = None
+    helper.api.work.initiate_work.return_value = "work-id"
+    bundle = {"objects": [{"type": "malware", "id": "malware--1"}]}
+
+    with patch(
+        "src.__main__.urllib.request.urlopen",
+        side_effect=lambda *args, **kwargs: io.BytesIO(json.dumps(bundle).encode()),
+    ):
+        connector.process_data()
+
+    helper.api.work.to_processed.assert_called_once()
+    assert "in_error" not in helper.api.work.to_processed.call_args.kwargs
+    helper.set_state.assert_called_once()
