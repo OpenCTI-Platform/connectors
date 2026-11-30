@@ -10,6 +10,7 @@ import pytest
 import pyzipper
 from connector import ConnectorSettings, URLHausRecentPayloads
 from connectors_sdk import (
+    ApiClientError,
     ApiNotFoundError,
     ProviderApiAuthenticationError,
     ProviderApiServerError,
@@ -280,6 +281,23 @@ def test_community_download_is_unchanged(fake_client, community_get):
     community_get.assert_called_once_with(
         "https://urlhaus-api.abuse.ch/v1/download/abc/", headers={"Auth-Key": AUTH_KEY}
     )
+
+
+@pytest.mark.parametrize("status_code", [400, 410])
+def test_a_4xx_on_one_sample_is_skipped_without_fallback(
+    fake_client, community_get, status_code
+):
+    """Only this sample is refused: the run must go on, and the API is not an outage."""
+    connector = build(make_settings(**BOTH))
+    (client,) = fake_client.instances
+    client.sample = ApiClientError("refused", status_code=status_code)
+
+    result = connector.download_payload("exe", "ignored", sha256="abc")
+
+    assert result is None
+    community_get.assert_not_called()
+    assert connector.commercial_active is True
+    connector.helper.connector_logger.warning.assert_called_once()
 
 
 def test_commercial_download_failure_falls_back_to_the_community_download(

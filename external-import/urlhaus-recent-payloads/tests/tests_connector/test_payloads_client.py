@@ -1,5 +1,6 @@
 import hashlib
 import io
+import zlib
 from typing import Any
 
 import pytest
@@ -114,3 +115,13 @@ def test_extract_sample_rejects_an_archive_with_several_members():
 
     with pytest.raises(ValueError, match="one file"):
         extract_sample(buffer.getvalue(), "0" * 64)
+
+
+def test_extract_sample_rejects_a_damaged_archive(monkeypatch):
+    def damaged(*_args, **_kwargs):
+        raise zlib.error("Error -3 while decompressing data")
+
+    monkeypatch.setattr(pyzipper.AESZipFile, "read", damaged)
+
+    with pytest.raises(ValueError, match="damaged"):
+        extract_sample(_encrypted_zip(b"MZ synthetic payload"), "0" * 64)

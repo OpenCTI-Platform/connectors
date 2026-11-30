@@ -7,6 +7,7 @@ archives of ``GET /urlhaus/v1/files/samples/{sha256_hash}``.
 
 import hashlib
 import io
+import zlib
 from datetime import datetime, timezone
 from typing import Any
 
@@ -76,6 +77,8 @@ def extract_sample(archive: bytes, expected_sha256: str) -> bytes:
         raise ValueError("Sample is not a zip archive") from err
     except RuntimeError as err:  # pyzipper signals a wrong password this way
         raise ValueError("Sample archive cannot be decrypted") from err
+    except zlib.error as err:
+        raise ValueError("Sample archive is damaged") from err
 
     if hashlib.sha256(content).hexdigest() != expected_sha256.lower():
         raise ValueError("Sample sha256 does not match the expected hash")

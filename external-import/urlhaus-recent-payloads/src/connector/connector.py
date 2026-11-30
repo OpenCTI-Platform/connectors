@@ -12,6 +12,7 @@ from connector.payloads_client import (
 )
 from connector.settings import ConnectorSettings
 from connectors_sdk import (
+    ApiClientError,
     ApiNotFoundError,
     ProviderApiAuthenticationError,
     ProviderApiError,
@@ -325,6 +326,13 @@ class URLHausRecentPayloads:
                 self.helper.connector_logger.warning(
                     "Sample no longer available from Spamhaus, skipping it",
                     meta={"sha256": sha256},
+                )
+                return None
+            except ApiClientError as err:
+                # Any other 4xx (400, 410...) only concerns this sample, not the API
+                self.helper.connector_logger.warning(
+                    "Spamhaus refused to serve a sample, skipping it",
+                    meta={"sha256": sha256, "status_code": err.status_code},
                 )
                 return None
             except ProviderApiError as err:
