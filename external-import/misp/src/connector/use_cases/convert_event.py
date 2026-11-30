@@ -1,11 +1,12 @@
 from copy import deepcopy
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 
 import pycti
 import stix2
 import stix2.exceptions
 from api_client.models import EventRestSearchListItem, ExtendedAttributeItem
+from connectors_sdk import DataConversionError, ErrorStore
 from pydantic import HttpUrl
 
 from .common import TLP_CLEAR, ConverterConfig, ConverterConfigError, ConverterError
@@ -188,6 +189,48 @@ class EventConverter:
             },
         )
 
+    def _convert_item(
+        self,
+        event: EventRestSearchListItem,
+        item_type: str,
+        item_id: str | None,
+        convert: Callable[[], list],
+    ) -> list:
+        """Convert one item of an event, or skip it if it cannot be converted.
+
+        The failure is logged and recorded in the `ErrorStore` as a
+        `DataConversionError`, and the rest of the event is still converted.
+
+        Args:
+            event: The event the item belongs to.
+            item_type: Kind of item, for the logs (e.g. "attribute").
+            item_id: Identifier of the item, for the logs.
+            convert: Converts the item and returns its STIX objects.
+
+        Returns:
+            The STIX objects of the item, or an empty list if it was skipped.
+        """
+        try:
+            return convert()
+        except Exception as err:  # any failure on one item skips that item only
+            ErrorStore().record_error(
+                DataConversionError(
+                    f"MISP event {event.Event.id}: {item_type} {item_id} could "
+                    f"not be converted and was skipped: {err}"
+                )
+            )
+            self.logger.warning(
+                "MISP item could not be converted, skipping it",
+                {
+                    "prefix": LOG_PREFIX,
+                    "event_id": event.Event.id,
+                    "item_type": item_type,
+                    "item_id": item_id,
+                    "error": str(err),
+                },
+            )
+            return []
+
     def process(
         self, event: EventRestSearchListItem, include_relationships: bool = True
     ) -> tuple[
@@ -273,8 +316,13 @@ class EventConverter:
         event_stix_objects = []
 
         for galaxy in event.Event.Galaxy or []:
-            galaxy_stix_objects = self.galaxy_converter.process(
-                galaxy, author=event_author, markings=event_markings
+            galaxy_stix_objects = self._convert_item(
+                event,
+                "galaxy",
+                galaxy.uuid or galaxy.name,
+                lambda: self.galaxy_converter.process(
+                    galaxy, author=event_author, markings=event_markings
+                ),
             )
             event_stix_objects.extend(galaxy_stix_objects)
             stix_objects.extend(galaxy_stix_objects)
@@ -284,8 +332,13 @@ class EventConverter:
             if any(stix_object.get("name") in tag.name for stix_object in stix_objects):
                 continue
 
-            tag_stix_objects = self.tag_converter.process(
-                tag, author=event_author, markings=event_markings
+            tag_stix_objects = self._convert_item(
+                event,
+                "tag",
+                tag.name,
+                lambda: self.tag_converter.process(
+                    tag, author=event_author, markings=event_markings
+                ),
             )
             event_stix_objects.extend(tag_stix_objects)
             stix_objects.extend(tag_stix_objects)
@@ -300,31 +353,41 @@ class EventConverter:
             else None
         )
         for attribute in event.Event.Attribute or []:
-            attribute_stix_objects = self.attribute_converter.process(
-                attribute,
-                labels=(
-                    deepcopy(event_labels)
-                    if self.config.propagate_report_labels
-                    else []
+            attribute_stix_objects = self._convert_item(
+                event,
+                "attribute",
+                attribute.uuid or attribute.id,
+                lambda: self.attribute_converter.process(
+                    attribute,
+                    labels=(
+                        deepcopy(event_labels)
+                        if self.config.propagate_report_labels
+                        else []
+                    ),
+                    score=score,
+                    author=event_author,
+                    markings=event_markings,
+                    external_references=event_external_references,
+                    include_relationships=include_relationships,
                 ),
-                score=score,
-                author=event_author,
-                markings=event_markings,
-                external_references=event_external_references,
-                include_relationships=include_relationships,
             )
             stix_objects.extend(attribute_stix_objects)
 
         for object in event.Event.Object or []:
             # Process any other type of objects
-            object_stix_objects = self.object_converter.process(
-                object,
-                labels=event_labels,
-                score=score,
-                author=event_author,
-                markings=event_markings,
-                external_references=event_external_references,
-                include_relationships=include_relationships,
+            object_stix_objects = self._convert_item(
+                event,
+                "object",
+                object.uuid or object.name,
+                lambda: self.object_converter.process(
+                    object,
+                    labels=event_labels,
+                    score=score,
+                    author=event_author,
+                    markings=event_markings,
+                    external_references=event_external_references,
+                    include_relationships=include_relationships,
+                ),
             )
             stix_objects.extend(object_stix_objects)
 
@@ -533,12 +596,17 @@ class EventConverter:
                 raise EventConverterError("Error while converting event") from err
 
             for event_report in event.Event.EventReport or []:
-                note_stix_objects = self.event_report_converter.process(
-                    event_report,
-                    author=event_author,
-                    markings=event_markings,
-                    object_refs=[report.id],
-                    bundle_objects=bundle_objects,
+                note_stix_objects = self._convert_item(
+                    event,
+                    "event report",
+                    event_report.uuid or event_report.name,
+                    lambda: self.event_report_converter.process(
+                        event_report,
+                        author=event_author,
+                        markings=event_markings,
+                        object_refs=[report.id],
+                        bundle_objects=bundle_objects,
+                    ),
                 )
                 bundle_objects.extend(note_stix_objects)
 

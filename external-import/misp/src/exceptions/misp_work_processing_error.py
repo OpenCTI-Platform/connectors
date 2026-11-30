@@ -2,9 +2,15 @@
 
 from typing import Any
 
+from connectors_sdk import OctiUnreachableError
 
-class MispWorkProcessingError(Exception):
-    """Exception raised when there's an error processing work in the connector."""
+
+class MispWorkProcessingError(OctiUnreachableError):
+    """Exception raised when there's an error processing work in the connector.
+
+    Raised when a batch cannot be sent to OpenCTI, it is reported to the
+    platform as `octi.unreachable`.
+    """
 
     def __init__(
         self,
@@ -23,7 +29,7 @@ class MispWorkProcessingError(Exception):
 
         """
         if work_id:
-            error_msg = "Error processing work: {message}"
+            error_msg = f"Error processing work: {message}"
         else:
             error_msg = message
 

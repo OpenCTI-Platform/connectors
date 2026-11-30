@@ -1,6 +1,7 @@
 from unittest.mock import MagicMock
 
 import pytest
+import stix2
 from api_client.models import EventRestSearchListItem
 from connector.use_cases import convert_event
 from connector.use_cases.convert_event import (
@@ -181,3 +182,116 @@ def test_process_object_reference_error_is_caught_and_logged(monkeypatch):
     converter.process(event)
 
     assert logger.warning.called
+
+
+def _make_event_with_every_item_kind() -> EventRestSearchListItem:
+    """An event with two attributes, an object, a galaxy, a tag and an event report."""
+    return EventRestSearchListItem.model_validate(
+        {
+            "Event": {
+                "id": "1",
+                "uuid": "00000000-0000-0000-0000-000000000001",
+                "info": "Test event",
+                "date": "2026-01-15",
+                "timestamp": "1768521600",
+                "threat_level_id": "2",
+                "Orgc": {"name": "TestOrg"},
+                "Attribute": [
+                    {"id": "100", "uuid": "a-100", "type": "ip-dst"},
+                    {"id": "101", "uuid": "a-101", "type": "domain"},
+                ],
+                "Object": [{"id": "10", "uuid": "o-10", "name": "domain-ip"}],
+                "Galaxy": [{"id": "5", "uuid": "g-5", "name": "Threat Actor"}],
+                "Tag": [{"id": "7", "name": "my-tag"}],
+                "EventReport": [{"id": "3", "uuid": "r-3", "name": "Report"}],
+            }
+        }
+    )
+
+
+def _converter_with_mocked_items() -> EventConverter:
+    """A converter whose item converters return no STIX object."""
+    converter = EventConverter(
+        logger=MagicMock(), external_reference_base_url="http://test.com"
+    )
+    for item_converter in (
+        converter.attribute_converter,
+        converter.object_converter,
+        converter.galaxy_converter,
+        converter.tag_converter,
+        converter.event_report_converter,
+    ):
+        item_converter.process = MagicMock(return_value=[])
+    return converter
+
+
+@pytest.mark.parametrize(
+    ("item_converter_name", "item_type", "item_id"),
+    [
+        ("attribute_converter", "attribute", "a-100"),
+        ("object_converter", "object", "o-10"),
+        ("galaxy_converter", "galaxy", "g-5"),
+        ("tag_converter", "tag", "my-tag"),
+        ("event_report_converter", "event report", "r-3"),
+    ],
+)
+def test_item_that_cannot_be_converted_is_skipped_and_recorded(
+    item_converter_name, item_type, item_id, error_store
+):
+    """One item failing to convert no longer fails the whole event: it is
+    skipped, logged as a warning and recorded as a data.conversion error."""
+    event = _make_event_with_every_item_kind()
+    converter = _converter_with_mocked_items()
+    failing = getattr(converter, item_converter_name)
+    # Only the first item of its kind fails (the event has two attributes)
+    failing.process.side_effect = [KeyError("value"), []]
+
+    author, markings, bundle_objects = converter.process(event)
+
+    # The other items are still converted and the report is still created
+    for name in (
+        "attribute_converter",
+        "object_converter",
+        "galaxy_converter",
+        "tag_converter",
+        "event_report_converter",
+    ):
+        assert getattr(converter, name).process.called, name
+    assert [obj["type"] for obj in bundle_objects] == ["report"]
+
+    errors = error_store.get_errors()
+    assert len(errors) == 1
+    assert errors[0].code == "data.conversion"
+    assert f"MISP event 1: {item_type} {item_id} could not be converted" in str(
+        errors[0]
+    )
+    converter.logger.warning.assert_called_once()
+    meta = converter.logger.warning.call_args.args[1]
+    assert meta["item_type"] == item_type
+    assert meta["item_id"] == item_id
+
+
+def test_attribute_after_a_failing_one_is_still_converted(error_store):
+    event = _make_event_with_every_item_kind()
+    converter = _converter_with_mocked_items()
+    converted = stix2.IPv4Address(value="1.2.3.4")
+    converter.attribute_converter.process.side_effect = [
+        ValueError("bad value"),
+        [converted],
+    ]
+
+    _, _, bundle_objects = converter.process(event)
+
+    assert converted in bundle_objects
+    report = next(obj for obj in bundle_objects if obj["type"] == "report")
+    assert report["object_refs"] == [converted.id]
+    assert len(error_store.get_errors()) == 1
+
+
+def test_event_without_conversion_error_records_nothing(error_store):
+    converter = _converter_with_mocked_items()
+
+    converter.process(_make_event_with_every_item_kind())
+
+    assert error_store.get_errors() == []
+    converter.logger.warning.assert_not_called()

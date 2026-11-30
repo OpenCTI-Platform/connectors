@@ -391,8 +391,13 @@ class MispConfig(BaseConfigModel):
     )
 
     request_timeout: float | None = Field(
-        description="The timeout for the requests to the MISP API in seconds. None means no timeout.",
-        default=None,
+        description=(
+            "The timeout for the requests to the MISP API in seconds: how long "
+            "to wait for the connection and for each part of the response. A "
+            "page fetch that times out is retried, then the run fails. None "
+            "means no timeout."
+        ),
+        default=300.0,
     )
 
     attribute_timestamp_filtering: bool = Field(

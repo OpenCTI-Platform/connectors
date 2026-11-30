@@ -224,6 +224,22 @@ Example - importing High-severity MISP events with the platform's "high" score:
 - MISP_THREAT_LEVEL_SCORE_MAPPING=1:100;2:70;3:40;4:50
 ```
 
+### Error Reporting
+
+The errors of each run are reported to OpenCTI with the standard connector error codes, and shown on the connector's page on platforms that support it:
+
+| Failure | Code | Effect |
+|---|---|---|
+| API key rejected by MISP | `api.authentication` | The run fails until `MISP_KEY` is fixed |
+| MISP unreachable, TLS error, response cut off | `api.connection` | The run fails, the next run tries again |
+| Request timed out (`MISP_REQUEST_TIMEOUT`, 300 seconds by default) | `api.timeout` | The run fails, the next run tries again |
+| MISP refuses the search (e.g. a filter it does not accept) | `api.unknown` | The run fails |
+| MISP answers 5xx | `api.server` | The run fails, the next run tries again |
+| Batch that cannot be sent to OpenCTI | `octi.unreachable` | The run fails |
+| Malformed event, or attribute, object, tag, galaxy or event report that cannot be converted | `data.conversion` | The item is skipped, the run goes on |
+
+A page of events whose response is cut off, times out or loses its connection is fetched again up to 3 times, with an exponential backoff, before the run fails. The connector connects to MISP in its first run, not at startup, and tries again in the next run if that fails: it keeps running and reports the error when MISP is unreachable or rejects the API key. After a failed run, the next run starts from the last checkpoint saved in the connector state.
+
 ## Debugging
 
 Enable verbose logging:

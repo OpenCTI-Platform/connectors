@@ -1,7 +1,9 @@
 import logging
 import time
+from contextlib import contextmanager
 from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -11,9 +13,19 @@ import stix2
 from api_client.models import EventRestSearchListItem
 from connector import ConnectorSettings, Misp
 from connector.connector import ProcessingOutcome
+from connectors_sdk import (
+    DataConversionError,
+    ProviderApiAuthenticationError,
+    ProviderApiConnectionError,
+    ProviderApiServerError,
+    ProviderApiTimeoutError,
+    ProviderApiUnknownError,
+)
 from datasize import DataSize
+from exceptions import MispWorkProcessingError
 from freezegun import freeze_time
 from pycti import OpenCTIConnectorHelper
+from pymisp import PyMISPError
 
 minimal_config_dict = {
     "opencti": {
@@ -2293,3 +2305,378 @@ class TestAttributeFilteringEndToEnd:
             )
             for ref in report["object_refs"]
         )
+
+
+# ---------------------------------------------------------------------------
+# Run errors reported to OpenCTI with the standard connector errors
+# ---------------------------------------------------------------------------
+
+
+def _process_with_mocked_run(connector, process_events_side_effect=None):
+    """Run `process()` with `process_events` and the work manager mocked.
+
+    Returns:
+        (errors returned to pycti, work manager mock, logger mock)
+    """
+    with (
+        patch.object(connector, "process_events") as mock_process_events,
+        patch.object(connector, "work_manager") as mock_wm,
+        patch.object(connector, "logger") as mock_logger,
+        patch.object(connector, "helper"),
+    ):
+        mock_process_events.side_effect = process_events_side_effect
+        errors = connector.process()
+    return errors, mock_wm, mock_logger
+
+
+def test_process_returns_no_error_after_a_clean_run(
+    mock_opencti_connector_helper, mock_py_misp
+):
+    connector = fake_misp_connector(deepcopy(minimal_config_dict))
+
+    errors, mock_wm, _ = _process_with_mocked_run(connector)
+
+    assert errors == []
+    mock_wm.process_all_remaining_works.assert_called_once_with(
+        error_flag=False, error_message=None
+    )
+
+
+@pytest.mark.parametrize(
+    ("raised", "expected_code", "expected_criticity"),
+    [
+        (ProviderApiAuthenticationError("bad key"), "api.authentication", 50),
+        (ProviderApiConnectionError("unreachable"), "api.connection", 40),
+        (ProviderApiTimeoutError("timed out"), "api.timeout", 40),
+        (ProviderApiUnknownError("filter refused"), "api.unknown", 40),
+        (MispWorkProcessingError("Batch #1 processing failed"), "octi.unreachable", 40),
+    ],
+)
+def test_process_reports_the_error_that_stopped_the_run(
+    mock_opencti_connector_helper,
+    mock_py_misp,
+    raised,
+    expected_code,
+    expected_criticity,
+):
+    """A handled failure is reported with its code, logged as a warning, and
+    the works of the run are closed in error."""
+    connector = fake_misp_connector(deepcopy(minimal_config_dict))
+
+    errors, mock_wm, mock_logger = _process_with_mocked_run(connector, raised)
+
+    assert errors == [
+        {"code": expected_code, "message": str(raised), "criticity": expected_criticity}
+    ]
+    mock_wm.process_all_remaining_works.assert_called_once_with(
+        error_flag=True, error_message=str(raised)
+    )
+    mock_logger.warning.assert_called_once()
+    mock_logger.error.assert_not_called()
+
+
+def test_process_reports_an_unexpected_error_as_other_unknown(
+    mock_opencti_connector_helper, mock_py_misp
+):
+    connector = fake_misp_connector(deepcopy(minimal_config_dict))
+
+    errors, mock_wm, mock_logger = _process_with_mocked_run(
+        connector, RuntimeError("boom")
+    )
+
+    assert errors == [
+        {"code": "other.unknown", "message": "Unexpected error: boom", "criticity": 50}
+    ]
+    mock_wm.process_all_remaining_works.assert_called_once_with(
+        error_flag=True, error_message="Unexpected error: boom"
+    )
+    mock_logger.error.assert_called_once()
+
+
+def test_process_reports_the_errors_recorded_during_the_run(
+    mock_opencti_connector_helper, mock_py_misp, error_store
+):
+    """Skipped items are reported as warnings: the run still succeeds."""
+    connector = fake_misp_connector(deepcopy(minimal_config_dict))
+
+    def run_with_skipped_items():
+        error_store.record_error(DataConversionError("event 1 skipped"))
+        error_store.record_error(DataConversionError("event 2 skipped"))
+
+    errors, mock_wm, _ = _process_with_mocked_run(connector, run_with_skipped_items)
+
+    assert errors == [
+        {"code": "data.conversion", "message": "event 1 skipped", "criticity": 30},
+        {"code": "data.conversion", "message": "event 2 skipped", "criticity": 30},
+    ]
+    mock_wm.process_all_remaining_works.assert_called_once_with(
+        error_flag=False, error_message=None
+    )
+
+
+def test_process_reports_the_run_error_first(
+    mock_opencti_connector_helper, mock_py_misp, error_store
+):
+    connector = fake_misp_connector(deepcopy(minimal_config_dict))
+
+    def run_failing_after_a_skipped_item():
+        error_store.record_error(DataConversionError("event 1 skipped"))
+        raise ProviderApiServerError("MISP answered HTTP 500")
+
+    errors, _, _ = _process_with_mocked_run(connector, run_failing_after_a_skipped_item)
+
+    assert [error["code"] for error in errors] == ["api.server", "data.conversion"]
+
+
+def test_process_fails_the_run_when_a_batch_could_not_be_sent(
+    mock_opencti_connector_helper, mock_py_misp, error_store
+):
+    """A batch that failed to flush is recorded and fails the run."""
+    connector = fake_misp_connector(deepcopy(minimal_config_dict))
+
+    def run_with_failed_flush():
+        error_store.record_error(MispWorkProcessingError("Batch #2 processing failed"))
+
+    errors, mock_wm, _ = _process_with_mocked_run(connector, run_with_failed_flush)
+
+    assert errors == [
+        {
+            "code": "octi.unreachable",
+            "message": "Batch #2 processing failed",
+            "criticity": 40,
+        }
+    ]
+    mock_wm.process_all_remaining_works.assert_called_once_with(
+        error_flag=True, error_message="Batch #2 processing failed"
+    )
+
+
+def test_process_does_not_report_the_errors_of_the_previous_run(
+    mock_opencti_connector_helper, mock_py_misp, error_store
+):
+    connector = fake_misp_connector(deepcopy(minimal_config_dict))
+    error_store.record_error(ProviderApiServerError("previous run"))
+
+    errors, _, _ = _process_with_mocked_run(connector)
+
+    assert errors == []
+
+
+def test_process_reports_works_that_could_not_be_closed(
+    mock_opencti_connector_helper, mock_py_misp
+):
+    connector = fake_misp_connector(deepcopy(minimal_config_dict))
+
+    with (
+        patch.object(connector, "process_events"),
+        patch.object(connector, "work_manager") as mock_wm,
+        patch.object(connector, "helper"),
+    ):
+        mock_wm.process_all_remaining_works.side_effect = RuntimeError("no API")
+        errors = connector.process()
+
+    assert errors == [
+        {
+            "code": "octi.unreachable",
+            "message": "The works of the run could not be closed: no API",
+            "criticity": 40,
+        }
+    ]
+
+
+def test_process_lets_a_user_interrupt_through_and_closes_the_works(
+    mock_opencti_connector_helper, mock_py_misp
+):
+    connector = fake_misp_connector(deepcopy(minimal_config_dict))
+
+    with (
+        patch.object(connector, "process_events", side_effect=KeyboardInterrupt),
+        patch.object(connector, "work_manager") as mock_wm,
+        patch.object(connector, "helper"),
+        pytest.raises(KeyboardInterrupt),
+    ):
+        connector.process()
+
+    mock_wm.process_all_remaining_works.assert_called_once_with(
+        error_flag=True, error_message="Connector stopped due to user interrupt"
+    )
+
+
+def test_process_reports_a_rejected_api_key_from_the_first_run(
+    mock_opencti_connector_helper, mock_py_misp
+):
+    """The connector starts even if the API key is rejected: the first run
+    reports api.authentication to OpenCTI instead of the process crashing."""
+    with patch("api_client.client.PyMISP") as mock_pymisp:
+        mock_pymisp.side_effect = PyMISPError(
+            "Unable to get the user settings: (403, {'name': 'Authentication failed.'})"
+        )
+        connector = fake_misp_connector(deepcopy(minimal_config_dict))
+        mock_pymisp.assert_not_called()
+
+        with (
+            patch.object(connector, "work_manager"),
+            patch.object(connector, "helper") as mock_helper,
+        ):
+            mock_helper.get_state.return_value = {}
+            errors = connector.process()
+
+    assert [(error["code"], error["criticity"]) for error in errors] == [
+        ("api.authentication", 50)
+    ]
+    assert "MISP_KEY" in errors[0]["message"]
+
+
+@contextmanager
+def _mocked_process_events(connector, events, initial_state=None):
+    """Mock what `process_events` depends on, to run it against `events`.
+
+    Yields:
+        (state dict updated by the run, namespace of the mocks)
+    """
+    state = dict(initial_state or {})
+
+    def track_update_state(state_update=None, **kwargs):
+        if state_update:
+            state.update(state_update)
+
+    with (
+        patch.object(connector, "helper") as mock_helper,
+        patch.object(connector, "work_manager") as mock_wm,
+        patch.object(connector, "client_api") as mock_api,
+        patch.object(connector, "converter") as mock_converter,
+        patch.object(connector, "batch_processor") as mock_batch_processor,
+        patch.object(connector, "logger") as mock_logger,
+        patch.object(
+            connector,
+            "_process_bundle_in_batch",
+            return_value=ProcessingOutcome.COMPLETED,
+        ) as mock_process_bundle,
+    ):
+        mock_helper.get_state.return_value = dict(state)
+        mock_wm.get_state.side_effect = lambda: dict(state)
+        mock_wm.update_state.side_effect = track_update_state
+        mock_api.search_events.return_value = events
+        mock_converter.process.return_value = (MagicMock(), [], [MagicMock()])
+        yield state, SimpleNamespace(
+            batch_processor=mock_batch_processor,
+            converter=mock_converter,
+            logger=mock_logger,
+            process_bundle=mock_process_bundle,
+        )
+
+
+@freeze_time("2026-02-01 00:00:00")
+def test_process_events_failing_fetch_ends_the_run_without_moving_the_checkpoint(
+    mock_opencti_connector_helper, mock_py_misp
+):
+    """A fetch failure is no longer swallowed: it stops the run, the items
+    already batched are flushed and the checkpoint is not moved past the
+    events that were not fetched."""
+    config_dict = deepcopy(minimal_config_dict)
+    config_dict["misp"]["datetime_attribute"] = "publish_timestamp"
+    connector = fake_misp_connector(config_dict)
+    ts = int(datetime(2026, 1, 15, tzinfo=timezone.utc).timestamp())
+    initial_state = {
+        "last_event_date": datetime(2026, 1, 10, tzinfo=timezone.utc).isoformat()
+    }
+
+    def events():
+        yield _make_publish_timestamp_event("1", ts)
+        raise ProviderApiConnectionError("cut off")
+
+    with _mocked_process_events(connector, events(), initial_state) as (state, mocks):
+        with pytest.raises(ProviderApiConnectionError):
+            connector.process_events()
+
+    mocks.process_bundle.assert_called_once()
+    mocks.batch_processor.flush.assert_called()
+    # The end-of-run checkpoint (newest event date + 1 second) is not written
+    assert state == initial_state
+    assert connector._current_bundle is None
+
+
+@freeze_time("2026-02-01 00:00:00")
+def test_process_events_skips_an_event_that_cannot_be_converted(
+    mock_opencti_connector_helper, mock_py_misp, error_store
+):
+    """Any failure while converting one event skips that event only."""
+    config_dict = deepcopy(minimal_config_dict)
+    config_dict["misp"]["datetime_attribute"] = "publish_timestamp"
+    connector = fake_misp_connector(config_dict)
+    ts1 = int(datetime(2026, 1, 15, tzinfo=timezone.utc).timestamp())
+    ts2 = int(datetime(2026, 1, 16, tzinfo=timezone.utc).timestamp())
+    events = [
+        _make_publish_timestamp_event("1", ts1),
+        _make_publish_timestamp_event("2", ts2),
+    ]
+
+    with _mocked_process_events(connector, iter(events)) as (state, mocks):
+        mocks.converter.process.side_effect = [
+            KeyError("Orgc"),
+            (MagicMock(), [], [MagicMock()]),
+        ]
+        connector.process_events()
+
+    errors = error_store.get_errors()
+    assert [error.code for error in errors] == ["data.conversion"]
+    assert "MISP event 1" in str(errors[0])
+    assert "could not be converted" in str(errors[0])
+    mocks.logger.warning.assert_called_once()
+    mocks.logger.error.assert_not_called()
+    # The second event was sent and the run completed
+    mocks.process_bundle.assert_called_once()
+    assert (
+        state["last_event_date"]
+        == (
+            datetime(2026, 1, 16, tzinfo=timezone.utc) + timedelta(seconds=1)
+        ).isoformat()
+    )
+
+
+@freeze_time("2026-02-01 00:00:00")
+def test_process_events_skips_an_event_with_an_invalid_datetime(
+    mock_opencti_connector_helper, mock_py_misp, error_store
+):
+    config_dict = deepcopy(minimal_config_dict)
+    config_dict["misp"]["datetime_attribute"] = "publish_timestamp"
+    connector = fake_misp_connector(config_dict)
+    ts = int(datetime(2026, 1, 15, tzinfo=timezone.utc).timestamp())
+    events = [
+        EventRestSearchListItem.model_validate(
+            {"Event": {"id": "1", "publish_timestamp": "not-a-timestamp"}}
+        ),
+        _make_publish_timestamp_event("2", ts),
+    ]
+
+    with _mocked_process_events(connector, iter(events)) as (state, mocks):
+        connector.process_events()
+
+    errors = error_store.get_errors()
+    assert [error.code for error in errors] == ["data.conversion"]
+    assert "has no valid publish_timestamp" in str(errors[0])
+    assert mocks.converter.process.call_count == 1
+    assert (
+        state["last_event_date"]
+        == (
+            datetime(2026, 1, 15, tzinfo=timezone.utc) + timedelta(seconds=1)
+        ).isoformat()
+    )
+
+
+def test_flush_failure_is_recorded_and_the_run_goes_on(
+    mock_opencti_connector_helper, mock_py_misp, error_store
+):
+    connector = fake_misp_connector(deepcopy(minimal_config_dict))
+    failure = MispWorkProcessingError("Batch #1 processing failed")
+
+    with (
+        patch.object(connector, "batch_processor") as mock_batch_processor,
+        patch.object(connector, "logger") as mock_logger,
+    ):
+        mock_batch_processor.flush.side_effect = failure
+        connector._flush_batch_processor()
+
+    assert error_store.get_errors() == [failure]
+    mock_logger.warning.assert_called_once()
+    mock_logger.error.assert_not_called()
