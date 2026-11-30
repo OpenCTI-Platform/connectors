@@ -51,6 +51,20 @@ def test_to_community_payload_converts_the_first_seen_offset_to_utc():
     assert payload["firstseen"] == "2026-11-18 01:00:00"
 
 
+@pytest.mark.parametrize("first_seen", [None, 1763429224, ["2026-11-18"]])
+def test_to_community_payload_rejects_an_item_without_a_text_first_seen(first_seen):
+    with pytest.raises(ValueError, match="first_seen"):
+        to_community_payload(_item(first_seen=first_seen))
+
+
+def test_to_community_payload_rejects_an_item_without_a_first_seen():
+    item = _item()
+    del item["first_seen"]
+
+    with pytest.raises(ValueError, match="first_seen"):
+        to_community_payload(item)
+
+
 def test_to_community_payload_rejects_an_item_without_a_sha256():
     item = _item()
     del item["sha256_hash"]

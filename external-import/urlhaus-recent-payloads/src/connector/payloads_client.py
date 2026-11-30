@@ -32,13 +32,16 @@ def to_community_payload(item: dict[str, Any]) -> dict[str, Any]:
     and keeps the stored `last_first_seen` checkpoint format unchanged.
 
     Raises:
-        ValueError: If the item has no `sha256_hash` or an invalid `first_seen`.
+        ValueError: If the item has no `sha256_hash`, or no valid `first_seen`.
     """
     sha256 = item.get("sha256_hash")
     if not sha256:
         raise ValueError("Payload has no sha256_hash")
 
-    first_seen = datetime.fromisoformat(item["first_seen"].replace("Z", "+00:00"))
+    raw_first_seen = item.get("first_seen")
+    if not isinstance(raw_first_seen, str):
+        raise ValueError("Payload has no first_seen")
+    first_seen = datetime.fromisoformat(raw_first_seen.replace("Z", "+00:00"))
     if first_seen.tzinfo is None:
         first_seen = first_seen.replace(tzinfo=timezone.utc)
 
