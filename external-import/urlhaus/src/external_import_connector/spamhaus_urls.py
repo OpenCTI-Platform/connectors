@@ -23,8 +23,10 @@ def item_to_row(item: dict[str, Any]) -> list[str]:
 
     :param item: one element of the `items` list of the response
     :return: the row, as expected by `ConverterToStix`
-    :raises ValueError: when a required field is missing
+    :raises ValueError: when the record is not an object or a required field is missing
     """
+    if not isinstance(item, dict):
+        raise ValueError("record is not an object")
     for field in _REQUIRED_FIELDS:
         if item.get(field) in (None, ""):
             raise ValueError(f"missing field '{field}'")
@@ -96,10 +98,14 @@ class SpamhausUrlsClient:
         try:
             row = item_to_row(item)
             parse(row[1])
-        except (ValueError, OverflowError) as err:
+        except (ValueError, OverflowError, TypeError, AttributeError) as err:
+            # TypeError: a non-text tag or `first_seen`; AttributeError: odd record shape
             self.helper.connector_logger.warning(
                 "[API] Skipping a URLhaus record that cannot be converted",
-                {"id": item.get("id"), "reason": str(err)},
+                {
+                    "id": item.get("id") if isinstance(item, dict) else None,
+                    "reason": str(err),
+                },
             )
             return None
         return row

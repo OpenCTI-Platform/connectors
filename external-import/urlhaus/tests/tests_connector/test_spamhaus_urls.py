@@ -210,3 +210,23 @@ def test_should_skip_item_when_first_seen_is_not_a_date():
 
     assert [row for batch in collect(client) for row in batch] == []
     client.helper.connector_logger.warning.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        "not-an-object",
+        None,
+        make_item(id=9, first_seen=1763429224),
+        make_item(id=9, tags=["elf", 5]),
+        make_item(id=9, tags=5),
+    ],
+    ids=["text", "null", "numeric_first_seen", "non_text_tag", "tags_not_a_list"],
+)
+def test_should_skip_a_record_of_an_unexpected_type_and_keep_the_run_going(broken):
+    client, _, _ = make_client([[broken, make_item(id=1)]])
+
+    rows = [row for batch in collect(client) for row in batch]
+
+    assert [row[0] for row in rows] == ["1"]
+    client.helper.connector_logger.warning.assert_called_once()
