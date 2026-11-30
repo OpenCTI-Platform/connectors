@@ -222,6 +222,31 @@ def test_commercial_failure_falls_back_to_the_community_auth_key(
     assert PASSWORD not in text and AUTH_KEY not in text and USERNAME not in text
 
 
+def test_listing_fallback_keeps_the_commercial_checkpoint(fake_client, community_get):
+    community_get.return_value.json.return_value = {
+        "payloads": [
+            {
+                "sha256_hash": "c",
+                "firstseen": "2026-11-19 12:00:00",
+                "file_type": "unknown",
+                "signature": "Adwind",
+                "urlhaus_download": "https://urlhaus-api.abuse.ch/v1/download/c/",
+            }
+        ]
+    }
+    connector = build(make_settings(**BOTH, skip_unknown_filetypes=True))
+    helper = connector.helper
+    helper.get_state.return_value = {"last_first_seen": "2026-11-19 09:00:00"}
+    (client,) = fake_client.instances
+    client.paginate_error = ProviderApiServerError("api down")
+
+    connector.process()
+
+    # The community list only holds the last 1000 payloads: it must not move `since`
+    community_get.assert_called_once()
+    helper.set_state.assert_not_called()
+
+
 def test_commercial_only_failure_is_not_swallowed(fake_client, community_get):
     connector = build(make_settings(**COMMERCIAL))
     (client,) = fake_client.instances

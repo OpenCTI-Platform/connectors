@@ -78,6 +78,7 @@ class URLHausRecentPayloads:
         """URLHaus Recent Payloads main process."""
         self.helper.log_info("Running URLHaus Recent Payloads processing...")
         self.commercial_active = self.spamhaus_client is not None
+        self.listing_fell_back = False
 
         try:
             current_state = self.helper.get_state()
@@ -197,9 +198,16 @@ class URLHausRecentPayloads:
                     )
             # Saved once the batch is done: the checkpoint never moves past a payload
             # of this run that was not handled.
-            if newest_first_seen is not None and (
-                last_first_seen_datetime is None
-                or newest_first_seen_datetime > last_first_seen_datetime
+            # The community list only holds the last 1000 payloads: after a listing
+            # fallback the commercial checkpoint stays, so that the next commercial run
+            # asks again for what was published during the outage.
+            if (
+                not self.listing_fell_back
+                and newest_first_seen is not None
+                and (
+                    last_first_seen_datetime is None
+                    or newest_first_seen_datetime > last_first_seen_datetime
+                )
             ):
                 self.helper.set_state({"last_first_seen": newest_first_seen})
 
@@ -261,6 +269,7 @@ class URLHausRecentPayloads:
                 return self._get_spamhaus_payloads(since)
             except ProviderApiError as err:
                 self._fall_back_to_community(err)
+                self.listing_fell_back = True
         return self._get_community_payloads()
 
     def _fall_back_to_community(self, err: ProviderApiError) -> None:
