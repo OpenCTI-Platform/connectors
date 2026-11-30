@@ -301,6 +301,27 @@ def test_commercial_download_failure_falls_back_to_the_community_download(
 # --- checkpoint -----------------------------------------------------------------
 
 
+def test_community_download_after_a_fallback_never_targets_the_spamhaus_host(
+    fake_client, community_get
+):
+    community_get.return_value.content = b"raw"
+    connector = build(make_settings(**BOTH))
+    (client,) = fake_client.instances
+    client.sample = ProviderApiServerError("api down")
+    spamhaus_url = "https://api.spamhaus.com/urlhaus/v1/files/samples/{}"
+
+    # The first download triggers the fallback, the next ones are already in community mode
+    for sha256 in ("abc", "def"):
+        connector.download_payload("exe", spamhaus_url.format(sha256), sha256=sha256)
+
+    urls = [call.args[0] for call in community_get.call_args_list]
+    assert urls == [
+        "https://urlhaus-api.abuse.ch/v1/download/abc/",
+        "https://urlhaus-api.abuse.ch/v1/download/def/",
+    ]
+    assert client.get_bytes_calls == ["/urlhaus/v1/files/samples/abc"]
+
+
 def test_checkpoint_never_moves_backwards(fake_client):
     contents = {
         "12": b"MZ synthetic sample, seen at 12:00",
