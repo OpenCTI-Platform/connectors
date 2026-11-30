@@ -329,6 +329,9 @@ class URLHausRecentPayloads:
                 return None
             except ProviderApiError as err:
                 self._fall_back_to_community(err)
+        if self.spamhaus_client is not None and sha256:
+            # The payloads listed by Spamhaus carry a Spamhaus URL, also once the run
+            # fell back: never send the community Auth-Key there.
             download_url = f"{self.api_url}download/{sha256}/"
         resp = requests.get(download_url, headers={"Auth-Key": self.api_key})
         return resp.content
