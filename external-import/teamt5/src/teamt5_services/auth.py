@@ -10,8 +10,9 @@ class TokenRequestError(Exception):
     """A token request failed.
 
     The original exception is its ``__cause__``: ``requests.RequestException`` for a
-    network or HTTP error, ``ValueError`` for a body that is not a JSON object or has
-    an invalid ``expires_in``, ``KeyError`` for a body without ``access_token``.
+    network or HTTP error, ``ValueError`` for a body that is not a JSON object, has an
+    ``access_token`` that is not a non-empty string or an invalid ``expires_in``,
+    ``KeyError`` for a body without ``access_token``.
 
     It is not a ``requests.RequestException``, so that the caller can tell a failed
     token request apart from a failed request to the API.
@@ -103,10 +104,15 @@ class JWTClientCredentialAuth(AuthBase):
         if not isinstance(data, dict):
             raise ValueError("Token response is not a JSON object")
         access_token = data["access_token"]
+        # A ``null`` or empty token would be sent as ``Bearer None`` until it
+        # expires. The value stays out of the message: it is a secret.
+        if not isinstance(access_token, str) or not access_token:
+            raise ValueError("Invalid access_token: not a non-empty string")
         expires_in = data.get("expires_in", self.default_expires_in)
         try:
             expires_in = int(expires_in)
-        except (TypeError, ValueError) as err:
+        # ``OverflowError``: JSON ``Infinity``, which ``json`` accepts
+        except (TypeError, ValueError, OverflowError) as err:
             raise ValueError(f"Invalid expires_in: {expires_in!r}") from err
         return access_token, expires_in
 

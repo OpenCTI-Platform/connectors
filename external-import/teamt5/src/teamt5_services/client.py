@@ -89,8 +89,8 @@ def _token_error_class(
     (``invalid_request``, ``unsupported_grant_type``...). So a 400 is an
     authentication failure only when its OAuth ``error`` field says the credentials
     were rejected, and an unknown error otherwise. A body that is not JSON, or JSON
-    without ``access_token`` or with an invalid ``expires_in``, is an invalid
-    response.
+    without a valid ``access_token`` (a non-empty string) or with an invalid
+    ``expires_in``, is an invalid response.
     """
     if isinstance(err, requests.exceptions.RequestException):
         if (

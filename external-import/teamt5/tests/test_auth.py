@@ -217,6 +217,26 @@ def test_network_failure_raises(auth, token_post, clock):
             ValueError,
             id="text-expires-in",
         ),
+        pytest.param(
+            {"access_token": None, "expires_in": 3600},
+            ValueError,
+            id="null-access-token",
+        ),
+        pytest.param(
+            {"access_token": "", "expires_in": 3600},
+            ValueError,
+            id="empty-access-token",
+        ),
+        pytest.param(
+            {"access_token": 123, "expires_in": 3600},
+            ValueError,
+            id="non-string-access-token",
+        ),
+        pytest.param(
+            {"access_token": "t", "expires_in": float("inf")},
+            ValueError,
+            id="infinite-expires-in",
+        ),
         pytest.param(["not", "an", "object"], ValueError, id="not-an-object"),
         pytest.param(None, ValueError, id="null-body"),
     ],
