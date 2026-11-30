@@ -6,8 +6,8 @@ import pycti
 import pytest
 from connector import ConnectorState, RiskListProcessor
 from connector import risk_list_processor as module
-from connector.settings import RiskList
-from connectors_sdk import ApiForbiddenError
+from connector.settings import RelatedEntityType, RiskList
+from connectors_sdk import ApiForbiddenError, ApiNotFoundError, ApiServerError
 
 
 def _processor(settings, risk_list=RiskList.IP, state=None):
@@ -16,6 +16,12 @@ def _processor(settings, risk_list=RiskList.IP, state=None):
     processor.post_init()
     processor.client = MagicMock()
     return processor
+
+
+def _with(settings, **config):
+    """Return the settings with some `recorded_future_risk_lists` fields changed."""
+    risk_lists = settings.recorded_future_risk_lists.model_copy(update=config)
+    return settings.model_copy(update={"recorded_future_risk_lists": risk_lists})
 
 
 def _links(type_name, name, wrapped=True):
@@ -74,10 +80,10 @@ def test_ip_row_becomes_indicator_observable_and_related_malware(connector_setti
     assert {"identity", "marking-definition"} <= set(stix)
 
 
-def test_rows_below_threshold_or_not_seen_since_last_run_are_skipped(
+def test_rows_below_threshold_or_not_seen_since_last_import_are_skipped(
     connector_settings,
 ):
-    state = ConnectorState(last_run=datetime(2026, 10, 1, tzinfo=timezone.utc))
+    state = ConnectorState(ip_last_seen=datetime(2026, 10, 1, tzinfo=timezone.utc))
     processor = _processor(connector_settings, state=state)
 
     objects = _objects(
@@ -91,12 +97,105 @@ def test_rows_below_threshold_or_not_seen_since_last_run_are_skipped(
     assert objects == []
 
 
+def test_last_run_does_not_filter_rows(connector_settings):
+    """`last_run` is the end of the previous run: rows seen during it count."""
+    state = ConnectorState(last_run=datetime(2026, 12, 1, tzinfo=timezone.utc))
+    processor = _processor(connector_settings, state=state)
+
+    assert _objects(processor, [_ioc_row()]) != []
+
+
+def test_newest_last_seen_of_the_file_is_stored(connector_settings):
+    state = ConnectorState()
+    processor = _processor(connector_settings, state=state)
+
+    _objects(
+        processor,
+        [
+            _ioc_row(name="1.1.1.1", last_seen="2026-11-02T00:00:00.000Z"),
+            # Below the threshold, but still part of the file's horizon
+            _ioc_row(name="2.2.2.2", risk="10", last_seen="2026-11-03T00:00:00.000Z"),
+        ],
+    )
+
+    assert state.ip_last_seen == datetime(2026, 11, 3, tzinfo=timezone.utc)
+
+
 def test_malformed_row_is_skipped_and_others_are_kept(connector_settings):
     processor = _processor(connector_settings)
 
-    objects = _objects(processor, [_ioc_row(risk="n/a"), _ioc_row(name="3.3.3.3")])
+    objects = _objects(
+        processor, [_ioc_row(name="not-an-ip"), _ioc_row(name="3.3.3.3")]
+    )
 
     assert "3.3.3.3" in {getattr(o, "value", None) for o in objects}
+
+
+def test_row_without_risk_score_is_imported_when_no_threshold(connector_settings):
+    processor = _processor(_with(connector_settings, risk_list_threshold=None))
+    row = _ioc_row(risk="")
+    row["RiskRules"] = row["RuleCriticality"] = ""
+
+    indicator = next(
+        o for o in _objects(processor, [row]) if type(o).__name__ == "Indicator"
+    )
+
+    assert indicator.score is None
+
+
+def test_row_without_risk_score_is_below_any_threshold(connector_settings):
+    processor = _processor(connector_settings)
+
+    assert _objects(processor, [_ioc_row(risk="")]) == []
+
+
+def test_pipes_and_newlines_are_escaped_in_the_rules_table(connector_settings):
+    processor = _processor(connector_settings, RiskList.VULNERABILITY)
+    row = {
+        "Name": "CVE-2025-0001",
+        "Risk": "99",
+        "EvidenceDetails": json.dumps(
+            [{"rule": "R", "criticality": 4, "evidenceString": "a | b\nc"}]
+        ),
+        "LastSeen": "2026-11-01T00:00:00.000Z",
+    }
+
+    vulnerability = _objects(processor, [row])[2]
+
+    assert vulnerability.description.splitlines()[-1] == "|R|Very Malicious|a \\| b c||"
+
+
+def test_unreadable_risk_list_is_skipped(connector_settings):
+    processor = _processor(connector_settings)
+    processor.client.get_etag.side_effect = ApiNotFoundError("Not found")
+
+    assert list(processor.collect()) == []
+
+
+def test_failed_download_keeps_rows_read_but_not_the_checkpoints(connector_settings):
+    state = ConnectorState(ip_etag='"v1"')
+    processor = _processor(connector_settings, state=state)
+    processor._etag = '"v2"'
+
+    def rows():
+        yield _ioc_row()
+        raise ApiServerError("Server error")
+
+    objects = _objects(processor, rows())
+
+    assert "1.2.3.4" in {getattr(o, "value", None) for o in objects}
+    assert state.ip_etag == '"v1"'
+    assert state.ip_last_seen is None
+
+
+def test_hash_and_url_related_entities_are_ignored(connector_settings):
+    settings = _with(
+        connector_settings,
+        risklist_related_entities=[RelatedEntityType.MALWARE, RelatedEntityType.HASH],
+    )
+    processor = _processor(settings)
+
+    assert processor.related_entity_types == {RelatedEntityType.MALWARE}
 
 
 def test_sha256_pattern_quotes_the_hash_key(connector_settings):

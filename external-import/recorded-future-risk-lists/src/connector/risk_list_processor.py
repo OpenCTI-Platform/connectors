@@ -1,14 +1,20 @@
 """Import one Recorded Future risk list."""
 
+import csv
 import ipaddress
 import json
 from collections import Counter
 from collections.abc import Generator, Iterable
 from datetime import datetime
 
-from connector.settings import ConnectorSettings, RelatedEntityType, RiskList
+from connector.settings import (
+    UNSUPPORTED_RELATED_ENTITY_TYPES,
+    ConnectorSettings,
+    RelatedEntityType,
+    RiskList,
+)
 from connector.state import ConnectorState
-from connectors_sdk import ApiForbiddenError, BaseDataProcessor
+from connectors_sdk import ApiClientError, ApiForbiddenError, BaseDataProcessor
 from connectors_sdk.models import (
     URL,
     AttackPattern,
@@ -69,10 +75,25 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
         )
         self.author = OrganizationAuthor(name="Recorded Future")
         self.tlp_marking = TLPMarking(level=config.tlp)
+        ignored = UNSUPPORTED_RELATED_ENTITY_TYPES.intersection(
+            config.risklist_related_entities
+        )
+        if ignored:
+            self.logger.warning(
+                "Related entity types not supported by this connector, ignoring them",
+                meta={"ignored": sorted(ignored)},
+            )
+        self.related_entity_types = (
+            set(config.risklist_related_entities) - UNSUPPORTED_RELATED_ENTITY_TYPES
+        )
 
     @property
     def _etag_field(self) -> str:
         return f"{self.risk_list}_etag"
+
+    @property
+    def _last_seen_field(self) -> str:
+        return f"{self.risk_list}_last_seen"
 
     def collect(self) -> Iterable[dict[str, str]]:
         """Return the rows of the risk list, or none when it did not change."""
@@ -91,6 +112,14 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
                 meta={"risk_list": self.risk_list},
             )
             return []
+        except (ApiClientError, OSError) as err:
+            # Skips only this list: raising would also discard the checkpoints
+            # of the lists already imported in this run
+            self.logger.warning(
+                "Could not read the risk list, skipping it until the next run",
+                meta={"risk_list": self.risk_list, "error": str(err)},
+            )
+            return []
         if self._etag and self._etag == getattr(self.state, self._etag_field):
             self.logger.info(
                 "Risk list unchanged since the last run, skipping it",
@@ -105,53 +134,76 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
         """Convert rows to STIX and yield them in bundles of bounded size."""
         stats: Counter[str] = Counter()
         objects: dict[str, BaseIdentifiedEntity] = {}
-        for row in rows:
-            # The Fusion files contain a few blank rows
-            if not row.get("Name"):
-                stats["empty"] += 1
-                continue
-            try:
-                row_objects = self._convert_row(row, stats)
-            except (KeyError, TypeError, ValueError) as err:
-                stats["failed"] += 1
-                self.logger.warning(
-                    "Skipping risk list row that could not be converted",
-                    meta={
-                        "risk_list": self.risk_list,
-                        "name": row.get("Name"),
-                        "error": str(err),
-                    },
-                )
-                continue
-            if row_objects:
-                stats["imported"] += 1
-            # Deduplicates the entities shared by many rows (malware, TTPs...)
-            objects.update((stix_object.id, stix_object) for stix_object in row_objects)
-            if len(objects) >= MAX_BUNDLE_OBJECTS:
-                yield [self.author, self.tlp_marking, *objects.values()]
-                objects = {}
+        previous_last_seen = getattr(self.state, self._last_seen_field)
+        newest_last_seen = previous_last_seen
+        complete = True
+        try:
+            for row in rows:
+                # The Fusion files contain a few blank rows
+                if not row.get("Name"):
+                    stats["empty"] += 1
+                    continue
+                try:
+                    last_seen = _parse_date(row.get("LastSeen"))
+                    if last_seen and (
+                        newest_last_seen is None or last_seen > newest_last_seen
+                    ):
+                        newest_last_seen = last_seen
+                    if (
+                        last_seen
+                        and previous_last_seen
+                        and last_seen < previous_last_seen
+                    ):
+                        stats["not_seen_since_last_import"] += 1
+                        continue
+                    row_objects = self._convert_row(row, last_seen, stats)
+                except (KeyError, TypeError, ValueError) as err:
+                    stats["failed"] += 1
+                    self.logger.warning(
+                        "Skipping risk list row that could not be converted",
+                        meta={
+                            "risk_list": self.risk_list,
+                            "name": row.get("Name"),
+                            "error": str(err),
+                        },
+                    )
+                    continue
+                if row_objects:
+                    stats["imported"] += 1
+                # Deduplicates the entities shared by many rows (malware, TTPs...)
+                objects.update((obj.id, obj) for obj in row_objects)
+                if len(objects) >= MAX_BUNDLE_OBJECTS:
+                    yield [self.author, self.tlp_marking, *objects.values()]
+                    objects = {}
+        except (ApiClientError, OSError, csv.Error) as err:
+            complete = False
+            self.logger.warning(
+                "Risk list download failed, it will be read again on the next run",
+                meta={"risk_list": self.risk_list, "error": str(err)},
+            )
         if objects:
             yield [self.author, self.tlp_marking, *objects.values()]
-        setattr(self.state, self._etag_field, self._etag)
+        if complete:
+            # Rows that failed are not retried: conversion is deterministic, so
+            # reading the same file again would fail on the same rows
+            setattr(self.state, self._etag_field, self._etag)
+            setattr(self.state, self._last_seen_field, newest_last_seen)
         self.logger.info(
             "Risk list processed", meta={"risk_list": self.risk_list, **stats}
         )
 
     def _convert_row(
-        self, row: dict[str, str], stats: Counter[str]
+        self, row: dict[str, str], last_seen: datetime | None, stats: Counter[str]
     ) -> list[BaseIdentifiedEntity]:
         """Convert one row, or return no object when it is filtered out."""
         config = self.settings.recorded_future_risk_lists
-        risk_score = int(row["Risk"])
+        risk_score = _parse_score(row.get("Risk"))
+        # A missing score counts as 0 against the threshold, as in the legacy connector
         if (
             config.risk_list_threshold is not None
-            and risk_score < config.risk_list_threshold
+            and (risk_score or 0) < config.risk_list_threshold
         ):
             stats["below_threshold"] += 1
-            return []
-        last_seen = _parse_date(row.get("LastSeen"))
-        if last_seen and self.state.last_run and last_seen < self.state.last_run:
-            stats["not_seen_since_last_run"] += 1
             return []
 
         rules = self._triggered_rules(row)
@@ -289,8 +341,8 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
                 }
                 for evidence in evidences
             ]
-        names = json.loads(row["RiskRules"])
-        criticalities = json.loads(row["RuleCriticality"])
+        names = json.loads(row.get("RiskRules") or "[]")
+        criticalities = json.loads(row.get("RuleCriticality") or "[]")
         if len(names) != len(criticalities):
             raise ValueError("RiskRules and RuleCriticality lengths differ")
         return [
@@ -309,19 +361,21 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
             severity, score_range = CRITICALITIES.get(
                 int(rule["criticality"]), ("Unknown", "Unknown")
             )
+            name = _cell(rule["rule"])
             if self.risk_list == RiskList.VULNERABILITY:
                 lines.append(
-                    f"|{rule['rule']}|{severity}|{rule['evidence']}|{rule['mitigation']}|"
+                    f"|{name}|{severity}|{_cell(rule['evidence'])}"
+                    f"|{_cell(rule['mitigation'])}|"
                 )
             else:
-                lines.append(f"|{rule['rule']}|{severity}|{score_range}|")
+                lines.append(f"|{name}|{severity}|{score_range}|")
         return "Triggered risk rules:\n\n" + "\n".join([header, *lines])
 
     def _related_entities(
         self, links_json: str | None
     ) -> Generator[BaseIdentifiedEntity, None, None]:
         """Yield the configured related entities found in the `Links` column."""
-        wanted = set(self.settings.recorded_future_risk_lists.risklist_related_entities)
+        wanted = self.related_entity_types
         links = json.loads(links_json) if links_json else None
         # The IOC files wrap the hits in {"hits": [...]}, the vulnerability file does not
         hits = links.get("hits") if isinstance(links, dict) else links
@@ -360,3 +414,16 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
 
 def _parse_date(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value) if value else None
+
+
+def _parse_score(value: str | None) -> int | None:
+    """Return the risk score, or None when the cell is not a number."""
+    try:
+        return int(value) if value else None
+    except ValueError:
+        return None
+
+
+def _cell(value: object) -> str:
+    """Escape a value for a Markdown table cell."""
+    return " ".join(str(value).replace("|", "\\|").splitlines())
