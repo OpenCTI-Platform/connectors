@@ -1,0 +1,19 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  type: 'INTERNAL_ENRICHMENT'
+  id: 'ChangeMe'
+  name: 'BreachSpider' # optional (default: 'BreachSpider')
+  scope: 'Software' # optional (default: 'Software')
+  log_level: 'error' # optional (default: 'error')
+  auto: false # optional, enable/disable auto-enrichment of OpenCTI entities (default: false)
+  max_tlp: 'green' # optional, highest TLP of the entities to enrich (default: 'green')
+
+breachspider:
+  api_key: 'ChangeMe'
+  api_base_url: 'https://breachspider.com' # optional (default: 'https://breachspider.com')
+  include_unconfirmed: false # optional, also link CVEs not confirmed for the exact version (default: false)
+  max_cves: 250 # optional, most CVEs read per software, 1-1000 (default: 250)
+  create_review_note: true # optional, note on unresolved / needs-review results (default: true)
