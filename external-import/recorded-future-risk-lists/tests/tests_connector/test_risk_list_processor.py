@@ -1,0 +1,225 @@
+import json
+from datetime import datetime, timezone
+from unittest.mock import MagicMock
+
+import pycti
+import pytest
+from connector import ConnectorState, RiskListProcessor
+from connector import risk_list_processor as module
+from connector.settings import RiskList
+from connectors_sdk import ApiForbiddenError
+
+
+def _processor(settings, risk_list=RiskList.IP, state=None):
+    processor = RiskListProcessor(risk_list)
+    processor.inject_dependencies(settings, MagicMock(), state or ConnectorState())
+    processor.post_init()
+    processor.client = MagicMock()
+    return processor
+
+
+def _links(type_name, name, wrapped=True):
+    hits = [
+        {
+            "sections": [
+                {
+                    "section_id": {"name": "Indicators"},
+                    "lists": [
+                        {"type": {"name": type_name}, "entities": [{"name": name}]}
+                    ],
+                }
+            ]
+        }
+    ]
+    return json.dumps({"hits": hits} if wrapped else hits)
+
+
+def _ioc_row(
+    name="1.2.3.4", risk="80", links="{}", last_seen="2026-11-01T00:00:00.000Z"
+):
+    return {
+        "Name": name,
+        "Risk": risk,
+        "RiskRules": '["Recent C&C Server", "Historical Botnet"]',
+        "RuleCriticality": "[3, 1]",
+        "FirstSeen": "2025-01-01T00:00:00.000Z",
+        "LastSeen": last_seen,
+        "Links": links,
+    }
+
+
+def _objects(processor, rows):
+    return [obj for chunk in processor.transform(rows) for obj in chunk]
+
+
+def test_ip_row_becomes_indicator_observable_and_related_malware(connector_settings):
+    processor = _processor(connector_settings)
+
+    objects = _objects(processor, [_ioc_row(links=_links("Malware", "Emotet"))])
+    stix_objects = [o.to_stix2_object() for o in objects]
+    stix = {s["type"]: s for s in stix_objects}
+
+    # Same id as the legacy connector, so switching connectors does not duplicate
+    assert stix["indicator"]["id"] == pycti.Indicator.generate_id(
+        "[ipv4-addr:value = '1.2.3.4']"
+    )
+    assert stix["indicator"]["x_opencti_score"] == 80
+    assert "|Recent C&C Server|Malicious|65-89|" in stix["indicator"]["description"]
+    assert stix["ipv4-addr"]["value"] == "1.2.3.4"
+    assert stix["malware"]["name"] == "Emotet"
+    relationship_types = {
+        s["relationship_type"] for s in stix_objects if s["type"] == "relationship"
+    }
+    assert relationship_types == {"based-on", "indicates"}
+    assert {"identity", "marking-definition"} <= set(stix)
+
+
+def test_rows_below_threshold_or_not_seen_since_last_run_are_skipped(
+    connector_settings,
+):
+    state = ConnectorState(last_run=datetime(2026, 10, 1, tzinfo=timezone.utc))
+    processor = _processor(connector_settings, state=state)
+
+    objects = _objects(
+        processor,
+        [
+            _ioc_row(name="1.1.1.1", risk="10"),
+            _ioc_row(name="2.2.2.2", last_seen="2026-09-01T00:00:00.000Z"),
+        ],
+    )
+
+    assert objects == []
+
+
+def test_malformed_row_is_skipped_and_others_are_kept(connector_settings):
+    processor = _processor(connector_settings)
+
+    objects = _objects(processor, [_ioc_row(risk="n/a"), _ioc_row(name="3.3.3.3")])
+
+    assert "3.3.3.3" in {getattr(o, "value", None) for o in objects}
+
+
+def test_sha256_pattern_quotes_the_hash_key(connector_settings):
+    processor = _processor(connector_settings, RiskList.HASH)
+
+    objects = _objects(processor, [_ioc_row(name="a" * 64)])
+
+    indicator = next(o for o in objects if type(o).__name__ == "Indicator")
+    assert indicator.pattern == f"[file:hashes.'SHA-256' = '{'a' * 64}']"
+
+
+def test_vulnerability_row_is_targeted_by_related_threat_actor(connector_settings):
+    processor = _processor(connector_settings, RiskList.VULNERABILITY)
+    row = {
+        "Name": "CVE-2025-0001",
+        "Risk": "99",
+        "EvidenceDetails": json.dumps(
+            [{"rule": "Exploited in the Wild", "criticality": 4, "evidenceString": "x"}]
+        ),
+        "FirstSeen": "2025-01-01T00:00:00.000Z",
+        "LastSeen": "2026-11-01T00:00:00.000Z",
+        "Links": _links("Threat Actor", "APT28", wrapped=False),
+    }
+
+    stix = [o.to_stix2_object() for o in _objects(processor, [row])]
+
+    vulnerability = next(s for s in stix if s["type"] == "vulnerability")
+    actor = next(s for s in stix if s["type"] == "threat-actor")
+    relationship = next(s for s in stix if s["type"] == "relationship")
+    assert vulnerability["id"] == pycti.Vulnerability.generate_id("CVE-2025-0001")
+    assert (relationship["source_ref"], relationship["target_ref"]) == (
+        actor["id"],
+        vulnerability["id"],
+    )
+
+
+def test_bundles_are_split_and_shared_entities_deduplicated(
+    connector_settings, monkeypatch
+):
+    monkeypatch.setattr(module, "MAX_BUNDLE_OBJECTS", 10)
+    processor = _processor(connector_settings)
+    links = _links("Malware", "Emotet")
+
+    chunks = list(
+        processor.transform(
+            [_ioc_row(name=f"10.0.0.{i}", links=links) for i in range(5)]
+        )
+    )
+
+    assert len(chunks) > 1
+    for chunk in chunks:
+        ids = [o.id for o in chunk]
+        assert len(ids) == len(set(ids))
+
+
+def test_unchanged_risk_list_is_not_downloaded(connector_settings):
+    processor = _processor(connector_settings, state=ConnectorState(ip_etag='"v1"'))
+    processor.client.get_etag.return_value = '"v1"'
+
+    assert list(processor.collect()) == []
+    processor.client.iter_csv_rows.assert_not_called()
+
+
+def test_changed_risk_list_stores_its_etag_once_imported(connector_settings):
+    state = ConnectorState(ip_etag='"v1"')
+    processor = _processor(connector_settings, state=state)
+    processor.client.get_etag.return_value = '"v2"'
+    processor.client.iter_csv_rows.return_value = iter([_ioc_row()])
+
+    _objects(processor, processor.collect())
+
+    assert state.ip_etag == '"v2"'
+
+
+def test_risk_list_outside_the_subscription_is_skipped(connector_settings):
+    processor = _processor(connector_settings, RiskList.VULNERABILITY)
+    processor.client.get_etag.side_effect = ApiForbiddenError("Forbidden")
+
+    assert _objects(processor, processor.collect()) == []
+
+
+@pytest.mark.parametrize("risk_list", list(RiskList))
+def test_every_risk_list_has_a_fusion_path(risk_list):
+    assert module.FUSION_PATHS[risk_list].startswith("/public/")
+
+
+def test_vulnerability_list_is_skipped_without_the_vulnerability_module(
+    connector_settings,
+):
+    processor = _processor(connector_settings, RiskList.VULNERABILITY)
+    processor.client.has_vulnerability_module.return_value = False
+
+    assert list(processor.collect()) == []
+    processor.client.get_etag.assert_not_called()
+    processor.client.iter_csv_rows.assert_not_called()
+
+
+def test_module_check_only_applies_to_the_vulnerability_list(connector_settings):
+    processor = _processor(connector_settings, RiskList.IP)
+    processor.client.get_etag.return_value = '"v1"'
+
+    processor.collect()
+
+    processor.client.has_vulnerability_module.assert_not_called()
+
+
+def test_blank_rows_are_ignored(connector_settings):
+    processor = _processor(connector_settings)
+    blank_row = {key: "" for key in _ioc_row()}
+
+    assert _objects(processor, [blank_row]) == []
+
+
+def test_only_the_first_links_hit_is_read_as_in_the_legacy_connector(
+    connector_settings,
+):
+    processor = _processor(connector_settings)
+    first = json.loads(_links("Malware", "Emotet"))["hits"]
+    second = json.loads(_links("Malware", "TrickBot"))["hits"]
+    links = json.dumps({"hits": first + second})
+
+    names = {
+        getattr(o, "name", None) for o in _objects(processor, [_ioc_row(links=links)])
+    }
+
+    assert "Emotet" in names and "TrickBot" not in names
