@@ -422,6 +422,7 @@ class Mitre:
                 sys.exit(0)
             except Exception as e:
                 self.helper.log_error(str(e))
+                raise
             finally:
                 self.helper.metric.state("idle")
                 time.sleep(60)

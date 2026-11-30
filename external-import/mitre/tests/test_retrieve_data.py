@@ -57,3 +57,16 @@ def test_retrieve_data_re_raises_a_download_error(connector, helper, error):
     assert raised.value is error
     helper.log_error.assert_called_once()
     helper.metric.inc.assert_called_once_with("client_error_count")
+
+
+def test_run_re_raises_the_error_of_a_run(connector, helper):
+    error = RuntimeError("boom")
+    helper.get_run_and_terminate.return_value = False
+    connector.process_data = MagicMock(side_effect=error)
+
+    with patch("src.__main__.time.sleep"):
+        with pytest.raises(RuntimeError) as raised:
+            connector.run()
+
+    assert raised.value is error
+    helper.log_error.assert_called_once_with("boom")
