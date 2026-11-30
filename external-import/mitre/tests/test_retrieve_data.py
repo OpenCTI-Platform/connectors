@@ -75,6 +75,7 @@ def test_process_re_raises_the_error_of_a_run(connector, helper):
         connector.process()
 
     assert raised.value is error
+    helper.log_error.assert_called_once_with("boom")
     helper.metric.state.assert_called_with("idle")
 
 

@@ -418,7 +418,7 @@ class Mitre:
     def process(self):
         """One check of the connector, called by the scheduler of pycti.
 
-        The errors of the run are not caught: pycti reports them to OpenCTI.
+        The errors of the run are logged and re-raised: pycti reports them to OpenCTI.
         """
         try:
             self.process_data()
@@ -426,6 +426,9 @@ class Mitre:
             self.helper.log_info("Connector stop")
             self.helper.metric.state("stopped")
             sys.exit(0)
+        except Exception as e:
+            self.helper.log_error(str(e))
+            raise
         finally:
             self.helper.metric.state("idle")
 
