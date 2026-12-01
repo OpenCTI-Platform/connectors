@@ -1,3 +1,4 @@
+import json
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -96,3 +97,51 @@ def test_connector_is_instantiated(mock_opencti_connector_helper, monkeypatch):
         connector.helper, VTConnector._API_URL, "test-vt-token"
     )
     assert connector.client == mock_client_class.return_value
+
+
+class DefaultsConnectorSettings(StubConnectorSettings):
+    """Settings with only the required values, so the defaults of `settings.py` apply."""
+
+    @classmethod
+    def _load_config_dict(cls, _, handler) -> dict[str, Any]:
+        return handler(
+            {
+                "opencti": {
+                    "url": "http://localhost:8080",
+                    "token": "test-token",
+                },
+                "connector": {
+                    "live_stream_id": "live-stream-id",
+                },
+                "virustotal_livehunt": {
+                    "token": "test-vt-token",
+                },
+            }
+        )
+
+
+def test_connector_accepts_the_default_list_settings(
+    mock_opencti_connector_helper, monkeypatch
+):
+    """The defaults of the list settings give no owner and no notification email."""
+    monkeypatch.setattr(
+        "virustotal_livehunt.ConnectorSettings", DefaultsConnectorSettings
+    )
+
+    connector = VTConnector()
+    captured = {}
+    monkeypatch.setattr(
+        connector.client,
+        "_query",
+        lambda method, url, payload=None: captured.update(payload=payload),
+    )
+    connector.client.create_vt_livehunt_rule(
+        "rule", "rule test {condition: true}", connector.notification_emails
+    )
+
+    assert connector.shared_owners == []
+    assert connector.notification_emails == "[]"
+    assert (
+        json.loads(captured["payload"])["data"]["attributes"]["notification_emails"]
+        == []
+    )
