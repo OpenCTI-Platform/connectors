@@ -69,13 +69,13 @@ Configure the connector in `docker-compose.yml`:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
       - CONNECTOR_ID=ChangeMe
-      - CONNECTOR_NAME=Sekoia Intel
-      - CONNECTOR_SCOPE=sekoia
-      - CONNECTOR_LOG_LEVEL=info
-      - CONNECTOR_LIVE_STREAM_ID=ChangeMe
-      - CONNECTOR_LIVE_STREAM_LISTEN_DELETE=true
-      - CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES=true
-      - SEKOIA_INTEL_URL=https://api.sekoia.io
+      #- CONNECTOR_NAME=Sekoia.io Intel Stream
+      #- CONNECTOR_SCOPE=indicator
+      #- CONNECTOR_LOG_LEVEL=error
+      - CONNECTOR_LIVE_STREAM_ID=ChangeMe # ID of the live stream created in the OpenCTI UI
+      #- CONNECTOR_LIVE_STREAM_LISTEN_DELETE=true
+      #- CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES=true
+      - SEKOIA_INTEL_URL=ChangeMe
       - SEKOIA_INTEL_APIKEY=ChangeMe
       - SEKOIA_INTEL_IOC_COLLECTION_UUID=ChangeMe
     restart: always
@@ -89,7 +89,7 @@ docker compose up -d
 
 ### Manual Deployment
 
-1. Create `config.yml` based on `config.yml.sample`.
+1. Create `src/config.yml` based on `src/config.yml.sample`, or set the same variables as in `docker-compose.yml` in the environment.
 
 2. Install dependencies:
 
