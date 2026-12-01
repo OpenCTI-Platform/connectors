@@ -450,8 +450,8 @@ def _connection_class(req, socks_proxies, proxied_class, direct_class):
     _CheckedProxyHandler chose, through a SOCKS proxy, or directly."""
     if getattr(req, _THROUGH_CHECKED_PROXY, False):
         return proxied_class
-    hostname = urllib.parse.urlsplit(f"//{req.host}").hostname or ""
-    socks_url = proxy_url_for(req.type, hostname, socks_proxies)
+    # `req.host` keeps the port, which NO_PROXY entries may name.
+    socks_url = proxy_url_for(req.type, req.host or "", socks_proxies)
     if socks_url:
         return _through_socks(proxied_class, socks_url)
     return direct_class
