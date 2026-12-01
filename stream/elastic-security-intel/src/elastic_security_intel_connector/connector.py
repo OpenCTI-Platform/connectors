@@ -10,11 +10,17 @@ import json
 from json import JSONDecodeError
 from typing import Dict, List
 
+from elastic_security_intel_connector.api_handler import (
+    ElasticApiHandler,
+    ElasticApiHandlerError,
+)
+from elastic_security_intel_connector.settings import ConnectorSettings
+from elastic_security_intel_connector.utils import (
+    FILE_HASH_TYPES_MAPPER,
+    is_observable,
+    is_stix_indicator,
+)
 from pycti import OpenCTIConnectorHelper
-
-from .api_handler import ElasticApiHandler, ElasticApiHandlerError
-from .settings import ConnectorSettings
-from .utils import FILE_HASH_TYPES_MAPPER, is_observable, is_stix_indicator
 
 
 class ElasticSecurityIntelConnector:
