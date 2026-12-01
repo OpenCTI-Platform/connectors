@@ -25,7 +25,7 @@
       "default": [
         "yara"
       ],
-      "description": "The scope of the connector.",
+      "description": "Not used by this stream connector: the filters of the live stream decide which YARA indicators are handled.",
       "items": {
         "type": "string"
       },
@@ -86,12 +86,12 @@
     },
     "VIRUSTOTAL_LIVEHUNT_NOTIFICATION_EMAILS": {
       "default": "[]",
-      "description": "List of emails to notify when a Livehunt rule matches, written as a list literal, e.g. [\"user1@example.com\", \"user2@example.com\"].",
+      "description": "List of emails to notify when a Livehunt rule matches. The value is a Python or JSON list literal, quoted as a string in `config.yml`, for example '[\"user1@example.com\", \"user2@example.com\"]'.",
       "type": "string"
     },
     "VIRUSTOTAL_LIVEHUNT_SHARED_OWNERS": {
       "default": "[]",
-      "description": "List of VirusTotal user or group IDs to share the Livehunt rules with, written as a list literal, e.g. [\"user1\", \"user2\"].",
+      "description": "List of VirusTotal user or group IDs to share the Livehunt rules with. The value is a Python or JSON list literal, quoted as a string in `config.yml`, for example '[\"user1\", \"user2\"]'.",
       "type": "string"
     }
   },
