@@ -14,4 +14,4 @@ connector:
 virustotal_livehunt:
   token: 'ChangeMe' # See https://www.virustotal.com/gui/user/YOURUSERNAME/apikey
   # notification_emails: '[]' # Example: '["wcoyte@acme.com", "rrunner@acme.com"]'
-  # shared_owners: '["johndd", "jimtold"]' # VirusTotal users or groups ID to share rules with
+  # shared_owners: '[]' # VirusTotal users or groups ID to share rules with. Example: '["johndd", "jimtold"]'

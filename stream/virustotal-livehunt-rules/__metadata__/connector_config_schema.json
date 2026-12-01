@@ -90,7 +90,7 @@
       "type": "string"
     },
     "VIRUSTOTAL_LIVEHUNT_SHARED_OWNERS": {
-      "default": null,
+      "default": "[]",
       "description": "List of VirusTotal user or group IDs to share the Livehunt rules with, written as a list literal, e.g. [\"user1\", \"user2\"].",
       "type": "string"
     }

@@ -99,7 +99,7 @@ def test_settings_should_apply_defaults():
     assert settings.connector.live_stream_listen_delete is True
     assert settings.connector.live_stream_no_dependencies is True
     assert settings.virustotal_livehunt.notification_emails == "[]"
-    assert settings.virustotal_livehunt.shared_owners is None
+    assert settings.virustotal_livehunt.shared_owners == "[]"
 
 
 def test_settings_should_default_connector_id():

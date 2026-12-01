@@ -39,12 +39,12 @@ class VirusTotalLivehuntRulesConfig(BaseConfigModel):
         ),
         default="[]",
     )
-    shared_owners: str | None = Field(
+    shared_owners: str = Field(
         description=(
             "List of VirusTotal user or group IDs to share the Livehunt rules with, "
             'written as a list literal, e.g. ["user1", "user2"].'
         ),
-        default=None,
+        default="[]",
     )
 
 
