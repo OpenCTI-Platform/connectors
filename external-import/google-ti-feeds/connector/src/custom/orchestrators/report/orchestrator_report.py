@@ -249,3 +249,4 @@ class OrchestratorReport(BaseOrchestrator):
                 "Failed to flush batch processor",
                 {"prefix": LOG_PREFIX, "error": str(e)},
             )
+            raise
