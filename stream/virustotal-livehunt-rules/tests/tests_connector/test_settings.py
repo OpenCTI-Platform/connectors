@@ -1,3 +1,4 @@
+from copy import deepcopy
 from typing import Any
 from uuid import UUID
 
@@ -55,14 +56,14 @@ def _build_settings(settings_dict: dict[str, Any]) -> ConnectorSettings:
 
         @classmethod
         def _load_config_dict(cls, _, handler) -> dict[str, Any]:
-            return handler(settings_dict)
+            return handler(deepcopy(settings_dict))
 
     return FakeConnectorSettings()
 
 
 def _without(settings_dict: dict, section: str, key: str) -> dict:
     """Return a copy of `settings_dict` without `section.key`."""
-    copy = {name: dict(values) for name, values in settings_dict.items()}
+    copy = deepcopy(settings_dict)
     copy[section].pop(key)
     return copy
 
@@ -137,6 +138,5 @@ def test_settings_should_default_connector_id():
 )
 def test_settings_should_raise_when_invalid_input(settings_dict):
     """`ConnectorSettings` raises on an invalid input."""
-    with pytest.raises(ConfigValidationError) as err:
+    with pytest.raises(ConfigValidationError, match="Error validating configuration"):
         _build_settings(settings_dict)
-    assert "Error validating configuration" in str(err)
