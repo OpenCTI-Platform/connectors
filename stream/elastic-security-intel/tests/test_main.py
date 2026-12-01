@@ -1,3 +1,4 @@
+from copy import deepcopy
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -70,7 +71,7 @@ class StubConnectorSettings(ConnectorSettings):
 
     @classmethod
     def _load_config_dict(cls, _, handler) -> dict[str, Any]:
-        return handler(STUB_SETTINGS_DICT)
+        return handler(deepcopy(STUB_SETTINGS_DICT))
 
 
 def test_connector_settings_is_instantiated():
@@ -131,7 +132,7 @@ def test_api_handler_should_fall_back_to_opencti_url():
     class MinimalStubConnectorSettings(ConnectorSettings):
         @classmethod
         def _load_config_dict(cls, _, handler) -> dict[str, Any]:
-            return handler(settings_dict)
+            return handler(deepcopy(settings_dict))
 
     api = ElasticApiHandler(MagicMock(), MinimalStubConnectorSettings())
 
