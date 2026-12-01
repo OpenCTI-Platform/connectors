@@ -20,7 +20,7 @@ from connectors_sdk import (
     ProviderApiUnknownError,
 )
 from pydantic import HttpUrl
-from pymisp import MISPServerError, PyMISPError
+from pymisp import MISPServerError, PyMISPError, PyMISPUnexpectedResponse
 
 
 def _client() -> MISPClient:
@@ -87,6 +87,11 @@ def test_search_should_raise_connection_error_when_pymisp_wraps_a_network_failur
         (requests.exceptions.ConnectTimeout(), ProviderApiTimeoutError),
         (requests.exceptions.SSLError(), ProviderApiConnectionError),
         (MISPServerError("Error code 500"), ProviderApiServerError),
+        # A wrong MISP_URL answering an HTML page
+        (
+            PyMISPUnexpectedResponse("Unknown error: <html>Login</html>"),
+            ProviderApiInvalidResponseError,
+        ),
     ],
 )
 @patch("api_client.client.PyMISP")

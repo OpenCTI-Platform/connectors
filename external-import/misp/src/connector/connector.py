@@ -871,8 +871,6 @@ class Misp:
             finally:
                 self._flush_batch_processor()
 
-            return None
-
         except ConnectorError:
             raise
         except Exception as err:

@@ -143,13 +143,19 @@ class MISPClient:
                 self._pymisp = PyMISP(**self._pymisp_kwargs)
             except MISPServerError:
                 raise
+            except PyMISPUnexpectedResponse as err:
+                # Not an answer of the MISP API, e.g. an HTML page
+                raise ProviderApiInvalidResponseError(
+                    f"Unexpected answer from MISP, check MISP_URL: {err}"
+                ) from err
             except PyMISPError as err:
                 # PyMISP wraps a network failure of its connection check
                 if isinstance(err.__context__, requests.exceptions.RequestException):
                     raise _to_connector_error(err.__context__) from err
-                # Otherwise MISP refused to return the user of the key
+                # Otherwise MISP refused to return the user of the key. The
+                # status is only in the message: it can also be a wrong URL.
                 raise ProviderApiAuthenticationError(
-                    f"MISP refused the connection, check MISP_KEY: {err}"
+                    f"MISP refused the connection, check MISP_KEY and MISP_URL: {err}"
                 ) from err
         return self._pymisp
 
