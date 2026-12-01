@@ -25,7 +25,7 @@
       "default": [
         "indicator"
       ],
-      "description": "The scope of the connector.",
+      "description": "Not used by this stream connector: the filters of the live stream decide which entities are sent to it. Only indicators with a STIX pattern are handled.",
       "items": {
         "type": "string"
       },
@@ -79,7 +79,7 @@
       "type": "string"
     },
     "SEKOIA_INTEL_URL": {
-      "description": "The Sekoia.io API URL.",
+      "description": "The Sekoia.io IOC collections endpoint, for example `https://api.sekoia.io/v2/inthreat/ioc-collections`. The connector appends `/<ioc_collection_uuid>/indicators/...` to it.",
       "type": "string"
     },
     "SEKOIA_INTEL_APIKEY": {
@@ -89,7 +89,7 @@
       "writeOnly": true
     },
     "SEKOIA_INTEL_IOC_COLLECTION_UUID": {
-      "description": "The UUID of the Sekoia.io IOC collection to push indicators to.",
+      "description": "The UUID of the Sekoia.io IOC collection to push indicators to. The collection must already exist: the connector does not create it.",
       "type": "string"
     }
   },

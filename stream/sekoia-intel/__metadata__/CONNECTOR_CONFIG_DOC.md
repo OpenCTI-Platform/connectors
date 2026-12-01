@@ -9,11 +9,11 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | OPENCTI_URL | `string` | ✅ | Format: [`uri`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) |  | The base URL of the OpenCTI instance. |
 | OPENCTI_TOKEN | `string` | ✅ | Format: [`password`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) |  | The API token to connect to OpenCTI. |
 | CONNECTOR_LIVE_STREAM_ID | `string` | ✅ | string |  | The ID of the live stream to connect to. |
-| SEKOIA_INTEL_URL | `string` | ✅ | string |  | The Sekoia.io API URL. |
+| SEKOIA_INTEL_URL | `string` | ✅ | string |  | The Sekoia.io IOC collections endpoint, for example `https://api.sekoia.io/v2/inthreat/ioc-collections`. The connector appends `/<ioc_collection_uuid>/indicators/...` to it. |
 | SEKOIA_INTEL_APIKEY | `string` | ✅ | Format: [`password`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) |  | The Sekoia.io API key, sent as a bearer token. |
-| SEKOIA_INTEL_IOC_COLLECTION_UUID | `string` | ✅ | string |  | The UUID of the Sekoia.io IOC collection to push indicators to. |
+| SEKOIA_INTEL_IOC_COLLECTION_UUID | `string` | ✅ | string |  | The UUID of the Sekoia.io IOC collection to push indicators to. The collection must already exist: the connector does not create it. |
 | CONNECTOR_NAME | `string` |  | string | `"Sekoia.io Intel Stream"` | The name of the connector. |
-| CONNECTOR_SCOPE | `array` |  | string | `["indicator"]` | The scope of the connector. |
+| CONNECTOR_SCOPE | `array` |  | string | `["indicator"]` | Not used by this stream connector: the filters of the live stream decide which entities are sent to it. Only indicators with a STIX pattern are handled. |
 | CONNECTOR_LOG_LEVEL | `string` |  | `debug` `info` `warn` `warning` `error` | `"error"` | The minimum level of logs to display. |
 | CONNECTOR_TYPE | `const` |  | `STREAM` | `"STREAM"` |  |
 | CONNECTOR_LIVE_STREAM_LISTEN_DELETE | `boolean` |  | boolean | `true` | Whether to listen for delete events on the live stream. |
