@@ -617,17 +617,21 @@ class IndicatorConverterToStix:
 
     @staticmethod
     def _collect_sighting_tags(indicator: dict) -> list[str]:
-        """Collect all tags from sightings and latest_sighting."""
-        all_tags: list[str] = []
+        """Collect all tags from sightings and latest_sighting.
 
-        for sighting in indicator.get("sightings", []):
-            all_tags.extend(sighting.get("tags", []))
-
+        Null tag lists and tags that are not strings are skipped.
+        """
+        sightings = list(indicator.get("sightings") or [])
         latest_sighting = indicator.get("latest_sighting")
         if latest_sighting:
-            all_tags.extend(latest_sighting.get("tags", []))
+            sightings.append(latest_sighting)
 
-        return all_tags
+        return [
+            tag
+            for sighting in sightings
+            for tag in (sighting.get("tags") or [])
+            if isinstance(tag, str)
+        ]
 
     @staticmethod
     def _extract_entities_from_tags(indicator: dict) -> tuple[list[str], list[str]]:
@@ -657,13 +661,19 @@ class IndicatorConverterToStix:
 
         The other tags are mostly parameters extracted from one sample
         (`port:`, `mutex:`, `aes_key:`, `certificate:`, ...), which would
-        create an unbounded number of labels.
+        create an unbounded number of labels. The whitespace around the tag
+        and its value is removed, so that `type: trojan` and `type:trojan`
+        give the same label.
         """
-        return [
-            tag
-            for tag in cls._collect_sighting_tags(indicator)
-            if tag.startswith("type:") and tag[len("type:") :].strip()
-        ]
+        labels: list[str] = []
+        for tag in cls._collect_sighting_tags(indicator):
+            stripped_tag = tag.strip()
+            if not stripped_tag.startswith("type:"):
+                continue
+            value = stripped_tag[len("type:") :].strip()
+            if value:
+                labels.append(f"type:{value}")
+        return labels
 
     @classmethod
     def _resolve_malware_description(cls, indicator: dict) -> str | None:
