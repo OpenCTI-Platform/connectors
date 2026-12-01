@@ -138,7 +138,7 @@ connector-anyrun-task:
     - ANYRUN_ENV_BITNESS=64 # Bitness of Operation System. Supports 32, 64.
     - ANYRUN_ENV_TYPE=complete # Environment preset type. You can select **development** env for OS Windows 10 x64. For all other cases, **complete** env is required.
     - ANYRUN_OBJ_EXT_STARTFOLDER=temp # Supports: desktop, home, downloads, appdata, temp, windows, root.
-    - ANYRUN_OBJ_EXT_CMD="" # Optional command-line arguments for the analyzed object. Use an empty string ("") to apply the default behavior.
+    - ANYRUN_OBJ_EXT_CMD= # Optional command-line arguments for the analyzed object. Leave it empty to apply the default behavior.
     - ANYRUN_OBJ_FORCE_ELEVATION=false # Forces the file to execute with elevated privileges and an elevated token (for PE32, PE32+, PE64 file  s only).
     # Only for the Url analysis.
     # - ANYRUN_OBJ_EXT_BROWSER=Microsoft Edge # Browser name. Supports: Google Chrome, Mozilla Firefox, Internet Explorer, Microsoft Edge.
@@ -146,14 +146,14 @@ connector-anyrun-task:
     # Linux analysis environment.
     # - ANYRUN_OS_TYPE=linux # Type of OS. Must be linux
     # - ANYRUN_OBJ_EXT_STARTFOLDER=temp # Start object from. Supports: desktop, home, downloads, appdata, temp, windows, root.
-    # - ANYRUN_OBJ_EXT_CMD="" # Optional command-line arguments for the analyzed object. Use an empty string ("") to apply the default behavior.
+    # - ANYRUN_OBJ_EXT_CMD= # Optional command-line arguments for the analyzed object. Leave it empty to apply the default behavior.
     # - ANYRUN_RUN_AS_ROOT=true # Run file with superuser privileges.
     # Only for the Url analysis.
     # - ANYRUN_OBJ_EXT_BROWSER=Google Chrome # Browser name. Supports: Google Chrome, Mozilla Firefox.
 
     # Android analysis environment.
     # - ANYRUN_OS_TYPE=android # Type of OS. Must be android
-    # - ANYRUN_OBJ_EXT_CMD="" # Optional command-line arguments for the analyzed object. Use an empty string ("") to apply the default behavior.
+    # - ANYRUN_OBJ_EXT_CMD= # Optional command-line arguments for the analyzed object. Leave it empty to apply the default behavior.
   restart: always
 ```
 
