@@ -20,6 +20,7 @@
     "subscription_link",
     "source_code",
     "manager_supported",
+    "error_observability",
     "min_version",
     "version",
     "image_name",
