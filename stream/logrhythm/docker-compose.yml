@@ -21,7 +21,7 @@ services:
       # - LOGRHYTHM_SSL_VERIFY=true # optional (default: true)
       - LOGRHYTHM_ENTITY=ChangeMe # Entity name from the LogRhythm console or the /identities/ API
       - LOGRHYTHM_LIST_NAME=ChangeMe # e.g. opencti
-      - LOGRHYTHM_IGNORE_TYPES=ChangeMe # e.g. label,marking-definition,identity
+      # - LOGRHYTHM_IGNORE_TYPES=label,marking-definition,identity # optional (default: 'label,marking-definition,identity')
       # Prometheus metrics parameters
       # - METRICS_ENABLE=false # optional (default: false)
       # - METRICS_PORT=9113 # optional (default: 9113)

@@ -19,7 +19,7 @@ logrhythm:
   # ssl_verify: true
   entity: 'ChangeMe' # Get identity name from LR console or API request to /identities/
   list_name: 'ChangeMe' # e.g. opencti
-  ignore_types: 'ChangeMe' # e.g. label,marking-definition,identity,organization
+  # ignore_types: 'label,marking-definition,identity'
 
 # metrics:
 #   enable: false # set to true to expose prometheus metrics

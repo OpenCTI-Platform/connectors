@@ -107,6 +107,11 @@
       "type": "string"
     },
     "LOGRHYTHM_IGNORE_TYPES": {
+      "default": [
+        "label",
+        "marking-definition",
+        "identity"
+      ],
       "description": "Comma-separated list of entity types to ignore.",
       "items": {
         "type": "string"
@@ -136,8 +141,7 @@
     "LOGRHYTHM_URL",
     "LOGRHYTHM_TOKEN",
     "LOGRHYTHM_ENTITY",
-    "LOGRHYTHM_LIST_NAME",
-    "LOGRHYTHM_IGNORE_TYPES"
+    "LOGRHYTHM_LIST_NAME"
   ],
   "additionalProperties": true
 }
