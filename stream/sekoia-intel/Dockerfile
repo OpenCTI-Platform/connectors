@@ -14,6 +14,5 @@ RUN cd /opt/opencti-sekoia-intel && \
 # explicit setuptools version due to https://github.com/OpenCTI-Platform/connectors/issues/3742
 
 # Expose and entrypoint
-COPY entrypoint.sh /
-RUN chmod +x /entrypoint.sh
-ENTRYPOINT ["/entrypoint.sh"]
+WORKDIR /opt/opencti-sekoia-intel
+ENTRYPOINT ["python", "main.py"]
