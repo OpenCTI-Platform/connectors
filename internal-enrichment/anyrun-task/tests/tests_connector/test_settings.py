@@ -113,6 +113,12 @@ def test_settings_should_apply_defaults():
     }
 
 
+def test_settings_should_have_no_max_tlp_by_default():
+    settings = _build_settings(MINIMAL_VALID_SETTINGS_DICT)
+
+    assert settings.connector.max_tlp is None
+
+
 def test_settings_should_default_connector_id():
     settings = _build_settings(MINIMAL_VALID_SETTINGS_DICT)
 

@@ -80,8 +80,6 @@ There are a number of configuration options, which are set either in `docker-com
 
 Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-> **Note:** `CONNECTOR_MAX_TLP` is listed there, but the connector does not check it yet.
-
 ## Deployment
 
 ### Docker Deployment
