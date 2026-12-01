@@ -19,6 +19,7 @@ exclude the host), the request goes through it instead:
 
 import asyncio
 import base64
+import contextlib
 import functools
 import socket
 import ssl
@@ -47,6 +48,16 @@ _REASONS = {400: "Bad Request", 403: "Forbidden", 502: "Bad Gateway"}
 # Threads for DNS lookups, connections and SOCKS handshakes, kept apart from the
 # default executor.
 _MAX_THREADS = 32
+# Connection attempts to one host that may run at once.
+_MAX_CONNECTS_PER_HOST = 8
+
+
+class _HostSlot:
+    """The attempts to one host: a semaphore and how many requests use it."""
+
+    def __init__(self):
+        self.semaphore = asyncio.Semaphore(_MAX_CONNECTS_PER_HOST)
+        self.users = 0
 
 
 class _Reject(Exception):
@@ -90,6 +101,7 @@ class LocalFetchProxy:
         self._server = None
         self._client_tasks = set()
         self._executor = None
+        self._host_slots = {}
 
     @property
     def url(self) -> str:
@@ -126,6 +138,26 @@ class LocalFetchProxy:
         return await asyncio.get_running_loop().run_in_executor(
             self._executor, functools.partial(function, *args)
         )
+
+    @contextlib.asynccontextmanager
+    async def _connecting(self, host: str):
+        """Let at most `_MAX_CONNECTS_PER_HOST` connection attempts to `host` run
+        at once; the others wait their turn, without holding a proxy thread.
+
+        Each attempt holds a thread until it connects or times out. Open tunnels
+        do not count: the slot is released as soon as the connection is up. The
+        limit is per name, as written in the request.
+        """
+        key = host.lower().rstrip(".")
+        slot = self._host_slots.setdefault(key, _HostSlot())
+        slot.users += 1
+        try:
+            async with slot.semaphore:
+                yield
+        finally:
+            slot.users -= 1
+            if not slot.users:
+                del self._host_slots[key]
 
     async def _handle_client(self, client_reader, client_writer):
         task = asyncio.current_task()
@@ -187,27 +219,28 @@ class LocalFetchProxy:
         # Set when the request goes to an HTTP(S) proxy; a SOCKS tunnel carries
         # the request as a direct connection would.
         http_upstream = None
-        if upstream is None:
-            reader, writer = await self._open(
-                functools.partial(
-                    create_checked_connection, (host, port), self._connect_timeout
-                ),
-                f"cannot reach {target}",
-            )
-        elif upstream.socks_url:
-            reader, writer = await self._open(
-                functools.partial(
-                    open_socks_tunnel,
-                    upstream.socks_url,
-                    (host, port),
-                    self._connect_timeout,
-                ),
-                f"cannot reach {target} through the SOCKS proxy",
-            )
-        else:
-            http_upstream = upstream
-            await self._check_proxied(host, port, target)
-            reader, writer = await self._connect_to_upstream(upstream, target)
+        async with self._connecting(host):
+            if upstream is None:
+                reader, writer = await self._open(
+                    functools.partial(
+                        create_checked_connection, (host, port), self._connect_timeout
+                    ),
+                    f"cannot reach {target}",
+                )
+            elif upstream.socks_url:
+                reader, writer = await self._open(
+                    functools.partial(
+                        open_socks_tunnel,
+                        upstream.socks_url,
+                        (host, port),
+                        self._connect_timeout,
+                    ),
+                    f"cannot reach {target} through the SOCKS proxy",
+                )
+            else:
+                http_upstream = upstream
+                await self._check_proxied(host, port, target)
+                reader, writer = await self._connect_to_upstream(upstream, target)
         try:
             if is_connect:
                 if http_upstream is not None:
