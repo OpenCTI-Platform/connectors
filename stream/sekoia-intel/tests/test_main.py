@@ -98,3 +98,49 @@ def test_connector_is_instantiated(mock_opencti_connector_helper, monkeypatch):
     assert (
         connector.api_client.session.headers["Authorization"] == "Bearer test-api-key"
     )
+
+
+@pytest.mark.parametrize(
+    "opencti_url",
+    [
+        pytest.param("http://localhost", id="url_without_trailing_slash"),
+        pytest.param("http://localhost/", id="url_with_trailing_slash"),
+    ],
+)
+def test_indicator_link_has_a_single_slash(
+    mock_opencti_connector_helper, monkeypatch, opencti_url
+):
+    class UrlConnectorSettings(StubConnectorSettings):
+        @classmethod
+        def _load_config_dict(cls, _, handler) -> dict[str, Any]:
+            return handler(
+                {
+                    "opencti": {"url": opencti_url, "token": "test-token"},
+                    "connector": {"live_stream_id": "live-stream-id"},
+                    "sekoia_intel": {
+                        "url": "https://api.sekoia.io/v2/inthreat/ioc-collections",
+                        "apikey": "test-api-key",
+                        "ioc_collection_uuid": "test-collection-uuid",
+                    },
+                }
+            )
+
+    monkeypatch.setattr(
+        "sekoia_intel_connector.connector.ConnectorSettings", UrlConnectorSettings
+    )
+    connector = SekoiaIntelConnector()
+
+    indicator = connector._instantiate_indicator(
+        {
+            "type": "indicator",
+            "id": "indicator--00000000-0000-4000-8000-000000000000",
+            "pattern_type": "stix",
+            "pattern": "[ipv4-addr:value = '172.86.102.98']",
+            "extensions": {"ext-id": {"id": "opencti-uuid"}},
+        }
+    )
+
+    assert (
+        indicator.opencti_url
+        == "http://localhost/dashboard/observations/indicators/opencti-uuid"
+    )

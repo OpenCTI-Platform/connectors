@@ -63,7 +63,9 @@ class SekoiaIntelConnector:
         if data["type"] != "indicator":
             return None
 
-        return opencti.Indicator(data, self.helper.opencti_url)
+        # `opencti.url` is an `HttpUrl`, which serializes with a trailing slash:
+        # strip it so the indicator link does not contain a double slash.
+        return opencti.Indicator(data, self.helper.opencti_url.rstrip("/"))
 
     def _handle_upsert(self, data: dict, update: bool = False):
         """
