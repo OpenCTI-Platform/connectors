@@ -3,9 +3,9 @@ import json
 from pycti import OpenCTIConnectorHelper
 
 from .api_client import SekoiaClient
-from .config_variables import ConfigConnector
 from .cti_converter import CTIConverter
 from .models import opencti
+from .settings import ConnectorSettings
 
 
 class SekoiaIntelConnector:
@@ -20,10 +20,10 @@ class SekoiaIntelConnector:
     ---
 
     Attributes
-        - `config (ConfigConnector())`:
+        - `config (ConnectorSettings())`:
             Initialize the connector with necessary configuration environment variables
 
-        - `helper (OpenCTIConnectorHelper(config))`:
+        - `helper (OpenCTIConnectorHelper(config.to_helper_config()))`:
             This is the helper to use.
             ALL connectors have to instantiate the connector helper with configurations.
             Doing this will do a lot of operations behind the scene.
@@ -40,8 +40,8 @@ class SekoiaIntelConnector:
         Initialize the Connector with necessary configurations
         """
 
-        self.config = ConfigConnector()
-        self.helper = OpenCTIConnectorHelper(self.config.load)
+        self.config = ConnectorSettings()
+        self.helper = OpenCTIConnectorHelper(config=self.config.to_helper_config())
         self.stix_converter = CTIConverter(self.config)
         self.api_client = SekoiaClient(self.helper, self.config)
 
