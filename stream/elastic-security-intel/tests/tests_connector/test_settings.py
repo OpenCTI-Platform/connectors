@@ -57,7 +57,7 @@ def _build_settings(settings_dict: dict[str, Any]) -> ConnectorSettings:
     class FakeConnectorSettings(ConnectorSettings):
         @classmethod
         def _load_config_dict(cls, _, handler) -> dict[str, Any]:
-            return handler(settings_dict)
+            return handler(copy.deepcopy(settings_dict))
 
     return FakeConnectorSettings()
 
@@ -171,6 +171,5 @@ def test_settings_should_default_connector_id():
     ],
 )
 def test_settings_should_raise_when_invalid_input(settings_dict):
-    with pytest.raises(ConfigValidationError) as err:
+    with pytest.raises(ConfigValidationError, match="Error validating configuration"):
         _build_settings(settings_dict)
-    assert "Error validating configuration" in str(err)
