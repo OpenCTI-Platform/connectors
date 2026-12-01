@@ -357,6 +357,25 @@ class _CheckedHTTPSConnection(http.client.HTTPSConnection):
 _THROUGH_CHECKED_PROXY = "_through_checked_proxy"
 
 
+def _proxied_destination(req: urllib.request.Request) -> tuple[str, int]:
+    """Return the (host, port) an upstream proxy will connect to for `req`.
+
+    The proxy is handed the full URL and parses it itself, and its reading can
+    differ from `Request.host`, which urllib decodes. Read the host from the
+    full URL, and refuse the URL when the two readings differ or the authority
+    holds a backslash, which some parsers take for a slash.
+    """
+    full_url_parts = urllib.parse.urlsplit(req.full_url)
+    host_parts = urllib.parse.urlsplit(f"//{req.host}")
+    if "\\" in full_url_parts.netloc or full_url_parts.hostname != host_parts.hostname:
+        raise DestinationError(f"URL {req.full_url!r} refused: its host is ambiguous")
+    try:
+        port = full_url_parts.port or (443 if req.type == "https" else 80)
+    except ValueError as error:
+        raise DestinationError(f"{req.full_url!r}: {error}") from error
+    return full_url_parts.hostname or "", port
+
+
 class _CheckedProxyHandler(urllib.request.ProxyHandler):
     """ProxyHandler that checks the destination of each request it proxies.
 
@@ -370,14 +389,10 @@ class _CheckedProxyHandler(urllib.request.ProxyHandler):
             # urllib hands an http:// URL to an https:// proxy by opening the
             # request again as https: it was checked on the first pass.
             return None
+        hostname, port = _proxied_destination(req)
         if req.host and urllib.request.proxy_bypass(req.host):
             return None  # NO_PROXY: goes direct
-        parts = urllib.parse.urlsplit(f"//{req.host}")
-        try:
-            port = parts.port or (443 if req.type == "https" else 80)
-        except ValueError as error:
-            raise DestinationError(f"{req.host!r}: {error}") from error
-        check_proxied_destination(parts.hostname or "", port)
+        check_proxied_destination(hostname, port)
         setattr(req, _THROUGH_CHECKED_PROXY, True)
         return super().proxy_open(req, proxy, type)
 
