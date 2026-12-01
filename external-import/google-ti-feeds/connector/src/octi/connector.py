@@ -195,39 +195,27 @@ class Connector:
             )
             return None
 
-        try:
-            if enable_parallelism and (
-                reports_enabled
-                or threat_actors_enabled
-                or campaigns_enabled
-                or malware_families_enabled
-                or vulnerabilities_enabled
-                or indicators_enabled
-                or software_toolkits_enabled
-            ):
-                return await self._process_gti_parallel(gti_config)
-            else:
-                return await self._process_gti_sequential(
-                    gti_config,
-                    reports_enabled,
-                    threat_actors_enabled,
-                    campaigns_enabled,
-                    malware_families_enabled,
-                    vulnerabilities_enabled,
-                    indicators_enabled,
-                    software_toolkits_enabled,
-                )
-        except (KeyboardInterrupt, asyncio.CancelledError):
-            self._logger.info(
-                "GTI imports processing interrupted by user", {"prefix": LOG_PREFIX}
+        if enable_parallelism and (
+            reports_enabled
+            or threat_actors_enabled
+            or campaigns_enabled
+            or malware_families_enabled
+            or vulnerabilities_enabled
+            or indicators_enabled
+            or software_toolkits_enabled
+        ):
+            return await self._process_gti_parallel(gti_config)
+        else:
+            return await self._process_gti_sequential(
+                gti_config,
+                reports_enabled,
+                threat_actors_enabled,
+                campaigns_enabled,
+                malware_families_enabled,
+                vulnerabilities_enabled,
+                indicators_enabled,
+                software_toolkits_enabled,
             )
-            raise
-        except Exception as e:
-            self._logger.error(
-                "Unexpected error in GTI imports processing",
-                {"prefix": LOG_PREFIX, "error": str(e)},
-            )
-            raise
 
     def _get_enabled_imports(self, gti_config: GTIConfig) -> list[str]:
         """Get list of enabled import types."""
@@ -386,66 +374,53 @@ class Connector:
         """Process GTI imports sequentially."""
         self._logger.info("Starting sequential processing...", {"prefix": LOG_PREFIX})
 
-        try:
-            await self._process_import_type(
-                "reports", reports_enabled, gti_config, self._process_gti_reports
-            )
+        await self._process_import_type(
+            "reports", reports_enabled, gti_config, self._process_gti_reports
+        )
 
-            await self._process_import_type(
-                "threat actors",
-                threat_actors_enabled,
-                gti_config,
-                self._process_gti_threat_actors,
-            )
+        await self._process_import_type(
+            "threat actors",
+            threat_actors_enabled,
+            gti_config,
+            self._process_gti_threat_actors,
+        )
 
-            await self._process_import_type(
-                "campaigns",
-                campaigns_enabled,
-                gti_config,
-                self._process_gti_campaigns,
-            )
+        await self._process_import_type(
+            "campaigns",
+            campaigns_enabled,
+            gti_config,
+            self._process_gti_campaigns,
+        )
 
-            await self._process_import_type(
-                "malware families",
-                malware_families_enabled,
-                gti_config,
-                self._process_gti_malware_families,
-            )
+        await self._process_import_type(
+            "malware families",
+            malware_families_enabled,
+            gti_config,
+            self._process_gti_malware_families,
+        )
 
-            await self._process_import_type(
-                "vulnerabilities",
-                vulnerabilities_enabled,
-                gti_config,
-                self._process_gti_vulnerabilities,
-            )
+        await self._process_import_type(
+            "vulnerabilities",
+            vulnerabilities_enabled,
+            gti_config,
+            self._process_gti_vulnerabilities,
+        )
 
-            await self._process_import_type(
-                "indicators",
-                indicators_enabled,
-                gti_config,
-                self._process_gti_indicators,
-            )
+        await self._process_import_type(
+            "indicators",
+            indicators_enabled,
+            gti_config,
+            self._process_gti_indicators,
+        )
 
-            await self._process_import_type(
-                "software toolkits",
-                software_toolkits_enabled,
-                gti_config,
-                self._process_gti_software_toolkits,
-            )
+        await self._process_import_type(
+            "software toolkits",
+            software_toolkits_enabled,
+            gti_config,
+            self._process_gti_software_toolkits,
+        )
 
-            return None
-
-        except (KeyboardInterrupt, asyncio.CancelledError):
-            self._logger.info(
-                "Sequential processing interrupted by user", {"prefix": LOG_PREFIX}
-            )
-            raise
-        except Exception as e:
-            self._logger.error(
-                "Unexpected error in sequential processing",
-                {"prefix": LOG_PREFIX, "error": str(e)},
-            )
-            raise
+        return None
 
     async def _process_gti_reports(self, gti_config: GTIConfig) -> str | None:
         """Process GTI reports using the orchestrator."""
