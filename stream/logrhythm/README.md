@@ -43,7 +43,7 @@ Key features:
 
 ## Configuration variables
 
-There are a number of configuration options, which are set either in `docker-compose.yml` (for Docker) or in `config.yml` (for manual deployment).
+There are a number of configuration options, which are set either in `docker-compose.yml` (for Docker) or in `src/config.yml` (for manual deployment, next to `logrhythm.py`). Environment variables take precedence over `config.yml`.
 
 Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
@@ -97,7 +97,7 @@ docker compose up -d
 
 ### Manual Deployment
 
-1. Create `config.yml` based on `config.yml.sample`.
+1. Create `src/config.yml` (next to `logrhythm.py`) based on `src/config.yml.sample`.
 
 2. Install dependencies:
 
