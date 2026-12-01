@@ -7817,8 +7817,8 @@
       ],
       "license_type": "Free",
       "contact": null,
-      "verified": false,
-      "last_verified_date": null,
+      "verified": true,
+      "last_verified_date": "2026-11-27",
       "playbook_supported": false,
       "max_confidence_level": 50,
       "support_version": ">=6.8.12",
@@ -18188,8 +18188,8 @@
       ],
       "license_type": "Commercial",
       "contact": null,
-      "verified": false,
-      "last_verified_date": null,
+      "verified": true,
+      "last_verified_date": "2026-11-27",
       "playbook_supported": false,
       "max_confidence_level": 50,
       "support_version": ">=7.261008.0",
@@ -37088,6 +37088,12 @@
             "description": "Returns the results of the search against the enriched indicator (Search the SHODAN database).",
             "type": "boolean"
           },
+          "SHODAN_MAX_BUNDLE_SIZE_MB": {
+            "default": 40,
+            "description": "Maximum request/STIX bundle size in MiB for indicator search enrichment. Set below the OpenCTI platform body limit (`app:max_payload_body_size`: 50 MB by default, 10 MB when `app:http:secure_by_default` is enabled) to leave room for `pycti` metadata and request envelope overhead; applies in playbooks and when `CONNECTOR_QUEUE_PROTOCOL=api`. When reached, remaining hosts are omitted and noted in the summary note.",
+            "exclusiveMinimum": 0,
+            "type": "integer"
+          },
           "SHODAN_CREATE_NOTE": {
             "default": true,
             "description": "Adds Shodan results to a note, otherwise it is saved in the description.",
@@ -37829,7 +37835,7 @@
           },
           "CONNECTOR_TYPE": {
             "default": "INTERNAL_IMPORT_FILE",
-            "description": "The type of the connector. Use `INTERNAL_ANALYSIS` to run the connector in content mapping mode, along with `only_contextual` set to `true`.",
+            "description": "The type of the connector. `INTERNAL_ANALYSIS` runs the connector in content mapping mode. Ignored when `IMPORT_DOCUMENT_MODE` is set, which catalog deployments must use since they cannot set this value.",
             "enum": [
               "INTERNAL_IMPORT_FILE",
               "INTERNAL_ANALYSIS"
@@ -37855,6 +37861,15 @@
             "default": false,
             "description": "If true, creates an Indicator for each extracted observable.",
             "type": "boolean"
+          },
+          "IMPORT_DOCUMENT_MODE": {
+            "default": null,
+            "description": "`import` registers the connector as a file import connector, which parses uploaded files into entities. `analysis` registers it as an analysis connector, used by 'Ask new mapping' in the Content tab of containers. Deploy one instance per mode to use both. When not set, the mode follows `CONNECTOR_TYPE`.",
+            "enum": [
+              "import",
+              "analysis"
+            ],
+            "type": "string"
           }
         },
         "required": [
