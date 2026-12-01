@@ -20,6 +20,7 @@
   "subscription_link": "https://www.malbeacon.com",
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/malbeacon",
   "manager_supported": true,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-malbeacon",
   "container_type": "INTERNAL_ENRICHMENT"
