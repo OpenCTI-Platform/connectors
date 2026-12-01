@@ -244,7 +244,9 @@ class LocalFetchProxy:
         try:
             if is_connect:
                 if http_upstream is not None:
-                    await _open_tunnel(reader, writer, target, http_upstream)
+                    await _open_tunnel(
+                        reader, writer, target, http_upstream, self._connect_timeout
+                    )
                 client_writer.write(b"HTTP/1.1 200 Connection Established\r\n\r\n")
                 await client_writer.drain()
             else:
@@ -417,17 +419,21 @@ def _parse_upstream(url: str) -> _Upstream | None:
     return _Upstream(parts.hostname, port, authorization, tls=scheme == "https")
 
 
-async def _open_tunnel(reader, writer, target: str, upstream: _Upstream) -> None:
+async def _open_tunnel(
+    reader, writer, target: str, upstream: _Upstream, timeout: float
+) -> None:
     """Ask the upstream proxy for a CONNECT tunnel to `target`; raise _Reject(502)
-    unless it answers 2xx."""
+    unless it answers 2xx within `timeout` seconds."""
     head = f"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n"
     head += "".join(f"{line}\r\n" for line in upstream.authorization) + "\r\n"
     writer.write(head.encode("latin-1"))
     await writer.drain()
     try:
-        answer = await reader.readuntil(b"\r\n\r\n")
+        answer = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout)
     except (asyncio.IncompleteReadError, asyncio.LimitOverrunError) as error:
         raise _Reject(502, f"upstream proxy dropped CONNECT {target}") from error
+    except asyncio.TimeoutError as error:
+        raise _Reject(502, f"upstream proxy timed out on CONNECT {target}") from error
     status_line = answer.split(b"\r\n", 1)[0]
     status = status_line.split(b" ", 2)[1:2]
     if not status or not status[0].startswith(b"2"):
