@@ -26,10 +26,20 @@ class _FailingIntel:
         return lambda *args, **kwargs: copy.deepcopy(SERVER_ERROR)
 
 
-def _api(api_cls):
+class _ForbiddenIntel:
+    """Stands in for falconpy ``Intel``: every call returns a 403 envelope."""
+
+    def __getattr__(self, name):
+        return lambda *args, **kwargs: {
+            "status_code": 403,
+            "body": {"errors": [{"code": 403, "message": "Forbidden"}]},
+        }
+
+
+def _api(api_cls, intel=None):
     api = api_cls.__new__(api_cls)
     api.helper = MagicMock()
-    api.cs_intel = _FailingIntel()
+    api.cs_intel = intel or _FailingIntel()
     return api
 
 
@@ -41,6 +51,24 @@ def test_should_raise_api_error_when_mitre_query_returns_http_error():
 def test_should_raise_api_error_when_vulnerability_details_return_http_error():
     with pytest.raises(CrowdStrikeAPIError, match=r"^Server error \(500\)$"):
         _api(VulnerabilitiesAPI).get_vulnerabilities(["id-1"])
+
+
+def test_should_return_no_ttp_when_mitre_query_is_forbidden():
+    api = _api(ActorsAPI, _ForbiddenIntel())
+
+    body = api.query_mitre_attacks(123)
+
+    assert body.get("resources", []) == []
+    api.helper.connector_logger.warning.assert_called_once()
+
+
+def test_should_return_no_details_when_vulnerability_details_are_forbidden():
+    api = _api(VulnerabilitiesAPI, _ForbiddenIntel())
+
+    body = api.get_vulnerabilities(["id-1"])
+
+    assert body.get("resources", []) == []
+    api.helper.connector_logger.warning.assert_called_once()
 
 
 def test_should_skip_invalid_ttp_entries_when_building_actor_attack_patterns(
