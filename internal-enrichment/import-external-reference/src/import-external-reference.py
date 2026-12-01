@@ -15,6 +15,7 @@ from asyncio import Queue
 from typing import Dict
 
 from cachetools import TTLCache
+from fetch_proxy import LocalFetchProxy
 from markdownify import markdownify
 from pdfminer.converter import HTMLConverter
 from pdfminer.layout import LAParams
@@ -23,7 +24,7 @@ from pdfminer.pdfpage import PDFPage
 from playwright.async_api import BrowserContext, Page, async_playwright
 from pycti import OpenCTIConnectorHelper
 from settings import ConnectorSettings
-from url_policy import build_checked_opener, check_url_destination, usable_proxies
+from url_policy import build_checked_opener, check_url, usable_proxies
 
 _URL_RE = re.compile(r"^https?://", re.IGNORECASE)
 
@@ -83,7 +84,7 @@ class ImportExternalReferenceConnector:
         self._semaphore = asyncio.Semaphore(self.worker_count)
 
         # Upstream proxy settings (HTTP_PROXY, HTTPS_PROXY, NO_PROXY), honoured by
-        # direct downloads and by the browser alike.
+        # direct downloads and by the browser's local proxy alike.
         env_proxies = urllib.request.getproxies_environment()
         self._proxies = usable_proxies(env_proxies)
         for scheme in ("http", "https"):
@@ -117,6 +118,7 @@ class ImportExternalReferenceConnector:
         # Will be set in start()
         self.browser: BrowserContext = None  # type: ignore
         self.playwright = None
+        self._fetch_proxy: LocalFetchProxy = None  # type: ignore
         self.task_queue: Queue = None  # type: ignore
         self.workers = []
         self.loop: asyncio.AbstractEventLoop = None  # type: ignore
@@ -160,18 +162,18 @@ class ImportExternalReferenceConnector:
     # ────────────────────────────────────────────────────────────────────────────────
     # PLAYWRIGHT WORKERS
     # ────────────────────────────────────────────────────────────────────────────────
-    async def _is_allowed_browser_request(self, url: str) -> bool:
+    def _is_allowed_browser_request(self, url: str) -> bool:
         """Tell whether the browser may send a request to `url`.
 
         data: and blob: URLs never leave the browser. Any other URL must be
-        http(s) to an allowed host; when the check cannot complete, for example
-        on a DNS error, the request is refused. When an upstream proxy serves
-        the URL, a name that does not resolve here is left to that proxy.
+        http(s), and its host, when an IP literal, allowed. Names are not looked
+        up here: every browser request goes through the local fetch proxy,
+        which checks them. This check only fails early, without a DNS lookup.
         """
         if urllib.parse.urlsplit(url).scheme.lower() in ("data", "blob"):
             return True
         try:
-            await asyncio.to_thread(check_url_destination, url, self._proxies)
+            check_url(url)
         except Exception as e:
             self.helper.connector_logger.warning(
                 f"Browser request refused for {url}: {e}"
@@ -180,10 +182,11 @@ class ImportExternalReferenceConnector:
         return True
 
     async def _block_resource(self, route, request):
-        # This route sees navigations (JS and meta refresh included) and
-        # subresources, but not the hops of an HTTP 3xx redirect: Chromium
-        # follows those without calling the route again.
-        if not await self._is_allowed_browser_request(request.url):
+        # Every browser request goes through the local fetch proxy set up in
+        # _init_async, the hops of HTTP 3xx redirects included, which this route
+        # never sees. The route only fails early, without a DNS lookup, on
+        # non-http(s) schemes and IP literals that are not allowed.
+        if not self._is_allowed_browser_request(request.url):
             await route.abort("blockedbyclient")
             return
         # Only block media to speed up load; allow CSS/JS so pages render
@@ -524,6 +527,8 @@ class ImportExternalReferenceConnector:
             await self.browser.close()
         if self.playwright:
             await self.playwright.stop()
+        if self._fetch_proxy:
+            await self._fetch_proxy.close()
 
     # ────────────────────────────────────────────────────────────────────────────────
     # CORE FETCH
@@ -832,16 +837,28 @@ class ImportExternalReferenceConnector:
         self.helper.connector_logger.info("▶ entering _init_async")
         self.loop = asyncio.get_running_loop()
 
-        # 1) start Playwright and the browser
+        # 1) start the local fetch proxy, Playwright and the browser
+        # Every browser request goes through the local fetch proxy: page.route
+        # alone misses the hops of HTTP redirects.
+        self._fetch_proxy = LocalFetchProxy(
+            logger=self.helper.connector_logger, upstream_proxies=self._proxies
+        )
+        proxy_url = await self._fetch_proxy.start()
         pw = await async_playwright().start()
         self.playwright = pw
         self.helper.connector_logger.info("▶ launching browser…")
         self.browser = await pw.chromium.launch(
             headless=True,
+            proxy={"server": proxy_url},
             args=[
                 "--disable-dev-shm-usage",
                 "--ignore-certificate-errors",
                 "--disable-blink-features=AutomationControlled",  # Disable WebDriver detection for WAF bypass
+                # Send all traffic through the proxy. Playwright adds a rule that
+                # excludes local addresses unless
+                # PLAYWRIGHT_DISABLE_FORCED_CHROMIUM_PROXIED_LOOPBACK is set;
+                # Chromium keeps the last value of a repeated switch.
+                "--proxy-bypass-list=<-loopback>",
             ],
         )
         self.helper.connector_logger.info("▶ browser launched")

@@ -117,29 +117,28 @@ def resolve_allowed(host: str, port: int) -> list[str]:
     return [str(address) for address in addresses]
 
 
-def check_url_destination(url: str, proxies: Mapping[str, str] | None = None) -> None:
-    """Raise DestinationError unless `url` is an http(s) URL to an allowed host.
+def check_url(url: str) -> None:
+    """Raise DestinationError unless `url` can be checked further on.
 
-    The host is resolved with `resolve_allowed`, on the scheme's default port when
-    the URL names none. DNS errors (socket.gaierror) propagate unchanged. When
-    `proxies` routes the URL through an upstream proxy,
-    `check_proxied_destination` applies instead.
+    The URL must be http(s), name a host and a valid port, and its host, when it
+    is an IP literal, must be allowed. A name is not looked up here: the code
+    that connects resolves it and checks the addresses (create_checked_connection,
+    open_socks_tunnel or check_proxied_destination).
     """
     parts = urllib.parse.urlsplit(url)
-    scheme = parts.scheme.lower()
-    if scheme not in ("http", "https"):
+    if parts.scheme.lower() not in ("http", "https"):
         raise DestinationError(f"URL {url!r} refused: only http and https are allowed")
     if not parts.hostname:
         raise DestinationError(f"URL {url!r} refused: it names no host")
     try:
-        port = parts.port
+        parts.port
     except ValueError as error:
         raise DestinationError(f"URL {url!r} refused: {error}") from error
-    port = port or (443 if scheme == "https" else 80)
-    if proxies and proxy_url_for(scheme, parts.hostname, proxies):
-        check_proxied_destination(parts.hostname, port)
-    else:
-        resolve_allowed(parts.hostname, port)
+    literal = _parse_ip(parts.hostname)
+    if literal is not None and not is_allowed_ip(literal):
+        raise DestinationError(
+            f"URL {url!r} refused: destination {literal} is not allowed"
+        )
 
 
 def usable_proxies(proxies: Mapping[str, str]) -> dict[str, str]:
@@ -224,7 +223,7 @@ def open_socks_tunnel(proxy_url: str, address, timeout) -> socket.socket:
     username = parts.username and urllib.parse.unquote(parts.username)
     password = urllib.parse.unquote(parts.password or "")
 
-    # As _create_checked_connection does, try each checked address in turn when
+    # As create_checked_connection does, try each checked address in turn when
     # the proxy cannot reach one.
     for destination in destinations:
         sock = socket.create_connection((parts.hostname, proxy_port), timeout)
@@ -326,7 +325,7 @@ def _socks4_handshake(sock, destination: str, port: int, username):
         )
 
 
-def _create_checked_connection(address, timeout, source_address=None):
+def create_checked_connection(address, timeout, source_address=None):
     """Open a TCP connection to `address`, to an address `resolve_allowed` checked."""
     host, port = address
     last_error = None
@@ -343,7 +342,7 @@ class _CheckedHTTPConnection(http.client.HTTPConnection):
         super().__init__(*args, **kwargs)
         # http.client opens its socket through this attribute. Swapping it moves
         # only the TCP target: the Host header still names the original host.
-        self._create_connection = _create_checked_connection
+        self._create_connection = create_checked_connection
 
 
 class _CheckedHTTPSConnection(http.client.HTTPSConnection):
@@ -351,7 +350,7 @@ class _CheckedHTTPSConnection(http.client.HTTPSConnection):
         super().__init__(*args, **kwargs)
         # As above. TLS is set up after connecting, with server_hostname=self.host,
         # so SNI and the certificate check still use the original hostname.
-        self._create_connection = _create_checked_connection
+        self._create_connection = create_checked_connection
 
 
 # Set on a request that _CheckedProxyHandler handed to an upstream proxy.
