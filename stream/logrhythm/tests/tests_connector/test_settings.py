@@ -6,7 +6,7 @@ import pytest
 from connectors_sdk import BaseConfigModel, ConfigValidationError
 from settings import ConnectorSettings
 
-CONNECTOR_ID_DEFAULT = "25ba6135-db5a-44e5-b4b2-59e69760c488"
+CONNECTOR_ID_DEFAULT = "bddfd745-040a-4cc3-9ed9-f5bc751f272b"
 
 MINIMAL_VALID_SETTINGS_DICT = {
     "opencti": {
