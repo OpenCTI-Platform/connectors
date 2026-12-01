@@ -140,3 +140,44 @@ def test_settings_should_raise_when_invalid_input(settings_dict):
     """`ConnectorSettings` raises on an invalid input."""
     with pytest.raises(ConfigValidationError, match="Error validating configuration"):
         _build_settings(settings_dict)
+
+
+@pytest.mark.parametrize("field", ["notification_emails", "shared_owners"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param('["a@example.com", "b@example.com"]', id="two_items"),
+        pytest.param("['a@example.com']", id="single_quoted_item"),
+        pytest.param("[]", id="empty_list"),
+    ],
+)
+def test_settings_should_accept_list_literal_strings(field, value):
+    """The list settings accept a list literal of strings and keep it as a string."""
+    settings_dict = deepcopy(MINIMAL_VALID_SETTINGS_DICT)
+    settings_dict["virustotal_livehunt"][field] = value
+
+    settings = _build_settings(settings_dict)
+
+    assert getattr(settings.virustotal_livehunt, field) == value
+
+
+@pytest.mark.parametrize("field", ["notification_emails", "shared_owners"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param("a@example.com", id="bare_email"),
+        pytest.param("", id="empty_string"),
+        pytest.param('"a@example.com"', id="string_literal"),
+        pytest.param("42", id="number_literal"),
+        pytest.param('{"a": "b"}', id="dict_literal"),
+        pytest.param("[1, 2]", id="list_of_numbers"),
+        pytest.param('["a@example.com", 1]', id="mixed_list"),
+    ],
+)
+def test_settings_should_raise_when_list_setting_is_not_a_list_of_strings(field, value):
+    """A list setting that is not a list literal of strings fails at startup."""
+    settings_dict = deepcopy(MINIMAL_VALID_SETTINGS_DICT)
+    settings_dict["virustotal_livehunt"][field] = value
+
+    with pytest.raises(ConfigValidationError, match="Error validating configuration"):
+        _build_settings(settings_dict)

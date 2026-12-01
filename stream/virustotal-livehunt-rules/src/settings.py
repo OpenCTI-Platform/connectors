@@ -1,12 +1,14 @@
 """OpenCTI VirusTotal Livehunt Rules connector settings module."""
 
+import ast
+
 from connectors_sdk import (
     BaseConfigModel,
     BaseStreamConnectorConfig,
     BaseStreamConnectorSettings,
     ListFromString,
 )
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 
 
 class VirusTotalLivehuntRulesConnectorConfig(BaseStreamConnectorConfig):
@@ -34,18 +36,40 @@ class VirusTotalLivehuntRulesConfig(BaseConfigModel):
     )
     notification_emails: str = Field(
         description=(
-            "List of emails to notify when a Livehunt rule matches, written as a "
-            'list literal, e.g. ["user1@example.com", "user2@example.com"].'
+            "List of emails to notify when a Livehunt rule matches. The value is a "
+            "Python or JSON list literal, quoted as a string in `config.yml`, "
+            'for example \'["user1@example.com", "user2@example.com"]\'.'
         ),
         default="[]",
     )
     shared_owners: str = Field(
         description=(
-            "List of VirusTotal user or group IDs to share the Livehunt rules with, "
-            'written as a list literal, e.g. ["user1", "user2"].'
+            "List of VirusTotal user or group IDs to share the Livehunt rules with. "
+            "The value is a Python or JSON list literal, quoted as a string in "
+            '`config.yml`, for example \'["user1", "user2"]\'.'
         ),
         default="[]",
     )
+
+    @field_validator("notification_emails", "shared_owners")
+    @classmethod
+    def _validate_list_literal(cls, value: str) -> str:
+        """Require a list literal of strings, as the connector parses it later."""
+        try:
+            parsed = ast.literal_eval(value)
+        except (ValueError, SyntaxError) as err:
+            raise ValueError(
+                f"{value!r} is not a list literal, expected for example "
+                "'[\"a@example.com\"]'"
+            ) from err
+        if not isinstance(parsed, list) or not all(
+            isinstance(item, str) for item in parsed
+        ):
+            raise ValueError(
+                f"{value!r} must be a list of strings, expected for example "
+                "'[\"a@example.com\"]'"
+            )
+        return value
 
 
 class ConnectorSettings(BaseStreamConnectorSettings):
