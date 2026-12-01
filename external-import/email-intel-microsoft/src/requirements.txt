@@ -1,5 +1,5 @@
 -r ./base_connector/requirements.txt
-azure-identity==1.27.0
+azure-identity==1.27.1
 email_validator==2.4.0
 # >= 1.12 base64-decodes Graph contentBytes, which converter.py relies on
 microsoft-kiota-serialization-json>=1.12.0
