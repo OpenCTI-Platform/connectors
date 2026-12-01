@@ -1,7 +1,7 @@
 opencti:
   url: 'http://localhost'
   token: 'ChangeMe'
-  ssl_verify: false
+  # ssl_verify: false
 
 connector:
   id: 'ChangeMe'
