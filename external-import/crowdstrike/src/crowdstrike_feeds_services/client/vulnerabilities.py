@@ -46,7 +46,7 @@ class VulnerabilitiesAPI(BaseCrowdstrikeClient):
 
         response = self.cs_intel.get_vulnerabilities(ids=ids)
 
-        self.handle_api_error(response)
+        self.handle_api_error(response, raise_on_error=True)
         self.helper.connector_logger.info(
             f"Getting detailed vulnerability data for {len(ids)} vulnerabilities..."
         )

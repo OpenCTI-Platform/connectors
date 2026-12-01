@@ -71,7 +71,7 @@ class ActorsAPI(BaseCrowdstrikeClient):
         """
         response = self.cs_intel.query_mitre_attacks(id=str(actor_id))
 
-        self.handle_api_error(cast(dict[str, Any], response))
+        self.handle_api_error(cast(dict[str, Any], response), raise_on_error=True)
         self.helper.connector_logger.info(
             f"Getting MITRE attacks for actor ID: {actor_id}..."
         )
