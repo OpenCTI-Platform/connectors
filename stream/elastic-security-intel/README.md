@@ -32,7 +32,6 @@ Key features:
 - Support for custom Elastic pattern types (KQL, Lucene, EQL, ES|QL)
 - Elastic Common Schema (ECS) compliant data format
 - Bulk operations for efficient data transfer
-- Configurable indicator expiration
 
 ## Installation
 
@@ -85,7 +84,6 @@ Configure the connector in `docker-compose.yml`:
       # - ELASTIC_SECURITY_INDEX_NAME=logs-ti_custom_opencti.indicator
       # - ELASTIC_SECURITY_KIBANA_URL= # Auto-detected from the Elasticsearch URL if not set
       # - ELASTIC_SECURITY_OPENCTI_EXTERNAL_URL= # Uses OPENCTI_URL if not set
-      # - ELASTIC_SECURITY_INDICATOR_EXPIRE_TIME=90
       # - ELASTIC_SECURITY_BATCH_SIZE=100
     restart: always
 ```
@@ -245,7 +243,6 @@ Log output includes:
 
 - **ECS Compliance**: All indicators are converted to Elastic Common Schema format
 - **Index Template**: The connector automatically sets up an index template with proper mappings
-- **Indicator Expiration**: Indicators automatically expire after the configured time (default: 90 days)
 - **Bulk Operations**: Use batch size configuration to optimize throughput
 - **API Key Permissions**: The API key needs permissions for:
   - Managing threat intelligence indices

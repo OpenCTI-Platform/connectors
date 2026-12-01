@@ -45,7 +45,6 @@ FULL_VALID_SETTINGS_DICT = {
         "index_name": "logs-ti_custom_test.indicator",
         "kibana_url": "https://kibana.test:5601",
         "opencti_external_url": "https://opencti.example.com",
-        "indicator_expire_time": 30,
         "batch_size": 50,
     },
 }
@@ -110,7 +109,6 @@ def test_settings_should_apply_full_input():
     assert elastic_security.index_name == "logs-ti_custom_test.indicator"
     assert elastic_security.kibana_url == "https://kibana.test:5601"
     assert elastic_security.opencti_external_url == "https://opencti.example.com"
-    assert elastic_security.indicator_expire_time == 30
     assert elastic_security.batch_size == 50
 
 
@@ -129,7 +127,6 @@ def test_settings_should_apply_defaults():
     assert elastic_security.index_name == "logs-ti_custom_opencti.indicator"
     assert elastic_security.kibana_url is None
     assert elastic_security.opencti_external_url is None
-    assert elastic_security.indicator_expire_time == 90
     assert elastic_security.batch_size == 100
 
 

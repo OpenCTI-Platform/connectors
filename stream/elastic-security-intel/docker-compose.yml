@@ -24,6 +24,5 @@ services:
       # - ELASTIC_SECURITY_INDEX_NAME=logs-ti_custom_opencti.indicator
       # - ELASTIC_SECURITY_KIBANA_URL= # Auto-detected from the Elasticsearch URL if not set
       # - ELASTIC_SECURITY_OPENCTI_EXTERNAL_URL= # Uses OPENCTI_URL if not set
-      # - ELASTIC_SECURITY_INDICATOR_EXPIRE_TIME=90
       # - ELASTIC_SECURITY_BATCH_SIZE=100
     restart: always
