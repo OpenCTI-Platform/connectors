@@ -9,6 +9,7 @@ import functools
 import http.client
 import ipaddress
 import socket
+import time
 import urllib.parse
 import urllib.request
 from collections.abc import Mapping
@@ -337,14 +338,33 @@ def _socks4_handshake(sock, destination: str, port: int, username):
 
 
 def create_checked_connection(address, timeout, source_address=None):
-    """Open a TCP connection to `address`, to an address `resolve_allowed` checked."""
+    """Open a TCP connection to `address`, to an address `resolve_allowed` checked.
+
+    A numeric `timeout` is one budget for the whole call, shared between the
+    addresses: each gets an equal share of the time left. The connected socket
+    keeps `timeout` as its own. Any other `timeout` (None, the socket default) is
+    handed to each attempt unchanged.
+    """
     host, port = address
+    addresses = resolve_allowed(host, port)
+    budgeted = isinstance(timeout, (int, float))
+    deadline = time.monotonic() + timeout if budgeted else None
     last_error = None
-    for ip in resolve_allowed(host, port):
+    for index, ip in enumerate(addresses):
+        attempt_timeout = timeout
+        if budgeted:
+            remaining = deadline - time.monotonic()
+            if index and remaining <= 0:
+                break
+            attempt_timeout = max(remaining, 0) / (len(addresses) - index)
         try:
-            return socket.create_connection((ip, port), timeout, source_address)
+            sock = socket.create_connection((ip, port), attempt_timeout, source_address)
         except OSError as error:
             last_error = error
+            continue
+        if budgeted:
+            sock.settimeout(timeout)
+        return sock
     raise last_error
 
 
