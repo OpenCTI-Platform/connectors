@@ -63,24 +63,29 @@ Configure the connector in `docker-compose.yml`:
   connector-logrhythm:
     image: opencti/connector-logrhythm:latest
     environment:
+      # Generic parameters (connection with OpenCTI)
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
+      # Common parameters for connectors of type STREAM
       - CONNECTOR_ID=ChangeMe
-      - CONNECTOR_NAME=Logrhythm
-      - CONNECTOR_SCOPE=Logrhythm
-      - CONNECTOR_LOG_LEVEL=info
-      - CONNECTOR_LIVE_STREAM_ID=ChangeMe
-      - CONNECTOR_LIVE_STREAM_LISTEN_DELETE=true
-      - CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES=true
-      - CONNECTOR_CONSUMER_COUNT=5
-      - LOGRHYTHM_URL=https://LRIP:8501/lr-admin-api
+      - CONNECTOR_LIVE_STREAM_ID=ChangeMe # ID of the live stream created in the OpenCTI UI
+      # - CONNECTOR_LIVE_STREAM_LISTEN_DELETE=true # optional (default: true)
+      # - CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES=true # optional (default: true)
+      # - CONNECTOR_NAME=LogRhythm # optional (default: 'LogRhythm')
+      # - CONNECTOR_SCOPE=logrhythm # optional (default: 'logrhythm')
+      # - CONNECTOR_LOG_LEVEL=error # optional (default: 'error')
+      # - CONNECTOR_CONSUMER_COUNT=5 # optional (default: 5)
+      # LogRhythm parameters
+      - LOGRHYTHM_URL=ChangeMe # e.g. https://LRIP:8501/lr-admin-api
       - LOGRHYTHM_TOKEN=ChangeMe
-      - LOGRHYTHM_SSL_VERIFY=false
-      - LOGRHYTHM_entity=Entity Name
-      - LOGRHYTHM_LIST_NAME=opencti
-      - LOGRHYTHM_IGNORE_TYPES=label,marking-definition,identity,organization
-      - METRICS_ENABLE=true
-      - METRICS_PORT=9113
+      # - LOGRHYTHM_SSL_VERIFY=false # optional (default: false)
+      - LOGRHYTHM_ENTITY=ChangeMe # Entity name from the LogRhythm console or the /identities/ API
+      - LOGRHYTHM_LIST_NAME=ChangeMe # e.g. opencti
+      # - LOGRHYTHM_IGNORE_TYPES=label,marking-definition,identity,organization # optional (default: 'label,marking-definition,identity,organization')
+      # Prometheus metrics parameters
+      # - METRICS_ENABLE=true # optional (default: true)
+      # - METRICS_PORT=9113 # optional (default: 9113)
+      # - METRICS_ADDR=0.0.0.0 # optional (default: '0.0.0.0')
     restart: always
 ```
 
