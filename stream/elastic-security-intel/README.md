@@ -64,19 +64,29 @@ Configure the connector in `docker-compose.yml`:
   connector-elastic-security-intel:
     image: opencti/connector-elastic-security-intel:latest
     environment:
+      # Generic parameters (connection with OpenCTI)
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
+      # Common parameters for connectors of type STREAM
       - CONNECTOR_ID=ChangeMe
-      - CONNECTOR_NAME=Elastic Security Intel
-      - CONNECTOR_SCOPE=elastic-security-intel
-      - CONNECTOR_LOG_LEVEL=info
-      - CONNECTOR_LIVE_STREAM_ID=ChangeMe
-      - ELASTIC_SECURITY_URL=https://localhost:9200
-      - ELASTIC_SECURITY_API_KEY=ChangeMe
-      - ELASTIC_SECURITY_VERIFY_SSL=true
-      - ELASTIC_SECURITY_INDEX_NAME=logs-ti_custom_opencti.indicator
-      - ELASTIC_SECURITY_INDICATOR_EXPIRE_TIME=90
-      - ELASTIC_SECURITY_BATCH_SIZE=100
+      - CONNECTOR_LIVE_STREAM_ID=ChangeMe # ID of the live stream created in the OpenCTI UI
+      # - "CONNECTOR_NAME=Elastic Security Intel"
+      # - CONNECTOR_SCOPE=elastic-security-intel
+      # - CONNECTOR_LOG_LEVEL=error
+      # - CONNECTOR_LIVE_STREAM_LISTEN_DELETE=true
+      # - CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES=true
+      # Parameters for connector-elastic-security-intel
+      - ELASTIC_SECURITY_URL=ChangeMe # Elasticsearch URL, e.g. https://localhost:9200
+      - ELASTIC_SECURITY_API_KEY=ChangeMe # Base64 encoded id:api_key
+      # - ELASTIC_SECURITY_CLIENT_CERT= # Path to client certificate file (PEM format)
+      # - ELASTIC_SECURITY_CLIENT_KEY= # Path to client key file (PEM format)
+      # - ELASTIC_SECURITY_CA_CERT= # Path to CA certificate file
+      # - ELASTIC_SECURITY_VERIFY_SSL=true
+      # - ELASTIC_SECURITY_INDEX_NAME=logs-ti_custom_opencti.indicator
+      # - ELASTIC_SECURITY_KIBANA_URL= # Auto-detected from the Elasticsearch URL if not set
+      # - ELASTIC_SECURITY_OPENCTI_EXTERNAL_URL= # Uses OPENCTI_URL if not set
+      # - ELASTIC_SECURITY_INDICATOR_EXPIRE_TIME=90
+      # - ELASTIC_SECURITY_BATCH_SIZE=100
     restart: always
 ```
 
@@ -88,7 +98,7 @@ docker compose up -d
 
 ### Manual Deployment
 
-1. Create `config.yml` based on `config.yml.sample`.
+1. Create `src/config.yml` based on `src/config.yml.sample`.
 
 2. Install dependencies:
 
