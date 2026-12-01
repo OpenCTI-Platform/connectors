@@ -14,5 +14,5 @@ services:
       # - CONNECTOR_LOG_LEVEL=error # optional (default: 'error')
       - VIRUSTOTAL_LIVEHUNT_TOKEN=ChangeMe
       # - VIRUSTOTAL_LIVEHUNT_NOTIFICATION_EMAILS=[] # optional (default: '[]'). Example: ["wcoyte@acme.com", "rrunner@acme.com"]
-      # - VIRUSTOTAL_LIVEHUNT_SHARED_OWNERS= # optional. VirusTotal users or groups ID to share rule with. Example: ["johndd", "jimtold"]
+      # - VIRUSTOTAL_LIVEHUNT_SHARED_OWNERS=[] # optional (default: '[]'). VirusTotal users or groups ID to share rule with. Example: ["johndd", "jimtold"]
     restart: always
