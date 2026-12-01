@@ -74,6 +74,12 @@ def test_settings_should_default_connector_id():
     assert UUID(settings.connector.id).version == 4
 
 
+def test_settings_should_have_no_max_tlp_by_default():
+    settings = _make_settings(MINIMAL_VALID_SETTINGS_DICT)
+
+    assert settings.connector.max_tlp is None
+
+
 @pytest.mark.parametrize(
     "settings_dict",
     [

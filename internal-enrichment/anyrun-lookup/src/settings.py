@@ -6,6 +6,7 @@ from connectors_sdk import (
     BaseInternalEnrichmentConnectorConfig,
     ListFromString,
 )
+from connectors_sdk.models.enums import TLPLevel
 from pydantic import Field, SecretStr, field_validator
 
 
@@ -28,6 +29,14 @@ class AnyRunLookupConnectorConfig(BaseInternalEnrichmentConnectorConfig):
     scope: ListFromString = Field(
         description="The scope of the connector.",
         default=["Artifact", "Url"],
+    )
+    # The connector does not check the TLP yet: None means no limit.
+    max_tlp: TLPLevel | None = Field(
+        description=(
+            "The highest TLP of the entities the connector is allowed to enrich. "
+            "Not checked yet: the connector enriches entities of any TLP."
+        ),
+        default=None,
     )
 
 

@@ -55,7 +55,7 @@
       "type": "boolean"
     },
     "CONNECTOR_MAX_TLP": {
-      "description": "The highest TLP of the entities the connector is allowed to enrich. Entities marked with a higher TLP are skipped and never sent to the external source.",
+      "description": "The highest TLP of the entities the connector is allowed to enrich. Not checked yet: the connector enriches entities of any TLP.",
       "enum": [
         "clear",
         "white",
@@ -65,7 +65,7 @@
         "red"
       ],
       "type": "string",
-      "default": "amber"
+      "default": null
     },
     "ANYRUN_API_KEY": {
       "description": "ANY.RUN TI Lookup API-KEY. See the 'Generate API-KEY' section in the README file.",
