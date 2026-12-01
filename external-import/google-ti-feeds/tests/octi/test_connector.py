@@ -1,5 +1,6 @@
 """Tests for Connector._process_callback: a failed run raises its error, so pycti can report it to OpenCTI."""
 
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -7,6 +8,7 @@ import pytest
 from connector.src.custom.exceptions import (
     GTIConfigurationError,
     GTIReportFetchError,
+    GTIWorkProcessingError,
 )
 from connector.src.octi.connector import Connector
 
@@ -136,6 +138,49 @@ def test_given_an_unknown_error_when_callback_then_it_is_logged_as_unexpected() 
     errors = [call.args[0] for call in connector._logger.error.call_args_list]
     assert "Unexpected error" in errors
     assert "GTI error" not in errors
+
+
+def test_given_a_work_processing_error_when_callback_then_it_is_raised() -> None:
+    """A batch that cannot be sent is raised, and closes the works in error."""
+    connector = _make_connector("import_reports")
+    connector.work_manager = MagicMock()
+    error = GTIWorkProcessingError("Bundle sending failed", work_id="work-1")
+
+    with pytest.raises(GTIWorkProcessingError):
+        _call(connector, _orchestrator({"import_reports": error}))
+
+    connector.work_manager.process_all_remaining_works.assert_called_once_with(
+        error_flag=True,
+        error_message="Work processing error: Error processing work: Bundle sending failed",
+    )
+    warnings = [call.args[0] for call in connector._logger.warning.call_args_list]
+    assert "Work processing error" in warnings
+
+
+def test_given_the_sequential_processing_when_imports_run_then_each_one_is_awaited_in_order() -> (
+    None
+):
+    """The sequential processing goes through every import type, one after the other."""
+    connector = _make_connector(*IMPORT_FLAGS)
+    connector._process_import_type = AsyncMock()
+
+    asyncio.run(
+        connector._process_gti_sequential(
+            connector._config.get_config_class.return_value, *([True] * 7)
+        )
+    )
+
+    assert [
+        call.args[0] for call in connector._process_import_type.await_args_list
+    ] == [
+        "reports",
+        "threat actors",
+        "campaigns",
+        "malware families",
+        "vulnerabilities",
+        "indicators",
+        "software toolkits",
+    ]
 
 
 def test_given_an_invalid_configuration_when_callback_then_its_error_is_raised() -> (
