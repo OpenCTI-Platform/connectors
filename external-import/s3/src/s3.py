@@ -1143,11 +1143,10 @@ class S3Connector:
         """
         Run `process_files`, the callback of the connector scheduler.
 
-        Returns:
-            list: The error that stopped the run, if any, in the format pycti
-                reports to OpenCTI with the connector's ping. pycti marks the run as
-                failed when the error is at least `Criticity.ERROR`. An unexpected
-                error is raised: pycti logs it and reports it as `other.unknown`.
+        The error that stops the run is raised: pycti reports it to OpenCTI with the
+        connector's ping, with its `code` and `criticity` (`other.unknown` for an
+        error that has none), and marks the run as failed when its criticity is at
+        least `Criticity.ERROR`.
         """
         try:
             self.process_files()
@@ -1156,11 +1155,10 @@ class S3Connector:
             self.helper.connector_logger.warning(
                 "S3 run failed", {"code": err.code, "error": str(err)}
             )
-            return [err.convert_to_pycti_format()]
+            raise
         except Exception as err:
             self.close_open_work_in_error(err)
             raise
-        return []
 
     def process_files(self):
         """

@@ -6,6 +6,13 @@ from unittest.mock import MagicMock
 
 import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError
+from connectors_sdk import (
+    ProviderApiAuthenticationError,
+    ProviderApiAuthorizationError,
+    ProviderApiConnectionError,
+    ProviderApiNotFoundError,
+)
+from pycti.connector.opencti_callback_executor import CallbackExecutor, ErrorCollector
 from s3 import S3Connector
 from settings import ConnectorSettings
 
@@ -142,10 +149,11 @@ def test_run_runs_once_and_exits_with_run_and_terminate(connector):
     connector.helper.scheduler.enter.assert_not_called()
 
 
-def test_process_returns_no_error_after_a_successful_run(connector):
+def test_process_succeeds_without_error(connector):
     put_files(connector, ["ACI_Vuln/a.json"])
 
-    assert connector.process() == []
+    connector.process()
+
     connector.helper.send_stix2_bundle.assert_called_once()
     assert deleted_keys(connector) == ["ACI_Vuln/a.json"]
     connector.helper.api.work.to_processed.assert_called_once_with(
@@ -155,58 +163,53 @@ def test_process_returns_no_error_after_a_successful_run(connector):
 
 
 @pytest.mark.parametrize(
-    "failure, expected_code, expected_criticity",
+    "failure, expected_error",
     [
-        (client_error("NoSuchBucket", 404), "api.not_found", 50),
-        (client_error("InvalidAccessKeyId", 403), "api.authentication", 50),
-        (client_error("AccessDenied", 403), "api.authorization", 50),
+        (client_error("NoSuchBucket", 404), ProviderApiNotFoundError),
+        (client_error("InvalidAccessKeyId", 403), ProviderApiAuthenticationError),
+        (client_error("AccessDenied", 403), ProviderApiAuthorizationError),
         (
             EndpointConnectionError(endpoint_url="https://s3.example.org"),
-            "api.connection",
-            40,
+            ProviderApiConnectionError,
         ),
     ],
     ids=["bucket_missing", "invalid_credentials", "access_denied", "unreachable"],
 )
-def test_process_reports_a_listing_failure(
-    connector, failure, expected_code, expected_criticity
-):
+def test_process_raises_a_listing_failure(connector, failure, expected_error):
     connector.s3_client.get_paginator.return_value.paginate.side_effect = failure
 
-    errors = connector.process()
+    with pytest.raises(
+        expected_error, match="^Listing the files of prefix 'ACI_TI' failed: "
+    ):
+        connector.process()
 
-    assert len(errors) == 1
-    assert errors[0]["code"] == expected_code
-    assert errors[0]["criticity"] == expected_criticity
-    assert errors[0]["message"].startswith(
-        "Listing the files of prefix 'ACI_TI' failed: "
-    )
     connector.helper.api.work.initiate_work.assert_not_called()
     connector.helper.send_stix2_bundle.assert_not_called()
     connector.s3_client.delete_object.assert_not_called()
 
 
-def test_process_reports_a_download_failure_and_keeps_every_file(connector):
+def test_process_raises_a_download_failure_and_keeps_every_file(connector):
     put_files(connector, ["ACI_Vuln/a.json", "ACI_Vuln/b.json"])
     connector.s3_client.get_object.side_effect = EndpointConnectionError(
         endpoint_url="https://s3.example.org"
     )
 
-    errors = connector.process()
+    with pytest.raises(ProviderApiConnectionError):
+        connector.process()
 
-    assert [error["code"] for error in errors] == ["api.connection"]
     connector.helper.send_stix2_bundle.assert_not_called()
     connector.s3_client.delete_object.assert_not_called()
 
 
-def test_process_reports_a_delete_failure_and_closes_the_work_in_error(connector):
+def test_process_raises_a_delete_failure_and_closes_the_work_in_error(connector):
     put_files(connector, ["ACI_Vuln/a.json", "ACI_Vuln/b.json"])
     connector.s3_client.delete_object.side_effect = client_error("AccessDenied", 403)
 
-    errors = connector.process()
+    with pytest.raises(
+        ProviderApiAuthorizationError, match="^Deleting file 'ACI_Vuln/a.json' failed: "
+    ):
+        connector.process()
 
-    assert [error["code"] for error in errors] == ["api.authorization"]
-    assert errors[0]["message"].startswith("Deleting file 'ACI_Vuln/a.json' failed: ")
     # The run stops at the first failure: the second file waits for the next run
     connector.helper.send_stix2_bundle.assert_called_once()
     connector.helper.api.work.to_processed.assert_called_once()
@@ -220,7 +223,6 @@ def test_process_raises_an_unexpected_error_and_closes_the_work_in_error(connect
     put_files(connector, ["ACI_Vuln/a.json"])
     connector.helper.send_stix2_bundle.side_effect = RuntimeError("queue closed")
 
-    # Raised: pycti logs it and reports it as other.unknown
     with pytest.raises(RuntimeError, match="queue closed"):
         connector.process()
 
@@ -230,11 +232,41 @@ def test_process_raises_an_unexpected_error_and_closes_the_work_in_error(connect
     connector.s3_client.delete_object.assert_not_called()
 
 
-def test_process_reports_the_run_error_when_the_work_cannot_be_closed(connector):
+def test_process_raises_the_run_error_when_the_work_cannot_be_closed(connector):
     put_files(connector, ["ACI_Vuln/a.json"])
     connector.s3_client.delete_object.side_effect = client_error("AccessDenied", 403)
     connector.helper.api.work.to_processed.side_effect = ConnectionError("down")
 
-    errors = connector.process()
+    with pytest.raises(ProviderApiAuthorizationError):
+        connector.process()
 
-    assert [error["code"] for error in errors] == ["api.authorization"]
+
+class ListErrorCollector(ErrorCollector):
+    def __init__(self):
+        self.errors = []
+
+    def add_errors(self, errors):
+        self.errors.extend(errors)
+
+    def reset(self):
+        self.errors = []
+
+
+def test_pycti_reports_the_raised_error_with_its_code_and_criticity(connector):
+    """The scheduler of pycti runs `process` through this executor."""
+    connector.s3_client.get_paginator.return_value.paginate.side_effect = client_error(
+        "NoSuchBucket", 404
+    )
+    collector = ListErrorCollector()
+
+    succeeded = CallbackExecutor(collector, MagicMock(), MagicMock()).execute(
+        connector.process
+    )
+
+    assert succeeded is False
+    assert [(error.code, error.criticity) for error in collector.errors] == [
+        ("api.not_found", 50)
+    ]
+    assert collector.errors[0].message.startswith(
+        "ProviderApiNotFoundError: Listing the files of prefix 'ACI_TI' failed: "
+    )
