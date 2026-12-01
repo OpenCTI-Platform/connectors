@@ -1,11 +1,10 @@
 import json
 
 from pycti import OpenCTIConnectorHelper
-
-from .api_client import SekoiaClient
-from .cti_converter import CTIConverter
-from .models import opencti
-from .settings import ConnectorSettings
+from sekoia_intel_connector.api_client import SekoiaClient
+from sekoia_intel_connector.cti_converter import CTIConverter
+from sekoia_intel_connector.models import opencti
+from sekoia_intel_connector.settings import ConnectorSettings
 
 
 class SekoiaIntelConnector:
