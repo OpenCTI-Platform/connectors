@@ -21,6 +21,7 @@
   "subscription_link": "https://www.virustotal.com/",
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/virustotal-downloader",
   "manager_supported": true,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-virustotal-downloader",
   "container_type": "INTERNAL_ENRICHMENT"

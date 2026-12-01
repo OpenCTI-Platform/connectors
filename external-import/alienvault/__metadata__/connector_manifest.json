@@ -20,6 +20,7 @@
   "subscription_link": "https://levelblue.com/open-threat-exchange",
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/alienvault",
   "manager_supported": true,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-alienvault",
   "container_type": "EXTERNAL_IMPORT"

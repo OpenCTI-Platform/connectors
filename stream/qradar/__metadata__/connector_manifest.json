@@ -20,6 +20,7 @@
   "subscription_link": "https://www.ibm.com/products/qradar-siem",
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/stream/qradar",
   "manager_supported": false,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-qradar",
   "container_type": "STREAM"
