@@ -1,0 +1,143 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://www.filigran.io/connectors/logrhythm_config.schema.json",
+  "type": "object",
+  "properties": {
+    "OPENCTI_URL": {
+      "description": "The base URL of the OpenCTI instance.",
+      "format": "uri",
+      "maxLength": 2083,
+      "minLength": 1,
+      "type": "string"
+    },
+    "OPENCTI_TOKEN": {
+      "description": "The API token to connect to OpenCTI.",
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
+    },
+    "CONNECTOR_NAME": {
+      "default": "LogRhythm",
+      "description": "The name of the connector.",
+      "type": "string"
+    },
+    "CONNECTOR_SCOPE": {
+      "default": [
+        "logrhythm"
+      ],
+      "description": "The scope of the connector.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "CONNECTOR_LOG_LEVEL": {
+      "default": "error",
+      "description": "The minimum level of logs to display.",
+      "enum": [
+        "debug",
+        "info",
+        "warn",
+        "warning",
+        "error"
+      ],
+      "type": "string"
+    },
+    "CONNECTOR_TYPE": {
+      "const": "STREAM",
+      "default": "STREAM",
+      "type": "string"
+    },
+    "CONNECTOR_LIVE_STREAM_ID": {
+      "description": "The ID of the live stream to connect to.",
+      "type": "string"
+    },
+    "CONNECTOR_LIVE_STREAM_LISTEN_DELETE": {
+      "default": true,
+      "description": "Whether to listen for delete events on the live stream.",
+      "type": "boolean"
+    },
+    "CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES": {
+      "default": true,
+      "description": "Whether to ignore dependencies when processing events from the live stream.",
+      "type": "boolean"
+    },
+    "CONNECTOR_LIVE_STREAM_START_TIMESTAMP": {
+      "default": null,
+      "description": "Stream position to start from, as epoch milliseconds (13 digits). Only applied on the connector's first run (no existing state).",
+      "type": "integer"
+    },
+    "CONNECTOR_LIVE_STREAM_RECOVER": {
+      "default": true,
+      "description": "Whether to replay historical events from the database on first start (recover/backfill). Enabled by default: on its first run the connector replays all existing data (up to 'live_stream_recover_iso_date' if set) before switching to live events. Set to false to only process new events from now on. Only applied on the connector's first run (no existing state).",
+      "type": "boolean"
+    },
+    "CONNECTOR_LIVE_STREAM_RECOVER_ISO_DATE": {
+      "default": null,
+      "description": "ISO 8601 date up to which historical events are replayed when recover is enabled. Leave empty to replay all existing data. Ignored when recover is disabled. Only applied on the connector's first run (no existing state).",
+      "format": "date-time",
+      "type": "string"
+    },
+    "CONNECTOR_CONSUMER_COUNT": {
+      "default": 10,
+      "description": "Number of consumer threads used to push data to LogRhythm.",
+      "type": "integer"
+    },
+    "LOGRHYTHM_URL": {
+      "description": "LogRhythm Admin API URL (e.g. https://LRIP:8501/lr-admin-api).",
+      "type": "string"
+    },
+    "LOGRHYTHM_TOKEN": {
+      "description": "LogRhythm API token used for authentication.",
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
+    },
+    "LOGRHYTHM_SSL_VERIFY": {
+      "default": true,
+      "description": "Whether to verify the SSL certificate of the LogRhythm API.",
+      "type": "boolean"
+    },
+    "LOGRHYTHM_ENTITY": {
+      "description": "LogRhythm entity name owning the lists (from the LogRhythm console or the /identities/ API).",
+      "type": "string"
+    },
+    "LOGRHYTHM_LIST_NAME": {
+      "description": "Base name of the LogRhythm lists: one list is created per observable type (e.g. `opencti` gives `opencti_Url`).",
+      "type": "string"
+    },
+    "LOGRHYTHM_IGNORE_TYPES": {
+      "description": "Comma-separated list of entity types to ignore.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "METRICS_ENABLE": {
+      "default": false,
+      "description": "Whether to expose Prometheus metrics.",
+      "type": "boolean"
+    },
+    "METRICS_PORT": {
+      "default": 9113,
+      "description": "Port on which metrics should be exposed.",
+      "type": "integer"
+    },
+    "METRICS_ADDR": {
+      "default": "0.0.0.0",
+      "description": "IP address on which metrics should be exposed.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "OPENCTI_URL",
+    "OPENCTI_TOKEN",
+    "CONNECTOR_LIVE_STREAM_ID",
+    "LOGRHYTHM_URL",
+    "LOGRHYTHM_TOKEN",
+    "LOGRHYTHM_ENTITY",
+    "LOGRHYTHM_LIST_NAME",
+    "LOGRHYTHM_IGNORE_TYPES"
+  ],
+  "additionalProperties": true
+}
