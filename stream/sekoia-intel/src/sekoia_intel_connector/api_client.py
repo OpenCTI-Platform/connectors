@@ -1,6 +1,5 @@
 import requests
-
-from .models import sekoia
+from sekoia_intel_connector.models import sekoia
 
 
 class SekoiaClient:
