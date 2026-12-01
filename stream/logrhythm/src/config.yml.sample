@@ -8,7 +8,7 @@ connector:
   live_stream_id: 'ChangeMe' # ID of the live stream created in the OpenCTI UI
   # live_stream_listen_delete: true
   # live_stream_no_dependencies: true
-  # name: 'LogRhythm'
+  # name: 'Logrhythm'
   # scope: 'logrhythm'
   # log_level: 'error'
   # consumer_count: 5 # number of consumer threads used to push data to LogRhythm

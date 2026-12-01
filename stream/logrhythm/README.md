@@ -71,7 +71,7 @@ Configure the connector in `docker-compose.yml`:
       - CONNECTOR_LIVE_STREAM_ID=ChangeMe # ID of the live stream created in the OpenCTI UI
       # - CONNECTOR_LIVE_STREAM_LISTEN_DELETE=true # optional (default: true)
       # - CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES=true # optional (default: true)
-      # - CONNECTOR_NAME=LogRhythm # optional (default: 'LogRhythm')
+      # - CONNECTOR_NAME=Logrhythm # optional (default: 'Logrhythm')
       # - CONNECTOR_SCOPE=logrhythm # optional (default: 'logrhythm')
       # - CONNECTOR_LOG_LEVEL=error # optional (default: 'error')
       # - CONNECTOR_CONSUMER_COUNT=5 # optional (default: 5)

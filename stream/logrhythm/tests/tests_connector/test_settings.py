@@ -112,7 +112,7 @@ def test_settings_should_read_every_field():
 def test_settings_should_apply_defaults():
     settings = _build_settings(MINIMAL_VALID_SETTINGS_DICT)
 
-    assert settings.connector.name == "LogRhythm"
+    assert settings.connector.name == "Logrhythm"
     assert settings.connector.scope == ["logrhythm"]
     assert settings.connector.log_level == "error"
     assert settings.connector.live_stream_listen_delete is True
