@@ -76,6 +76,7 @@ class ElasticSecurityIntelConfig(BaseConfigModel):
     batch_size: int = Field(
         description="Batch size for bulk operations.",
         default=100,
+        ge=1,
     )
 
 
