@@ -3,7 +3,7 @@ import sys
 from unittest.mock import MagicMock
 
 import pytest
-from network_fixtures import (  # noqa: F401
+from network_fixtures import (  # noqa: F401  # pylint: disable=unused-import
     fake_internet,
     local_server,
     no_proxy_environment,
