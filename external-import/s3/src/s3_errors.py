@@ -3,8 +3,9 @@
 boto3 raises a `ClientError` when S3 answers with an error, carrying the S3 error
 code and the HTTP status, and a `BotoCoreError` when no answer could be read
 (endpoint unreachable, timeout, missing credentials...). `s3_request` turns them
-into the `ProviderApiError` of connectors-sdk matching the failure, with a message
-telling the user what to check.
+into the standard connector error of connectors-sdk matching the failure, with a
+message telling the user what to check: a `ProviderApiError`, or a
+`DataNotFoundError` when only the requested file does not exist.
 """
 
 from collections.abc import Iterator
@@ -12,10 +13,11 @@ from contextlib import contextmanager
 
 from botocore import exceptions as botocore_errors
 from connectors_sdk import (
+    ConnectorError,
+    DataNotFoundError,
     ProviderApiAuthenticationError,
     ProviderApiAuthorizationError,
     ProviderApiConnectionError,
-    ProviderApiError,
     ProviderApiNotFoundError,
     ProviderApiRateLimitError,
     ProviderApiServerError,
@@ -47,7 +49,7 @@ CREDENTIALS_HINT = "Check S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY."
 
 def error_for_client_error(
     error: botocore_errors.ClientError, action: str
-) -> ProviderApiError:
+) -> ConnectorError:
     """Build the standard error matching an error answered by S3."""
     code = error.response.get("Error", {}).get("Code", "")
     status_code = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
@@ -56,6 +58,9 @@ def error_for_client_error(
         return ProviderApiAuthenticationError(f"{reason}. {CREDENTIALS_HINT}")
     if code in RATE_LIMIT_ERROR_CODES or status_code == 429:
         return ProviderApiRateLimitError(reason)
+    if code == "NoSuchKey":
+        # One file is missing, typically deleted since it was listed
+        return DataNotFoundError(reason)
     if code == "NoSuchBucket":
         return ProviderApiNotFoundError(
             f"{reason}. Check S3_BUCKET_NAME, S3_REGION and S3_ENDPOINT_URL."
@@ -72,7 +77,7 @@ def error_for_client_error(
     return ProviderApiUnknownError(reason)
 
 
-def to_provider_api_error(error: Exception, action: str) -> ProviderApiError:
+def to_connector_error(error: Exception, action: str) -> ConnectorError:
     """Convert a boto3 failure into the matching standard error."""
     if isinstance(error, botocore_errors.ClientError):
         return error_for_client_error(error, action)
@@ -112,4 +117,4 @@ def s3_request(action: str) -> Iterator[None]:
     try:
         yield
     except (botocore_errors.BotoCoreError, botocore_errors.ClientError) as err:
-        raise to_provider_api_error(err, action) from err
+        raise to_connector_error(err, action) from err
