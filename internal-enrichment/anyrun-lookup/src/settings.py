@@ -6,11 +6,16 @@ from connectors_sdk import (
     BaseInternalEnrichmentConnectorConfig,
     ListFromString,
 )
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 
 
 class AnyRunLookupConnectorConfig(BaseInternalEnrichmentConnectorConfig):
     """Defaults of the `connector` section for the ANY.RUN TI Lookup connector."""
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def _normalize_log_level(cls, value: object) -> object:
+        return value.lower() if isinstance(value, str) else value
 
     id: str = Field(
         description="A UUID v4 to identify the connector in OpenCTI.",
