@@ -45,7 +45,7 @@ RATE_LIMIT_ERROR_CODES = {
 CREDENTIALS_HINT = "Check S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY."
 
 
-def error_for_client_error(
+def _error_for_client_error(
     error: botocore_errors.ClientError, action: str
 ) -> ProviderApiError:
     """Build the standard error matching an error answered by S3."""
@@ -75,7 +75,7 @@ def error_for_client_error(
 def to_provider_api_error(error: Exception, action: str) -> ProviderApiError:
     """Convert a boto3 failure into the matching standard error."""
     if isinstance(error, botocore_errors.ClientError):
-        return error_for_client_error(error, action)
+        return _error_for_client_error(error, action)
     reason = f"{action} failed: {error}"
     if isinstance(
         error,
