@@ -177,3 +177,17 @@ def test_settings_should_default_connector_id():
 def test_settings_should_raise_when_invalid_input(settings_dict):
     with pytest.raises(ConfigValidationError, match="Error validating configuration"):
         _build_settings(settings_dict)
+
+
+def test_settings_should_accept_legacy_lower_case_entity_env_var(monkeypatch, tmp_path):
+    """The legacy code read `LOGRHYTHM_entity`: it must still set `logrhythm.entity`."""
+    monkeypatch.setenv("OPENCTI_URL", "http://localhost:8080")
+    monkeypatch.setenv("OPENCTI_TOKEN", "test-token")
+    monkeypatch.setenv("CONNECTOR_LIVE_STREAM_ID", "live-stream-id")
+    monkeypatch.setenv("LOGRHYTHM_URL", "https://logrhythm.example.com:8501")
+    monkeypatch.setenv("LOGRHYTHM_TOKEN", "test-logrhythm-token")
+    monkeypatch.setenv("LOGRHYTHM_entity", "Primary Site")
+
+    settings = ConnectorSettings()
+
+    assert settings.logrhythm.entity == "Primary Site"
