@@ -79,7 +79,7 @@
       "type": "string"
     },
     "CONNECTOR_CONSUMER_COUNT": {
-      "default": 10,
+      "default": 5,
       "description": "Number of consumer threads used to push data to LogRhythm.",
       "type": "integer"
     },
@@ -94,7 +94,7 @@
       "writeOnly": true
     },
     "LOGRHYTHM_SSL_VERIFY": {
-      "default": true,
+      "default": false,
       "description": "Whether to verify the SSL certificate of the LogRhythm API.",
       "type": "boolean"
     },
@@ -110,7 +110,8 @@
       "default": [
         "label",
         "marking-definition",
-        "identity"
+        "identity",
+        "organization"
       ],
       "description": "Comma-separated list of entity types to ignore.",
       "items": {
@@ -119,7 +120,7 @@
       "type": "array"
     },
     "METRICS_ENABLE": {
-      "default": false,
+      "default": true,
       "description": "Whether to expose Prometheus metrics.",
       "type": "boolean"
     },

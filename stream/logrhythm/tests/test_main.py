@@ -52,7 +52,7 @@ class StubConnectorSettings(ConnectorSettings):
                 "logrhythm": {
                     "url": "https://logrhythm.example.com:8501/lr-admin-api/",
                     "token": "test-logrhythm-token",
-                    "ssl_verify": False,
+                    "ssl_verify": True,
                     "entity": "Primary Site",
                     "list_name": "opencti",
                     "ignore_types": "label,marking-definition,identity",
@@ -115,7 +115,7 @@ def test_connector_is_instantiated(mock_opencti_connector_helper, monkeypatch):
     assert lr_list.logrhythm_token == "test-logrhythm-token"
     assert lr_list.logrhythm_entity == "Primary Site"
     assert lr_list.logrhythm_list_name == "opencti"
-    assert lr_list.logrhythm_ssl_verify is False
+    assert lr_list.logrhythm_ssl_verify is True
 
     metrics = entry_point["metrics"]
     assert type(metrics).__name__ == Metrics.__name__

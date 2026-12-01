@@ -14,16 +14,16 @@ services:
       # - CONNECTOR_NAME=LogRhythm # optional (default: 'LogRhythm')
       # - CONNECTOR_SCOPE=logrhythm # optional (default: 'logrhythm')
       # - CONNECTOR_LOG_LEVEL=error # optional (default: 'error')
-      # - CONNECTOR_CONSUMER_COUNT=10 # optional (default: 10)
+      # - CONNECTOR_CONSUMER_COUNT=5 # optional (default: 5)
       # LogRhythm parameters
       - LOGRHYTHM_URL=ChangeMe # e.g. https://LRIP:8501/lr-admin-api
       - LOGRHYTHM_TOKEN=ChangeMe
-      # - LOGRHYTHM_SSL_VERIFY=true # optional (default: true)
+      # - LOGRHYTHM_SSL_VERIFY=false # optional (default: false)
       - LOGRHYTHM_ENTITY=ChangeMe # Entity name from the LogRhythm console or the /identities/ API
       - LOGRHYTHM_LIST_NAME=ChangeMe # e.g. opencti
-      # - LOGRHYTHM_IGNORE_TYPES=label,marking-definition,identity # optional (default: 'label,marking-definition,identity')
+      # - LOGRHYTHM_IGNORE_TYPES=label,marking-definition,identity,organization # optional (default: 'label,marking-definition,identity,organization')
       # Prometheus metrics parameters
-      # - METRICS_ENABLE=false # optional (default: false)
+      # - METRICS_ENABLE=true # optional (default: true)
       # - METRICS_PORT=9113 # optional (default: 9113)
       # - METRICS_ADDR=0.0.0.0 # optional (default: '0.0.0.0')
     restart: always
