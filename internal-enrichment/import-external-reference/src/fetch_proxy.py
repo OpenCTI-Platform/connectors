@@ -215,7 +215,7 @@ class LocalFetchProxy:
             scheme, (host, port, origin_target) = "http", _parse_http_target(target)
             body_length = _request_body_length(header_lines)
 
-        upstream = self._upstream_for(scheme, host)
+        upstream = self._upstream_for(scheme, host, port)
         # Set when the request goes to an HTTP(S) proxy; a SOCKS tunnel carries
         # the request as a direct connection would.
         http_upstream = None
@@ -265,9 +265,11 @@ class LocalFetchProxy:
             raise
         return reader, writer, body_length
 
-    def _upstream_for(self, scheme: str, host: str):
-        """Return the upstream proxy for scheme://host, or None to go direct."""
-        if proxy_url_for(scheme, host, self._proxies) is None:
+    def _upstream_for(self, scheme: str, host: str, port: int):
+        """Return the upstream proxy for scheme://host:port, or None to go direct."""
+        # NO_PROXY entries may name a port: match on "host:port", IPv6 in brackets.
+        authority = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+        if proxy_url_for(scheme, authority, self._proxies) is None:
             return None
         return self._upstreams.get(scheme)
 
