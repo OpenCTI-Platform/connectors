@@ -23,7 +23,10 @@ class VirusTotalLivehuntRulesConnectorConfig(BaseStreamConnectorConfig):
         default="VirusTotal LiveHunts",
     )
     scope: ListFromString = Field(
-        description="The scope of the connector.",
+        description=(
+            "Not used by this stream connector: the filters of the live stream "
+            "decide which YARA indicators are handled."
+        ),
         default=["yara"],
     )
 
