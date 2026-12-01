@@ -132,7 +132,7 @@ class ActorImporter(BaseImporter):
 
             modified_date = actor.get("last_modified_date")
             if modified_date is None:
-                self._error(
+                self._warning(
                     "Missing last_modified_date for actor {0} ({1})",
                     actor.get("name"),
                     actor.get("id"),
@@ -143,7 +143,7 @@ class ActorImporter(BaseImporter):
             try:
                 modified_ts = int(modified_date)
             except (TypeError, ValueError):
-                self._error(
+                self._warning(
                     "Invalid last_modified_date for actor {0} ({1}): {2}",
                     actor.get("name"),
                     actor.get("id"),
@@ -265,8 +265,8 @@ class ActorImporter(BaseImporter):
             return malware_entities
 
         except Exception as err:
-            self.helper.connector_logger.error(
-                "[ERROR] Failed to retrieve and process malware for actor.",
+            self.helper.connector_logger.warning(
+                "[WARNING] Failed to retrieve and process malware for actor.",
                 {
                     "error": err,
                     "actor_id": actor.get("id"),
@@ -334,4 +334,4 @@ class ActorImporter(BaseImporter):
                     "actor_name": actor.get("name"),
                 },
             )
-            return []
+            raise

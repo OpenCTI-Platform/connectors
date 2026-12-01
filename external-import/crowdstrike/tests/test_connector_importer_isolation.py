@@ -1,5 +1,6 @@
 from unittest.mock import MagicMock
 
+import pytest
 from crowdstrike_feeds_connector.connector import CrowdStrike
 
 
@@ -30,7 +31,8 @@ def test_unexpected_importer_error_marks_work_failed_and_runs_next_importer():
     connector = _connector(failing, working)
     connector._initiate_work = MagicMock(side_effect=["work-1", "work-2"])
 
-    connector.process_message()
+    with pytest.raises(RuntimeError, match=r"importer\(s\) failed"):
+        connector.process_message()
 
     working.start.assert_called_once()
     to_processed = connector.helper.api.work.to_processed
@@ -53,7 +55,8 @@ def test_work_initiation_error_runs_next_importer():
         side_effect=[ConnectionError("platform unreachable"), "work-2"]
     )
 
-    connector.process_message()
+    with pytest.raises(RuntimeError, match=r"importer\(s\) failed"):
+        connector.process_message()
 
     failing.start.assert_not_called()
     working.start.assert_called_once()
@@ -75,7 +78,8 @@ def test_failed_work_report_error_runs_next_importer():
         None,
     ]
 
-    connector.process_message()
+    with pytest.raises(RuntimeError, match=r"importer\(s\) failed"):
+        connector.process_message()
 
     working.start.assert_called_once()
     connector.helper.api.work.to_processed.assert_called_with(
