@@ -198,9 +198,11 @@ def has_object_list(data):
     the whole run there.
     """
     objects = data.get("objects")
-    return objects is None or (
-        isinstance(objects, list) and all(isinstance(obj, dict) for obj in objects)
+    has_no_objects = objects is None
+    is_list_of_json_objects = isinstance(objects, list) and all(
+        isinstance(obj, dict) for obj in objects
     )
+    return has_no_objects or is_list_of_json_objects
 
 
 class S3Connector:
