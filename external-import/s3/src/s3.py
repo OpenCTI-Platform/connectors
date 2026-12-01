@@ -4,7 +4,6 @@ import datetime
 import heapq
 import json
 import re
-import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import ClassVar
 
@@ -1144,9 +1143,9 @@ class S3Connector:
 
         FAIL-FAST STRATEGY:
         - Each file is deleted only after its bundle was successfully sent
-        - If ANY error occurs during processing, the connector crashes completely
+        - If ANY error occurs during processing, the run stops: the scheduler reports
+          the error to OpenCTI and the next run starts again
         - This ensures no file is ever deleted without successful processing
-        - Platform team will be alerted when the connector crashes
         """
         if self.has_pending_works():
             self.helper.connector_logger.info(
@@ -1322,21 +1321,22 @@ class S3Connector:
         return identity
 
     def run(self):
+        """
+        Run `process` with the standard connector scheduler.
+
+        It runs every CONNECTOR_DURATION_PERIOD, or once when CONNECTOR_RUN_AND_TERMINATE
+        is set or the period is zero. An exception raised by a run is reported to
+        OpenCTI and the next run is still scheduled.
+        """
         self.helper.connector_logger.info(
             "Starting S3 connector", {"interval_seconds": self.get_interval()}
         )
-        if self.helper.get_run_and_terminate():
-            self.process()
-            self.helper.force_ping()
-        else:
-            while True:
-                self.process()
-                time.sleep(self.get_interval())
+        self.helper.schedule_process(
+            message_callback=self.process, duration_period=self.get_interval()
+        )
 
 
 if __name__ == "__main__":
-    # FAIL-FAST: Any unhandled exception will crash the connector
-    # This ensures files are never deleted without successful processing
-    # The platform team will be alerted when the connector exits with error
+    # Errors at startup (settings, author identity) stop the connector
     s3Connector = S3Connector()
     s3Connector.run()
