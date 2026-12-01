@@ -516,7 +516,7 @@ def test_process_message_reports_a_warning_when_the_s3_image_is_not_found(
     helper.set_state.assert_called()
 
 
-def test_process_message_reports_an_error_when_the_access_to_s3_fails(
+def test_process_message_reports_an_error_when_the_s3_credentials_are_rejected(
     connector,
     helper,
     client,
@@ -526,7 +526,7 @@ def test_process_message_reports_an_error_when_the_access_to_s3_fails(
 ):
     client.get_reports.return_value = acti_bundle_with_s3_image
     s3_client.get_object.side_effect = ClientError(
-        {"Error": {"Code": "AccessDenied"}}, "GetObject"
+        {"Error": {"Code": "InvalidAccessKeyId"}}, "GetObject"
     )
 
     errors = connector.process_message()
@@ -535,9 +535,8 @@ def test_process_message_reports_an_error_when_the_access_to_s3_fails(
         {
             "code": "api.authentication",
             "message": (
-                "Access to S3 failed for "
-                f"document-images/{S3_IMAGE_HASH}.jpg: AccessDenied. Check the S3 "
-                "credentials: they need s3:GetObject and s3:ListBucket on the bucket"
+                "S3 error while downloading "
+                f"document-images/{S3_IMAGE_HASH}.jpg: InvalidAccessKeyId"
             ),
             "criticity": int(Criticity.CRITICAL),
         }

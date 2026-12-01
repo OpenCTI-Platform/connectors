@@ -15,6 +15,12 @@ from connectors_sdk import (
     DataNotFoundError,
     ErrorStore,
     ProviderApiAuthenticationError,
+    ProviderApiError,
+    ProviderApiNotFoundError,
+    ProviderApiRateLimitError,
+    ProviderApiServerError,
+    ProviderApiTimeoutError,
+    ProviderApiUnknownError,
 )
 from html_to_markdown import convert_to_markdown
 from pycti import OpenCTIConnectorHelper
@@ -28,6 +34,23 @@ INTERVAL_MINUTES = 30
 IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".svg"]
 DEFAULT_IMAGE_EXT = ".jpg"
 
+# S3 error codes meaning "no image under this key": the next extension is tried.
+# Without s3:ListBucket, S3 answers AccessDenied instead of NoSuchKey for a
+# missing key, so AccessDenied cannot be told apart from a missing image.
+S3_MISSING_KEY_CODES = {"NoSuchKey", "AccessDenied"}
+# S3 error codes that stop the search for the image, with their standardized error
+S3_ERRORS: dict[str, type[ProviderApiError]] = {
+    "InvalidAccessKeyId": ProviderApiAuthenticationError,
+    "SignatureDoesNotMatch": ProviderApiAuthenticationError,
+    "ExpiredToken": ProviderApiAuthenticationError,
+    "InvalidToken": ProviderApiAuthenticationError,
+    "NoSuchBucket": ProviderApiNotFoundError,
+    "SlowDown": ProviderApiRateLimitError,
+    "Throttling": ProviderApiRateLimitError,
+    "ThrottlingException": ProviderApiRateLimitError,
+    "RequestTimeout": ProviderApiTimeoutError,
+}
+
 # Pre-compiled regex patterns
 SHA256_PATTERN = re.compile(
     r"/api/v1/axon/files/by/sha256/([a-f0-9]{64})", re.IGNORECASE
@@ -36,6 +59,17 @@ BASE64_IMAGE_PATTERN = re.compile(
     r'<img[^>]*src=[\'"]?(data:(image/[^;]+);base64,([^\'"\s>]+))[\'"]?[^>]*/?>',
     re.IGNORECASE,
 )
+
+
+def _s3_error_class(err: ClientError) -> type[ProviderApiError]:
+    """Return the standardized error matching an S3 error that stops the search."""
+    error_code = err.response.get("Error", {}).get("Code")
+    if error_code in S3_ERRORS:
+        return S3_ERRORS[error_code]
+    status_code = err.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+    if status_code is not None and status_code >= 500:
+        return ProviderApiServerError
+    return ProviderApiUnknownError
 
 
 class ConnectorAccenture:
@@ -114,15 +148,15 @@ class ConnectorAccenture:
     def _download_image_from_s3(self, hash_value: str) -> Optional[Dict[str, Any]]:
         """Download image from S3 bucket using hash value.
 
-        Each extension is tried in turn: a NoSuchKey error only moves on to the
-        next. The image is skipped, None is returned, and an error is recorded in
-        the ErrorStore:
+        Each extension is tried in turn: a NoSuchKey or AccessDenied error only
+        moves on to the next. When the image cannot be downloaded, it is skipped,
+        None is returned, and a single error is recorded in the ErrorStore:
 
-        - a ProviderApiAuthenticationError as soon as S3 answers with any other
-          error (AccessDenied, InvalidAccessKeyId...): the access to S3 failed, the
-          other extensions are not tried;
-        - a DataNotFoundError when no extension matches.
+        - a DataNotFoundError when no extension matches;
+        - the standardized error matching any other S3 error (see S3_ERRORS), as
+          soon as S3 answers with it: the other extensions are not tried.
         """
+        missing_key_codes = set()
         for ext in IMAGE_EXTENSIONS:
             file_key = f"document-images/{hash_value}{ext}"
             try:
@@ -141,21 +175,30 @@ class ConnectorAccenture:
                     "embedded": True,
                 }
             except ClientError as err:
-                error_code = err.response["Error"]["Code"]
-                if error_code == "NoSuchKey":
+                error_code = err.response.get("Error", {}).get("Code")
+                if error_code in S3_MISSING_KEY_CODES:
+                    missing_key_codes.add(error_code)
                     continue
-                error_msg = (
-                    f"Access to S3 failed for {file_key}: {error_code}. Check the S3 "
-                    "credentials: they need s3:GetObject and s3:ListBucket on the "
-                    "bucket"
+                error_msg = f"S3 error while downloading {file_key}: {error_code}"
+                ErrorStore().record_error(_s3_error_class(err)(error_msg))
+                self.helper.connector_logger.error(
+                    "[S3] Image skipped: S3 error",
+                    {"file_key": file_key, "error_code": error_code},
                 )
-                ErrorStore().record_error(ProviderApiAuthenticationError(error_msg))
-                self.helper.connector_logger.error(f"[S3] {error_msg}")
                 return None
 
         error_msg = f"Image not found in S3 for any extension. Hash: {hash_value}"
+        if "AccessDenied" in missing_key_codes:
+            error_msg += (
+                ". S3 answered AccessDenied: the image is missing, or the S3 "
+                "credentials lack s3:GetObject (without s3:ListBucket, S3 answers "
+                "AccessDenied for a missing image)"
+            )
         ErrorStore().record_error(DataNotFoundError(error_msg))
-        self.helper.connector_logger.warning(f"[S3] {error_msg}")
+        self.helper.connector_logger.warning(
+            "[S3] Image skipped: not found",
+            {"hash": hash_value, "error_codes": sorted(missing_key_codes)},
+        )
         return None
 
     def _process_description(
