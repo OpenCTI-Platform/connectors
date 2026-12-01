@@ -14,7 +14,7 @@ class LogrhythmConnectorConfig(BaseStreamConnectorConfig):
 
     id: str = Field(
         description="A UUID v4 to identify the connector in OpenCTI.",
-        default="25ba6135-db5a-44e5-b4b2-59e69760c488",
+        default="bddfd745-040a-4cc3-9ed9-f5bc751f272b",
     )
     name: str = Field(
         description="The name of the connector.",
