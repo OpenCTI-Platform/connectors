@@ -17,6 +17,9 @@ IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 
 # IPv6 prefixes that embed an IPv4 address: RFC 6052 (NAT64).
 _NAT64_WELL_KNOWN_PREFIX = ipaddress.IPv6Network("64:ff9b::/96")
+# RFC 4291 (IPv4-compatible) and RFC 2765 (IPv4-translated).
+_IPV4_COMPATIBLE_PREFIX = ipaddress.IPv6Network("::/96")
+_IPV4_TRANSLATED_PREFIX = ipaddress.IPv6Network("::ffff:0:0:0/96")
 
 SOCKS_SCHEMES = frozenset({"socks4", "socks4a", "socks5", "socks5h"})
 _PROXY_SCHEMES = frozenset({"http", "https"}) | SOCKS_SCHEMES
@@ -63,7 +66,8 @@ def _parse_ip(value: str) -> IPAddress | None:
 def _embedded_ipv4(address: IPAddress) -> IPAddress:
     """Return the IPv4 address an IPv6 address carries, or the address itself.
 
-    Covers IPv4-mapped (::ffff:a.b.c.d), 6to4 (2002::/16) and NAT64 (64:ff9b::/96).
+    Covers IPv4-mapped (::ffff:a.b.c.d), 6to4 (2002::/16), NAT64 (64:ff9b::/96),
+    IPv4-compatible (::a.b.c.d) and IPv4-translated (::ffff:0:a.b.c.d, RFC 2765).
     """
     if isinstance(address, ipaddress.IPv4Address):
         return address
@@ -71,7 +75,14 @@ def _embedded_ipv4(address: IPAddress) -> IPAddress:
         return address.ipv4_mapped
     if address.sixtofour is not None:
         return address.sixtofour
-    if address in _NAT64_WELL_KNOWN_PREFIX:
+    if any(
+        address in prefix
+        for prefix in (
+            _NAT64_WELL_KNOWN_PREFIX,
+            _IPV4_COMPATIBLE_PREFIX,
+            _IPV4_TRANSLATED_PREFIX,
+        )
+    ):
         return ipaddress.IPv4Address(int(address) & 0xFFFFFFFF)
     return address
 
