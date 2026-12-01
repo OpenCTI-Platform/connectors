@@ -53,27 +53,27 @@ Find all the configuration variables available here: [Connector Configurations](
 Build the Docker image:
 
 ```bash
-docker build -t opencti/connector-virustotal-livehunt:latest .
+docker build -t opencti/connector-virustotal-livehunt-rules:latest .
 ```
 
 Configure the connector in `docker-compose.yml`:
 
 ```yaml
-  connector-virustotal-livehunt:
-    image: opencti/connector-virustotal-livehunt:latest
+  connector-virustotal-livehunt-rules:
+    image: opencti/connector-virustotal-livehunt-rules:latest
     environment:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
       - CONNECTOR_ID=ChangeMe
-      - CONNECTOR_NAME=VirusTotal LiveHunts
-      - CONNECTOR_SCOPE=yara
-      - CONNECTOR_LOG_LEVEL=info
-      - CONNECTOR_LIVE_STREAM_ID=ChangeMe
-      - CONNECTOR_LIVE_STREAM_LISTEN_DELETE=true
-      - CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES=true
+      - CONNECTOR_LIVE_STREAM_ID=ChangeMe # ID of the live stream for ("Type=Indicator" AND "Indicator type=YARA")
+      # - CONNECTOR_LIVE_STREAM_LISTEN_DELETE=true # optional (default: true)
+      # - CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES=true # optional (default: true)
+      # - "CONNECTOR_NAME=VirusTotal LiveHunts" # optional (default: 'VirusTotal LiveHunts')
+      # - CONNECTOR_SCOPE=yara # optional (default: 'yara')
+      # - CONNECTOR_LOG_LEVEL=error # optional (default: 'error')
       - VIRUSTOTAL_LIVEHUNT_TOKEN=ChangeMe
-      - VIRUSTOTAL_LIVEHUNT_NOTIFICATION_EMAILS=user@example.com
-      - VIRUSTOTAL_LIVEHUNT_SHARED_OWNERS=["user1", "user2"]
+      # - VIRUSTOTAL_LIVEHUNT_NOTIFICATION_EMAILS=[] # optional (default: '[]'). Example: ["user1@example.com", "user2@example.com"]
+      # - VIRUSTOTAL_LIVEHUNT_SHARED_OWNERS=[] # optional (default: '[]'). Example: ["user1", "user2"]
     restart: always
 ```
 
@@ -85,7 +85,7 @@ docker compose up -d
 
 ### Manual Deployment
 
-1. Create `config.yml` based on `config.yml.sample`.
+1. Create `src/config.yml` based on `src/config.yml.sample`.
 
 2. Install dependencies:
 
