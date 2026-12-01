@@ -1259,15 +1259,13 @@ class S3Connector:
                     "key": listed_file["Key"],
                     "last_modified": listed_file["LastModified"],
                     "content": content if self.s3_attach_original_file else None,
-                    "data": (
-                        self.parse_bundle(content, listed_file["Key"])
-                        if content is not None
-                        else None
-                    ),
-                    # Reported, kept in the bucket and not sent
-                    "skipped": content is None,
+                    "data": self.parse_bundle(content, listed_file["Key"]),
+                    # Set when the file fails: reported, kept in the bucket, not sent
+                    "skipped": False,
                 }
                 for listed_file, content in zip(listed, contents)
+                # A file deleted since it was listed was reported, nothing to send
+                if content is not None
             ]
 
         run_files = sorted(
