@@ -15,6 +15,7 @@
   "verified": true,
   "last_verified_date": null,
   "playbook_supported": false,
+  "error_observability": true,
   "max_confidence_level": 100,
   "support_version": ">=5.5.4",
   "subscription_link": null,
