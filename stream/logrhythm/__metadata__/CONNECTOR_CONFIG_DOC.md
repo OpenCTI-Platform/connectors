@@ -22,9 +22,9 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | CONNECTOR_LIVE_STREAM_START_TIMESTAMP | `integer` |  | integer | `null` | Stream position to start from, as epoch milliseconds (13 digits). Only applied on the connector's first run (no existing state). |
 | CONNECTOR_LIVE_STREAM_RECOVER | `boolean` |  | boolean | `true` | Whether to replay historical events from the database on first start (recover/backfill). Enabled by default: on its first run the connector replays all existing data (up to 'live_stream_recover_iso_date' if set) before switching to live events. Set to false to only process new events from now on. Only applied on the connector's first run (no existing state). |
 | CONNECTOR_LIVE_STREAM_RECOVER_ISO_DATE | `string` |  | Format: [`date-time`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) | `null` | ISO 8601 date up to which historical events are replayed when recover is enabled. Leave empty to replay all existing data. Ignored when recover is disabled. Only applied on the connector's first run (no existing state). |
-| CONNECTOR_CONSUMER_COUNT | `integer` |  | integer | `10` | Number of consumer threads used to push data to LogRhythm. |
-| LOGRHYTHM_SSL_VERIFY | `boolean` |  | boolean | `true` | Whether to verify the SSL certificate of the LogRhythm API. |
-| LOGRHYTHM_IGNORE_TYPES | `array` |  | string | `["label", "marking-definition", "identity"]` | Comma-separated list of entity types to ignore. |
-| METRICS_ENABLE | `boolean` |  | boolean | `false` | Whether to expose Prometheus metrics. |
+| CONNECTOR_CONSUMER_COUNT | `integer` |  | integer | `5` | Number of consumer threads used to push data to LogRhythm. |
+| LOGRHYTHM_SSL_VERIFY | `boolean` |  | boolean | `false` | Whether to verify the SSL certificate of the LogRhythm API. |
+| LOGRHYTHM_IGNORE_TYPES | `array` |  | string | `["label", "marking-definition", "identity", "organization"]` | Comma-separated list of entity types to ignore. |
+| METRICS_ENABLE | `boolean` |  | boolean | `true` | Whether to expose Prometheus metrics. |
 | METRICS_PORT | `integer` |  | integer | `9113` | Port on which metrics should be exposed. |
 | METRICS_ADDR | `string` |  | string | `"0.0.0.0"` | IP address on which metrics should be exposed. |

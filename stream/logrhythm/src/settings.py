@@ -26,7 +26,7 @@ class LogrhythmConnectorConfig(BaseStreamConnectorConfig):
     )
     consumer_count: int = Field(
         description="Number of consumer threads used to push data to LogRhythm.",
-        default=10,
+        default=5,
     )
 
 
@@ -41,7 +41,7 @@ class LogrhythmConfig(BaseConfigModel):
     )
     ssl_verify: bool = Field(
         description="Whether to verify the SSL certificate of the LogRhythm API.",
-        default=True,
+        default=False,
     )
     entity: str = Field(
         description=(
@@ -57,7 +57,7 @@ class LogrhythmConfig(BaseConfigModel):
     )
     ignore_types: ListFromString = Field(
         description="Comma-separated list of entity types to ignore.",
-        default=["label", "marking-definition", "identity"],
+        default=["label", "marking-definition", "identity", "organization"],
     )
 
 
@@ -66,7 +66,7 @@ class MetricsConfig(BaseConfigModel):
 
     enable: bool = Field(
         description="Whether to expose Prometheus metrics.",
-        default=False,
+        default=True,
     )
     port: int = Field(
         description="Port on which metrics should be exposed.",

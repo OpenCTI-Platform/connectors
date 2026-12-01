@@ -42,13 +42,13 @@ FULL_VALID_SETTINGS_DICT = {
     "logrhythm": {
         "url": "https://logrhythm.example.com:8501/lr-admin-api",
         "token": "test-logrhythm-token",
-        "ssl_verify": False,
+        "ssl_verify": True,
         "entity": "Primary Site",
         "list_name": "opencti",
-        "ignore_types": "label,marking-definition,identity,organization",
+        "ignore_types": "label,marking-definition",
     },
     "metrics": {
-        "enable": True,
+        "enable": False,
         "port": 9200,
         "addr": "127.0.0.1",
     },
@@ -99,16 +99,11 @@ def test_settings_should_read_every_field():
     assert settings.connector.consumer_count == 3
     assert settings.logrhythm.url == "https://logrhythm.example.com:8501/lr-admin-api"
     assert settings.logrhythm.token.get_secret_value() == "test-logrhythm-token"
-    assert settings.logrhythm.ssl_verify is False
+    assert settings.logrhythm.ssl_verify is True
     assert settings.logrhythm.entity == "Primary Site"
     assert settings.logrhythm.list_name == "opencti"
-    assert settings.logrhythm.ignore_types == [
-        "label",
-        "marking-definition",
-        "identity",
-        "organization",
-    ]
-    assert settings.metrics.enable is True
+    assert settings.logrhythm.ignore_types == ["label", "marking-definition"]
+    assert settings.metrics.enable is False
     assert settings.metrics.port == 9200
     assert settings.metrics.addr == "127.0.0.1"
 
@@ -121,14 +116,15 @@ def test_settings_should_apply_defaults():
     assert settings.connector.log_level == "error"
     assert settings.connector.live_stream_listen_delete is True
     assert settings.connector.live_stream_no_dependencies is True
-    assert settings.connector.consumer_count == 10
-    assert settings.logrhythm.ssl_verify is True
+    assert settings.connector.consumer_count == 5
+    assert settings.logrhythm.ssl_verify is False
     assert settings.logrhythm.ignore_types == [
         "label",
         "marking-definition",
         "identity",
+        "organization",
     ]
-    assert settings.metrics.enable is False
+    assert settings.metrics.enable is True
     assert settings.metrics.port == 9113
     assert settings.metrics.addr == "0.0.0.0"
 
