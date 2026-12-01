@@ -121,6 +121,12 @@
     "ANYRUN_PRIVACY_TYPE": {
       "default": "bylink",
       "description": "Privacy settings. Supports: public, bylink, owner, byteam.",
+      "enum": [
+        "public",
+        "bylink",
+        "owner",
+        "byteam"
+      ],
       "type": "string"
     },
     "ANYRUN_OBJ_EXT_EXTENSION": {
@@ -145,17 +151,31 @@
     },
     "ANYRUN_ENV_VERSION": {
       "default": "10",
-      "description": "Windows only. Version of OS. Supports: 7, 10, 11.",
+      "description": "Windows only. Version of OS.",
+      "enum": [
+        "7",
+        "10",
+        "11",
+        "server 2025"
+      ],
       "type": "string"
     },
     "ANYRUN_ENV_BITNESS": {
-      "default": 64,
+      "default": "64",
       "description": "Windows only. Bitness of Operation System. Supports 32, 64.",
-      "type": "integer"
+      "enum": [
+        "32",
+        "64"
+      ],
+      "type": "string"
     },
     "ANYRUN_ENV_TYPE": {
       "default": "complete",
       "description": "Windows only. Environment preset type. You can select development env for OS Windows 10 x64. For all other cases, complete env is required.",
+      "enum": [
+        "complete",
+        "development"
+      ],
       "type": "string"
     },
     "ANYRUN_OBJ_FORCE_ELEVATION": {
@@ -166,11 +186,26 @@
     "ANYRUN_OBJ_EXT_STARTFOLDER": {
       "default": "temp",
       "description": "Windows and Linux only. Start object from. Windows supports: desktop, home, downloads, appdata, temp, windows, root. Linux supports: desktop, home, downloads, temp.",
+      "enum": [
+        "desktop",
+        "home",
+        "downloads",
+        "appdata",
+        "temp",
+        "windows",
+        "root"
+      ],
       "type": "string"
     },
     "ANYRUN_OBJ_EXT_BROWSER": {
       "default": "Google Chrome",
       "description": "Windows and Linux only, for the Url analysis. Browser name. Windows supports: Google Chrome, Mozilla Firefox, Internet Explorer, Microsoft Edge. Linux supports: Google Chrome, Mozilla Firefox.",
+      "enum": [
+        "Google Chrome",
+        "Mozilla Firefox",
+        "Internet Explorer",
+        "Microsoft Edge"
+      ],
       "type": "string"
     },
     "ANYRUN_RUN_AS_ROOT": {

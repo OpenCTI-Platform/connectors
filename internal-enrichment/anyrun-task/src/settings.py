@@ -1,7 +1,7 @@
 """OpenCTI ANY.RUN Sandbox connector settings module."""
 
 import warnings
-from typing import Any, Literal, Self
+from typing import Any, Literal
 
 from connectors_sdk import (
     BaseConfigModel,
@@ -10,30 +10,59 @@ from connectors_sdk import (
     ListFromString,
 )
 from connectors_sdk.models.enums import TLPLevel
-from pydantic import Field, ModelWrapValidatorHandler, SecretStr, model_validator
+from pydantic import (
+    Field,
+    SecretStr,
+    model_validator,
+)
 
-# Old config.yml sections that hold the analysis options. They were read one by
-# one with `get_config_variable`. All of them now live in the `anyrun` section.
-_LEGACY_COMMON_SECTIONS = ("anyrun_opt", "anyrun_obj", "anyrun_env")
-
-# Old config.yml sections of the operating systems. Only the one that matches
-# `os_type` was read, because they share some key names.
-_LEGACY_OS_SECTIONS = {
-    "windows": "anyrun_windows_env",
-    "linux": "anyrun_linux_env",
-    "android": "anyrun_android_env",
+# Maps each field of the `AnyRunTaskConfig` model to the places where the old
+# config.yml had its value: {"<old section>": "<old key>"}
+#
+# The old config.yml spread the options over several sections: `anyrun_opt`,
+# `anyrun_obj`, `anyrun_env` and one section per operating system. See the sample of
+# the latest release (7.261127.0):
+# https://github.com/OpenCTI-Platform/connectors/blob/7.261127.0/internal-enrichment/anyrun-task/src/config.yml.sample
+# Now all the options are fields of the `AnyRunTaskConfig` model, named after their
+# environment variable.
+_LEGACY_YML_PATHS = {
+    "opt_timeout": {"anyrun_opt": "opt_timeout"},
+    "opt_network_connect": {"anyrun_opt": "opt_network_connect"},
+    "opt_network_fakenet": {"anyrun_opt": "opt_network_fakenet"},
+    "tor": {"anyrun_opt": "opt_network_tor"},
+    "geo": {"anyrun_opt": "opt_network_geo"},
+    "mitm": {"anyrun_opt": "opt_network_mitm"},
+    "residential_proxy": {"anyrun_opt": "opt_network_residential_proxy"},
+    "residential_proxy_geo": {"anyrun_opt": "opt_network_residential_proxy_geo"},
+    "privacy_type": {"anyrun_opt": "opt_privacy_type"},
+    "obj_ext_extension": {"anyrun_obj": "obj_ext_extension"},
+    "os_type": {"anyrun_env": "os_type"},
+    "env_locale": {"anyrun_env": "env_locale"},
+    "obj_ext_browser": {"anyrun_env": "obj_ext_browser"},
+    "env_version": {"anyrun_windows_env": "env_version"},
+    "env_bitness": {"anyrun_windows_env": "env_bitness"},
+    "env_type": {"anyrun_windows_env": "env_type"},
+    "obj_force_elevation": {"anyrun_windows_env": "obj_force_elevation"},
+    "run_as_root": {"anyrun_linux_env": "run_as_root"},
+    "obj_ext_startfolder": {
+        "anyrun_windows_env": "obj_ext_startfolder",
+        "anyrun_linux_env": "obj_ext_startfolder",
+    },
+    "obj_ext_cmd": {
+        "anyrun_windows_env": "obj_ext_cmd",
+        "anyrun_linux_env": "obj_ext_cmd",
+        "anyrun_android_env": "obj_ext_cmd",
+    },
 }
-
-# Old config.yml keys that differ from the environment variable name.
-# The environment variable name is the name of the new setting.
-_LEGACY_KEY_RENAMES = {
-    "opt_network_tor": "tor",
-    "opt_network_geo": "geo",
-    "opt_network_mitm": "mitm",
-    "opt_network_residential_proxy": "residential_proxy",
-    "opt_network_residential_proxy_geo": "residential_proxy_geo",
-    "opt_privacy_type": "privacy_type",
-}
+# All the old sections. They are removed from the config and replaced by `anyrun`.
+_LEGACY_YML_SECTIONS = (
+    "anyrun_opt",
+    "anyrun_obj",
+    "anyrun_env",
+    "anyrun_windows_env",
+    "anyrun_linux_env",
+    "anyrun_android_env",
+)
 
 
 class AnyRunTaskConnectorConfig(BaseInternalEnrichmentConnectorConfig):
@@ -109,7 +138,7 @@ class AnyRunTaskConfig(BaseConfigModel):
         description="Residential proxy geolocation option. Example: US, AU.",
         default="fastest",
     )
-    privacy_type: str = Field(
+    privacy_type: Literal["public", "bylink", "owner", "byteam"] = Field(
         description="Privacy settings. Supports: public, bylink, owner, byteam.",
         default="bylink",
     )
@@ -137,15 +166,15 @@ class AnyRunTaskConfig(BaseConfigModel):
     )
 
     # Windows environment options.
-    env_version: str = Field(
-        description="Windows only. Version of OS. Supports: 7, 10, 11.",
+    env_version: Literal["7", "10", "11", "server 2025"] = Field(
+        description="Windows only. Version of OS.",
         default="10",
     )
-    env_bitness: int = Field(
+    env_bitness: Literal["32", "64"] = Field(
         description="Windows only. Bitness of Operation System. Supports 32, 64.",
-        default=64,
+        default="64",
     )
-    env_type: str = Field(
+    env_type: Literal["complete", "development"] = Field(
         description=(
             "Windows only. Environment preset type. You can select development env for "
             "OS Windows 10 x64. For all other cases, complete env is required."
@@ -161,7 +190,9 @@ class AnyRunTaskConfig(BaseConfigModel):
     )
 
     # Windows and Linux environment options.
-    obj_ext_startfolder: str = Field(
+    obj_ext_startfolder: Literal[
+        "desktop", "home", "downloads", "appdata", "temp", "windows", "root"
+    ] = Field(
         description=(
             "Windows and Linux only. Start object from. "
             "Windows supports: desktop, home, downloads, appdata, temp, windows, root. "
@@ -169,7 +200,9 @@ class AnyRunTaskConfig(BaseConfigModel):
         ),
         default="temp",
     )
-    obj_ext_browser: str = Field(
+    obj_ext_browser: Literal[
+        "Google Chrome", "Mozilla Firefox", "Internet Explorer", "Microsoft Edge"
+    ] = Field(
         description=(
             "Windows and Linux only, for the Url analysis. Browser name. "
             "Windows supports: Google Chrome, Mozilla Firefox, Internet Explorer, Microsoft Edge. "
@@ -198,11 +231,7 @@ class AnyRunTaskConfig(BaseConfigModel):
     def _ignore_empty_values(cls, data: Any) -> Any:
         """Treat an empty value as not set, like the previous config loader did."""
         if isinstance(data, dict):
-            return {
-                key: value
-                for key, value in data.items()
-                if key == "api_key" or value != ""
-            }
+            return {key: value for key, value in data.items() if value != ""}
         return data
 
 
@@ -214,58 +243,42 @@ class ConnectorSettings(BaseConnectorSettings):
     )
     anyrun: AnyRunTaskConfig = Field(default_factory=AnyRunTaskConfig)
 
-    @model_validator(mode="wrap")
+    @model_validator(mode="before")
     @classmethod
-    def _load_config_dict(
-        cls, data: Any, handler: ModelWrapValidatorHandler[Self]
-    ) -> Self:
-        """Load the config as the SDK does, then migrate the old config.yml sections.
-
-        The migration is done here because the validators of this class run before
-        the SDK one that loads the config, so they would only see an empty dict.
-        """
-        return super()._load_config_dict(  # type: ignore[no-any-return]
-            data,
-            lambda config_dict: handler(
-                cls._migrate_legacy_config_sections(config_dict)
-            ),
-        )
-
-    @staticmethod
-    def _migrate_legacy_config_sections(data: dict[str, Any]) -> dict[str, Any]:
-        """Move the old `anyrun_*` sections of config.yml to the `anyrun` section.
+    def _flatten_legacy_config_sections(cls, data: dict[str, Any]) -> dict[str, Any]:
+        """Flatten the old `anyrun_*` sections of config.yml into the `anyrun` section.
 
         The environment variables never used these sections, so only config.yml is
         concerned. A value already set in the `anyrun` section wins.
         """
         data = dict(data)
         anyrun = dict(data.get("anyrun") or {})
-        legacy_sections = {
-            name: data.pop(name)
-            for name in (*_LEGACY_COMMON_SECTIONS, *_LEGACY_OS_SECTIONS.values())
+        legacy = {
+            name: (data.pop(name) or {})
+            for name in _LEGACY_YML_SECTIONS
             if name in data
         }
 
-        # Windows is the default `os_type`.
-        os_type = (
-            anyrun.get("os_type")
-            or (legacy_sections.get("anyrun_env") or {}).get("os_type")
-            or "windows"
-        )
-        used_sections = (
-            *_LEGACY_COMMON_SECTIONS,
-            *([_LEGACY_OS_SECTIONS[os_type]] if os_type in _LEGACY_OS_SECTIONS else []),
-        )
-
-        for name, section in legacy_sections.items():
+        for name in legacy:
             warnings.warn(
                 f"Deprecated section '{name}' found. Use the 'anyrun' section instead.",
                 stacklevel=2,
             )
-            if name not in used_sections:
-                continue
-            for key, value in (section or {}).items():
-                anyrun.setdefault(_LEGACY_KEY_RENAMES.get(key, key), value)
+
+        # Windows is the default `os_type`.
+        os_type = (
+            anyrun.get("os_type")  # new path: `anyrun.os_type`
+            or legacy.get("anyrun_env", {}).get("os_type")  # old path
+            or "windows"
+        )
+
+        # Only the section of the configured operating system was read.
+        read = {"anyrun_opt", "anyrun_obj", "anyrun_env", f"anyrun_{os_type}_env"}
+
+        for field, paths in _LEGACY_YML_PATHS.items():
+            for section, key in paths.items():
+                if section in read and key in legacy.get(section, {}):
+                    anyrun.setdefault(field, legacy[section][key])
 
         if anyrun:
             data["anyrun"] = anyrun

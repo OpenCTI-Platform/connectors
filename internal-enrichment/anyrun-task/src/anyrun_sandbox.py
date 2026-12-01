@@ -141,7 +141,8 @@ class AnyRunSandbox:
 
         if os_type == "windows":
             params["env_version"] = anyrun.env_version
-            params["env_bitness"] = anyrun.env_bitness
+            # The ANY.RUN SDK expects a number.
+            params["env_bitness"] = int(anyrun.env_bitness)
             params["env_type"] = anyrun.env_type
 
         if entity_type == "File":

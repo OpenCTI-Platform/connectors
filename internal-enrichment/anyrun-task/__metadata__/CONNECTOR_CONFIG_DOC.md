@@ -24,15 +24,15 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | ANYRUN_MITM | `boolean` |  | boolean | `false` | Enable HTTPS MITM Proxy using. |
 | ANYRUN_RESIDENTIAL_PROXY | `boolean` |  | boolean | `false` | Residential proxy using. |
 | ANYRUN_RESIDENTIAL_PROXY_GEO | `string` |  | string | `"fastest"` | Residential proxy geolocation option. Example: US, AU. |
-| ANYRUN_PRIVACY_TYPE | `string` |  | string | `"bylink"` | Privacy settings. Supports: public, bylink, owner, byteam. |
+| ANYRUN_PRIVACY_TYPE | `string` |  | `public` `bylink` `owner` `byteam` | `"bylink"` | Privacy settings. Supports: public, bylink, owner, byteam. |
 | ANYRUN_OBJ_EXT_EXTENSION | `boolean` |  | boolean | `true` | Automatically change file extension to valid. |
 | ANYRUN_ENV_LOCALE | `string` |  | string | `"en-US"` | Operation system's language. Use locale identifier or country name (Ex: 'en-US' or 'Brazil'). Case-insensitive. |
 | ANYRUN_OS_TYPE | `string` |  | `windows` `linux` `android` | `"windows"` | Operating system of the analysis environment. Supports: windows, linux, android. |
-| ANYRUN_ENV_VERSION | `string` |  | string | `"10"` | Windows only. Version of OS. Supports: 7, 10, 11. |
-| ANYRUN_ENV_BITNESS | `integer` |  | integer | `64` | Windows only. Bitness of Operation System. Supports 32, 64. |
-| ANYRUN_ENV_TYPE | `string` |  | string | `"complete"` | Windows only. Environment preset type. You can select development env for OS Windows 10 x64. For all other cases, complete env is required. |
+| ANYRUN_ENV_VERSION | `string` |  | `7` `10` `11` `server 2025` | `"10"` | Windows only. Version of OS. |
+| ANYRUN_ENV_BITNESS | `string` |  | `32` `64` | `"64"` | Windows only. Bitness of Operation System. Supports 32, 64. |
+| ANYRUN_ENV_TYPE | `string` |  | `complete` `development` | `"complete"` | Windows only. Environment preset type. You can select development env for OS Windows 10 x64. For all other cases, complete env is required. |
 | ANYRUN_OBJ_FORCE_ELEVATION | `boolean` |  | boolean | `true` | Windows only. Forces the file to execute with elevated privileges and an elevated token (for PE32, PE32+, PE64 files only). |
-| ANYRUN_OBJ_EXT_STARTFOLDER | `string` |  | string | `"temp"` | Windows and Linux only. Start object from. Windows supports: desktop, home, downloads, appdata, temp, windows, root. Linux supports: desktop, home, downloads, temp. |
-| ANYRUN_OBJ_EXT_BROWSER | `string` |  | string | `"Google Chrome"` | Windows and Linux only, for the Url analysis. Browser name. Windows supports: Google Chrome, Mozilla Firefox, Internet Explorer, Microsoft Edge. Linux supports: Google Chrome, Mozilla Firefox. |
+| ANYRUN_OBJ_EXT_STARTFOLDER | `string` |  | `desktop` `home` `downloads` `appdata` `temp` `windows` `root` | `"temp"` | Windows and Linux only. Start object from. Windows supports: desktop, home, downloads, appdata, temp, windows, root. Linux supports: desktop, home, downloads, temp. |
+| ANYRUN_OBJ_EXT_BROWSER | `string` |  | `Google Chrome` `Mozilla Firefox` `Internet Explorer` `Microsoft Edge` | `"Google Chrome"` | Windows and Linux only, for the Url analysis. Browser name. Windows supports: Google Chrome, Mozilla Firefox, Internet Explorer, Microsoft Edge. Linux supports: Google Chrome, Mozilla Firefox. |
 | ANYRUN_RUN_AS_ROOT | `boolean` |  | boolean | `true` | Linux only. Run file with superuser privileges. |
 | ANYRUN_OBJ_EXT_CMD | `string` |  | string | `""` | Windows, Linux and Android only. Optional command-line arguments for the analyzed object. Leave it empty to apply the default behavior. |

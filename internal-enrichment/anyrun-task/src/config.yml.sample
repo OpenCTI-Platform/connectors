@@ -36,7 +36,7 @@ anyrun:
 
   # Windows environment - used when ``os_type`` is ``windows``.
   # env_version: "10" # Version of OS. Supports: 7, 10, 11.
-  # env_bitness: 64 # Bitness of Operation System. Supports 32, 64.
+  # env_bitness: "64" # Bitness of Operation System. Supports 32, 64.
   # env_type: "complete" # Environment preset type. You can select **development** env for OS Windows 10 x64. For all other cases, **complete** env is required.
   # obj_ext_startfolder: "temp" # Supports: desktop, home, downloads, appdata, temp, windows, root (Linux: desktop, home, downloads, temp).
   # obj_ext_cmd: "" # Optional command-line arguments for the analyzed object. Use an empty string ("") to apply the default behavior.

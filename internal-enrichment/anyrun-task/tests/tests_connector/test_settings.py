@@ -1,3 +1,4 @@
+import os
 from typing import Any
 from uuid import UUID
 
@@ -21,13 +22,6 @@ def _build_settings(settings_dict: dict[str, Any]) -> ConnectorSettings:
             return handler(settings_dict)
 
     return FakeConnectorSettings()
-
-
-def _build_settings_from_legacy_dict(settings_dict: dict[str, Any]):
-    """Build settings from a dict that goes through the legacy sections migration."""
-    return _build_settings(
-        ConnectorSettings._migrate_legacy_config_sections(settings_dict)
-    )
 
 
 @pytest.mark.parametrize(
@@ -60,7 +54,7 @@ def _build_settings_from_legacy_dict(settings_dict: dict[str, Any]):
                     "env_locale": "en-US",
                     "os_type": "windows",
                     "env_version": "10",
-                    "env_bitness": 64,
+                    "env_bitness": "64",
                     "env_type": "complete",
                     "obj_force_elevation": False,
                     "obj_ext_startfolder": "temp",
@@ -103,7 +97,7 @@ def test_settings_should_apply_defaults():
         "env_locale": "en-US",
         "os_type": "windows",
         "env_version": "10",
-        "env_bitness": 64,
+        "env_bitness": "64",
         "env_type": "complete",
         "obj_force_elevation": True,
         "obj_ext_startfolder": "temp",
@@ -150,9 +144,68 @@ def test_settings_should_default_connector_id():
         pytest.param(
             {
                 **MINIMAL_VALID_SETTINGS_DICT,
+                "anyrun": {"api_key": ""},
+            },
+            id="empty_anyrun_api_key",
+        ),
+        pytest.param(
+            {
+                **MINIMAL_VALID_SETTINGS_DICT,
                 "anyrun": {"api_key": "test-api-key", "os_type": "macos"},
             },
             id="invalid_os_type",
+        ),
+        pytest.param(
+            {
+                **MINIMAL_VALID_SETTINGS_DICT,
+                "anyrun": {"api_key": "test-api-key", "env_bitness": "128"},
+            },
+            id="invalid_env_bitness_value",
+        ),
+        pytest.param(
+            {
+                **MINIMAL_VALID_SETTINGS_DICT,
+                "anyrun": {"api_key": "test-api-key", "env_bitness": "abc"},
+            },
+            id="invalid_env_bitness_text",
+        ),
+        pytest.param(
+            {
+                **MINIMAL_VALID_SETTINGS_DICT,
+                "anyrun": {"api_key": "test-api-key", "privacy_type": "team"},
+            },
+            id="invalid_privacy_type",
+        ),
+        pytest.param(
+            {
+                **MINIMAL_VALID_SETTINGS_DICT,
+                "anyrun": {"api_key": "test-api-key", "env_version": "11.5"},
+            },
+            id="invalid_env_version",
+        ),
+        pytest.param(
+            {
+                **MINIMAL_VALID_SETTINGS_DICT,
+                "anyrun": {"api_key": "test-api-key", "env_type": "full"},
+            },
+            id="invalid_env_type",
+        ),
+        pytest.param(
+            {
+                **MINIMAL_VALID_SETTINGS_DICT,
+                "anyrun": {
+                    "api_key": "test-api-key",
+                    "obj_ext_startfolder": "desktopp",
+                },
+            },
+            id="invalid_obj_ext_startfolder",
+        ),
+        pytest.param(
+            {
+                **MINIMAL_VALID_SETTINGS_DICT,
+                "anyrun": {"api_key": "test-api-key", "obj_ext_browser": "Netscape"},
+            },
+            id="invalid_obj_ext_browser",
         ),
     ],
 )
@@ -161,6 +214,18 @@ def test_settings_should_raise_when_invalid_input(settings_dict):
         _build_settings(settings_dict)
 
     assert "Error validating configuration" in str(err.value)
+
+
+@pytest.mark.parametrize("env_bitness", ["32", "64"])
+def test_settings_should_accept_env_bitness_as_a_string(env_bitness):
+    settings = _build_settings(
+        {
+            **MINIMAL_VALID_SETTINGS_DICT,
+            "anyrun": {"api_key": "test-api-key", "env_bitness": env_bitness},
+        }
+    )
+
+    assert settings.anyrun.env_bitness == env_bitness
 
 
 def test_settings_should_ignore_empty_values():
@@ -194,7 +259,11 @@ LEGACY_SETTINGS_DICT = {
         "opt_privacy_type": "public",
     },
     "anyrun_obj": {"obj_ext_extension": False},
-    "anyrun_env": {"os_type": "linux", "env_locale": "Brazil"},
+    "anyrun_env": {
+        "os_type": "linux",
+        "env_locale": "Brazil",
+        "obj_ext_browser": "Mozilla Firefox",
+    },
     "anyrun_windows_env": {
         "env_version": "11",
         "obj_ext_startfolder": "appdata",
@@ -204,15 +273,16 @@ LEGACY_SETTINGS_DICT = {
         "obj_ext_startfolder": "home",
         "obj_ext_cmd": "-v",
         "run_as_root": False,
-        "obj_ext_browser": "Mozilla Firefox",
+        # Not read by the previous code: only `anyrun_env` held the browser.
+        "obj_ext_browser": "Microsoft Edge",
     },
     "anyrun_android_env": {"obj_ext_cmd": "android-cmd"},
 }
 
 
-def test_settings_should_migrate_legacy_config_sections():
+def test_settings_should_flatten_legacy_config_sections():
     with pytest.warns(UserWarning, match="Deprecated section 'anyrun_opt'"):
-        settings = _build_settings_from_legacy_dict(LEGACY_SETTINGS_DICT)
+        settings = _build_settings(LEGACY_SETTINGS_DICT)
 
     anyrun = settings.anyrun
     assert anyrun.opt_timeout == 240
@@ -226,18 +296,19 @@ def test_settings_should_migrate_legacy_config_sections():
     assert anyrun.obj_ext_extension is False
     assert anyrun.env_locale == "Brazil"
     assert anyrun.os_type == "linux"
+    # The browser was only read from `anyrun_env`.
+    assert anyrun.obj_ext_browser == "Mozilla Firefox"
 
 
 def test_settings_should_use_only_the_legacy_section_of_the_os_type():
     with pytest.warns(UserWarning):
-        settings = _build_settings_from_legacy_dict(LEGACY_SETTINGS_DICT)
+        settings = _build_settings(LEGACY_SETTINGS_DICT)
 
     anyrun = settings.anyrun
     # Values of the Linux section.
     assert anyrun.obj_ext_startfolder == "home"
     assert anyrun.obj_ext_cmd == "-v"
     assert anyrun.run_as_root is False
-    assert anyrun.obj_ext_browser == "Mozilla Firefox"
     # Values of the other sections are ignored.
     assert anyrun.env_version == "10"
     assert anyrun.obj_force_elevation is True
@@ -245,7 +316,7 @@ def test_settings_should_use_only_the_legacy_section_of_the_os_type():
 
 def test_settings_should_prefer_anyrun_section_over_legacy_sections():
     with pytest.warns(UserWarning):
-        settings = _build_settings_from_legacy_dict(
+        settings = _build_settings(
             {
                 **LEGACY_SETTINGS_DICT,
                 "anyrun": {
@@ -270,7 +341,7 @@ def test_settings_should_prefer_anyrun_section_over_legacy_sections():
 
 def test_settings_should_use_windows_legacy_section_when_os_type_is_not_set():
     with pytest.warns(UserWarning):
-        settings = _build_settings_from_legacy_dict(
+        settings = _build_settings(
             {**LEGACY_SETTINGS_DICT, "anyrun_env": {"env_locale": "en-US"}}
         )
 
@@ -303,8 +374,10 @@ anyrun_linux_env:
     monkeypatch.setattr(
         _SettingsLoader, "_get_config_yml_file_path", lambda: config_yml
     )
-    for name in ("OPENCTI_URL", "OPENCTI_TOKEN", "ANYRUN_API_KEY"):
-        monkeypatch.delenv(name, raising=False)
+    # Values exported in the shell must not change the result.
+    for name in list(os.environ):
+        if name.startswith(("OPENCTI_", "CONNECTOR_", "ANYRUN_")):
+            monkeypatch.delenv(name)
     monkeypatch.setenv("ANYRUN_ENV_LOCALE", "Brazil")
 
     with pytest.warns(UserWarning, match="Deprecated section"):
@@ -313,6 +386,71 @@ anyrun_linux_env:
     assert settings.anyrun.api_key.get_secret_value() == "yaml-api-key"
     assert settings.anyrun.tor is True
     assert settings.anyrun.os_type == "windows"
-    assert settings.anyrun.env_bitness == 32
+    assert settings.anyrun.env_bitness == "32"
     assert settings.anyrun.run_as_root is True
     assert settings.anyrun.env_locale == "Brazil"
+
+
+def test_settings_should_ignore_legacy_keys_in_sections_that_did_not_read_them():
+    with pytest.warns(UserWarning):
+        settings = _build_settings(
+            {
+                **MINIMAL_VALID_SETTINGS_DICT,
+                # `obj_ext_extension` was only read from `anyrun_obj`.
+                "anyrun_env": {"obj_ext_extension": False},
+                # `obj_ext_browser` was only read from `anyrun_env`.
+                "anyrun_windows_env": {"obj_ext_browser": "Mozilla Firefox"},
+            }
+        )
+
+    assert settings.anyrun.obj_ext_extension is True
+    assert settings.anyrun.obj_ext_browser == "Google Chrome"
+
+
+def test_config_json_schema_should_only_describe_environment_variables():
+    properties = ConnectorSettings.config_json_schema(connector_name="anyrun-task")[
+        "properties"
+    ]
+
+    assert "ANYRUN_TOR" in properties
+    # Old config.yml keys are not environment variables.
+    assert not {
+        "ANYRUN_OPT_NETWORK_TOR",
+        "ANYRUN_OPT_NETWORK_GEO",
+        "ANYRUN_OPT_NETWORK_MITM",
+        "ANYRUN_OPT_NETWORK_RESIDENTIAL_PROXY",
+        "ANYRUN_OPT_NETWORK_RESIDENTIAL_PROXY_GEO",
+        "ANYRUN_OPT_PRIVACY_TYPE",
+    } & set(properties)
+    assert not any(property_.get("deprecated") for property_ in properties.values())
+
+
+def test_settings_should_ignore_legacy_keys_of_other_operating_systems():
+    with pytest.warns(UserWarning):
+        settings = _build_settings(
+            {
+                **MINIMAL_VALID_SETTINGS_DICT,
+                "anyrun_env": {"os_type": "linux"},
+                # `env_version` was only read from `anyrun_windows_env`.
+                "anyrun_linux_env": {"env_version": "11", "run_as_root": False},
+                "anyrun_android_env": {"obj_ext_cmd": "android-cmd"},
+            }
+        )
+
+    assert settings.anyrun.run_as_root is False
+    assert settings.anyrun.env_version == "10"
+    assert settings.anyrun.obj_ext_cmd == ""
+
+
+def test_settings_should_ignore_legacy_keys_that_only_apply_to_another_system():
+    with pytest.warns(UserWarning):
+        settings = _build_settings(
+            {
+                **MINIMAL_VALID_SETTINGS_DICT,
+                "anyrun_env": {"os_type": "windows"},
+                # `run_as_root` was only read from `anyrun_linux_env`.
+                "anyrun_windows_env": {"run_as_root": False},
+            }
+        )
+
+    assert settings.anyrun.run_as_root is True

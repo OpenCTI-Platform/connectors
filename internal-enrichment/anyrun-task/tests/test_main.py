@@ -55,7 +55,7 @@ class StubConnectorSettings(ConnectorSettings):
                     "env_locale": "en-US",
                     "os_type": "windows",
                     "env_version": "10",
-                    "env_bitness": 64,
+                    "env_bitness": "64",
                     "env_type": "complete",
                     "obj_force_elevation": False,
                     "obj_ext_startfolder": "temp",
