@@ -1,5 +1,4 @@
 FROM python:3.11-alpine
-ENV CONNECTOR_TYPE=STREAM
 
 # Copy the connector
 COPY src /opt/opencti-sekoia-intel
