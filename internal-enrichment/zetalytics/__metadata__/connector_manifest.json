@@ -16,6 +16,7 @@
   "subscription_link": "https://zetalytics.com",
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/zetalytics",
   "manager_supported": true,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-zetalytics",
   "container_type": "INTERNAL_ENRICHMENT"
