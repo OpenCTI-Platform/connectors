@@ -32,7 +32,6 @@ STUB_SETTINGS_DICT = {
         "index_name": "logs-ti_custom_opencti.indicator",
         "kibana_url": "https://localhost:5601/",
         "opencti_external_url": "https://opencti.example.com/",
-        "indicator_expire_time": 90,
         "batch_size": 50,
     },
 }

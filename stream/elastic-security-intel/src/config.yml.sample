@@ -21,5 +21,4 @@ elastic_security:
   # index_name: 'logs-ti_custom_opencti.indicator' # Custom index with proper mappings
   # kibana_url: '' # Kibana URL for SIEM rules (auto-detected from ES URL if not set)
   # opencti_external_url: '' # Public URL for OpenCTI reference links in Elastic docs (NOT for API - uses opencti:url if empty)
-  # indicator_expire_time: 90 # Days before indicators expire
   # batch_size: 100 # Batch size for bulk operations

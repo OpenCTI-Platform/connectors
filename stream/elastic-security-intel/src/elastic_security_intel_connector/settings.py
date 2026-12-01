@@ -69,10 +69,6 @@ class ElasticSecurityIntelConfig(BaseConfigModel):
         ),
         default=None,
     )
-    indicator_expire_time: int = Field(
-        description="Number of days before indicators expire.",
-        default=90,
-    )
     batch_size: int = Field(
         description="Batch size for bulk operations.",
         default=100,

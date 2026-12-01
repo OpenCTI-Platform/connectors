@@ -123,11 +123,6 @@
       "description": "Public URL of OpenCTI used for reference links in Elastic documents (not for API calls). Uses the OpenCTI URL if not set.",
       "type": "string"
     },
-    "ELASTIC_SECURITY_INDICATOR_EXPIRE_TIME": {
-      "default": 90,
-      "description": "Number of days before indicators expire.",
-      "type": "integer"
-    },
     "ELASTIC_SECURITY_BATCH_SIZE": {
       "default": 100,
       "description": "Batch size for bulk operations.",

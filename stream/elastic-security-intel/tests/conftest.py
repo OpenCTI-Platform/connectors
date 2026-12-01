@@ -37,7 +37,6 @@ class FakeElasticSecurityConfig:
     index_name = INDEX_NAME
     kibana_url = None
     opencti_external_url = "http://opencti.test"
-    indicator_expire_time = 90
     batch_size = 100
 
 
