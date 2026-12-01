@@ -20,6 +20,7 @@
   "subscription_link": "https://www.crowdstrike.com/platform/endpoint-security/",
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/stream/crowdstrike-endpoint-security",
   "manager_supported": true,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-crowdstrike-endpoint-security",
   "container_type": "STREAM"
