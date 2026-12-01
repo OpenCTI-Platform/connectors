@@ -11,8 +11,10 @@ from pathlib import Path
 import jsonschema
 import pytest
 
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 SCHEMA_PATH = (
-    Path("shared")
+    REPOSITORY_ROOT
+    / "shared"
     / "tools"
     / "composer"
     / "generate_manifest_fragment"
