@@ -56,6 +56,21 @@ For multi-platform deployments (multiple OpenCTI instances consuming from S3):
 
 A run that stops is reported to OpenCTI with its error, so your platform team is alerted when issues occur, and no data is ever silently lost.
 
+The S3 failures are reported with the standard connector error codes, and the work of the failed run is closed in error:
+
+| S3 failure | Code | Criticity |
+|---|---|---|
+| Bucket missing (`NoSuchBucket`) | `api.not_found` | CRITICAL |
+| Credentials rejected (`InvalidAccessKeyId`, `SignatureDoesNotMatch`, expired token) | `api.authentication` | CRITICAL |
+| Access denied (missing permission to list, read or delete the files) | `api.authorization` | CRITICAL |
+| Throttled (`SlowDown`, 429) | `api.rate_limit` | ERROR |
+| S3 server error (5xx) | `api.server` | ERROR |
+| Request timed out | `api.timeout` | ERROR |
+| Endpoint unreachable (network, DNS, TLS) | `api.connection` | ERROR |
+| Any other S3 failure | `api.unknown` | ERROR |
+
+Any other error is reported as `other.unknown`.
+
 ### Original File Attachment
 
 When `S3_ATTACH_ORIGINAL_FILE=true`, the connector will attach the original JSON file from S3 to each vulnerability entity in OpenCTI. This is useful for:
