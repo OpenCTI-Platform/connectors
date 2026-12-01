@@ -23,7 +23,7 @@ from pdfminer.pdfpage import PDFPage
 from playwright.async_api import BrowserContext, Page, async_playwright
 from pycti import OpenCTIConnectorHelper
 from settings import ConnectorSettings
-from url_policy import build_checked_opener, usable_proxies
+from url_policy import build_checked_opener, check_url_destination, usable_proxies
 
 _URL_RE = re.compile(r"^https?://", re.IGNORECASE)
 
@@ -83,7 +83,7 @@ class ImportExternalReferenceConnector:
         self._semaphore = asyncio.Semaphore(self.worker_count)
 
         # Upstream proxy settings (HTTP_PROXY, HTTPS_PROXY, NO_PROXY), honoured by
-        # direct downloads.
+        # direct downloads and by the browser alike.
         env_proxies = urllib.request.getproxies_environment()
         self._proxies = usable_proxies(env_proxies)
         for scheme in ("http", "https"):
@@ -160,7 +160,32 @@ class ImportExternalReferenceConnector:
     # ────────────────────────────────────────────────────────────────────────────────
     # PLAYWRIGHT WORKERS
     # ────────────────────────────────────────────────────────────────────────────────
+    async def _is_allowed_browser_request(self, url: str) -> bool:
+        """Tell whether the browser may send a request to `url`.
+
+        data: and blob: URLs never leave the browser. Any other URL must be
+        http(s) to an allowed host; when the check cannot complete, for example
+        on a DNS error, the request is refused. When an upstream proxy serves
+        the URL, a name that does not resolve here is left to that proxy.
+        """
+        if urllib.parse.urlsplit(url).scheme.lower() in ("data", "blob"):
+            return True
+        try:
+            await asyncio.to_thread(check_url_destination, url, self._proxies)
+        except Exception as e:
+            self.helper.connector_logger.warning(
+                f"Browser request refused for {url}: {e}"
+            )
+            return False
+        return True
+
     async def _block_resource(self, route, request):
+        # This route sees navigations (JS and meta refresh included) and
+        # subresources, but not the hops of an HTTP 3xx redirect: Chromium
+        # follows those without calling the route again.
+        if not await self._is_allowed_browser_request(request.url):
+            await route.abort("blockedbyclient")
+            return
         # Only block media to speed up load; allow CSS/JS so pages render
         if request.resource_type in ("media"):
             await route.abort()
@@ -276,6 +301,9 @@ class ImportExternalReferenceConnector:
                         ignore_https_errors=True,
                         viewport={"width": 1280, "height": 800},
                         extra_http_headers=self.headers,
+                        # A service worker would answer requests without going
+                        # through page.route.
+                        service_workers="block",
                     )
                     await ctx.add_init_script("""
                         Object.defineProperty(navigator, 'webdriver', { get: () => undefined });

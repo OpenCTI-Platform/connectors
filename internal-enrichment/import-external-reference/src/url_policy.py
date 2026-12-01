@@ -117,6 +117,31 @@ def resolve_allowed(host: str, port: int) -> list[str]:
     return [str(address) for address in addresses]
 
 
+def check_url_destination(url: str, proxies: Mapping[str, str] | None = None) -> None:
+    """Raise DestinationError unless `url` is an http(s) URL to an allowed host.
+
+    The host is resolved with `resolve_allowed`, on the scheme's default port when
+    the URL names none. DNS errors (socket.gaierror) propagate unchanged. When
+    `proxies` routes the URL through an upstream proxy,
+    `check_proxied_destination` applies instead.
+    """
+    parts = urllib.parse.urlsplit(url)
+    scheme = parts.scheme.lower()
+    if scheme not in ("http", "https"):
+        raise DestinationError(f"URL {url!r} refused: only http and https are allowed")
+    if not parts.hostname:
+        raise DestinationError(f"URL {url!r} refused: it names no host")
+    try:
+        port = parts.port
+    except ValueError as error:
+        raise DestinationError(f"URL {url!r} refused: {error}") from error
+    port = port or (443 if scheme == "https" else 80)
+    if proxies and proxy_url_for(scheme, parts.hostname, proxies):
+        check_proxied_destination(parts.hostname, port)
+    else:
+        resolve_allowed(parts.hostname, port)
+
+
 def usable_proxies(proxies: Mapping[str, str]) -> dict[str, str]:
     """Keep the upstream proxies the connector supports, from a getproxies() mapping.
 
