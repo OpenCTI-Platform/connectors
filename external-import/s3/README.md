@@ -26,7 +26,7 @@ The connector uses a **fail-fast** strategy:
 5. For each file:
    - **Send** its bundle to OpenCTI
    - **Delete** the file from S3 only after successful processing
-6. If **any error occurs** at any step, the run **stops immediately**: the error is reported to OpenCTI and the next run starts again
+6. If **any error occurs** at any step, the run **stops immediately**: the error is reported to OpenCTI and the next run starts again. A failure on one file only skips that file (see Error Handling)
 
 Runs are scheduled by the standard connector scheduler: one run every `CONNECTOR_DURATION_PERIOD` (30 seconds by default), or a single run when `CONNECTOR_RUN_AND_TERMINATE=true` or the period is zero.
 
@@ -49,7 +49,8 @@ For multi-platform deployments (multiple OpenCTI instances consuming from S3):
 ### Error Handling
 
 - If file fetching fails → run stops → file remains in S3
-- If bundle parsing fails → run stops → file remains in S3
+- If a file cannot be converted to STIX, or was deleted since it was listed → the file is skipped and reported as a warning → it remains in S3 and the other files are still sent
+- If a file is not valid JSON → it is reported as a warning, then handled as a file with no valid STIX content (deleted when `S3_DELETE_AFTER_IMPORT=true`)
 - If OpenCTI ingestion fails → run stops → file remains in S3
 - If deletion fails → run stops → prevents inconsistent state
 - If `S3_AUTHOR` is set and the author Organization cannot be created (refused, or an empty answer from the platform) → an error naming the cause is logged and the connector stops at startup; earlier versions kept running without `created_by_ref` on an empty answer
@@ -70,6 +71,14 @@ The S3 failures are reported with the standard connector error codes, and the wo
 | Any other S3 failure | `api.unknown` | ERROR |
 
 Any other error is reported as `other.unknown`.
+
+A file that fails on its own is reported as a warning, and the run goes on:
+
+| File failure | Code | Criticity |
+|---|---|---|
+| Not valid JSON, not UTF-8, or not a STIX bundle | `data.conversion` | WARNING |
+| Cannot be converted to STIX | `data.conversion` | WARNING |
+| Deleted from the bucket since it was listed (`NoSuchKey`) | `data.not_found` | WARNING |
 
 ### Original File Attachment
 

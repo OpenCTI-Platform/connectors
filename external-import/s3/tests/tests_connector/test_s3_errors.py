@@ -10,6 +10,7 @@ from botocore.exceptions import (
     ReadTimeoutError,
 )
 from connectors_sdk import (
+    DataNotFoundError,
     ProviderApiAuthenticationError,
     ProviderApiAuthorizationError,
     ProviderApiConnectionError,
@@ -19,7 +20,7 @@ from connectors_sdk import (
     ProviderApiTimeoutError,
     ProviderApiUnknownError,
 )
-from s3_errors import s3_request, to_provider_api_error
+from s3_errors import s3_request, to_connector_error
 
 
 def client_error(code, status_code, operation="ListObjectsV2"):
@@ -42,8 +43,8 @@ def client_error(code, status_code, operation="ListObjectsV2"):
         ),
         (
             client_error("NoSuchKey", 404, "GetObject"),
-            ProviderApiNotFoundError,
-            "api.not_found",
+            DataNotFoundError,
+            "data.not_found",
         ),
         (
             client_error("InvalidAccessKeyId", 403),
@@ -145,7 +146,7 @@ def client_error(code, status_code, operation="ListObjectsV2"):
 def test_s3_failures_are_converted_to_standard_errors(
     error, expected_class, expected_code
 ):
-    converted = to_provider_api_error(error, "Listing the files of prefix 'ACI'")
+    converted = to_connector_error(error, "Listing the files of prefix 'ACI'")
 
     assert type(converted) is expected_class
     assert converted.code == expected_code
@@ -165,7 +166,7 @@ def test_s3_failures_are_converted_to_standard_errors(
     ],
 )
 def test_converted_errors_tell_the_user_what_to_check(error, hint):
-    assert hint in str(to_provider_api_error(error, "Listing"))
+    assert hint in str(to_connector_error(error, "Listing"))
 
 
 def test_s3_request_raises_the_standard_error_from_the_s3_failure():

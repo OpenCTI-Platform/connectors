@@ -9,7 +9,13 @@ from typing import ClassVar
 
 import boto3
 import stix2
-from connectors_sdk import ConnectorError
+from connectors_sdk import (
+    ConnectorError,
+    DataConversionError,
+    DataNotFoundError,
+    ErrorStore,
+    UnknownError,
+)
 from connectors_sdk.models.enums import TLPLevel
 from pycti import (
     CourseOfAction,
@@ -181,6 +187,20 @@ def sanitize_url(url):
         return url
     # Remove invisible characters and strip whitespace
     return INVISIBLE_CHARS_PATTERN.sub("", url).strip()
+
+
+def has_object_list(data):
+    """
+    Tell whether the objects of a parsed bundle, if any, are a list of JSON objects.
+
+    The versions of the run are compared across files before any bundle is built
+    (see `resolve_versions`): a file whose objects are not JSON objects would stop
+    the whole run there.
+    """
+    objects = data.get("objects")
+    return objects is None or (
+        isinstance(objects, list) and all(isinstance(obj, dict) for obj in objects)
+    )
 
 
 class S3Connector:
@@ -571,9 +591,12 @@ class S3Connector:
         # Skip invalid JSON files (Accenture sometimes sends bad data)
         try:
             return json.loads(content)
-        except json.JSONDecodeError as e:
+        except (json.JSONDecodeError, UnicodeDecodeError) as e:
             self.helper.connector_logger.warning(
                 "Invalid JSON in file, skipping", {"file": file_name, "error": str(e)}
+            )
+            ErrorStore().record_error(
+                DataConversionError(f"File '{file_name}' is not valid JSON: {e}")
             )
             return None
 
@@ -1011,6 +1034,21 @@ class S3Connector:
                 "Body"
             ].read()
 
+    def download_listed_file(self, key):
+        """Return the content of a file, None when it was deleted since it was listed."""
+        try:
+            return self.download_file(key)
+        except DataNotFoundError as err:
+            self.report_file_error(key, err)
+            return None
+
+    def report_file_error(self, key, error):
+        """Log and record the error of one file: the file is skipped, the run goes on."""
+        self.helper.connector_logger.warning(
+            "Skipping file", {"file": key, "code": error.code, "error": str(error)}
+        )
+        ErrorStore().record_error(error)
+
     def delete_file(self, key):
         with s3_request(f"Deleting file '{key}'"):
             self.s3_client.delete_object(Bucket=self.s3_bucket_name, Key=key)
@@ -1144,23 +1182,34 @@ class S3Connector:
         Run `process_files`, the callback of the connector scheduler.
 
         Returns:
-            list: The error that stopped the run, if any, in the format pycti
-                reports to OpenCTI with the connector's ping. pycti marks the run as
-                failed when the error is at least `Criticity.ERROR`. An unexpected
-                error is raised: pycti logs it and reports it as `other.unknown`.
+            list: The errors of the run, in the format pycti reports to OpenCTI with
+                the connector's ping: the error that stopped the run, if any, then the
+                errors of the files skipped during the run, recorded in the
+                `ErrorStore`. pycti marks the run as failed when one of them is at
+                least `Criticity.ERROR`.
         """
+        error_store = ErrorStore()
+        error_store.clear()  # a run starts with no error
+        run_errors = []
         try:
             self.process_files()
         except ConnectorError as err:
-            self.close_open_work_in_error(err)
             self.helper.connector_logger.warning(
                 "S3 run failed", {"code": err.code, "error": str(err)}
             )
-            return [err.convert_to_pycti_format()]
+            run_errors.append(err)
         except Exception as err:
-            self.close_open_work_in_error(err)
-            raise
-        return []
+            # Logged with its traceback: AppLogger.error() attaches it
+            self.helper.connector_logger.error("Unexpected error", {"error": str(err)})
+            run_error = UnknownError(f"Unexpected error: {err}")
+            run_error.__cause__ = err
+            run_errors.append(run_error)
+        if run_errors:
+            self.close_open_work_in_error(run_errors[0])
+        return [
+            error.convert_to_pycti_format()
+            for error in run_errors + error_store.get_errors()
+        ]
 
     def process_files(self):
         """
@@ -1180,6 +1229,10 @@ class S3Connector:
         - If ANY error occurs during processing, the run stops: the scheduler reports
           the error to OpenCTI and the next run starts again
         - This ensures no file is ever deleted without successful processing
+        - Except for one file that fails: a file that cannot be converted, or that was
+          deleted since it was listed, is reported as a warning and skipped. It stays
+          in the bucket and the other files are still sent. A file that is not valid
+          JSON is reported too, then handled as a file with no valid STIX content
         """
         if self.has_pending_works():
             self.helper.connector_logger.info(
@@ -1195,10 +1248,11 @@ class S3Connector:
                 {"bucket": self.s3_bucket_name, "prefix": prefix},
             )
             listed = self.list_files(prefix)
-            # If a download fails, connector crashes - no file is deleted
+            # If a download fails, the run stops - no file is deleted. A file deleted
+            # since it was listed is skipped.
             with ThreadPoolExecutor(max_workers=S3_DOWNLOAD_WORKERS) as executor:
                 contents = list(
-                    executor.map(self.download_file, [f["Key"] for f in listed])
+                    executor.map(self.download_listed_file, [f["Key"] for f in listed])
                 )
             files_by_prefix[prefix] = [
                 {
@@ -1206,35 +1260,60 @@ class S3Connector:
                     "last_modified": listed_file["LastModified"],
                     "content": content if self.s3_attach_original_file else None,
                     "data": self.parse_bundle(content, listed_file["Key"]),
+                    # Set when the file fails: reported, kept in the bucket, not sent
+                    "skipped": False,
                 }
                 for listed_file, content in zip(listed, contents)
+                # A file deleted since it was listed was reported, nothing to send
+                if content is not None
             ]
 
         run_files = sorted(
             (s3_file for files in files_by_prefix.values() for s3_file in files),
             key=lambda s3_file: (s3_file["last_modified"], s3_file["key"]),
         )
+        for s3_file in run_files:
+            if isinstance(s3_file["data"], dict) and not has_object_list(
+                s3_file["data"]
+            ):
+                self.report_file_error(
+                    s3_file["key"],
+                    DataConversionError(
+                        f"File '{s3_file['key']}' is not a STIX bundle: its objects "
+                        "are not a list of JSON objects"
+                    ),
+                )
+                s3_file["skipped"] = True
         bundles = [
             s3_file["data"]
             for s3_file in run_files
-            if isinstance(s3_file["data"], dict)
+            if isinstance(s3_file["data"], dict) and not s3_file["skipped"]
         ]
         self.resolve_versions(bundles)
         platform_created = self.supersede_outdated_vulnerabilities(bundles)
 
         # Every bundle of the run is built before the first one is sent: a file that
-        # cannot be processed stops the run before anything is sent or deleted
+        # cannot be converted is reported and kept in the bucket, the others are sent
         for s3_file in run_files:
-            s3_file["bundle"] = (
-                self.fix_bundle(
+            s3_file["bundle"] = None
+            if s3_file["skipped"] or not isinstance(s3_file["data"], dict):
+                continue
+            try:
+                s3_file["bundle"] = self.fix_bundle(
                     s3_file["data"],
                     file_name=s3_file["key"],
                     original_content=s3_file["content"],
                     platform_created=platform_created,
                 )
-                if isinstance(s3_file["data"], dict)
-                else None
-            )
+            except Exception as err:  # one file fails: skip it
+                self.report_file_error(
+                    s3_file["key"],
+                    DataConversionError(
+                        f"File '{s3_file['key']}' could not be converted to STIX: "
+                        f"{type(err).__name__}: {err}"
+                    ),
+                )
+                s3_file["skipped"] = True
 
         for prefix, files in files_by_prefix.items():
             if not files:
@@ -1245,6 +1324,8 @@ class S3Connector:
             processed_files = 0
 
             for s3_file in files:
+                if s3_file["skipped"]:
+                    continue
                 file_key = s3_file["key"]
                 fixed_bundle = s3_file["bundle"]
                 self.helper.connector_logger.info("Processing file", {"file": file_key})
