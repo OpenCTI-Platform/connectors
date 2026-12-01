@@ -1,0 +1,87 @@
+"""OpenCTI LogRhythm connector settings module."""
+
+from connectors_sdk import (
+    BaseConfigModel,
+    BaseConnectorSettings,
+    BaseStreamConnectorConfig,
+    ListFromString,
+)
+from pydantic import Field, SecretStr
+
+
+class LogrhythmConnectorConfig(BaseStreamConnectorConfig):
+    """Defaults of the `connector` section for the LogRhythm connector."""
+
+    id: str = Field(
+        description="A UUID v4 to identify the connector in OpenCTI.",
+        default="25ba6135-db5a-44e5-b4b2-59e69760c488",
+    )
+    name: str = Field(
+        description="The name of the connector.",
+        default="LogRhythm",
+    )
+    scope: ListFromString = Field(
+        description="The scope of the connector.",
+        default=["logrhythm"],
+    )
+    consumer_count: int = Field(
+        description="Number of consumer threads used to push data to LogRhythm.",
+        default=10,
+    )
+
+
+class LogrhythmConfig(BaseConfigModel):
+    """Settings specific to the LogRhythm connector."""
+
+    url: str = Field(
+        description="LogRhythm Admin API URL (e.g. https://LRIP:8501/lr-admin-api).",
+    )
+    token: SecretStr = Field(
+        description="LogRhythm API token used for authentication.",
+    )
+    ssl_verify: bool = Field(
+        description="Whether to verify the SSL certificate of the LogRhythm API.",
+        default=True,
+    )
+    entity: str = Field(
+        description=(
+            "LogRhythm entity name owning the lists "
+            "(from the LogRhythm console or the /identities/ API)."
+        ),
+    )
+    list_name: str = Field(
+        description=(
+            "Base name of the LogRhythm lists: one list is created per observable "
+            "type (e.g. `opencti` gives `opencti_Url`)."
+        ),
+    )
+    ignore_types: ListFromString = Field(
+        description="Comma-separated list of entity types to ignore.",
+    )
+
+
+class MetricsConfig(BaseConfigModel):
+    """Settings of the optional Prometheus metrics server."""
+
+    enable: bool = Field(
+        description="Whether to expose Prometheus metrics.",
+        default=False,
+    )
+    port: int = Field(
+        description="Port on which metrics should be exposed.",
+        default=9113,
+    )
+    addr: str = Field(
+        description="IP address on which metrics should be exposed.",
+        default="0.0.0.0",
+    )
+
+
+class ConnectorSettings(BaseConnectorSettings):
+    """Settings of the LogRhythm connector."""
+
+    connector: LogrhythmConnectorConfig = Field(
+        default_factory=LogrhythmConnectorConfig
+    )
+    logrhythm: LogrhythmConfig = Field(default_factory=LogrhythmConfig)
+    metrics: MetricsConfig = Field(default_factory=MetricsConfig)
