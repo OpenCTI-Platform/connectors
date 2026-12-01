@@ -1,6 +1,7 @@
 """Kaspersky Master IOC builder module."""
 
 import logging
+from datetime import datetime
 from typing import List, Optional, Union
 
 from kaspersky.models import OpenIOCCSVIndicator
@@ -33,6 +34,7 @@ class IndicatorGroupBundleBuilder:
         confidence_level: int,
         report_type: str,
         report_status: int,
+        report_published: datetime,
     ) -> None:
         """Initialize Kaspersky indicator group bundle builder."""
         self.indicator_group = indicator_group
@@ -45,6 +47,7 @@ class IndicatorGroupBundleBuilder:
         self.confidence_level = confidence_level
         self.report_type = report_type
         self.report_status = report_status
+        self.report_published = report_published
 
     def build(self) -> Optional[Bundle]:
         """Build Kaspersky indicator group bundle."""
@@ -153,7 +156,7 @@ class IndicatorGroupBundleBuilder:
         report_status = self.report_status
 
         name = self.indicator_group
-        created = self.group_indicators[0].detection_date
+        created = self.report_published
         modified = created
 
         return create_report(
