@@ -1329,7 +1329,8 @@ class S3Connector:
         """
         if self.open_work_id is None:
             return
-        work_id, self.open_work_id = self.open_work_id, None
+        work_id = self.open_work_id
+        self.open_work_id = None
         try:
             self.helper.api.work.to_processed(
                 work_id, f"S3 run failed: {error}", in_error=True
