@@ -9,6 +9,7 @@ from typing import ClassVar
 
 import boto3
 import stix2
+from connectors_sdk import ConnectorError
 from connectors_sdk.models.enums import TLPLevel
 from pycti import (
     CourseOfAction,
@@ -23,6 +24,7 @@ from pycti import (
     Vulnerability,
     resolve_aliases_field,
 )
+from s3_errors import s3_request
 from settings import ConnectorSettings
 
 mapped_keys = [
@@ -984,11 +986,12 @@ class S3Connector:
                     total += 1
                     yield listed_file
 
-        files = heapq.nsmallest(
-            MAX_FILES_PER_RUN,
-            listed_files(),
-            key=lambda f: (f["LastModified"], f["Key"]),
-        )
+        with s3_request(f"Listing the files of prefix '{prefix}'"):
+            files = heapq.nsmallest(
+                MAX_FILES_PER_RUN,
+                listed_files(),
+                key=lambda f: (f["LastModified"], f["Key"]),
+            )
         self.helper.connector_logger.info(
             "Files found in S3 prefix", {"prefix": prefix, "count": total}
         )
@@ -1000,9 +1003,14 @@ class S3Connector:
         return files
 
     def download_file(self, key):
-        return self.s3_client.get_object(Bucket=self.s3_bucket_name, Key=key)[
-            "Body"
-        ].read()
+        with s3_request(f"Downloading file '{key}'"):
+            return self.s3_client.get_object(Bucket=self.s3_bucket_name, Key=key)[
+                "Body"
+            ].read()
+
+    def delete_file(self, key):
+        with s3_request(f"Deleting file '{key}'"):
+            self.s3_client.delete_object(Bucket=self.s3_bucket_name, Key=key)
 
     def get_queue_messages_number(self):
         """
@@ -1130,6 +1138,25 @@ class S3Connector:
 
     def process(self):
         """
+        Run `process_files`, the callback of the connector scheduler.
+
+        Returns:
+            list: The error that stopped the run, if any, in the format pycti
+                reports to OpenCTI with the connector's ping. pycti marks the run as
+                failed when the error is at least `Criticity.ERROR`. An unexpected
+                error is raised: pycti logs it and reports it as `other.unknown`.
+        """
+        try:
+            self.process_files()
+        except ConnectorError as err:
+            self.helper.connector_logger.warning(
+                "S3 run failed", {"code": err.code, "error": str(err)}
+            )
+            return [err.convert_to_pycti_format()]
+        return []
+
+    def process_files(self):
+        """
         Process the STIX files of the S3 bucket.
 
         VERSIONING STRATEGY:
@@ -1210,67 +1237,71 @@ class S3Connector:
             work_id = None
             processed_files = 0
 
-            for s3_file in files:
-                file_key = s3_file["key"]
-                fixed_bundle = s3_file["bundle"]
-                self.helper.connector_logger.info("Processing file", {"file": file_key})
-
-                # Only process valid bundles (fix_bundle returns None or JSON string)
-                if fixed_bundle is not None:
-                    # Create work job only on first valid bundle (lazy initialization)
-                    if work_id is None:
-                        now = datetime.datetime.now(datetime.timezone.utc)
-                        friendly_name = f"S3/{prefix} run @ " + now.isoformat()
-                        # Multipart: the work completes once every bundle is processed
-                        work_id = self.helper.api.work.initiate_work(
-                            self.helper.connect_id, friendly_name, is_multipart=True
-                        )
-                        self.register_pending_work(work_id)
-
-                    # Send bundle to OpenCTI
-                    # If this fails, connector crashes - file is NOT deleted
+            try:
+                for s3_file in files:
+                    file_key = s3_file["key"]
+                    fixed_bundle = s3_file["bundle"]
                     self.helper.connector_logger.info(
-                        "Sending STIX bundle from file", {"file": file_key}
+                        "Processing file", {"file": file_key}
                     )
-                    self.helper.send_stix2_bundle(
-                        bundle=fixed_bundle,
-                        work_id=work_id,
-                        no_split=self.s3_no_split_bundles,
-                    )
-                    processed_files += 1
 
-                    # Optionally delete file from S3 after successful processing
-                    if self.s3_delete_after_import:
+                    # Only process valid bundles (fix_bundle returns None or JSON string)
+                    if fixed_bundle is not None:
+                        # Create work job only on first valid bundle (lazy initialization)
+                        if work_id is None:
+                            now = datetime.datetime.now(datetime.timezone.utc)
+                            friendly_name = f"S3/{prefix} run @ " + now.isoformat()
+                            # Multipart: the work completes once every bundle is processed
+                            work_id = self.helper.api.work.initiate_work(
+                                self.helper.connect_id, friendly_name, is_multipart=True
+                            )
+                            self.register_pending_work(work_id)
+
+                        # Send bundle to OpenCTI
+                        # If this fails, the run stops - file is NOT deleted
                         self.helper.connector_logger.info(
-                            "Deleting processed file", {"file": file_key}
+                            "Sending STIX bundle from file", {"file": file_key}
                         )
-                        self.s3_client.delete_object(
-                            Bucket=self.s3_bucket_name, Key=file_key
+                        self.helper.send_stix2_bundle(
+                            bundle=fixed_bundle,
+                            work_id=work_id,
+                            no_split=self.s3_no_split_bundles,
                         )
-                        self.helper.connector_logger.info(
-                            "Successfully processed and deleted file",
-                            {"file": file_key},
-                        )
+                        processed_files += 1
+
+                        # Optionally delete file from S3 after successful processing
+                        if self.s3_delete_after_import:
+                            self.helper.connector_logger.info(
+                                "Deleting processed file", {"file": file_key}
+                            )
+                            self.delete_file(file_key)
+                            self.helper.connector_logger.info(
+                                "Successfully processed and deleted file",
+                                {"file": file_key},
+                            )
+                        else:
+                            self.helper.connector_logger.info(
+                                "Successfully processed file (kept in bucket for debug)",
+                                {"file": file_key},
+                            )
                     else:
-                        self.helper.connector_logger.info(
-                            "Successfully processed file (kept in bucket for debug)",
-                            {"file": file_key},
-                        )
-                else:
-                    # Empty/invalid bundle - optionally delete the file
-                    if self.s3_delete_after_import:
-                        self.helper.connector_logger.warning(
-                            "File has no valid STIX content, deleting",
-                            {"file": file_key},
-                        )
-                        self.s3_client.delete_object(
-                            Bucket=self.s3_bucket_name, Key=file_key
-                        )
-                    else:
-                        self.helper.connector_logger.warning(
-                            "File has no valid STIX content (kept in bucket for debug)",
-                            {"file": file_key},
-                        )
+                        # Empty/invalid bundle - optionally delete the file
+                        if self.s3_delete_after_import:
+                            self.helper.connector_logger.warning(
+                                "File has no valid STIX content, deleting",
+                                {"file": file_key},
+                            )
+                            self.delete_file(file_key)
+                        else:
+                            self.helper.connector_logger.warning(
+                                "File has no valid STIX content (kept in bucket for debug)",
+                                {"file": file_key},
+                            )
+            except Exception as err:
+                # The work would otherwise stay in progress in OpenCTI
+                if work_id is not None:
+                    self.close_work_in_error(work_id, prefix, err)
+                raise
 
             # Only finalize work if we actually processed something
             if work_id is not None:
@@ -1287,6 +1318,24 @@ class S3Connector:
                 self.helper.connector_logger.info(
                     "No valid STIX content found in S3 prefix", {"prefix": prefix}
                 )
+
+    def close_work_in_error(self, work_id, prefix, error):
+        """
+        Mark the work of a failed run as processed in error.
+
+        A multipart work still completes once every bundle sent is processed, so the
+        next run keeps waiting for it (see `has_pending_works`). A failure to close
+        it is only logged: the error that stopped the run is the one reported.
+        """
+        try:
+            self.helper.api.work.to_processed(
+                work_id, f"S3/{prefix} run failed: {error}", in_error=True
+            )
+        except Exception as err:
+            self.helper.connector_logger.warning(
+                "Failed to close the work of the failed run",
+                {"work_id": work_id, "error": str(err)},
+            )
 
     def _create_author_identity(self) -> dict | None:
         """Create (or get) the author Organization set by S3_AUTHOR.
