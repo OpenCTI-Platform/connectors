@@ -18,7 +18,7 @@ class LogrhythmConnectorConfig(BaseStreamConnectorConfig):
     )
     name: str = Field(
         description="The name of the connector.",
-        default="LogRhythm",
+        default="Logrhythm",
     )
     scope: ListFromString = Field(
         description="The scope of the connector.",

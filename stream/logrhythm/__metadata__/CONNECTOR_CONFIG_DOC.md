@@ -13,7 +13,7 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | LOGRHYTHM_TOKEN | `string` | ✅ | Format: [`password`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) |  | LogRhythm API token used for authentication. |
 | LOGRHYTHM_ENTITY | `string` | ✅ | string |  | LogRhythm entity name owning the lists (from the LogRhythm console or the /identities/ API). |
 | LOGRHYTHM_LIST_NAME | `string` | ✅ | string |  | Base name of the LogRhythm lists: one list is created per observable type (e.g. `opencti` gives `opencti_Url`). |
-| CONNECTOR_NAME | `string` |  | string | `"LogRhythm"` | The name of the connector. |
+| CONNECTOR_NAME | `string` |  | string | `"Logrhythm"` | The name of the connector. |
 | CONNECTOR_SCOPE | `array` |  | string | `["logrhythm"]` | The scope of the connector. |
 | CONNECTOR_LOG_LEVEL | `string` |  | `debug` `info` `warn` `warning` `error` | `"error"` | The minimum level of logs to display. |
 | CONNECTOR_TYPE | `const` |  | `STREAM` | `"STREAM"` |  |
