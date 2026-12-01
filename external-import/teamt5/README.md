@@ -3,6 +3,7 @@
 | Status | Date | Comment |
 |--------|------|---------|
 | Filigran Verified | -    | -       |
+| Error Observability | 2026-12-01 | Total |
 
 ## Table of Contents
 

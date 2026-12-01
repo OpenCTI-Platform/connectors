@@ -20,6 +20,7 @@
   "subscription_link": null,
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/riskiq-passive-total",
   "manager_supported": false,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-riskiq-passive-total",
   "container_type": "INTERNAL_ENRICHMENT"
