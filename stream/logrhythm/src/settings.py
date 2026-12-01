@@ -21,7 +21,10 @@ class LogrhythmConnectorConfig(BaseStreamConnectorConfig):
         default="Logrhythm",
     )
     scope: ListFromString = Field(
-        description="The scope of the connector.",
+        description=(
+            "Not used by this stream connector. The events to process are "
+            "selected by the live stream (`CONNECTOR_LIVE_STREAM_ID`)."
+        ),
         default=["logrhythm"],
     )
     consumer_count: int = Field(
@@ -41,7 +44,12 @@ class LogrhythmConfig(BaseConfigModel):
         description="LogRhythm API token used for authentication.",
     )
     ssl_verify: bool = Field(
-        description="Whether to verify the SSL certificate of the LogRhythm API.",
+        description=(
+            "Intended to verify the SSL certificate of the LogRhythm API. "
+            "Currently not applied: list lookup, list creation and item "
+            "creation requests never verify the certificate, and item "
+            "deletion requests always do."
+        ),
         default=False,
     )
     entity: str = Field(
@@ -58,7 +66,11 @@ class LogrhythmConfig(BaseConfigModel):
         default="prefix",
     )
     ignore_types: ListFromString = Field(
-        description="Comma-separated list of entity types to ignore.",
+        description=(
+            "Comma-separated list of STIX `type` values of the stream payload "
+            "to ignore (e.g. `label`, `marking-definition`, `identity`). "
+            "Events whose `type` is in this list are skipped."
+        ),
         default=["label", "marking-definition", "identity", "organization"],
     )
 
