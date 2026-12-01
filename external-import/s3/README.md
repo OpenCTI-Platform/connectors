@@ -3,7 +3,7 @@
 | Status | Date | Comment |
 |--------|------|---------|
 | Community | -    | -       |
-| Error Observability | 2026-12-01 | Partial |
+| Error Observability | 2026-12-01 | Total |
 
 ## Installation
 
