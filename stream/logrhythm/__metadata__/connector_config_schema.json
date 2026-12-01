@@ -81,6 +81,7 @@
     "CONNECTOR_CONSUMER_COUNT": {
       "default": 5,
       "description": "Number of consumer threads used to push data to LogRhythm.",
+      "minimum": 1,
       "type": "integer"
     },
     "LOGRHYTHM_URL": {
@@ -127,6 +128,8 @@
     "METRICS_PORT": {
       "default": 9113,
       "description": "Port on which metrics should be exposed.",
+      "maximum": 65535,
+      "minimum": 1,
       "type": "integer"
     },
     "METRICS_ADDR": {

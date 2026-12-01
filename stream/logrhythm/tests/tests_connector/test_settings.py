@@ -154,6 +154,20 @@ def test_settings_should_default_connector_id():
         pytest.param(
             _without("connector", "live_stream_id"), id="missing_live_stream_id"
         ),
+        pytest.param(
+            {
+                **MINIMAL_VALID_SETTINGS_DICT,
+                "connector": {
+                    **MINIMAL_VALID_SETTINGS_DICT["connector"],
+                    "consumer_count": 0,
+                },
+            },
+            id="invalid_consumer_count",
+        ),
+        pytest.param(
+            {**MINIMAL_VALID_SETTINGS_DICT, "metrics": {"port": 70000}},
+            id="invalid_metrics_port",
+        ),
         pytest.param(_without("logrhythm", "url"), id="missing_logrhythm_url"),
         pytest.param(_without("logrhythm", "token"), id="missing_logrhythm_token"),
         pytest.param(_without("logrhythm", "entity"), id="missing_logrhythm_entity"),
