@@ -87,9 +87,15 @@ def converter_to_stix():
 
 @pytest.fixture(scope="session")
 def s3_client_spec():
-    """A real boto3 S3 client, built once since it takes about 2 seconds: boto3
-    builds its methods (``get_object``...) at runtime, so ``spec`` needs one."""
-    return boto3.client("s3", region_name="eu-west-1")
+    """A real boto3 S3 client: boto3 builds its methods (``get_object``...) at
+    runtime, so ``spec`` needs one. Its dummy credentials keep boto3 from looking
+    for real ones, up to the EC2 instance metadata service over the network."""
+    return boto3.client(
+        "s3",
+        region_name="eu-west-1",
+        aws_access_key_id="testing",
+        aws_secret_access_key="testing",
+    )
 
 
 @pytest.fixture
