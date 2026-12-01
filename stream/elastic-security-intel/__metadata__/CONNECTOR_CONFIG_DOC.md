@@ -28,4 +28,4 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | ELASTIC_SECURITY_KIBANA_URL | `string` |  | string | `null` | Kibana URL for SIEM rules. Auto-detected from the Elasticsearch URL if not set. |
 | ELASTIC_SECURITY_OPENCTI_EXTERNAL_URL | `string` |  | string | `null` | Public URL of OpenCTI used for reference links in Elastic documents (not for API calls). Uses the OpenCTI URL if not set. |
 | ELASTIC_SECURITY_INDICATOR_EXPIRE_TIME | `integer` |  | integer | `90` | Number of days before indicators expire. |
-| ELASTIC_SECURITY_BATCH_SIZE | `integer` |  | integer | `100` | Batch size for bulk operations. |
+| ELASTIC_SECURITY_BATCH_SIZE | `integer` |  | `1 <= x ` | `100` | Batch size for bulk operations. |

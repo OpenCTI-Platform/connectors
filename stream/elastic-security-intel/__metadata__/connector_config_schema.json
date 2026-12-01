@@ -131,6 +131,7 @@
     "ELASTIC_SECURITY_BATCH_SIZE": {
       "default": 100,
       "description": "Batch size for bulk operations.",
+      "minimum": 1,
       "type": "integer"
     }
   },

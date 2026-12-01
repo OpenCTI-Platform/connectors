@@ -164,6 +164,10 @@ def test_settings_should_default_connector_id():
             _without(MINIMAL_VALID_SETTINGS_DICT, "elastic_security", "api_key"),
             id="missing_elastic_security_api_key",
         ),
+        pytest.param(
+            _with(MINIMAL_VALID_SETTINGS_DICT, "elastic_security", "batch_size", 0),
+            id="elastic_security_batch_size_below_one",
+        ),
     ],
 )
 def test_settings_should_raise_when_invalid_input(settings_dict):
