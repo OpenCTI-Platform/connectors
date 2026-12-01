@@ -57,6 +57,7 @@ class LogrhythmConfig(BaseConfigModel):
     )
     ignore_types: ListFromString = Field(
         description="Comma-separated list of entity types to ignore.",
+        default=["label", "marking-definition", "identity"],
     )
 
 

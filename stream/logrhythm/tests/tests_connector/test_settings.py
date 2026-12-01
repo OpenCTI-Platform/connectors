@@ -21,7 +21,6 @@ MINIMAL_VALID_SETTINGS_DICT = {
         "token": "test-logrhythm-token",
         "entity": "Primary Site",
         "list_name": "opencti",
-        "ignore_types": "label,marking-definition,identity",
     },
 }
 
@@ -124,6 +123,11 @@ def test_settings_should_apply_defaults():
     assert settings.connector.live_stream_no_dependencies is True
     assert settings.connector.consumer_count == 10
     assert settings.logrhythm.ssl_verify is True
+    assert settings.logrhythm.ignore_types == [
+        "label",
+        "marking-definition",
+        "identity",
+    ]
     assert settings.metrics.enable is False
     assert settings.metrics.port == 9113
     assert settings.metrics.addr == "0.0.0.0"
@@ -159,9 +163,6 @@ def test_settings_should_default_connector_id():
         pytest.param(_without("logrhythm", "entity"), id="missing_logrhythm_entity"),
         pytest.param(
             _without("logrhythm", "list_name"), id="missing_logrhythm_list_name"
-        ),
-        pytest.param(
-            _without("logrhythm", "ignore_types"), id="missing_logrhythm_ignore_types"
         ),
     ],
 )

@@ -13,7 +13,6 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | LOGRHYTHM_TOKEN | `string` | ✅ | Format: [`password`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) |  | LogRhythm API token used for authentication. |
 | LOGRHYTHM_ENTITY | `string` | ✅ | string |  | LogRhythm entity name owning the lists (from the LogRhythm console or the /identities/ API). |
 | LOGRHYTHM_LIST_NAME | `string` | ✅ | string |  | Base name of the LogRhythm lists: one list is created per observable type (e.g. `opencti` gives `opencti_Url`). |
-| LOGRHYTHM_IGNORE_TYPES | `array` | ✅ | string |  | Comma-separated list of entity types to ignore. |
 | CONNECTOR_NAME | `string` |  | string | `"LogRhythm"` | The name of the connector. |
 | CONNECTOR_SCOPE | `array` |  | string | `["logrhythm"]` | The scope of the connector. |
 | CONNECTOR_LOG_LEVEL | `string` |  | `debug` `info` `warn` `warning` `error` | `"error"` | The minimum level of logs to display. |
@@ -25,6 +24,7 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | CONNECTOR_LIVE_STREAM_RECOVER_ISO_DATE | `string` |  | Format: [`date-time`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) | `null` | ISO 8601 date up to which historical events are replayed when recover is enabled. Leave empty to replay all existing data. Ignored when recover is disabled. Only applied on the connector's first run (no existing state). |
 | CONNECTOR_CONSUMER_COUNT | `integer` |  | integer | `10` | Number of consumer threads used to push data to LogRhythm. |
 | LOGRHYTHM_SSL_VERIFY | `boolean` |  | boolean | `true` | Whether to verify the SSL certificate of the LogRhythm API. |
+| LOGRHYTHM_IGNORE_TYPES | `array` |  | string | `["label", "marking-definition", "identity"]` | Comma-separated list of entity types to ignore. |
 | METRICS_ENABLE | `boolean` |  | boolean | `false` | Whether to expose Prometheus metrics. |
 | METRICS_PORT | `integer` |  | integer | `9113` | Port on which metrics should be exposed. |
 | METRICS_ADDR | `string` |  | string | `"0.0.0.0"` | IP address on which metrics should be exposed. |
