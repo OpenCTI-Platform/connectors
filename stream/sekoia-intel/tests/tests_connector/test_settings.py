@@ -30,7 +30,7 @@ FULL_VALID_SETTINGS_DICT = {
     "connector": {
         "id": "connector-id",
         "name": "Test Connector",
-        "scope": "indicator",
+        "scope": "indicator,report",
         "log_level": "info",
         "live_stream_id": "live-stream-id",
         "live_stream_listen_delete": False,
@@ -82,6 +82,16 @@ def test_settings_should_accept_valid_input(settings_dict):
     )
     assert settings.sekoia_intel.apikey.get_secret_value() == "test-api-key"
     assert settings.sekoia_intel.ioc_collection_uuid == "test-collection-uuid"
+
+
+def test_settings_should_keep_non_default_values():
+    settings = _build_settings(FULL_VALID_SETTINGS_DICT)
+
+    assert settings.connector.name == "Test Connector"
+    assert settings.connector.scope == ["indicator", "report"]
+    assert settings.connector.log_level == "info"
+    assert settings.connector.live_stream_listen_delete is False
+    assert settings.connector.live_stream_no_dependencies is False
 
 
 def test_settings_should_apply_defaults():
