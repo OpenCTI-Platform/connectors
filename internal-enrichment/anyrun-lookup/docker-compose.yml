@@ -9,7 +9,6 @@ services:
 
       # Connector settings.
       - CONNECTOR_ID=ChangeMe # A valid arbitrary `UUIDv4` that must be unique for this connector.
-      - CONNECTOR_TYPE=INTERNAL_ENRICHMENT # A connector type.
       - CONNECTOR_NAME=ANY.RUN TI Lookup # A connector name to be shown in OpenCTI.
       - CONNECTOR_SCOPE=StixFile,Artifact,Domain-Name,Hostname,IPv4-Addr,Url # Supported scope. E. g., `text/html`.
       - CONNECTOR_AUTO=false # Enable/disable auto-enrichment of observables.
