@@ -23,6 +23,7 @@ from pdfminer.pdfpage import PDFPage
 from playwright.async_api import BrowserContext, Page, async_playwright
 from pycti import OpenCTIConnectorHelper
 from settings import ConnectorSettings
+from url_policy import build_checked_opener, usable_proxies
 
 _URL_RE = re.compile(r"^https?://", re.IGNORECASE)
 
@@ -81,6 +82,23 @@ class ImportExternalReferenceConnector:
         # Limit concurrent fetches to worker count
         self._semaphore = asyncio.Semaphore(self.worker_count)
 
+        # Upstream proxy settings (HTTP_PROXY, HTTPS_PROXY, NO_PROXY), honoured by
+        # direct downloads.
+        env_proxies = urllib.request.getproxies_environment()
+        self._proxies = usable_proxies(env_proxies)
+        for scheme in ("http", "https"):
+            if env_proxies.get(scheme) and scheme not in self._proxies:
+                self.helper.connector_logger.warning(
+                    f"Ignoring the {scheme} proxy setting: only http://, https:// "
+                    "and socks4(a)/socks5(h):// proxies are supported, so this "
+                    "traffic goes direct."
+                )
+
+        # Direct downloads go through an opener that checks each destination
+        self._checked_opener = build_checked_opener(
+            ssl.create_default_context(), self._proxies
+        )
+
         self.headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36 Edg/137.0.0.0",
             "Accept-Language": "en-US,en;q=0.9",
@@ -122,9 +140,7 @@ class ImportExternalReferenceConnector:
         self.helper.connector_logger.debug(f"Cache miss: {url}")
         req = urllib.request.Request(url, headers=self.headers)
         try:
-            with urllib.request.urlopen(
-                req, context=ssl.create_default_context(), timeout=180
-            ) as resp:
+            with self._checked_opener.open(req, timeout=180) as resp:
                 length = resp.headers.get("Content-Length")
                 if length and int(length) > self.max_download_size:
                     raise ValueError(f"Content-Length {length} exceeds limit")
