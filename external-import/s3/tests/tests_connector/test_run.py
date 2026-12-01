@@ -212,7 +212,7 @@ def test_process_reports_a_delete_failure_and_closes_the_work_in_error(connector
     connector.helper.api.work.to_processed.assert_called_once()
     work_id, message = connector.helper.api.work.to_processed.call_args.args
     assert work_id == "work-1"
-    assert message.startswith("S3/ACI_Vuln run failed: Deleting file")
+    assert message.startswith("S3 run failed: Deleting file")
     assert connector.helper.api.work.to_processed.call_args.kwargs == {"in_error": True}
 
 
@@ -225,7 +225,7 @@ def test_process_raises_an_unexpected_error_and_closes_the_work_in_error(connect
         connector.process()
 
     connector.helper.api.work.to_processed.assert_called_once_with(
-        "work-1", "S3/ACI_Vuln run failed: queue closed", in_error=True
+        "work-1", "S3 run failed: queue closed", in_error=True
     )
     connector.s3_client.delete_object.assert_not_called()
 
