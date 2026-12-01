@@ -104,7 +104,8 @@
       "type": "string"
     },
     "LOGRHYTHM_LIST_NAME": {
-      "description": "Base name of the LogRhythm lists: one list is created per observable type (e.g. `opencti` gives `opencti_Url`).",
+      "default": "prefix",
+      "description": "Base name of the LogRhythm lists: one list is created per observable type (e.g. `prefix` gives `prefix_Url`).",
       "type": "string"
     },
     "LOGRHYTHM_IGNORE_TYPES": {
@@ -144,8 +145,7 @@
     "CONNECTOR_LIVE_STREAM_ID",
     "LOGRHYTHM_URL",
     "LOGRHYTHM_TOKEN",
-    "LOGRHYTHM_ENTITY",
-    "LOGRHYTHM_LIST_NAME"
+    "LOGRHYTHM_ENTITY"
   ],
   "additionalProperties": true
 }

@@ -53,8 +53,9 @@ class LogrhythmConfig(BaseConfigModel):
     list_name: str = Field(
         description=(
             "Base name of the LogRhythm lists: one list is created per observable "
-            "type (e.g. `opencti` gives `opencti_Url`)."
+            "type (e.g. `prefix` gives `prefix_Url`)."
         ),
+        default="prefix",
     )
     ignore_types: ListFromString = Field(
         description="Comma-separated list of entity types to ignore.",
