@@ -18,7 +18,7 @@ logrhythm:
   token: 'ChangeMe'
   # ssl_verify: false
   entity: 'ChangeMe' # Get identity name from LR console or API request to /identities/
-  list_name: 'ChangeMe' # e.g. opencti
+  # list_name: 'prefix'
   # ignore_types: 'label,marking-definition,identity,organization'
 
 # metrics:

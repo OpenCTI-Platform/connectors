@@ -21,7 +21,6 @@ MINIMAL_VALID_SETTINGS_DICT = {
         "url": "https://logrhythm.example.com:8501/lr-admin-api",
         "token": "test-logrhythm-token",
         "entity": "Primary Site",
-        "list_name": "opencti",
     },
 }
 
@@ -119,6 +118,7 @@ def test_settings_should_apply_defaults():
     assert settings.connector.live_stream_no_dependencies is True
     assert settings.connector.consumer_count == 5
     assert settings.logrhythm.ssl_verify is False
+    assert settings.logrhythm.list_name == "prefix"
     assert settings.logrhythm.ignore_types == [
         "label",
         "marking-definition",
@@ -172,9 +172,6 @@ def test_settings_should_default_connector_id():
         pytest.param(_without("logrhythm", "url"), id="missing_logrhythm_url"),
         pytest.param(_without("logrhythm", "token"), id="missing_logrhythm_token"),
         pytest.param(_without("logrhythm", "entity"), id="missing_logrhythm_entity"),
-        pytest.param(
-            _without("logrhythm", "list_name"), id="missing_logrhythm_list_name"
-        ),
     ],
 )
 def test_settings_should_raise_when_invalid_input(settings_dict):
