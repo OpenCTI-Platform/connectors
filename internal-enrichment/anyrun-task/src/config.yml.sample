@@ -4,7 +4,6 @@ opencti:
 
 connector:
   id: "ChangeMe" # A valid arbitrary `UUIDv4` that must be unique for this connector.
-  type: "INTERNAL_ENRICHMENT" # A connector type.
   name: "ANY.RUN Sandbox" # A connector name to be shown in OpenCTI.
   scope: "StixFile,Url" # Supported scope. E. g., `text/html`.
   auto: false # Enable/disable auto-enrichment of observables
