@@ -4,7 +4,10 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from connector.src.custom.exceptions import GTIConfigurationError
+from connector.src.custom.exceptions import (
+    GTIConfigurationError,
+    GTIReportFetchError,
+)
 from connector.src.octi.connector import Connector
 
 IMPORT_FLAGS = (
@@ -91,6 +94,48 @@ def test_given_one_failing_import_when_callback_then_the_others_still_run() -> N
 
     orchestrator.run_report.assert_awaited_once()
     orchestrator.run_threat_actor.assert_awaited_once()
+
+
+def test_given_a_known_gti_error_when_callback_then_it_is_logged_with_its_details() -> (
+    None
+):
+    """A GTI error is logged with its reason, and closes the works with its type and reason."""
+    connector = _make_connector("import_reports")
+    connector.work_manager = MagicMock()
+    error = GTIReportFetchError(
+        "HTTP 401 Unauthorized", endpoint="/collections", status_code="401"
+    )
+
+    with pytest.raises(GTIReportFetchError):
+        _call(connector, _orchestrator({"import_reports": error}))
+
+    errors = {
+        call.args[0]: call.kwargs.get("meta")
+        for call in connector._logger.error.call_args_list
+    }
+    assert errors["GTI error"] == {"prefix": "[Connector]", "error": str(error)}
+    assert "HTTP 401 Unauthorized" in str(error)
+    assert "Unexpected error" not in errors
+    connector.work_manager.process_all_remaining_works.assert_called_once_with(
+        error_flag=True,
+        error_message=(
+            "GTIReportFetchError: API error at endpoint: "
+            "Error fetching reports: HTTP 401 Unauthorized"
+        ),
+    )
+
+
+def test_given_an_unknown_error_when_callback_then_it_is_logged_as_unexpected() -> None:
+    """An error that is not a GTI error is still logged as unexpected."""
+    connector = _make_connector("import_reports")
+    connector.work_manager = MagicMock()
+
+    with pytest.raises(RuntimeError):
+        _call(connector, _orchestrator({"import_reports": RuntimeError("boom")}))
+
+    errors = [call.args[0] for call in connector._logger.error.call_args_list]
+    assert "Unexpected error" in errors
+    assert "GTI error" not in errors
 
 
 def test_given_an_invalid_configuration_when_callback_then_its_error_is_raised() -> (

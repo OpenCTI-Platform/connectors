@@ -8,6 +8,7 @@ from connector.src.custom.configs.gti_config import GTIConfig
 from connector.src.custom.exceptions.connector_errors.gti_work_processing_error import (
     GTIWorkProcessingError,
 )
+from connector.src.custom.exceptions.gti_base_error import GTIBaseError
 from connector.src.custom.exceptions.gti_configuration_error import (
     GTIConfigurationError,
 )
@@ -130,6 +131,14 @@ class Connector:
                     "error": str(work_err),
                     "work_id": work_id,
                 },
+            )
+            error_flag = True
+            raise
+
+        except GTIBaseError as err:
+            error_message = f"{type(err).__name__}: {str(err)}"
+            self._logger.error(
+                "GTI error", meta={"prefix": LOG_PREFIX, "error": str(err)}
             )
             error_flag = True
             raise
