@@ -21,7 +21,10 @@ class ElasticSecurityIntelConnectorConfig(BaseStreamConnectorConfig):
         default="Elastic Security Intel",
     )
     scope: ListFromString = Field(
-        description="The scope of the connector.",
+        description=(
+            "Not used by this stream connector: the filters of the live stream "
+            "decide which data is sent to Elastic."
+        ),
         default=["elastic-security-intel"],
     )
 
@@ -30,7 +33,7 @@ class ElasticSecurityIntelConfig(BaseConfigModel):
     """Settings specific to the Elastic Security Intel connector."""
 
     url: str = Field(
-        description="Elasticsearch URL for data operations.",
+        description="Elasticsearch URL, for example `https://host:9200`.",
     )
     api_key: SecretStr = Field(
         description="Elasticsearch API key (Base64 encoded id:api_key).",
@@ -70,7 +73,9 @@ class ElasticSecurityIntelConfig(BaseConfigModel):
         default=None,
     )
     batch_size: int = Field(
-        description="Batch size for bulk operations.",
+        description=(
+            "Number of observables per Elasticsearch bulk request (minimum 1)."
+        ),
         default=100,
         ge=1,
     )

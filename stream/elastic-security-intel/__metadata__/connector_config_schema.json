@@ -25,7 +25,7 @@
       "default": [
         "elastic-security-intel"
       ],
-      "description": "The scope of the connector.",
+      "description": "Not used by this stream connector: the filters of the live stream decide which data is sent to Elastic.",
       "items": {
         "type": "string"
       },
@@ -79,7 +79,7 @@
       "type": "string"
     },
     "ELASTIC_SECURITY_URL": {
-      "description": "Elasticsearch URL for data operations.",
+      "description": "Elasticsearch URL, for example `https://host:9200`.",
       "type": "string"
     },
     "ELASTIC_SECURITY_API_KEY": {
@@ -125,7 +125,7 @@
     },
     "ELASTIC_SECURITY_BATCH_SIZE": {
       "default": 100,
-      "description": "Batch size for bulk operations.",
+      "description": "Number of observables per Elasticsearch bulk request (minimum 1).",
       "minimum": 1,
       "type": "integer"
     }
