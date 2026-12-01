@@ -14,9 +14,6 @@ The Elastic Security Intel connector streams threat intelligence from OpenCTI to
   - [Installation](#installation)
     - [Requirements](#requirements)
   - [Configuration variables](#configuration-variables)
-    - [OpenCTI environment variables](#opencti-environment-variables)
-    - [Base connector environment variables](#base-connector-environment-variables)
-    - [Connector extra parameters environment variables](#connector-extra-parameters-environment-variables)
   - [Deployment](#deployment)
     - [Docker Deployment](#docker-deployment)
     - [Manual Deployment](#manual-deployment)
@@ -49,38 +46,7 @@ Key features:
 
 There are a number of configuration options, which are set either in `docker-compose.yml` (for Docker) or in `config.yml` (for manual deployment).
 
-### OpenCTI environment variables
-
-| Parameter     | config.yml | Docker environment variable | Mandatory | Description                                          |
-|---------------|------------|-----------------------------|-----------|------------------------------------------------------|
-| OpenCTI URL   | url        | `OPENCTI_URL`               | Yes       | The URL of the OpenCTI platform.                     |
-| OpenCTI Token | token      | `OPENCTI_TOKEN`             | Yes       | The default admin token set in the OpenCTI platform. |
-
-### Base connector environment variables
-
-| Parameter             | config.yml        | Docker environment variable  | Default                  | Mandatory | Description                                                              |
-|-----------------------|-------------------|------------------------------|--------------------------|-----------|--------------------------------------------------------------------------|
-| Connector ID          | id                | `CONNECTOR_ID`               |                          | Yes       | A unique `UUIDv4` identifier for this connector instance.                |
-| Connector Name        | name              | `CONNECTOR_NAME`             | Elastic Security Intel   | No        | Name of the connector.                                                   |
-| Connector Scope       | scope             | `CONNECTOR_SCOPE`            | elastic-security-intel   | No        | The scope of the connector.                                              |
-| Live Stream ID        | live_stream_id    | `CONNECTOR_LIVE_STREAM_ID`   |                          | Yes       | The Live Stream ID of the stream created in the OpenCTI interface.       |
-| Log Level             | log_level         | `CONNECTOR_LOG_LEVEL`        | info                     | No        | Determines the verbosity of the logs: `debug`, `info`, `warn`, or `error`.|
-
-### Connector extra parameters environment variables
-
-| Parameter                  | config.yml                             | Docker environment variable              | Default                          | Mandatory | Description                                                       |
-|----------------------------|----------------------------------------|------------------------------------------|----------------------------------|-----------|-------------------------------------------------------------------|
-| Elastic URL                | elastic_security.url                   | `ELASTIC_SECURITY_URL`                   |                                  | Yes       | Elasticsearch cluster URL.                                        |
-| Elastic API Key            | elastic_security.api_key               | `ELASTIC_SECURITY_API_KEY`               |                                  | Yes       | API key for Elasticsearch (Base64 encoded id:api_key).            |
-| Elastic client certificate | elastic_security.client_cert           | `ELASTIC_SECURITY_CLIENT_CERT`           |                                  | No        | Path to client certificate file (PEM format)                      |
-| Elastic client key         | elastic_security.client_key            | `ELASTIC_SECURITY_CLIENT_KEY`            |                                  | No        | Path to client key file (PEM format)                              |
-| Kibana URL                 | elastic_security.kibana_url            | `ELASTIC_SECURITY_KIBANA_URL`            |                                  | No        | Kibana URL for SIEM rules (auto-detected from ES URL if not set). |
-| OpenCTI External URL       | elastic_security.opencti_external_url  | `ELASTIC_SECURITY_OPENCTI_EXTERNAL_URL`  |                                  | No        | Public URL for OpenCTI reference links in Elastic docs.           |
-| Verify SSL                 | elastic_security.verify_ssl            | `ELASTIC_SECURITY_VERIFY_SSL`            | true                             | No        | Verify SSL certificates.                                          |
-| CA Certificate             | elastic_security.ca_cert               | `ELASTIC_SECURITY_CA_CERT`               |                                  | No        | Path to CA certificate file.                                      |
-| Index Name                 | elastic_security.index_name            | `ELASTIC_SECURITY_INDEX_NAME`            | logs-ti_custom_opencti.indicator | No        | Threat intelligence index name.                                   |
-| Indicator Expire Time      | elastic_security.indicator_expire_time | `ELASTIC_SECURITY_INDICATOR_EXPIRE_TIME` | 90                               | No        | Days before indicators expire.                                    |
-| Batch Size                 | elastic_security.batch_size            | `ELASTIC_SECURITY_BATCH_SIZE`            | 100                              | No        | Batch size for bulk operations.                                   |
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
 ## Deployment
 
