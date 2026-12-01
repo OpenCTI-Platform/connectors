@@ -3,7 +3,6 @@ from urllib.parse import quote
 
 import stix2
 from anyrun.connectors import LookupConnector
-from config import Config
 from pycti import (
     Identity,
     Indicator,
@@ -12,6 +11,9 @@ from pycti import (
     StixCoreRelationship,
 )
 from settings import ConnectorSettings
+
+# Version sent to the ANY.RUN SDK to identify this integration.
+INTEGRATION_VERSION = "OpenCTI:7.260422.0"
 
 ANYRUN_INDICATOR_TO_MAIN_OBSERVABLE = {
     "relatedDNS": "Domain-Name",
@@ -44,10 +46,9 @@ HASH_ALGORITHM_TO_STIX = {
 
 
 class AnyRunTILookup:
-    def __init__(self, config_obj: Config):
+    def __init__(self):
         self._settings = ConnectorSettings()
         self._helper = OpenCTIConnectorHelper(config=self._settings.to_helper_config())
-        self._config = config_obj
 
         self._identity = stix2.Identity(
             id=Identity.generate_id("ANY.RUN", "organization"),
@@ -355,7 +356,7 @@ class AnyRunTILookup:
         """
         with LookupConnector(
             self._settings.anyrun.api_key.get_secret_value(),
-            integration=self._config.VERSION,
+            integration=INTEGRATION_VERSION,
             enable_requests=True,
         ) as connector:
             connector.check_authorization()
@@ -513,5 +514,5 @@ def _build_observable(
 
 
 if __name__ == "__main__":
-    anyrun_connector = AnyRunTILookup(Config())
+    anyrun_connector = AnyRunTILookup()
     anyrun_connector.mainloop()

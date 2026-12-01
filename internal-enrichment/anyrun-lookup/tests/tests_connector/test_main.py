@@ -4,7 +4,6 @@ from unittest.mock import MagicMock
 import anyrun_lookup
 import pytest
 from anyrun_lookup import AnyRunTILookup
-from config import Config
 from pycti import OpenCTIConnectorHelper
 from settings import ConnectorSettings
 
@@ -74,7 +73,7 @@ def test_connector_is_instantiated(mock_opencti_connector_helper, monkeypatch):
     lookup_connector_class = MagicMock(return_value=lookup_connector)
     monkeypatch.setattr(anyrun_lookup, "LookupConnector", lookup_connector_class)
 
-    connector = AnyRunTILookup(Config())
+    connector = AnyRunTILookup()
 
     assert isinstance(connector._settings, StubConnectorSettings)
     assert connector._helper.connect_id == "connector-id"
