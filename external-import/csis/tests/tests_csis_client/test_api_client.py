@@ -1,9 +1,17 @@
 import gzip
 import json
 from datetime import datetime, timezone
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+import requests
+from connectors_sdk import (
+    ProviderApiAuthorizationError,
+    ProviderApiInvalidResponseError,
+    ProviderApiServerError,
+    ProviderApiTimeoutError,
+)
 from csis_client import CSISAuthError, CSISClient
 from csis_client.api_client import TOKEN_URL
 
@@ -15,71 +23,135 @@ def _token_response(**payload) -> MagicMock:
     )
 
 
-def _feed_response(payload: bytes) -> MagicMock:
+def _feed_response(
+    payload: bytes = b"", status_code: int = 200, url: str = "", text: str = ""
+) -> MagicMock:
     return MagicMock(
-        content=gzip.compress(payload), is_redirect=False, is_permanent_redirect=False
+        content=gzip.compress(payload),
+        status_code=status_code,
+        url=url,
+        text=text,
+        is_redirect=False,
+        is_permanent_redirect=False,
     )
+
+
+class FakeSession:
+    """Answers POST with `token` and each GET with the next of `feed` (last repeats)."""
+
+    def __init__(self) -> None:
+        self.token: Any = _token_response(expires_in=299)
+        self.feed: list[Any] = [_feed_response()]
+        self.calls: list[tuple[str, str, dict]] = []
+
+    def request(self, method: str, url: str, **kwargs) -> Any:
+        self.calls.append((method, url, kwargs))
+        response = self.token if method == "POST" else self._next_feed()
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    def _next_feed(self) -> Any:
+        return self.feed.pop(0) if len(self.feed) > 1 else self.feed[0]
+
+    def calls_for(self, method: str) -> list[tuple[str, str, dict]]:
+        return [call for call in self.calls if call[0] == method]
 
 
 @pytest.fixture
-def client() -> CSISClient:
+def session() -> FakeSession:
+    return FakeSession()
+
+
+@pytest.fixture
+def client(session) -> CSISClient:
     client = CSISClient(client_id="id", client_secret="secret")
-    client.session = MagicMock()
-    client.session.post.return_value = _token_response(expires_in=299)
-    client.session.get.return_value = _feed_response(b"")
+    client.session = session
     return client
 
 
-def test_fetch_feed_parses_ndjson(client) -> None:
+def test_fetch_feed_parses_ndjson(client, session) -> None:
     rows = [{"kind": "domain", "value": "evil.example.com"}, {"kind": "ip"}]
     payload = "\n".join(json.dumps(r) for r in rows) + "\n\n  \n"
-    client.session.get.return_value = _feed_response(payload.encode())
+    session.feed = [_feed_response(payload.encode())]
 
     assert client.fetch_feed("essential") == rows
-    assert client.session.post.call_args.args[0] == TOKEN_URL
-    headers = client.session.get.call_args.kwargs["headers"]
-    assert headers["Authorization"] == "Bearer test-token"
+    [(_, token_url, _)] = session.calls_for("POST")
+    [(_, _, feed_kwargs)] = session.calls_for("GET")
+    assert token_url == TOKEN_URL
+    assert feed_kwargs["headers"]["Authorization"] == "Bearer test-token"
+    assert feed_kwargs["timeout"] == 60
 
 
-def test_fetch_feed_follows_redirect_without_auth_header(client) -> None:
+def test_fetch_feed_follows_redirect_without_auth_header(client, session) -> None:
     redirect = MagicMock(is_redirect=True, headers={"Location": "https://gcs/signed"})
-    client.session.get.side_effect = [redirect, _feed_response(b'{"kind": "ip"}')]
+    session.feed = [redirect, _feed_response(b'{"kind": "ip"}')]
 
     assert client.fetch_feed("essential") == [{"kind": "ip"}]
-    first, second = client.session.get.call_args_list
-    assert first.kwargs["allow_redirects"] is False
-    assert second.args[0] == "https://gcs/signed"
-    assert "headers" not in second.kwargs
+    (_, _, first), (_, second_url, second) = session.calls_for("GET")
+    assert first["allow_redirects"] is False
+    assert second_url == "https://gcs/signed"
+    assert "headers" not in second
 
 
-def test_fetch_feed_raises_eagerly(client) -> None:
-    client.session.get.return_value.raise_for_status.side_effect = RuntimeError("500")
+def test_http_status_maps_to_sdk_error_without_signed_query(client, session) -> None:
+    session.feed = [
+        _feed_response(
+            status_code=403,
+            url="https://storage.googleapis.com/b/feed.gz?X-Goog-Signature=abc",
+            text="<Error>SecurityPolicyViolated</Error>",
+        )
+    ]
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(ProviderApiAuthorizationError) as err:
+        client.fetch_feed("essential")
+
+    assert "SecurityPolicyViolated" in str(err.value)
+    assert "X-Goog-Signature" not in str(err.value)
+
+
+def test_server_error_maps_to_sdk_error(client, session) -> None:
+    session.feed = [_feed_response(status_code=503, url="https://api.csis.com/f")]
+
+    with pytest.raises(ProviderApiServerError):
         client.fetch_feed("essential")
 
 
-def test_token_is_cached_until_expiry(client) -> None:
+def test_timeout_maps_to_sdk_error(client, session) -> None:
+    session.feed = [requests.Timeout("read timed out")]
+
+    with pytest.raises(ProviderApiTimeoutError):
+        client.fetch_feed("essential")
+
+
+def test_non_gzip_feed_is_an_invalid_response(client, session) -> None:
+    response = _feed_response()
+    response.content = b"not gzip"
+    session.feed = [response]
+
+    with pytest.raises(ProviderApiInvalidResponseError):
+        client.fetch_feed("essential")
+
+
+def test_token_is_cached_until_expiry(client, session) -> None:
     client.fetch_feed("essential")
     client.fetch_feed("advanced")
-    assert client.session.post.call_count == 1
+    assert len(session.calls_for("POST")) == 1
 
     client._token_expires_at = datetime(2000, 1, 1, tzinfo=timezone.utc)
     client.fetch_feed("essential")
-    assert client.session.post.call_count == 2
+    assert len(session.calls_for("POST")) == 2
 
 
-def test_token_missing_access_token_raises(client) -> None:
-    client.session.post.return_value = MagicMock(
-        ok=True, json=MagicMock(return_value={})
-    )
+def test_token_missing_access_token_raises(client, session) -> None:
+    session.token = MagicMock(ok=True, json=MagicMock(return_value={}))
 
     with pytest.raises(CSISAuthError):
         client.fetch_feed("essential")
 
 
-def test_token_error_surfaces_response_body(client) -> None:
-    client.session.post.return_value = MagicMock(
+def test_token_error_surfaces_response_body(client, session) -> None:
+    session.token = MagicMock(
         ok=False, status_code=401, text='{"error": "invalid_client"}'
     )
 

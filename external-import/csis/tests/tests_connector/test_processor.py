@@ -4,6 +4,7 @@ from unittest.mock import MagicMock
 import connector.processor as processor_module
 import pytest
 from connector import Converter, FeedProcessor, SnapshotStore
+from connectors_sdk import ProviderApiTimeoutError
 from connectors_sdk.models import DomainName, Malware, Relationship
 from connectors_sdk.models.enums import TLPLevel
 from csis_client import CSISClient
@@ -33,15 +34,26 @@ def test_collect_fetches_every_feed(make_processor, raw_row) -> None:
 
 def test_collect_skips_failing_feed(make_processor, raw_row) -> None:
     processor = make_processor(["essential", "advanced"])
-    processor.client.fetch_feed.side_effect = [RuntimeError("boom"), [raw_row]]
+    processor.client.fetch_feed.side_effect = [
+        ProviderApiTimeoutError("timed out"),
+        [raw_row],
+    ]
 
     assert [feed for feed, _ in processor.collect()] == ["advanced"]
-    processor.logger.error.assert_called_once()
     # SDK logger: details only reach the log as meta=, a positional dict is dropped
-    assert processor.logger.error.call_args.kwargs["meta"] == {
+    assert processor.logger.warning.call_args.kwargs["meta"] == {
         "feed_type": "essential",
-        "error": "boom",
+        "code": "api.timeout",
+        "error": "timed out",
     }
+
+
+def test_collect_lets_unexpected_errors_fail_the_run(make_processor) -> None:
+    processor = make_processor(["essential"])
+    processor.client.fetch_feed.side_effect = RuntimeError("bug")
+
+    with pytest.raises(RuntimeError):
+        list(processor.collect())
 
 
 def test_transform_prefixes_bundle_with_author_and_marking(

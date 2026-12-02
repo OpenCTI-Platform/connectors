@@ -111,18 +111,6 @@
       "description": "Timeout in seconds for each request to the CSIS API.",
       "minimum": 1,
       "type": "integer"
-    },
-    "CSIS_CACHE_DIR": {
-      "default": "/var/lib/opencti-connector-csis",
-      "description": "Directory for the per-feed row fingerprints that let a run send only new or changed IOCs. Mount a volume here to keep them when the container is replaced; without them the next run sends the full feed.",
-      "minLength": 1,
-      "type": "string"
-    },
-    "CSIS_FULL_SYNC_PERIOD": {
-      "default": "P7D",
-      "description": "How often to send the full feed even when nothing changed, as an ISO 8601 duration (e.g. `P7D`). `PT0S` sends the full feed every run.",
-      "format": "duration",
-      "type": "string"
     }
   },
   "required": [
