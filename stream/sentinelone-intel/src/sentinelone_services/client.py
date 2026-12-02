@@ -12,6 +12,15 @@ from sentinelone_connector.settings import ConnectorSettings
 # The suffix to be appended to a base URL for a POST request of IOCs to S1
 IOC_ENDPOINT_URL = "/web/api/v2.1/threat-intelligence/iocs/stix"
 
+# Statuses meaning every following push will fail too: unauthenticated,
+# forbidden and rate limited. They must stop the stream, not be skipped.
+SYSTEMIC_STATUS_CODES = {401, 403, 429}
+
+# 4xx statuses that say nothing about the indicator and may clear on their own:
+# request timeout and rate limited. Together with every 5xx, they are retried
+# with a back-off, then raised if they persist.
+TRANSIENT_STATUS_CODES = {408, 429}
+
 
 # SentinelOne can only accept Patterns with single elements of the types:
 #   - File hashes (MD5, SHA-1, SHA-256)
@@ -162,31 +171,78 @@ class SentinelOneClient:
                     time.sleep(0.2)
                     return True
 
-                elif response.status_code == 429:
+                elif self._is_transient_status(response.status_code):
                     if attempt < request_attempts - 1:
                         delay = self.backoff_delay(backoff_factor, attempt + 1)
                         self.helper.connector_logger.debug(
-                            f"[API] Rate limited, retrying in {delay} seconds"
+                            f"[API] Transient status {response.status_code}, "
+                            f"retrying in {delay} seconds"
                         )
                         time.sleep(delay)
                         continue
                     else:
                         self.helper.connector_logger.warning(
-                            "[API] Rate limited - exhausted all retry attempts"
+                            "[API] Transient status - exhausted all retry attempts"
                         )
 
                 response.raise_for_status()
 
             except requests.RequestException as e:
+                if (
+                    isinstance(e, (requests.ConnectionError, requests.Timeout))
+                    and attempt < request_attempts - 1
+                ):
+                    delay = self.backoff_delay(backoff_factor, attempt + 1)
+                    self.helper.connector_logger.debug(
+                        f"[API] Network error, retrying in {delay} seconds"
+                    )
+                    time.sleep(delay)
+                    continue
                 self.helper.connector_logger.warning(
                     f"[API] Request failed with exception: {e}"
                 )
-                break
+                if self._is_object_level_error(e):
+                    # Only this indicator is rejected: the stream goes on
+                    return False
+                # Systemic error (credentials, quota, outage): let it reach
+                # pycti so the stream stops and resumes from the same position
+                raise
 
         self.helper.connector_logger.warning(
             f"[API] Failed to create Indicator: Request did not succeed after {request_attempts} retries"
         )
         return False
+
+    @staticmethod
+    def _is_transient_status(status_code: int) -> bool:
+        """
+        Tell whether a status is worth retrying with a back-off.
+
+        :param status_code: HTTP status code of the response
+        :return: True for a request timeout, a rate limit or a server error
+        """
+        return status_code in TRANSIENT_STATUS_CODES or status_code >= 500
+
+    @staticmethod
+    def _is_object_level_error(error: requests.RequestException) -> bool:
+        """
+        Tell whether a failed request only concerns the pushed indicator.
+
+        A 4xx response other than the systemic ones (invalid or expired
+        credentials, missing permission, exhausted quota) means SentinelOne
+        rejected this indicator, so the next ones can still succeed.
+
+        :param error: Exception raised by the request
+        :return: True if the error is specific to the indicator
+        """
+        response = getattr(error, "response", None)
+        if response is None or not isinstance(error, requests.HTTPError):
+            return False
+        return (
+            400 <= response.status_code < 500
+            and response.status_code not in SYSTEMIC_STATUS_CODES
+            and response.status_code not in TRANSIENT_STATUS_CODES
+        )
 
     @staticmethod
     def backoff_delay(backoff_factor: int, attempts: int) -> float:
