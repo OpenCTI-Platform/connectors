@@ -177,7 +177,7 @@ def test_domain_mapper_describes_observable_and_indicator(
     # Given a domain mapper with the option enabled
     mapper = _domain_mapper(assessment, enabled=True)
     # When the domain is converted
-    observable, indicator, _ = mapper.to_stix()
+    observable, indicator, *_ = mapper.to_stix()
     # Then both carry the assessment description
     assert observable.x_opencti_description == FULL_DESCRIPTION  # noqa: S101
     assert indicator.description == FULL_DESCRIPTION  # noqa: S101
@@ -188,7 +188,7 @@ def test_domain_mapper_without_option(assessment: GTIAssessment) -> None:
     # Given a domain mapper with the option disabled
     mapper = _domain_mapper(assessment, enabled=False)
     # When the domain is converted
-    observable, indicator, _ = mapper.to_stix()
+    observable, indicator, *_ = mapper.to_stix()
     # Then neither object has a description
     assert "x_opencti_description" not in observable  # noqa: S101
     assert indicator.description is None  # noqa: S101

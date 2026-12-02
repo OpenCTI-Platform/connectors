@@ -9,6 +9,10 @@ from uuid import uuid4
 from connector.src.custom.client_api.inline_relationships import (
     inline_relationships_param,
 )
+from connector.src.custom.client_api.page_fallback import (
+    caused_by_network_error,
+    fetch_page_item_by_item,
+)
 from connector.src.custom.client_api.page_limits import collection_page_limit
 from connector.src.custom.configs.fetcher_config import FETCHER_CONFIGS
 from connector.src.utils.api_engine.aio_http_client import AioHttpClient
@@ -337,6 +341,47 @@ class BaseClientAPI:
 
         return f"Fetched {data_count} {entity_description} from API{page_info}{cursor_info}"
 
+    async def _fetch_page(
+        self, fetcher: Any, params: dict[str, Any]
+    ) -> tuple[Any | None, bool]:
+        """Fetch a page, rebuilt object by object when the network cuts it off.
+
+        Returns:
+            The page, and whether it was rebuilt (see `page_fallback`).
+
+        Raises:
+            The page error, when it is not a network error or the page cannot be
+            listed by object name either.
+
+        """
+        try:
+            return await fetcher.fetch_single(**params), False
+        except Exception as e:
+            if not caused_by_network_error(e):
+                raise
+            page_error = e
+        self.logger.warning(
+            "Page failed on network errors, fetching its objects one at a time",
+            {"prefix": LOG_PREFIX, "endpoint": fetcher.config.endpoint},
+        )
+        page = None
+        try:
+            page = await fetch_page_item_by_item(
+                fetcher,
+                params,
+                self.fetcher_factory,
+                self.config.api_url.unicode_string(),
+                self.logger,
+            )
+        except Exception as fallback_error:
+            self.logger.warning(
+                "Could not list the page by object name",
+                {"prefix": LOG_PREFIX, "error": str(fallback_error)},
+            )
+        if page is None:
+            raise page_error
+        return page, True
+
     async def _paginate_with_cursor(
         self,
         fetcher: Any,
@@ -361,7 +406,7 @@ class BaseClientAPI:
 
         try:
             while True:
-                response = await fetcher.fetch_single(**params)
+                response, rebuilt = await self._fetch_page(fetcher, params)
 
                 if response is None:
                     # Use the child class's LOG_PREFIX if available, otherwise use base LOG_PREFIX
@@ -376,12 +421,18 @@ class BaseClientAPI:
                     break
 
                 data, meta = self._extract_response_data(response)
+                cursor, count = self._extract_meta_info(meta)
 
                 if not data:
+                    # A rebuilt page whose objects were all skipped still has a
+                    # next page.
+                    if rebuilt and cursor:
+                        params["cursor"] = cursor
+                        page_nb += 1
+                        continue
                     break
 
                 data_count = len(data) if isinstance(data, list) else 1
-                cursor, count = self._extract_meta_info(meta)
 
                 if count is not None:
                     total_items = count

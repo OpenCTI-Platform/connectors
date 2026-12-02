@@ -1,29 +1,58 @@
-"""Malware families GTI attributes an IOC to, read from the IOC itself.
+"""Threats GTI attributes an IOC to, read from the IOC itself.
 
 Two sources, neither needing an API call: GTI explanation cards on a malware family
-(e.g. 'Attributed to Mandiant Malware Family', related link PADODOR), and the
-malware configurations GTI extracted from a file (family, implant version,
-campaign IDs). Names are uppercased like the IOC deltas feed does, so they give
-the same Malware ID as the GTI malware family (pycti IDs ignore case).
+or threat actor (e.g. 'Attributed to Mandiant Malware Family', related link
+PADODOR), and the malware configurations GTI extracted from a file (family,
+implant version, campaign IDs). Malware families become Malware and threat actors
+Intrusion Sets, as for the GTI collections. Card links keep the GTI name; the
+lowercase config family names are uppercased, like the IOC deltas feed does.
+pycti IDs ignore case, so both give the object of the GTI collection.
 """
 
 from typing import Any
 
 from connector.src.custom.mappers.description_details import bullet_section
 
+# GTI card collection_type -> STIX type of the threat it attributes the IOC to.
+CARD_THREAT_TYPES = {"malware-family": "malware", "threat-actor": "intrusion-set"}
 
-def _card_evidence(attributes: Any) -> dict[str, list[str]]:
-    """Return the malware families linked by non-benign malware family cards."""
-    evidence: dict[str, list[str]] = {}
+
+class AttributedThreat:
+    """A threat named by the GTI data of an IOC, with the evidence naming it."""
+
+    def __init__(self, stix_type: str, name: str) -> None:
+        """Initialize the threat with no evidence."""
+        self.stix_type = stix_type
+        self.name = name
+        self.evidence: list[str] = []
+
+
+def _add(
+    threats: dict[tuple[str, str], AttributedThreat],
+    stix_type: str,
+    name: str,
+    evidence: str,
+) -> None:
+    """Add evidence to the threat, keyed by type and case-insensitive name."""
+    name = name.strip()
+    threat = threats.setdefault(
+        (stix_type, name.upper()), AttributedThreat(stix_type, name)
+    )
+    threat.evidence.append(evidence)
+
+
+def _add_card_threats(
+    threats: dict[tuple[str, str], AttributedThreat], attributes: Any
+) -> None:
+    """Add the threats linked by non-benign malware family and threat actor cards."""
     cards = getattr(
         getattr(attributes, "gti_assessment", None), "gti_description_cards", None
     )
     for category_cards in (cards or {}).values():
         for card in category_cards or []:
+            stix_type = CARD_THREAT_TYPES.get(str(getattr(card, "collection_type", "")))
             influence = getattr(card, "influence", None)
-            if getattr(card, "collection_type", None) != "malware-family":
-                continue
-            if str(influence).lower() == "benign":
+            if stix_type is None or str(influence).lower() == "benign":
                 continue
             detail = f"GTI explanation card '{getattr(card, 'title', None) or ''}'"
             if influence:
@@ -31,13 +60,13 @@ def _card_evidence(attributes: Any) -> dict[str, list[str]]:
             for link in getattr(card, "related_links", None) or []:
                 target = getattr(link, "url", None)
                 name = getattr(link, "title", None)
-                if name and getattr(target, "object_type", None) == "collection":
-                    evidence.setdefault(name.strip().upper(), []).append(detail)
-    return evidence
+                if name and name.strip():
+                    if getattr(target, "object_type", None) == "collection":
+                        _add(threats, stix_type, name, detail)
 
 
 def _config_detail(config: Any) -> str:
-    """Return 'malware configuration extracted by TOOL (implant version V, ...)'."""
+    """Return 'malware configuration extracted by TOOL (implant version V; ...)'."""
     detail = "malware configuration extracted"
     if tool := getattr(config, "tool", None):
         detail += f" by {tool}"
@@ -60,26 +89,28 @@ def _config_families(attributes: Any) -> list[tuple[str, list[Any]]]:
     ]
 
 
-def attributed_malware(attributes: Any) -> dict[str, list[str]]:
-    """Return the malware families GTI attributes the IOC to, with their evidence.
+def attributed_threats(attributes: Any) -> list[AttributedThreat]:
+    """Return the malware families and intrusion sets GTI attributes the IOC to.
 
     Args:
         attributes: GTI IOC attributes.
 
     Returns:
-        Uppercased family names, in order (cards first), each with the GTI
-        evidence naming it, e.g. "malware configuration extracted by ...".
+        The threats in order, cards first, each once (case-insensitive name),
+        with the GTI evidence naming it, e.g. "malware configuration extracted
+        by ...".
 
     """
     if attributes is None:
-        return {}
-    evidence = _card_evidence(attributes)
+        return []
+    threats: dict[tuple[str, str], AttributedThreat] = {}
+    _add_card_threats(threats, attributes)
     for name, configs in _config_families(attributes):
-        details = [_config_detail(config) for config in configs] or [
+        for detail in [_config_detail(config) for config in configs] or [
             "malware configuration extracted"
-        ]
-        evidence.setdefault(name, []).extend(details)
-    return evidence
+        ]:
+            _add(threats, "malware", name, detail)
+    return list(threats.values())
 
 
 def malware_config_section(attributes: Any) -> str | None:

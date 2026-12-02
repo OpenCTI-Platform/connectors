@@ -122,10 +122,10 @@ def ioc_delta_association_reason(target: Any) -> str:
     )
 
 
-def ioc_malware_attribution_reason(malware: Any, evidence: list[str]) -> str:
-    """Reason for a link from an IOC to a malware family its GTI data names."""
+def ioc_attribution_reason(threat: Any, evidence: list[str]) -> str:
+    """Reason for a link from an IOC to a threat its GTI data attributes it to."""
     return (
-        f"Stated by GTI: the GTI data of this IOC attributes it to {describe(malware)}"
+        f"Stated by GTI: the GTI data of this IOC attributes it to {describe(threat)}"
         + (f" ({'; '.join(evidence)})." if evidence else ".")
     )
 

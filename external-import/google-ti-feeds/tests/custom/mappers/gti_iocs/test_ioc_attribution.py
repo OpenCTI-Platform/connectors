@@ -1,4 +1,4 @@
-"""Tests for the malware families a GTI IOC's own data attributes it to."""
+"""Tests for the malware families and intrusion sets a GTI IOC's data names."""
 
 from typing import Any
 from uuid import uuid4
@@ -9,7 +9,7 @@ from connector.src.custom.mappers.gti_iocs.gti_file_to_stix_file import (
     GTIFileToSTIXFile,
 )
 from connector.src.custom.mappers.gti_iocs.ioc_attribution import (
-    attributed_malware,
+    attributed_threats,
     malware_config_section,
 )
 from connector.src.custom.mappers.relationship_reasons import (
@@ -74,32 +74,53 @@ def _mapper(attributes: FileModel, **options: Any) -> GTIFileToSTIXFile:
     return GTIFileToSTIXFile(file, organization, marking, **options)
 
 
+def _threats(attributes: Any) -> list[tuple[str, str, list[str]]]:
+    return [(t.stix_type, t.name, t.evidence) for t in attributed_threats(attributes)]
+
+
 def test_card_and_config_name_one_malware_family() -> None:
     """A card link and a malware config naming the same family give one entry."""
     # Given a file with a high influence malware family card and its config
     attributes = _attributes([_card("malware-family", "high")], MALWARE_CONFIG)
 
-    # When the attributed malware families are read
-    result = attributed_malware(attributes)
-
+    # When the attributed threats are read
     # Then PADODOR is listed once, with both pieces of evidence
-    assert result == {  # noqa: S101
-        "PADODOR": [
-            "GTI explanation card 'Attributed to Mandiant Malware Family' "
-            "(high influence)",
-            "malware configuration extracted by MANDIANT_BACKSCATTER "
-            "(implant version KingKarton_10; campaign IDs KingKarton)",
-        ]
-    }
+    assert _threats(attributes) == [  # noqa: S101
+        (
+            "malware",
+            "PADODOR",
+            [
+                "GTI explanation card 'Attributed to Mandiant Malware Family' "
+                "(high influence)",
+                "malware configuration extracted by MANDIANT_BACKSCATTER "
+                "(implant version KingKarton_10; campaign IDs KingKarton)",
+            ],
+        )
+    ]
+
+
+def test_threat_actor_card_names_an_intrusion_set() -> None:
+    """A threat actor card attributes the IOC to an intrusion set, GTI name kept."""
+    attributes = _attributes([_card("threat-actor", "medium", "ShinyHunters")])
+    assert _threats(attributes) == [  # noqa: S101
+        (
+            "intrusion-set",
+            "ShinyHunters",
+            [
+                "GTI explanation card 'Attributed to Mandiant Malware Family' "
+                "(medium influence)"
+            ],
+        )
+    ]
 
 
 def test_benign_and_other_cards_are_ignored() -> None:
     """Benign cards and cards on other collection types attribute nothing."""
     attributes = _attributes(
-        [_card("malware-family", "benign"), _card("threat-actor", "high", "UNC1")]
+        [_card("malware-family", "benign"), _card("campaign", "high", "C1")]
     )
-    assert attributed_malware(attributes) == {}  # noqa: S101
-    assert attributed_malware(None) == {}  # noqa: S101
+    assert attributed_threats(attributes) == []  # noqa: S101
+    assert attributed_threats(None) == []  # noqa: S101
 
 
 def test_malware_config_section() -> None:
@@ -157,15 +178,35 @@ def test_observable_only_file_is_still_linked() -> None:
     assert objects[2].relationship_type == "related-to"  # noqa: S101
 
 
-def test_attributed_malware_is_not_linked_to_the_container() -> None:
-    """The report or campaign of the IOC gets no relationship to its malware."""
-    objects = _mapper(_attributes(config=MALWARE_CONFIG)).to_stix()
-    malware = next(obj for obj in objects if obj.type == "malware")
+def test_file_is_linked_to_its_attributed_intrusion_set() -> None:
+    """A threat actor card links the IOC to the GTI threat actor's intrusion set."""
+    # Given a file with a threat actor card
+    objects = _mapper(_attributes([_card("threat-actor", "high", "UNC6240")])).to_stix()
+
+    # Then an UNC6240 intrusion set is created with the GTI threat actor's ID
+    observable, indicator = objects[0], objects[1]
+    intrusion_set = next(obj for obj in objects if obj.type == "intrusion-set")
+    assert intrusion_set.id == pycti.IntrusionSet.generate_id("UNC6240")  # noqa: S101
+    # And the indicator indicates it, the observable is related to it
+    assert {  # noqa: S101
+        (rel.relationship_type, rel.source_ref)
+        for rel in objects
+        if getattr(rel, "target_ref", None) == intrusion_set.id
+    } == {("indicates", indicator.id), ("related-to", observable.id)}
+
+
+def test_attributed_threats_are_not_linked_to_the_container() -> None:
+    """The report or campaign of the IOC gets no relationship to its threats."""
+    attributes = _attributes([_card("threat-actor", "high", "UNC6240")], MALWARE_CONFIG)
+    objects = _mapper(attributes).to_stix()
+    threats = [obj for obj in objects if obj.type in ("malware", "intrusion-set")]
     campaign = Identity(  # pylint: disable=W9101  # it's a test no real ingest
         name="Stand-in container", identity_class="organization"
     )
-    assert (  # noqa: S101
-        BaseIOCMapper.create_relationship(campaign, "related-to", malware) is None
+    assert len(threats) == 2  # noqa: S101
+    assert all(  # noqa: S101
+        BaseIOCMapper.create_relationship(campaign, "related-to", threat) is None
+        for threat in threats
     )
 
 
