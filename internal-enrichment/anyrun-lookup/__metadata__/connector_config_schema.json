@@ -12,7 +12,9 @@
     },
     "OPENCTI_TOKEN": {
       "description": "The API token to connect to OpenCTI.",
-      "type": "string"
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
     },
     "CONNECTOR_NAME": {
       "default": "ANY.RUN task",
@@ -52,16 +54,29 @@
       "description": "Whether the connector should run automatically when an entity is created or updated.",
       "type": "boolean"
     },
+    "CONNECTOR_MAX_TLP": {
+      "description": "The highest TLP of the entities the connector is allowed to enrich. Not checked yet: the connector enriches entities of any TLP.",
+      "enum": [
+        "clear",
+        "white",
+        "green",
+        "amber",
+        "amber+strict",
+        "red"
+      ],
+      "type": "string",
+      "default": null
+    },
     "ANYRUN_API_KEY": {
-      "description": "ANY.RUN TI Lookup API-KEY. See 'Generate API KEY' section in the README file.",
+      "description": "ANY.RUN TI Lookup API-KEY. See the 'Generate API-KEY' section in the README file.",
       "format": "password",
       "type": "string",
       "writeOnly": true
     },
     "ANYRUN_LOOKUP_DEPTH": {
       "default": 90,
-      "type": "integer",
-      "description": "Specify the number of days from the current date for which you want to lookup."
+      "description": "Number of days from the current date for which to look up.",
+      "type": "integer"
     }
   },
   "required": [

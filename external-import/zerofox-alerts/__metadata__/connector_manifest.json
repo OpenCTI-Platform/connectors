@@ -21,6 +21,7 @@
   "subscription_link": "https://www.zerofox.com",
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/zerofox-alerts",
   "manager_supported": true,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-zerofox-alerts",
   "container_type": "EXTERNAL_IMPORT"
