@@ -318,6 +318,25 @@ def test_process_external_reference_raises_browser_errors(
     connector.helper.api.external_reference.add_file.assert_not_called()
 
 
+def test_process_external_reference_adds_url_to_empty_timeout(connector, monkeypatch):
+    """
+    Test that a timeout with no message (the `asyncio.wait_for` deadline) is raised
+    with the URL, so that the reason reported on the work is not blank.
+    """
+    error = asyncio.TimeoutError()
+
+    async def failing_fetch(url, timeout=180):
+        raise error
+
+    monkeypatch.setattr(connector, "_fetch_with_browser", failing_fetch)
+
+    with pytest.raises(asyncio.TimeoutError) as exc_info:
+        _run(connector)
+
+    assert str(exc_info.value) == "Timeout fetching https://example.com/report"
+    assert exc_info.value.__cause__ is error
+
+
 def test_process_external_reference_raises_on_invalid_pdf(connector, monkeypatch):
     """A download that is not a PDF MUST raise instead of returning "Failed: ..."."""
 
