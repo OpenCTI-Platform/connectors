@@ -1,5 +1,6 @@
 """Unit tests for PolySwarmConnector — config, TLP, scope, sandbox providers."""
 
+import copy
 import os
 import sys
 
@@ -516,6 +517,30 @@ class TestSendErrorNoteBundle:
         assert set(note["object_refs"]) <= ids
         _, kwargs = c.helper.send_stix2_bundle.call_args
         assert kwargs.get("cleanup_inconsistent_bundle") is True
+
+    def test_entity_copy_has_no_file_contents(self):
+        c = make_connector()
+        entity = {
+            "type": "artifact",
+            "id": "artifact--00000000-0000-0000-0000-000000000001",
+            "payload_bin": "AAAA",
+            "x_opencti_files": [{"name": "a.bin", "data": "AAAA"}],
+        }
+        original = copy.deepcopy(entity)
+        c.stix_builder.create_error_note = MagicMock(
+            return_value={"type": "note", "id": "note--test"}
+        )
+        c.stix_builder._create_author = MagicMock(
+            return_value={"type": "identity", "id": "identity--ps"}
+        )
+
+        c._send_error_note(entity, "Test", "detail", [])
+
+        objects = c.helper.stix2_create_bundle.call_args[0][0]
+        sent = next(o for o in objects if o["id"] == entity["id"])
+        assert "payload_bin" not in sent
+        assert "x_opencti_files" not in sent
+        assert entity == original
 
     def test_entity_without_id_is_not_added(self):
         c = make_connector()
