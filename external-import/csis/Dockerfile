@@ -18,4 +18,8 @@ RUN pip3 install --no-cache-dir -r requirements.txt && \
 RUN mkdir -p /var/lib/opencti-connector-csis && \
     chmod 1777 /var/lib/opencti-connector-csis
 
+# No root at runtime
+RUN adduser -D -H -u 10001 connector
+USER connector
+
 ENTRYPOINT ["python", "main.py"]
