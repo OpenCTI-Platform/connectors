@@ -26,7 +26,7 @@ CSIS CDF provides two curated feeds of high-confidence malicious domains and IP 
 | `essential` | ~24,000        | `kind`, `value`, `first_seen`, `confidence_score`, `malware`        |
 | `advanced`  | ~44,000        | All of the above, plus `category` and `threat_actors`               |
 
-Each run downloads the full snapshot of every configured feed; no state is kept between runs.
+Each run downloads the full snapshot of every configured feed and sends only the IOCs that are new or changed since the last run, with a periodic full send (see [Changes-only runs](#changes-only-runs)).
 
 ## Installation
 
