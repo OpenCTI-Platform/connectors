@@ -14,4 +14,8 @@ WORKDIR /opt/opencti-connector-csis
 RUN pip3 install --no-cache-dir -r requirements.txt && \
     apk del git build-base
 
+# Row fingerprints for changes-only runs (CSIS_CACHE_DIR); writable by any UID
+RUN mkdir -p /var/lib/opencti-connector-csis && \
+    chmod 1777 /var/lib/opencti-connector-csis
+
 ENTRYPOINT ["python", "main.py"]
