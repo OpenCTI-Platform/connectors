@@ -23,19 +23,29 @@ MARKDOWN_PATTERNS = tuple(
 HTML_LITERAL_PATTERN = re.compile(
     r"<(code|pre)\b[^>]*>.*?</\1\s*>", re.IGNORECASE | re.DOTALL
 )
+# Opening or closing tag of the HTML elements GTI text fields use.
+HTML_TAG_PATTERN = re.compile(
+    r"</?(?:a|p|div|span|br|hr|b|strong|i|em|u|s|ul|ol|li|h[1-6]|table|thead|tbody"
+    r"|tr|td|th|blockquote|code|pre|img|sup|sub)\b[^>]*>",
+    re.IGNORECASE,
+)
 MARKDOWN_EXTENSIONS = ["tables", "fenced_code", "sane_lists"]
 
 
-def is_html(text: str) -> bool:
-    """Return whether the text is HTML without Markdown syntax.
+def has_markdown_syntax(text: str) -> bool:
+    """Return whether the text has Markdown syntax outside HTML code and pre tags."""
+    prose = HTML_LITERAL_PATTERN.sub("", text)
+    return any(pattern.search(prose) for pattern in MARKDOWN_PATTERNS)
 
-    The content of HTML code and preformatted elements is ignored.
-    """
+
+def is_html(text: str) -> bool:
+    """Return whether the text is wrapped in HTML tags, without Markdown syntax."""
     stripped = text.strip()
-    if not (stripped.startswith("<") and stripped.endswith(">")):
-        return False
-    prose = HTML_LITERAL_PATTERN.sub("", stripped)
-    return not any(pattern.search(prose) for pattern in MARKDOWN_PATTERNS)
+    return (
+        stripped.startswith("<")
+        and stripped.endswith(">")
+        and not has_markdown_syntax(stripped)
+    )
 
 
 def markdown_to_html(text: str | None) -> str:

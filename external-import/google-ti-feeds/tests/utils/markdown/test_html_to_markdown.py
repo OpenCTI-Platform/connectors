@@ -43,6 +43,27 @@ def test_html_with_wildcard_iocs_in_code_is_converted() -> None:
     assert result == "Blocks `*.evil.com` and `*.bad.net/*`"  # noqa: S101
 
 
+def test_html_fragment_without_opening_tag_is_converted() -> None:
+    """Prose with links and a stray closing </p>, as GTI sends it, becomes Markdown."""
+    # Given an analyst comment that starts with text and ends with </p>
+    gui = "https://www.virustotal.com/gui/collection/"
+    text = (
+        f'GTIG tracks <a href="{gui}threat-actor--d4fd">ShinyHunters</a> under '
+        f'<a href="{gui}threat-actor--2930">UNC6240</a>.\n\n'
+        "GTIG assesses this report to be Plausible.</p>"
+    )
+
+    # When converted
+    result = html_to_markdown(text)
+
+    # Then the links are Markdown links, the paragraphs kept and no tag left
+    assert result == (  # noqa: S101
+        f"GTIG tracks [ShinyHunters]({gui}threat-actor--d4fd) under "
+        f"[UNC6240]({gui}threat-actor--2930).\n\n"
+        "GTIG assesses this report to be Plausible."
+    )
+
+
 @pytest.mark.parametrize("text", [None, "", "   "])
 def test_empty_text(text: str | None) -> None:
     """Empty values are returned as an empty or unchanged string."""
