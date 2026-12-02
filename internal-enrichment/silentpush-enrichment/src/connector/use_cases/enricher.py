@@ -162,28 +162,28 @@ class Enricher:
             try:
                 certificate = X509Certificate(
                     hashes=(
-                         {HashAlgorithm.SHA1: normalized_hash}
-                         if normalized_hash
-                         else None
+                        {HashAlgorithm.SHA1: normalized_hash}
+                        if normalized_hash
+                        else None
                     ),
                     serial_number=serial_number,
                     signature_algorithm="sha1",
                     issuer=ssl_data.get("ssl.issuer.organization"),
                     validity_not_before=(
-                         datetime.fromisoformat(not_before)
-                         if not_before is not None
-                         else None
-                     ),
+                        datetime.fromisoformat(not_before)
+                        if not_before is not None
+                        else None
+                    ),
                     validity_not_after=(
-                         datetime.fromisoformat(not_after)
-                         if not_after is not None
-                         else None
-                     ),
+                        datetime.fromisoformat(not_after)
+                        if not_after is not None
+                        else None
+                    ),
                 )
             except (InvalidValueError, ValueError, TypeError, AttributeError) as err:
                 self.helper.connector_logger.warning(
-                     "Skipping invalid certificate",
-                     meta={"serial_number": serial_number, "error": str(err)},
+                    "Skipping invalid certificate",
+                    meta={"serial_number": serial_number, "error": str(err)},
                 )
                 continue
             self.add_target_and_relationship(

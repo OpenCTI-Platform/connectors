@@ -31,7 +31,9 @@ class SilentpushClient:
 
     def ping(self):
         try:
-            response = self.session.get(f"{self.base_url}me/", verify=self.verify, timeout=(10, 30))
+            response = self.session.get(
+                f"{self.base_url}me/", verify=self.verify, timeout=(10, 30)
+            )
             response.raise_for_status()
             self.helper.connector_logger.debug(
                 f"[API] HTTP GET request /me \n{response.json()}"
@@ -51,7 +53,7 @@ class SilentpushClient:
         try:
             method = "POST" if payload else "GET"
             response = self.session.request(
-                method, api_url, json=payload, verify=self.verify
+                method, api_url, json=payload, verify=self.verify, timeout=(10, 30)
             )
             self.helper.connector_logger.info(
                 f"[API] HTTP {method} request",
