@@ -7,6 +7,7 @@ import pytest
 from crowdstrike_feeds_connector.actor import importer as actor_importer_module
 from crowdstrike_feeds_connector.actor.importer import ActorImporter
 from crowdstrike_feeds_services.client.actors import ActorsAPI
+from crowdstrike_feeds_services.client.reports import ReportsAPI
 from crowdstrike_feeds_services.client.vulnerabilities import VulnerabilitiesAPI
 from crowdstrike_feeds_services.utils import CrowdStrikeAPIError
 
@@ -92,3 +93,8 @@ def test_should_skip_invalid_ttp_entries_when_building_actor_attack_patterns(
     assert result == ["T1190"]
     importer.helper.log_warning.assert_called_once()
     importer.helper.connector_logger.error.assert_not_called()
+
+
+def test_should_raise_api_error_when_report_entities_return_http_error():
+    with pytest.raises(CrowdStrikeAPIError, match=r"^Server error \(500\)$"):
+        _api(ReportsAPI).get_report_entities(["x"], ["__full__"])
