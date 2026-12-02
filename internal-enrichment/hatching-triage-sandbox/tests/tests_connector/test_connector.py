@@ -734,3 +734,259 @@ class TestProcessMessageChecks:
 
         assert connector._process_message(self._data([], "StixFile")) == "done"
         connector._process_observable.assert_called_once()
+
+
+class TestProcessFileUrlType:
+    """Test URL observable processing."""
+
+    def test_submits_url_when_no_analysis_found(self, connector):
+        """Should submit URL for analysis when no existing analysis found."""
+        observable = {
+            "entity_type": "Url",
+            "observable_value": "https://example.com/malware",
+            "objectMarking": [],
+        }
+        connector._search_for_analysis = MagicMock(return_value=None)
+        connector._submit_sample = MagicMock(return_value="sample-123")
+        connector.triage_client.overview_report.return_value = {}
+        connector._process_overview_report = MagicMock(return_value="enriched")
+
+        result = connector._process_file(observable, "url")
+
+        assert result == "enriched"
+        connector._search_for_analysis.assert_called_once_with(
+            "url:https://example.com/malware"
+        )
+        connector._submit_sample.assert_called_once_with(
+            url="https://example.com/malware"
+        )
+
+    def test_reuses_url_analysis_when_found(self, connector):
+        """Should reuse existing URL analysis without submitting new sample."""
+        observable = {
+            "entity_type": "Url",
+            "observable_value": "https://example.com/malware",
+            "objectMarking": [],
+        }
+        connector._search_for_analysis = MagicMock(return_value="sample-456")
+        connector.triage_client.overview_report.return_value = {}
+        connector._process_overview_report = MagicMock(return_value="enriched")
+
+        result = connector._process_file(observable, "url")
+
+        assert result == "enriched"
+        connector._search_for_analysis.assert_called_once_with(
+            "url:https://example.com/malware"
+        )
+        connector._process_overview_report.assert_called_once_with(
+            observable, {}, "sample-456", "url"
+        )
+
+
+class TestProcessOverviewReportWithTargets:
+    """Test domain and IP processing in overview reports."""
+
+    def test_skips_private_and_reserved_ips(self, connector):
+        """Should skip non-global IPs (RFC1918, loopback) and Google DNS."""
+        observable = {
+            "id": "observable-id",
+            "standard_id": "ipv4-addr--1f8c3b2e-3c9a-4c55-9f53-6b1f1a2d4e01",
+        }
+        overview_dict = {
+            "analysis": {},
+            "targets": [
+                {
+                    "iocs": {
+                        "ips": ["192.168.1.1", "8.8.8.8", "8.8.4.4", "1.2.3.4"],
+                        "domains": [],
+                    }
+                }
+            ],
+        }
+        connector.identity = "identity--7b8c3a1e-2d4f-4e6a-9b1c-3d5e7f9a1b2c"
+        connector._send_bundle = MagicMock(return_value="sent")
+
+        result = connector._process_overview_report(
+            observable, overview_dict, "sample-123", "ipv4-addr"
+        )
+
+        # Only 1.2.3.4 should be added (1.2.3.4 is global and not Google DNS)
+        bundle_objects = connector._send_bundle.call_args.args[0]
+        ipv4_objects = [
+            o
+            for o in bundle_objects
+            if hasattr(o, "value") and hasattr(o, "type") and "ipv4" in o.type.lower()
+        ]
+
+        assert len(ipv4_objects) == 1
+        assert ipv4_objects[0].value == "1.2.3.4"
+        assert result == "sent"
+
+    def test_domain_relationships_for_different_observable_types(self, connector):
+        """Domains use 'communicates-with' for artifacts/files, 'related-to' for others."""
+        # Test for artifact/stixfile entity type (should use 'communicates-with')
+        observable = {
+            "id": "observable-id",
+            "standard_id": "artifact--1f8c3b2e-3c9a-4c55-9f53-6b1f1a2d4e01",
+        }
+        overview_dict = {
+            "analysis": {},
+            "targets": [
+                {
+                    "iocs": {
+                        "domains": ["malware.com"],
+                        "ips": [],
+                    }
+                }
+            ],
+        }
+        connector.identity = "identity--7b8c3a1e-2d4f-4e6a-9b1c-3d5e7f9a1b2c"
+        connector._send_bundle = MagicMock(return_value="sent")
+
+        result = connector._process_overview_report(
+            observable, overview_dict, "sample-123", "artifact"
+        )
+
+        bundle_objects = connector._send_bundle.call_args.args[0]
+        relationships = [o for o in bundle_objects if hasattr(o, "relationship_type")]
+
+        assert len(relationships) == 1
+        assert relationships[0].relationship_type == "communicates-with"
+
+
+class TestProcessMessageUnsupportedType:
+    """Test error handling for unsupported entity types."""
+
+    def test_raises_for_unsupported_entity_type(self, connector):
+        """Should raise ValueError for entity types other than artifact/stixfile/url."""
+        observable = {
+            "entity_type": "Domain",  # Domain is not supported
+            "observable_value": "example.com",
+            "objectMarking": [],
+        }
+        data = {
+            "enrichment_entity": observable,
+            "stix_objects": [],
+            "event_type": "enrichment",
+        }
+
+        with pytest.raises(ValueError, match="not a supported entity type"):
+            connector._process_message(data)
+
+    def test_playbook_fallback_for_unsupported_type(self, connector):
+        """Should send empty bundle for playbook messages with unsupported types."""
+        observable = {
+            "entity_type": "IPv6-Addr",  # Unsupported
+            "observable_value": "2001:db8::1",
+            "objectMarking": [],
+        }
+        stix_objects = [MagicMock(type="ipv6-addr", value="2001:db8::1")]
+        data = {
+            "enrichment_entity": observable,
+            "stix_objects": stix_objects,
+            # No event_type means it's from a playbook
+        }
+        connector._send_bundle = MagicMock(return_value="sent")
+
+        result = connector._process_message(data)
+
+        # Should send the original stix_objects as a fallback
+        connector._send_bundle.assert_called_once_with(stix_objects)
+
+
+class TestProcessOverviewReportEmptyTargets:
+    """Test handling of empty or missing data structures."""
+
+    def test_handles_empty_targets_list(self, connector):
+        """Should handle when targets list is empty without crashing."""
+        observable = {
+            "id": "observable-id",
+            "standard_id": "artifact--4cb2c4c1-7a3c-4e2b-9a8e-3c6f7f1b2d10",
+        }
+        overview_dict = {
+            "analysis": {},
+            "targets": [],  # Empty targets list
+        }
+        connector.identity = "identity--7b8c3a1e-2d4f-4e6a-9b1c-3d5e7f9a1b2c"
+        connector._send_bundle = MagicMock(return_value="Nothing to attach")
+
+        # Should not crash when trying to access domains[0]
+        result = connector._process_overview_report(
+            observable, overview_dict, "sample-123", "artifact"
+        )
+
+        # Either no bundle sent or empty bundle
+        assert result == "Nothing to attach"
+
+    def test_handles_targets_without_iocs(self, connector):
+        """Should handle targets that have no iocs key."""
+        observable = {
+            "id": "observable-id",
+            "standard_id": "artifact--4cb2c4c1-7a3c-4e2b-9a8e-3c6f7f1b2d10",
+        }
+        overview_dict = {
+            "analysis": {},
+            "targets": [
+                {
+                    # No 'iocs' key
+                    "other_field": "value"
+                }
+            ],
+        }
+        connector.identity = "identity--7b8c3a1e-2d4f-4e6a-9b1c-3d5e7f9a1b2c"
+        connector._send_bundle = MagicMock(return_value="Nothing to attach")
+
+        # Should not crash when iocs key is missing
+        result = connector._process_overview_report(
+            observable, overview_dict, "sample-123", "artifact"
+        )
+
+        assert result == "Nothing to attach"
+
+
+class TestBuildReportUrlVariants:
+    """Test URL building with edge cases."""
+
+    @pytest.mark.parametrize(
+        "base_url,sample_id,expected",
+        [
+            # IPv6 addresses
+            ("https://[::1]/api", "sample-123", "https://[::1]/sample-123/"),
+            (
+                "https://[2001:db8::1]:8443/api",
+                "sample-123",
+                "https://[2001:db8::1]:8443/sample-123/",
+            ),
+            # No port
+            ("https://tria.ge/api", "sample-123", "https://tria.ge/sample-123/"),
+        ],
+    )
+    def test_build_report_url_edge_cases(self, connector, base_url, sample_id, expected):
+        """Should correctly parse and rebuild URLs with IPv6 and ports."""
+        connector.base_url = base_url
+        result = connector._build_report_url(sample_id)
+        assert result == expected
+
+
+class TestIpv4Detection:
+    """Test IPv4 address detection logic."""
+
+    @pytest.mark.parametrize(
+        "value,expected",
+        [
+            ("192.168.1.1", True),
+            ("1.2.3.4", True),
+            ("255.255.255.255", True),
+            ("0.0.0.0", True),
+            ("256.1.1.1", False),  # Invalid
+            ("1.2.3", False),  # Incomplete
+            ("1.2.3.4.5", False),  # Too many octets
+            ("1.2.3.a", False),  # Non-numeric
+            ("1.2.3.256", False),  # Octet > 255
+            ("1.2.-1.4", False),  # Negative octet
+        ],
+    )
+    def test_is_ipv4_address_validation(self, connector, value, expected):
+        """_is_ipv4_address should correctly validate IPv4 format."""
+        result = connector._is_ipv4_address(value)
+        assert result == expected
