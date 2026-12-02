@@ -20,6 +20,7 @@
   "subscription_link": "https://www.atlassian.com/software/jira",
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/stream/jira",
   "manager_supported": true,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-jira",
   "container_type": "STREAM"

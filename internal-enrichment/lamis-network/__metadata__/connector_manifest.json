@@ -21,6 +21,7 @@
   "subscription_link": null,
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/lamis-network",
   "manager_supported": false,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-lamis-network",
   "container_type": "INTERNAL_ENRICHMENT"
