@@ -51,6 +51,8 @@ Connector-specific options:
 | TLP level                 | `csis.tlp_level`               | `CSIS_TLP_LEVEL`               | No        | `amber`    | `clear`, `white`, `green`, `amber`, `amber+strict` or `red`.        |
 | Minimum confidence score  | `csis.min_confidence_score`    | `CSIS_MIN_CONFIDENCE_SCORE`    | No        | `0`        | IOCs with a CSIS `confidence_score` (0-100) below this are skipped. |
 | Request timeout (seconds) | `csis.request_timeout_seconds` | `CSIS_REQUEST_TIMEOUT_SECONDS` | No        | `60`       | Timeout for each request to the CSIS API.                           |
+| Cache directory           | `csis.cache_dir`               | `CSIS_CACHE_DIR`               | No        | `/var/lib/opencti-connector-csis` | Where the last run's row fingerprints are kept (see [Changes-only runs](#changes-only-runs)). |
+| Full sync period          | `csis.full_sync_period`        | `CSIS_FULL_SYNC_PERIOD`        | No        | `P7D`      | How often to send the full feed regardless; `PT0S` sends it every run. |
 
 `CONNECTOR_DURATION_PERIOD` defaults to `PT6H`.
 
@@ -109,6 +111,18 @@ For every IOC row:
 All objects are created by the `CSIS Cyber Data Feed (CDF)` organization and carry the configured TLP marking.
 
 Objects are sent in bundles of about 5,000. Each bundle includes every Malware and Intrusion-Set it references, so bundles can be processed independently.
+
+### Changes-only runs
+
+CSIS publishes each feed as a full snapshot, so most rows are the same from one run to the next. The connector keeps a fingerprint of every row it sent, per feed, in `CSIS_CACHE_DIR`, and on the next run sends only rows that are new or whose fields changed (value, confidence, first seen, malware, category, threat actors). Each run logs how many rows were new, changed, unchanged and removed.
+
+The full feed is sent instead when:
+
+- there are no fingerprints yet (first run, or the container was replaced without a volume on `CSIS_CACHE_DIR`), or they can't be read
+- the TLP level changed since they were written
+- the last full send is older than `CSIS_FULL_SYNC_PERIOD` (default 7 days), so anything lost or deleted in OpenCTI comes back
+
+Fingerprints are written only after a feed's last bundle has been sent, so a failed run is repeated in full. Mount a volume on `CSIS_CACHE_DIR` to keep them across container replacements; without one, the first run after a replacement sends the full feed. IOCs that drop out of the feed are counted as removed but are not changed in OpenCTI.
 
 ## Debugging
 

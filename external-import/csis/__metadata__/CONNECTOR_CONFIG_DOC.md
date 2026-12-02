@@ -19,3 +19,5 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | CSIS_TLP_LEVEL | `string` |  | `clear` `white` `green` `amber` `amber+strict` `red` | `"amber"` | TLP marking applied to every object this connector creates. |
 | CSIS_MIN_CONFIDENCE_SCORE | `integer` |  | `0 <= x <= 100` | `0` | Minimum CSIS `confidence_score` (0-100) an IOC must have to be ingested. |
 | CSIS_REQUEST_TIMEOUT_SECONDS | `integer` |  | `1 <= x ` | `60` | Timeout in seconds for each request to the CSIS API. |
+| CSIS_CACHE_DIR | `string` |  | string | `"/var/lib/opencti-connector-csis"` | Directory for the per-feed row fingerprints that let a run send only new or changed IOCs. Mount a volume here to keep them when the container is replaced; without them the next run sends the full feed. |
+| CSIS_FULL_SYNC_PERIOD | `string` |  | Format: [`duration`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) | `"P7D"` | How often to send the full feed even when nothing changed, as an ISO 8601 duration (e.g. `P7D`). `PT0S` sends the full feed every run. |

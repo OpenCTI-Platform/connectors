@@ -72,6 +72,18 @@ class CSISConfig(BaseConfigModel):
         default=60,
         ge=1,
     )
+    cache_dir: str = Field(
+        description="Directory for the per-feed row fingerprints that let a run send "
+        "only new or changed IOCs. Mount a volume here to keep them when the "
+        "container is replaced; without them the next run sends the full feed.",
+        default="/var/lib/opencti-connector-csis",
+        min_length=1,
+    )
+    full_sync_period: timedelta = Field(
+        description="How often to send the full feed even when nothing changed, as "
+        "an ISO 8601 duration (e.g. `P7D`). `PT0S` sends the full feed every run.",
+        default=timedelta(days=7),
+    )
 
 
 class ConnectorSettings(BaseConnectorSettings):

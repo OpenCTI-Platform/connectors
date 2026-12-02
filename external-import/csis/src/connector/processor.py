@@ -1,8 +1,10 @@
 """Fetch each configured CSIS CDF feed and stream it to OpenCTI in bundles."""
 
 from collections.abc import Generator
+from datetime import datetime, timedelta, timezone
 
 from connector.converter import Converter
+from connector.snapshot import Snapshot, SnapshotStore, row_fingerprint, row_key
 from connectors_sdk import BaseDataProcessor
 from connectors_sdk.models import BaseIdentifiedObject
 from csis_client import CSISClient, CSISIndicatorRow
@@ -23,11 +25,16 @@ class FeedProcessor(BaseDataProcessor):
         converter: Converter,
         feed_types: list[str],
         min_confidence_score: int = 0,
+        snapshots: SnapshotStore | None = None,
+        full_sync_period: timedelta = timedelta(0),
     ) -> None:
         self.client = client
         self.converter = converter
         self.feed_types = feed_types
         self.min_confidence_score = min_confidence_score
+        # None: every run sends the whole feed
+        self.snapshots = snapshots
+        self.full_sync_period = full_sync_period
 
     def collect(self) -> Generator[Feed, None, None]:
         """Yield `(feed_type, rows)`; a failing feed is logged and skipped."""
@@ -50,6 +57,47 @@ class FeedProcessor(BaseDataProcessor):
             self.work_name = f"CSIS Cyber Data Feed - {feed_type}"
             yield from self._batches(feed_type, rows)
 
+    def _previous(self, feed_type: str, now: datetime) -> Snapshot | None:
+        """Last run's snapshot to diff against, or None when a full import is due."""
+        if self.snapshots is None:
+            return None
+        try:
+            previous = self.snapshots.load(feed_type)
+        except (OSError, ValueError, KeyError, TypeError) as err:
+            self.logger.warning(
+                "Unreadable CSIS feed snapshot, sending the full feed.",
+                {"feed_type": feed_type, "error": str(err)},
+            )
+            return None
+        if previous is None:
+            self.logger.info(
+                "No previous CSIS feed snapshot, sending the full feed.",
+                {"feed_type": feed_type},
+            )
+            return None
+        if now - previous.full_sync_at >= self.full_sync_period:
+            self.logger.info(
+                "Periodic full sync due, sending the full feed.",
+                {
+                    "feed_type": feed_type,
+                    "last_full_sync": previous.full_sync_at.isoformat(),
+                },
+            )
+            return None
+        return previous
+
+    def _save(self, feed_type: str, snapshot: Snapshot) -> None:
+        # A failed write costs a full import next run, so don't fail this one.
+        if self.snapshots is None:
+            return
+        try:
+            self.snapshots.save(feed_type, snapshot)
+        except OSError as err:
+            self.logger.warning(
+                "Could not save CSIS feed snapshot; the next run sends the full feed.",
+                {"feed_type": feed_type, "error": str(err)},
+            )
+
     def _batches(
         self, feed_type: str, rows: list[dict]
     ) -> Generator[list[BaseIdentifiedObject], None, None]:
@@ -57,6 +105,11 @@ class FeedProcessor(BaseDataProcessor):
         # keeping every bundle self-contained (no refs to objects in other bundles).
         batch: dict[str, BaseIdentifiedObject] = {}
         processed = skipped = 0
+        now = datetime.now(timezone.utc)
+        previous = self._previous(feed_type, now)
+        sent_before = set(previous.rows.values()) if previous else set()
+        current: dict[str, str] = {}
+        counts = {"new": 0, "changed": 0, "unchanged": 0}
 
         for raw_row in rows:
             try:
@@ -72,9 +125,17 @@ class FeedProcessor(BaseDataProcessor):
                 continue
             if row.confidence_score < self.min_confidence_score:
                 continue
+            processed += 1
+
+            key, fingerprint = row_key(row), row_fingerprint(row)
+            current[key] = fingerprint
+            if previous is not None:
+                if fingerprint in sent_before:
+                    counts["unchanged"] += 1
+                    continue
+                counts["changed" if key in previous.rows else "new"] += 1
 
             batch.update((obj.id, obj) for obj in self.converter.from_row(row))
-            processed += 1
             if len(batch) >= BATCH_SIZE:
                 yield self.converter.bootstrap_objects + list(batch.values())
                 batch = {}
@@ -82,7 +143,22 @@ class FeedProcessor(BaseDataProcessor):
         if batch:
             yield self.converter.bootstrap_objects + list(batch.values())
 
-        self.logger.info(
-            "CSIS feed processed.",
-            {"feed_type": feed_type, "processed": processed, "skipped": skipped},
+        # Reached only once every bundle above has been handed to send()
+        self._save(
+            feed_type,
+            Snapshot(
+                rows=current,
+                full_sync_at=previous.full_sync_at if previous else now,
+            ),
         )
+
+        meta = {"feed_type": feed_type, "processed": processed, "skipped": skipped}
+        if previous is None:
+            meta["mode"] = "full"
+        else:
+            meta |= {
+                "mode": "changes only",
+                **counts,
+                "removed": len(previous.rows.keys() - current.keys()),
+            }
+        self.logger.info("CSIS feed processed.", meta)

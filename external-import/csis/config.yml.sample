@@ -16,3 +16,5 @@ csis:
   # tlp_level: 'amber' # 'clear', 'white', 'green', 'amber', 'amber+strict', 'red'
   # min_confidence_score: 0
   # request_timeout_seconds: 60
+  # cache_dir: '/var/lib/opencti-connector-csis' # mount a volume here to keep changes-only runs across container replacements
+  # full_sync_period: 'P7D' # 'PT0S' sends the full feed every run

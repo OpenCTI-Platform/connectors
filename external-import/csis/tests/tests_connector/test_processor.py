@@ -1,9 +1,10 @@
+from datetime import timedelta
 from unittest.mock import MagicMock
 
 import connector.processor as processor_module
 import pytest
-from connector import Converter, FeedProcessor
-from connectors_sdk.models import Malware, Relationship
+from connector import Converter, FeedProcessor, SnapshotStore
+from connectors_sdk.models import DomainName, Malware, Relationship
 from connectors_sdk.models.enums import TLPLevel
 from csis_client import CSISClient
 
@@ -93,3 +94,109 @@ def test_transform_batches_are_self_contained(
         ids = {o.id for o in bundle}
         for rel in (o for o in bundle if isinstance(o, Relationship)):
             assert rel.source.id in ids and rel.target.id in ids
+
+
+# --- Changes-only runs (local snapshot) ---
+
+
+@pytest.fixture
+def make_diff_processor(make_processor, tmp_path):
+    def _make(full_sync_period: timedelta = timedelta(days=7)) -> FeedProcessor:
+        processor = make_processor(["advanced"])
+        processor.snapshots = SnapshotStore(str(tmp_path), settings_key="tlp=amber")
+        processor.full_sync_period = full_sync_period
+        return processor
+
+    return _make
+
+
+def _run(processor: FeedProcessor, rows: list[dict]) -> list[str]:
+    """Observable values sent by one run."""
+    bundles = list(processor.transform(iter([("advanced", rows)])))
+    return sorted(
+        o.value for bundle in bundles for o in bundle if isinstance(o, DomainName)
+    )
+
+
+def _rows(raw_row: dict, *values: str) -> list[dict]:
+    return [raw_row | {"value": value} for value in values]
+
+
+def test_first_run_sends_the_full_feed(make_diff_processor, raw_row) -> None:
+    processor = make_diff_processor()
+
+    assert _run(processor, _rows(raw_row, "a.example", "b.example")) == [
+        "a.example",
+        "b.example",
+    ]
+
+
+def test_next_run_sends_only_new_and_changed_rows(make_diff_processor, raw_row) -> None:
+    processor = make_diff_processor()
+    _run(processor, _rows(raw_row, "a.example", "b.example", "gone.example"))
+
+    rows = _rows(raw_row, "a.example", "new.example") + [
+        raw_row | {"value": "b.example", "confidence_score": 40}
+    ]
+
+    assert _run(processor, rows) == ["b.example", "new.example"]
+    meta = processor.logger.info.call_args.args[1]
+    assert meta["mode"] == "changes only"
+    assert [meta[k] for k in ("new", "changed", "unchanged", "removed")] == [1, 1, 1, 1]
+
+
+def test_unchanged_feed_sends_nothing(make_diff_processor, raw_row) -> None:
+    processor = make_diff_processor()
+    _run(processor, _rows(raw_row, "a.example"))
+
+    assert (
+        list(processor.transform(iter([("advanced", _rows(raw_row, "a.example"))])))
+        == []
+    )
+
+
+def test_full_sync_period_resends_everything(make_diff_processor, raw_row) -> None:
+    processor = make_diff_processor(full_sync_period=timedelta(0))
+    _run(processor, _rows(raw_row, "a.example"))
+
+    assert _run(processor, _rows(raw_row, "a.example")) == ["a.example"]
+
+
+def test_snapshot_from_other_settings_is_ignored(make_diff_processor, raw_row) -> None:
+    processor = make_diff_processor()
+    _run(processor, _rows(raw_row, "a.example"))
+    processor.snapshots.settings_key = "tlp=red"
+
+    assert _run(processor, _rows(raw_row, "a.example")) == ["a.example"]
+
+
+def test_unreadable_snapshot_sends_the_full_feed(
+    make_diff_processor, raw_row, tmp_path
+) -> None:
+    processor = make_diff_processor()
+    (tmp_path / "advanced.json.gz").write_bytes(b"not gzip")
+
+    assert _run(processor, _rows(raw_row, "a.example")) == ["a.example"]
+    processor.logger.warning.assert_called_once()
+
+
+def test_snapshot_not_saved_when_a_bundle_fails(make_diff_processor, raw_row) -> None:
+    processor = make_diff_processor()
+    bundles = processor.transform(iter([("advanced", _rows(raw_row, "a.example"))]))
+
+    next(bundles)  # bundle produced, but send() fails and never asks for more
+    bundles.close()
+
+    assert processor.snapshots.load("advanced") is None
+    assert _run(processor, _rows(raw_row, "a.example")) == ["a.example"]
+
+
+def test_failed_snapshot_write_does_not_fail_the_run(
+    make_diff_processor, raw_row, tmp_path
+) -> None:
+    processor = make_diff_processor()
+    processor.snapshots.cache_dir = tmp_path / "file-not-dir"
+    processor.snapshots.cache_dir.write_text("")
+
+    assert _run(processor, _rows(raw_row, "a.example")) == ["a.example"]
+    processor.logger.warning.assert_called_once()

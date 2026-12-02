@@ -2,7 +2,7 @@
 
 import traceback
 
-from connector import ConnectorSettings, Converter, FeedProcessor
+from connector import ConnectorSettings, Converter, FeedProcessor, SnapshotStore
 from connectors_sdk import ExternalImportConnector as CSISConnector
 from csis_client import CSISClient
 
@@ -18,6 +18,12 @@ if __name__ == "__main__":
             converter=Converter(tlp_level=settings.csis.tlp_level),
             feed_types=settings.csis.feed_types,
             min_confidence_score=settings.csis.min_confidence_score,
+            snapshots=SnapshotStore(
+                cache_dir=settings.csis.cache_dir,
+                # Settings that change the objects built from a row
+                settings_key=f"tlp={settings.csis.tlp_level.value}",
+            ),
+            full_sync_period=settings.csis.full_sync_period,
         )
         connector = CSISConnector(settings=settings, data_processors=[processor])
         connector.start()

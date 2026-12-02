@@ -16,4 +16,12 @@ services:
       # - CSIS_TLP_LEVEL=amber # 'clear', 'white', 'green', 'amber', 'amber+strict', 'red'
       # - CSIS_MIN_CONFIDENCE_SCORE=0
       # - CSIS_REQUEST_TIMEOUT_SECONDS=60
+      # - CSIS_CACHE_DIR=/var/lib/opencti-connector-csis
+      # - CSIS_FULL_SYNC_PERIOD=P7D # 'PT0S' sends the full feed every run
+    volumes:
+      # Keeps changes-only runs across container replacements
+      - csis-cache:/var/lib/opencti-connector-csis
     restart: always
+
+volumes:
+  csis-cache:
