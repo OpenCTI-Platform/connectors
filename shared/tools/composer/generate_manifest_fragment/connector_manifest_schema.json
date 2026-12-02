@@ -161,6 +161,10 @@
       "type": "boolean",
       "description": "Whether the connector supports the OpenCTI manager-based deployment mode."
     },
+    "error_observability": {
+      "type": "boolean",
+      "description": "Whether the connector reports its run errors to OpenCTI."
+    },
     "min_version": {
       "type": "string",
       "description": "Minimum OpenCTI platform version required to run this connector.",
