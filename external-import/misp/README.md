@@ -3,6 +3,7 @@
 | Status            | Date | Comment |
 | ----------------- | ---- | ------- |
 | Filigran Verified | -    | -       |
+| Error Observability | 2026-12-02 | Total |
 
 The MISP connector imports threat intelligence events and attributes from a MISP (Malware Information Sharing Platform) instance into OpenCTI.
 
