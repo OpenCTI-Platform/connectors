@@ -843,7 +843,7 @@ class TestProcessOverviewReportWithTargets:
         connector.identity = "identity--7b8c3a1e-2d4f-4e6a-9b1c-3d5e7f9a1b2c"
         connector._send_bundle = MagicMock(return_value="sent")
 
-        result = connector._process_overview_report(
+        connector._process_overview_report(
             observable, overview_dict, "sample-123", "artifact"
         )
 
@@ -888,7 +888,7 @@ class TestProcessMessageUnsupportedType:
         }
         connector._send_bundle = MagicMock(return_value="sent")
 
-        result = connector._process_message(data)
+        connector._process_message(data)
 
         # Should send the original stix_objects as a fallback
         connector._send_bundle.assert_called_once_with(stix_objects)
@@ -961,7 +961,9 @@ class TestBuildReportUrlVariants:
             ("https://tria.ge/api", "sample-123", "https://tria.ge/sample-123/"),
         ],
     )
-    def test_build_report_url_edge_cases(self, connector, base_url, sample_id, expected):
+    def test_build_report_url_edge_cases(
+        self, connector, base_url, sample_id, expected
+    ):
         """Should correctly parse and rebuild URLs with IPv6 and ports."""
         connector.base_url = base_url
         result = connector._build_report_url(sample_id)
