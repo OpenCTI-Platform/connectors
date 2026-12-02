@@ -201,8 +201,8 @@ class GoogleDNSConnector:
                 if any(records):
                     objects = build_objects(domain, records)
                     bundle = Bundle(objects=objects).serialize()
-                    self.helper.send_stix2_bundle(bundle)
                     sent_bundle = True
+                    self.helper.send_stix2_bundle(bundle)
 
             if errors:
                 raise errors[0]

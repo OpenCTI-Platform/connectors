@@ -80,13 +80,24 @@ def test_enrichment_failure_does_not_send_the_original_objects(connector):
 
 def test_unexpected_error_is_raised_and_sends_the_original_objects(connector):
     connector.dns_client.ns.return_value = ["ns1.example.com"]
-    connector.helper.send_stix2_bundle.side_effect = [ValueError("bad bundle"), None]
+    connector._build_nameservers = MagicMock(side_effect=ValueError("bad objects"))
 
-    with pytest.raises(ValueError, match="bad bundle"):
+    with pytest.raises(ValueError, match="bad objects"):
         connector._process_message(_message())
 
     connector.helper.stix2_create_bundle.assert_called_once_with(STIX_OBJECTS)
-    assert connector.helper.send_stix2_bundle.call_count == 2
+    connector.helper.send_stix2_bundle.assert_called_once_with("original bundle")
+
+
+def test_failed_send_is_raised_without_sending_the_original_objects(connector):
+    connector.dns_client.ns.return_value = ["ns1.example.com"]
+    connector.helper.send_stix2_bundle.side_effect = TimeoutError("send timed out")
+
+    with pytest.raises(TimeoutError, match="send timed out"):
+        connector._process_message(_message())
+
+    connector.helper.send_stix2_bundle.assert_called_once()
+    connector.helper.stix2_create_bundle.assert_not_called()
 
 
 def test_error_before_any_query_sends_the_original_objects(connector):
