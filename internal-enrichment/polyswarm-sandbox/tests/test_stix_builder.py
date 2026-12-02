@@ -394,6 +394,34 @@ class TestNoVerdictScan:
         assert any("No engine verdicts were returned" in n["content"] for n in notes)
         assert not any("0/0 engines" in n["content"] for n in notes)
 
+    def test_no_polyscore_label_or_description_emitted(self, builder):
+        objects = builder.build_bundle(
+            entity=ENTITY, scan_data=self._no_verdict_scan(), config=CONFIG
+        )
+        update = next(o for o in objects if o.get("id") == ENTITY["id"])
+        assert not any(
+            lbl.startswith("polyscore:") for lbl in update.get("x_opencti_labels", [])
+        )
+        assert "PolyScore=" not in update.get("x_opencti_description", "")
+
+    def test_sandbox_score_note_does_not_claim_score_unchanged(self, builder):
+        sandbox_results = {"triage": dict(SANDBOX_DATA)}
+        objects = builder.build_bundle(
+            entity=ENTITY,
+            scan_data=self._no_verdict_scan(),
+            sandbox_results=sandbox_results,
+            config=CONFIG,
+        )
+        update = next(o for o in objects if o.get("id") == ENTITY["id"])
+        assert update.get("x_opencti_score") == 90
+        assert not any(
+            lbl.startswith("polyscore:") for lbl in update.get("x_opencti_labels", [])
+        )
+        assert "PolyScore=" not in update.get("x_opencti_description", "")
+        notes = [o for o in objects if o.get("type") == "note"]
+        scan_note = next(n for n in notes if "No engine verdicts" in n["content"])
+        assert "The score was not changed" not in scan_note["content"]
+
     def test_scan_with_verdicts_still_scores(self, builder):
         objects = builder.build_bundle(
             entity=ENTITY, scan_data=SCAN_DATA, config=CONFIG

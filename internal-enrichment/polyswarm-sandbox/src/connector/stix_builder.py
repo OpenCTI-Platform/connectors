@@ -401,7 +401,11 @@ class StixBuilder:
 
         # 1. Scan Summary Note (added last → displayed first)
         scan_note = self._create_scan_summary_note(
-            entity, scan_data, score, llm_report=llm_reports.get("scan")
+            entity,
+            scan_data,
+            score,
+            llm_report=llm_reports.get("scan"),
+            score_known=score_known,
         )
         if scan_note:
             objects.append(scan_note)
@@ -464,7 +468,7 @@ class StixBuilder:
         # === UPDATE ARTIFACT ===
         # Collect individual raw scores for the description breakdown
         score_details = {}
-        if scan_data:
+        if scan_data and scan_data.get("has_verdicts", True):
             raw_ps = scan_data.get("raw_polyscore", 0)
             score_details["polyscore"] = {"raw": raw_ps, "converted": s_score}
         for prov, result in sandbox_results.items():
@@ -690,7 +694,8 @@ class StixBuilder:
                 labels.add(f"malware_type:{lbl.lower()}")
             for os_name in scan_data.get("operating_systems", []):
                 labels.add(f"os_type:{os_name.lower()}")
-            labels.add(f"polyscore:{scan_data.get('score', 0)}")
+            if scan_data.get("has_verdicts", True):
+                labels.add(f"polyscore:{scan_data.get('score', 0)}")
 
         # Provider-specific family labels from individual sandbox results
         # e.g. cape_malware_family:WannaCry, triage_malware_family:Emotet
@@ -1015,6 +1020,7 @@ class StixBuilder:
         scan_data: dict | None,
         score: int,
         llm_report: str | None = None,
+        score_known: bool = False,
     ) -> dict | None:
         """Create PolySwarm Scan Results note with hash info from scan_data['hashes']."""
         if not scan_data:
@@ -1025,10 +1031,13 @@ class StixBuilder:
         # Detection Summary
         if not scan_data.get("has_verdicts", True):
             content_parts.append("## Detection Summary")
-            content_parts.append(
+            no_verdicts = (
                 "- No engine verdicts were returned for this scan (the scan window "
-                "closed without any engine responses). The score was not changed."
+                "closed without any engine responses)."
             )
+            if not score_known:
+                no_verdicts += " The score was not changed."
+            content_parts.append(no_verdicts)
             content_parts.append("")
         elif scan_data.get("detection_stats"):
             stats = scan_data["detection_stats"]
