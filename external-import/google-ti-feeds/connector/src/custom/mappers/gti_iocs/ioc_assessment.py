@@ -9,6 +9,9 @@ from connector.src.custom.mappers.description_details import (
     join_sections,
 )
 from connector.src.custom.mappers.gti_iocs.gti_links import gti_gui_url
+from connector.src.custom.mappers.gti_iocs.ioc_attribution import (
+    malware_config_section,
+)
 
 # Boolean contributing factors, in display order. Fields missing on an IOC type are skipped.
 CONTRIBUTING_FACTOR_LABELS = {
@@ -181,7 +184,7 @@ def network_details_section(
 def build_ioc_description(
     attributes: Any, linked_fields: Collection[str] = ()
 ) -> str | None:
-    """Return the GTI assessment description, then the network details of IPs.
+    """Return the GTI assessment, file severity and malware configs, then IP details.
 
     Args:
         attributes: GTI IOC attributes.
@@ -193,6 +196,7 @@ def build_ioc_description(
     return join_sections(
         build_assessment_description(getattr(attributes, "gti_assessment", None)),
         threat_severity_section(attributes),
+        malware_config_section(attributes),
         network_details_section(attributes, linked_fields),
     )
 

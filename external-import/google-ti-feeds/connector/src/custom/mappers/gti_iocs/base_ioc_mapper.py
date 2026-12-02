@@ -14,15 +14,19 @@ from connector.src.custom.mappers.gti_iocs.ioc_assessment import (
     observable_description_properties,
     threat_category,
 )
+from connector.src.custom.mappers.gti_iocs.ioc_attribution import attributed_malware
 from connector.src.custom.mappers.gti_iocs.ioc_scoring import (
     compute_ioc_score,
     meets_min_verdict,
 )
 from connector.src.custom.mappers.relationship_reasons import (
     gti_collection_id,
+    ioc_malware_attribution_reason,
     ioc_threat_evidence,
+    optional_reason,
 )
 from connector.src.stix.octi.models.indicator_model import OctiIndicatorModel
+from connector.src.stix.octi.models.malware_model import OctiMalwareModel
 from connector.src.stix.octi.models.relationship_model import OctiRelationshipModel
 from connector.src.stix.octi.observable_type_ov_enum import ObservableTypeOV
 from connector.src.stix.octi.pattern_type_ov_enum import PatternTypeOV
@@ -45,8 +49,10 @@ class GTIIOCData(Protocol):
 
 IOCData = TypeVar("IOCData", bound=GTIIOCData)
 
-# Objects describing the IOC itself, not linked to the report, campaign or threat it comes from.
-IOC_CONTEXT_ONLY_TYPES = ("autonomous-system", "location")
+# Objects describing the IOC itself, not linked to the report, campaign or threat it
+# comes from: its autonomous system, its country and the malware its GTI data
+# attributes it to.
+IOC_CONTEXT_ONLY_TYPES = ("autonomous-system", "location", "malware")
 
 
 class BaseIOCMapper(BaseMapper, ABC, Generic[IOCData]):
@@ -149,14 +155,45 @@ class BaseIOCMapper(BaseMapper, ABC, Generic[IOCData]):
 
         Returns:
             list[Any]: The observable, the indicator and their relationship, or
-                the observable alone when the verdict is below `indicator_min_verdict`.
+                the observable alone when the verdict is below `indicator_min_verdict`;
+                then each malware family the GTI data attributes the IOC to, with
+                'indicates' from the indicator and 'related-to' from the observable.
 
         """
         observable = self._create_stix_observable()
         if not meets_min_verdict(self.ioc.attributes, self.indicator_min_verdict):
-            return [observable]
+            return [observable, *self._attributed_malware_links([observable])]
         indicator = self._create_stix_indicator()
-        return [observable, indicator, self._create_based_on(indicator, observable)]
+        return [
+            observable,
+            indicator,
+            self._create_based_on(indicator, observable),
+            *self._attributed_malware_links([observable, indicator]),
+        ]
+
+    def _attributed_malware_links(self, sources: list[Any]) -> list[Any]:
+        """Return each attributed malware family, then its links from the sources."""
+        stix_objects: list[Any] = []
+        for name, evidence in attributed_malware(self.ioc.attributes).items():
+            malware = OctiMalwareModel.create(
+                name=name,
+                organization_id=self.organization.id,
+                marking_ids=[self.tlp_marking.id],
+                malware_types=[],
+                is_family=True,
+            )
+            reason = optional_reason(ioc_malware_attribution_reason(malware, evidence))
+            stix_objects.append(malware)
+            stix_objects.extend(
+                self._create_ioc_relationship(
+                    "indicates" if isinstance(source, IndicatorModel) else "related-to",
+                    source,
+                    malware,
+                    description=reason,
+                )
+                for source in sources
+            )
+        return stix_objects
 
     def _create_stix_indicator(self) -> IndicatorModel:
         """Create the STIX indicator.

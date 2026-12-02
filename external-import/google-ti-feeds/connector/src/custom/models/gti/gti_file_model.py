@@ -151,6 +151,43 @@ class ThreatSeverity(BaseModel):
     )
 
 
+class MalwareConfigImplantInfo(BaseModel):
+    """Implant details of an extracted malware configuration."""
+
+    version: str | None = Field(None, description="Implant version or variant.")
+    campaign_ids: list[str] | None = Field(
+        None, description="Campaign identifiers set in the implant configuration."
+    )
+
+
+class MalwareConfigEntry(BaseModel):
+    """One malware configuration extracted from the file."""
+
+    implant_info: MalwareConfigImplantInfo | None = Field(
+        None, description="Implant version and campaign identifiers."
+    )
+    tool: str | None = Field(
+        None, description="Extraction tool, e.g. 'MANDIANT_BACKSCATTER'."
+    )
+
+
+class MalwareConfigFamily(BaseModel):
+    """Malware family of extracted configurations."""
+
+    family: str | None = Field(None, description="Malware family name, lowercase.")
+    configs: list[MalwareConfigEntry] | None = Field(
+        None, description="Configurations extracted for the family."
+    )
+
+
+class MalwareConfig(BaseModel):
+    """Malware configurations extracted from the file, by family."""
+
+    families: list[MalwareConfigFamily] | None = Field(
+        None, description="Families of the extracted configurations."
+    )
+
+
 class FileModel(BaseModel):
     """Model representing attributes of a file object."""
 
@@ -186,6 +223,9 @@ class FileModel(BaseModel):
     )
     main_icon: dict[str, str] | None = Field(
         None, description="Main icon hashes: 'raw_md5' and 'dhash'."
+    )
+    malware_config: MalwareConfig | None = Field(
+        None, description="Malware configurations extracted from the file."
     )
     md5: str | None = Field(None, description="MD5 hash of the file.")
     meaningful_name: str | None = Field(

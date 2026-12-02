@@ -53,6 +53,8 @@ class FileModelFactory(GTIModelFactory[FileModel]):
     """Create file model for testing."""
 
     __model__ = FileModel
+    # Random malware configurations would add attributed malware objects.
+    malware_config = None
 
 
 class GTIFileDataFactory(GTIModelFactory[GTIFileData]):

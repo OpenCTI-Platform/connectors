@@ -122,6 +122,14 @@ def ioc_delta_association_reason(target: Any) -> str:
     )
 
 
+def ioc_malware_attribution_reason(malware: Any, evidence: list[str]) -> str:
+    """Reason for a link from an IOC to a malware family its GTI data names."""
+    return (
+        f"Stated by GTI: the GTI data of this IOC attributes it to {describe(malware)}"
+        + (f" ({'; '.join(evidence)})." if evidence else ".")
+    )
+
+
 def ip_autonomous_system_reason(asn: int, as_owner: str | None) -> str:
     """Reason for the link from an IP to its autonomous system."""
     owner = f" ({as_owner})" if as_owner else ""
