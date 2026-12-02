@@ -392,7 +392,7 @@ class YaraMasterImporter(BaseImporter):
             return self.report_fetcher.get_by_codes(codes)
         except RequestException as e:
             self._error("Failed to fetch reports {0}: {1}", codes, e)
-            return []
+            raise
 
     def _create_yara_rule_bundle(
         self, rule: YaraRule, reports: list[FetchedReport]

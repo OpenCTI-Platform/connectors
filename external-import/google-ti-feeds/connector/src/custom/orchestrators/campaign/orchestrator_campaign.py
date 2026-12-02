@@ -196,3 +196,4 @@ class OrchestratorCampaign(BaseOrchestrator):
                 "Failed to flush campaign batch processor",
                 {"prefix": LOG_PREFIX, "error": str(e)},
             )
+            raise
