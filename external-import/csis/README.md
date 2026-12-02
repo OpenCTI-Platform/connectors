@@ -74,7 +74,7 @@ docker compose up -d
 
 ### Manual Deployment
 
-Copy `config.yml.sample` to `config.yml` and fill in the values, then:
+Copy `config.yml.sample` to `config.yml` and fill in the values. Set `csis.cache_dir` to a directory the user running the connector can write to (the default is under `/var/lib`), then:
 
 ```shell
 cd src
@@ -84,7 +84,7 @@ python3 main.py
 
 ## Usage
 
-The connector runs every `CONNECTOR_DURATION_PERIOD`. To force an immediate run, go to **Data management → Ingestion → Connectors**, select the connector and click the refresh button.
+The connector runs every `CONNECTOR_DURATION_PERIOD`. To force an immediate run, go to **Integrations → Connectors**, select the connector and click the refresh button.
 
 ## Behavior
 
@@ -114,19 +114,25 @@ Objects are sent in bundles of about 5,000. Each bundle includes every Malware a
 
 ### Changes-only runs
 
-CSIS publishes each feed as a full snapshot, so most rows are the same from one run to the next. The connector keeps a fingerprint of every row it sent, per feed, in `CSIS_CACHE_DIR`, and on the next run sends only rows that are new or whose fields changed (value, confidence, first seen, malware, category, threat actors). Each run logs how many rows were new, changed, unchanged and removed.
+CSIS publishes each feed as a full snapshot; most rows repeat between runs.
 
-The full feed is sent instead when:
-
-- there are no fingerprints yet (first run, or the container was replaced without a volume on `CSIS_CACHE_DIR`), or they can't be read
-- the TLP level changed since they were written
-- the last full send is older than `CSIS_FULL_SYNC_PERIOD` (default 7 days), so anything lost or deleted in OpenCTI comes back
-
-Fingerprints are written only after a feed's last bundle has been sent, so a failed run is repeated in full. Mount a volume on `CSIS_CACHE_DIR` to keep them across container replacements; without one, the first run after a replacement sends the full feed. IOCs that drop out of the feed are counted as removed but are not changed in OpenCTI.
+- A fingerprint of every row, per feed, is kept in `CSIS_CACHE_DIR/<feed>.json.gz`. A run sends only rows that are new or have any field changed.
+- The run log counts `new`, `changed`, `unchanged` and `removed` rows.
+- The full feed is sent when:
+  - there are no fingerprints (first run, or the container was replaced without a volume on `CSIS_CACHE_DIR`), or they can't be read;
+  - `CSIS_TLP_LEVEL` changed since they were written;
+  - the last full send is older than `CSIS_FULL_SYNC_PERIOD` (default `P7D`), which restores anything lost or deleted in OpenCTI.
+- Fingerprints are written only after a feed's last bundle is sent: a failed run is repeated in full.
+- Removed IOCs are only counted; nothing changes in OpenCTI.
 
 ## Debugging
 
-Set `CONNECTOR_LOG_LEVEL=debug` for verbose logs. Malformed feed rows are logged as warnings and skipped; a feed that fails to download is logged as an error and skipped without affecting the other configured feeds.
+Set `CONNECTOR_LOG_LEVEL=debug` for verbose logs.
+
+- Malformed rows: logged as warnings and skipped.
+- Failed download: logged as a warning with an SDK error `code` (e.g. `api.authentication`, `api.timeout`) and skipped; other feeds still run.
+- `HTTP 403 ... SecurityPolicyViolated` on `storage.googleapis.com`: the CSIS bucket rejects the connector's network. Contact CSIS to allow it.
+- `Could not save CSIS feed snapshot`: `CSIS_CACHE_DIR` is not writable; every run sends the full feed.
 
 ## Additional information
 
