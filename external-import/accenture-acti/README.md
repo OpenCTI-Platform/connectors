@@ -3,6 +3,7 @@
 | Status | Date | Comment |
 |--------|------|---------|
 | Community | -    | -       |
+| Error Observability | 2026-12-02 | Total |
 
 The Accenture ACTI connector ingests threat intelligence reports and related entities from the Accenture Cyber Threat Intelligence (ACTI) STIX Report Feed into OpenCTI.
 
