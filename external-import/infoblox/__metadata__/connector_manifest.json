@@ -20,6 +20,7 @@
   "subscription_link": "https://www.infoblox.com/threat-intel/",
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/infoblox",
   "manager_supported": true,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-infoblox",
   "container_type": "EXTERNAL_IMPORT"

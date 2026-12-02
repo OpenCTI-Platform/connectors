@@ -241,16 +241,16 @@ class TestFlushBatchProcessor:
         mock_bp.flush.assert_called_once()
         mock_bp.update_final_state.assert_called_once()
 
-    def test_given_flush_raises_when_flush_then_logs_error_and_does_not_propagate(
-        self, caplog
-    ):
-        """When flush raises an exception, it is caught and logged, not propagated."""
+    def test_given_flush_raises_when_flush_then_logs_error_and_propagates(self, caplog):
+        """When flush raises an exception, it is logged and raised, so pycti reports it."""
         orch, _ = _make_orchestrator(caplog=caplog)
         mock_bp = MagicMock()
         mock_bp.flush.side_effect = RuntimeError("flush failed")
         orch.batch_processor = mock_bp
 
-        orch._flush_batch_processor()  # should not raise
+        with pytest.raises(RuntimeError, match="flush failed"):
+            orch._flush_batch_processor()
+        mock_bp.update_final_state.assert_not_called()
 
         all_messages = [rec.getMessage() for rec in caplog.records]
         assert any("Failed to flush batch processor" in msg for msg in all_messages)

@@ -62,7 +62,7 @@ class ReportsAPI(BaseCrowdstrikeClient):
             self.cs_intel.get_report_entities(ids=ids, fields=fields),
         )
 
-        self.handle_api_error(response)
+        self.handle_api_error(response, raise_on_error=True)
         self.helper.connector_logger.info("Getting report entities...")
 
         return cast(Dict[str, Any], response.get("body", {}))

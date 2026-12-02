@@ -385,3 +385,4 @@ class CollectionOrchestrator(BaseOrchestrator, ABC):
                 "Failed to flush batch processor",
                 {"prefix": self.LOG_PREFIX, "error": str(e)},
             )
+            raise

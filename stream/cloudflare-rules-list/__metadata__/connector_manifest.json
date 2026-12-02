@@ -20,6 +20,7 @@
   "subscription_link": "https://developers.cloudflare.com/waf/tools/lists/",
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/stream/cloudflare-rules-list",
   "manager_supported": true,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-cloudflare-rules-list",
   "container_type": "STREAM"
