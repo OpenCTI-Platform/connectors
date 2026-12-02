@@ -1,3 +1,4 @@
+import hashlib
 import json
 from unittest.mock import MagicMock, patch
 
@@ -917,6 +918,283 @@ class TestProcessOverviewReportEmptyTargets:
 
         # Either no bundle sent or empty bundle
         assert result == "Nothing to attach"
+
+
+class TestProcessOverviewReportDetails:
+    def test_converts_analysis_data_into_stix_objects(self, connector):
+        observable = {
+            "id": "observable-id",
+            "standard_id": "artifact--4cb2c4c1-7a3c-4e2b-9a8e-3c6f7f1b2d10",
+        }
+        overview_dict = {
+            "analysis": {
+                "tags": [
+                    "family:Agenttesla",
+                    "botnet:ExampleBot",
+                    "campaign:ExampleCampaign",
+                    "other:ExampleTag",
+                    "plain-tag",
+                ]
+            },
+            "extracted": [
+                {
+                    "config": {
+                        "rule": "Agenttesla",
+                        "c2": ["https://c2.example/path", "1.2.3.4:443"],
+                        "credentials": [
+                            {
+                                "host": "host.example",
+                                "username": "user@example.com",
+                                "protocol": "smtp",
+                            },
+                            {"username": "ignored@example.com", "protocol": "http"},
+                        ],
+                    },
+                    "tasks": ["behavioral1"],
+                    "dumped_file": "memory/file.bin",
+                    "dropper": {
+                        "urls": [
+                            {
+                                "type": "download",
+                                "url": "https://dropper.example/path  ",
+                            }
+                        ]
+                    },
+                }
+            ],
+            "targets": [
+                {
+                    "iocs": {
+                        "domains": ["malware.example"],
+                        "ips": ["192.168.1.1", "8.8.8.8", "1.2.3.4"],
+                    }
+                }
+            ],
+            "signatures": [
+                {"name": "No TTP"},
+                {"name": "Process Injection", "ttp": ["T1055"]},
+            ],
+        }
+        connector.identity = "identity--7b0e9c3a-5d1f-4c8e-8f2a-1e6d3b9c4a70"
+        connector._get_task_file = MagicMock(return_value=b"file-content")
+        connector._send_bundle = MagicMock(return_value="sent")
+        connector.helper.api.stix_cyber_observable.upload_artifact.return_value = {
+            "id": "extracted-artifact-id",
+            "standard_id": "artifact--9d1e2f3a-4b5c-4d6e-8f7a-0b1c2d3e4f50",
+        }
+
+        with patch("connector.connector.magic.from_buffer", return_value="text/plain"):
+            result = connector._process_overview_report(
+                observable, overview_dict, "sample-123", "artifact"
+            )
+
+        assert result == "sent"
+        connector.helper.api.external_reference.create.assert_called_once_with(
+            source_name="Hatching Triage Sandbox Analysis",
+            url="https://tria.ge/sample-123/",
+            description="Hatching Triage Sandbox Analysis",
+        )
+        connector.helper.api.label.create.assert_any_call(
+            value="Agenttesla", color=connector.family_color
+        )
+        connector.helper.api.label.create.assert_any_call(
+            value="ExampleBot", color=connector.botnet_color
+        )
+        connector.helper.api.label.create.assert_any_call(
+            value="ExampleCampaign", color=connector.campaign_color
+        )
+        connector.helper.api.label.create.assert_any_call(
+            value="ExampleTag", color=connector.default_tag_color
+        )
+        connector.helper.api.label.create.assert_any_call(
+            value="plain-tag", color=connector.default_tag_color
+        )
+
+        bundle_objects = connector._send_bundle.call_args.args[0]
+        object_types = [item.type for item in bundle_objects]
+        assert "note" in object_types
+        assert "url" in object_types
+        assert "ipv4-addr" in object_types
+        assert "email-addr" in object_types
+        assert "domain-name" in object_types
+        assert "attack-pattern" in object_types
+        assert object_types.count("relationship") == 9
+        connector._get_task_file.assert_called_once_with(
+            "sample-123", "behavioral1", "memory/file.bin"
+        )
+        connector.helper.api.stix_cyber_observable.upload_artifact.assert_called_once()
+
+    def test_skips_extracted_config_without_rule(self, connector):
+        observable = {
+            "id": "observable-id",
+            "standard_id": "artifact--4cb2c4c1-7a3c-4e2b-9a8e-3c6f7f1b2d10",
+        }
+        overview_dict = {"analysis": {}, "extracted": [{"config": {"c2": []}}]}
+        connector._send_bundle = MagicMock()
+
+        result = connector._process_overview_report(
+            observable, overview_dict, "sample-123", "artifact"
+        )
+
+        assert result == "Nothing to attach"
+        connector.helper.connector_logger.info.assert_any_call(
+            "rule key not found, skipping..."
+        )
+        connector._send_bundle.assert_not_called()
+
+
+class TestAnalysisLookupAndSubmission:
+    @patch("connector.connector.time.sleep")
+    def test_returns_none_for_search_client_error(self, _mock_sleep, connector):
+        connector.triage_client.search.side_effect = _http_error(404)
+
+        assert connector._search_for_analysis("sha256:abc") is None
+
+        connector.helper.connector_logger.warning.assert_called_once()
+        connector.triage_client.search.assert_called_once_with(
+            query="sha256:abc", max=1
+        )
+        _mock_sleep.assert_not_called()
+
+    @patch("connector.connector.time.sleep")
+    def test_retries_search_server_error(self, mock_sleep, connector):
+        connector.triage_client.search.side_effect = [
+            _http_error(502),
+            iter([{"id": "sample-123", "status": "reported"}]),
+        ]
+
+        assert connector._search_for_analysis("sha256:abc") == "sample-123"
+
+        assert connector.triage_client.search.call_count == 2
+        mock_sleep.assert_called_once()
+
+    @patch("connector.connector.time.sleep")
+    def test_raises_after_search_server_error_retries(self, mock_sleep, connector):
+        connector.triage_client.search.side_effect = _http_error(502)
+
+        with pytest.raises(requests.HTTPError):
+            connector._search_for_analysis("sha256:abc")
+
+        assert connector.triage_client.search.call_count == connector.max_attempts
+        assert mock_sleep.call_count == connector.max_attempts - 1
+
+    def test_waits_for_pending_existing_analysis(self, connector):
+        connector.triage_client.search.return_value = iter(
+            [{"id": "sample-123", "status": "pending"}]
+        )
+        connector._wait_for_analysis = MagicMock()
+
+        assert connector._search_for_analysis("sha256:abc") == "sample-123"
+
+        connector._wait_for_analysis.assert_called_once_with("sample-123")
+
+    def test_raises_for_stixfile_without_supported_hash(self, connector):
+        observable = {
+            "entity_type": "StixFile",
+            "observable_value": "unknown-hash",
+            "hashes": [{"algorithm": "SHA-3", "hash": "unknown-hash"}],
+        }
+        connector._submit_sample = MagicMock()
+
+        with pytest.raises(ValueError, match="No supported hash found"):
+            connector._process_file(observable, "stixfile")
+
+        connector.triage_client.search.assert_not_called()
+        connector._submit_sample.assert_not_called()
+
+    def test_submit_sample_file_waits_for_analysis(self, connector):
+        connector.triage_client.submit_sample_file.return_value = {
+            "id": "sample-file",
+            "status": "pending",
+        }
+        connector._wait_for_analysis = MagicMock()
+
+        result = connector._submit_sample(
+            file_name="sample.bin", file_content=b"file-content"
+        )
+
+        assert result == "sample-file"
+        connector.triage_client.submit_sample_file.assert_called_once()
+        args = connector.triage_client.submit_sample_file.call_args.kwargs
+        assert args["filename"] == "sample.bin"
+        assert args["file"].read() == b"file-content"
+        connector._wait_for_analysis.assert_called_once_with("sample-file")
+
+    def test_submit_sample_url_waits_for_analysis(self, connector):
+        connector.triage_client.submit_sample_url.return_value = {
+            "id": "sample-url",
+            "status": "pending",
+        }
+        connector._wait_for_analysis = MagicMock()
+
+        result = connector._submit_sample(url="https://example.com")
+
+        assert result == "sample-url"
+        connector.triage_client.submit_sample_url.assert_called_once_with(
+            url="https://example.com"
+        )
+        connector._wait_for_analysis.assert_called_once_with("sample-url")
+
+
+class TestIPv4Validation:
+    @pytest.mark.parametrize(
+        "value, expected",
+        [
+            ("1.2.3.4", True),
+            ("0.0.0.0", True),
+            ("256.2.3.4", False),
+            ("1.2.3", False),
+            ("not-an-ip", False),
+        ],
+    )
+    def test_identifies_valid_ipv4_addresses(self, connector, value, expected):
+        assert connector._is_ipv4_address(value) is expected
+
+
+class TestConnectorHelpers:
+    def test_process_observable_logs_and_delegates(self, connector):
+        observable = {"observable_value": "https://example.com"}
+        connector._process_file = MagicMock(return_value="processed")
+
+        result = connector._process_observable(observable, "url")
+
+        assert result == "processed"
+        connector._process_file.assert_called_once_with(observable, "url")
+        connector.helper.connector_logger.info.assert_called_with(
+            "Processing the observable https://example.com"
+        )
+
+    def test_hashes_file_contents(self, connector):
+        contents = b"file-content"
+
+        assert connector._get_sha256(contents) == hashlib.sha256(contents).hexdigest()
+
+    def test_hash_candidates_are_normalized_prioritized_and_deduplicated(
+        self, connector
+    ):
+        observable = {
+            "hashes": {
+                "SHA-512": "sha512-value",
+                "SHA1": "shared-value",
+                "SHA-256": "shared-value",
+                "MD5": "shared-value",
+                "SHA-3": "unsupported",
+                "": "missing-algorithm",
+                "SHA1-empty": "",
+            }
+        }
+
+        assert connector._get_hash_candidates_from_observable(observable) == [
+            ("sha256", "shared-value"),
+            ("sha512", "sha512-value"),
+        ]
+
+    def test_run_listens_with_message_callback(self, connector):
+        connector.run()
+
+        connector.helper.listen.assert_called_once_with(
+            message_callback=connector._process_message
+        )
 
     def test_handles_targets_without_iocs(self, connector):
         """Should handle targets that have no iocs key."""
