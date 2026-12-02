@@ -198,3 +198,4 @@ class OrchestratorThreatActor(BaseOrchestrator):
                 "Failed to flush threat actor batch processor",
                 {"prefix": LOG_PREFIX, "error": str(e)},
             )
+            raise

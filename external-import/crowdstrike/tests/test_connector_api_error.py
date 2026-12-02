@@ -69,7 +69,8 @@ def test_process_message_marks_api_error_as_failed_work_and_runs_next_importer()
 
     connector.importers = [failing, working]
 
-    connector.process_message()
+    with pytest.raises(RuntimeError, match="importer\\(s\\) failed"):
+        connector.process_message()
 
     to_processed = connector.helper.api.work.to_processed
     assert to_processed.call_count == 2

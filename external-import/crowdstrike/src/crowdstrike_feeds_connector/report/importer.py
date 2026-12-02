@@ -206,7 +206,7 @@ class ReportImporter(BaseImporter):
 
             last_modified_date = report.get("last_modified_date")
             if last_modified_date is None:
-                self._error(
+                self._warning(
                     "Missing last modified date for report {0} ({1})",
                     report.get("name"),
                     report.get("id"),
@@ -533,8 +533,8 @@ class ReportImporter(BaseImporter):
                     object_markings=[self.tlp_marking],
                 )
                 observables.append(factory(props))
-            except Exception as err:
-                self._error(
+            except (ValueError, TypeError) as err:
+                self._warning(
                     "Failed to create observable for {0} ({1}): {2}",
                     ioc.type,
                     ioc.value,
