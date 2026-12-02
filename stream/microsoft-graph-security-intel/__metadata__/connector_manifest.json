@@ -21,6 +21,7 @@
   "subscription_link": null,
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/stream/microsoft-graph-security-intel",
   "manager_supported": false,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-microsoft-graph-security-intel",
   "container_type": "STREAM"

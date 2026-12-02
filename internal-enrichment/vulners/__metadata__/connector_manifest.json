@@ -20,6 +20,7 @@
   "subscription_link": "https://vulners.com",
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/vulners",
   "manager_supported": false,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-vulners",
   "container_type": "INTERNAL_ENRICHMENT"
