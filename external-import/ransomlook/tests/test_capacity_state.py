@@ -477,7 +477,7 @@ def test_subdivided_window_does_not_inherit_parent_failures():
 
 
 def test_capacity_windows_coalesce_without_losing_failure_metadata():
-    connector = make_connector(max_pending_claims=10)
+    connector = make_connector(max_pending_claims=4)
     reason = connector.REQUEST_BUDGET_WINDOW_REASON
     windows = [
         DeferredPostWindow("2026-01-01", "2026-01-02", reason),
@@ -496,6 +496,49 @@ def test_capacity_windows_coalesce_without_losing_failure_metadata():
         == 1
     )
     assert len(state) == 3
+
+
+def test_capacity_windows_remain_separate_when_within_limit():
+    connector = make_connector(max_pending_claims=2)
+    reason = connector.REQUEST_BUDGET_WINDOW_REASON
+    windows = [
+        DeferredPostWindow(day, day, reason) for day in ("2026-01-01", "2026-01-02")
+    ]
+    state = connector._next_deferred_windows(
+        {},
+        CollectionCycle([], [], {}, deferred_windows=windows),
+        datetime.now(timezone.utc),
+    )
+    assert len(state) == 2
+    assert {(r["start"], r["end"]) for r in state.values()} == {
+        ("2026-01-01", "2026-01-01"),
+        ("2026-01-02", "2026-01-02"),
+    }
+
+
+def test_blocked_windows_do_not_force_pending_children_to_merge():
+    connector = make_connector(max_pending_claims=2)
+    reason = connector.REQUEST_BUDGET_WINDOW_REASON
+    blocked = {
+        "start": "2026-01-10",
+        "end": "2026-01-10",
+        "reason": "source failure",
+        "attempts": 1,
+        "first_failed_at": None,
+        "status": "blocked",
+    }
+    windows = [
+        DeferredPostWindow(day, day, reason) for day in ("2026-01-01", "2026-01-02")
+    ]
+    state = connector._next_deferred_windows(
+        {"blocked": blocked},
+        CollectionCycle([], [], {}, deferred_windows=windows),
+        datetime.now(timezone.utc),
+    )
+    assert {(r["start"], r["end"]) for r in state.values()} == {
+        ("2026-01-01", "2026-01-01"),
+        ("2026-01-02", "2026-01-02"),
+    }
 
 
 @pytest.mark.parametrize("attempts", [0, "0", "00"])
@@ -702,7 +745,7 @@ def test_capacity_coalescing_preserves_legacy_timestamp_utc_dates():
 
 @pytest.mark.parametrize("field", ["start", "end"])
 def test_capacity_coalescing_preserves_overflowing_window(field):
-    connector = make_connector(max_pending_claims=3)
+    connector = make_connector(max_pending_claims=2)
     reason = connector.REQUEST_BUDGET_WINDOW_REASON
     invalid = {
         "start": "2026-01-01",

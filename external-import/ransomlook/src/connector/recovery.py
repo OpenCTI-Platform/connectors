@@ -53,6 +53,7 @@ class RecoveryState:
         self.limit = limit
         self.phase = "collect"
         self.resweep_required = False
+        self.prioritize_pending = False
         self._receipts: dict[str, dict[str, str]] = {}
 
     @classmethod
@@ -92,6 +93,9 @@ class RecoveryState:
         resweep_required = raw.get("resweep_required", phase == "refresh")
         if not isinstance(resweep_required, bool):
             raise RecoveryStateError("Invalid recovery resweep requirement")
+        prioritize_pending = raw.get("prioritize_pending", False)
+        if not isinstance(prioritize_pending, bool):
+            raise RecoveryStateError("Invalid recovery retry priority")
         if len(receipts) > limit:
             raise RecoveryCapacityError("Recovery receipt limit exceeded")
         for key, receipt in receipts.items():
@@ -109,6 +113,7 @@ class RecoveryState:
             }
         recovery.phase = phase
         recovery.resweep_required = resweep_required
+        recovery.prioritize_pending = prioritize_pending
         if original_namespace != namespace:
             return cls(namespace, recovery.start, recovery.end, limit)
         return recovery
@@ -152,5 +157,6 @@ class RecoveryState:
             "end": self.end.isoformat(),
             "phase": self.phase,
             "resweep_required": self.resweep_required,
+            "prioritize_pending": self.prioritize_pending,
             "receipts": {key: dict(value) for key, value in self._receipts.items()},
         }

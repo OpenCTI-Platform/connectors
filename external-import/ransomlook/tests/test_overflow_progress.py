@@ -6,7 +6,12 @@ from types import MethodType, SimpleNamespace
 
 import connector.connector as coordinator
 import pytest
-from connector.api_client import RansomLookAPIClient
+from connector.api_client import (
+    DeferredPostWindow,
+    PostBatch,
+    RansomLookAPIClient,
+    RansomLookCycleBudgetExhausted,
+)
 from connector.recovery import RecoveryState, RecoveryStateError
 
 from .test_connector import make_connector
@@ -269,6 +274,43 @@ def test_overflow_includes_late_claim_before_cursor_advances(overflow_source):
         pytest.fail("Claims cursor did not advance after recovering the window")
 
 
+def test_historical_deferred_overflow_is_recovered_before_cursor_advances(
+    overflow_source, monkeypatch
+):
+    connector, rows, _requests, deliveries, state, restart, _details = overflow_source
+    monkeypatch.setattr(
+        Clock, "current", datetime(2026, 11, 29, 12, tzinfo=timezone.utc)
+    )
+    window = {
+        "start": "2026-11-20",
+        "end": "2026-11-20",
+        "reason": "post collection record budget exhausted",
+        "attempts": 0,
+        "first_failed_at": None,
+        "status": "pending",
+    }
+    key = connector._deferred_window_key(window["start"], window["end"])
+    state["value"] = {
+        "claims": {
+            "last_successful_run": "2026-11-23T00:00:00+00:00",
+            "deferred_windows": {key: window},
+        }
+    }
+    expected = {row["post_title"] for row in rows}
+    for _ in range(48):
+        connector.process_message()
+        if (
+            state["value"]["claims"]["last_successful_run"]
+            > "2026-11-23T00:00:00+00:00"
+        ):
+            delivered = {report.name.rsplit(" - ", 1)[-1] for report in deliveries}
+            assert delivered == expected
+            break
+        connector = restart()
+    else:
+        pytest.fail("Claims cursor did not advance after historical recovery")
+
+
 def test_refresh_overflow_rescans_before_advancing_after_deferred_range(
     overflow_source,
 ):
@@ -355,6 +397,183 @@ def test_completed_full_scan_satisfies_persisted_resweep(overflow_source):
     }
 
 
+def test_retry_without_index_context_is_refreshed_before_cursor_advances(
+    overflow_source, monkeypatch
+):
+    connector, rows, requests, deliveries, state, _restart, _details = overflow_source
+    rows[:] = rows[:1]
+    rows[0]["description"] = "description available only from the index"
+    start = datetime(2026, 11, 20, tzinfo=timezone.utc)
+    recovery = RecoveryState.create(
+        connector._cache_namespace(),
+        start,
+        Clock.current,
+        connector.FETCH_CACHE_MAX_ENTRIES,
+    )
+    recovery.begin_refresh()
+    retry = connector._claim_retry_record(rows[0], ["budget"], None, attempted=False)
+    key = connector._claim_state_key_from_post(rows[0])
+    window = {
+        "start": "2026-11-21",
+        "end": "2026-11-21",
+        "reason": "post collection record budget exhausted",
+        "attempts": 0,
+        "first_failed_at": None,
+        "status": "pending",
+    }
+    window_key = connector._deferred_window_key(window["start"], window["end"])
+    state["value"] = {
+        "claims": {
+            "recovery": recovery.export(),
+            "pending_claims": {key: retry},
+            "deferred_windows": {window_key: window},
+        }
+    }
+    original_get = connector.client._get
+
+    def get(path, **kwargs):
+        if path.startswith("post/"):
+            connector.client._consume_attempt()
+            requests.append((path, kwargs.get("params") or {}))
+            return {"id": "source-detail"}
+        return original_get(path, **kwargs)
+
+    monkeypatch.setattr(connector.client, "_get", get)
+    connector.process_message()
+    assert "recovery" in state["value"]["claims"]
+    assert not state["value"]["claims"].get("last_successful_run")
+    for _ in range(3):
+        connector.process_message()
+        if state["value"]["claims"].get("last_successful_run"):
+            break
+    assert state["value"]["claims"].get("last_successful_run")
+    assert any(
+        "description available only from the index" in report.description
+        for report in deliveries
+    )
+
+
+def test_index_starvation_prioritizes_pending_on_next_run(overflow_source, monkeypatch):
+    connector, rows, _requests, deliveries, state, _restart, _details = overflow_source
+    rows[:] = rows[:1]
+    recovery = RecoveryState.create(
+        connector._cache_namespace(),
+        datetime(2026, 11, 20, tzinfo=timezone.utc),
+        Clock.current,
+        connector.FETCH_CACHE_MAX_ENTRIES,
+    )
+    recovery.begin_refresh()
+    retry = connector._claim_retry_record(rows[0], ["budget"], None, attempted=False)
+    key = connector._claim_state_key_from_post(rows[0])
+    window = {
+        "start": "2026-11-20",
+        "end": "2026-11-21",
+        "reason": connector.REQUEST_BUDGET_WINDOW_REASON,
+        "attempts": 0,
+        "first_failed_at": None,
+        "status": "pending",
+    }
+    window_key = connector._deferred_window_key(window["start"], window["end"])
+    state["value"] = {
+        "claims": {
+            "recovery": recovery.export(),
+            "pending_claims": {key: retry},
+            "deferred_windows": {window_key: window},
+        }
+    }
+    calls = []
+
+    def consume_budget(*_args, **_kwargs):
+        calls.append(1)
+        for _ in range(connector.client.max_requests_per_run):
+            connector.client._consume_attempt()
+        return PostBatch(
+            [], [DeferredPostWindow(window["start"], window["end"], window["reason"])]
+        )
+
+    monkeypatch.setattr(connector.client, "get_posts", consume_budget)
+    connector.process_message()
+    assert state["value"]["claims"]["recovery"]["prioritize_pending"]
+    assert not deliveries
+
+    connector.process_message()
+    assert len(calls) == 1
+    assert any(report.name.endswith(rows[0]["post_title"]) for report in deliveries)
+    assert not state["value"]["claims"]["pending_claims"]
+
+
+def test_index_starvation_starts_recovery_for_existing_retry(
+    overflow_source, monkeypatch
+):
+    connector, rows, _requests, deliveries, state, _restart, _details = overflow_source
+    rows[:] = rows[:1]
+    retry = connector._claim_retry_record(rows[0], ["budget"], None, attempted=False)
+    key = connector._claim_state_key_from_post(rows[0])
+    state["value"] = {"claims": {"pending_claims": {key: retry}}}
+    calls = []
+
+    def consume_budget(*_args, **_kwargs):
+        calls.append(1)
+        for _ in range(connector.client.max_requests_per_run):
+            connector.client._consume_attempt()
+        raise RansomLookCycleBudgetExhausted("request-attempt budget exhausted")
+
+    monkeypatch.setattr(connector.client, "get_posts", consume_budget)
+    connector.process_message()
+    assert state["value"]["claims"]["recovery"]["prioritize_pending"]
+    assert not deliveries
+
+    connector.process_message()
+    assert len(calls) == 1
+    assert any(report.name.endswith(rows[0]["post_title"]) for report in deliveries)
+
+
+@pytest.mark.parametrize("phase", [None, "collect", "refresh"])
+def test_older_pending_retry_is_rescanned_outside_original_recovery_window(
+    overflow_source, monkeypatch, phase
+):
+    connector, rows, requests, deliveries, state, _restart, _details = overflow_source
+    rows[:] = rows[:1]
+    rows[0]["description"] = "older description available only from the index"
+    recovery = RecoveryState.create(
+        connector._cache_namespace(),
+        datetime(2026, 11, 21, tzinfo=timezone.utc),
+        Clock.current,
+        connector.FETCH_CACHE_MAX_ENTRIES,
+    )
+    if phase == "refresh":
+        recovery.begin_refresh()
+    retry = connector._claim_retry_record(rows[0], ["budget"], None, attempted=False)
+    key = connector._claim_state_key_from_post(rows[0])
+    claims = {
+        "last_successful_run": "2026-11-21T00:00:00+00:00",
+        "pending_claims": {key: retry},
+    }
+    if phase is not None:
+        claims["recovery"] = recovery.export()
+    state["value"] = {"claims": claims}
+    original_get = connector.client._get
+
+    def get(path, **kwargs):
+        if path.startswith("post/"):
+            connector.client._consume_attempt()
+            requests.append((path, kwargs.get("params") or {}))
+            return {"id": "source-detail"}
+        return original_get(path, **kwargs)
+
+    monkeypatch.setattr(connector.client, "_get", get)
+    connector.process_message()
+    claims = state["value"]["claims"]
+    assert claims["last_successful_run"] == "2026-11-21T00:00:00+00:00"
+    assert claims["recovery"]["start"].startswith("2026-11-20")
+    connector.process_message()
+    assert state["value"]["claims"]["last_successful_run"] == Clock.current.isoformat()
+    assert any(
+        "older description available only from the index" in report.description
+        for report in deliveries
+    )
+
+
 def test_new_eviction_rearms_resweep_after_full_scan(overflow_source):
     connector, _rows, _requests, _deliveries, state, _restart, _details = (
         overflow_source
@@ -383,6 +602,8 @@ def test_load_eviction_is_preserved_if_source_defers(
     overflow_source, monkeypatch, active_recovery
 ):
     connector, rows, _requests, _deliveries, state, _restart, _details = overflow_source
+    for row in rows[:2]:
+        row["discovered"] = "2026-11-17T00:00:00Z"
     claims = {
         "last_successful_run": "2026-11-19T00:00:00+00:00",
         "pending_claims": {
@@ -414,6 +635,7 @@ def test_load_eviction_is_preserved_if_source_defers(
     assert saved["claims"]["last_successful_run"] == claims["last_successful_run"]
     assert len(saved["claims"]["pending_claims"]) == 1
     recovery = saved["claims"]["recovery"]
+    assert recovery["start"] == "2026-11-17T00:00:00+00:00"
     if active_recovery:
         assert recovery["phase"] == "refresh"
         assert recovery["resweep_required"]

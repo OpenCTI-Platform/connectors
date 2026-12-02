@@ -922,10 +922,14 @@ def test_retry_compaction_marks_claim_cursor_unsafe_for_pending_claim_overflow(s
         "a": {
             "status": "pending",
             "first_failed_at": "2026-01-01T00:00:00Z",
+            "discovered": "2026-01-01T00:00:00Z",
+            "start": "2026-01-01",
         },
         "b": {
             "status": "pending",
             "first_failed_at": "2026-01-02T00:00:00Z",
+            "discovered": "2026-01-02T00:00:00Z",
+            "start": "2026-01-02",
         },
         "c": {
             "status": "blocked",

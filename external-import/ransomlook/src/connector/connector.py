@@ -63,6 +63,9 @@ class CollectionCycle:
     deferred_window_metadata: dict[str, dict[str, Any]] = field(default_factory=dict)
     claim_fingerprints: dict[str, str] = field(default_factory=dict)
     full_window_scanned: bool = False
+    retry_without_full_index: bool = False
+    source_failure: RansomLookCycleBudgetExhausted | None = None
+    retry_budget_blocked: bool = False
 
 
 @dataclass
@@ -135,6 +138,7 @@ class RansomLookConnector:
         self._reset_evidence_budget()
         self.metrics = RunMetrics()
         self._unsafe_claim_cursor = False
+        self._evicted_retry_start: datetime | None = None
         self._fetch_cache: dict[str, Any] = {}
         self._recovery: RecoveryState | None = None
         self._run_cache_namespace: str | None = None
@@ -444,6 +448,12 @@ class RansomLookConnector:
         record_limit = self.config.ransomlook.max_records_per_endpoint
         pending_quota = min(len(active_pending), max(1, record_limit // 5))
         selected_pending = dict(active_pending[:pending_quota])
+        pending_only = bool(selected_pending) and bool(
+            self._recovery is not None
+            and getattr(self._recovery, "prioritize_pending", False)
+        )
+        if pending_only:
+            self.client.remaining_seconds()
         blocked_claim_keys = {
             self._claim_state_key_from_post(retry_post)
             for record in pending_claims.values()
@@ -470,7 +480,7 @@ class RansomLookConnector:
         index_budget_exhausted = False
         deferred_attempts_remaining = self.config.ransomlook.max_pages_per_endpoint
         remaining_collection_budget = max(0, record_limit - pending_quota)
-        for key, record in active_deferred:
+        for key, record in ([] if pending_only else active_deferred):
             if remaining_collection_budget <= 0 or deferred_attempts_remaining <= 0:
                 break
             if self.client.remaining_requests <= 0:
@@ -492,8 +502,12 @@ class RansomLookConnector:
                     record_budget=remaining_collection_budget,
                 )
             except RansomLookCycleBudgetExhausted as exc:
-                if not attempted_ranges or exc.transport_reason or exc.source_failure:
+                if exc.transport_reason or exc.source_failure:
                     raise
+                if not attempted_ranges:
+                    if not (selected_pending and not self.client.remaining_requests):
+                        raise
+                    self.client.remaining_seconds()
                 index_budget_exhausted = True
                 break
             attempted_ranges.add((retry_start_date, retry_end_date))
@@ -530,7 +544,11 @@ class RansomLookConnector:
                 break
 
         resume_deferred = self._recovery is not None and bool(active_deferred)
-        if normal_range not in successful_ranges and not resume_deferred:
+        if (
+            normal_range not in successful_ranges
+            and not resume_deferred
+            and not pending_only
+        ):
             normal_budget = max(0, record_limit - pending_quota - len(posts))
             if index_budget_exhausted or self.client.remaining_requests <= 0:
                 if normal_range not in attempted_ranges:
@@ -545,18 +563,21 @@ class RansomLookConnector:
                         start, end, record_budget=normal_budget
                     )
                 except RansomLookCycleBudgetExhausted as exc:
-                    if (
-                        not attempted_ranges
-                        or exc.transport_reason
-                        or exc.source_failure
-                    ):
+                    if exc.transport_reason or exc.source_failure:
                         raise
+                    if not attempted_ranges:
+                        if not (
+                            selected_pending and not self.client.remaining_requests
+                        ):
+                            raise
+                        self.client.remaining_seconds()
                     newly_deferred.append(
                         DeferredPostWindow(
                             *normal_range, self.REQUEST_BUDGET_WINDOW_REASON
                         )
                     )
                 else:
+                    attempted_ranges.add(normal_range)
                     if hasattr(batch, "posts") and hasattr(batch, "deferred_windows"):
                         posts.extend(batch.posts)
                         newly_deferred.extend(batch.deferred_windows)
@@ -814,6 +835,7 @@ class RansomLookConnector:
         enrichments: list[GroupEnrichment] = []
         incomplete: dict[str, dict[str, Any]] = {}
         processed_keys: set[str] = set()
+        source_failure: RansomLookCycleBudgetExhausted | None = None
         actor_objects: dict[str, list[Any]] = {}
         actors_complete = True
         if self.config.ransomlook.enrich_actor_profiles and profile_keys:
@@ -841,7 +863,7 @@ class RansomLookConnector:
             group_posts.sort(
                 key=lambda item: (not bool(item[0].get("_ransomlook_retry")), item[2])
             )
-            if self.client.remaining_requests <= 0:
+            if source_failure is not None or self.client.remaining_requests <= 0:
                 self._retain_request_budget_claims(
                     group_posts, incomplete, pending_claims
                 )
@@ -852,7 +874,17 @@ class RansomLookConnector:
                 )
             except RansomLookCycleBudgetExhausted as exc:
                 if exc.source_failure or exc.transport_reason:
-                    raise
+                    if not processed_keys:
+                        raise
+                    source_failure = exc
+                    for post, _, _ in group_posts:
+                        key = self._claim_state_key_from_post(post)
+                        incomplete[key] = self._claim_retry_record(
+                            post, ["group"], pending_claims.get(key)
+                        )
+                    continue
+                if not processed_keys and not attempted_ranges and not newly_deferred:
+                    self.client.remaining_seconds()
                 self._retain_request_budget_claims(
                     group_posts, incomplete, pending_claims
                 )
@@ -898,7 +930,23 @@ class RansomLookConnector:
                         )
                 except RansomLookCycleBudgetExhausted as exc:
                     if exc.source_failure or exc.transport_reason:
-                        raise
+                        if not processed_keys and not prepared_posts:
+                            raise
+                        source_failure = exc
+                        incomplete[state_key] = self._claim_retry_record(
+                            indexed_post, ["detail"], pending_claims.get(state_key)
+                        )
+                        self._retain_request_budget_claims(
+                            group_posts[post_index + 1 :], incomplete, pending_claims
+                        )
+                        break
+                    if (
+                        not processed_keys
+                        and not prepared_posts
+                        and not attempted_ranges
+                        and not newly_deferred
+                    ):
+                        self.client.remaining_seconds()
                     self._retain_request_budget_claims(
                         group_posts[post_index:],
                         incomplete,
@@ -936,16 +984,25 @@ class RansomLookConnector:
             if group_posts and not prepared_posts:
                 continue
 
-            profile_leaks, claim_leaks, leak_complete = (
-                self._try_create_group_leak_intelligence(
-                    group_name, claim_group.id, [post for post, _ in prepared_posts]
+            if source_failure is None:
+                profile_leaks, claim_leaks, leak_complete = (
+                    self._try_create_group_leak_intelligence(
+                        group_name, claim_group.id, [post for post, _ in prepared_posts]
+                    )
                 )
-            )
-            profile_analyses, claim_analyses, analyses_complete = (
-                self._try_create_group_analysis_intelligence(
-                    group_name, claim_group.id, [post for post, _ in prepared_posts]
+                profile_analyses, claim_analyses, analyses_complete = (
+                    self._try_create_group_analysis_intelligence(
+                        group_name, claim_group.id, [post for post, _ in prepared_posts]
+                    )
                 )
-            )
+            else:
+                profile_leaks, claim_leaks = [], {}
+                profile_analyses, claim_analyses = [], {}
+                leak_complete = not (
+                    self.config.ransomlook.import_torrents
+                    or self.config.ransomlook.import_leaks
+                )
+                analyses_complete = not self.config.ransomlook.import_analyses
             if not leak_complete or not analyses_complete:
                 for reasons in retry_reasons.values():
                     reasons.append("claim-context")
@@ -1010,11 +1067,12 @@ class RansomLookConnector:
                     and actors_complete
                     and leak_complete
                     and analyses_complete
+                    and source_failure is None
                 )
                 enrichment_objects.extend(actor_objects.get(group_key, []))
                 enrichment_objects.extend(profile_leaks)
                 enrichment_objects.extend(profile_analyses)
-                if group_complete:
+                if group_complete and source_failure is None:
                     try:
                         enriched_group = claim_group
                         infrastructure_budget_exhaustions = (
@@ -1088,6 +1146,22 @@ class RansomLookConnector:
             deferred_metadata,
             claim_fingerprints,
             full_window_scanned,
+            bool(selected_pending)
+            and (
+                not full_window_scanned
+                or any(
+                    (retry := self._pending_claim_post(record)) is not None
+                    and not start.date()
+                    <= self.converter.parse_timestamp(retry["discovered"]).date()
+                    <= end.date()
+                    for record in selected_pending.values()
+                )
+            ),
+            source_failure,
+            any(
+                key in incomplete and "request-budget" in incomplete[key]["reasons"]
+                for key in selected_pending
+            ),
         )
 
     @staticmethod
@@ -2690,6 +2764,25 @@ class RansomLookConnector:
             "deferred-window-state-load",
         } and any(record.get("status") == "pending" for record in removed_records):
             self._unsafe_claim_cursor = True
+            for record in removed_records:
+                if record.get("status") != "pending":
+                    continue
+                value = record.get(
+                    "discovered" if scope.startswith("claim") else "start"
+                )
+                try:
+                    when = self.converter.parse_timestamp(value).astimezone(
+                        timezone.utc
+                    )
+                except (TypeError, ValueError, OverflowError) as exc:
+                    raise RecoveryCapacityError(
+                        "Cannot preserve an evicted retry window"
+                    ) from exc
+                if (
+                    self._evicted_retry_start is None
+                    or when < self._evicted_retry_start
+                ):
+                    self._evicted_retry_start = when
         self.metrics.retry_state_evictions += removed
         self.helper.connector_logger.warning(
             "Compacted bounded RansomLook retry state",
@@ -2764,7 +2857,16 @@ class RansomLookConnector:
                 "first_failed_at": first_failed_at,
                 "status": status,
             }
-        self._coalesce_capacity_windows(result)
+        pending_count = sum(
+            record.get("status") == "pending" for record in result.values()
+        )
+        if pending_count > self.config.ransomlook.max_pending_claims:
+            self._coalesce_capacity_windows(result)
+        else:
+            for record in result.values():
+                attempts = self._parse_retry_attempts(record.get("attempts"))
+                if attempts is not None:
+                    record["attempts"] = attempts
         if self._recovery is not None or any(
             record.get("status") == "pending"
             and record.get("reason") in self.CAPACITY_WINDOW_REASONS
@@ -2913,6 +3015,7 @@ class RansomLookConnector:
         now = datetime.now(timezone.utc)
         self._working_state = None
         self._unsafe_claim_cursor = False
+        self._evicted_retry_start = None
         self._recovery = None
         outcome = "failed"
         self.client.begin_run()
@@ -2932,6 +3035,16 @@ class RansomLookConnector:
                 self.FETCH_CACHE_MAX_ENTRIES,
             )
             start, end = self._window(now, state, self._recovery)
+            # Include any older work removed while normalizing persisted state.
+            if self._evicted_retry_start is not None:
+                start = min(start, self._evicted_retry_start)
+            recovery_expanded = (
+                self._recovery is not None and start < self._recovery.start
+            )
+            if recovery_expanded:
+                self._recovery.start = start
+                if self._recovery.phase == "refresh":
+                    self._recovery.resweep_required = True
             self.helper.connector_logger.info(
                 "Starting RansomLook import",
                 {"start": start.isoformat(), "end": end.isoformat()},
@@ -2947,6 +3060,9 @@ class RansomLookConnector:
                     )
                 elif self._recovery.phase == "refresh":
                     self._recovery.resweep_required = True
+            if self._recovery is not None and (
+                self._unsafe_claim_cursor or recovery_expanded
+            ):
                 self._working_state["claims"]["recovery"] = self._recovery.export()
             self._fetch_cache = self._load_fetch_cache(state.get("fetch_cache"))
             self.client.restore_cooldown(state.get("source_cooldown"))
@@ -2994,12 +3110,36 @@ class RansomLookConnector:
                     self._save_state()
                 raise
             next_routes = self._next_route_registry(route_registry, cycle, now)
+            # An eviction or a retry without fresh index data can concern a
+            # date before the pinned window. Cover it before saving progress.
+            if self._evicted_retry_start is not None:
+                start = min(start, self._evicted_retry_start)
+            if cycle.retry_without_full_index:
+                for record in pending_claims.values():
+                    if record.get("status") == "pending":
+                        start = min(
+                            start,
+                            self.converter.parse_timestamp(
+                                record["discovered"]
+                            ).astimezone(timezone.utc),
+                        )
+            expanded_after_scan = (
+                self._recovery is not None and start < self._recovery.start
+            )
+            if expanded_after_scan:
+                self._recovery.start = start
+                if self._recovery.phase == "refresh":
+                    self._recovery.resweep_required = True
             completed_claims = (
                 cycle.processed_claim_keys - cycle.incomplete_claims.keys()
             )
-            needs_recovery = self._unsafe_claim_cursor or any(
-                window.reason in self.CAPACITY_WINDOW_REASONS
-                for window in cycle.deferred_windows
+            needs_recovery = (
+                self._unsafe_claim_cursor
+                or cycle.retry_without_full_index
+                or any(
+                    window.reason in self.CAPACITY_WINDOW_REASONS
+                    for window in cycle.deferred_windows
+                )
             )
             if needs_recovery and self._recovery is None:
                 self._recovery = RecoveryState.create(
@@ -3079,7 +3219,10 @@ class RansomLookConnector:
             )
             claims_end = None if self._unsafe_claim_cursor else end
             if self._recovery is not None:
+                self._recovery.prioritize_pending = cycle.retry_budget_blocked
                 if self._unsafe_claim_cursor and self._recovery.phase == "refresh":
+                    self._recovery.resweep_required = True
+                if self._recovery.phase == "refresh" and cycle.retry_without_full_index:
                     self._recovery.resweep_required = True
                 recovery_complete = (
                     not self._unsafe_claim_cursor
@@ -3097,7 +3240,9 @@ class RansomLookConnector:
                     self._recovery.resweep_required = False
                     # A complete scan after the last eviction satisfies the
                     # resweep; deferred-only or partial scans do not.
-                    recovery_complete = cycle.full_window_scanned
+                    recovery_complete = (
+                        cycle.full_window_scanned and not expanded_after_scan
+                    )
                 if recovery_complete:
                     self._working_state["claims"].pop("recovery", None)
                 else:
@@ -3120,6 +3265,8 @@ class RansomLookConnector:
                 pending_groups=pending_group_records,
                 revision_ledger=ledger,
             )
+            if cycle.source_failure is not None:
+                raise cycle.source_failure
 
             for enrichment in cycle.enrichments:
                 delivered = False

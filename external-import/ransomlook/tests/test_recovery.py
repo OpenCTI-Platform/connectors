@@ -82,6 +82,12 @@ def test_resweep_requirement_survives_restart_and_legacy_refresh_is_reswept():
     assert not RecoveryState.load(legacy, NAMESPACE, 1).resweep_required
 
 
+def test_retry_priority_survives_restart():
+    state = RecoveryState.create(NAMESPACE, START, END, 1)
+    state.prioritize_pending = True
+    assert RecoveryState.load(state.export(), NAMESPACE, 1).prioritize_pending
+
+
 @pytest.mark.parametrize(
     "field,value",
     [
@@ -90,6 +96,7 @@ def test_resweep_requirement_survives_restart_and_legacy_refresh_is_reswept():
         ("end", "2025-01-01T00:00:00+00:00"),
         ("phase", "unknown"),
         ("resweep_required", "false"),
+        ("prioritize_pending", "true"),
         ("receipts", {FIRST: {"fingerprint": FINGERPRINT, "phase": "refresh"}}),
         ("receipts", {FIRST: {"fingerprint": "bad", "phase": "collect"}}),
     ],

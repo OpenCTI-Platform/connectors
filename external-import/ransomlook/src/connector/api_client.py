@@ -667,7 +667,11 @@ class RansomLookAPIClient:
                         "RansomLook posts collection exceeds the cycle record limit"
                     )
             except RansomLookCycleBudgetExhausted as exc:
-                if not completed_any or exc.source_failure or exc.transport_reason:
+                if (
+                    (not completed_any and not deferred)
+                    or exc.source_failure
+                    or exc.transport_reason
+                ):
                     raise
                 budget_exhausted = True
                 deferred.append(

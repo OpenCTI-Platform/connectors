@@ -1,6 +1,7 @@
 """Tests for avoiding repeated source index requests during recovery."""
 
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -77,6 +78,90 @@ def test_zero_record_budget_defers_without_using_a_request():
         POST_RECORD_BUDGET_EXHAUSTED
     ]
     connector.client._get.assert_not_called()
+
+
+def test_recovery_prioritizes_pending_claims_after_index_starvation():
+    connector = make_connector(
+        enrich_actor_profiles=False,
+        import_torrents=False,
+        import_leaks=False,
+        import_analyses=False,
+        max_records_per_endpoint=2,
+        max_requests_per_run=10,
+    )
+    connector._recovery = SimpleNamespace(prioritize_pending=True)
+    connector.client._POST_WINDOW_DAYS = 1
+    post = {
+        "group_name": "group",
+        "post_title": "pending",
+        "discovered": "2026-01-01T00:00:00Z",
+    }
+    pending = connector._claim_retry_record(post, ["budget"], None, attempted=False)
+    key = connector._claim_state_key_from_post(post)
+
+    def index(_path, **_kwargs):
+        connector.client._consume_attempt()
+        return [post, {**post, "post_title": "other"}]
+
+    connector.client._get = index
+
+    def group(_name):
+        connector.client._consume_attempt()
+        connector.client._consume_attempt()  # A transient failure consumed a retry.
+        return {}, [], True
+
+    def detail(_name, _title):
+        connector.client._consume_attempt()
+        return {}, True
+
+    connector._try_get_group_data = MagicMock(side_effect=group)
+    connector._get_post_data = MagicMock(side_effect=detail)
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    end = datetime(2026, 1, 7, tzinfo=timezone.utc)
+    cycle = connector._collect_cycle(
+        start,
+        end,
+        {},
+        pending_claims={key: pending},
+        deferred_windows={"old": window_record("2026-01-01", "2026-01-07")},
+    )
+
+    connector._try_get_group_data.assert_called_once()
+    connector._get_post_data.assert_called_once()
+    assert connector.client.request_attempts == 3
+    assert connector.client.max_requests_per_run == 10
+    assert key in cycle.processed_claim_keys
+    assert cycle.retry_without_full_index
+
+
+def test_duration_exhaustion_is_not_misclassified_as_a_request_reservation():
+    connector = make_connector(enrich_actor_profiles=False)
+    connector._recovery = SimpleNamespace(prioritize_pending=True)
+    connector.client.remaining_seconds = MagicMock(
+        side_effect=RansomLookCycleBudgetExhausted("duration exhausted")
+    )
+    pending = {"key": {"status": "pending"}}
+    day = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    with pytest.raises(RansomLookCycleBudgetExhausted, match="duration exhausted"):
+        connector._collect_cycle(day, day, {}, pending_claims=pending)
+
+
+def test_duration_exhaustion_propagates_when_reserve_uses_entire_budget():
+    connector = make_connector(
+        enrich_actor_profiles=False,
+        max_records_per_endpoint=50,
+        max_requests_per_run=10,
+    )
+    connector._recovery = SimpleNamespace(prioritize_pending=True)
+    connector.client.remaining_seconds = MagicMock(
+        side_effect=RansomLookCycleBudgetExhausted("duration exhausted")
+    )
+    pending = {str(index): {"status": "pending"} for index in range(10)}
+    day = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    with pytest.raises(RansomLookCycleBudgetExhausted, match="duration exhausted"):
+        connector._collect_cycle(day, day, {}, pending_claims=pending)
 
 
 @pytest.mark.parametrize("deferred", [False, True])

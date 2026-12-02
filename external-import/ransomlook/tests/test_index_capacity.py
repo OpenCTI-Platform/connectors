@@ -132,6 +132,25 @@ def test_oversized_parent_is_not_completed_progress():
         client.get_posts(instant(1), instant(2))
 
 
+def test_budget_exhaustion_preserves_previously_deferred_days():
+    client = module.RansomLookAPIClient(MagicMock(), "https://example.test/api")
+    client._POST_WINDOW_DAYS = 1
+    client._get = MagicMock(
+        side_effect=[
+            module.RansomLookPostWindowTooLarge("oversized"),
+            module.RansomLookCycleBudgetExhausted("budget"),
+        ]
+    )
+
+    batch = client.get_posts(instant(1), instant(3))
+
+    assert [(w.start, w.end, w.reason) for w in batch.deferred_windows] == [
+        ("2026-01-01", "2026-01-01", "RansomLookPostWindowTooLarge"),
+        ("2026-01-02", "2026-01-02", module.POST_REQUEST_BUDGET_EXHAUSTED),
+        ("2026-01-03", "2026-01-03", module.POST_REQUEST_BUDGET_EXHAUSTED),
+    ]
+
+
 def test_duration_budget_defers_exact_unvisited_subranges():
     client = module.RansomLookAPIClient(
         MagicMock(), "https://example.test/api", max_records=2
