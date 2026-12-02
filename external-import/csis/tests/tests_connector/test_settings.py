@@ -1,3 +1,4 @@
+from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -21,6 +22,8 @@ def test_settings_defaults(config_dict) -> None:
     assert settings.csis.request_timeout_seconds == 60
     assert settings.connector.name == "CSIS Cyber Data Feed"
     assert settings.connector.duration_period.total_seconds() == 6 * 3600
+    assert settings.csis.cache_dir == "/var/lib/opencti-connector-csis"
+    assert settings.csis.full_sync_period == timedelta(days=7)
 
 
 def test_settings_parse_custom_values(make_settings, config_dict) -> None:
@@ -28,12 +31,16 @@ def test_settings_parse_custom_values(make_settings, config_dict) -> None:
         "feed_types": "essential,advanced",
         "tlp_level": "TLP:GREEN",
         "min_confidence_score": 75,
+        "cache_dir": "/data/csis",
+        "full_sync_period": "PT12H",
     }
     settings = make_settings(config_dict)
 
     assert settings.csis.feed_types == ["essential", "advanced"]
     assert settings.csis.tlp_level == TLPLevel.GREEN
     assert settings.csis.min_confidence_score == 75
+    assert settings.csis.cache_dir == "/data/csis"
+    assert settings.csis.full_sync_period == timedelta(hours=12)
 
 
 @pytest.mark.parametrize(
@@ -43,6 +50,8 @@ def test_settings_parse_custom_values(make_settings, config_dict) -> None:
         {"feed_types": ""},
         {"tlp_level": "TLP:PURPLE"},
         {"min_confidence_score": 101},
+        {"full_sync_period": "-P1D"},
+        {"cache_dir": ""},
     ],
 )
 def test_settings_reject_invalid_values(make_settings, config_dict, overrides) -> None:

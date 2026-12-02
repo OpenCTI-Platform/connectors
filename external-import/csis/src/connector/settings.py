@@ -5,8 +5,8 @@ from typing import Annotated
 
 from connectors_sdk import (
     BaseConfigModel,
-    BaseConnectorSettings,
     BaseExternalImportConnectorConfig,
+    BaseExternalImportConnectorSettings,
     ListFromString,
 )
 from connectors_sdk.models.enums import TLPLevel
@@ -83,10 +83,11 @@ class CSISConfig(BaseConfigModel):
         description="How often to send the full feed even when nothing changed, as "
         "an ISO 8601 duration (e.g. `P7D`). `PT0S` sends the full feed every run.",
         default=timedelta(days=7),
+        ge=timedelta(0),
     )
 
 
-class ConnectorSettings(BaseConnectorSettings):
+class ConnectorSettings(BaseExternalImportConnectorSettings):
     connector: ExternalImportConnectorConfig = Field(
         default_factory=ExternalImportConnectorConfig
     )
