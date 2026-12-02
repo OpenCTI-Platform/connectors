@@ -37,6 +37,11 @@ def test_collect_skips_failing_feed(make_processor, raw_row) -> None:
 
     assert [feed for feed, _ in processor.collect()] == ["advanced"]
     processor.logger.error.assert_called_once()
+    # SDK logger: details only reach the log as meta=, a positional dict is dropped
+    assert processor.logger.error.call_args.kwargs["meta"] == {
+        "feed_type": "essential",
+        "error": "boom",
+    }
 
 
 def test_transform_prefixes_bundle_with_author_and_marking(
@@ -140,7 +145,7 @@ def test_next_run_sends_only_new_and_changed_rows(make_diff_processor, raw_row) 
     ]
 
     assert _run(processor, rows) == ["b.example", "new.example"]
-    meta = processor.logger.info.call_args.args[1]
+    meta = processor.logger.info.call_args.kwargs["meta"]
     assert meta["mode"] == "changes only"
     assert [meta[k] for k in ("new", "changed", "unchanged", "removed")] == [1, 1, 1, 1]
 

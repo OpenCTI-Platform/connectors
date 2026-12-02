@@ -39,13 +39,13 @@ class FeedProcessor(BaseDataProcessor):
     def collect(self) -> Generator[Feed, None, None]:
         """Yield `(feed_type, rows)`; a failing feed is logged and skipped."""
         for feed_type in self.feed_types:
-            self.logger.info("Fetching CSIS feed.", {"feed_type": feed_type})
+            self.logger.info("Fetching CSIS feed.", meta={"feed_type": feed_type})
             try:
                 rows = self.client.fetch_feed(feed_type)
             except Exception as err:  # noqa: BLE001
                 self.logger.error(
                     "Failed to fetch CSIS feed.",
-                    {"feed_type": feed_type, "error": str(err)},
+                    meta={"feed_type": feed_type, "error": str(err)},
                 )
                 continue
             yield feed_type, rows
@@ -66,19 +66,19 @@ class FeedProcessor(BaseDataProcessor):
         except (OSError, ValueError, KeyError, TypeError) as err:
             self.logger.warning(
                 "Unreadable CSIS feed snapshot, sending the full feed.",
-                {"feed_type": feed_type, "error": str(err)},
+                meta={"feed_type": feed_type, "error": str(err)},
             )
             return None
         if previous is None:
             self.logger.info(
                 "No previous CSIS feed snapshot, sending the full feed.",
-                {"feed_type": feed_type},
+                meta={"feed_type": feed_type},
             )
             return None
         if now - previous.full_sync_at >= self.full_sync_period:
             self.logger.info(
                 "Periodic full sync due, sending the full feed.",
-                {
+                meta={
                     "feed_type": feed_type,
                     "last_full_sync": previous.full_sync_at.isoformat(),
                 },
@@ -95,7 +95,7 @@ class FeedProcessor(BaseDataProcessor):
         except OSError as err:
             self.logger.warning(
                 "Could not save CSIS feed snapshot; the next run sends the full feed.",
-                {"feed_type": feed_type, "error": str(err)},
+                meta={"feed_type": feed_type, "error": str(err)},
             )
 
     def _batches(
@@ -120,7 +120,7 @@ class FeedProcessor(BaseDataProcessor):
                 skipped += 1
                 self.logger.warning(
                     "Skipping malformed CSIS row.",
-                    {"feed_type": feed_type, "error": str(err)},
+                    meta={"feed_type": feed_type, "error": str(err)},
                 )
                 continue
             if row.confidence_score < self.min_confidence_score:
@@ -161,4 +161,4 @@ class FeedProcessor(BaseDataProcessor):
                 **counts,
                 "removed": len(previous.rows.keys() - current.keys()),
             }
-        self.logger.info("CSIS feed processed.", meta)
+        self.logger.info("CSIS feed processed.", meta=meta)
