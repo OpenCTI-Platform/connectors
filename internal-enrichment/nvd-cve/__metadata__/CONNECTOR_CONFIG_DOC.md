@@ -14,7 +14,7 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | CONNECTOR_AUTO | `boolean` |  | boolean | `true` | Enables or disables automatic enrichment when an in-scope entity is ingested. |
 | CONNECTOR_MAX_TLP | `string` |  | `TLP:CLEAR` `TLP:WHITE` `TLP:GREEN` `TLP:AMBER` `TLP:AMBER+STRICT` `TLP:RED` | `"TLP:AMBER"` | Maximum TLP level of the entities the connector is allowed to enrich. |
 | CONNECTOR_LOG_LEVEL | `string` |  | `debug` `info` `warn` `warning` `error` | `"info"` | Determines the verbosity of the logs. |
-| CVE_BASE_URL | `string` |  | Length: `string >= 1` | `"https://services.nvd.nist.gov/rest/json/cves"` | URL for the CVE API. |
+| CVE_BASE_URL | `string` |  | Format: [`uri`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) | `"https://services.nvd.nist.gov/rest/json/cves"` | URL for the CVE API. |
 | CVE_API_KEY | `string` |  | Format: [`password`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) | `""` | API Key for the CVE API (optional for low-volume testing, recommended for production rate limits). |
 | CVE_CREATE_UNMATCHED_CVE | `boolean` |  | boolean | `true` | If set to `True`, create a minimal placeholder Vulnerability entity even if NVD has not published data for the extracted CVE ID yet. |
 | CVE_CREATE_RELATIONSHIPS | `boolean` |  | boolean | `true` | If set to `True`, create `related-to` / `targets` relationships when linking extracted CVEs to containers or incidents in addition to `object_refs`. |

@@ -103,7 +103,7 @@ def test_process_message_enriches_report_container_with_nvd_data():
             return make_vulnerability("CVE-2024-3400")
         return None
 
-    async def fake_get_cpes(cve_id: str, request_params=None):
+    async def fake_get_cpes(cve_id: str, modified_since=None):
         return [make_cpe_name("paloaltonetworks", "pan-os", "11.1")]
 
     connector.converter.client_api.get_vulnerability_by_id = AsyncMock(

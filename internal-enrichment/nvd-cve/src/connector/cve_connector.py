@@ -366,6 +366,7 @@ class CVEConnector:
             self.helper.connector_logger.warning(
                 "[CONNECTOR] No stix_entity in enrichment payload, skipping."
             )
+            self._passthrough_if_playbook(data, stix_objects)
             return "Skipped (no stix_entity)"
 
         try:
@@ -559,6 +560,13 @@ class CVEConnector:
             for obj in stix_objects
             if isinstance(obj, dict) and "id" in obj
         }
+        # Use the source entity with its resolved markings (STIX and GraphQL)
+        # as the baseline, so a directly enriched Vulnerability keeps them.
+        if source_id := stix_entity.get("id"):
+            existing_by_id[source_id] = {
+                **existing_by_id.get(source_id, {}),
+                **stix_entity,
+            }
         merged_objects: list[dict[str, Any]] = []
         seen_ids: set[str] = set()
 

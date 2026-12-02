@@ -334,3 +334,66 @@ def test_direct_vulnerability_enrichment_keeps_its_own_markings():
     vulnerability = next(o for o in objects if o["id"] == vuln_id)
     assert vulnerability["object_marking_refs"] == [GREEN]
     assert vulnerability.get("description")  # NVD fields were merged in
+
+
+def test_direct_vulnerability_enrichment_keeps_graphql_only_markings():
+    """Markings known only via enrichment_entity.objectMarking are kept."""
+    from pycti import Vulnerability
+
+    connector = _make_enrichment_connector()
+    connector.converter.client_api.get_vulnerability_by_id = AsyncMock(
+        return_value=make_vulnerability("CVE-2024-3400")
+    )
+    vuln_id = Vulnerability.generate_id("CVE-2024-3400")
+    entity = {"id": vuln_id, "type": "vulnerability", "name": "CVE-2024-3400"}
+    data = {
+        "event_type": "INTERNAL_ENRICHMENT",
+        "stix_entity": entity,
+        "stix_objects": [dict(entity)],
+        "enrichment_entity": {
+            "entity_type": "Vulnerability",
+            "objectMarking": [{"definition_type": "TLP", "definition": "TLP:GREEN"}],
+        },
+    }
+    assert "Enriched 1 CVE" in connector.process_message(data)
+    objects = json.loads(connector.helper.send_stix2_bundle.call_args.kwargs["bundle"])[
+        "objects"
+    ]
+    vulnerability = next(o for o in objects if o["id"] == vuln_id)
+    assert vulnerability["object_marking_refs"] == [GREEN]
+    assert vulnerability.get("description")
+
+
+def test_playbook_without_stix_entity_forwards_the_bundle():
+    connector = _make_enrichment_connector()
+    bundle = [{"id": "report--00000000-0000-4000-8000-000000000001", "type": "report"}]
+    data = {"stix_objects": bundle, "enrichment_entity": {}}  # playbook: no event_type
+    assert "Skipped (no stix_entity)" in connector.process_message(data)
+    sent = json.loads(connector.helper.send_stix2_bundle.call_args.kwargs["bundle"])
+    assert sent["objects"] == bundle
+
+
+@pytest.mark.parametrize("url", ["not a url", "ftp://example.com/cves"])
+def test_cve_base_url_must_be_http(url):
+    from pydantic import ValidationError
+    from src.models.configs.cve_configs import _ConfigLoaderCVE
+
+    with pytest.raises(ValidationError):
+        _ConfigLoaderCVE(base_url=url)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://services.nvd.nist.gov/rest/json/cves",
+        "https://services.nvd.nist.gov/rest/json/cves/",
+    ],
+)
+def test_cve_base_url_builds_the_api_endpoint(url, monkeypatch):
+    from src.models.configs.cve_configs import _ConfigLoaderCVE
+    from src.services.client.api import CVEClient
+    from src.services.client.vulnerability import CVEVulnerability
+
+    monkeypatch.setattr(CVEClient, "__init__", lambda self, *a, **kw: None)
+    client = CVEVulnerability(base_url=_ConfigLoaderCVE(base_url=url).base_url)
+    assert client._base_url == "https://services.nvd.nist.gov/rest/json/cves/2.0"

@@ -2,6 +2,7 @@ from datetime import timedelta
 
 from pydantic import (
     Field,
+    HttpUrl,
     PositiveInt,
     SecretStr,
     field_validator,
@@ -13,8 +14,8 @@ class _ConfigLoaderCVE(ConfigBaseSettings):
     """Interface for loading dedicated configuration."""
 
     # Config Loader
-    base_url: str = Field(
-        default="https://services.nvd.nist.gov/rest/json/cves",
+    base_url: HttpUrl = Field(
+        default=HttpUrl("https://services.nvd.nist.gov/rest/json/cves"),
         description="URL for the CVE API.",
     )
     api_key: SecretStr = Field(

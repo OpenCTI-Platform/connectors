@@ -90,7 +90,7 @@ docker compose up -d
 
 ### Manual Deployment
 
-1. Copy `src/config.yml.sample` to `config.yml` and fill in your `OPENCTI_URL`, `OPENCTI_TOKEN`, and `CVE_API_KEY`.
+1. Copy `src/config.yml.sample` to `src/config.yml` and fill in `opencti.url`, `opencti.token`, and `cve.api_key`.
 2. Install dependencies:
    ```bash
    pip install -r src/requirements.txt

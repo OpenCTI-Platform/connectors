@@ -84,6 +84,8 @@
     "CVE_BASE_URL": {
       "default": "https://services.nvd.nist.gov/rest/json/cves",
       "description": "URL for the CVE API.",
+      "format": "uri",
+      "maxLength": 2083,
       "minLength": 1,
       "type": "string"
     },
