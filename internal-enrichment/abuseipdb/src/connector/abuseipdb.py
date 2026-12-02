@@ -1,4 +1,5 @@
 from collections import defaultdict
+from copy import deepcopy
 from typing import Dict
 
 import requests
@@ -57,7 +58,7 @@ class ConnectorAbuseIPDB:
         return mapping.get(str(category_number), "unknown category")
 
     def _process_message(self, data: Dict) -> str:
-        original_stix_objects = list(data["stix_objects"])
+        original_stix_objects = deepcopy(data["stix_objects"])
         try:
             self._enrich(data)
         except Exception:
