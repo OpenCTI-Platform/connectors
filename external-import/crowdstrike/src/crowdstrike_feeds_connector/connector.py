@@ -327,7 +327,7 @@ class CrowdStrike:
 
         if not self.importers:
             self._error("Scope(s) not configured.")
-            return
+            raise ValueError("Scope(s) not configured.")
 
         self._info("Running CrowdStrike connector...")
 
@@ -338,27 +338,35 @@ class CrowdStrike:
             self.helper.log_info(f"Loaded state: {current_state}")
 
             new_state = current_state.copy()
+            failed_importers: list[str] = []
 
             for importer in self.importers:
                 importer_name = importer.name or importer.__class__.__name__
                 # keep running the other importers when one fails; the failed
                 # one's state is not updated, so it retries the same range
-                # next run
+                # next run, but the failure is raised at the end of the run
                 try:
                     self._run_importer(importer, importer_name, timestamp, new_state)
-                except CrowdStrikeAPIError:
+                except CrowdStrikeAPIError as e:
                     # already logged by the CrowdStrike client
+                    failed_importers.append(f"{importer_name}: {e}")
                     continue
                 except Exception as e:  # noqa: B902
                     self.helper.connector_logger.error(
                         "Importer failed, running the next one",
                         {"importer": importer_name, "error": str(e)},
                     )
+                    failed_importers.append(f"{importer_name}: {e}")
 
             new_state[self._STATE_LAST_RUN] = self._current_unix_timestamp()
 
             self._info("Storing new state: {0}", new_state)
             self.helper.set_state(new_state)
+
+            if failed_importers:
+                raise RuntimeError(
+                    "CrowdStrike importer(s) failed: " + "; ".join(failed_importers)
+                )
 
         except (KeyboardInterrupt, SystemExit):
             self._info("CrowdStrike connector stopping...")
@@ -366,6 +374,7 @@ class CrowdStrike:
 
         except Exception as e:  # noqa: B902
             self._error("CrowdStrike connector internal error: {0}", str(e))
+            raise
 
     def run(self):
         self.helper.schedule_iso(
