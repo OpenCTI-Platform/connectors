@@ -536,8 +536,12 @@ class ImportExternalReferenceConnector:
                 if html is None and pdf_bytes is None and pdf_data is None:
                     return "Skipped: empty or protected page"
 
-            except asyncio.TimeoutError:
+            except asyncio.TimeoutError as err:
                 self.helper.connector_logger.warning(f"Fetch timed out for {url}")
+                # The deadline of `asyncio.wait_for` raises with no message, and
+                # pycti reports the message of the error: add the URL.
+                if not str(err):
+                    raise asyncio.TimeoutError(f"Timeout fetching {url}") from err
                 raise
             except asyncio.CancelledError:
                 self.helper.connector_logger.warning(f"Fetch cancelled for {url}")
