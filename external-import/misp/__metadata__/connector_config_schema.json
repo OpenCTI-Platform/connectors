@@ -290,7 +290,7 @@
       "type": "string"
     },
     "MISP_REQUEST_TIMEOUT": {
-      "default": null,
+      "default": 300.0,
       "description": "The timeout for the requests to the MISP API in seconds. None means no timeout.",
       "type": "number"
     },

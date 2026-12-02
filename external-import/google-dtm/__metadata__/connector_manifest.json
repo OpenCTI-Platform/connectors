@@ -21,6 +21,7 @@
   "subscription_link": "https://cloud.google.com/security/products/digital-threat-monitoring",
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/google-dtm",
   "manager_supported": true,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-google-dtm",
   "container_type": "EXTERNAL_IMPORT"
