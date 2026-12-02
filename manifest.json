@@ -11846,7 +11846,7 @@
       "subscription_link": "https://www.misp-project.org",
       "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/misp",
       "manager_supported": true,
-      "error_observability": false,
+      "error_observability": true,
       "container_version": "rolling",
       "container_image": "opencti/connector-misp",
       "container_type": "EXTERNAL_IMPORT",
@@ -12142,7 +12142,7 @@
             "type": "string"
           },
           "MISP_REQUEST_TIMEOUT": {
-            "default": null,
+            "default": 300.0,
             "description": "The timeout for the requests to the MISP API in seconds. None means no timeout.",
             "type": "number"
           },
