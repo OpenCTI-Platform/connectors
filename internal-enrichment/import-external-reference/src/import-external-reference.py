@@ -538,30 +538,21 @@ class ImportExternalReferenceConnector:
 
             except asyncio.TimeoutError:
                 self.helper.connector_logger.warning(f"Fetch timed out for {url}")
-                self.helper.connector_logger.warning(
-                    f"Enrichment timed out for {external_reference.get('url')}"
-                )
-                return "Timeout"
+                raise
             except asyncio.CancelledError:
                 self.helper.connector_logger.warning(f"Fetch cancelled for {url}")
-                self.helper.connector_logger.warning(
-                    f"Enrichment cancelled for {external_reference.get('url')}"
-                )
-                return "Cancelled"
+                raise
             except Exception as e:
-                # Playwright navigation/network errors: treat as blocked, not as a hard error
+                # Playwright navigation/network errors: log the reason, then re-raise
                 err_str = str(e)
                 if "Page.goto" in err_str or "net::ERR_" in err_str:
                     self.helper.connector_logger.warning(
                         f"Blocked import for {external_reference.get('url')} due to browser navigation error: {err_str}"
                     )
-                    return f"Browser navigation error: {err_str}"
+                    raise
 
                 self.helper.connector_logger.warning(f"Fetch failed for {url}: {e}")
-                self.helper.connector_logger.error(
-                    f"Enrichment failed for {external_reference.get('url')}: {e}"
-                )
-                return f"Failed: {e}"
+                raise
 
             # Import as PDF
             if self.import_as_pdf:
@@ -668,17 +659,17 @@ class ImportExternalReferenceConnector:
             self.helper.connector_logger.warning(
                 f"Enrichment timed out for {external_reference.get('url')}"
             )
-            return "Timeout"
+            raise
         except asyncio.CancelledError:
             self.helper.connector_logger.warning(
                 f"Enrichment cancelled for {external_reference.get('url')}"
             )
-            return "Cancelled"
+            raise
         except Exception as e:
             self.helper.connector_logger.error(
                 f"Enrichment failed for {external_reference.get('url')}: {e}"
             )
-            return f"Failed: {e}"
+            raise
 
     def _html_to_markdown(self, html: str) -> str:
         return markdownify(html, heading_style="ATX", table_infer_header=True)
@@ -708,8 +699,8 @@ class ImportExternalReferenceConnector:
     def _on_message(self, data: Dict) -> str:
         """
         This is the *synchronous* callback that OpenCTI invokes in its worker
-        thread. We schedule the real async work onto our event loop, and
-        immediately return a JSON-serializable acknowledgement.
+        thread. We schedule the real async work onto our event loop and wait
+        for its result, so that any error reaches pycti.
         """
         self.helper.connector_logger.debug(f"Received raw message: {data}")
 
@@ -727,20 +718,13 @@ class ImportExternalReferenceConnector:
         future = asyncio.run_coroutine_threadsafe(
             self._process_external_reference(ext_ref), self.loop
         )
-
-        def _log_done(fut: asyncio.Future):
-            try:
-                result = fut.result()
-                self.helper.connector_logger.info(
-                    f"Processed reference {ext_ref.get('id')}: {result}"
-                )
-            except Exception as e:
-                self.helper.connector_logger.error(
-                    f"Error processing reference {ext_ref.get('id')}: {e}"
-                )
-
-        future.add_done_callback(_log_done)
-        return "OK"
+        # Wait for the result: if the import fails, the exception is raised here
+        # so pycti can report it on the work in OpenCTI.
+        result = future.result()
+        self.helper.connector_logger.info(
+            f"Processed reference {ext_ref.get('id')}: {result}"
+        )
+        return result
 
     def _safe_filename_from_url(
         self, url: str, suffix: str = "", max_length: int = 255
