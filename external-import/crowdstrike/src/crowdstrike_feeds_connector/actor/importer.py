@@ -132,7 +132,7 @@ class ActorImporter(BaseImporter):
 
             modified_date = actor.get("last_modified_date")
             if modified_date is None:
-                self._error(
+                self._warning(
                     "Missing last_modified_date for actor {0} ({1})",
                     actor.get("name"),
                     actor.get("id"),
@@ -143,7 +143,7 @@ class ActorImporter(BaseImporter):
             try:
                 modified_ts = int(modified_date)
             except (TypeError, ValueError):
-                self._error(
+                self._warning(
                     "Invalid last_modified_date for actor {0} ({1}): {2}",
                     actor.get("name"),
                     actor.get("id"),
@@ -265,8 +265,8 @@ class ActorImporter(BaseImporter):
             return malware_entities
 
         except Exception as err:
-            self.helper.connector_logger.error(
-                "[ERROR] Failed to retrieve and process malware for actor.",
+            self.helper.connector_logger.warning(
+                "[WARNING] Failed to retrieve and process malware for actor.",
                 {
                     "error": err,
                     "actor_id": actor.get("id"),
@@ -300,13 +300,18 @@ class ActorImporter(BaseImporter):
 
             self._info("Retrieved {0} TTPs for actor: {1}", len(ttp_ids), actor_name)
 
-            technique_ids = {
-                ttp_id.split("_")[2]
-                for ttp_id in ttp_ids
-                if "_" in ttp_id
-                and len(ttp_id.split("_")) >= 3
-                and ttp_id.split("_")[2].startswith("T")
-            }
+            technique_ids = set()
+            for ttp_id in ttp_ids:
+                if not isinstance(ttp_id, str):
+                    self._warning(
+                        "Skipping invalid MITRE ATT&CK TTP entry for actor {0}: {1!r}",
+                        actor_name,
+                        ttp_id,
+                    )
+                    continue
+                parts = ttp_id.split("_")
+                if len(parts) >= 3 and parts[2].startswith("T"):
+                    technique_ids.add(parts[2])
 
             attack_patterns = [
                 create_attack_pattern(
@@ -334,4 +339,4 @@ class ActorImporter(BaseImporter):
                     "actor_name": actor.get("name"),
                 },
             )
-            return []
+            raise
