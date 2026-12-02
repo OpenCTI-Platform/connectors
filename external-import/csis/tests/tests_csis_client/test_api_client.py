@@ -8,6 +8,7 @@ import pytest
 import requests
 from connectors_sdk import (
     ProviderApiAuthorizationError,
+    ProviderApiConnectionError,
     ProviderApiInvalidResponseError,
     ProviderApiServerError,
     ProviderApiTimeoutError,
@@ -70,12 +71,12 @@ def client(session) -> CSISClient:
     return client
 
 
-def test_fetch_feed_parses_ndjson(client, session) -> None:
-    rows = [{"kind": "domain", "value": "evil.example.com"}, {"kind": "ip"}]
-    payload = "\n".join(json.dumps(r) for r in rows) + "\n\n  \n"
+def test_fetch_feed_returns_non_empty_ndjson_lines(client, session) -> None:
+    lines = [json.dumps({"kind": "domain", "value": "evil.example.com"}), "{bad"]
+    payload = "\n".join(lines) + "\n\n  \n"
     session.feed = [_feed_response(payload.encode())]
 
-    assert client.fetch_feed("essential") == rows
+    assert client.fetch_feed("essential") == lines
     [(_, token_url, _)] = session.calls_for("POST")
     [(_, _, feed_kwargs)] = session.calls_for("GET")
     assert token_url == TOKEN_URL
@@ -87,7 +88,7 @@ def test_fetch_feed_follows_redirect_without_auth_header(client, session) -> Non
     redirect = MagicMock(is_redirect=True, headers={"Location": "https://gcs/signed"})
     session.feed = [redirect, _feed_response(b'{"kind": "ip"}')]
 
-    assert client.fetch_feed("essential") == [{"kind": "ip"}]
+    assert client.fetch_feed("essential") == ['{"kind": "ip"}']
     (_, _, first), (_, second_url, second) = session.calls_for("GET")
     assert first["allow_redirects"] is False
     assert second_url == "https://gcs/signed"
@@ -124,9 +125,36 @@ def test_timeout_maps_to_sdk_error(client, session) -> None:
         client.fetch_feed("essential")
 
 
-def test_non_gzip_feed_is_an_invalid_response(client, session) -> None:
+def test_transport_error_hides_the_signed_url(client, session) -> None:
+    redirect = MagicMock(
+        is_redirect=True,
+        headers={"Location": "https://gcs/feed.gz?X-Goog-Signature=abc"},
+    )
+    session.feed = [
+        redirect,
+        requests.ConnectionError("Max retries: /feed.gz?X-Goog-Signature=abc"),
+    ]
+
+    with pytest.raises(ProviderApiConnectionError) as err:
+        client.fetch_feed("essential")
+
+    assert "X-Goog-Signature" not in str(err.value)
+    assert "https://gcs/feed.gz" in str(err.value)
+    assert err.value.__cause__ is None and err.value.__suppress_context__
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"not gzip",
+        gzip.compress(b'{"kind": "ip"}\n' * 100)[:30],  # truncated stream
+        gzip.compress(b"x" * 100)[:10] + b"\xff" * 30,  # damaged deflate data
+        gzip.compress(b"\xff\xfe"),  # not UTF-8
+    ],
+)
+def test_undecodable_feed_is_an_invalid_response(client, session, content) -> None:
     response = _feed_response()
-    response.content = b"not gzip"
+    response.content = content
     session.feed = [response]
 
     with pytest.raises(ProviderApiInvalidResponseError):

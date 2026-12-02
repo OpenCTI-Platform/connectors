@@ -20,8 +20,12 @@ if __name__ == "__main__":
             min_confidence_score=settings.csis.min_confidence_score,
             snapshots=SnapshotStore(
                 cache_dir=settings.csis.cache_dir,
-                # Settings that change the objects built from a row
-                settings_key=f"tlp={settings.csis.tlp_level.value}",
+                namespace=settings.connector.id,
+                # Target platform and the settings that change the objects built
+                settings_key=(
+                    f"opencti={settings.opencti.url};"
+                    f"tlp={settings.csis.tlp_level.value}"
+                ),
             ),
             full_sync_period=settings.csis.full_sync_period,
         )

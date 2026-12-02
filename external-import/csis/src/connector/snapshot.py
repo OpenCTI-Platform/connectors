@@ -44,15 +44,16 @@ class Snapshot:
 
 
 class SnapshotStore:
-    """Reads and writes `<cache_dir>/<feed_type>.json.gz`.
+    """Reads and writes `<cache_dir>/<namespace>/<feed_type>.json.gz`.
 
-    `settings_key` covers the settings that change the objects built from a
-    row (e.g. the TLP marking); a snapshot written under other settings is
-    ignored.
+    `namespace` (the connector id) keeps instances sharing a cache directory
+    apart. `settings_key` covers what the snapshot is only valid for: the
+    target platform and the settings that change the objects built from a
+    row (e.g. the TLP marking); a snapshot written under another key is ignored.
     """
 
-    def __init__(self, cache_dir: str, settings_key: str) -> None:
-        self.cache_dir = Path(cache_dir)
+    def __init__(self, cache_dir: str, namespace: str, settings_key: str) -> None:
+        self.cache_dir = Path(cache_dir) / namespace
         self.settings_key = settings_key
 
     def _path(self, feed_type: str) -> Path:
@@ -61,7 +62,8 @@ class SnapshotStore:
     def load(self, feed_type: str) -> Snapshot | None:
         """The feed's snapshot; None if absent or written under other settings.
 
-        Raises OSError, EOFError, ValueError, KeyError or TypeError on a corrupt file.
+        Raises OSError, EOFError, zlib.error, ValueError, KeyError or TypeError
+        on a corrupt file.
         """
         path = self._path(feed_type)
         if not path.exists():
@@ -119,6 +121,10 @@ class FeedDiff:
             return False
         self.counts["changed" if key in self.previous.rows else "new"] += 1
         return True
+
+    def discard(self, row: CSISIndicatorRow) -> None:
+        """Drop a row recorded by `should_send()` that was not sent."""
+        self.rows.pop(row_key(row), None)
 
     def snapshot(self, now: datetime) -> Snapshot:
         """This run's rows; a full sync restarts the full-sync clock."""

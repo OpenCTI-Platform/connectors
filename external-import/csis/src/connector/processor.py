@@ -1,5 +1,7 @@
 """Fetch each configured CSIS CDF feed and stream it to OpenCTI in bundles."""
 
+import json
+import zlib
 from collections.abc import Generator
 from datetime import datetime, timedelta, timezone
 
@@ -9,12 +11,12 @@ from connector.snapshot import FeedDiff, Snapshot, SnapshotStore
 from connectors_sdk import BaseDataProcessor, ProviderApiError
 from connectors_sdk.models import BaseIdentifiedObject
 from csis_client import CSISClient, CSISIndicatorRow
-from pydantic import ValidationError
 
 # Objects per bundle; bounds memory and bundle size (~44k rows on 'advanced').
 BATCH_SIZE = 5000
 
-Feed = tuple[str, list[dict]]
+# (feed type, NDJSON lines)
+Feed = tuple[str, list[str]]
 
 
 class FeedProcessor(BaseDataProcessor[ConnectorSettings]):
@@ -36,9 +38,12 @@ class FeedProcessor(BaseDataProcessor[ConnectorSettings]):
         # None: every run sends the whole feed
         self.snapshots = snapshots
         self.full_sync_period = full_sync_period
+        self._fetch_errors: list[ProviderApiError] = []
 
     def collect(self) -> Generator[Feed, None, None]:
-        """Yield `(feed_type, rows)`; a feed that fails to download is skipped."""
+        """Yield `(feed_type, lines)`; a feed that fails to download is skipped
+        and its error re-raised by `transform()` once the other feeds are sent."""
+        self._fetch_errors = []
         for feed_type in self.feed_types:
             self.logger.info("Fetching CSIS feed", meta={"feed_type": feed_type})
             try:
@@ -48,18 +53,27 @@ class FeedProcessor(BaseDataProcessor[ConnectorSettings]):
                     "CSIS feed download failed, skipping it",
                     meta={"feed_type": feed_type, "code": err.code, "error": str(err)},
                 )
+                self._fetch_errors.append(err)
                 continue
             yield feed_type, rows
 
     def transform(
         self, data: Generator[Feed, None, None]
     ) -> Generator[list[BaseIdentifiedObject], None, None]:
-        for feed_type, rows in data:
+        """Bundles per feed; then fails the run if any feed failed to download.
+
+        Raising marks the run failed with the error's code (and the current
+        work, if any bundle was sent) instead of reporting a partial import
+        as a success.
+        """
+        for feed_type, lines in data:
             self.work_name = f"CSIS Cyber Data Feed - {feed_type}"
-            yield from self._batches(feed_type, rows)
+            yield from self._batches(feed_type, lines)
+        if self._fetch_errors:
+            raise self._fetch_errors[0]
 
     def _batches(
-        self, feed_type: str, raw_rows: list[dict]
+        self, feed_type: str, lines: list[str]
     ) -> Generator[list[BaseIdentifiedObject], None, None]:
         """Bundles of the rows to send; saves the snapshot after the last one.
 
@@ -73,8 +87,8 @@ class FeedProcessor(BaseDataProcessor[ConnectorSettings]):
         batch: dict[str, BaseIdentifiedObject] = {}
         processed = skipped = 0
 
-        for raw_row in raw_rows:
-            row = self._parse_row(feed_type, raw_row)
+        for line in lines:
+            row = self._parse_row(feed_type, line)
             if row is None:
                 skipped += 1
                 continue
@@ -83,7 +97,13 @@ class FeedProcessor(BaseDataProcessor[ConnectorSettings]):
             processed += 1
             if not diff.should_send(row):
                 continue
-            batch.update((obj.id, obj) for obj in self.converter.from_row(row))
+            objects = self._convert(feed_type, row)
+            if objects is None:
+                # Not in the snapshot: retried next run
+                diff.discard(row)
+                skipped += 1
+                continue
+            batch.update((obj.id, obj) for obj in objects)
             if len(batch) >= BATCH_SIZE:
                 yield self.converter.bootstrap_objects + list(batch.values())
                 batch = {}
@@ -102,14 +122,30 @@ class FeedProcessor(BaseDataProcessor[ConnectorSettings]):
             },
         )
 
-    def _parse_row(self, feed_type: str, raw_row: dict) -> CSISIndicatorRow | None:
-        """Validated row, or None (logged) if malformed."""
+    def _parse_row(self, feed_type: str, line: str) -> CSISIndicatorRow | None:
+        """Validated row, or None (logged) if the line is not a valid JSON row."""
         try:
+            raw_row = json.loads(line)
             return CSISIndicatorRow.model_validate({**raw_row, "feed_type": feed_type})
-        except ValidationError as err:
+        except (ValueError, TypeError) as err:
+            # ValueError: bad JSON or pydantic ValidationError; TypeError: not an object
             self.logger.warning(
                 "Skipping malformed CSIS row",
                 meta={"feed_type": feed_type, "error": str(err)},
+            )
+            return None
+
+    def _convert(
+        self, feed_type: str, row: CSISIndicatorRow
+    ) -> list[BaseIdentifiedObject] | None:
+        """The row's objects, or None (logged) if an SDK model rejects a value."""
+        try:
+            return self.converter.from_row(row)
+        except ValueError as err:
+            # pydantic ValidationError from an SDK model, e.g. an invalid domain
+            self.logger.warning(
+                "Skipping CSIS row that failed conversion",
+                meta={"feed_type": feed_type, "value": row.value, "error": str(err)},
             )
             return None
 
@@ -119,7 +155,7 @@ class FeedProcessor(BaseDataProcessor[ConnectorSettings]):
             return None
         try:
             previous = self.snapshots.load(feed_type)
-        except (OSError, EOFError, ValueError, KeyError, TypeError) as err:
+        except (OSError, EOFError, zlib.error, ValueError, KeyError, TypeError) as err:
             self.logger.warning(
                 "Unreadable CSIS feed snapshot, sending the full feed",
                 meta={"feed_type": feed_type, "error": str(err)},

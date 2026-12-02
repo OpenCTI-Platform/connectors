@@ -116,11 +116,11 @@ Objects are sent in bundles of about 5,000. Each bundle includes every Malware a
 
 CSIS publishes each feed as a full snapshot; most rows repeat between runs.
 
-- A fingerprint of every row, per feed, is kept in `CSIS_CACHE_DIR/<feed>.json.gz`. A run sends only rows that are new or have any field changed.
+- A fingerprint of every row, per feed, is kept in `CSIS_CACHE_DIR/<connector id>/<feed>.json.gz`. A run sends only rows that are new or have any field changed.
 - The run log counts `new`, `changed`, `unchanged` and `removed` rows.
 - The full feed is sent when:
   - there are no fingerprints (first run, or the container was replaced without a volume on `CSIS_CACHE_DIR`), or they can't be read;
-  - `CSIS_TLP_LEVEL` changed since they were written;
+  - `OPENCTI_URL` or `CSIS_TLP_LEVEL` changed since they were written;
   - the last full send is older than `CSIS_FULL_SYNC_PERIOD` (default `P7D`), which restores anything lost or deleted in OpenCTI.
 - Fingerprints are written only after a feed's last bundle is sent: a failed run is repeated in full.
 - Removed IOCs are only counted; nothing changes in OpenCTI.
@@ -129,8 +129,8 @@ CSIS publishes each feed as a full snapshot; most rows repeat between runs.
 
 Set `CONNECTOR_LOG_LEVEL=debug` for verbose logs.
 
-- Malformed rows: logged as warnings and skipped.
-- Failed download: logged as a warning with an SDK error `code` (e.g. `api.authentication`, `api.timeout`) and skipped; other feeds still run.
+- Malformed lines and rows the SDK models reject: logged as warnings and skipped; rejected rows are retried next run.
+- Failed download: logged as a warning with an SDK error `code` (e.g. `api.authentication`, `api.timeout`); the other feeds are still sent, then the run fails with that error.
 - `HTTP 403 ... SecurityPolicyViolated` on `storage.googleapis.com`: the CSIS bucket rejects the connector's network. Contact CSIS to allow it.
 - `Could not save CSIS feed snapshot`: `CSIS_CACHE_DIR` is not writable; every run sends the full feed.
 

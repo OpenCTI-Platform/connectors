@@ -1,7 +1,7 @@
 """HTTP client for the CSIS Cyber Data Feed (CDF) API."""
 
 import gzip
-import json
+import zlib
 from datetime import datetime, timedelta, timezone
 
 import requests
@@ -34,6 +34,11 @@ _STATUS_ERRORS: dict[int, type[ProviderApiError]] = {
 }
 
 
+def _redact(url: str) -> str:
+    """URL without its query string (the signed GCS URL's is a credential)."""
+    return url.split("?", 1)[0]
+
+
 class CSISAuthError(ProviderApiAuthenticationError):
     """CSIS OAuth2 token request failed."""
 
@@ -55,17 +60,24 @@ class CSISClient:
         self._token_expires_at: datetime | None = None
 
     def _send(self, method: str, url: str, **kwargs) -> requests.Response:
-        """Send a request; transport failures become SDK errors."""
+        """Send a request; transport failures become SDK errors.
+
+        Raised `from None` with the type and path only: the requests exception
+        text and its chained cause both carry the full signed GCS URL.
+        """
         try:
             return self.session.request(
                 method, url, timeout=self.request_timeout_seconds, **kwargs
             )
-        except requests.Timeout as err:
-            raise ProviderApiTimeoutError(f"CSIS request timed out: {err}") from err
-        except requests.ConnectionError as err:
-            raise ProviderApiConnectionError(f"CSIS unreachable: {err}") from err
         except requests.RequestException as err:
-            raise ProviderApiUnknownError(f"CSIS request failed: {err}") from err
+            error_cls: type[ProviderApiError] = ProviderApiUnknownError
+            if isinstance(err, requests.Timeout):
+                error_cls = ProviderApiTimeoutError
+            elif isinstance(err, requests.ConnectionError):
+                error_cls = ProviderApiConnectionError
+            raise error_cls(
+                f"CSIS request failed: {type(err).__name__} on {method} {_redact(url)}"
+            ) from None
 
     @staticmethod
     def _check_status(response: requests.Response) -> None:
@@ -73,10 +85,11 @@ class CSISClient:
         status = response.status_code
         if status < 400:
             return
-        # Path only: the signed GCS query string is a short-lived credential.
-        url = response.url.split("?", 1)[0]
         # GCS gives the reason for a 403 in the body (expired URL, network policy).
-        message = f"HTTP {status} from {url}: {response.text.strip()[:500]}"
+        message = (
+            f"HTTP {status} from {_redact(response.url)}: "
+            f"{response.text.strip()[:500]}"
+        )
         if status >= 500:
             raise ProviderApiServerError(message)
         raise _STATUS_ERRORS.get(status, ProviderApiUnknownError)(message)
@@ -118,8 +131,9 @@ class CSISClient:
         self._token_expires_at = now + timedelta(seconds=expires_in - margin)
         return token
 
-    def fetch_feed(self, feed_type: str) -> list[dict]:
-        """Download a feed and return its NDJSON rows."""
+    def fetch_feed(self, feed_type: str) -> list[str]:
+        """Download a feed and return its non-empty NDJSON lines (parsed per row
+        by the caller, so one bad line doesn't discard the feed)."""
         response = self._send(
             "GET",
             f"{API_BASE_URL}/feeds/1.0/feed/{feed_type}",
@@ -136,8 +150,8 @@ class CSISClient:
 
         try:
             text = gzip.decompress(response.content).decode("utf-8")
-            return [json.loads(line) for line in text.splitlines() if line.strip()]
-        except (OSError, EOFError, ValueError) as err:
+        except (OSError, EOFError, zlib.error, UnicodeDecodeError) as err:
             raise ProviderApiInvalidResponseError(
-                f"CSIS '{feed_type}' feed is not gzip NDJSON: {err}"
+                f"CSIS '{feed_type}' feed is not gzip UTF-8: {err}"
             ) from err
+        return [line for line in text.splitlines() if line.strip()]
