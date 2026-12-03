@@ -1,6 +1,6 @@
 """OpenCTI Hygiene connector settings module."""
 
-from typing import Annotated, Any
+from typing import Annotated
 
 from connectors_sdk import (
     BaseConfigModel,
@@ -8,7 +8,7 @@ from connectors_sdk import (
     BaseInternalEnrichmentConnectorSettings,
     ListFromString,
 )
-from pydantic import Field, StringConstraints, model_validator
+from pydantic import Field, StringConstraints
 
 # The settings of the connector were validated this way before the migration
 NonEmptyStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -44,17 +44,6 @@ class InternalEnrichmentConnectorConfig(BaseInternalEnrichmentConnectorConfig):
 
 class HygieneConfig(BaseConfigModel):
     """Settings specific to the Hygiene connector."""
-
-    @model_validator(mode="before")
-    @classmethod
-    def _ignore_empty_values(cls, data: Any) -> Any:
-        """Use the default of a setting that is set but empty (`HYGIENE_X=`).
-
-        The settings loader of the connector did so before the migration.
-        """
-        if isinstance(data, dict):
-            return {key: value for key, value in data.items() if value != ""}
-        return data
 
     warninglists_slow_search: bool = Field(
         description="Enable slow search mode for the warning lists. If true, uses the most appropriate search method. Can be slower. Default: exact match.",

@@ -113,24 +113,6 @@ def test_settings_should_load_the_sample_config(sample_config_path):
     assert settings.connector.auto is True
 
 
-def test_settings_should_use_the_default_of_an_empty_value():
-    # `HYGIENE_X=` in an environment file means "use the default"
-    settings = _settings_class(
-        {
-            **MINIMAL_VALID_SETTINGS_DICT,
-            "hygiene": {
-                "label_name": "",
-                "enrich_subdomains": "",
-                "max_workers": "",
-            },
-        }
-    )()
-
-    assert settings.hygiene.label_name == "hygiene"
-    assert settings.hygiene.enrich_subdomains is False
-    assert settings.hygiene.max_workers == 100
-
-
 def test_settings_should_strip_labels():
     settings = _settings_class(
         {**MINIMAL_VALID_SETTINGS_DICT, "hygiene": {"label_name": " my-label "}}
