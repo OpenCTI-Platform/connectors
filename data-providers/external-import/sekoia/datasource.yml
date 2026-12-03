@@ -1,0 +1,274 @@
+schema_version: 1
+connector:
+  name: sekoia
+  path: external-import/sekoia
+  data_source: Sekoia.io Intelligence Center (Sekoia CTI, api.sekoia.io)
+  provider_class: SekoiaStixDataProvider
+  summary: >-
+    Imports the STIX 2.1 objects of a Sekoia.io Intelligence Center collection (feed),
+    page by page with an opaque cursor, then resolves their references, the related
+    objects and relationships of indicators, the attached files and the source identities.
+
+client:
+  library: requests
+  library_version: "2.33.1 (src/requirements.txt:4)"
+  wrapper: null
+  retries: "none; a RequestException is logged and the call returns None (src/connector/sekoia.py:486-493). On an error in a run, the cursor saved in the state is kept (src/connector/sekoia.py:102-109)"
+  timeouts: "60 s on every request, src/connector/sekoia.py:481"
+  rate_limiting: none
+  proxy: "none configured; requests only reads the HTTP(S)_PROXY environment variables by default (src/connector/sekoia.py:481)"
+  ssl_verification: "requests default (verify=True), not configurable, src/connector/sekoia.py:481"
+  references:
+    - "src/connector/sekoia.py:469-493"
+
+authentication:
+  mechanism: bearer
+  details: "Header 'Authorization: Bearer <SEKOIA_API_KEY>' on every request (src/connector/sekoia.py:474). The key needs at least the 'View intelligence' permission (README.md:19-20)."
+  secret_settings: [SEKOIA_API_KEY]
+  references:
+    - "src/connector/sekoia.py:37"
+    - "src/connector/sekoia.py:474"
+    - "src/connector/models/configs/sekoia_configs.py:22"
+
+settings:
+  - name: SEKOIA_API_KEY
+    default: null
+    purpose: Bearer token for the Sekoia API (required)
+    reference: "src/connector/models/configs/sekoia_configs.py:22"
+  - name: SEKOIA_BASE_URL
+    default: https://api.sekoia.io
+    purpose: Base URL of the Sekoia API, prefix of every endpoint
+    reference: "src/connector/models/configs/sekoia_configs.py:25"
+  - name: SEKOIA_COLLECTION
+    default: d6092c37-d8d7-45c3-8aff-c4dc26030608
+    purpose: Id of the Intelligence Center collection (feed) to list
+    reference: "src/connector/models/configs/sekoia_configs.py:29"
+  - name: SEKOIA_START_DATE
+    default: P90D
+    purpose: "First run only: date encoded as base64('YYYY-MM-DDTHH:MM:SSZ') to build the first cursor (src/connector/sekoia.py:143-160)"
+    reference: "src/connector/models/configs/sekoia_configs.py:33"
+  - name: SEKOIA_LIMIT
+    default: 200
+    purpose: "'limit' query parameter of the collection listing (documented maximum 2000, not enforced)"
+    reference: "src/connector/models/configs/sekoia_configs.py:37"
+  - name: CONNECTOR_SCOPE
+    default: identity,attack-pattern,course-of-action,intrusion-set,malware,tool,report,location,vulnerability,indicator,campaign,infrastructure,relationship
+    purpose: "Sent comma-joined as the 'match[type]' filter of the listing; omitted when empty (src/connector/sekoia.py:65-77, 176-177)"
+    reference: "src/connector/models/configs/connector_configs.py:34"
+  - name: SEKOIA_IMPORT_IOC_RELATIONSHIPS
+    default: true
+    purpose: Enables one call per indicator to fetch its related objects and relationships (endpoint 4)
+    reference: "src/connector/models/configs/sekoia_configs.py:49"
+  - name: SEKOIA_IMPORT_SOURCE_LIST
+    default: false
+    purpose: "Also resolves the source refs of the related objects (endpoint 2). Source refs of the listed items are resolved whatever its value (src/connector/sekoia.py:197, 205-206)"
+    reference: "src/connector/models/configs/sekoia_configs.py:45"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT60S
+    purpose: Interval between two runs; each run fetches a single page of the listing
+    reference: "src/connector/models/configs/connector_configs.py:44"
+
+endpoints:
+  count: 5
+  list:
+    - id: 1
+      method: GET
+      url: "{SEKOIA_BASE_URL}/v2/inthreat/collections/{SEKOIA_COLLECTION}/objects"
+      parameters:
+        - "limit={SEKOIA_LIMIT}"
+        - "cursor=<opaque cursor; first run: base64 of the start date>"
+        - "match[type]=<CONNECTOR_SCOPE comma-joined> (optional; a repeated parameter returns an empty page, tests/tests_connector/test_scope.py:52-58)"
+      pagination: cursor_token
+      purpose: List the objects of the collection newer than the cursor (one page per run)
+      called_from:
+        - "src/connector/sekoia.py:122-125"
+        - "src/connector/sekoia.py:175-179"
+      response:
+        format: json
+        description: |
+          Object with `items` (list of full STIX 2.1 objects, with Sekoia extensions
+          `x_ic_*`, `x_inthreat_sources_refs`, `x_inthreat_uploaded_files`) and
+          `next_cursor` (string or null). The connector reads `next_cursor`
+          (falls back to base64 of the current UTC time when null,
+          src/connector/sekoia.py:172-173, 183) and `items`; in each item it reads
+          `id`, `type`, `object_marking_refs`, `created_by_ref`, `object_refs`,
+          `source_ref`, `target_ref`, `x_ic_observable_types`, `confidence`,
+          `revoked`, `modified`, `external_references`, `x_inthreat_sources_refs`,
+          `x_inthreat_uploaded_files[].{sha256,file_name,mime_type}`.
+        schema: |
+          {
+            "items": [ { "type": "indicator", "id": "indicator--...", "spec_version": "2.1",
+                         "x_ic_observable_types": ["ipv4-addr"],
+                         "x_inthreat_sources_refs": ["identity--..."],
+                         "x_inthreat_uploaded_files": [{"sha256": "...", "file_name": "...", "mime_type": "application/pdf"}],
+                         "...": "..." } ],
+            "next_cursor": "string | null"
+          }
+        existing_model: null
+    - id: 2
+      method: GET
+      url: "{SEKOIA_BASE_URL}/v2/inthreat/objects/{id1,id2,...}"
+      parameters: []
+      pagination: none
+      purpose: "Fetch objects by id, up to 40 comma-joined ids per call: missing references (markings, created_by, report object_refs, relationship source/target; recursive up to depth 5) and source identities of x_inthreat_sources_refs"
+      called_from:
+        - "src/connector/sekoia.py:132-133"
+        - "src/connector/sekoia.py:356"
+        - "src/connector/sekoia.py:434-451"
+        - "src/connector/sekoia.py:581-584"
+      response:
+        format: json
+        description: |
+          Either `items` (list of STIX objects) or `data` (a single STIX object); the
+          connector handles both (src/connector/sekoia.py:444-450). Identities and
+          marking definitions are kept in an in-memory FIFO cache of 5000 entries
+          (src/connector/sekoia.py:453-467). For sources, `name` is read to build a
+          `source:<name>` label (src/connector/sekoia.py:584).
+        schema: |
+          { "items": [ { "type": "...", "id": "...", "...": "..." } ] }  or  { "data": { "type": "...", "id": "..." } }
+        existing_model: null
+    - id: 3
+      method: GET
+      url: "{SEKOIA_BASE_URL}/v2/inthreat/relationships/{id1,id2,...}"
+      parameters: []
+      pagination: none
+      purpose: Fetch missing referenced relationships by id (40 per call)
+      called_from:
+        - "src/connector/sekoia.py:135-136"
+        - "src/connector/sekoia.py:358-361"
+      response:
+        format: json
+        description: |
+          Same envelope as endpoint 2 (`items` or `data`), with STIX relationship objects.
+        schema: null
+        existing_model: null
+    - id: 4
+      method: GET
+      url: "{SEKOIA_BASE_URL}/v2/inthreat/objects/{indicator_id}/relationships"
+      parameters: []
+      pagination: none
+      purpose: "For each listed indicator, when SEKOIA_IMPORT_IOC_RELATIONSHIPS: fetch its related objects and relationships"
+      called_from:
+        - "src/connector/sekoia.py:127-130"
+        - "src/connector/sekoia.py:265-296"
+      response:
+        format: json
+        description: |
+          Object with `items`, each item holding `related_object` (STIX object) and
+          `relationship` (STIX relationship). Related objects are deduplicated by id.
+          Whether this endpoint is paginated is not handled nor known.
+        schema: |
+          { "items": [ { "related_object": { "id": "malware--...", "...": "..." },
+                         "relationship": { "type": "relationship", "id": "relationship--...", "...": "..." } } ] }
+        existing_model: null
+    - id: 5
+      method: GET
+      url: "{SEKOIA_BASE_URL}/v2/inthreat/objects/{item_id}/files/{sha256}"
+      parameters: []
+      pagination: none
+      purpose: Download each file listed in x_inthreat_uploaded_files of a listed item
+      called_from:
+        - "src/connector/sekoia.py:138-141"
+        - "src/connector/sekoia.py:522-545"
+      response:
+        format: binary
+        description: |
+          Raw file content (res.content), base64-encoded into `x_opencti_files`
+          with the file name and mime type from the listing.
+        schema: null
+        existing_model: null
+
+state:
+  stored: |
+    {"last_cursor": "<string>"}: the `next_cursor` of the last page sent, or base64 of the
+    current UTC ISO time when the API returned null. Before any state, the first cursor is
+    base64 of the start date, e.g. base64("2026-09-04T00:00:00Z"). It is also the cursor
+    shown in the README as "Last cursor ... in base64 format" (README.md:94).
+  references:
+    - "src/connector/sekoia.py:81-86"
+    - "src/connector/sekoia.py:105-106"
+    - "src/connector/sekoia.py:143-160"
+    - "src/connector/sekoia.py:223"
+
+stix_data_provider:
+  cursor:
+    type: str
+    rationale: |
+      The API paginates with an opaque `cursor` / `next_cursor` token, and the state already
+      stores it as a string. The first cursor can be built from SEKOIA_START_DATE as the
+      connector does (base64 of an ISO datetime), so a datetime is only needed on the first
+      run. Keeping the string preserves compatibility with existing states.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: id
+    next_cursor: |
+      Call endpoint 1 with `cursor` (or the start-date cursor on the first run), `limit` and
+      `match[type]`; follow `next_cursor` until `items` is empty or fewer than `limit` items
+      come back (documented stop condition), or stop after one page as today. The next
+      cursor is the last non-null `next_cursor`; when null, keep the current one (today the
+      connector uses base64 of now, src/connector/sekoia.py:183).
+  extract:
+    endpoints: [2, 3, 4, 5]
+    description: |
+      The listing already returns the full STIX object, so extract should reuse it (kept from
+      poll_new_ids) or re-fetch it with endpoint 2 (/v2/inthreat/objects/{id}). It then
+      resolves the missing references through endpoints 2 and 3 (recursive, depth 5), the
+      source identities through endpoint 2, the related objects and relationships of an
+      indicator through endpoint 4 (when SEKOIA_IMPORT_IOC_RELATIONSHIPS), and downloads the
+      attached files through endpoint 5.
+  native_data_model: |
+    SekoiaObject:
+      object: dict                       # STIX 2.1 object from the collection, with x_ic_* / x_inthreat_* fields
+      referenced_objects: list[dict]     # resolved markings, identities, report object_refs, relationship ends
+      sources: list[dict]                # identities of x_inthreat_sources_refs (name used for labels)
+      related: list[SekoiaRelated]       # endpoint 4: {related_object: dict, relationship: dict}
+      files: list[SekoiaFile]            # {sha256, file_name, mime_type, content: bytes}
+  contract_gaps:
+    - "The listing returns full objects: a per-id extract either re-fetches them (endpoint 2) or must carry them over from poll_new_ids."
+    - "Reference resolution works on the whole page (missing refs computed across all items, fetched 40 ids per call, recursive up to depth 5), not per id; per-id extract multiplies calls."
+    - "Identities and markings are shared across items through an in-memory cache (5000 entries, src/connector/sekoia.py:453-467), seeded with local sector/geography files (src/connector/sekoia.py:495-520)."
+    - "Sekoia sector/location ids are mapped to OpenCTI ones from local JSON files (src/data/*_mapping.json) before computing missing refs, so the mapping influences which API calls happen."
+    - "The transform is not pure today: source labels are created on the platform with helper.api.label.read_or_create_unchecked (src/connector/sekoia.py:555)."
+    - "The run fetches a single page per scheduled run and does not loop over next_cursor (src/connector/sekoia.py:175-224)."
+    - "Errors are swallowed (None returned), so a failed reference or file fetch silently yields partial data."
+
+documentation:
+  urls:
+    - url: https://docs.sekoia.io/developer/api/
+      found_in: "README.md:149"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://docs.sekoia.io/getting_started/manage_api_keys/
+      found_in: "README.md:19"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://www.sekoia.io/en/product/cti/
+      found_in: "README.md:17"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://docs.sekoia.com/developer/filtering/
+      found_in: "linked from https://docs.sekoia.io/developer/api/ (not in the code)"
+      reachable: true
+      access: public
+      is_api_documentation: true
+  notes: |
+    docs.sekoia.io redirects (301) to docs.sekoia.com. The filtering page documents cursor
+    pagination for GET /v2/inthreat/collections/{feed_id}/objects: `items`, `next_cursor`
+    passed back as `cursor`, default limit 100, maximum 2000, stop when `items` is empty or
+    shorter than `limit`. It does not document `match[type]`, the cursor format, nor the
+    /objects/{ids}, /relationships/{ids}, /objects/{id}/relationships and /files endpoints.
+    https://app.sekoia.io/intelligence/objects/{id} (src/connector/sekoia.py:243) is only a
+    UI link added as external reference, never called.
+
+open_questions:
+  - "Is the cursor officially a base64-encoded ISO datetime? The connector relies on it for the first cursor and the null fallback (src/connector/sekoia.py:143-160, 172-173), but the documentation calls it opaque."
+  - "Does a null next_cursor mean the end of the feed? The connector then jumps to base64(now), which may skip objects published between the last page and now."
+  - "Is GET /v2/inthreat/objects/{id}/relationships paginated? The connector reads only the first response."
+  - "Is the 40-ids-per-call chunk size an API limit (src/connector/sekoia.py:439)?"
+  - "API rate limits and the status codes returned when they are hit are unknown."
+  - "match[type] filter semantics (comma-separated list) are only known from the test comments (tests/tests_connector/test_scope.py:52-58), not from the documentation."
+  - "_add_sources_to_items removes items from the list it iterates (src/connector/sekoia.py:574-579), so some cached sources may be skipped or re-fetched: intended?"
+  - "Should the rewritten provider loop over all pages in one poll, or keep one page per run as today?"

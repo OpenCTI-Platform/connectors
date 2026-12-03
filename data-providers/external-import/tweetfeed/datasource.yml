@@ -1,0 +1,201 @@
+schema_version: 1
+connector:
+  name: tweetfeed
+  path: external-import/tweetfeed
+  data_source: TweetFeed (tweetfeed.live, CSV files of the GitHub repository 0xDanielLopez/TweetFeed)
+  provider_class: TweetfeedStixDataProvider
+  summary: >-
+    Downloads the daily TweetFeed CSV files (IOCs shared by researchers on
+    Twitter: IPv4, domains, URLs, SHA-256 and MD5 hashes with hashtags) from
+    raw.githubusercontent.com, one file per day since the last run, and imports
+    them as observables and indicators.
+
+client:
+  library: requests
+  library_version: "unknown (not pinned in src/requirements.txt; comes transitively, e.g. through pycti==7.261127.0)"
+  wrapper: null
+  retries: "none; any exception of the GET is swallowed and an empty body is returned (src/tweetfeed.py:237-238), and errors per day are swallowed too (src/tweetfeed.py:448-449)"
+  timeouts: "none; self.session.get(url) without timeout (src/tweetfeed.py:234)"
+  rate_limiting: "none; one GET per day in the window, sequential (src/tweetfeed.py:440-447)"
+  proxy: "none configured explicitly; requests honours HTTP(S)_PROXY environment variables by default"
+  ssl_verification: "default of requests (verified), not configurable (src/tweetfeed.py:234)"
+  references:
+    - "src/tweetfeed.py:8"
+    - "src/tweetfeed.py:106"
+    - "src/tweetfeed.py:230-239"
+
+authentication:
+  mechanism: none
+  details: Public raw GitHub files, no header, token or credential is sent.
+  secret_settings: []
+  references: ["src/tweetfeed.py:234"]
+
+settings:
+  - name: TWEETFEED_DAYS_BACK_IN_TIME
+    default: 30
+    purpose: |
+      Size of the first-run window: when there is no state, the start date is
+      today minus this many days (minus one more day, see src/tweetfeed.py:188).
+    reference: "src/settings.py:68-71"
+  - name: TWEETFEED_INTERVAL
+    default: 1
+    purpose: |
+      Days between two runs. The internal loop wakes every 60 s
+      (src/tweetfeed.py:228) and runs only when now - last_run > interval days
+      (src/tweetfeed.py:190-193).
+    reference: "src/settings.py:52-55"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: P1D
+    purpose: |
+      Declared for the manager contract only; not used by the scheduling loop
+      (docstring src/settings.py:15-20).
+    reference: "src/settings.py:24-27"
+  - name: TWEETFEED_CREATE_INDICATORS
+    default: true
+    purpose: Transform only (create indicators); does not drive calls to the source.
+    reference: "src/settings.py:44-47"
+  - name: TWEETFEED_CREATE_OBSERVABLES
+    default: true
+    purpose: Transform only (create observables); does not drive calls to the source.
+    reference: "src/settings.py:48-51"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: GET
+      url: "https://raw.githubusercontent.com/0xDanielLopez/TweetFeed/master/{YYYY}/{YYYYMM}/{YYYYMMDD}.csv"
+      parameters: []
+      pagination: date_window
+      purpose: |
+        Download the IOC file of one past day. Called once per day from the
+        start date to yesterday; the URL is hardcoded (no base URL setting).
+      called_from:
+        - "src/tweetfeed.py:85-90"
+        - "src/tweetfeed.py:445-447"
+        - "src/tweetfeed.py:234"
+      response:
+        format: csv
+        description: |
+          CSV without header row, one IOC per line, comma separated. The
+          connector splits each line on "," and reads by position:
+            [0] date (not read by the connector; valid_from is the run time, src/tweetfeed.py:198-199, 324)
+            [1] author (Twitter user)
+            [2] type: ip | domain | url | sha256 | md5 (other types are ignored)
+            [3] value
+            [4] tags: hashtags separated by spaces; "#" removed then split on " " (src/tweetfeed.py:417)
+            [5] tweet URL (used as external reference)
+          Values are validated with regexes per type before processing
+          (src/tweetfeed.py:418-436). Non-200 responses produce an empty body
+          (src/tweetfeed.py:235-236).
+        schema: |
+          date,user,type,value,tags,tweet_url
+          e.g. "2024-01-15 10:22:01,someuser,url,https://bad.example/x,#phishing #Emotet,https://twitter.com/someuser/status/123"
+        existing_model: null
+    - id: 2
+      method: GET
+      url: "https://raw.githubusercontent.com/0xDanielLopez/TweetFeed/master/today.csv"
+      parameters: []
+      pagination: none
+      purpose: |
+        Download the IOCs of the current day; used instead of endpoint 1 when
+        the requested date equals the local current date (src/tweetfeed.py:80-83).
+      called_from:
+        - "src/tweetfeed.py:82-83"
+        - "src/tweetfeed.py:445-447"
+        - "src/tweetfeed.py:234"
+      response:
+        format: csv
+        description: |
+          Same CSV layout as endpoint 1, for the current day. The file is
+          regenerated during the day, so its content grows between runs.
+        schema: null
+        existing_model: null
+
+state:
+  stored: |
+    {"last_run": <int unix timestamp, seconds>} e.g. {"last_run": 1733212800},
+    written after a successful run with the time the run started.
+    On the next run it is converted to a naive UTC datetime and one day is
+    subtracted to get the first day to download (src/tweetfeed.py:171-188).
+  references:
+    - "src/tweetfeed.py:171-176"
+    - "src/tweetfeed.py:188"
+    - "src/tweetfeed.py:206"
+
+stix_data_provider:
+  cursor:
+    type: date
+    rationale: |
+      The source is organised as one immutable CSV file per closed day plus a
+      mutable today.csv; there is no per-IOC id and no listing API in the
+      connector. A calendar-day cursor (the last fully closed UTC day
+      imported) maps directly to the file layout and to the current state
+      (last_run timestamp, which can be migrated by taking its date minus one
+      day, as the connector already does).
+  poll_new_ids:
+    endpoints: []
+    id_field: "day (YYYYMMDD), derived from the file path, not from a payload field"
+    next_cursor: |
+      Without any network call: ids = every day from cursor + 1 (or today -
+      TWEETFEED_DAYS_BACK_IN_TIME on the first run) up to yesterday, plus
+      today if the today.csv file is to be imported. next_cursor = yesterday,
+      so that today is re-polled on the next run once its file is closed.
+      Alternative if per-IOC ids are required: download the day files in
+      poll_new_ids and return ids built from (date, type, value) rows, at the
+      cost of moving the download out of extract.
+  extract:
+    endpoints: [1, 2]
+    description: |
+      extract("YYYYMMDD") downloads the CSV of that day (endpoint 1), or
+      today.csv (endpoint 2) when the day is the current day, and parses
+      every line into rows.
+  native_data_model: |
+    TweetFeedIoc(date: datetime, author: str, type: Literal["ip","domain","url","sha256","md5"] | str,
+                 value: str, tags: list[str], tweet_url: str)
+    TweetFeedDay(day: date, source_url: str, iocs: list[TweetFeedIoc])
+    extract returns TweetFeedDay; regex validation of values can stay in the
+    pure transform step.
+  contract_gaps:
+    - "No per-IOC identifier in the source; the natural id is the day file, so one id yields many IOCs."
+    - "today.csv is mutable (regenerated during the day); importing it before the day closes means the same day must be extracted again later, with duplicates."
+    - "The choice between today.csv and the dated file relies on the local date (datetime.now(), src/tweetfeed.py:80-82), while last_run is converted in UTC (src/tweetfeed.py:174-176); the provider should use UTC consistently."
+    - "The current code re-downloads the previous day on every run (one-day overlap, src/tweetfeed.py:188); a day cursor removes the need for it only if days are imported once closed."
+    - "Download errors are swallowed and treated as an empty file (src/tweetfeed.py:237-238, 448-449), so a failed day is silently skipped and the state still advances; extract should raise instead."
+    - "Lines are split naively on ',' (src/tweetfeed.py:416); a value or tag containing a comma would shift the columns. A proper CSV reader is advisable."
+
+documentation:
+  urls:
+    - url: https://tweetfeed.live/
+      found_in: "README.md:11"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://github.com/0xDanielLopez/TweetFeed
+      found_in: "src/tweetfeed.py:83 (derived from the raw.githubusercontent.com URL)"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://twitter.com/0xDanielLopez
+      found_in: "README.md:11"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+  notes: |
+    The GitHub README documents the CSV layout (no header row; columns date,
+    user, type, value, tags, tweet_url; dates in UTC; space-separated tags),
+    states that files are regenerated about every 15 minutes, asks clients not
+    to poll more often than every 15 minutes and to send If-None-Match /
+    If-Modified-Since. It also documents a public JSON REST API at
+    https://api.tweetfeed.live/v1 (today, week, month, and an incremental
+    /v1/since/<ISO8601> covering the last 30 days) that the connector does not
+    use. The repository has year directories (2021 to 2026) matching the
+    per-day path used by the connector, but the README does not describe the
+    per-day files explicitly.
+
+open_questions:
+  - "Are the per-day files YYYY/YYYYMM/YYYYMMDD.csv a stable, supported layout? The README only documents today/week/month/year.csv; the code assumes the dated files exist for every past day."
+  - "At which UTC time is a day file closed and published under the dated path? Needed to decide when yesterday can be considered final."
+  - "Should the rewrite switch to the JSON API (/v1/since/<ISO8601>), which would give a timestamp-based cursor and avoid the day-file/today.csv split? Its limits (30-day window, rate limits) need to be confirmed."
+  - "Is the date column (column 0) a reliable timestamp to use as valid_from instead of the run time?"
+  - "Can values or tags contain commas or quoting (is the file real RFC 4180 CSV)?"

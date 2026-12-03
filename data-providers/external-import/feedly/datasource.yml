@@ -1,0 +1,234 @@
+schema_version: 1
+connector:
+  name: feedly
+  path: external-import/feedly
+  data_source: Feedly for Threat Intelligence (Feedly Enterprise IoC export API)
+  provider_class: FeedlyStixDataProvider
+  summary: >-
+    For each configured Feedly stream (AI Feed, Folder/category, Board/tag), downloads
+    the articles published since the last run as STIX 2.1 bundles (reports, indicators,
+    observables, malware, threat actors, vulnerabilities, relationships) from the
+    Feedly enterprise IoC export endpoint. It then post-processes them (markdown content,
+    threat-actor to intrusion-set, source author identities, IP:port split) before sending them to OpenCTI.
+
+client:
+  library: "feedly-client (vendor SDK, built on requests)"
+  library_version: "feedly-client==0.27 (src/requirements.txt:2); requests is pulled in transitively, version unknown"
+  wrapper: "src/feedly/opencti_connector/connector.py:51 (FeedlySession from feedly.api_client.session, driven by StixIoCDownloader at src/feedly/opencti_connector/connector.py:65)"
+  retries: |
+    None in the connector code. The SDK (feedly-client 0.27, feedly/api_client/session.py) mounts
+    HTTPAdapter(max_retries=1) on https://feedly.com (session.py:108-110) and retries up to
+    max_tries=3 (session.py:113) with exponential backoff 1s, 2s (session.py:257). It does not retry
+    status codes 400-500 inclusive (session.py:248-255). On 401 it tries a refresh token, but
+    only when an Auth object with a refresh_token is used, which is not the case here (session.py:262-280).
+  timeouts: |
+    None in practice. The SDK sets self.timeout = 10 (session.py:112), but make_api_request only
+    applies it when self.timeout is None (session.py:190-191, inverted condition). So timeout=None
+    is passed to requests (session.py:236-238) and calls have no timeout. The connector comments
+    acknowledge blocking HTTP waits (src/feedly/opencti_connector/connector.py:75-76).
+  rate_limiting: |
+    Done by the SDK. RateLimiter reads the X-RateLimit-Count, X-RateLimit-Limit and X-RateLimit-Reset headers
+    (feedly/api_client/protocol.py:78-90). Once the client is rate limited, requests
+    fail fast with RateLimitedAPIError (session.py:222-228). A 429 response marks the client as limited for 60s
+    (session.py:285-288, protocol.py:73-76). The connector does not handle this itself: errors are
+    caught per stream and logged (src/feedly/opencti_connector/runner.py:78-84).
+  proxy: "none (no proxy setting; requests honours the standard HTTP(S)_PROXY environment variables by default)"
+  ssl_verification: "default (requests verifies certificates; not configurable)"
+  references:
+    - "src/feedly/opencti_connector/connector.py:6-7"
+    - "src/feedly/opencti_connector/connector.py:51-53"
+    - "src/feedly/opencti_connector/connector.py:65-73"
+    - "src/requirements.txt:2"
+    - "feedly-client 0.27 feedly/api_client/session.py:107-113"
+    - "feedly-client 0.27 feedly/api_client/session.py:169-292"
+    - "feedly-client 0.27 feedly/api_client/enterprise/indicators_of_compromise.py:60-88"
+
+authentication:
+  mechanism: other
+  details: |
+    The API key is passed as a string to FeedlySession (src/feedly/opencti_connector/connector.py:51-53,
+    runner.py:19). The SDK sends it as the raw value of the "Authorization" header, with no "Bearer "
+    prefix (feedly/api_client/session.py:229). The public docs
+    (https://docs.feedly.com/reference/collect-iocs.md) describe it as a Bearer token. Every request also
+    gets the query parameter client=feedly.opencti.client (connector.py:52, session.py:211-212).
+  secret_settings: [FEEDLY_API_KEY]
+  references:
+    - "src/models/configs/feedly_configs.py:31-36"
+    - "src/feedly/opencti_connector/runner.py:18-22"
+    - "src/feedly/opencti_connector/connector.py:51-53"
+    - "feedly-client 0.27 feedly/api_client/session.py:98-101"
+    - "feedly-client 0.27 feedly/api_client/session.py:229"
+
+settings:
+  - name: FEEDLY_API_KEY
+    default: null
+    purpose: Feedly API token sent in the Authorization header (required, secret)
+    reference: "src/models/configs/feedly_configs.py:31"
+  - name: FEEDLY_STREAM_IDS
+    default: "[] (required, at least one; validator rejects an empty list)"
+    purpose: "Comma-separated Feedly stream ids (e.g. enterprise/<org>/category/<id>, .../tag/<id>); one paginated export per stream, sent as streamId"
+    reference: "src/models/configs/feedly_configs.py:17-23,45-52"
+  - name: FEEDLY_DAYS_TO_BACK_FILL
+    default: 7
+    purpose: "How far back newerThan goes on the first run of a stream (now - N days)"
+    reference: "src/models/configs/feedly_configs.py:24-30; used at src/feedly/opencti_connector/runner.py:99"
+  - name: FEEDLY_INTERVAL
+    default: 60
+    purpose: Polling interval in minutes (schedule library)
+    reference: "src/models/configs/feedly_configs.py:10-16; used at src/feedly/opencti_connector/runner.py:28"
+  - name: FEEDLY_ENABLE_RELATIONSHIPS
+    default: true
+    purpose: Transform-only. When false, relationship objects are dropped from the bundles. It does not change the API calls
+    reference: "src/models/configs/feedly_configs.py:37-43; used at src/feedly/opencti_connector/connector.py:143-145"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "https://feedly.com/v3/enterprise/ioc (host hard-coded in the SDK: FeedlySession api_host default, session.py:82; path IoCDownloaderABC.RELATIVE_URL, indicators_of_compromise.py:24)"
+      parameters:
+        - "streamId: one entry of FEEDLY_STREAM_IDS (indicators_of_compromise.py:66)"
+        - "format: stix2.1 (indicators_of_compromise.py:67,163)"
+        - "newerThan: int(newer_than.timestamp()), i.e. Unix epoch in seconds (indicators_of_compromise.py:69-70)"
+        - "olderThan: not sent, older_than=None (src/feedly/opencti_connector/connector.py:68)"
+        - "continuation: None on the first page, then parsed from the Link response header (indicators_of_compromise.py:65,84-85)"
+        - "client: feedly.opencti.client (session.py:211-212)"
+      pagination: cursor_token
+      purpose: Export the articles of one stream newer than a date as STIX 2.1 bundles, one bundle per page
+      called_from:
+        - "src/feedly/opencti_connector/connector.py:65-73"
+        - "src/feedly/opencti_connector/runner.py:62-65"
+        - "feedly-client 0.27 feedly/api_client/enterprise/indicators_of_compromise.py:74"
+      response:
+        format: stix_bundle
+        description: |
+          Each page is a JSON STIX 2.1 bundle {type: bundle, id, objects: [...]} (resp.json(),
+          indicators_of_compromise.py:87-88). The next page is given by the "link" response header
+          "<...?continuation=XXX...>". The SDK strips the first character, cuts at ">" and parses the query string
+          (indicators_of_compromise.py:82-85). Pagination stops when that header is absent.
+          Fields the connector reads:
+            - objects[].type (report, indicator, threat-actor, relationship, ipv4-addr, ...)
+            - report: id, name, description (converted to markdown into content), published
+              (max used as the cursor), external_references[1].source_name (author identity),
+              object_refs
+            - indicator: pattern (main observable type derived)
+            - threat-actor: id (rewritten to intrusion-set)
+            - relationship: id, source_ref, target_ref, relationship_type
+            - ipv4-addr: value (possibly "a.b.c.d:port"), id, object_marking_refs
+          References: src/feedly/opencti_connector/connector.py:127-291.
+        schema: |
+          {
+            "type": "bundle",
+            "id": "bundle--...",
+            "objects": [
+              {"type": "report", "id": "report--...", "name": "...", "description": "...",
+               "published": "2026-01-01T00:00:00Z",
+               "external_references": [{"source_name": "Feedly", ...}, {"source_name": "<source>", ...}],
+               "object_refs": ["indicator--...", "threat-actor--..."]},
+              {"type": "indicator", "id": "indicator--...", "pattern": "[ipv4-addr:value = '1.2.3.4']"},
+              {"type": "relationship", "source_ref": "...", "target_ref": "...", "relationship_type": "..."}
+            ]
+          }
+        existing_model: null
+
+state:
+  stored: |
+    One dict for the whole connector (src/feedly/opencti_connector/runner.py:86-90,101-109):
+      {"version": 1,
+       "streams": {
+         "<stream_id>": {"last_run": "2026-12-03T10:00:00+00:00",
+                         "last_article_publish_date": "2026-12-03T09:12:00Z"}}}
+    last_run is the start time of the run (runner.py:40,105). last_article_publish_date is the max
+    report.published across all batches (connector.py:108-114,286-291). For streams whose id contains
+    "/tag/" (Boards) the next newerThan comes from last_run, for the others from last_article_publish_date
+    (runner.py:92-99). If the run returns no report, the fallback reads a top-level
+    state["last_article_publish_date"] that never exists (runner.py:106-107). The stream's date is then set to None
+    and the next run goes back to days_to_back_fill.
+  references:
+    - "src/feedly/opencti_connector/runner.py:10"
+    - "src/feedly/opencti_connector/runner.py:47-48"
+    - "src/feedly/opencti_connector/runner.py:86-109"
+    - "src/feedly/opencti_connector/connector.py:286-291"
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, datetime] (stream_id -> newerThan watermark)"
+    rationale: |
+      The source is only filtered by streamId and a newerThan date. The connector already keeps one
+      watermark per stream (runner.py:104-108). A per-stream datetime keeps that behaviour and handles adding
+      or removing streams. It should be the max report.published for feeds/folders, and the run start
+      time for "/tag/" Boards (runner.py:93-96), where articles are added to the board after
+      their publication date. The continuation token is not durable across runs (it only chains the pages
+      of one newerThan query), so it does not fit as the persistent cursor.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: "report.id of each STIX report object (one Feedly article = one report), qualified by stream_id"
+    next_cursor: |
+      For each stream, follow every continuation page of endpoint 1 from newerThan=cursor[stream]
+      (or now - FEEDLY_DAYS_TO_BACK_FILL on the first run). The next cursor is the max report.published
+      seen (feeds/folders) or the poll start time (tag/Board streams). When nothing new comes back, keep the previous value
+      (the current code loses it, runner.py:106-107).
+  extract:
+    endpoints: []
+    description: |
+      There is no per-article endpoint in the code: the only call (endpoint 1) returns whole
+      pages of mixed STIX objects. extract(id) can only return data cached during poll_new_ids: the
+      report object plus the objects it references (object_refs) and the relationships touching them,
+      taken from the page bundle. An alternative is to use one id per page, (stream_id, newerThan,
+      continuation), with extract re-requesting that page. But the continuation is only known after
+      fetching the previous page, so poll_new_ids still has to download everything.
+  native_data_model: |
+    FeedlyStixPage (pydantic): stream_id: str, objects: list[dict] (raw STIX 2.1 objects as returned,
+    type/id required). Optionally a FeedlyArticle view per id: report: dict (STIX report with id, name,
+    description, published, external_references, object_refs), related_objects: list[dict].
+    No model exists today. The bundles are handled as plain dicts (connector.py:127-291).
+  contract_gaps:
+    - "No per-id fetch endpoint: the listing endpoint already returns the full data, so poll_new_ids downloads everything and extract must serve from a cache."
+    - "Objects are shared between reports in a page (indicators, malware, relationships). Splitting the payload per report id needs object_refs and relationships resolved, and shared objects get duplicated."
+    - "Not every object belongs to a report: relationships and objects not reachable from any report's object_refs would be dropped by a strict per-report split."
+    - "Continuation tokens are ephemeral and chained (Link header), so pages cannot be re-fetched independently by id."
+    - "The cursor depends on the stream type: published date for feeds/folders, run time for /tag/ boards (runner.py:93-96)."
+    - "There are several streams per connector (FEEDLY_STREAM_IDS), so the cursor is per stream and ids must be qualified by stream (the same report can appear in several streams)."
+    - "Inclusive newerThan with a watermark taken from the max published date can return already-seen reports again. Deduplication relies on deterministic STIX ids."
+
+documentation:
+  urls:
+    - url: https://feedly.com/i/team/api
+      found_in: "README.md:168"
+      reachable: false
+      access: login
+      is_api_documentation: false
+    - url: https://feedly.com/threat-intelligence
+      found_in: "README.md:171"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://developers.feedly.com
+      found_in: "feedly-client 0.27 feedly/api_client/session.py:152,204 (SDK, not the connector); redirects to https://docs.feedly.com/"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://docs.feedly.com/reference/collect-iocs.md
+      found_in: "linked from https://docs.feedly.com/ index (not cited in the connector code)"
+      reachable: true
+      access: public
+      is_api_documentation: true
+  notes: |
+    The connector README and metadata only link to the API-key page and to the marketing page. The API docs URL
+    comes from the vendor SDK. According to docs.feedly.com/reference/collect-iocs.md, the endpoint is
+    GET https://api.feedly.com/v3/enterprise/ioc with streamId (required), newerThan (epoch in
+    milliseconds, or negative relative ms, not older than 31 days), count (max 100, default 20) and
+    continuation (next value in the Link header rel=next). Authorization is a Bearer token. The page
+    does not document format or olderThan.
+
+open_questions:
+  - "newerThan unit: the SDK sends epoch seconds (indicators_of_compromise.py:70) but the docs say milliseconds. Which does the API really accept, and how does it read a seconds value?"
+  - "Host: the SDK calls https://feedly.com/v3/... (session.py:82) while the docs show https://api.feedly.com. Are both supported long-term?"
+  - "Auth header: the SDK sends the raw token without 'Bearer ' (session.py:229). Does the API require the Bearer prefix?"
+  - "Back-fill limit: the docs say newerThan cannot be older than 31 days. What happens when FEEDLY_DAYS_TO_BACK_FILL > 31 or a stored cursor is older than that?"
+  - "count (page size, max 100) is never sent, so the default (20 per the docs) applies. Should the provider set it?"
+  - "Is report.id stable across exports (deterministic per article), so it can serve as the poll id?"
+  - "Why do /tag/ (Board) streams use the run time instead of the published date (runner.py:93-96)? Assumed: articles are added to boards after publication. Confirm with the maintainers."
+  - "Is the newerThan filter inclusive or exclusive, and is it applied to the publication date or to the date the article entered the stream?"
+  - "Should the state fallback bug (runner.py:106-107, top-level key that never exists) be treated as a bug to fix in the provider?"

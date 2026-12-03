@@ -1,0 +1,249 @@
+schema_version: 1
+connector:
+  name: group-ib-ti
+  path: external-import/group-ib-ti
+  data_source: Group-IB Threat Intelligence (TI portal API, tap.group-ib.com)
+  provider_class: GroupIbTiStixDataProvider
+  summary: >-
+    Imports up to 31 Group-IB TI "collections" (APT / cybercriminal threat
+    reports and actors, attacks, compromised data, dark web, IOCs, malware,
+    OSI leaks / vulnerabilities, suspicious IPs) incrementally through the
+    per-collection seqUpdate cursor, using the vendor ciaops SDK.
+
+client:
+  library: "ciaops (Group-IB vendor SDK, TIAdapter / TIPoller)"
+  library_version: "1.1.0 (src/requirements.txt:2)"
+  wrapper: "src/client/api_client.py:8"
+  retries: |
+    None in the connector code; the wrapper docstring states that pagination,
+    auth and retries are the ciaops library's responsibility
+    (src/client/api_client.py:18-23). The connector only classifies transient
+    network errors by exception class name (src/connector/connector.py:148-174)
+    and stops the collection, resuming from the stored seqUpdate on the next
+    scheduled run (src/connector/connector.py:359-382, 473-474).
+  timeouts: "unknown, not set by the connector (handled inside ciaops if at all)"
+  rate_limiting: "create_generators(sleep_amount=1) passed to ciaops (src/connector/connector.py:243); exact semantics inside ciaops unknown"
+  proxy: "configurable: TI_API_PROXY_IP / _PORT / _PROTOCOL / _USERNAME / _PASSWORD passed as a dict to TIAdapter (src/connector/connector.py:50-56, 72; src/connector/settings.py:240-247)"
+  ssl_verification: "unknown, no setting in the connector"
+  references:
+    - "src/client/api_client.py:24"
+    - "src/connector/connector.py:67-78"
+    - "src/connector/connector.py:243"
+    - "src/support/mitre_mapper.py:19-23"
+
+authentication:
+  mechanism: other
+  details: |
+    The portal username (email) and the API token are handed to ciaops TIAdapter
+    as ti_creds_dict {"api_key": ..., "username": ...}
+    (src/connector/connector.py:68-71). How ciaops puts them on the wire
+    (HTTP Basic, header...) is not visible in the connector code. The test
+    suite also mentions that the API rejects non-whitelisted source IPs with
+    401 (tests/external_import/test_process.py:407-416).
+  secret_settings: [TI_API_TOKEN, TI_API_PROXY_PASSWORD]
+  references:
+    - "src/connector/connector.py:68-71"
+    - "src/connector/settings.py:650-651"
+
+settings:
+  - name: TI_API_URL
+    default: https://tap.group-ib.com/api/v2/
+    purpose: Base URL of the Group-IB TI API
+    reference: "src/connector/settings.py:646-649"
+  - name: TI_API_USERNAME
+    default: none (required)
+    purpose: TI portal profile email, used as API username
+    reference: "src/connector/settings.py:650"
+  - name: TI_API_TOKEN
+    default: none (required, secret)
+    purpose: TI API token
+    reference: "src/connector/settings.py:651"
+  - name: TI_API_PROXY_IP / TI_API_PROXY_PORT / TI_API_PROXY_PROTOCOL / TI_API_PROXY_USERNAME / TI_API_PROXY_PASSWORD
+    default: null
+    purpose: Optional outbound proxy passed to ciaops
+    reference: "src/connector/settings.py:240-247, 546-551"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT4H
+    purpose: Interval between two runs (helper.schedule_iso)
+    reference: "src/connector/settings.py:722-725"
+  - name: "TI_API_COLLECTIONS_<SLUG>_ENABLE"
+    default: "false"
+    purpose: Selects which collections are polled (enabled_collections passed to TIAdapter)
+    reference: "src/connector/settings.py:255-257; src/connector/connector.py:58-62"
+  - name: "TI_API_COLLECTIONS_<SLUG>_DEFAULT_DATE"
+    default: "null (README says ciaops falls back to today minus 3 days)"
+    purpose: First-run lookback anchor (YYYY-MM-DD) used to obtain the initial seqUpdate when no state exists
+    reference: "src/connector/settings.py:258-263; README.md:246-248"
+  - name: "TI_API_COLLECTIONS_<SLUG>_USE_HUNTING_RULES"
+    default: null
+    purpose: "Forwarded as the apply_hunting_rules query parameter (server-side filtering) on supported collections"
+    reference: "src/connector/settings.py:273-277; README.md:1272, 1296-1307"
+  - name: TI_API_COLLECTIONS_COMPROMISED_ACCOUNT_GROUP_UNIQUE / _COMBOLIST / _PROBABLE_CORPORATE_ACCESS
+    default: null
+    purpose: Upstream API filters for compromised/account_group; ciaops only forwards a filter when it is not None
+    reference: "src/connector/settings.py:374-387, 464-469, 570-571"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: GET
+      url: "{TI_API_URL}<collection>/updated (one per enabled collection, 31 possible slugs; exact path built by ciaops)"
+      parameters:
+        - "seqUpdate (stored per collection) or a start date from DEFAULT_DATE on the first run"
+        - "apply_hunting_rules (when USE_HUNTING_RULES is set)"
+        - "unique / combolist / probable_corporate_access (compromised/account_group only)"
+        - "other parameters (limit, ...) unknown, set by ciaops"
+      pagination: cursor_token
+      purpose: |
+        Incremental feed of new / updated events of a collection. ciaops
+        create_generators returns, per collection, a generator of "portions"
+        (pages); each portion carries a .sequpdate cursor and is parsed into
+        events with the mapping file src/docs/configs/mapping.json.
+      called_from:
+        - "src/connector/connector.py:243"
+        - "src/connector/connector.py:278"
+        - "src/connector/connector.py:338"
+      response:
+        format: json
+        description: |
+          README.md:966 states the /.../updated endpoints return items plus a
+          seqUpdate cursor for the next request. The connector never reads the
+          raw JSON: it calls portion.parse_portion(use_alternative_parser=True,
+          optional filter_map) (src/connector/connector.py:114-146), which
+          applies the per-collection mapping (src/docs/configs/mapping.json,
+          loaded at src/connector/settings.py:782-784) and returns a list of
+          events. Each event is a dict keyed by mapping group (e.g. for
+          apt/threat: threat_report, file, network, malware_report,
+          threat_actor..., mapping.json:2-70), each group holding the mapped
+          upstream fields (id, title, description, indicators.params.hashes,
+          threatActor.name...). portion.sequpdate is read and stored
+          (src/connector/connector.py:484-487). Client-side filters drop events
+          without indicators / malware (src/connector/connector.py:114-146).
+        schema: |
+          # parsed event (apt/threat), shape inferred from mapping.json:2-70
+          {
+            "threat_report": {"id": "...", "title": "...", "description": "...",
+                              "sectors": [...], "regions": [...], "portal_link": "..."},
+            "file": {"file_list": [{"md5": "...", "sha256": "...", "filename": "..."}]},
+            "network": {"network_list": [{"domain": "...", "url": "...", "ip-address": "..."}]},
+            "threat_actor": {"name": "...", "country": "..."}
+          }
+        existing_model: null
+    - id: 2
+      method: GET
+      url: "unknown (MITRE ATT&CK attack-pattern map endpoint called by ciaops TIPoller.get_mitre_attack_pattern_map)"
+      parameters: []
+      pagination: unknown
+      purpose: |
+        Reference data: MITRE technique id -> attack-pattern name map, used by
+        the transform. Cached on disk by ciaops cache_data (ttl=1, unit unknown)
+        in src/docs/cache/mitre_cache.json.
+      called_from:
+        - "src/support/mitre_mapper.py:12-25"
+        - "src/connector/connector.py:245"
+      response:
+        format: json
+        description: |
+          Returned to the connector as dict[str, str] (technique id -> name),
+          src/support/mitre_mapper.py:17, 21.
+        schema: |
+          {"T1059": "Command and Scripting Interpreter", "...": "..."}
+        existing_model: null
+
+state:
+  stored: |
+    A dict keyed by Group-IB collection slug, each value {"sequpdate": <cursor>},
+    plus "last_run" (int unix timestamp). The per-collection entries come from
+    the prepared_data returned by ciaops create_generators and are updated
+    after every portion (src/connector/connector.py:252, 486-487); last_run is
+    written at the end of each run (src/connector/connector.py:214, 223).
+    The whole state is handed back to TIAdapter as
+    collections_last_sequence_updates (src/connector/connector.py:77, 242).
+    Example (README.md:970-976):
+    {"last_run": 1747320000, "apt/threat": {"sequpdate": "175123456789"}}
+  references:
+    - "src/connector/connector.py:39"
+    - "src/connector/connector.py:188-198"
+    - "src/connector/connector.py:242"
+    - "src/connector/connector.py:486-487"
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, str | int]  # collection slug -> seqUpdate"
+    rationale: |
+      The source has no time-based cursor: each collection has its own opaque
+      seqUpdate, returned by the API and passed back on the next call. Keeping
+      a map collection -> seqUpdate matches today's state layout
+      (README.md:970-976) and allows migrating existing states without
+      re-ingesting. Alternative: one provider instance per collection with a
+      scalar seqUpdate cursor (the docker-instances/ layout already runs one
+      container per collection group).
+  poll_new_ids:
+    endpoints: [1]
+    id_field: "<collection>:<main group>.id (e.g. apt/threat:threat_report.id, mapping.json:5)"
+    next_cursor: |
+      For each enabled collection, iterate the portions of
+      /<collection>/updated starting at the stored seqUpdate (or DEFAULT_DATE
+      on first run); the next cursor of a collection is the .sequpdate of the
+      last portion consumed (src/connector/connector.py:486).
+  extract:
+    endpoints: []
+    description: |
+      The updated feed already returns the full events, so extract should be
+      served from the items buffered during poll_new_ids. Whether a per-id
+      lookup endpoint exists (e.g. /<collection>/<id>) and whether ciaops
+      exposes it is unknown. Endpoint 2 (MITRE map) is reference data for the
+      transform, not per-id data.
+  native_data_model: |
+    GroupIbEvent(collection: str, id: str, payload: dict[str, Any]) where
+    payload is either the raw upstream item or the ciaops-parsed event
+    (dict of mapping groups as in mapping.json). Per-collection Pydantic models
+    could later replace the generic payload; none exist today (src/models/
+    holds STIX entity builders, not native models).
+  contract_gaps:
+    - "Listing returns full objects: extract would refetch nothing, it must reuse the poll buffer (or a per-id endpoint that the code does not show)."
+    - "The cursor advances per portion (page), not per id; a crash mid-portion replays the whole portion."
+    - "One cursor per collection (31 collections); a single scalar cursor does not fit unless one provider per collection."
+    - "Event ids are only unique within a collection, so ids must be namespaced with the collection slug."
+    - "Parsing (mapping.json applied by ciaops parse_portion) and client-side filters (ignore_non_* extra settings) mix extraction with transformation."
+    - "The transform needs MITRE reference data from a second endpoint (endpoint 2), fetched once per run, outside the per-id flow."
+    - "All HTTP details (URLs, params, auth, retries, timeouts) are hidden in the ciaops SDK; the provider either keeps ciaops or reimplements the API."
+
+documentation:
+  urls:
+    - url: "https://tap.group-ib.com/hc/api?scope=integrations&q=en%2FIntegrations%2FStarting%20Guide%2FInitial%20Steps%2FInitial%20Steps"
+      found_in: "README.md:21"
+      reachable: false
+      access: login
+      is_api_documentation: true
+    - url: "https://tap.group-ib.com/hc/api?scope=integrations&q=en%2FIntegrations%2FCollections%20Overview%2FCollections%20Overview"
+      found_in: "README.md:344"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: true
+    - url: https://tap.group-ib.com/service_desk
+      found_in: "README.md:1386"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+    - url: https://tap.group-ib.com/api/v2/
+      found_in: "src/connector/settings.py:647"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+  notes: |
+    The first documentation URL (also in __metadata__/connector_manifest.json:4)
+    redirects to the Group-IB SSO login (sso.group-ib.com), so the API
+    documentation is behind a customer login. The ciaops SDK source is not in
+    the repository (only pinned in src/requirements.txt:2).
+
+open_questions:
+  - Exact URL paths, query parameters (limit, date, seqUpdate, apply_hunting_rules) and page size used by ciaops 1.1.0 for each collection.
+  - How ciaops authenticates (HTTP Basic with username + token, or a header) and whether it sets timeouts, retries, SSL verification.
+  - What create_generators(sleep_amount=1) does exactly (pause between requests or between collections).
+  - How the initial seqUpdate is obtained from DEFAULT_DATE (separate call such as a sequence_list endpoint, or a date parameter).
+  - Whether the API offers a per-id fetch endpoint usable for extract.
+  - Endpoint and payload of the MITRE attack-pattern map (TIPoller.get_mitre_attack_pattern_map), and the unit of cache_data ttl=1.
+  - Raw JSON structure of the /updated responses before ciaops parsing (field names per collection).
+  - Whether event ids are globally unique or only unique per collection.

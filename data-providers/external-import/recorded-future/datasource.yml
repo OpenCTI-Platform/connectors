@@ -1,0 +1,537 @@
+schema_version: 1
+connector:
+  name: recorded-future
+  path: external-import/recorded-future
+  data_source: Recorded Future (api.recordedfuture.com)
+  provider_class: RecordedFutureStixDataProvider
+  summary: >-
+    Imports five independent Recorded Future streams, each run in its own thread
+    and each switched on by a setting: Analyst Notes (Insikt reports with their
+    entities, attachments and detection rules), Risk Lists (IP, domain, URL,
+    hash and vulnerability CSV files), Threat Maps (threat actors and malware
+    with their links), Alerts (v3 alerts per alert rule), and Playbook Alerts
+    (domain abuse, identity exposure, code repo leakage, cyber vulnerability).
+
+client:
+  library: requests
+  library_version: "unknown (not pinned in src/requirements.txt, pulled in transitively, probably by pycti==7.261127.0)"
+  wrapper: "src/rflib/rf_client.py:40 (RFClient, requests.Session for notes, risk lists, threat maps); src/rflib/pyrf.py:71 (RecordedFutureApiClient, bare requests.get/post for alerts and playbook alerts)"
+  retries: "none. Every call does raise_for_status() and does not retry (rf_client.py:79, pyrf.py:197, pyrf.py:305). Errors are logged and the stream or item is skipped (analyst_note.py:81, risk_list.py:148, threat_map.py:151, rf_alerts.py:161, pyrf.py:345)"
+  timeouts: "none. No timeout argument on any session/requests call (rf_client.py:78, rf_client.py:217, pyrf.py:182, pyrf.py:284)"
+  rate_limiting: "none in the client code. Alerts are fetched day by day when a rule has more than 1000 alerts, to stay within API pagination limits (pyrf.py:477-488). Links search is sent in batches of 100 entities (rf_client.py:275-281)"
+  proxy: "none configured explicitly. requests reads HTTP(S)_PROXY environment variables by default"
+  ssl_verification: "default (verify=True), not configurable"
+  references:
+    - "src/rflib/rf_client.py:20"
+    - "src/rflib/rf_client.py:43"
+    - "src/rflib/pyrf.py:72"
+    - "src/main.py:73"
+    - "src/main.py:104"
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    Header `X-RFToken: <token>` on every request. RFClient sets it on the session
+    together with `User-Agent: OpenCTI/<APP_VERSION>` (rf_client.py:46, main.py:76).
+    RecordedFutureApiClient adds it explicitly to each request (pyrf.py:185, pyrf.py:286, pyrf.py:433, pyrf.py:531).
+    HEAD /v2/vulnerability/risklist uses the same headers (rf_client.py:332).
+  secret_settings: [RECORDED_FUTURE_TOKEN]
+  references:
+    - "src/models/configs/recorded_future_configs.py:20"
+    - "src/main.py:38"
+    - "src/rflib/rf_client.py:46"
+    - "src/rflib/pyrf.py:185"
+
+settings:
+  - name: RECORDED_FUTURE_TOKEN
+    default: null
+    purpose: API token sent in the X-RFToken header (required)
+    reference: "src/models/configs/recorded_future_configs.py:20"
+  - name: RECORDED_FUTURE_INITIAL_LOOKBACK
+    default: 240
+    purpose: Hours to look back on the first run, for analyst notes (published=-Nh) and alerts (triggered since now-N h)
+    reference: "src/models/configs/recorded_future_configs.py:23"
+  - name: RECORDED_FUTURE_INTERVAL
+    default: 1
+    purpose: Polling interval in hours, used only when CONNECTOR_DURATION_PERIOD is not set (main.py:251)
+    reference: "src/models/configs/recorded_future_configs.py:38"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: P1D
+    purpose: ISO 8601 period between two runs of all streams (main.py:245)
+    reference: "__metadata__/CONNECTOR_CONFIG_DOC.md:14"
+  - name: RECORDED_FUTURE_PULL_ANALYST_NOTES
+    default: true
+    purpose: Enables the analyst notes stream (main.py:215)
+    reference: "src/models/configs/recorded_future_configs.py:44"
+  - name: RECORDED_FUTURE_LAST_PUBLISHED_NOTES
+    default: 24
+    purpose: Window in hours sent as published=-Nh on every run after the first (analyst_note.py:61, rf_client.py:68)
+    reference: "src/models/configs/recorded_future_configs.py:48"
+  - name: RECORDED_FUTURE_TOPIC
+    default: "VTrvnW,g1KBGI,ZjnoP0,aDKkpk,TXSFt5,UrMRnT,TXSFt3,wJv-Gk"
+    purpose: Topic ids; one analyst-note search per topic, results deduplicated by id (analyst_note.py:122-129, rf_client.py:72)
+    reference: "src/models/configs/recorded_future_configs.py:52"
+  - name: RECORDED_FUTURE_INSIKT_ONLY
+    default: true
+    purpose: Adds source=VKz42X (Insikt Group) to the analyst-note search (rf_client.py:70)
+    reference: "src/models/configs/recorded_future_configs.py:71"
+  - name: RECORDED_FUTURE_PULL_SIGNATURES
+    default: false
+    purpose: Fetches detection rules (detection-rule/search) for notes with a non-PDF attachment (rf_client.py:108-114)
+    reference: "src/models/configs/recorded_future_configs.py:75"
+  - name: RECORDED_FUTURE_RISK_AS_SCORE
+    default: true
+    purpose: Requests the risk score of note indicators from the Connect API (rf_to_stix2.py:1362)
+    reference: "src/models/configs/recorded_future_configs.py:100"
+  - name: RECORDED_FUTURE_RISK_THRESHOLD
+    default: 60
+    purpose: Minimum risk score of note indicators; when set, triggers the per-indicator risk score lookup (rf_to_stix2.py:1362-1368)
+    reference: "src/models/configs/recorded_future_configs.py:104"
+  - name: RECORDED_FUTURE_PERSON_TO_TA
+    default: false
+    purpose: Person entities become threat actors, which triggers an entity-match alias lookup (rf_to_stix2.py:1316-1317)
+    reference: "src/models/configs/recorded_future_configs.py:79"
+  - name: RECORDED_FUTURE_PULL_RISK_LIST
+    default: false
+    purpose: Enables the risk lists stream (main.py:182)
+    reference: "src/models/configs/recorded_future_configs.py:127"
+  - name: RECORDED_FUTURE_RISK_LIST_THRESHOLD
+    default: 70
+    purpose: Client-side filter on the Risk column of risk list rows (risk_list.py:158-175); not sent to the API
+    reference: "src/models/configs/recorded_future_configs.py:135"
+  - name: RECORDED_FUTURE_RISK_LIST_THRESHOLD_IP / _DOMAIN / _URL / _HASH / _VULNERABILITY
+    default: null
+    purpose: Per-list override of the client-side risk threshold (risk_list.py:33-42)
+    reference: "src/models/configs/recorded_future_configs.py:143"
+  - name: RECORDED_FUTURE_PULL_THREAT_MAPS
+    default: false
+    purpose: Enables the threat maps stream (main.py:201)
+    reference: "src/models/configs/recorded_future_configs.py:187"
+  - name: ALERT_ENABLE
+    default: false
+    purpose: Enables the alerts stream (main.py:146)
+    reference: "src/models/configs/recorded_future_configs.py:196"
+  - name: ALERT_PRIORITY_ALERTS_ONLY
+    default: false
+    purpose: Keeps only alert rules flagged as priority, client-side, after listing v2/alert/rule (pyrf.py:552)
+    reference: "src/models/configs/recorded_future_configs.py:204"
+  - name: PLAYBOOK_ALERT_ENABLE
+    default: false
+    purpose: Enables the playbook alerts stream (main.py:162)
+    reference: "src/models/configs/recorded_future_configs.py:213"
+  - name: PLAYBOOK_ALERT_CATEGORIES
+    default: "domain_abuse,identity_novel_exposures,code_repo_leakage"
+    purpose: Categories searched, one search per category (rf_playbook_alerts.py:62-71, pyrf.py:296)
+    reference: "src/models/configs/recorded_future_configs.py:217"
+  - name: PLAYBOOK_ALERT_SEVERITY_THRESHOLD_DOMAIN_ABUSE / _IDENTITY_NOVEL_EXPOSURES / _CODE_REPO_LEAKAGE / _CYBER_VULNERABILITY
+    default: Informational
+    purpose: Sent as the priority list of the playbook-alert search (pyrf.py:274-301)
+    reference: "src/models/configs/recorded_future_configs.py:224"
+
+endpoints:
+  count: 16
+  list:
+    - id: 1
+      method: POST
+      url: "https://api.recordedfuture.com/analyst-note/search"
+      parameters:
+        - "published: -<hours>h (RECORDED_FUTURE_INITIAL_LOOKBACK on first run, RECORDED_FUTURE_LAST_PUBLISHED_NOTES afterwards)"
+        - "source: VKz42X (when RECORDED_FUTURE_INSIKT_ONLY)"
+        - "topic: one topic id per search"
+        - "from: next_offset of the previous page"
+      pagination: offset_limit
+      purpose: List analyst notes published in the window, for one topic
+      called_from: ["src/rflib/rf_client.py:78", "src/rflib/analyst_note.py:123"]
+      response:
+        format: json
+        description: |
+          JSON body; `counts.total`, `counts.returned`, `next_offset`, and `data[]`
+          (notes). Each note: `id`, `attributes.title`, `attributes.text`,
+          `attributes.published`, `attributes.attachment`, `attributes.topic[].name`,
+          `attributes.validation_urls[].name`, `attributes.note_entities[]` and
+          `attributes.context_entities[]` (`id`, `type`, `name`). Paging stops when
+          the number of collected notes equals `counts.total` (rf_client.py:157).
+        schema: |
+          {"counts": {"total": int, "returned": int}, "next_offset": str,
+           "data": [{"id": str, "attributes": {"title": str, "text": str, "published": str,
+             "attachment": str, "topic": [{"name": str}], "validation_urls": [{"name": str}],
+             "note_entities": [{"id": str, "type": str, "name": str}],
+             "context_entities": [{"id": str, "type": str, "name": str}]}}]}
+        existing_model: null
+    - id: 2
+      method: GET
+      url: "https://api.recordedfuture.com/analyst-note/attachment/{note_id}"
+      parameters: []
+      pagination: none
+      purpose: Download the PDF attachment of a note whose attachment ends with .pdf
+      called_from: ["src/rflib/rf_client.py:204", "src/rflib/rf_client.py:93"]
+      response:
+        format: binary
+        description: |
+          Raw PDF bytes (`res.content`), stored as attachment content of type pdf.
+        schema: null
+        existing_model: null
+    - id: 3
+      method: POST
+      url: "https://api.recordedfuture.com/detection-rule/search"
+      parameters:
+        - "filter.doc_id: note id"
+        - "limit: 1"
+      pagination: none
+      purpose: Fetch the detection rule (Yara/Sigma/Snort) attached to a note, when RECORDED_FUTURE_PULL_SIGNATURES
+      called_from: ["src/rflib/rf_client.py:193", "src/rflib/rf_client.py:114"]
+      response:
+        format: json
+        description: |
+          `result[0].type` and `result[0].rules[0].content` are read. A 403 means
+          the token is not entitled to detection rules and is logged (rf_client.py:126).
+        schema: |
+          {"result": [{"type": str, "rules": [{"content": str}]}]}
+        existing_model: null
+    - id: 4
+      method: POST
+      url: "https://api.recordedfuture.com/analyst-note/lookup/{note_id}"
+      parameters:
+        - "tagged_text: false"
+        - "escape_html: false"
+        - "serialization: full"
+      pagination: none
+      purpose: Get the full note to read its `events`, used to build relationships
+      called_from: ["src/rflib/rf_client.py:146"]
+      response:
+        format: json
+        description: |
+          Only `attributes.events` is read and stored in `note["events"]` (rf_client.py:151-154).
+          The structure of an event is consumed by rf_to_stix2.py create_event_relations.
+        schema: |
+          {"attributes": {"events": [...]}}
+        existing_model: null
+    - id: 5
+      method: GET
+      url: "https://api.recordedfuture.com/v2/fusion/files"
+      parameters:
+        - "path: /public/opencti/threat_actors.json (constants via rf_client.py:28)"
+        - "path: /public/opencti/default_ip.csv | default_domain.csv | default_url.csv | default_hash.csv | opencti_default_vulnerability_v2.csv (constants.py:27-42)"
+      pagination: none
+      purpose: Download the threat actor list (analyst notes) and the five risk list CSV files
+      called_from: ["src/rflib/rf_client.py:217", "src/rflib/rf_client.py:226", "src/rflib/rf_client.py:233", "src/rflib/analyst_note.py:79", "src/rflib/risk_list.py:93"]
+      response:
+        format: csv
+        description: |
+          threat_actors.json is a JSON array of objects with `entity` (the entity id), read into a set (rf_client.py:228-229).
+          Risk list files are CSV read with csv.DictReader; columns read: `Name`, `Risk`,
+          `FirstSeen`, `LastSeen` (format %Y-%m-%dT%H:%M:%S.%fZ), `RuleCriticality`,
+          `RiskRules` (IP/domain/URL/hash), `EvidenceDetails` (JSON string, vulnerability list),
+          plus the columns read by map_data in rf_to_stix2.py (related entities). The whole file
+          is downloaded on every run.
+        schema: null
+        existing_model: null
+    - id: 6
+      method: GET
+      url: "https://api.recordedfuture.com/v2/{ip|domain|url|hash}/{url-encoded value}"
+      parameters:
+        - "fields: risk"
+      pagination: none
+      purpose: Risk score of one indicator mentioned in an analyst note
+      called_from: ["src/rflib/rf_client.py:248", "src/rflib/rf_to_stix2.py:1362"]
+      response:
+        format: json
+        description: |
+          `data.risk.score` (int). A 404 means the entity is unknown and returns None (rf_to_stix2.py:1266).
+        schema: |
+          {"data": {"risk": {"score": int}}}
+        existing_model: null
+    - id: 7
+      method: GET
+      url: "https://api.recordedfuture.com/threat/maps"
+      parameters: []
+      pagination: none
+      purpose: List the threat maps of the organization
+      called_from: ["src/rflib/rf_client.py:259", "src/rflib/threat_map.py:47"]
+      response:
+        format: json
+        description: |
+          `data[]`, each map with `type` (actors | malware) and `url` (relative path of the map data).
+        schema: |
+          {"data": [{"type": "actors|malware", "url": str}]}
+        existing_model: null
+    - id: 8
+      method: POST
+      url: "https://api.recordedfuture.com{threat_map.url}"
+      parameters: ["empty JSON body {}"]
+      pagination: none
+      purpose: Get the entities placed on one threat map
+      called_from: ["src/rflib/rf_client.py:267", "src/rflib/threat_map.py:50"]
+      response:
+        format: json
+        description: |
+          `data.threat_map[]`, only `id` of each entity is read (threat_map.py:53-55).
+        schema: |
+          {"data": {"threat_map": [{"id": str}]}}
+        existing_model: null
+    - id: 9
+      method: POST
+      url: "https://api.recordedfuture.com/links/search"
+      parameters: ["entities: up to 100 entity ids per request"]
+      pagination: other
+      purpose: Get each mapped entity with its linked entities (batches of 100 ids)
+      called_from: ["src/rflib/rf_client.py:281", "src/rflib/threat_map.py:64"]
+      response:
+        format: json
+        description: |
+          `data[]`, each item has `entity.id`, `entity.name`, `entity.type` ("type:..."),
+          and the links consumed by map_data in rf_to_stix2.py. Any error aborts the whole
+          map and returns None (rf_client.py:285-293).
+        schema: null
+        existing_model: null
+    - id: 10
+      method: GET
+      url: "https://api.recordedfuture.com/entity-match/entity/{url-encoded entity_id}"
+      parameters: []
+      pagination: none
+      purpose: Aliases of a threat actor / intrusion set (threat maps and analyst notes)
+      called_from: ["src/rflib/rf_client.py:312", "src/rflib/threat_map.py:85", "src/rflib/rf_to_stix2.py:1317", "src/rflib/rf_to_stix2.py:1322"]
+      response:
+        format: json
+        description: |
+          `data.attributes.common_names[]` and `data.attributes.alias[]`, merged and deduplicated.
+          Errors return an empty list.
+        schema: |
+          {"data": {"attributes": {"common_names": [str], "alias": [str]}}}
+        existing_model: null
+    - id: 11
+      method: HEAD
+      url: "https://api.recordedfuture.com/v2/vulnerability/risklist"
+      parameters: []
+      pagination: none
+      purpose: Entitlement check before downloading the vulnerability risk list
+      called_from: ["src/rflib/rf_client.py:332", "src/rflib/risk_list.py:74"]
+      response:
+        format: other
+        description: |
+          Only the HTTP status is used: 2xx means entitled, any error means not entitled.
+        schema: null
+        existing_model: null
+    - id: 12
+      method: GET
+      url: "https://api.recordedfuture.com/v2/alert/rule"
+      parameters: ["from: offset", "limit: 100"]
+      pagination: offset_limit
+      purpose: List the alert rules of the account (and their intelligence goals)
+      called_from: ["src/rflib/pyrf.py:528", "src/rflib/rf_alerts.py:126"]
+      response:
+        format: json
+        description: |
+          `counts.total`, `counts.returned`, `data.results[]` with `id`, `title`,
+          `priority`, `intelligence_goals[].name`. Content-Type must be application/json (pyrf.py:88-96).
+        schema: |
+          {"counts": {"total": int, "returned": int},
+           "data": {"results": [{"id": str, "title": str, "priority": bool, "intelligence_goals": [{"name": str}]}]}}
+        existing_model: "src/rflib/pyrf.py:40 (PrioritiedRule, plain class)"
+    - id: 13
+      method: GET
+      url: "https://api.recordedfuture.com/v3/alerts"
+      parameters:
+        - "alertRule: rule id"
+        - "triggered: (since,until] ISO 8601 with milliseconds"
+        - "orderby: triggered"
+        - "direction: asc"
+        - "limit: 100 (1 for the count probe)"
+        - "from: offset"
+      pagination: offset_limit
+      purpose: Alerts of one rule triggered since the last processed alert date; split by day when more than 1000
+      called_from: ["src/rflib/pyrf.py:182", "src/rflib/pyrf.py:462", "src/rflib/rf_alerts.py:147"]
+      response:
+        format: json
+        description: |
+          `counts.total` and `data[]`; per alert `id`, `url.portal`, `log.triggered`, `title`,
+          `ai_insights.comment`, `hits[]` (each hit: `id`, `fragment`, `primary_entity`,
+          `document.title|url|source.{id,name,type}|authors[]`, `entities[]` with `type` and `name`).
+          The full alert is in the listing; no per-alert lookup.
+        schema: |
+          {"counts": {"total": int}, "data": [{"id": str, "url": {"portal": str},
+            "log": {"triggered": str}, "title": str, "ai_insights": {"comment": str},
+            "hits": [{"id": str, "fragment": str, "primary_entity": {}, "entities": [{"type": str, "name": str}],
+              "document": {"title": str, "url": str, "source": {"id": str, "name": str, "type": str}, "authors": [{"name": str}]}}]}]}
+        existing_model: "src/rflib/pyrf.py:51 (Alert, plain class)"
+    - id: 14
+      method: GET
+      url: "https://api.recordedfuture.com/v3/alerts/image"
+      parameters: ["id: image entity name"]
+      pagination: none
+      purpose: Download an image referenced by an alert hit entity of type Image
+      called_from: ["src/rflib/pyrf.py:431", "src/rflib/rf_alerts.py:306"]
+      response:
+        format: binary
+        description: |
+          PNG bytes, attached as x_opencti_files of the incident. Non-200 is ignored.
+        schema: null
+        existing_model: null
+    - id: 15
+      method: POST
+      url: "https://api.recordedfuture.com/playbook-alert/search"
+      parameters:
+        - "from: offset"
+        - "limit: 100"
+        - "order_by: created | modified"
+        - "direction: asc"
+        - "category: [category]"
+        - "created_range / updated_range: {from, until} (%Y-%m-%dT%H:%M:%S)"
+        - "priority: list derived from the severity threshold"
+      pagination: offset_limit
+      purpose: List playbook alerts of one category created, then updated, in the window
+      called_from: ["src/rflib/pyrf.py:284", "src/rflib/rf_playbook_alerts.py:99", "src/rflib/rf_playbook_alerts.py:108"]
+      response:
+        format: json
+        description: |
+          `status.status_code`, `status.status_message`, `counts.total`, `counts.returned`,
+          `data[]` with `playbook_alert_id`, `priority`, `created`/`updated`, `category`, `title`.
+        schema: |
+          {"status": {"status_code": "Ok", "status_message": str}, "counts": {"total": int, "returned": int},
+           "data": [{"playbook_alert_id": str, "priority": str, "created": str, "updated": str, "category": str, "title": str}]}
+        existing_model: "src/rflib/pyrf.py:13 (PlaybookAlertSummary, plain class)"
+    - id: 16
+      method: POST
+      url: "https://api.recordedfuture.com/playbook-alert/{category|vulnerability}/{playbook_alert_id}"
+      parameters:
+        - "panels: [status, action, summary, dns, whois, log] (or [status, summary, log] for cyber_vulnerability)"
+      pagination: none
+      purpose: Full lookup of one playbook alert
+      called_from: ["src/rflib/pyrf.py:372", "src/rflib/pyrf.py:387", "src/rflib/rf_playbook_alerts.py:125"]
+      response:
+        format: json
+        description: |
+          `data.playbook_alert_id`, `data.panel_status` (status, priority, created, updated,
+          case_rule_label, entity_name, lifecycle_stage, risk_score, entity_criticality, alert_rule.name),
+          `data.panel_evidence_summary` (category specific: repository/evidence, subject/exposed_secret/
+          compromised_host/malware_family/infrastructure/dump, resolved_record_list/screenshots, targets/risk_rules),
+          `data.panel_evidence_dns` (ip_list, ns_list, mx_list), `data.panel_evidence_whois.body[]`.
+          Dismissed alerts are skipped (rf_playbook_alerts.py:127).
+        schema: null
+        existing_model: null
+
+state:
+  stored: |
+    One dict shared by the five threads, each re-reading and updating its own keys:
+      last_analyst_notes_run: "%Y-%m-%d %H:%M:%S" UTC, time the run started; only used to choose
+        the lookback window, its value is not used in the query (analyst_note.py:54-67, 90-95).
+      last_risk_lists_run: "%Y-%m-%d %H:%M:%S" UTC; rows whose LastSeen is older are skipped
+        client-side (risk_list.py:51-56, 181-187, 139-146).
+      last_threat_maps_run: "%Y-%m-%d %H:%M:%S" UTC; logged only, not used to filter (threat_map.py:23-29, 139-144).
+      last_processed_alert_date: ISO 8601 with milliseconds, triggered date of the last alert converted,
+        updated after each alert; migrated from legacy key last_alerts_run (rf_alerts.py:195-240).
+      last_playbook_alerts_run_<category>: "%Y-%m-%dT%H:%M:%S" UTC, one key per category, set to now
+        after each alert and at the end (rf_playbook_alerts.py:93-98, 165-190).
+    Example: {"last_analyst_notes_run": "2026-12-01 10:00:00", "last_processed_alert_date": "2026-12-01T09:58:12.123+00:00",
+              "last_playbook_alerts_run_domain_abuse": "2026-12-01T10:00:05"}
+  references:
+    - "src/rflib/analyst_note.py:94"
+    - "src/rflib/risk_list.py:145"
+    - "src/rflib/threat_map.py:143"
+    - "src/rflib/rf_alerts.py:237"
+    - "src/rflib/rf_playbook_alerts.py:176"
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, datetime] (one datetime per stream; or one provider per stream, each with a datetime cursor)"
+    rationale: |
+      The connector is five independent streams with their own state keys and their own
+      notion of "new". A single datetime cannot represent them. The cleanest split is one
+      provider per stream (AnalystNotes, RiskLists, ThreatMaps, Alerts, PlaybookAlerts),
+      each with a datetime cursor: notes -> publication time, alerts -> last triggered date
+      (already what last_processed_alert_date stores), playbook alerts -> per-category
+      created/updated time, risk lists -> last run time compared with LastSeen. If a single
+      provider is kept, the cursor is a dict keyed by stream (and by category for playbook alerts).
+      Threat maps have no time filter at all: a cursor there is only the last run time.
+  poll_new_ids:
+    endpoints: [1, 5, 7, 8, 12, 13, 15]
+    id_field: |
+      Analyst notes: data[].id (endpoint 1, one search per topic, deduplicated).
+      Risk lists: Name column of each CSV row, prefixed by the list type (endpoint 5).
+      Threat maps: entity id from data.threat_map[].id (endpoints 7, 8).
+      Alerts: data[].id (endpoint 13, after listing rules with endpoint 12).
+      Playbook alerts: data[].playbook_alert_id (endpoint 15).
+    next_cursor: |
+      Notes: now at poll start (the API filter is relative, "-Nh"; a rewrite should compute
+      N from the cursor instead of the fixed RECORDED_FUTURE_LAST_PUBLISHED_NOTES window).
+      Alerts: max log.triggered of the alerts listed (ascending order).
+      Playbook alerts: poll time (trigger_to) per category.
+      Risk lists: poll time; ids are rows whose LastSeen >= cursor and Risk >= threshold.
+      Threat maps: poll time; all entities are returned each run.
+  extract:
+    endpoints: [2, 3, 4, 6, 9, 10, 14, 16]
+    description: |
+      Analyst note: the search item plus attachment PDF (2) or detection rule (3), lookup events (4),
+      risk score of each indicator entity (6) and aliases of threat actor entities (10). The
+      threat actor set (endpoint 5, threat_actors.json) is needed by the transform; it is a
+      per-run dataset, to be fetched once and cached by the provider.
+      Risk list row: no further call; the row is cached from the CSV downloaded in poll_new_ids.
+      Threat map entity: links search (9, naturally batched by 100) and aliases (10).
+      Alert: the listing already returns the full alert; only images (14) are fetched per hit.
+      Playbook alert: full lookup (16) by category and id.
+  native_data_model: |
+    One model per stream:
+    - RFAnalystNote: id, attributes (title, text, published, topic[], validation_urls[],
+      note_entities[], context_entities[]), attachments[] (name, content bytes|str, type),
+      events[] | None, risk_scores: dict[entity_id, int | None], aliases: dict[entity_id, list[str]],
+      threat_actor_ids: set[str].
+    - RFRiskListRow: list_type (IP|DOMAIN|URL|HASH|VULN), row: dict[str, str] (CSV columns).
+    - RFThreatMapEntity: map_type (actors|malware), entity {id, name, type}, links (links/search item), aliases[].
+    - RFAlert: id, portal_url, triggered, title, ai_insight, rule {id, name, intelligence_goal},
+      hits[], images: dict[name, bytes].
+    - RFPlaybookAlert: category, the full lookup `data` dict (panel_status, panel_evidence_summary,
+      panel_evidence_dns, panel_evidence_whois).
+    Existing plain classes: Alert (pyrf.py:51), PlaybookAlertSummary (pyrf.py:13), PrioritiedRule (pyrf.py:40).
+  contract_gaps:
+    - Five independent streams in one connector, run in parallel threads (main.py:141-242), with five different state keys; does not map to one provider with one datetime cursor.
+    - Risk lists are whole CSV files re-downloaded every run (rf_client.py:217); per-row extract has nothing to fetch, rows must be cached between poll and extract. Filtering by LastSeen and Risk is client-side.
+    - Threat maps have no incremental filter; all mapped entities are re-imported every run.
+    - Links search is batched by 100 ids (rf_client.py:275-281); a per-id extract would multiply calls by 100.
+    - Analyst notes use a relative window (published=-Nh) not derived from the stored state; the stored value is never read back, so notes outside the window after downtime are missed, and notes in the window are re-imported every run.
+    - Analyst note transform needs extra API calls per entity (risk score, aliases) and a global threat actor list (threat_actors.json); they must move to extract so the transform stays pure.
+    - Alert transform calls the OpenCTI API (malware and attack-pattern lookups, channel vocabularies, rf_alerts.py:50, 394, 412) and the alerts stream creates OpenCTI vocabularies from alert rules (rf_alerts.py:106-135); these are platform calls, not source calls, but are not pure.
+    - Alert listing needs the rule list first (endpoint 12) and one search per rule; ids are per rule.
+    - Playbook alerts are searched twice per category (created_range then updated_range, pyrf.py:279-283); the same id may come back twice, and the pagination counters are not reset between the two passes (pyrf.py:272-283).
+
+documentation:
+  urls:
+    - url: https://api.recordedfuture.com/
+      found_in: "README.md:556"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://docs.recordedfuture.com/reference/alert-search
+      found_in: "src/rflib/pyrf.py:469"
+      reachable: false
+      access: unknown
+      is_api_documentation: true
+    - url: https://support.recordedfuture.com/hc/en-us/articles/37383892573459-Risk-History-API
+      found_in: "README.md:272"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: true
+    - url: https://api.recordedfuture.com/links/search
+      found_in: "README.md:433"
+      reachable: not_checked
+      access: login
+      is_api_documentation: false
+    - url: https://www.recordedfuture.com/research
+      found_in: "README.md:206"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    https://api.recordedfuture.com/ is an index of the Recorded Future APIs (Connect, Threat, Alert, ...)
+    that points to the full documentation on the Recorded Future support site; the detailed
+    references are likely behind a customer login. The alert-search link in pyrf.py returned 404.
+    The /links/search URL in the README is an endpoint, not documentation.
+
+open_questions:
+  - Should the rewrite produce one provider per stream (notes, risk lists, threat maps, alerts, playbook alerts) or a single provider with a composite cursor?
+  - Does analyst-note/search accept an absolute published range (e.g. published=[date,)) so the cursor can replace the relative -Nh window? Not visible in the code.
+  - Is there an incremental or delta version of the fusion risk list files, or must the whole CSV be downloaded each run?
+  - Full structure of risk list CSV columns read by map_data and of links/search items is only implied by rf_to_stix2.py; needs the API documentation or sample payloads.
+  - Rate limits and quotas of the Recorded Future API are not handled nor documented in the code.
+  - Is the pagination counter reuse between the created and updated passes of playbook-alert/search (pyrf.py:272-283) intended? The updated pass may never run.
+  - get_risk_ip_addresses (rf_client.py:165, /v2/ip/search) and the CONNECT_DOMAIN_SEARCH/CONNECT_URL_SEARCH constants are unused; confirm they can be dropped.
+  - Version of requests actually installed (not pinned in requirements.txt).

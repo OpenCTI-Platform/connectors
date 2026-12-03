@@ -1,0 +1,211 @@
+schema_version: 1
+connector:
+  name: crtsh
+  path: external-import/crtsh
+  data_source: crt.sh Certificate Transparency log search (Sectigo, crt.sh)
+  provider_class: CrtshStixDataProvider
+  summary: >-
+    Searches crt.sh for the certificates logged for one configured domain and
+    imports them as X509Certificate observables, plus the Domain-Name and
+    Email-Addr observables found in their common name and SANs, linked by
+    related-to relationships.
+
+client:
+  library: requests
+  library_version: "unknown (not pinned in src/requirements.txt, comes transitively with pycti==7.261127.0)"
+  wrapper: "src/crtsh/core/crtsh.py:22"
+  retries: "none; a requests.RequestException is logged and None is returned, so the run imports nothing and keeps the cursor (src/crtsh/core/crtsh.py:64-66, src/crtsh/core/crtsh.py:266-268)"
+  timeouts: "none; requests.get is called without timeout (src/crtsh/core/crtsh.py:59-61)"
+  rate_limiting: "none in code; README only warns that crt.sh may rate limit and advises a longer CONNECTOR_DURATION_PERIOD (README.md:191, README.md:213)"
+  proxy: "none configured explicitly; requests honours the standard HTTP(S)_PROXY environment variables by default"
+  ssl_verification: "requests default (verify=True), not configurable (src/crtsh/core/crtsh.py:59-61)"
+  references:
+    - "src/crtsh/core/crtsh.py:19"
+    - "src/crtsh/core/crtsh.py:34-36"
+    - "src/crtsh/core/crtsh.py:55-66"
+
+authentication:
+  mechanism: none
+  details: crt.sh is queried anonymously; no header, token or credential is sent.
+  secret_settings: []
+  references: ["src/crtsh/core/crtsh.py:59-61"]
+
+settings:
+  - name: CRTSH_DOMAIN
+    default: "none (required)"
+    purpose: >-
+      Domain searched on crt.sh, inserted as the q query parameter. Validated
+      with validators.domain at client creation; not URL-encoded.
+    reference: "src/settings.py:67-69"
+  - name: CRTSH_IS_EXPIRED
+    default: "false"
+    purpose: When true, appends exclude=expired to the query to drop expired certificates.
+    reference: "src/settings.py:83-86"
+  - name: CRTSH_IS_WILDCARD
+    default: "false"
+    purpose: >-
+      Meant to search subdomains by prefixing the domain with "%.". The prefixed
+      value is stored in self.domain (src/crtsh/core/crtsh.py:33) but the URL is
+      built from the raw domain argument (src/crtsh/core/crtsh.py:34), so this
+      setting has no effect on the request today.
+    reference: "src/settings.py:87-90"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: "PT1H (timedelta(hours=1)); deprecated CONNECTOR_RUN_EVERY still accepted"
+    purpose: Interval between two runs, i.e. between two calls to crt.sh.
+    reference: "src/settings.py:49-57"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "https://crt.sh/?q={CRTSH_DOMAIN}&output=json[&exclude=expired]"
+      parameters:
+        - "q: the configured domain (src/crtsh/core/crtsh.py:19, src/crtsh/core/crtsh.py:34)"
+        - "output=json: fixed (src/crtsh/core/crtsh.py:19)"
+        - "exclude=expired: only when CRTSH_IS_EXPIRED is true (src/crtsh/core/crtsh.py:35-36)"
+      pagination: none
+      purpose: >-
+        Download every certificate crt.sh knows for the domain, in one response;
+        the connector then keeps only entries whose id is higher than the stored
+        last_cert_id.
+      called_from: ["src/crtsh/core/crtsh.py:59", "src/crtsh/core/crtsh.py:266", "src/main.py:58"]
+      response:
+        format: json
+        description: |
+          A JSON array of certificate entries (one per crt.sh certificate id; a
+          precertificate and its final certificate appear as two entries with the
+          same serial_number, see the fixture). A non-list response is logged and
+          ignored (src/crtsh/core/crtsh.py:269-274).
+          Fields read by the connector:
+            - id: crt.sh certificate id, int, used as the incremental cursor
+              (src/crtsh/core/crtsh.py:278-285)
+            - issuer_name -> X509Certificate.issuer (src/crtsh/core/crtsh.py:79)
+            - not_before / not_after, "%Y-%m-%dT%H:%M:%S" -> validity dates
+              (src/crtsh/core/crtsh.py:80-81, src/crtsh/core/crtsh_utils.py:32)
+            - common_name -> X509Certificate.subject and a Domain-Name when it is
+              a valid domain (src/crtsh/core/crtsh.py:82, src/crtsh/core/crtsh.py:198-218)
+            - serial_number -> X509Certificate.serial_number (src/crtsh/core/crtsh.py:83)
+            - name_value: newline-separated SANs -> subject_alternative_name, and
+              one Domain-Name or Email-Addr per line (src/crtsh/core/crtsh.py:73-76,
+              src/crtsh/core/crtsh.py:136-174)
+          Not read: issuer_ca_id. The code notes that crt.sh no longer returns
+          entry_timestamp (src/crtsh/core/crtsh.py:248-249).
+        schema: |
+          [
+            {
+              "issuer_ca_id": 185756,
+              "issuer_name": "C=US, O=DigiCert Inc, CN=DigiCert TLS RSA SHA256 2020 CA1",
+              "common_name": "www.example.org",
+              "name_value": "example.com\nwww.example.com",
+              "id": 8913351873,
+              "not_before": "2023-01-13T00:00:00",
+              "not_after": "2024-02-13T23:59:59",
+              "serial_number": "0c1fcb184518c7e3866741236d6b73f1"
+            }
+          ]
+          (tests/tests_crtsh/tests_core/fixtures/example.com.json:1-11)
+        existing_model: null
+
+state:
+  stored: |
+    {"last_run": <int unix timestamp>, "last_cert_id": <int, highest crt.sh certificate id imported>}
+    e.g. {"last_run": 1764720000, "last_cert_id": 8913351873}
+    last_run is written after every run (src/lib/external_import.py:40-48,
+    src/lib/external_import.py:122); last_cert_id only when collecting and
+    sending the bundle did not raise (src/lib/external_import.py:110,
+    src/main.py:73-77). last_run only gates the run interval; it is not used
+    to filter data (src/main.py:35-45).
+  references:
+    - "src/main.py:49-50"
+    - "src/main.py:67"
+    - "src/main.py:73-77"
+    - "src/lib/external_import.py:40-48"
+    - "src/lib/external_import.py:110"
+    - "src/lib/external_import.py:122"
+
+stix_data_provider:
+  cursor:
+    type: int
+    rationale: |
+      The connector already uses the highest crt.sh certificate id seen as its
+      cursor (state key last_cert_id), because crt.sh ids increase as
+      certificates are ingested and search results no longer carry
+      entry_timestamp (src/crtsh/core/crtsh.py:246-257). The validity dates
+      (not_before) are not ingestion dates, so a datetime cursor would miss
+      backdated certificates. Keeping an int (parsed with parse_cert_id,
+      src/crtsh/core/crtsh_utils.py:76-92) also allows migrating the existing
+      state without re-importing everything.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: id
+    next_cursor: |
+      max(cursor, max(id of every returned entry with id > cursor)), as in
+      src/crtsh/core/crtsh.py:276-285. Entries without a valid positive int id
+      are skipped. When the request fails or the response is not a list, the
+      cursor is returned unchanged (src/crtsh/core/crtsh.py:266-274). None on
+      the first run means every returned entry is new.
+  extract:
+    endpoints: []
+    description: |
+      The search response already contains every field the transform needs, so
+      extract(id) should return the entry of that id taken from the response
+      fetched by poll_new_ids (kept in memory by the provider), with no new call.
+      crt.sh also serves one certificate per id (https://crt.sh/?id=<id>), but
+      the connector never calls it and its JSON form is not known from the code.
+  native_data_model: |
+    CrtshCertificateEntry (Pydantic), one per crt.sh id:
+      id: int
+      issuer_ca_id: int | None
+      issuer_name: str | None
+      common_name: str | None
+      name_value: str | None        # newline-separated SANs (domains, emails, other names)
+      not_before: datetime | None   # "%Y-%m-%dT%H:%M:%S", no timezone
+      not_after: datetime | None
+      serial_number: str | None
+    No existing model in the connector; items are handled as plain dicts.
+  contract_gaps:
+    - >-
+      No server-side filter on id or date: every poll downloads the whole result
+      set for the domain and filters by id client-side
+      (src/crtsh/core/crtsh.py:282-283); large domains give large, slow responses.
+    - >-
+      The listing returns the full data, so extract must be served from the
+      response cached by poll_new_ids instead of making its own call.
+    - >-
+      Several ids can share one certificate (precertificate and final certificate
+      with the same serial_number); the connector dedups the resulting STIX
+      objects per run only (src/crtsh/core/crtsh.py:311-314).
+    - >-
+      Network errors are swallowed and return no data rather than raising
+      (src/crtsh/core/crtsh.py:64-66); the provider should raise so that the
+      run is reported as failed.
+    - >-
+      CRTSH_IS_WILDCARD is ignored when building the URL (src/crtsh/core/crtsh.py:33-34);
+      the rewrite has to decide whether to fix it (q=%.<domain>, URL-encoded).
+
+documentation:
+  urls:
+    - url: https://crt.sh/
+      found_in: "README.md:27"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: "https://crt.sh/?q={domain}&output=json"
+      found_in: "README.md:149, README.md:208"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: >-
+    crt.sh has no official API documentation; the JSON output is an
+    undocumented option of the search page. The README "API Reference"
+    (README.md:204-209) only gives the query format. The home page was
+    checked and does not document output=json, exclude, match or rate limits.
+
+open_questions:
+  - Is the crt.sh id guaranteed to be monotonic with ingestion time, so that a certificate logged later never gets a lower id than last_cert_id? The code assumes it (src/crtsh/core/crtsh_utils.py:79-80) without a reference.
+  - Does crt.sh cap or truncate large JSON result sets (or time out) for domains with many certificates? Nothing in the code handles it, and there is no pagination.
+  - What are crt.sh rate limits and the recommended User-Agent / polling interval? Only mentioned vaguely in README.md:191 and README.md:213.
+  - Should CRTSH_IS_WILDCARD be fixed in the rewrite (send "%.<domain>"), given that it has no effect today (src/crtsh/core/crtsh.py:33-34)?
+  - Is the exact list of fields returned by output=json stable (e.g. entry_timestamp was removed, per src/crtsh/core/crtsh.py:248)? Only the test fixtures show the shape.
+  - Is there a JSON form of the per-id endpoint (https://crt.sh/?id=<id>) usable by extract, if the listing ever stops returning full entries?

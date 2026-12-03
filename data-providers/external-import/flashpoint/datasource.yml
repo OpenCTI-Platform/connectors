@@ -1,0 +1,432 @@
+schema_version: 1
+connector:
+  name: flashpoint
+  path: external-import/flashpoint
+  data_source: Flashpoint Ignite API (api.flashpoint.io)
+  provider_class: FlashpointStixDataProvider
+  summary: >-
+    Imports five independent Flashpoint streams, each toggled by a setting: alert-management
+    notifications (enriched with the community / media document they point to), finished
+    intelligence reports, Technical Intelligence v2 indicators, community search results for
+    configured queries, and compromised credential sightings (CCM alerts).
+
+client:
+  library: requests
+  library_version: "2.33.0 (src/requirements.txt:4)"
+  wrapper: "src/flashpoint_client/client_api.py:23"
+  retries: >-
+    urllib3 Retry mounted on the session for the base URL prefix: total=3, backoff_factor=1s,
+    status_forcelist [429, 500, 502, 503, 504], raise_on_status=False then
+    response.raise_for_status() (src/flashpoint_client/client_api.py:52-59).
+  timeouts: "none: no timeout passed to session.get / session.post (src/flashpoint_client/client_api.py:74, 101, 141, 167, 201, 250)"
+  rate_limiting: "none besides retrying HTTP 429 with backoff (src/flashpoint_client/client_api.py:55)"
+  proxy: "none configured; requests default behaviour (HTTP(S)_PROXY env vars) applies"
+  ssl_verification: "requests default (verify=True), not configurable"
+  references:
+    - "src/flashpoint_client/client_api.py:25-59"
+    - "src/flashpoint_connector/connector.py:22-25"
+
+authentication:
+  mechanism: bearer
+  details: >-
+    Session header "Authorization: Bearer <FLASHPOINT_API_KEY>", plus headers
+    Content-Type application/json, x-fp-integrationplatform "OpenCTI",
+    x-fp-integrationplatformversion and x-fp-integrationversion set to the installed pycti
+    version (src/flashpoint_client/client_api.py:42-50). README.md:327 notes that a token
+    created before the CCM subscription may not be allowed to read CCM sightings.
+  secret_settings: [FLASHPOINT_API_KEY]
+  references:
+    - "src/flashpoint_client/client_api.py:42-50"
+    - "src/flashpoint_connector/config_loader.py:140"
+
+settings:
+  - name: FLASHPOINT_API_KEY
+    default: null
+    purpose: Bearer token for every Flashpoint call (required)
+    reference: "src/flashpoint_connector/config_loader.py:140"
+  - name: FLASHPOINT_IMPORT_START_DATE
+    default: P30D
+    purpose: >-
+      Start date of the first run (ISO datetime or duration relative to now); used for all
+      streams when no state exists
+    reference: "src/flashpoint_connector/config_loader.py:141-145"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between two runs (deprecated FLASHPOINT_INTERVAL in minutes is migrated to it)
+    reference: "src/flashpoint_connector/config_loader.py:122-125"
+  - name: FLASHPOINT_IMPORT_ALERTS
+    default: "true"
+    purpose: Enables the alerts stream (endpoints 1-4)
+    reference: "src/flashpoint_connector/config_loader.py:177-180"
+  - name: FLASHPOINT_IMPORT_REPORTS
+    default: "true"
+    purpose: Enables the reports stream (endpoint 5)
+    reference: "src/flashpoint_connector/config_loader.py:146-149"
+  - name: FLASHPOINT_IMPORT_INDICATORS
+    default: "true"
+    purpose: Enables the indicators stream (endpoint 6)
+    reference: "src/flashpoint_connector/config_loader.py:154-157"
+  - name: FLASHPOINT_IMPORT_COMMUNITIES
+    default: "false"
+    purpose: Enables the communities search stream (endpoint 7)
+    reference: "src/flashpoint_connector/config_loader.py:185-188"
+  - name: FLASHPOINT_COMMUNITIES_QUERIES
+    default: "cybersecurity,cyberattack"
+    purpose: Comma-separated queries; one communities search per query (body field "query")
+    reference: "src/flashpoint_connector/config_loader.py:189-192"
+  - name: FLASHPOINT_IMPORT_CCM_ALERTS
+    default: "false"
+    purpose: Enables the compromised credential sightings stream (endpoints 8-9)
+    reference: "src/flashpoint_connector/config_loader.py:193-196"
+  - name: FLASHPOINT_FRESH_CCM_ALERTS_ONLY
+    default: "true"
+    purpose: Adds "+is_fresh:(true)" to the CCM search query
+    reference: "src/flashpoint_connector/config_loader.py:197-200"
+  - name: "(hardcoded) api_base_url"
+    default: https://api.flashpoint.io
+    purpose: Base URL of every call; not a setting, hardcoded in the connector
+    reference: "src/flashpoint_connector/connector.py:23"
+
+endpoints:
+  count: 9
+  list:
+    - id: 1
+      method: GET
+      url: "https://api.flashpoint.io/alert-management/v1/notifications"
+      parameters:
+        - "created_after: start date formatted %Y-%m-%dT%H:%M:%SZ"
+      pagination: next_link
+      purpose: List alert notifications created since the start date
+      called_from:
+        - "src/flashpoint_client/client_api.py:132-149"
+        - "src/flashpoint_connector/connector.py:319"
+      response:
+        format: json
+        description: |
+          Object with "items" (list of alerts) and "pagination.next" (full URL of the next page,
+          followed as-is; client_api.py:144-145). Fields read per alert (connector.py:328-424):
+          id, source ("communities" | "media" | "data_exposure*"), created_at, status,
+          reason.name, highlight_text, resource.id, resource.title, resource.site.title,
+          resource.site_actor.names.handle; for data_exposure: resource.source, resource.repo,
+          resource.owner, resource.url.
+        schema: |
+          {"items": [{"id": "...", "source": "communities", "created_at": "...", "status": null,
+            "reason": {"name": "..."}, "highlight_text": "...",
+            "resource": {"id": "...", "title": "...", "site": {"title": "..."},
+                         "site_actor": {"names": {"handle": "..."}}}}],
+           "pagination": {"next": "https://api.flashpoint.io/...|null"}}
+        existing_model: null
+    - id: 2
+      method: GET
+      url: "https://api.flashpoint.io/sources/v2/communities/{resource.id}"
+      parameters: []
+      pagination: none
+      purpose: Fetch the community document an alert with source "communities" points to
+      called_from:
+        - "src/flashpoint_client/client_api.py:67-76"
+        - "src/flashpoint_connector/connector.py:371-373"
+      response:
+        format: json
+        description: |
+          Document; the connector reads results.site_actor_alias (list) and
+          results.container_external_uri (connector.py:374-379).
+        schema: |
+          {"results": {"site_actor_alias": ["..."], "container_external_uri": "..."}}
+        existing_model: null
+    - id: 3
+      method: GET
+      url: "https://api.flashpoint.io/sources/v2/media/{resource.id}"
+      parameters: []
+      pagination: none
+      purpose: Fetch the media document an alert with source "media" points to
+      called_from:
+        - "src/flashpoint_client/client_api.py:111-120"
+        - "src/flashpoint_connector/connector.py:386-388"
+      response:
+        format: json
+        description: |
+          Media document; the connector reads storage_uri (passed to endpoint 4) and media_id
+          (file name) (connector.py:389-401).
+        schema: |
+          {"storage_uri": "...", "media_id": "..."}
+        existing_model: null
+    - id: 4
+      method: GET
+      url: "https://api.flashpoint.io/sources/v1/media"
+      parameters:
+        - "cdn: False"
+        - "asset_id: storage_uri of the media document (endpoint 3)"
+      pagination: none
+      purpose: Download the binary media attached to a media alert
+      called_from:
+        - "src/flashpoint_client/client_api.py:122-130"
+        - "src/flashpoint_connector/connector.py:390-392"
+      response:
+        format: binary
+        description: |
+          Raw bytes, base64-encoded by the client, with the Content-Type header used as MIME
+          type and to guess the file extension (client_api.py:130, connector.py:394-401).
+        schema: null
+        existing_model: null
+    - id: 5
+      method: GET
+      url: "https://api.flashpoint.io/finished-intelligence/v1/reports"
+      parameters:
+        - "since: start date %Y-%m-%dT%H:%M:%SZ"
+        - "limit: 100"
+        - "skip: offset, +100 per page"
+        - "sort: updated_at:asc"
+        - "embed: asset"
+      pagination: offset_limit
+      purpose: List finished intelligence reports updated since the start date
+      called_from:
+        - "src/flashpoint_client/client_api.py:151-175"
+        - "src/flashpoint_connector/connector.py:110"
+      response:
+        format: json
+        description: |
+          Object with "total" and "data" (list of reports). Loop stops when the accumulated
+          count equals total (client_api.py:173). Fields read per report
+          (converter_to_stix.py:282-319): id, title, posted_at, summary, body, tags, actors,
+          platform_url.
+        schema: |
+          {"total": 123, "data": [{"id": "...", "title": "...", "posted_at": "...",
+            "summary": "...", "body": "<html>", "tags": ["..."], "actors": ["..."],
+            "platform_url": "https://app.flashpoint.io/..."}]}
+        existing_model: null
+    - id: 6
+      method: GET
+      url: "https://api.flashpoint.io/technical-intelligence/v2/indicators"
+      parameters:
+        - "size: 500 (clamped to 1..500)"
+        - "from: offset, used only as fallback"
+        - "sort: modified_at:asc"
+        - "modified_after: start date minus 1 second, %Y-%m-%dT%H:%M:%SZ"
+        - "include_total_count: False"
+        - "embed: all"
+      pagination: next_link
+      purpose: List indicators modified since the indicators cursor, page by page
+      called_from:
+        - "src/flashpoint_client/client_api.py:177-219"
+        - "src/flashpoint_connector/connector.py:190-192"
+      response:
+        format: json
+        description: |
+          Object with "items" and "pagination.next" (full URL, followed with params=None);
+          when next is missing and the page is full, falls back to from += size
+          (client_api.py:208-219). Fields read per indicator (indicator_converter_to_stix.py):
+          id, type, value, hashes, score.value, created_at, modified_at, first_seen_at,
+          last_seen_at, description, mitre_attack_ids, sightings[] and latest_sighting (id, tags,
+          related IoCs with type/value), malware_description, platform_urls. Indicators of
+          type extracted_config carry a JSON config in value (indicator_converter_to_stix.py:974-1041).
+        schema: |
+          {"items": [{"id": "...", "type": "ipv4", "value": "1.2.3.4", "hashes": {},
+            "score": {"value": "malicious"}, "modified_at": "2025-01-01T00:00:00Z",
+            "sightings": [{"id": "...", "tags": ["malware:..."]}], "latest_sighting": {},
+            "mitre_attack_ids": [], "platform_urls": {}}],
+           "pagination": {"next": "https://api.flashpoint.io/...|null"}}
+        existing_model: null
+    - id: 7
+      method: POST
+      url: "https://api.flashpoint.io/sources/v2/communities"
+      parameters:
+        - "query: one FLASHPOINT_COMMUNITIES_QUERIES item"
+        - "include.date.start: start date %Y-%m-%dT%H:%M:%SZ, include.date.end: empty"
+        - "size: \"1000\""
+        - "sort: {date: asc}"
+        - "page: 0 (never updated, see open_questions)"
+      pagination: page_number
+      purpose: Search community posts matching each configured query since the start date
+      called_from:
+        - "src/flashpoint_client/client_api.py:78-109"
+        - "src/flashpoint_connector/connector.py:147-150"
+      response:
+        format: json
+        description: |
+          Object with "items" and "total.value" (client_api.py:104-105). Fields read per item
+          (converter_to_stix.py:611-690): id, title, message, date, first_observed_at,
+          last_observed_at, container_name, site_title, site, site_source_uri.
+        schema: |
+          {"total": {"value": 42}, "items": [{"id": "...", "title": "...", "message": "...",
+            "date": "...", "site": "telegram", "site_title": "...", "container_name": "...",
+            "site_source_uri": "...", "first_observed_at": "...", "last_observed_at": "..."}]}
+        existing_model: null
+    - id: 8
+      method: POST
+      url: "https://api.flashpoint.io/sources/v1/noncommunities/search"
+      parameters:
+        - "query: +basetypes:(credential-sighting) [+header_.indexed_at: [<since unix ts> TO now]] [+is_fresh:(true)]"
+        - "sort: [header_.indexed_at:asc]"
+        - "size: 25"
+        - "scroll: 2m"
+      pagination: cursor_token
+      purpose: Open a scroll search over compromised credential sightings indexed since the start date
+      called_from:
+        - "src/flashpoint_client/client_api.py:221-275"
+        - "src/flashpoint_connector/connector.py:464-469"
+      response:
+        format: json
+        description: |
+          Elasticsearch-like: hits.total (int on /search), hits.hits[]._source (validated as
+          CompromisedCredentialSighting), _scroll_id. Fields used: fpid,
+          credential_record_fpid, username, email, password, domain, affected_url,
+          affected_domain, breach.*, infected_host_attributes.*, header_.indexed_at, is_fresh,
+          cookies, password_complexity, times_seen.
+        schema: |
+          {"_scroll_id": "...", "hits": {"total": 12, "hits": [{"_source": {"fpid": "...",
+            "credential_record_fpid": "...", "username": "...", "password": "...",
+            "body": {"raw": "..."}, "breach": {"fpid": "..."}, "header_": {"indexed_at": 0},
+            "is_fresh": true}}]}}
+        existing_model: "src/flashpoint_client/models/compromised_credential_sighting.py:292"
+    - id: 9
+      method: POST
+      url: "https://api.flashpoint.io/sources/v1/noncommunities/scroll?scroll=2m"
+      parameters:
+        - "scroll_id: _scroll_id from the previous response"
+      pagination: cursor_token
+      purpose: Continue the CCM scroll until the number of fetched hits equals the total
+      called_from:
+        - "src/flashpoint_client/client_api.py:276-277"
+      response:
+        format: json
+        description: |
+          Same as endpoint 8 except hits.total is an object {relation, value}
+          (client_api.py:256-258).
+        schema: null
+        existing_model: "src/flashpoint_client/models/compromised_credential_sighting.py:292"
+
+state:
+  stored: |
+    Dict in helper state:
+      - "last_run": ISO datetime string of the start of the previous run (e.g.
+        "2025-01-01T10:00:00+00:00"), written at the end of process_data
+        (connector.py:516-517, 595-598) and used as start date of alerts, reports,
+        communities and CCM streams (connector.py:519-536).
+      - "indicators_last_modified": ISO datetime of the modified_at of the last indicator of
+        the last processed page, written after every page (connector.py:220-270), read at
+        connector.py:552-569.
+      - Legacy keys "misp_last_run", "misp_last_event", "misp_last_event_timestamp": misp_last_run
+        is read as fallback for indicators then all three are deleted (connector.py:560-564, 274-281).
+  references:
+    - "src/flashpoint_connector/connector.py:47-60"
+    - "src/flashpoint_connector/connector.py:516-598"
+    - "src/flashpoint_connector/connector.py:266-281"
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, datetime] (one datetime per stream: alerts, reports, indicators, communities, ccm_alerts)"
+    rationale: |
+      Every stream is an incremental date filter (created_after, since, modified_after,
+      include.date.start, header_.indexed_at) sorted ascending, so a datetime per stream is
+      natural. The streams have independent watermarks today already (indicators vs last_run),
+      and per-stream cursors would let alerts/reports/communities/CCM advance on the last item
+      date instead of the run start time. Alternative: split into five providers, each with a
+      plain datetime cursor.
+  poll_new_ids:
+    endpoints: [1, 5, 6, 7, 8, 9]
+    id_field: >-
+      Prefixed per stream: alert "id", report "id", indicator "id", community item "id"
+      (per query), CCM sighting "fpid"
+    next_cursor: |
+      Per stream, the max of the item date seen: alerts created_at, reports updated_at (sort
+      field; posted_at is the only date read today), indicators modified_at (as today, with the
+      existing 1 s overlap), communities date, CCM header_.indexed_at. Falls back to the
+      previous cursor when a stream returns nothing.
+  extract:
+    endpoints: [2, 3, 4]
+    description: |
+      Alerts: the listing item plus, depending on source, GET /sources/v2/communities/{id}
+      (endpoint 2) or GET /sources/v2/media/{id} then GET /sources/v1/media?asset_id= (endpoints
+      3-4); data_exposure alerts need nothing more. Reports, indicators, community items and CCM
+      sightings: no get-by-id call exists in the code; the listing already returns the full
+      object, so extract must return the item cached by poll_new_ids.
+  native_data_model: |
+    A discriminated union keyed by stream:
+      - FlashpointAlert (listing item) + optional CommunityDocument / MediaDocument
+        (storage_uri, media_id) + optional MediaContent (base64 bytes, mime type)
+      - FlashpointReport (id, title, posted_at, summary, body, tags, actors, platform_url)
+      - FlashpointIndicator (id, type, value, hashes, score, dates, sightings, latest_sighting,
+        mitre_attack_ids, malware_description, platform_urls)
+      - CommunitySearchItem (id, title, message, date, site, site_title, container_name,
+        site_source_uri, first/last_observed_at) plus the query it matched
+      - CompromisedCredentialSighting (existing Pydantic model,
+        src/flashpoint_client/models/compromised_credential_sighting.py:292)
+  contract_gaps:
+    - "Five independent streams behind one connector; a single id space and cursor need a composite (or five providers)."
+    - "No get-by-id call for reports, indicators, community search results or CCM sightings: extract must reuse data cached during poll_new_ids."
+    - "CCM uses a scroll context (scroll=2m, client_api.py:244, 276): it cannot be resumed between poll and extract, so the whole scroll must be consumed in poll_new_ids."
+    - "Indicators are listed with embed=all and processed page by page with state saved per page (connector.py:266-270); per-id extract would lose this page-level checkpointing."
+    - "Alerts, reports, communities and CCM advance on the run start time (last_run), not on item dates, so items created during a run or lost to swallowed errors (connector.py:111-113, 151-155, 320-322) are skipped next run."
+    - "Communities search is called once per configured query; the same item can match several queries."
+
+documentation:
+  urls:
+    - url: https://flashpoint.io/resources/datasheets/ignite-platform-datasheet/
+      found_in: "README.md:10"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://docs.flashpoint.io/flashpoint/docs/setting-notifications
+      found_in: "README.md:143"
+      reachable: not_checked
+      access: login
+      is_api_documentation: false
+    - url: https://docs.flashpoint.io/flashpoint/reference/alert-management-notifications-api-documentation
+      found_in: "README.md:144"
+      reachable: false
+      access: login
+      is_api_documentation: true
+    - url: https://docs.flashpoint.io/flashpoint/docs/intelligence-reports
+      found_in: "README.md:191"
+      reachable: not_checked
+      access: login
+      is_api_documentation: false
+    - url: https://docs.flashpoint.io/flashpoint/reference/fireapireportssearch
+      found_in: "README.md:192"
+      reachable: false
+      access: login
+      is_api_documentation: true
+    - url: https://docs.flashpoint.io/flashpoint/reference/context_view_handler_v1_communities__id__context_get
+      found_in: "README.md:227"
+      reachable: not_checked
+      access: login
+      is_api_documentation: true
+    - url: https://docs.flashpoint.io/flashpoint/reference/list_indicators_technical_intelligence_v2_indicators_get
+      found_in: "README.md:279"
+      reachable: false
+      access: login
+      is_api_documentation: true
+    - url: https://docs.flashpoint.io/flashpoint/docs/configure-enterprise-credentials-alerts
+      found_in: "README.md:318"
+      reachable: not_checked
+      access: login
+      is_api_documentation: false
+    - url: https://docs.flashpoint.io/flashpoint/docs/analyzing-compromised-credentials
+      found_in: "README.md:319"
+      reachable: not_checked
+      access: login
+      is_api_documentation: false
+    - url: "https://docs.flashpoint.io/flashpoint/reference/common-use-cases-2#retrieve-compromised-credential-breaches-from-the-last-week"
+      found_in: "README.md:320"
+      reachable: not_checked
+      access: login
+      is_api_documentation: true
+    - url: "https://docs.flashpoint.io/flashpoint/reference/common-use-cases-2#retrieve-compromised-credential-sightings-for-the-last-24-hours-or-a-specified-time-interval"
+      found_in: "src/flashpoint_client/client_api.py:231"
+      reachable: not_checked
+      access: login
+      is_api_documentation: true
+  notes: >-
+    docs.flashpoint.io redirects every reference page to an Auth0 login
+    (flashpoint-group-endusers), so the API documentation could not be read. The README
+    datasheet link is a public marketing page, not API documentation.
+
+open_questions:
+  - "Communities search: `page` is incremented (client_api.py:106) but body_params['page'] is never updated (client_api.py:96), so page 0 is re-posted until the accumulated count reaches total. Is this a bug, and is `page` the right pagination field?"
+  - "Reports: the loop only stops when len(reports) == total (client_api.py:173); what happens if total changes during paging or a page is short? Infinite loop risk."
+  - "Do get-by-id endpoints exist for reports, indicators and credential sightings (to implement extract without caching)? Docs require login."
+  - "Does `since` on /finished-intelligence/v1/reports filter on updated_at or posted_at? The connector sorts on updated_at but reads only posted_at."
+  - "Is the `asset_id` parameter of /sources/v1/media really expected to be the media document's storage_uri (connector.py:390-391)?"
+  - "Does the alerts `pagination.next` URL always stay on api.flashpoint.io (the retry adapter is mounted only on the base URL prefix, client_api.py:59)?"
+  - "Rate limits of the Flashpoint API are not documented in the code."
+  - "Alert date field for a cursor: created_after filters on created_at, but is the listing sorted by it? No sort parameter is sent."
