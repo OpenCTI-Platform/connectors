@@ -273,62 +273,74 @@ def feed_converter(
             description = ioc_raw["description"]
             if ioc_raw.get("ports") and ioc_raw["ports"][0] != -1:
                 description = f'{description}\n\nPorts: {ioc_raw.get("ports")}'
+
+            enrichment_sections: List[str] = []
             if (
                 ioc_raw.get("resolved")
                 and ioc_raw.get("resolved").get("whois")
                 and ioc_raw.get("resolved").get("whois").get("havedata") == "true"
             ):
-                description = f'{description}\n\nWhois Registrar: {ioc_raw["resolved"]["whois"]["registrar"]}'
-                description = f'{description}\n- Registrant: {ioc_raw["resolved"]["whois"]["registrant"]}'
-                if ioc_raw["resolved"]["whois"]["age"] > 0:
-                    description = (
-                        f'{description}\n- Age: {ioc_raw["resolved"]["whois"]["age"]}'
-                    )
-                if ioc_raw["resolved"]["whois"]["created"] != "1970-01-01 00:00:00":
-                    description = f'{description}\n- Created: {ioc_raw["resolved"]["whois"]["created"]}'
-                if ioc_raw["resolved"]["whois"]["updated"] != "1970-01-01 00:00:00":
-                    description = f'{description}\n- Updated: {ioc_raw["resolved"]["whois"]["updated"]}'
-                if ioc_raw["resolved"]["whois"]["expires"] != "1970-01-01 00:00:00":
-                    description = f'{description}\n- Expires: {ioc_raw["resolved"]["whois"]["expires"]}'
+                whois = ioc_raw["resolved"]["whois"]
+                whois_lines = [
+                    f'Whois Registrar: {whois["registrar"]}',
+                    f'- Registrant: {whois["registrant"]}',
+                ]
+                if whois["age"] > 0:
+                    whois_lines.append(f'- Age: {whois["age"]}')
+                if whois["created"] != "1970-01-01 00:00:00":
+                    whois_lines.append(f'- Created: {whois["created"]}')
+                if whois["updated"] != "1970-01-01 00:00:00":
+                    whois_lines.append(f'- Updated: {whois["updated"]}')
+                if whois["expires"] != "1970-01-01 00:00:00":
+                    whois_lines.append(f'- Expires: {whois["expires"]}')
+                enrichment_sections.append("\n".join(whois_lines))
             if ioc_raw.get("resolved") and ioc_raw.get("resolved").get("ip"):
+                resolved_ip = ioc_raw["resolved"]["ip"]
                 if (
-                    len(ioc_raw["resolved"]["ip"]["a"])
-                    + len(ioc_raw["resolved"]["ip"]["alias"])
-                    + len(ioc_raw["resolved"]["ip"]["cname"])
+                    len(resolved_ip["a"])
+                    + len(resolved_ip["alias"])
+                    + len(resolved_ip["cname"])
                     > 0
                 ):
-                    description = f"{description}\n\nRelated IPs:"
-                    description = (
-                        f'{description}\n- A Records: {ioc_raw["resolved"]["ip"]["a"]}'
+                    enrichment_sections.append(
+                        "\n".join(
+                            [
+                                "Related IPs:",
+                                f'- A Records: {resolved_ip["a"]}',
+                                f'- Alias Records: {resolved_ip["alias"]}',
+                                f'- CNAME Records: {resolved_ip["cname"]}',
+                            ]
+                        )
                     )
-                    description = f'{description}\n- Alias Records: {ioc_raw["resolved"]["ip"]["alias"]}'
-                    description = f'{description}\n- CNAME Records: {ioc_raw["resolved"]["ip"]["cname"]}'
             if ioc_raw.get("geo"):
-                description = f"{description}\n"
-                if ioc_raw.get("geo").get("city"):
-                    description = (
-                        f'{description}\nCity: {ioc_raw.get("geo").get("city")}.'
-                    )
-                if ioc_raw.get("geo").get("country"):
-                    description = (
-                        f'{description}\nCountry: {ioc_raw.get("geo").get("country")}.'
-                    )
-                if ioc_raw.get("geo").get("region"):
-                    description = (
-                        f'{description}\nRegion: {ioc_raw.get("geo").get("region")}.'
-                    )
+                geo = ioc_raw["geo"]
+                geo_lines: List[str] = []
+                if geo.get("city"):
+                    geo_lines.append(f'City: {geo.get("city")}.')
+                if geo.get("country"):
+                    geo_lines.append(f'Country: {geo.get("country")}.')
+                if geo.get("region"):
+                    geo_lines.append(f'Region: {geo.get("region")}.')
+                if geo_lines:
+                    enrichment_sections.append("\n".join(geo_lines))
             if ioc_raw.get("asn"):
-                description = f'{description}\n\nASN: {ioc_raw.get("asn").get("num")}. Number of domains: {ioc_raw.get("asn").get("domains")}'
-                description = f'{description}\nOrg: {ioc_raw.get("asn").get("org")}'
-                description = f'{description}\nISP: {ioc_raw.get("asn").get("isp")}'
-                if ioc_raw.get("asn").get("cloud"):
-                    description = (
-                        f'{description} Cloud: {ioc_raw.get("asn").get("cloud")}'
-                    )
+                asn = ioc_raw["asn"]
+                asn_lines = [
+                    f'ASN: {asn.get("num")}. Number of domains: {asn.get("domains")}',
+                    f'Org: {asn.get("org")}',
+                    (
+                        f'ISP: {asn.get("isp")} Cloud: {asn.get("cloud")}'
+                        if asn.get("cloud")
+                        else f'ISP: {asn.get("isp")}'
+                    ),
+                ]
+                enrichment_sections.append("\n".join(asn_lines))
+            if ioc_raw.get("resolved") and ioc_raw.get("resolved").get("status"):
+                enrichment_sections.append(
+                    f'HTTP Status Code: {ioc_raw.get("resolved").get("status")}'
+                )
             if ioc_raw.get("filename"):
                 description = f'{description}\n\nFile names: {ioc_raw.get("filename")}'
-            if ioc_raw.get("resolved") and ioc_raw.get("resolved").get("status"):
-                description = f'{description}\n\nHTTP Status Code: {ioc_raw.get("resolved").get("status")}'
             if ioc_raw.get("fp"):
                 description = f'{description}\n\nIs a potential false positive? {ioc_raw.get("fp").get("alarm")}.'
                 if ioc_raw.get("fp").get("descr"):
@@ -345,6 +357,7 @@ def feed_converter(
                 description = f'{description}\n\nRelated TTPs: {ioc_raw.get("ttp")}'
 
             ioc["descr"] = description
+            ioc["enrichment_context"] = "\n\n".join(enrichment_sections)
             ioc["score"] = int(ioc_raw["score"]["total"])
             ioc["confidence"] = int(ioc_raw["score"]["src"])
             if ioc["score"] < min_score:

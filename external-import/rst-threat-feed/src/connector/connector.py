@@ -107,6 +107,7 @@ class RSTThreatFeed:
                 f"Failed to update MITRE TTP mappings: {exc}"
             )
 
+        all_feeds_succeeded = True
         for ioc_feed_type in (
             FeedType.IP,
             FeedType.DOMAIN,
@@ -114,12 +115,19 @@ class RSTThreatFeed:
             FeedType.HASH,
         ):
             if self.feed_enabled(ioc_feed_type):
-                self._process_feed(ioc_feed_type, timestamp)
+                if not self._process_feed(ioc_feed_type, timestamp):
+                    all_feeds_succeeded = False
 
-        current_state = self.helper.get_state() or {}
-        current_state["last_run"] = timestamp
-        self.helper.set_state(current_state)
-        self._publish_connector_info(mark_last_run=True)
+        if all_feeds_succeeded:
+            current_state = self.helper.get_state() or {}
+            current_state["last_run"] = timestamp
+            self.helper.set_state(current_state)
+            self._publish_connector_info(mark_last_run=True)
+        else:
+            self.helper.connector_logger.warning(
+                "One or more feeds failed; skipping last_run state update."
+            )
+            self._publish_connector_info(mark_last_run=False)
 
         if self.helper.connect_run_and_terminate:
             self.helper.connector_logger.info("Connector stopped")
@@ -146,7 +154,7 @@ class RSTThreatFeed:
             duration_period=duration_period_s,
         )
 
-    def _process_feed(self, feed_type: str, timestamp: int) -> None:
+    def _process_feed(self, feed_type: str, timestamp: int) -> bool:
         file_path: Optional[str] = None
         try:
             client = ThreatFeedClient(self._downloader_config)
@@ -155,7 +163,7 @@ class RSTThreatFeed:
                 self.helper.connector_logger.error(
                     f"Failed to download {feed_type} feed: {result}"
                 )
-                return
+                return False
 
             file_path = result["message"]
             stix_objects = self._create_stix_objects(file_path, feed_type)
@@ -163,12 +171,13 @@ class RSTThreatFeed:
                 self.helper.connector_logger.info(
                     f"[{feed_type}] no STIX objects to send"
                 )
-                return
-            self._batch_send(stix_objects, timestamp, feed_type)
+                return True
+            return bool(self._batch_send(stix_objects, timestamp, feed_type))
         except Exception as exc:
             self.helper.connector_logger.error(
                 f"Error processing {feed_type} feed. Error: {exc}"
             )
+            return False
         finally:
             if file_path and os.path.exists(file_path):
                 try:
@@ -255,6 +264,7 @@ class RSTThreatFeed:
         entities_list: List[Tuple[Optional[str], Any]] = []
         entities_by_id: Dict[str, Any] = {}
         relationships: List[Any] = []
+        notes: List[Any] = []
 
         for obj in ordered:
             obj_type, oid = cls._stix_type_and_id(obj)
@@ -268,6 +278,8 @@ class RSTThreatFeed:
                     preamble_ids.add(oid)
             elif obj_type == "relationship":
                 relationships.append(obj)
+            elif obj_type == "note":
+                notes.append(obj)
             else:
                 entities_list.append((oid, obj))
                 if oid:
@@ -283,6 +295,16 @@ class RSTThreatFeed:
                 rels_by_source.setdefault(source_ref, []).append((rel, target_ref))
             else:
                 orphan_rels.append((rel, target_ref))
+
+        notes_by_ref: Dict[str, List[Any]] = {}
+        orphan_notes: List[Any] = []
+        for note in notes:
+            refs = cls._note_object_refs(note)
+            primary_ref = next((r for r in refs if r in entities_by_id), None)
+            if primary_ref:
+                notes_by_ref.setdefault(primary_ref, []).append(note)
+            else:
+                orphan_notes.append(note)
 
         bundles: List[List[Any]] = []
         chunk_objects: List[Any] = []
@@ -333,13 +355,28 @@ class RSTThreatFeed:
                     emitted_entity_ids.add(target_ref)
                 unit.append(rel)
                 add_group(unit)
+            for note in notes_by_ref.pop(oid, []):
+                add_group([entity, note])
 
         for oid, entity in entities_list:
             if oid and oid in emitted_entity_ids:
                 continue
-            add_group([entity])
+            attached_notes = notes_by_ref.pop(oid, []) if oid else []
+            if attached_notes:
+                for note in attached_notes:
+                    add_group([entity, note])
+            else:
+                add_group([entity])
             if oid:
                 emitted_entity_ids.add(oid)
+
+        for ref_id, remaining_notes in notes_by_ref.items():
+            ref_obj = entities_by_id.get(ref_id)
+            for note in remaining_notes:
+                add_group([ref_obj, note] if ref_obj is not None else [note])
+
+        for note in orphan_notes:
+            add_group([note])
 
         for rel, target_ref in orphan_rels:
             unit = []
@@ -356,12 +393,13 @@ class RSTThreatFeed:
         """
         Dependency-safe order for OpenCTI ingestion:
 
-        author identities → markings → sector identities → entities → relationships
+        author identities → markings → sector identities → entities → notes → relationships
         """
         authors: List[Any] = []
         markings: List[Any] = []
         other_identities: List[Any] = []
         entities: List[Any] = []
+        notes: List[Any] = []
         relationships: List[Any] = []
         seen: Dict[str, bool] = {}
 
@@ -380,12 +418,16 @@ class RSTThreatFeed:
                     other_identities.append(obj)
             elif obj_type == "marking-definition":
                 markings.append(obj)
+            elif obj_type == "note":
+                notes.append(obj)
             elif obj_type == "relationship":
                 relationships.append(obj)
             else:
                 entities.append(obj)
 
-        return authors + markings + other_identities + entities + relationships
+        return (
+            authors + markings + other_identities + entities + notes + relationships
+        )
 
     def _sleep_before_retry(self, delay_s: int) -> int:
         sleep_s = max(_OPENCTI_RETRY_MIN_DELAY_S, int(delay_s))
@@ -422,6 +464,27 @@ class RSTThreatFeed:
                 f"[{feed_type}] failed to mark work {work_id} in_error: {close_ex}"
             )
 
+    def _complete_work(self, work_id: str, feed_type: str, message: str) -> None:
+        max_retries = max(1, int(self._max_retries))
+        retry_delay = self._retry_delay
+        for attempt in range(max_retries):
+            try:
+                self.helper.api.work.to_processed(work_id, message)
+                return
+            except Exception as exc:
+                if self._is_retryable_upload_error(exc) and attempt < max_retries - 1:
+                    self.helper.connector_logger.warning(
+                        f"[{feed_type}] work completion attempt "
+                        f"{attempt + 1}/{max_retries} failed for {work_id}: {exc}"
+                    )
+                    retry_delay = self._sleep_before_retry(retry_delay)
+                    continue
+                self.helper.connector_logger.warning(
+                    f"[{feed_type}] bundle uploaded but failed to mark work "
+                    f"{work_id} as processed: {exc}"
+                )
+                return
+
     def _batch_send_one(
         self,
         stix_objects: List[Any],
@@ -447,6 +510,7 @@ class RSTThreatFeed:
 
         max_retries = max(1, int(self._max_retries))
         retry_delay = self._retry_delay
+        uploaded_work_id: Optional[str] = None
 
         for attempt in range(max_retries):
             work_id: Optional[str] = None
@@ -459,16 +523,8 @@ class RSTThreatFeed:
                     work_id=work_id,
                     cleanup_inconsistent_bundle=True,
                 )
-                self.helper.connector_logger.info(
-                    f"[{feed_type}]{batch_suffix} sent bundle of "
-                    f"{len(stix_objects)} object(s)"
-                )
-                self.helper.api.work.to_processed(
-                    work_id,
-                    f"Sent bundle of {len(stix_objects)} object(s) for "
-                    f"{feed_type}{batch_suffix}",
-                )
-                return True
+                uploaded_work_id = work_id
+                break
 
             except Exception as exc:
                 self._mark_work_failed(work_id, feed_type, exc)
@@ -491,7 +547,36 @@ class RSTThreatFeed:
                 )
                 raise
 
-        return False
+        if uploaded_work_id is None:
+            return False
+
+        self.helper.connector_logger.info(
+            f"[{feed_type}]{batch_suffix} sent bundle of "
+            f"{len(stix_objects)} object(s)"
+        )
+        self._complete_work(
+            uploaded_work_id,
+            feed_type,
+            f"Sent bundle of {len(stix_objects)} object(s) for "
+            f"{feed_type}{batch_suffix}",
+        )
+        return True
+
+    @staticmethod
+    def _note_object_refs(obj: Any) -> List[str]:
+        refs = getattr(obj, "object_refs", None)
+        if isinstance(refs, (list, tuple)):
+            return [str(r) for r in refs if r]
+        try:
+            payload = json.loads(obj.serialize())
+        except Exception:
+            return []
+        if not isinstance(payload, dict):
+            return []
+        raw_refs = payload.get("object_refs")
+        if isinstance(raw_refs, list):
+            return [str(r) for r in raw_refs if r]
+        return []
 
     @staticmethod
     def _relationship_refs(obj: Any) -> Tuple[Optional[str], Optional[str]]:

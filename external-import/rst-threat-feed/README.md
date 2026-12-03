@@ -30,7 +30,7 @@ Data can be retrieved every hour or daily, depending on the use case. The feed i
 This connector empowers users with an expanded and in-depth insight into the cyber threat landscape by tapping into the detailed threat intelligence delivered by RST Cloud.
 
 ## Requirements
-- OpenCTI Platform version 7.261008.0 or higher (aligned with `__metadata__/connector_manifest.json`).
+- OpenCTI Platform version 7.261127.0 or higher (aligned with `__metadata__/connector_manifest.json`).
 - An API Key for accessing RST Cloud (trial@rstcloud.net).
 
 ## Recommended connectors

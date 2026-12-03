@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Set, Tuple
 
 import stix2
 from connector.feed_converter import ThreatTypes
-from pycti import Identity, OpenCTIConnectorHelper, StixCoreRelationship
+from pycti import Identity, Note, OpenCTIConnectorHelper, StixCoreRelationship
 
 
 class ConverterToStix:
@@ -71,6 +71,10 @@ class ConverterToStix:
             indicator = self._make_indicator(ioc_id, ioc)
             stix_objects.append(indicator)
             emitted_ids.add(indicator.id)
+            enrichment_note = self._make_enrichment_note(indicator.id, ioc)
+            if enrichment_note is not None:
+                stix_objects.append(enrichment_note)
+                emitted_ids.add(enrichment_note.id)
 
         for threat_key, threat in threats.items():
             threat_object = self._make_threat(threat_key, threat)
@@ -137,6 +141,28 @@ class ConverterToStix:
                 "x_opencti_main_observable_type": ioc["observable_type"],
                 "x_opencti_detection": x_opencti_detection,
             },
+        )
+
+    def _make_enrichment_note(
+        self, indicator_id: str, ioc: Dict[str, Any]
+    ) -> stix2.v21.Note | None:
+        """
+        Store volatile enrichment context (resolved, geo, asn) in a stable Note
+        attached to the indicator so subsequent snapshots that omit those fields
+        do not overwrite previously imported context on indicator upsert.
+        """
+        enrichment_context = (ioc.get("enrichment_context") or "").strip()
+        if not enrichment_context:
+            return None
+        return stix2.v21.Note(
+            id=Note.generate_id(None, f"rst-threat-feed:enrichment:{indicator_id}"),
+            abstract=f"RST Cloud Enrichment Context ({ioc['name']})",
+            content=enrichment_context,
+            object_refs=[indicator_id],
+            created=ioc["fseen"],
+            modified=ioc["collect"],
+            created_by_ref=self.author.id,
+            object_marking_refs=[self.marking.id],
         )
 
     def _make_threat(self, threat_key: str, threat: Dict[str, Any]) -> Any | None:

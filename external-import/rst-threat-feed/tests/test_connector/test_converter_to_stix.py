@@ -389,3 +389,67 @@ def test_relationship_skipped_when_endpoint_missing():
     )
 
     assert not any(obj.type == "relationship" for obj in objects)
+
+
+def test_enrichment_context_emitted_as_stable_note_and_omitted_when_absent():
+    converter = _converter()
+    now = datetime(2024, 1, 1, tzinfo=timezone.utc)
+    pattern = "[network-traffic:dst_ref.value = '141.98.197.31' AND network-traffic:dst_port = 5003]"
+    indicator_id = Indicator.generate_id(pattern)
+    base_ioc = {
+        "name": "141.98.197.31:5003",
+        "descr": "c2 server\n\nPorts: [5003]",
+        "tags": ["c2"],
+        "threats": [],
+        "src": [{"name": "example.com", "url": "https://example.com/report"}],
+        "score": 80,
+        "confidence": 70,
+        "pattern": pattern,
+        "observable_type": "Network-Traffic",
+        "fseen": now,
+        "lseen": now,
+        "collect": now,
+    }
+
+    enriched_objects = converter.create_stix_objects(
+        {
+            indicator_id: {
+                **base_ioc,
+                "enrichment_context": "Country: DE.\n\nASN: 12345.",
+            }
+        },
+        {},
+        [],
+    )
+    enriched_notes = [obj for obj in enriched_objects if obj.type == "note"]
+    assert len(enriched_notes) == 1
+    assert enriched_notes[0].object_refs == [indicator_id]
+    assert "ASN: 12345." in enriched_notes[0].content
+
+    # Second snapshot with updated enrichment keeps the exact same deterministic Note ID
+    updated_objects = converter.create_stix_objects(
+        {
+            indicator_id: {
+                **base_ioc,
+                "enrichment_context": "Country: NL.\n\nASN: 67890.",
+            }
+        },
+        {},
+        [],
+    )
+    updated_notes = [obj for obj in updated_objects if obj.type == "note"]
+    assert len(updated_notes) == 1
+    assert updated_notes[0].id == enriched_notes[0].id
+
+    # Later snapshot without enrichment omits the Note and preserves indicator description
+    bare_objects = converter.create_stix_objects(
+        {indicator_id: {**base_ioc, "enrichment_context": ""}},
+        {},
+        [],
+    )
+    assert not any(obj.type == "note" for obj in bare_objects)
+    bare_indicator = next(obj for obj in bare_objects if obj.type == "indicator")
+    enriched_indicator = next(
+        obj for obj in enriched_objects if obj.type == "indicator"
+    )
+    assert bare_indicator.description == enriched_indicator.description

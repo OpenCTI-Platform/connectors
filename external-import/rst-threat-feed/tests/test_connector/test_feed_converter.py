@@ -445,3 +445,26 @@ def test_mitre_ttp_mapping_creates_attack_pattern(tmp_path: Path):
     assert ttp_threats[0]["type"] == "attack-pattern"
     assert ttp_threats[0]["name"] == "Command and Scripting Interpreter"
     assert len(mapping) >= 2
+
+
+def test_enrichment_fields_separated_from_indicator_description(tmp_path):
+    enriched_record = _ip_record([5003])
+    enriched_record["geo"] = {"city": "Berlin", "country": "DE", "region": "BE"}
+    enriched_record["asn"] = {
+        "num": 12345,
+        "domains": 10,
+        "org": "Example Org",
+        "isp": "Example ISP",
+    }
+    enriched_path = _write_feed(tmp_path, enriched_record)
+    enriched_iocs, _, _ = _convert(enriched_path, "replace")
+    enriched_nt = _by_type(enriched_iocs)["Network-Traffic"]
+
+    bare_path = _write_feed(tmp_path, _ip_record([5003]))
+    bare_iocs, _, _ = _convert(bare_path, "replace")
+    bare_nt = _by_type(bare_iocs)["Network-Traffic"]
+
+    assert enriched_nt["descr"] == bare_nt["descr"]
+    assert "City: Berlin." in enriched_nt["enrichment_context"]
+    assert "ASN: 12345." in enriched_nt["enrichment_context"]
+    assert bare_nt["enrichment_context"] == ""

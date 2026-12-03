@@ -108,6 +108,29 @@ def test_batch_send_raises_on_non_retryable_error(connector):
         )
 
 
+def test_batch_send_does_not_retry_upload_when_to_processed_fails(
+    connector, monkeypatch
+):
+    stix_object = MagicMock(type="indicator", id="indicator--1")
+    connector._max_retries = 3
+    connector.helper.api.work.to_processed.side_effect = [
+        ConnectionError("close timeout"),
+        None,
+    ]
+    monkeypatch.setattr("connector.connector.time.sleep", lambda _: None)
+
+    ok = connector._batch_send_one(
+        [stix_object], timestamp=1_700_000_000, feed_type="domain"
+    )
+
+    assert ok is True
+    assert connector.helper.send_stix2_bundle.call_count == 1
+    assert connector.helper.api.work.initiate_work.call_count == 1
+    assert connector.helper.api.work.to_processed.call_count == 2
+    for call in connector.helper.api.work.to_processed.call_args_list:
+        assert call.kwargs.get("in_error") is not True
+
+
 def test_order_stix_objects_author_marking_entities_relationships(connector):
     author = MagicMock(
         type="identity", id="identity--author", identity_class="organization"
@@ -272,10 +295,29 @@ def test_process_feed_download_error_skips_send(connector):
 
     with patch("connector.connector.ThreatFeedClient", return_value=mock_client):
         with patch.object(connector, "_batch_send") as send:
-            connector._process_feed(FeedType.DOMAIN, timestamp=1_700_000_000)
+            ok = connector._process_feed(FeedType.DOMAIN, timestamp=1_700_000_000)
 
+    assert ok is False
     send.assert_not_called()
     connector.helper.connector_logger.error.assert_called()
+
+
+def test_process_feed_returns_false_when_batch_send_fails(connector, tmp_path):
+    feed_file = tmp_path / "feed.json"
+    feed_file.write_text("{}\n", encoding="utf-8")
+    stix_object = MagicMock(type="indicator", id="indicator--1")
+    mock_client = MagicMock()
+    mock_client.get_feed.return_value = {"status": "ok", "message": str(feed_file)}
+
+    with patch("connector.connector.ThreatFeedClient", return_value=mock_client):
+        with patch.object(
+            connector, "_create_stix_objects", return_value=[stix_object]
+        ):
+            with patch.object(connector, "_batch_send", return_value=False):
+                ok = connector._process_feed(FeedType.DOMAIN, timestamp=1_700_000_000)
+
+    assert ok is False
+    assert not feed_file.exists()
 
 
 def test_process_feed_no_stix_objects(connector, tmp_path):
@@ -301,13 +343,32 @@ def test_process_message_runs_enabled_feeds(connector):
     connector.mitre_downloader.download_mitre_ttps.return_value = "map.json"
     connector.mitre_downloader.load_ttp_mapping.return_value = {"T1059": "Cmd"}
 
-    with patch.object(connector, "_publish_connector_info"):
-        with patch.object(connector, "_process_feed") as process_feed:
+    with patch.object(connector, "_publish_connector_info") as publish_info:
+        with patch.object(
+            connector, "_process_feed", return_value=True
+        ) as process_feed:
             connector.process_message()
 
     process_feed.assert_called_once_with(FeedType.DOMAIN, process_feed.call_args[0][1])
     connector.helper.set_state.assert_called_once()
     assert "last_run" in connector.helper.set_state.call_args[0][0]
+    assert publish_info.call_args_list[-1].kwargs == {"mark_last_run": True}
+
+
+def test_process_message_does_not_advance_last_run_on_feed_failure(connector):
+    connector.mitre_downloader = MagicMock()
+    connector.mitre_downloader.download_mitre_ttps.return_value = "map.json"
+    connector.mitre_downloader.load_ttp_mapping.return_value = {"T1059": "Cmd"}
+
+    with patch.object(connector, "_publish_connector_info") as publish_info:
+        with patch.object(
+            connector, "_process_feed", return_value=False
+        ) as process_feed:
+            connector.process_message()
+
+    process_feed.assert_called_once()
+    connector.helper.set_state.assert_not_called()
+    assert publish_info.call_args_list[-1].kwargs == {"mark_last_run": False}
 
 
 def test_stix_type_and_id_falls_back_to_serialize(connector):
