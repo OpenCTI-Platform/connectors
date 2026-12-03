@@ -9,4 +9,4 @@ pytest==9.1.1
 # Shuffles the order on every run: a suite that only passes in file order is
 # hiding a dependency between tests, and it also seeds `random` per test.
 pytest-randomly==4.1.0
-coverage==7.17.0
+coverage==7.18.0
