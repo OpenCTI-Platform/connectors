@@ -327,7 +327,7 @@ class CrowdStrike:
 
         if not self.importers:
             self._error("Scope(s) not configured.")
-            return
+            raise ValueError("Scope(s) not configured.")
 
         self._info("Running CrowdStrike connector...")
 
@@ -338,39 +338,35 @@ class CrowdStrike:
             self.helper.log_info(f"Loaded state: {current_state}")
 
             new_state = current_state.copy()
+            failed_importers: list[str] = []
 
             for importer in self.importers:
                 importer_name = importer.name or importer.__class__.__name__
-                work_id = self._initiate_work(timestamp, importer_name)
-
+                # keep running the other importers when one fails; the failed
+                # one's state is not updated, so it retries the same range
+                # next run, but the failure is raised at the end of the run
                 try:
-                    importer_state = importer.start(work_id, new_state)
+                    self._run_importer(importer, importer_name, timestamp, new_state)
                 except CrowdStrikeAPIError as e:
-                    self.helper.api.work.to_processed(
-                        work_id,
-                        str(e),
-                        in_error=True,
-                    )
-                    # keep running the other importers; this one's state is
-                    # not updated, so it retries the same range next run
+                    # already logged by the CrowdStrike client
+                    failed_importers.append(f"{importer_name}: {e}")
                     continue
-
-                new_state.update(importer_state)
-
-                self._info("Storing updated new state: {0}", new_state)
-                self.helper.set_state(new_state)
-
-                connect_name = self.helper.connect_name or "CrowdStrike"
-                message = (
-                    f"{connect_name} {importer_name} successfully run, storing last_run as "
-                    + str(timestamp)
-                )
-                self.helper.api.work.to_processed(work_id, message)
+                except Exception as e:  # noqa: B902
+                    self.helper.connector_logger.error(
+                        "Importer failed, running the next one",
+                        {"importer": importer_name, "error": str(e)},
+                    )
+                    failed_importers.append(f"{importer_name}: {e}")
 
             new_state[self._STATE_LAST_RUN] = self._current_unix_timestamp()
 
             self._info("Storing new state: {0}", new_state)
             self.helper.set_state(new_state)
+
+            if failed_importers:
+                raise RuntimeError(
+                    "CrowdStrike importer(s) failed: " + "; ".join(failed_importers)
+                )
 
         except (KeyboardInterrupt, SystemExit):
             self._info("CrowdStrike connector stopping...")
@@ -378,12 +374,40 @@ class CrowdStrike:
 
         except Exception as e:  # noqa: B902
             self._error("CrowdStrike connector internal error: {0}", str(e))
+            raise
 
     def run(self):
         self.helper.schedule_iso(
             message_callback=self.process_message,
             duration_period=self.config.connector.duration_period,  # type: ignore[arg-type]
         )
+
+    def _run_importer(
+        self,
+        importer: BaseImporter,
+        importer_name: str,
+        timestamp: int,
+        state: dict[str, Any],
+    ) -> None:
+        work_id = self._initiate_work(timestamp, importer_name)
+
+        try:
+            importer_state = importer.start(work_id, state)
+        except Exception as e:  # noqa: B902
+            self.helper.api.work.to_processed(work_id, str(e), in_error=True)
+            raise
+
+        state.update(importer_state)
+
+        self._info("Storing updated new state: {0}", state)
+        self.helper.set_state(state)
+
+        connect_name = self.helper.connect_name or "CrowdStrike"
+        message = (
+            f"{connect_name} {importer_name} successfully run, storing last_run as "
+            + str(timestamp)
+        )
+        self.helper.api.work.to_processed(work_id, message)
 
     def _initiate_work(self, timestamp: int, importer_name: str) -> str:
         datetime_str = timestamp_to_datetime(timestamp)
