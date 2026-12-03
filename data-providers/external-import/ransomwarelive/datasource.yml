@@ -1,4 +1,4 @@
-schema_version: 1
+schema_version: 3
 connector:
   name: ransomwarelive
   path: external-import/ransomwarelive
@@ -10,6 +10,47 @@ connector:
     the ransomware group profiles (aliases, leak sites, ATT&CK TTPs). Each victim becomes a
     victim Identity, an Intrusion Set / Threat Actor / Campaign, a Sector, a Location, a Domain-Name and a Report.
 
+manifest:
+  title: Ransomware.live
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: campaign
+      as_stated: "providing real-time data on ransomware campaigns / real-time insights into ransomware campaigns"
+    - type: intrusion-set
+      as_stated: "modeling of various attacks and ransomware group claims"
+    - type: identity
+      as_stated: "as well as their victims"
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file, partitioned_files]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    Steady state: the recent-victims feed (endpoint 2 on v2, 5 on PRO) is re-downloaded in full on every
+    run, every CONNECTOR_DURATION_PERIOD (default 10 min, src/ransomwarelive/settings.py:49-52,
+    src/ransomwarelive/ransom_conn.py:1113-1117), together with the full group list (endpoint 1/4).
+    The code sends no conditional request (no ETag / If-Modified-Since, src/ransomwarelive_client/api_v2.py:36-40)
+    and reads no version field: what is new is found client-side by filtering on "discovered"
+    (src/ransomwarelive/ransom_conn.py:908-942). Payload size is not visible in the code.
+    The monthly archive (endpoint 3/6) is only used on the first run when RANSOMWARELIVE_PULL_HISTORY is true,
+    each month fetched once (src/ransomwarelive/ransom_conn.py:789-797, 1040-1041); the current month is
+    then still incomplete and is not re-fetched later.
+  rationale: |
+    The main data, victims, comes from an unpaginated, unfiltered listing of the latest disclosures
+    (GET recentvictims / victims/recent, src/ransomwarelive_client/api_v2.py:106-107,
+    src/ransomwarelive_client/api_pro.py:95-96): a rolling window re-downloaded in full and filtered on
+    the client side, hence flat_file. The history backfill computes one request per (year, month)
+    (src/ransomwarelive/ransom_conn.py:789-797, api_v2.py:109-110, api_pro.py:98-100), each fetched once:
+    partitioned_files. The group list (endpoint 1/4) is reference data used to enrich victims: auxiliary.
+    No client method takes a victim or group id (src/ransomwarelive_client/protocol.py:9-14). The public v2
+    docs list GET /group/<group_name> (one group by name), but the code never defines nor calls it, and no
+    per-victim endpoint is documented.
+
 client:
   library: requests
   library_version: "requests==2.33.0, urllib3==2.8.0; API PRO uses connectors-sdk BaseClientApi (git master) (src/requirements.txt:4,7,9)"
@@ -20,11 +61,11 @@ client:
     a RetryError is turned into RansomwareAPIError (api_v2.py:47-55).
     PRO: BaseClientApi with max_retries=5, backoff_factor=60 (src/ransomwarelive_client/api_pro.py:30-35);
     the SDK retries on 408/429/500/502/503/504 and honors Retry-After
-    (../../connectors-sdk/connectors_sdk/client/base_client_api.py:114-120).
+    (../../connectors-sdk/connectors_sdk/client/base_client_api.py:117-118).
     A RansomwareAPIError aborts the run without updating the state (src/ransomwarelive/ransom_conn.py:1090-1093).
   timeouts: "30 s per request (src/ransomwarelive_client/protocol.py:6, used in api_v2.py:39 and api_pro.py:32)"
   rate_limiting: |
-    No client-side throttling: only the retry backoff on 429. PRO client does not pass rate_limit
+    No client-side throttling: only the retry backoff on 429. The PRO client does not pass rate_limit
     to BaseClientApi (default None, ../../connectors-sdk/connectors_sdk/client/base_client_api.py:79).
     The public site states API v2 is limited to 1 request/min per endpoint (https://www.ransomware.live/api).
   proxy: "none configured (requests honors the standard HTTP(S)_PROXY environment variables)"
@@ -70,6 +111,30 @@ settings:
     default: PT10M
     purpose: "Interval between runs (schedule_iso); minimum 1 minute. Deprecated alias CONNECTOR_RUN_EVERY"
     reference: "src/ransomwarelive/settings.py:49-60"
+  - name: RANSOMWARELIVE_CREATE_THREAT_ACTOR
+    default: false
+    purpose: "Build a Threat Actor per victim group (no effect on the calls)"
+    reference: "src/ransomwarelive/settings.py:153-156"
+  - name: RANSOMWARELIVE_CREATE_INTRUSION_SET
+    default: true
+    purpose: "Build an Intrusion Set per victim group; also gates the group enrichment (leak sites, TTPs) (no effect on the calls)"
+    reference: "src/ransomwarelive/settings.py:157-160"
+  - name: RANSOMWARELIVE_CREATE_CAMPAIGN
+    default: false
+    purpose: "Build a Campaign per victim (no effect on the calls)"
+    reference: "src/ransomwarelive/settings.py:161-164"
+  - name: RANSOMWARELIVE_CREATE_REPORT
+    default: true
+    purpose: "Build a Report per victim (no effect on the calls)"
+    reference: "src/ransomwarelive/settings.py:165-168"
+  - name: RANSOMWARELIVE_CREATE_LEAK_SITE_DOMAINS
+    default: false
+    purpose: "Build Domain-Name observables for the group leak sites (groups[].locations[].fqdn) and add leak-site external references"
+    reference: "src/ransomwarelive/settings.py:169-175"
+  - name: RANSOMWARELIVE_CREATE_LEAK_POST_REFS
+    default: false
+    purpose: "Add the victim post_url as an external reference"
+    reference: "src/ransomwarelive/settings.py:176-179"
 
 endpoints:
   count: 6
@@ -80,6 +145,7 @@ endpoints:
       parameters: []
       pagination: none
       purpose: Full list of ransomware groups, fetched once per run as enrichment context for every victim
+      access_pattern: auxiliary
       called_from:
         - "src/ransomwarelive_client/api_v2.py:103-104"
         - "src/ransomwarelive/ransom_conn.py:725"
@@ -92,17 +158,27 @@ endpoints:
           description (utils.py:66-72, converter_to_stix.py:645-648), altname (converter_to_stix.py:457),
           url (converter_to_stix.py:480), locations[].fqdn/slug/title (converter_to_stix.py:491-495, 521-522),
           ttps[].techniques[].technique_id (src/ransomwarelive/ransom_conn.py:278-280).
+          These fields also fill the description, aliases and external references of the intrusion-set,
+          threat-actor and campaign built from the victims (converter_to_stix.py:462-503, 561-584, 639-656, 876-884).
         schema: |
           [{"name": "lockbit3", "altname": "...", "description": "...", "url": "https://www.ransomware.live/group/...",
             "locations": [{"fqdn": "xxx.onion", "slug": "http://xxx.onion/...", "title": "..."}],
             "ttps": [{"techniques": [{"technique_id": "T1190"}]}]}]
         existing_model: null
+      data_types:
+        - type: domain-name
+          condition: "RANSOMWARELIVE_CREATE_LEAK_SITE_DOMAINS and RANSOMWARELIVE_CREATE_INTRUSION_SET, once per group per run"
+          built_at: ["src/ransomwarelive/converter_to_stix.py:525", "src/ransomwarelive/ransom_conn.py:319-325"]
+        - type: relationship
+          condition: "related-to domain-name -> intrusion-set (same condition as domain-name); uses intrusion-set -> attack-pattern when RANSOMWARELIVE_CREATE_INTRUSION_SET and the technique exists in OpenCTI"
+          built_at: ["src/ransomwarelive/converter_to_stix.py:526-530", "src/ransomwarelive/ransom_conn.py:283-290"]
     - id: 2
       method: GET
       url: "{RANSOMWARELIVE_API_BASE_URL}/recentvictims   (API v2)"
       parameters: []
       pagination: none
       purpose: Latest disclosed victims; filtered client-side on "discovered"
+      access_pattern: flat_file
       called_from:
         - "src/ransomwarelive_client/api_v2.py:106-107"
         - "src/ransomwarelive/ransom_conn.py:882"
@@ -120,12 +196,38 @@ endpoints:
             "attackdate": "2024-12-30 00:00:00", "country": "US", "activity": "Manufacturing",
             "domain": "acme.com", "description": "...", "screenshot": "...", "website": "...", "post_url": "..."}]
         existing_model: null
+      data_types: &victim_data_types
+        - type: identity
+          condition: "victim always (identity_class organization); sector (identity_class class) when activity is set and not 'Not Found', built only when not found in OpenCTI"
+          built_at: ["src/ransomwarelive/converter_to_stix.py:145", "src/ransomwarelive/ransom_conn.py:354", "src/ransomwarelive/converter_to_stix.py:365", "src/ransomwarelive/ransom_conn.py:538-560"]
+        - type: threat-actor
+          condition: RANSOMWARELIVE_CREATE_THREAT_ACTOR
+          built_at: ["src/ransomwarelive/converter_to_stix.py:392", "src/ransomwarelive/ransom_conn.py:383-394"]
+        - type: intrusion-set
+          condition: RANSOMWARELIVE_CREATE_INTRUSION_SET
+          built_at: ["src/ransomwarelive/converter_to_stix.py:250", "src/ransomwarelive/ransom_conn.py:433-445"]
+        - type: campaign
+          condition: RANSOMWARELIVE_CREATE_CAMPAIGN
+          built_at: ["src/ransomwarelive/converter_to_stix.py:216", "src/ransomwarelive/ransom_conn.py:403-424"]
+        - type: report
+          condition: "RANSOMWARELIVE_CREATE_REPORT, and attackdate or discovered is set"
+          built_at: ["src/ransomwarelive/converter_to_stix.py:342", "src/ransomwarelive/ransom_conn.py:682-700"]
+        - type: domain-name
+          condition: "victim name is a domain, or domain field holds a valid domain"
+          built_at: ["src/ransomwarelive/converter_to_stix.py:108", "src/ransomwarelive/ransom_conn.py:595-614"]
+        - type: location
+          condition: "country is a valid ISO 3166-1 alpha-2 code; built only when not found in OpenCTI, otherwise the OpenCTI country is exported and added"
+          built_at: ["src/ransomwarelive/converter_to_stix.py:272", "src/ransomwarelive/ransom_conn.py:625-651"]
+        - type: relationship
+          condition: "targets, attributed-to, belongs-to, part-of, located-at, depending on the objects above"
+          built_at: ["src/ransomwarelive/converter_to_stix.py:302", "src/ransomwarelive/ransom_conn.py:463-481", "src/ransomwarelive/converter_to_stix.py:417, 586, 665, 705-729, 808-842, 886"]
     - id: 3
       method: GET
       url: "{RANSOMWARELIVE_API_BASE_URL}/victims/{year}/{month}   (API v2)"
       parameters: [year (path), month (path, not zero-padded)]
       pagination: date_window
       purpose: Monthly victim archive, used for the history backfill from RANSOMWARELIVE_HISTORY_START_YEAR to the current month
+      access_pattern: partitioned_files
       called_from:
         - "src/ransomwarelive_client/api_v2.py:109-110"
         - "src/ransomwarelive/ransom_conn.py:789-797"
@@ -133,15 +235,18 @@ endpoints:
         format: json
         description: |
           Same victim objects as endpoint 2. An HTTP 500 whose body contains "No victims found" is treated as
-          an empty month (src/ransomwarelive_client/api_v2.py:61-62).
+          an empty month (src/ransomwarelive_client/api_v2.py:61-62). No filter on "discovered" is applied to
+          the backfill (ransom_conn.py:804-808).
         schema: null
         existing_model: null
+      data_types: *victim_data_types
     - id: 4
       method: GET
       url: "https://api-pro.ransomware.live/groups   (API PRO)"
       parameters: []
       pagination: none
       purpose: Same as endpoint 1, through API PRO
+      access_pattern: auxiliary
       called_from:
         - "src/ransomwarelive_client/api_pro.py:92-93"
         - "src/ransomwarelive/ransom_conn.py:725"
@@ -154,12 +259,20 @@ endpoints:
         schema: |
           {"groups": [ {...group...} ]}
         existing_model: null
+      data_types:
+        - type: domain-name
+          condition: "RANSOMWARELIVE_CREATE_LEAK_SITE_DOMAINS and RANSOMWARELIVE_CREATE_INTRUSION_SET, once per group per run"
+          built_at: ["src/ransomwarelive/converter_to_stix.py:525", "src/ransomwarelive/ransom_conn.py:319-325"]
+        - type: relationship
+          condition: "related-to domain-name -> intrusion-set; uses intrusion-set -> attack-pattern when the technique exists in OpenCTI"
+          built_at: ["src/ransomwarelive/converter_to_stix.py:526-530", "src/ransomwarelive/ransom_conn.py:283-290"]
     - id: 5
       method: GET
       url: "https://api-pro.ransomware.live/victims/recent   (API PRO)"
       parameters: []
       pagination: none
       purpose: Same as endpoint 2, through API PRO
+      access_pattern: flat_file
       called_from:
         - "src/ransomwarelive_client/api_pro.py:95-96"
         - "src/ransomwarelive/ransom_conn.py:882"
@@ -171,12 +284,14 @@ endpoints:
         schema: |
           {"victims": [ {...victim...} ]}
         existing_model: null
+      data_types: *victim_data_types
     - id: 6
       method: GET
       url: "https://api-pro.ransomware.live/victims/   (API PRO, trailing slash required)"
       parameters: [year (query), month (query)]
       pagination: date_window
       purpose: Same as endpoint 3, through API PRO
+      access_pattern: partitioned_files
       called_from:
         - "src/ransomwarelive_client/api_pro.py:98-100"
         - "src/ransomwarelive/ransom_conn.py:797"
@@ -187,6 +302,57 @@ endpoints:
         schema: |
           {"victims": [ {...victim...} ]}
         existing_model: null
+      data_types: *victim_data_types
+
+data_types:
+  - type: identity
+    declared: true
+    produced: true
+    endpoints: [2, 3, 5, 6]
+  - type: intrusion-set
+    declared: true
+    produced: true
+    endpoints: [2, 3, 5, 6]
+  - type: campaign
+    declared: true
+    produced: true
+    endpoints: [2, 3, 5, 6]
+  - type: threat-actor
+    declared: false
+    produced: true
+    endpoints: [2, 3, 5, 6]
+  - type: report
+    declared: false
+    produced: true
+    endpoints: [2, 3, 5, 6]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [1, 2, 3, 4, 5, 6]
+  - type: location
+    declared: false
+    produced: true
+    endpoints: [2, 3, 5, 6]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1, 2, 3, 4, 5, 6]
+data_types_notes: |
+  The manifest names no STIX type: "ransomware campaigns" was mapped to campaign, "ransomware group claims"
+  to intrusion-set (it could equally mean threat-actor) and "their victims" to identity.
+  - campaign is declared but off by default (RANSOMWARELIVE_CREATE_CAMPAIGN=false, settings.py:161-164);
+    threat-actor is also off by default (settings.py:153-156).
+  - "attack vectors and ransom demands" (manifest description) are not built: no attack-pattern object is created
+    (only uses relationships to attack-patterns already in OpenCTI, ransom_conn.py:237-252, 283-290), and no
+    ransom amount field is read.
+  - Built but not declared: threat-actor, report, domain-name, location, sector identity (identity_class class)
+    and relationship.
+  - Sector identities and locations are either built (converter_to_stix.py:365, 272) or exported as is from
+    OpenCTI when they already exist (ransom_conn.py:96-104, 208-216): the transform reads the platform.
+  - create_ipv4 / create_ipv6 are defined (converter_to_stix.py:155, 178) but never called: no ipv4-addr /
+    ipv6-addr is produced.
+  - The CONNECTOR_SCOPE default (settings.py:37-48) lists attack-pattern, course-of-action, malware and tool,
+    none of which is built by the code.
 
 state:
   stored: |
@@ -236,9 +402,9 @@ stix_data_provider:
     RansomwareVictimData: victim: RansomwareVictim, group: RansomwareGroup | None.
   contract_gaps:
     - "No native victim id and no per-id endpoint: ids are synthetic and extract has to serve records cached by poll_new_ids."
+    - "Recent-victims feed is a flat file re-downloaded in full every run (every 10 min by default), with no change detection; victims can be missed if the gap between runs exceeds the feed window."
     - "Group enrichment (endpoint 1/4) is a bulk list re-downloaded every run and shared by all victims (ransom_conn.py:725, 874)."
-    - "Recent-victims feed has a fixed, unpaginated window: victims can be missed if the gap between runs exceeds what the feed returns."
-    - "History backfill is a month-by-month date window (ransom_conn.py:789-797), not a cursor query; a month containing the cursor is re-downloaded entirely."
+    - "History backfill is one request per month (ransom_conn.py:789-797), not a cursor query; the month containing the cursor is re-downloaded entirely."
     - "The transform is not pure today: it queries OpenCTI for existing Country, Sector and Attack-Pattern entities (ransom_conn.py:93-118, 185-216, 237-252)."
     - "API v2 is limited to 1 request/min per endpoint (public site), so a backfill over several years takes one call per month with long 429 backoffs (60 s factor)."
 
@@ -273,15 +439,18 @@ documentation:
     https://www.ransomware.live/api is a comparison page of the API offers: v2 needs no authentication and is
     limited to 1 request/min per endpoint; PRO needs an API key, 500,000 calls/month, fair use. It links
     the v2 docs (/apidocs) and the PRO docs (api-pro.ransomware.live/docs, a page whose content was not rendered
-    by the fetcher, probably an interactive Swagger UI). /apidocs lists /groups, /recentvictims,
-    /victims/{year}/{month} and other endpoints, with no per-victim endpoint or victim id; it only documents
-    the victim fields victim, group, attackdate, country, infostealer, press, updates.
+    by the fetcher, probably an interactive Swagger UI; marked as API documentation on the strength of that link).
+    /apidocs lists /groups, /group/<group_name>, /recentvictims, /victims/{year}/{month} and other endpoints
+    (groupvictims, searchvictims, countryvictims, sectorvictims), with no per-victim endpoint or victim id;
+    it only documents the victim fields victim, group, attackdate, country, infostealer, press, updates.
+    It also mentions a PRO-only TAXII 2.1 feed with added_after and next/more pagination, not used by the code.
 
 open_questions:
   - "How many victims do /recentvictims (v2) and /victims/recent (PRO) return, and over which period? This decides whether polling every 10 min can miss victims."
   - "Is there a stable victim identifier in the payload (v2 or PRO) that could replace the synthetic {group}|{victim}|{discovered} id?"
-  - "Does API PRO offer a per-victim endpoint or a date filter (e.g. since=) on /victims/? The PRO docs could not be read."
+  - "Does API PRO offer a per-victim endpoint or a date filter on /victims/? The PRO docs could not be read. Could its TAXII 2.1 feed (added_after, next/more) replace the flat recent feed as an incremental_listing?"
   - "Do PRO victim and group records use the same field names as v2 (discovered, activity, ttps, locations...)? The code assumes so."
   - "Can a victim record be updated after disclosure (e.g. attackdate, country, updates field) without changing discovered, and should updates be re-imported?"
   - "Is the 'discovered' value UTC? The code assumes naive values are UTC (ransom_conn.py:917-918)."
   - "Is the 1 request/min limit of API v2 enforced per IP and per endpoint path (each victims/{year}/{month} month counted separately)?"
+  - "tldextract (utils.py:130) may download the public suffix list at first use: is outbound access to publicsuffix.org expected, or should the bundled snapshot be forced?"

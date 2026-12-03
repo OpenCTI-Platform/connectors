@@ -1,24 +1,55 @@
-schema_version: 1
+schema_version: 3
 connector:
   name: taxii2
   path: external-import/taxii2
-  data_source: Any TAXII 2.0 / 2.1 server (generic TAXII client)
+  data_source: Any TAXII 2.0 / 2.1 server (generic, configured by TAXII2_DISCOVERY_URL)
   provider_class: Taxii2StixDataProvider
   summary: >-
-    Polls one or more collections of a configurable TAXII 2.0 or 2.1 server
-    (selected as `api_root.collection`, with `*` wildcards) for STIX 2.x objects
-    added since the last run, then tweaks them (labels, scores, filters) before
-    sending them to OpenCTI.
+    Generic connector that discovers the API roots and collections of a TAXII 2.0 or 2.1
+    server and pulls the STIX 2.x objects added since the last run, forwarding them almost
+    as is (labels, scores, OpenCTI flags tweaked) to OpenCTI.
+
+manifest:
+  title: TAXII2
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Other]
+  solution_categories: ["Import, Export & Sharing"]
+  declared_data_types: []
+  # The manifest only states "STIX 2.x threat intelligence" / "STIX 2.x collections"
+  # (__metadata__/connector_manifest.json:4-5): no specific STIX type is declared.
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    The data comes from the TAXII "Get Objects" route of each selected collection
+    (collection.get_objects, src/connector/client_taxii.py:149), filtered on the server by
+    `added_after` (set from the stored last_run or TAXII2_INITIAL_HISTORY,
+    src/connector/connector.py:109-115) and paged by the TAXII 2.1 `more`/`next` token
+    (src/connector/client_taxii.py:212-221) or, in TAXII 2.0, by moving `added_after` to the
+    `date_added` of the last object read from the manifest route
+    (src/connector/client_taxii.py:184-210). It returns full STIX objects, so it is an
+    incremental_listing. Discovery, API root and collection listing calls are auxiliary.
+    The code never fetches a single object by id: TAXII 2.x defines
+    `GET {api_root}/collections/{id}/objects/{object_id}/` (taxii2-client
+    `Collection.get_object`), but it is neither called nor wrapped in the connector. The
+    manifest route is queried with an id filter (src/connector/client_taxii.py:157), only to
+    read a `date_added` for TAXII 2.0 pagination.
 
 client:
   library: taxii2-client
-  library_version: unknown            # unpinned in src/requirements.txt:15
+  library_version: unknown    # unpinned in src/requirements.txt:15 (requests used underneath)
   wrapper: "src/connector/client_taxii.py:32"
-  retries: "none (no retry around taxii2client calls; errors are logged and the collection skipped, src/connector/client_taxii.py:148-153, src/connector/connector.py:47-50)"
-  timeouts: "none (no timeout passed to tx21.Server / tx20.Server, src/connector/client_taxii.py:50-62)"
+  retries: "none in the connector; errors are logged and the collection skipped (src/connector/client_taxii.py:150-153, 158-161, 111-117, 131-137; src/connector/connector.py:47-50)"
+  timeouts: "none set by the connector (tx21.Server / tx20.Server built without timeout, src/connector/client_taxii.py:50-62)"
   rate_limiting: none
-  proxy: "none explicit; taxii2client uses a requests session, so HTTP(S)_PROXY environment variables apply implicitly (src/connector/client_taxii.py:50-62)"
-  ssl_verification: "configurable via TAXII2_VERIFY_SSL, passed as verify=, src/connector/client_taxii.py:53 and :60, settings src/connector/settings.py:90"
+  proxy: "none configured by the connector (requests environment variables only, if any)"
+  ssl_verification: "configurable, TAXII2_VERIFY_SSL, src/connector/settings.py:90 passed at src/connector/client_taxii.py:53,60"
   references:
     - "src/connector/client_taxii.py:1-2"
     - "src/connector/client_taxii.py:49-62"
@@ -28,287 +59,320 @@ client:
 authentication:
   mechanism: other
   details: |
-    Exactly one auth object is built, by precedence (src/connector/client_taxii.py:42-47):
-    1. TAXII2_USE_TOKEN=true -> taxii2client TokenAuth (Authorization: Bearer <TAXII2_TOKEN>).
-    2. else TAXII2_USE_APIKEY=true -> custom ApiKeyAuth (src/connector/client_taxii.py:18-29)
-       sets header named TAXII2_APIKEY_KEY to TAXII2_APIKEY_VALUE.
-    3. else HTTP Basic auth with TAXII2_USERNAME / TAXII2_PASSWORD (always applied, even if both are None).
-    Additionally a client certificate (mTLS) is passed as cert=TAXII2_CERT_PATH whatever the
-    mechanism (src/connector/client_taxii.py:54 and :61). TAXII2_USE_CERT is declared
-    (src/connector/settings.py:82) but never read by the code.
-  secret_settings: [TAXII2_PASSWORD, TAXII2_TOKEN, TAXII2_APIKEY_VALUE]
+    Chosen at src/connector/client_taxii.py:42-47, in this order of precedence:
+    1. TAXII2_USE_TOKEN true -> bearer token (taxii2client TokenAuth, header
+       `Authorization: Bearer <TAXII2_TOKEN>`).
+    2. TAXII2_USE_APIKEY true -> API key header: header named by TAXII2_APIKEY_KEY with the
+       value TAXII2_APIKEY_VALUE (ApiKeyAuth, src/connector/client_taxii.py:18-29).
+    3. otherwise HTTP basic auth with TAXII2_USERNAME / TAXII2_PASSWORD (sent even when both
+       are None).
+    In addition, a client certificate (mTLS) path TAXII2_CERT_PATH is always passed as
+    `cert=` (src/connector/client_taxii.py:54,61); TAXII2_USE_CERT is defined
+    (src/connector/settings.py:82) but never read.
+  secret_settings: [TAXII2_PASSWORD, TAXII2_TOKEN, TAXII2_APIKEY_VALUE, TAXII2_CERT_PATH]
   references:
     - "src/connector/client_taxii.py:18-29"
-    - "src/connector/client_taxii.py:41-62"
+    - "src/connector/client_taxii.py:42-47"
     - "src/connector/settings.py:54-89"
 
 settings:
   - name: TAXII2_DISCOVERY_URL
-    default: null
-    purpose: "TAXII server discovery URL (required); root of every call"
+    default: null (mandatory)
+    purpose: TAXII discovery URL, root of every call
     reference: "src/connector/settings.py:51"
+  - name: TAXII2_V21
+    default: "true"
+    purpose: Use taxii2client.v21 (true) or v20 (false); also enables `limit` and TAXII 2.0 pattern_type patching
+    reference: "src/connector/settings.py:94"
+  - name: TAXII2_COLLECTIONS
+    default: "*.*"
+    purpose: "Collections to poll as `api_root.collection`, `*` allowed on either side"
+    reference: "src/connector/settings.py:98"
+  - name: TAXII2_INITIAL_HISTORY
+    default: "24"
+    purpose: Hours before now used as `added_after` on the first run
+    reference: "src/connector/settings.py:103"
+  - name: TAXII2_ENABLE_URL_QUERY_LIMIT
+    default: "false"
+    purpose: Add the `limit` query parameter (TAXII 2.1 only)
+    reference: "src/connector/settings.py:146"
+  - name: TAXII2_URL_QUERY_LIMIT
+    default: "100"
+    purpose: Value of `limit` (page size)
+    reference: "src/connector/settings.py:151"
   - name: TAXII2_USERNAME
     default: null
-    purpose: Basic auth username
+    purpose: Basic auth user
     reference: "src/connector/settings.py:54"
   - name: TAXII2_PASSWORD
     default: null
     purpose: Basic auth password (secret)
     reference: "src/connector/settings.py:58"
   - name: TAXII2_USE_TOKEN
-    default: false
-    purpose: Use bearer token auth (takes precedence over API key and basic)
+    default: "false"
+    purpose: Use bearer token authentication
     reference: "src/connector/settings.py:62"
   - name: TAXII2_TOKEN
     default: null
     purpose: Bearer token (secret)
     reference: "src/connector/settings.py:66"
   - name: TAXII2_USE_APIKEY
-    default: false
-    purpose: Use API key header auth
+    default: "false"
+    purpose: Use API key header authentication
     reference: "src/connector/settings.py:70"
   - name: TAXII2_APIKEY_KEY
     default: null
-    purpose: Name of the HTTP header carrying the API key
+    purpose: Name of the API key header
     reference: "src/connector/settings.py:74"
   - name: TAXII2_APIKEY_VALUE
     default: null
     purpose: API key value (secret)
     reference: "src/connector/settings.py:78"
   - name: TAXII2_USE_CERT
-    default: false
-    purpose: "Declared mTLS switch, unused by the code (cert_path is always passed)"
+    default: "false"
+    purpose: Declared to enable mTLS but never read by the code
     reference: "src/connector/settings.py:82"
   - name: TAXII2_CERT_PATH
     default: null
-    purpose: Client certificate path for mTLS, passed as cert=
+    purpose: Client certificate path for mTLS, always passed to the server object
     reference: "src/connector/settings.py:86"
   - name: TAXII2_VERIFY_SSL
-    default: true
+    default: "true"
     purpose: TLS certificate verification
     reference: "src/connector/settings.py:90"
-  - name: TAXII2_V21
-    default: true
-    purpose: "Select taxii2client.v21 (true) or v20 (false) client classes; also gates the limit parameter"
-    reference: "src/connector/settings.py:94"
-  - name: TAXII2_COLLECTIONS
-    default: "*.*"
-    purpose: "List of `api_root.collection_title` to poll, `*` wildcard allowed on either side"
-    reference: "src/connector/settings.py:98"
-  - name: TAXII2_INITIAL_HISTORY
-    default: 24
-    purpose: Hours of history used as added_after on the first run
-    reference: "src/connector/settings.py:103"
-  - name: TAXII2_ENABLE_URL_QUERY_LIMIT
-    default: false
-    purpose: Send a `limit` query parameter (TAXII 2.1 only)
-    reference: "src/connector/settings.py:146"
-  - name: TAXII2_URL_QUERY_LIMIT
-    default: 100
-    purpose: Value of the `limit` query parameter (page size)
-    reference: "src/connector/settings.py:151"
   - name: CONNECTOR_DURATION_PERIOD
     default: PT60M
-    purpose: Interval between two runs
+    purpose: Interval between runs (replaces deprecated TAXII2_INTERVAL in hours)
     reference: "src/connector/settings.py:40"
-  - name: TAXII2_INTERVAL
-    default: null
-    purpose: "Deprecated, migrated into CONNECTOR_DURATION_PERIOD (hours)"
-    reference: "src/connector/settings.py:107"
 
 endpoints:
-  count: 6
+  count: 5
   list:
     - id: 1
       method: GET
       url: "{TAXII2_DISCOVERY_URL}"
       parameters: []
       pagination: none
-      purpose: "TAXII discovery: lists the API roots (triggered lazily by server.api_roots)"
+      purpose: TAXII discovery, lists the API roots (server.api_roots, lazily loaded by taxii2-client)
+      access_pattern: auxiliary
       called_from:
         - "src/connector/client_taxii.py:72"
         - "src/connector/client_taxii.py:94"
       response:
         format: json
         description: |
-          TAXII discovery resource (title, default, api_roots[]). The connector only uses
-          the API root URLs; the API root "path" is matched against the second-to-last
-          segment of root.url (src/connector/client_taxii.py:73).
+          TAXII discovery resource (title, default, api_roots[]). The connector only reads the
+          URLs of the API roots and matches the second-to-last path segment against the
+          configured root name (src/connector/client_taxii.py:73).
         schema: |
-          {"title": "...", "default": "https://host/root1/", "api_roots": ["https://host/root1/"]}
+          {"title": "...", "default": "https://host/api1/", "api_roots": ["https://host/api1/"]}
         existing_model: null
+      data_types: []
     - id: 2
       method: GET
       url: "{api_root_url}"
       parameters: []
       pagination: none
-      purpose: "API root information, fetched lazily by taxii2client when root.title is accessed (log messages)"
+      purpose: API root information, fetched lazily by taxii2-client only because root.title is logged
+      access_pattern: auxiliary
       called_from:
+        - "src/connector/client_taxii.py:104"
+        - "src/connector/client_taxii.py:114"
         - "src/connector/client_taxii.py:124"
-        - "src/connector/client_taxii.py:85"
+        - "src/connector/client_taxii.py:134"
       response:
         format: json
         description: |
-          API root information (title, versions, max_content_length). Only `title` is read,
-          for logging.
+          API root resource (title, versions, max_content_length). Only `title` is read, for
+          logs.
         schema: null
         existing_model: null
+      data_types: []
     - id: 3
       method: GET
       url: "{api_root_url}collections/"
       parameters: []
       pagination: none
-      purpose: List the collections of an API root (root.collections)
+      purpose: List the collections of an API root (root.collections) to resolve a title or poll all
+      access_pattern: auxiliary
       called_from:
         - "src/connector/client_taxii.py:82"
         - "src/connector/client_taxii.py:126"
       response:
         format: json
         description: |
-          {"collections": [{id, title, can_read, can_write, media_types}]}. The connector
-          matches collections by `title` (src/connector/client_taxii.py:83) and polls them.
-        schema: null
+          TAXII collections resource; the connector reads each collection `title` to match
+          TAXII2_COLLECTIONS (src/connector/client_taxii.py:83), the collection `id`/url is
+          used by taxii2-client to build the objects and manifest routes.
+        schema: |
+          {"collections": [{"id": "...", "title": "...", "can_read": true, "can_write": false, "media_types": [...]}]}
         existing_model: null
+      data_types: []
     - id: 4
       method: GET
       url: "{api_root_url}collections/{collection_id}/objects/"
       parameters:
-        - "added_after: RFC 3339 timestamp (last_run, or now - TAXII2_INITIAL_HISTORY hours), src/connector/connector.py:109-115"
-        - "limit: TAXII2_URL_QUERY_LIMIT, only when TAXII2_ENABLE_URL_QUERY_LIMIT and TAXII2_V21, src/connector/connector.py:106-107"
-        - "next: opaque token from the previous page (TAXII 2.1), src/connector/client_taxii.py:218-220"
-      pagination: other
-      purpose: Fetch the STIX objects added to a collection since added_after (TAXII 2.1 version)
+        - "added_after (last_run formatted %Y-%m-%dT%H:%M:%S.%fZ, or now - TAXII2_INITIAL_HISTORY hours on the first run; advanced to the manifest date_added in TAXII 2.0; dropped once `next` is used in TAXII 2.1)"
+        - "limit (TAXII2_URL_QUERY_LIMIT, only when TAXII2_ENABLE_URL_QUERY_LIMIT and TAXII2_V21)"
+        - "next (TAXII 2.1 page token from the previous response)"
+      pagination: cursor_token
+      purpose: Get the STIX objects added to the collection since added_after
+      access_pattern: incremental_listing
       called_from:
         - "src/connector/client_taxii.py:149"
         - "src/connector/client_taxii.py:169"
+        - "src/connector/client_taxii.py:205"
         - "src/connector/client_taxii.py:221"
+        - "src/connector/connector.py:44"
       response:
         format: taxii_envelope
         description: |
-          TAXII 2.1 envelope {more, next, objects[]}. Pagination: while more == true and
-          `next` is present, added_after is dropped and `next` is sent
-          (src/connector/client_taxii.py:212-221). `spec_version` of the first object
-          decides between the 2.1 and 2.0 pagination strategies
-          (src/connector/client_taxii.py:176-184). Every object of `objects` is kept as a
-          plain dict (src/connector/client_taxii.py:140-145); the processing reads type,
-          pattern, labels, id, etc. (src/connector/process_objects.py).
+          TAXII 2.1: envelope {more, next, objects[]} (src/connector/client_taxii.py:215-220).
+          TAXII 2.0: STIX 2.0 bundle {type: bundle, id, spec_version, objects[]}; there is no
+          `next`, pagination re-queries with a moved `added_after`
+          (src/connector/client_taxii.py:184-207). `spec_version` of the response or of the
+          first object decides the branch (src/connector/client_taxii.py:176-182). Every
+          element of `objects` is kept as a dict and forwarded; the connector reads `type`,
+          `id`, `pattern`, `pattern_type`, `labels`, `content` (notes) and an optional custom
+          property (src/connector/process_objects.py).
         schema: |
-          {"more": true, "next": "opaque-token", "objects": [{"type": "indicator", "spec_version": "2.1", "id": "indicator--...", "pattern": "...", "labels": []}]}
+          {"more": true, "next": "token", "objects": [{"type": "indicator", "id": "indicator--...", "spec_version": "2.1", "pattern": "[ipv4-addr:value = '1.2.3.4']", "pattern_type": "stix", "labels": [...]}]}
         existing_model: null
+      data_types:
+        - type: indicator
+          condition: present in the collection; dropped by TAXII2_IGNORE_PATTERN_TYPES / TAXII2_IGNORE_SPECIFIC_PATTERNS / TAXII2_IGNORE_OBJECT_TYPES
+          built_at:
+            - "src/connector/client_taxii.py:143-144"
+            - "src/connector/process_objects.py:23-26"
+            - "src/connector/process_objects.py:73-82"
+        - type: report
+          condition: present in the collection (workflow id overridden when TAXII2_CHANGE_REPORT_STATUS)
+          built_at:
+            - "src/connector/client_taxii.py:143-144"
+            - "src/connector/process_objects.py:310-313"
+        - type: note
+          condition: present in the collection, unless filtered by TAXII2_IGNORE_SPECIFIC_NOTES
+          built_at:
+            - "src/connector/client_taxii.py:143-144"
+            - "src/connector/process_objects.py:278-284"
+        - type: unknown
+          condition: "any other STIX object of the collection (SDOs, SCOs flagged with x_opencti_create_indicators at src/connector/process_objects.py:27-30, SROs...) is forwarded as is unless listed in TAXII2_OBJECT_TYPES_TO_IGNORE"
+          built_at:
+            - "src/connector/client_taxii.py:143-144"
+            - "src/connector/connector.py:46"
     - id: 5
-      method: GET
-      url: "{api_root_url}collections/{collection_id}/objects/"
-      parameters:
-        - "added_after: RFC 3339 timestamp; advanced to the manifest date_added of the last object for each page, src/connector/client_taxii.py:197-205"
-      pagination: date_window
-      purpose: Same objects resource for TAXII 2.0 servers (taxii2client.v20), paginated by moving added_after
-      called_from:
-        - "src/connector/client_taxii.py:169"
-        - "src/connector/client_taxii.py:205"
-      response:
-        format: stix_bundle
-        description: |
-          TAXII 2.0 returns a STIX 2.0 bundle {type: bundle, id, spec_version, objects[]}.
-          `spec_version` of the bundle selects the 2.0 pagination path
-          (src/connector/client_taxii.py:176-177). Objects are kept as dicts.
-        schema: |
-          {"type": "bundle", "id": "bundle--...", "spec_version": "2.0", "objects": [{"type": "indicator", "id": "indicator--..."}]}
-        existing_model: null
-    - id: 6
       method: GET
       url: "{api_root_url}collections/{collection_id}/manifest/"
       parameters:
-        - "match[id]: id of the last object of the current page, src/connector/client_taxii.py:157"
+        - "match[id] = id of the last object of the previous page (src/connector/client_taxii.py:157)"
       pagination: none
-      purpose: "TAXII 2.0 only: get date_added of the last object to compute the next added_after"
+      purpose: TAXII 2.0 only, read date_added of the last object to move added_after to the next page
+      access_pattern: auxiliary
       called_from:
         - "src/connector/client_taxii.py:157"
         - "src/connector/client_taxii.py:189"
       response:
         format: json
         description: |
-          Manifest {objects: [{id, date_added, versions, media_types}]}. Only
+          TAXII manifest resource {objects: [{id, date_added, versions, media_types}]}. Only
           objects[0].date_added is read (src/connector/client_taxii.py:191-192).
-        schema: null
+        schema: |
+          {"objects": [{"id": "indicator--...", "date_added": "2020-01-01T00:00:00.000Z", "versions": ["..."]}]}
         existing_model: null
+      data_types: []
+
+data_types:
+  - type: indicator
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: report
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: note
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: unknown
+    declared: false
+    produced: true
+    endpoints: [4]
+data_types_notes: |
+  The manifest declares no specific type, only "STIX 2.x threat intelligence" from TAXII
+  collections (__metadata__/connector_manifest.json:4-5). The objects are forwarded as is
+  from endpoint 4 (no stix2 constructor), so the produced types are whatever the server
+  holds; the code only looks specifically at indicator, report, note and observable types
+  (pycti StixCyberObservableTypes, src/connector/process_objects.py:27). The listed types
+  are those the code expects, `unknown` covers the rest.
+  Built by the connector itself, without an endpoint:
+  - note: one per indicator holding its original id, when
+    TAXII2_SAVE_ORIGINAL_INDICATOR_ID_TO_NOTE (src/connector/process_objects.py:289-302,
+    stix2.Note at src/connector/converter_to_stix.py:64).
+  - identity (author, organization) when TAXII2_CREATE_AUTHOR and TAXII2_AUTHOR_NAME, set as
+    created_by_ref on every object (src/connector/process_objects.py:164-172,
+    src/connector/converter_to_stix.py:44); left out of the list as the author identity.
+  - create_relationship (src/connector/converter_to_stix.py:72) is defined but never called.
+  CONNECTOR_SCOPE defaults to observable types (src/connector/settings.py:27-39) but is
+  not used to filter.
 
 state:
   stored: |
-    {"last_run": <int unix timestamp, seconds, UTC, of the start of the run>}, e.g. {"last_run": 1764748800}.
-    Read at src/connector/connector.py:72-75, converted to "%Y-%m-%dT%H:%M:%S.%fZ" and sent as
-    added_after (src/connector/connector.py:102-110); written after the bundle is sent, even
-    when some collections failed (src/connector/connector.py:135-144). One single value for all collections.
+    {"last_run": <int unix timestamp, seconds, UTC>} e.g. {"last_run": 1764763200}, taken at
+    the start of the run and saved after sending, even when some collections failed. It is
+    global to all collections, not per collection.
   references:
-    - "src/connector/connector.py:72"
-    - "src/connector/connector.py:102-115"
+    - "src/connector/connector.py:72-75"
+    - "src/connector/connector.py:102-104"
     - "src/connector/connector.py:135-144"
 
 stix_data_provider:
   cursor:
-    type: "dict[str, datetime]  # key: '<api_root_url>|<collection_id>', value: added_after to use next"
+    type: "dict[str, datetime] (per collection: api_root/collection id -> last added_after)"
     rationale: |
-      TAXII filters natively on added_after, so a datetime is the natural cursor. The current
-      single global last_run (run start time) is shared by every collection, is advanced even
-      when a collection failed, and relies on the connector's clock instead of the server's
-      date_added. A per-collection map of datetimes lets each collection resume independently
-      and keeps the wildcard selection (`*.*`) working when collections appear. A plain
-      `datetime` (run start, as today) would also work if per-collection resume is not wanted.
+      TAXII filters on the server with `added_after`, so a datetime is the natural cursor.
+      Since several collections (wildcards) are polled, a cursor per collection avoids
+      losing data when one collection fails and avoids the shared mutable filter bug (see
+      open questions). Using the `date_added` of the objects (manifest, or the
+      X-TAXII-Date-Added-Last header in 2.1) instead of the local clock would remove the
+      clock-skew gap of the current last_run.
   poll_new_ids:
-    endpoints: [1, 2, 3, 4, 5, 6]
-    id_field: "STIX object `id` (qualified with the collection, e.g. '<collection_url>|<stix_id>', as the same id may be in several collections)"
+    endpoints: [1, 3, 4, 5]
+    id_field: "STIX object `id` (qualified by collection, possibly with `modified` since TAXII may return several versions)"
     next_cursor: |
-      For each resolved collection: the max date_added seen (TAXII 2.0: manifest date_added of the
-      last page; TAXII 2.1: X-TAXII-Date-Added-Last response header or manifest), falling back to the
-      poll start time (current behaviour, src/connector/connector.py:70 and :136) when unavailable.
-      A collection that failed keeps its previous cursor.
+      Per collection: the largest date_added seen (manifest in 2.0, X-TAXII-Date-Added-Last
+      header or the run start time in 2.1), else the previous cursor. The current code uses
+      the run start time (src/connector/connector.py:70,136-144).
   extract:
-    endpoints: []
+    endpoints: [4]
     description: |
-      The objects endpoint (4/5) already returns full STIX objects, so poll_new_ids should keep
-      them and extract returns the cached object for the id. TAXII also defines
-      GET {api_root}/collections/{id}/objects/{object_id}/ (Collection.get_object), but the
-      connector never calls it; using it would cost one request per object.
+      The listing already returns full STIX objects; extract would return the object kept
+      from the poll. A per-id fetch would need TAXII `GET .../objects/{object_id}/`
+      (taxii2-client Collection.get_object), not used by the code today.
   native_data_model: |
-    A raw STIX 2.x object, kept as a dict (the connector never parses it with stix2):
-      class Taxii2Object(BaseModel, extra="allow"):
-          type: str
-          id: str
-          spec_version: str | None   # absent in STIX 2.0 objects
-      plus the source context needed by the transform:
-          collection_url: str; api_root_url: str; taxii_version: Literal["2.0", "2.1"]
-    The transform step (ProcessObjects, src/connector/process_objects.py:316) needs the whole
-    batch: it creates notes/relationships between objects and may drop objects by type.
+    The STIX 2.x object dict as returned by the server (plus the collection reference), e.g.
+    `TaxiiObject(collection_id: str, api_root: str, stix: dict[str, Any])`; or a
+    per-collection batch `TaxiiObjectsPage(objects: list[dict])` if ids are pages.
   contract_gaps:
-    - "Listing returns full objects: the per-id extract is redundant unless poll_new_ids caches the payload (or N extra get_object calls are made)."
-    - "Collections are resolved dynamically (discovery + collections listing + wildcard matching), so the set of 'sources' to poll changes between runs."
-    - "STIX ids are not unique across versions/collections: a new version of an existing id (new modified) must be re-imported; an id-based dedup cursor would miss it."
-    - "Transform is batch-oriented (process_objects.py works on the full list, e.g. save_original_indicator_id_to_note, ignore_object_types), not per object."
-    - "Bundle-level relationships: SROs reference objects that may come from earlier runs or other pages."
-    - "TAXII 2.0 pagination depends on manifest date_added (date_window); objects sharing the same date_added at a page boundary may be duplicated or skipped."
+    - The listing returns full objects; a per-id extract either re-fetches each object (one call per object, TAXII get_object) or caches the objects from poll_new_ids.
+    - Objects reference each other (relationships, reports object_refs, created_by_ref), so they are better transformed as a batch than one by one.
+    - "TAXII 2.0 has no `next`: pagination moves `added_after` to the manifest date_added of the last object, which can loop or skip objects sharing a date_added (src/connector/client_taxii.py:193-203)."
+    - Several collections (wildcards on API roots and collections) must be enumerated in poll_new_ids, with one cursor each.
+    - The transform step mostly patches the forwarded STIX (labels, scores, x_opencti_* flags, filters), not a native-to-STIX mapping.
 
 documentation:
-  urls:
-    - url: https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/taxii2
-      found_in: "__metadata__/connector_manifest.json:21"
-      reachable: not_checked
-      access: public
-      is_api_documentation: false
-    - url: https://taxii.example.com/taxii2/
-      found_in: "README.md:124"
-      reachable: not_checked
-      access: unknown
-      is_api_documentation: false
+  urls: []
   notes: |
-    No API documentation link in the connector. The source is a generic TAXII 2.0/2.1 server; the
-    relevant references are the OASIS TAXII 2.0 / 2.1 specifications and the taxii2-client library
-    documentation, none of which is linked from the code.
+    No API documentation link in the README, metadata, docstrings or comments. The source is
+    any server implementing the OASIS TAXII 2.0 / 2.1 specification; the example discovery
+    URL https://taxii.example.com/taxii2/ (README.md:124) is a placeholder.
 
 open_questions:
-  - "Which taxii2-client version is expected (unpinned in src/requirements.txt:15)? Pagination/filter behaviour (e.g. whether a naive datetime is accepted for added_after) depends on it."
-  - "First run sends a naive local datetime object (datetime.now(), src/connector/connector.py:112-115) while later runs send a UTC string; is that serialised correctly by taxii2-client?"
-  - "self.taxii2.filters is shared and mutated across collections: TAXII 2.1 pagination pops added_after and leaves `next` set (src/connector/client_taxii.py:219-220), TAXII 2.0 pagination overwrites added_after (src/connector/client_taxii.py:203). Subsequent collections are then polled with a stale `next` token or a wrong added_after. Intended?"
-  - "Wildcard branches assign instead of extend (src/connector/connector.py:37 and :40), so with several TAXII2_COLLECTIONS entries only the last wildcard result is kept. Bug to fix in the rewrite?"
-  - "poll_all_roots returns None as soon as one root lacks the collection (src/connector/client_taxii.py:106), discarding all results. Intended?"
-  - "TAXII 2.1 loop never ends if a server returns more=true without next (src/connector/client_taxii.py:212-221); TAXII 2.0 loop crashes if get_objects returns None (src/connector/client_taxii.py:205-206)."
-  - "Does the target TAXII 2.1 server return the X-TAXII-Date-Added-Last header (not exposed by taxii2client.get_objects) so that a server-side cursor can be used?"
-  - "TAXII2_USE_CERT is never read; should cert_path only be sent when use_cert is true?"
+  - "Shared mutable filters across collections: self.taxii2.filters keeps `next` and drops `added_after` after a paged 2.1 collection, and keeps the moved `added_after` after a 2.0 collection (src/connector/client_taxii.py:203,219-220); the next collection is then polled with a foreign `next` token or a wrong date. Intended?"
+  - "src/connector/connector.py:37,40 assign stix_objects instead of extending: with several TAXII2_COLLECTIONS entries using wildcards, objects from earlier entries are lost. Intended?"
+  - "poll_all_roots returns None when a collection title is missing in one API root (src/connector/client_taxii.py:106), dropping all objects collected so far."
+  - "On the first run added_after is a naive local datetime object (src/connector/connector.py:112-115), later a formatted UTC string; how taxii2-client serializes it and the resulting timezone offset must be checked."
+  - "get_manifest / get_objects may return None on error, which crashes at src/connector/client_taxii.py:191 and 206."
+  - Which taxii2-client version is used (unpinned) and whether it sends Range headers for TAXII 2.0 (per_request not set by the connector).
+  - Whether the target servers support the per-object route (GET .../objects/{id}/) and the X-TAXII-Date-Added-First/Last headers needed for a more reliable cursor.
+  - TAXII2_USE_CERT is never read; TAXII2_CERT_PATH is always passed. Should mTLS be gated by TAXII2_USE_CERT?

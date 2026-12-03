@@ -1,13 +1,13 @@
-schema_version: 2
+schema_version: 3
 connector:
   name: vxvault
   path: external-import/vxvault
   data_source: VX Vault (vxvault.net)
   provider_class: VxvaultStixDataProvider
   summary: >-
-    Downloads the VX Vault plain-text list of URLs hosting potentially malicious
-    payloads and imports each line as a STIX 2.1 URL observable (score 80, TLP:WHITE),
-    flagged so that OpenCTI creates the matching indicator when VXVAULT_CREATE_INDICATORS is true.
+    Downloads the public VX Vault list of URLs of potentially malicious payloads
+    and imports each line as a STIX 2.1 URL observable (TLP:WHITE, score 80),
+    asking the platform to create the matching indicators when enabled.
 
 manifest:
   title: VX Vault
@@ -18,20 +18,40 @@ manifest:
   solution_categories: [Threat Intelligence Feed]
   declared_data_types:
     - type: url
-      as_stated: imports each entry as a STIX 2.1 URL observable
+      as_stated: "imports each entry as a STIX 2.1 URL observable"
     - type: indicator
-      as_stated: When indicator creation is enabled, the connector also generates corresponding STIX indicators
+      as_stated: "When indicator creation is enabled, the connector also generates corresponding STIX indicators"
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    The whole list is re-downloaded on every run, scheduled every
+    CONNECTOR_DURATION_PERIOD (default 3 days, src/connector/settings.py:31-34,
+    src/connector/connector.py:136-139). The code reads no ETag, Last-Modified
+    or version field (src/connector/connector.py:71-75) and keeps no state, so
+    every URL of the list is re-sent each run (update=False,
+    src/connector/connector.py:103-107). Detecting change would require a hash
+    of the payload or a client-side set of already-seen URLs. Payload size is
+    unknown from the code.
+  rationale: |
+    A single GET on VXVAULT_URL returns the whole (rolling) list as text, with no
+    server-side "since" filter and no pagination (src/connector/connector.py:71-75);
+    novelty can only be found on the client side. There is no per-item endpoint:
+    the list lines are the items themselves.
 
 client:
   library: urllib
-  library_version: "standard library (urllib3==2.8.0 is pinned in src/requirements.txt:2 but not used by the code)"
+  library_version: "stdlib (urllib.request); urllib3==2.8.0 is pinned in src/requirements.txt:2 but not used by the connector code"
   wrapper: null
-  retries: none
-  timeouts: "none (urllib.request.urlopen called without timeout, src/connector/connector.py:71)"
+  retries: "none; any exception is only logged and the run ends (src/connector/connector.py:128-129)"
+  timeouts: "none; urlopen called without timeout (src/connector/connector.py:71-74)"
   rate_limiting: none
-  proxy: "none configured explicitly; urllib.request.urlopen uses the default opener, which honours the HTTP(S)_PROXY environment variables (src/connector/connector.py:71)"
-  ssl_verification: "configurable through VXVAULT_SSL_VERIFY, default false (src/connector/settings.py:57, src/connector/connector.py:66-69)"
-  references: ["src/connector/connector.py:66", "src/connector/connector.py:71", "src/connector/connector.py:75"]
+  proxy: "none configured in code; urllib.request honours the standard HTTP(S)_PROXY environment variables by default"
+  ssl_verification: "configurable through VXVAULT_SSL_VERIFY, default false (src/connector/settings.py:57-60, src/connector/connector.py:66-69)"
+  references: ["src/connector/connector.py:66", "src/connector/connector.py:71"]
 
 authentication:
   mechanism: none
@@ -42,24 +62,24 @@ authentication:
 settings:
   - name: VXVAULT_URL
     default: https://vxvault.net/URL_List.php
-    purpose: URL of the feed downloaded on each run
-    reference: "src/connector/settings.py:42"
-  - name: VXVAULT_SSL_VERIFY
-    default: false
-    purpose: Verify the TLS certificate and hostname of the feed server
-    reference: "src/connector/settings.py:57"
+    purpose: URL of the VX Vault list to download
+    reference: "src/connector/settings.py:42-45"
   - name: VXVAULT_CREATE_INDICATORS
-    default: true
-    purpose: Sets x_opencti_create_indicator on each URL observable so that OpenCTI creates the indicator
-    reference: "src/connector/settings.py:46"
+    default: "true"
+    purpose: Sets x_opencti_create_indicator on each URL observable so the platform creates an indicator
+    reference: "src/connector/settings.py:46-49"
+  - name: VXVAULT_SSL_VERIFY
+    default: "false"
+    purpose: Enables TLS certificate and hostname verification for the download
+    reference: "src/connector/settings.py:57-60"
   - name: CONNECTOR_DURATION_PERIOD
     default: P3D
-    purpose: Period between two runs (helper.schedule_iso)
-    reference: "src/connector/settings.py:31"
+    purpose: Period between two runs (full re-download)
+    reference: "src/connector/settings.py:31-34"
   - name: VXVAULT_INTERVAL
     default: null
-    purpose: Deprecated, interval in days, mapped to CONNECTOR_DURATION_PERIOD
-    reference: "src/connector/settings.py:50"
+    purpose: Deprecated interval in days, migrated to CONNECTOR_DURATION_PERIOD
+    reference: "src/connector/settings.py:50-56"
 
 endpoints:
   count: 1
@@ -69,16 +89,18 @@ endpoints:
       url: "{VXVAULT_URL}"
       parameters: []
       pagination: none
-      purpose: Download the whole list of malicious payload URLs
+      purpose: Download the whole VX Vault URL list
+      access_pattern: flat_file
       called_from: ["src/connector/connector.py:71"]
       response:
         format: text
         description: |
-          Text/HTML page decoded as UTF-8 with replacement (connector.py:75), read line by line
-          (connector.py:79). The first 3 lines are skipped (connector.py:81), lines starting with
-          an HTML tag such as <pre> or </pre> are skipped (connector.py:85), blank lines are skipped
-          (connector.py:88). Every other line, stripped, is taken as a URL value (connector.py:90-91).
-          No date, id or other metadata is read.
+          Text/HTML-ish page decoded as UTF-8 with errors replaced
+          (src/connector/connector.py:75). The first 3 lines are skipped
+          (src/connector/connector.py:79-82), lines that start with an HTML tag
+          (regex ^</?\w+>) and blank lines are skipped
+          (src/connector/connector.py:84-89); each remaining stripped line is
+          taken as a URL value. No date, hash or other field is read.
         schema: null
         existing_model: null
       data_types:
@@ -96,13 +118,15 @@ data_types:
     produced: false
     endpoints: []
 data_types_notes: |
-  indicator is declared in the manifest but never built by the connector: it only sets the
-  custom property x_opencti_create_indicator from VXVAULT_CREATE_INDICATORS on each URL
-  observable (src/connector/connector.py:97), and the OpenCTI platform creates the indicator
-  at ingestion. The rewrite must keep this flag (or build the indicator explicitly).
-  The author identity "VX Vault" (src/connector/connector.py:25) and the TLP:WHITE marking
-  (src/connector/connector.py:92) are left out, as they are added by the generic connector.
-  No object is built without an endpoint.
+  The manifest says the connector "generates corresponding STIX indicators" when
+  indicator creation is enabled. The code never builds an indicator: it only sets
+  the custom property x_opencti_create_indicator on the URL observable
+  (src/connector/connector.py:97), and the OpenCTI platform creates the indicator
+  on ingestion. The rewrite must keep that property (or build indicators itself).
+  The author identity (src/connector/connector.py:25-37) and TLP:WHITE marking
+  (src/connector/connector.py:92) are left out, as added by the generic connector.
+  Each URL also carries custom properties description "VX Vault URL" and
+  x_opencti_score 80 (src/connector/connector.py:93-96).
 
 state:
   stored: none
@@ -110,31 +134,33 @@ state:
 
 stix_data_provider:
   cursor:
-    type: list[str]
+    type: "list[str] (or set of sha256 of URL values) of URLs already polled"
     rationale: |
-      The feed carries no date or id and is downloaded in full on every run (connector.py:71);
-      the connector keeps no state and re-sends the whole list (update=False, connector.py:103).
-      A datetime cursor cannot select new entries. The set of URL values already polled is the
-      only way to return only new ids; it could be stored as a bounded list or as hashes.
-      Alternatively, a cursor of None with every URL returned on each poll reproduces today's behaviour.
+      The list carries no date, id or version (src/connector/connector.py:79-89),
+      and the server has no "since" filter, so the only way to tell new entries is
+      to remember the URLs already seen. A datetime cursor cannot filter anything.
+      An alternative is a hash of the whole payload to skip unchanged downloads,
+      but it does not isolate new lines. The list may need bounding (e.g. keep only
+      URLs present in the latest download) to stay small.
   poll_new_ids:
     endpoints: [1]
-    id_field: "the URL line itself (value of the url observable)"
+    id_field: "the URL value itself (one stripped line of the list)"
     next_cursor: |
-      Download the list, parse it with the current rules (skip 3 header lines, HTML tags, blank
-      lines), return the URLs not in the cursor, and set the next cursor to the URLs present in the
-      current download (so that URLs removed from the feed drop out of the cursor and it stays bounded).
+      Download the list, parse the lines as the connector does, return the URLs
+      not in the cursor as new ids, and return as next cursor the set of URLs in
+      the current download (dropping those no longer listed).
   extract:
     endpoints: []
     description: |
-      No per-id call exists: the id is the URL itself, so extract returns it directly, or reads
-      it from the list cached by poll_new_ids.
+      No call: the id is the URL value, so extract returns it directly (or from a
+      cache filled by poll_new_ids). The list holds no other data per entry.
   native_data_model: |
-    VxvaultEntry(url: str), a Pydantic model with the single URL string; no other field exists in the feed.
+    VxvaultUrlEntry(BaseModel): url: str  (the stripped line of the list).
   contract_gaps:
-    - The whole list is downloaded on every run; there is no incremental listing nor per-id endpoint, so extract does no API call.
-    - The feed has no date, so a datetime cursor is not usable; deduplication requires storing the set of seen URLs.
-    - The parsing relies on the page layout (first 3 lines skipped, HTML tags skipped), not on a documented format.
+    - The whole list is re-downloaded on every poll; no ETag/Last-Modified handling and no server-side filter.
+    - No per-item endpoint; extract is trivial since the id is the data.
+    - Novelty detection requires a cursor holding all URLs already seen (size grows with the list window).
+    - Indicators are created by the platform from x_opencti_create_indicator, not built in the transform.
 
 documentation:
   urls:
@@ -144,13 +170,15 @@ documentation:
       access: public
       is_api_documentation: false
   notes: |
-    No API documentation is referenced in the code, README or manifest; http://vxvault.net is the
-    site home page (also README.md:23, README.md:120, __metadata__/connector_manifest.json:20,
-    src/connector/connector.py:33). WebFetch failed with "certificate has expired". The feed URL
-    https://vxvault.net/URL_List.php was not fetched (endpoint).
+    No API or feed format documentation is referenced. WebFetch of
+    http://vxvault.net failed on 2026-12-03 with "certificate has expired"
+    (reached via HTTPS upgrade). The same URL is in __metadata__/connector_manifest.json:20
+    (subscription_link) and src/connector/connector.py:33. The feed URL
+    (https://vxvault.net/URL_List.php) was not fetched, per the rules.
 
 open_questions:
-  - What is the exact format of URL_List.php (number of header lines, HTML wrapping)? The 3-line skip at connector.py:81 is not documented.
-  - Does the list contain only recent entries (rolling window) or the full history? This decides whether storing seen URLs stays bounded.
-  - Are the lines always full URLs with scheme? stix2.URL accepts any string value.
-  - The site certificate is reported as expired, which may explain the VXVAULT_SSL_VERIFY default of false; is this still the case?
+  - Exact format of URL_List.php (why 3 header lines are skipped, whether HTML wrapping changes) is not documented.
+  - Size and window of the list (whole history or rolling window), and how often VX Vault updates it, are unknown.
+  - Whether the server returns ETag / Last-Modified headers that would allow conditional downloads is unknown.
+  - Whether the expired TLS certificate is why VXVAULT_SSL_VERIFY defaults to false is not stated in the code.
+  - Should the rewrite build indicators itself or keep relying on x_opencti_create_indicator?

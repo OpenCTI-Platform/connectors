@@ -1,100 +1,130 @@
-schema_version: 1
+schema_version: 3
 connector:
   name: proofpoint-tap
   path: external-import/proofpoint-tap
   data_source: Proofpoint Targeted Attack Protection (TAP) API v2 (tap-api-v2.proofpoint.com)
   provider_class: ProofpointTapStixDataProvider
   summary: >-
-    Imports Proofpoint TAP campaigns (Campaign API: id listing per 24h window, then
-    one details call per campaign) as Reports with actors, malware, techniques, brands
-    and member observables/indicators. Optionally imports SIEM events (blocked/delivered
-    messages, blocked/permitted clicks) as Incidents with email observables.
+    Imports Proofpoint TAP campaigns (Campaign API, listed by time window then fetched one
+    by one) as STIX reports with intrusion sets, malware, attack patterns, targeted
+    organizations, URL observables and indicators, and optionally TAP SIEM events (blocked or
+    delivered messages, blocked or permitted clicks) as incidents with email messages and
+    email addresses.
+
+manifest:
+  title: Proofpoint TAP
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Detection & Response Enablement]
+  solution_categories: [Email Security]
+  declared_data_types:
+    - type: campaign
+      as_stated: "phishing campaign data from Proofpoint TAP; data such as campaign and their members"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/client_api/v2/campaign.py:235"
+  refresh: null
+  rationale: |
+    Campaigns: GET /v2/campaign/ids is filtered on the server by an ISO8601 `interval`
+    (src/client_api/v2/campaign.py:192, :220-223), called once per 1-day chunk between the
+    state datetime and now (src/proofpoint_tap/adapters/campaign.py:131-149, :165-184), and only
+    returns ids (src/client_api/v2/campaign.py:22-41). Each id is then fetched with
+    GET /v2/campaign/{campaignId} (src/client_api/v2/campaign.py:225-235, :279-297; called at
+    src/proofpoint_tap/connector.py:229-230): the listing + lookup pair maps directly onto
+    poll_new_ids + extract.
+    Events: GET /v2/siem/{type} is filtered on the server by an `interval` (max 1 h, at most
+    7 days back, src/client_api/v2/siem.py:371-404), called per 30-minute chunk
+    (src/proofpoint_tap/adapters/events.py:308-332, :365-374), and returns full event records
+    with no pagination: an incremental_listing of full records.
+    Other lookups defined in the client but never called by the connector:
+    GET /v2/threat/summary/{threatId} (src/client_api/v2/threat.py:171) and
+    GET /v2/forensics?campaignId=|threatId= (src/client_api/v2/forensics.py:447).
 
 client:
   library: aiohttp
-  library_version: "aiohttp>=3.14.1,<3.15; aiohttp-retry>=2.8.1,<3; yarl>=1.10.1,<2 (pyproject.toml:23-27)"
+  library_version: "aiohttp>=3.14.1,<3.15 with aiohttp-retry>=2.8.1,<3 (pyproject.toml:23-24)"
   wrapper: "src/client_api/common.py:44"
-  retries: |
-    aiohttp_retry RetryClient with ListRetry(timeouts=[API_BACKOFF]*API_RETRIES,
-    exceptions=(ClientResponseError, ClientConnectionError)) (src/client_api/common.py:85-88,
-    src/client_api/common.py:211-215). raise_for_status is only called after the retry
-    client returns (src/client_api/common.py:143), so which HTTP statuses are retried depends
-    on aiohttp_retry defaults (to verify). Retry attempts are logged by a trace hook
-    (src/client_api/common.py:173-198).
-  timeouts: "ClientTimeout(total=API_TIMEOUT, sock_connect=API_TIMEOUT*5), src/client_api/common.py:81-84"
-  rate_limiting: |
+  retries: >-
+    aiohttp_retry.RetryClient with ListRetry: PROOFPOINT_TAP_API_RETRIES attempts, fixed
+    PROOFPOINT_TAP_API_BACKOFF delay, retried on ClientResponseError and ClientConnectionError
+    (src/client_api/common.py:85-88, :211-215). Retries are logged
+    (src/client_api/common.py:172-198).
+  timeouts: >-
+    aiohttp ClientTimeout(total=PROOFPOINT_TAP_API_TIMEOUT, sock_connect=5 x timeout)
+    (src/client_api/common.py:81-84), default 30 s (src/proofpoint_tap/settings.py:56-59).
+  rate_limiting: >-
     No client-side throttling. HTTP 429 is mapped to ProofpointAPI429Error
-    (src/client_api/common.py:149-150), a DataRetrievalError caught per stream
-    (src/proofpoint_tap/connector.py:250-252, src/proofpoint_tap/connector.py:292-294).
-    Requests for all time windows are fired concurrently with asyncio.gather, without a
-    concurrency bound (src/proofpoint_tap/adapters/campaign.py:169-178,
+    (src/client_api/common.py:149-150); it is a DataRetrievalError and only marks the work in
+    error (src/proofpoint_tap/connector.py:250-252, :292-294). Requests per chunk are sent
+    concurrently with asyncio.gather (src/proofpoint_tap/adapters/campaign.py:169-178,
     src/proofpoint_tap/adapters/events.py:365-374).
-  proxy: "environment variables only (ClientSession trust_env=True), src/client_api/common.py:205-210"
-  ssl_verification: "aiohttp default (verification on), not configurable, src/client_api/common.py:205-210"
+  proxy: "environment proxies via ClientSession(trust_env=True), src/client_api/common.py:205-210"
+  ssl_verification: "aiohttp default (verified), not configurable"
   references:
-    - "src/client_api/common.py:44"
     - "src/client_api/common.py:200-217"
-    - "src/client_api/common.py:126-170"
+    - "src/client_api/common.py:219-247"
+    - "src/client_api/tools.py:135-199"
     - "src/main.py:17-32"
 
 authentication:
   mechanism: basic
-  details: |
-    HTTP Basic auth with the TAP service principal as user name and the secret as password
-    (aiohttp BasicAuth, src/client_api/common.py:80), set on every ClientSession
-    (src/client_api/common.py:205-206). The deprecated names TAP_* and
-    PROOFPOINT_TAP_API_PRINCIPAL / PROOFPOINT_TAP_API_SECRET are still accepted until
-    2026-08-27 (src/proofpoint_tap/settings.py:100-107, src/proofpoint_tap/settings.py:133-136).
+  details: >-
+    HTTP Basic auth with the service principal as user and the secret as password
+    (aiohttp.BasicAuth, src/client_api/common.py:80), set on every ClientSession
+    (src/client_api/common.py:205-206). Deprecated aliases PROOFPOINT_TAP_API_PRINCIPAL /
+    PROOFPOINT_TAP_API_SECRET and the TAP_ prefix are still accepted until 2026-08-27
+    (src/proofpoint_tap/settings.py:100-107, :133-136).
   secret_settings: [PROOFPOINT_TAP_API_PRINCIPAL_KEY, PROOFPOINT_TAP_API_SECRET_KEY]
   references:
     - "src/client_api/common.py:80"
     - "src/proofpoint_tap/settings.py:50-55"
-    - "src/main.py:19-20"
 
 settings:
   - name: PROOFPOINT_TAP_API_BASE_URL
     default: https://tap-api-v2.proofpoint.com
-    purpose: Base URL of the TAP API; only scheme, host and port are kept, the path is rebuilt per call (src/client_api/common.py:102-108)
+    purpose: API base URL (only scheme, host and port are kept, src/client_api/common.py:102-108)
     reference: "src/proofpoint_tap/settings.py:46-49"
   - name: PROOFPOINT_TAP_API_PRINCIPAL_KEY
     default: null
-    purpose: Basic auth user (service principal), required
+    purpose: Basic auth user (service principal)
     reference: "src/proofpoint_tap/settings.py:50-52"
   - name: PROOFPOINT_TAP_API_SECRET_KEY
     default: null
-    purpose: Basic auth password (service secret), required
+    purpose: Basic auth password (service secret)
     reference: "src/proofpoint_tap/settings.py:53-55"
   - name: PROOFPOINT_TAP_API_TIMEOUT
     default: PT30S
-    purpose: Total request timeout (socket connect timeout is 5x this value)
+    purpose: Total request timeout
     reference: "src/proofpoint_tap/settings.py:56-59"
   - name: PROOFPOINT_TAP_API_BACKOFF
     default: PT5S
-    purpose: Fixed wait between retry attempts
+    purpose: Fixed delay between retries
     reference: "src/proofpoint_tap/settings.py:60-63"
   - name: PROOFPOINT_TAP_API_RETRIES
-    default: 3
-    purpose: Number of retry attempts
+    default: "3"
+    purpose: Number of retries
     reference: "src/proofpoint_tap/settings.py:64-67"
   - name: PROOFPOINT_TAP_EXPORT_CAMPAIGNS
-    default: true
-    purpose: Enables the campaign stream (endpoints 1 and 2)
+    default: "true"
+    purpose: Enables the campaign flow (endpoints 1 and 2)
     reference: "src/proofpoint_tap/settings.py:78-81"
   - name: PROOFPOINT_TAP_EXPORT_EVENTS
-    default: false
-    purpose: Enables the SIEM events stream (endpoint 3); at least one export flag must be true
-    reference: "src/proofpoint_tap/settings.py:82-85"
+    default: "false"
+    purpose: Enables the SIEM events flow (endpoint 3); at least one export flag must be true
+    reference: "src/proofpoint_tap/settings.py:82-85, :109-117"
   - name: PROOFPOINT_TAP_EVENTS_TYPE
     default: issues
-    purpose: Selects the SIEM endpoint path (all, issues, messages_blocked, messages_delivered, clicks_blocked, clicks_permitted)
+    purpose: >-
+      Selects the SIEM route: all | issues | messages_blocked | messages_delivered |
+      clicks_blocked | clicks_permitted
     reference: "src/proofpoint_tap/settings.py:86-96"
-  - name: PROOFPOINT_TAP_MARKING_DEFINITION
-    default: amber+strict
-    purpose: TLP marking of the produced entities (transform only, does not drive calls)
-    reference: "src/proofpoint_tap/settings.py:68-77"
   - name: CONNECTOR_DURATION_PERIOD
     default: PT12H
-    purpose: Interval between two runs (schedule_iso)
+    purpose: Interval between runs
     reference: "src/proofpoint_tap/settings.py:35-38"
 
 endpoints:
@@ -104,35 +134,36 @@ endpoints:
       method: GET
       url: "{PROOFPOINT_TAP_API_BASE_URL}/v2/campaign/ids"
       parameters:
-        - "interval: '<start ISO8601>/<end ISO8601>', max 24h (src/client_api/v2/campaign.py:182-192)"
-        - "size / page: supported by the client (size <= 200) but never passed by the connector (src/client_api/v2/campaign.py:215-222, src/proofpoint_tap/adapters/campaign.py:156-158)"
+        - "interval=<start ISO8601>/<end ISO8601> (max 24 h, src/client_api/v2/campaign.py:182-192)"
+        - "size (max 200) and page: supported by the client but never set by the connector (src/client_api/v2/campaign.py:194-223)"
       pagination: date_window
-      purpose: |
-        List the ids of campaigns in a time window. The [since, now] range is cut into
-        consecutive 24h windows, all requested concurrently
-        (src/proofpoint_tap/adapters/campaign.py:131-149, src/proofpoint_tap/adapters/campaign.py:165-184).
-        A 404 (with or without reason) is treated as "no data" and yields an empty list
-        (src/proofpoint_tap/adapters/campaign.py:159-162, src/client_api/v2/campaign.py:268-277).
+      purpose: >-
+        List the ids of the campaigns of a time window, one call per 1-day chunk between the
+        campaign state datetime (or today midnight UTC) and now.
+      access_pattern: incremental_listing
       called_from:
-        - "src/client_api/v2/campaign.py:262-264"
-        - "src/proofpoint_tap/adapters/campaign.py:156"
+        - "src/client_api/v2/campaign.py:237-277"
+        - "src/proofpoint_tap/adapters/campaign.py:151-184"
         - "src/proofpoint_tap/connector.py:216-219"
       response:
         format: json
         description: |
-          Object with a `campaigns` array; each item has `id` and `lastUpdatedAt`.
-          The connector only reads `id` (src/proofpoint_tap/adapters/campaign.py:182-183).
-          Content-Type is sometimes text/plain while the body is JSON; the client falls back
-          to json.loads (src/client_api/common.py:160-169).
+          {"campaigns": [{"id", "lastUpdatedAt"}]}. Only `id` is used
+          (src/proofpoint_tap/adapters/campaign.py:181-183). A 404 (with or without reason) is
+          treated as "no data" and returns an empty list
+          (src/proofpoint_tap/adapters/campaign.py:159-162,
+          src/client_api/v2/campaign.py:268-277).
         schema: |
-          {"campaigns": [{"id": "string", "lastUpdatedAt": "ISO8601 datetime"}]}
+          {"campaigns": [{"id": "string", "lastUpdatedAt": "datetime"}]}
         existing_model: "src/client_api/v2/campaign.py:34"
+      data_types: []
     - id: 2
       method: GET
       url: "{PROOFPOINT_TAP_API_BASE_URL}/v2/campaign/{campaignId}"
       parameters: []
       pagination: none
-      purpose: Fetch the details of one campaign, called sequentially once per id from endpoint 1
+      purpose: Fetch the details of one campaign (actors, malware, techniques, brands, families, members)
+      access_pattern: lookup_by_id
       called_from:
         - "src/client_api/v2/campaign.py:279-297"
         - "src/proofpoint_tap/adapters/campaign.py:186-191"
@@ -140,134 +171,272 @@ endpoints:
       response:
         format: json
         description: |
-          Campaign object. Fields read by the connector (src/proofpoint_tap/adapters/campaign.py:57-105):
-          name, startDate, description, actors[].name, malware[].name, families[].name,
-          brands[].name, techniques[].name, campaignMembers[] (type, threat, threatTime).
-          startDate is also written to the state (src/proofpoint_tap/connector.py:244-247).
+          Campaign detail. Fields read (src/proofpoint_tap/adapters/campaign.py:50-105):
+          name, description, startDate, actors[].name, malware[].name, techniques[].name,
+          families[].name (report labels), brands[].name, campaignMembers[] (type, threat,
+          threatTime). Only members with type == "url" are turned into objects
+          (src/proofpoint_tap/domain/use_cases/ingest_report.py:191-206).
         schema: |
-          {"id": "string", "name": "string", "description": "string",
-           "startDate": "ISO8601",
-           "campaignMembers": [{"id": "string", "threat": "string", "type": "string",
-                                "subType": "string", "threatTime": "ISO8601",
-                                "threatStatus": "active|cleared|falsePositive"}],
-           "actors": [{"id": "string", "name": "string"}],
-           "malware": [{"id": "string", "name": "string"}],
-           "techniques": [{"id": "string", "name": "string"}],
-           "families": [{"id": "string", "name": "string"}],
-           "brands": [{"id": "string", "name": "string"}],
-           "notable": true}
+          {"id": "str", "name": "str", "description": "str", "startDate": "datetime",
+           "campaignMembers": [{"id", "threat", "type", "subType", "threatTime", "threatStatus"}],
+           "actors": [{"id", "name"}], "malware": [{"id", "name"}],
+           "techniques": [{"id", "name"}], "families": [{"id", "name"}],
+           "brands": [{"id", "name"}], "notable": "bool"}
         existing_model: "src/client_api/v2/campaign.py:109"
+      data_types:
+        - type: report
+          condition: "PROOFPOINT_TAP_EXPORT_CAMPAIGNS; only when at least one other object is built (ingest_report.py:468)"
+          built_at:
+            - "src/proofpoint_tap/domain/use_cases/ingest_report.py:372"
+            - "src/proofpoint_tap/domain/models/octi/domain.py:467"
+        - type: intrusion-set
+          condition: "PROOFPOINT_TAP_EXPORT_CAMPAIGNS; one per actors[]"
+          built_at:
+            - "src/proofpoint_tap/domain/use_cases/ingest_report.py:114"
+            - "src/proofpoint_tap/domain/models/octi/domain.py:181"
+        - type: malware
+          condition: "PROOFPOINT_TAP_EXPORT_CAMPAIGNS; one per malware[]"
+          built_at:
+            - "src/proofpoint_tap/domain/use_cases/ingest_report.py:164"
+            - "src/proofpoint_tap/domain/models/octi/domain.py:296"
+        - type: attack-pattern
+          condition: "PROOFPOINT_TAP_EXPORT_CAMPAIGNS; one per techniques[]"
+          built_at:
+            - "src/proofpoint_tap/domain/use_cases/ingest_report.py:139"
+            - "src/proofpoint_tap/domain/models/octi/domain.py:363"
+        - type: identity
+          condition: "PROOFPOINT_TAP_EXPORT_CAMPAIGNS; organization, one per brands[] (targeted organization)"
+          built_at:
+            - "src/proofpoint_tap/domain/use_cases/ingest_report.py:226"
+            - "src/proofpoint_tap/domain/models/octi/domain.py:70"
+        - type: url
+          condition: "PROOFPOINT_TAP_EXPORT_CAMPAIGNS; campaignMembers[] with type == url"
+          built_at:
+            - "src/proofpoint_tap/domain/use_cases/ingest_report.py:192"
+            - "src/proofpoint_tap/domain/models/octi/observables.py:235"
+        - type: indicator
+          condition: "PROOFPOINT_TAP_EXPORT_CAMPAIGNS; one per url member"
+          built_at:
+            - "src/proofpoint_tap/domain/use_cases/ingest_report.py:202"
+            - "src/proofpoint_tap/domain/models/octi/observables.py:252"
+            - "src/proofpoint_tap/domain/models/octi/observables.py:126"
+        - type: relationship
+          condition: >-
+            PROOFPOINT_TAP_EXPORT_CAMPAIGNS; intrusion-set targets identity, intrusion-set uses
+            malware / attack-pattern, indicator indicates malware / intrusion-set, indicator
+            based-on url (cartesian products)
+          built_at:
+            - "src/proofpoint_tap/domain/use_cases/ingest_report.py:252"
+            - "src/proofpoint_tap/domain/use_cases/ingest_report.py:272"
+            - "src/proofpoint_tap/domain/use_cases/ingest_report.py:294"
+            - "src/proofpoint_tap/domain/use_cases/ingest_report.py:314"
+            - "src/proofpoint_tap/domain/use_cases/ingest_report.py:334"
+            - "src/proofpoint_tap/domain/use_cases/ingest_report.py:353"
+            - "src/proofpoint_tap/domain/models/octi/relationships.py:77"
     - id: 3
       method: GET
-      url: "{PROOFPOINT_TAP_API_BASE_URL}/v2/siem/{all|issues|messages/blocked|messages/delivered|clicks/blocked|clicks/permitted}"
+      url: "{PROOFPOINT_TAP_API_BASE_URL}/v2/siem/{issues|all|messages/blocked|messages/delivered|clicks/blocked|clicks/permitted}"
       parameters:
-        - "format: JSON (src/client_api/v2/siem.py:421-424)"
-        - "interval: '<start ISO8601>/<end ISO8601>', 30s to 1h, start within the last 168h, end in the past (src/client_api/v2/siem.py:371-404)"
-        - "threatType / threatStatus: supported but never passed (src/client_api/v2/siem.py:425-428)"
+        - "format=JSON"
+        - "interval=<start ISO8601>/<end ISO8601> (30 s to 1 h, start within the last 168 h, end in the past; src/client_api/v2/siem.py:371-404)"
+        - "threatType, threatStatus: supported by the client, never set by the connector (src/client_api/v2/siem.py:425-428)"
       pagination: date_window
-      purpose: |
-        Fetch SIEM events for a time window; the path is chosen by PROOFPOINT_TAP_EVENTS_TYPE
-        (src/proofpoint_tap/adapters/events.py:356-363, src/client_api/v2/siem.py:327-335).
-        The [since, now] range is cut into 30-minute windows, padded backwards so that every
-        window is exactly 30 minutes, all requested concurrently
-        (src/proofpoint_tap/adapters/events.py:308-332, src/proofpoint_tap/adapters/events.py:365-374).
+      purpose: >-
+        Fetch the SIEM events of the route chosen by PROOFPOINT_TAP_EVENTS_TYPE, one call per
+        30-minute chunk between the event state datetime (or today midnight UTC) and now.
+      access_pattern: incremental_listing
       called_from:
         - "src/client_api/v2/siem.py:465-498"
-        - "src/proofpoint_tap/adapters/events.py:334-340"
+        - "src/proofpoint_tap/adapters/events.py:342-395"
         - "src/proofpoint_tap/connector.py:263-267"
       response:
         format: json
         description: |
-          Object with queryEndTime and up to four arrays: messagesDelivered, messagesBlocked
-          (MessageEvent) and clicksPermitted, clicksBlocked (ClickEvent); at least one must be
-          present (src/client_api/v2/siem.py:310-324). Events carry no separate detail endpoint:
-          the listing returns the full event. Fields read: message events GUID, id, messageTime,
-          threatsInfoMap[] (threat, threatType, threatUrl, classification), sender, recipient,
-          QID, scores, cluster, quarantine*, policyRoutes, modulesRun, completelyRewritten,
-          fromAddress, toAddresses, ccAddresses, subject (src/proofpoint_tap/adapters/events.py:98-213);
-          click events GUID, messageID, clickTime, threatUrl, sender, recipient, clickIP,
-          userAgent, url (src/proofpoint_tap/adapters/events.py:228-283).
+          {"queryEndTime", "messagesDelivered"[], "messagesBlocked"[], "clicksPermitted"[],
+          "clicksBlocked"[]}; at least one list is required (src/client_api/v2/siem.py:310-324).
+          Message events: GUID, id, messageTime, sender, recipient[], fromAddress[],
+          toAddresses[], ccAddresses[], subject, QID, scores, cluster, quarantine and policy
+          fields, threatsInfoMap[] (threat, threatType, threatUrl, classification).
+          Click events: GUID, messageID, clickTime, sender, recipient, clickIP, userAgent, url,
+          threatUrl. Fields read: src/proofpoint_tap/adapters/events.py:86-283; the whole event
+          is also rendered as a markdown table in the incident description
+          (src/proofpoint_tap/domain/use_cases/ingest_incident.py:29).
         schema: |
-          {"queryEndTime": "ISO8601",
-           "messagesDelivered": [{"GUID": "string", "QID": "string", "messageTime": "ISO8601",
-                                  "sender": "email", "recipient": ["string"],
-                                  "threatsInfoMap": [{"threatID": "string", "threat": "string",
-                                                      "classification": "string", "threatType": "string",
-                                                      "threatTime": "ISO8601", "threatUrl": "string"}],
-                                  "...": "..."}],
-           "messagesBlocked": ["MessageEvent"],
-           "clicksPermitted": [{"GUID": "string", "clickTime": "ISO8601", "url": "string",
-                                "clickIP": "ip", "userAgent": "string", "threatID": "string",
-                                "threatUrl": "string", "...": "..."}],
-           "clicksBlocked": ["ClickEvent"]}
+          {"queryEndTime": "datetime",
+           "messagesDelivered": [MessageEvent], "messagesBlocked": [MessageEvent],
+           "clicksPermitted": [ClickEvent], "clicksBlocked": [ClickEvent]}
         existing_model: "src/client_api/v2/siem.py:283"
+      data_types:
+        - type: incident
+          condition: "PROOFPOINT_TAP_EXPORT_EVENTS; one per event"
+          built_at:
+            - "src/proofpoint_tap/domain/use_cases/ingest_incident.py:25"
+            - "src/proofpoint_tap/domain/models/octi/domain.py:549"
+        - type: email-message
+          condition: "PROOFPOINT_TAP_EXPORT_EVENTS; message events only"
+          built_at:
+            - "src/proofpoint_tap/domain/use_cases/ingest_incident.py:85"
+            - "src/proofpoint_tap/domain/models/octi/observables.py:444"
+        - type: email-addr
+          condition: "PROOFPOINT_TAP_EXPORT_EVENTS; sender, recipients, from/to/cc addresses (invalid values skipped)"
+          built_at:
+            - "src/proofpoint_tap/domain/use_cases/ingest_incident.py:51"
+            - "src/proofpoint_tap/domain/models/octi/observables.py:355"
+        - type: relationship
+          condition: "PROOFPOINT_TAP_EXPORT_EVENTS; email-addr / email-message related-to incident"
+          built_at:
+            - "src/proofpoint_tap/domain/use_cases/ingest_incident.py:117"
+            - "src/proofpoint_tap/domain/use_cases/ingest_incident.py:135"
+            - "src/proofpoint_tap/domain/models/octi/relationships.py:77"
+
+data_types:
+  - type: campaign
+    declared: true
+    produced: false
+    endpoints: []
+  - type: report
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: intrusion-set
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: malware
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: attack-pattern
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: url
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: indicator
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: incident
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: email-message
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: email-addr
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+data_types_notes: |
+  The manifest only speaks of "phishing campaign data" and "campaign and their members"
+  (__metadata__/connector_manifest.json:4-5). A TAP campaign is NOT built as a STIX
+  `campaign`: it becomes a `report` (src/proofpoint_tap/domain/use_cases/ingest_report.py:368-386).
+  A Campaign model and campaign relationships exist but are never used
+  (src/proofpoint_tap/domain/models/octi/domain.py:110,
+  src/proofpoint_tap/domain/models/octi/relationships.py:109-180). "Members" are turned into
+  `url` + `indicator` only for url members; attachment and message-text members are dropped
+  (ingest_report.py:191-206). IPV4Address and Software models exist but are unused
+  (observables.py:162, :270).
+  Every produced type is undeclared in the manifest; the SIEM events flow (incident,
+  email-message, email-addr) is not mentioned at all, although the README describes it
+  (README.md:158-190). The connector scope setting only says ["report"]
+  (src/proofpoint_tap/settings.py:30-34).
+  The identity built from brands is a targeted organization (domain.py:69-75), not the author.
+  The author identity and the TLP marking (default amber+strict) are added to every bundle
+  (ingest_report.py:468-471, ingest_incident.py:177-179) and are left out here.
 
 state:
-  stored: |
-    Two ISO8601 datetime strings:
-    - last_campaign_datetime (src/proofpoint_tap/connector.py:24): set to the startDate of each
-      campaign after its bundle is sent (src/proofpoint_tap/connector.py:244-247), then overwritten
-      with the work start time in _finalize_work (src/proofpoint_tap/connector.py:164-168).
-    - last_event_datetime (src/proofpoint_tap/connector.py:25): set to the max event time of the
-      whole batch after each bundle (src/proofpoint_tap/connector.py:286-289), then overwritten with
-      the work start time (src/proofpoint_tap/connector.py:169-173).
-    _finalize_work runs in `finally`, so the state advances to the run start time even when the run
-    failed (src/proofpoint_tap/connector.py:330-331). Without state, the start is today at midnight UTC
-    (src/proofpoint_tap/connector.py:126-134).
-    Example: {"last_campaign_datetime": "2025-01-13T08:00:00+00:00", "last_event_datetime": "2025-01-13T08:00:00+00:00"}
+  stored: >-
+    Dict with ISO8601 strings: last_campaign_datetime and last_event_datetime
+    (src/proofpoint_tap/connector.py:24-25), e.g.
+    {"last_campaign_datetime": "2026-12-03T00:00:00+00:00",
+    "last_event_datetime": "2026-12-03T00:00:00+00:00"}. When absent, the start is today
+    midnight UTC (connector.py:126-134). During the campaign loop the key is set to the
+    campaign startDate after each campaign (connector.py:244-247); during the event loop it is
+    set to the max event time of the whole batch (connector.py:286-289). At the end of each
+    run, both enabled keys are overwritten with the work start datetime, even when the run
+    failed (connector.py:163-173, :330-331).
   references:
     - "src/proofpoint_tap/connector.py:24-25"
     - "src/proofpoint_tap/connector.py:78-89"
     - "src/proofpoint_tap/connector.py:100-140"
-    - "src/proofpoint_tap/connector.py:153-173"
+    - "src/proofpoint_tap/connector.py:163-173"
+    - "src/proofpoint_tap/connector.py:244-247"
+    - "src/proofpoint_tap/connector.py:286-289"
 
 stix_data_provider:
   cursor:
-    type: "datetime (one per stream; either two providers, or a composite {campaigns: datetime, events: datetime})"
+    type: datetime
     rationale: |
-      Both streams are queried by time interval and the current state is a datetime per stream.
-      The two streams have different endpoints, window sizes (24h vs 30min) and enable flags, so
-      the cleanest split is two providers (ProofpointTapCampaignStixDataProvider and
-      ProofpointTapEventStixDataProvider), or one provider with a composite cursor. The cursor should
-      be the upper bound (now, at poll time) of the last fully polled window, only committed after
-      success, instead of being forced forward in `finally` as today.
+      Both listings are filtered on the server by a time interval, so the end of the last
+      polled window is a natural cursor. Two independent flows exist (campaigns and SIEM events)
+      with distinct state keys today (connector.py:24-25): either two providers, or a cursor
+      holding two datetimes, e.g. {campaigns_until: datetime, events_until: datetime}.
+      For SIEM events, the API cannot go back more than 7 days (siem.py:379-382) and the
+      cursor must be clamped to now - 7 days.
   poll_new_ids:
     endpoints: [1, 3]
-    id_field: "campaigns[].id (endpoint 1); GUID of each message/click event (endpoint 3)"
+    id_field: "campaigns[].id (endpoint 1); GUID of each event (endpoint 3)"
     next_cursor: |
-      stop_time used for the window cut, i.e. datetime.now(timezone.utc) at poll time
-      (src/proofpoint_tap/connector.py:218, src/proofpoint_tap/connector.py:265). For events, the
-      start must be clamped to now-168h (API limit enforced at src/client_api/v2/siem.py:379-382) and
-      windows must stay within 30s..1h.
+      End of the last window queried (the stop time passed to the listing, now at call time),
+      not the max startDate of the campaigns: startDate can be far in the past and the
+      listing is sorted by lastUpdatedAt. Windows are 1 day for campaigns (campaign.py:184-187)
+      and 30 minutes for SIEM (events.py:308-332; API max 1 h, min 30 s).
   extract:
     endpoints: [2]
     description: |
-      Campaigns: GET /v2/campaign/{id} (endpoint 2), one call per id, already the current behaviour.
-      Events: there is no per-event endpoint; extract must return the event payload already obtained
-      by poll_new_ids (kept in memory/cache keyed by GUID), so extract makes no API call.
+      Campaigns: GET /v2/campaign/{campaignId} returns the full campaign
+      (campaign.py:279-297). SIEM events: no per-event endpoint exists in the code; the event
+      records returned by endpoint 3 must be carried from poll_new_ids to extract (cached by
+      GUID) rather than re-fetched.
   native_data_model: |
-    - Campaign: CampaignDetailsResponse (src/client_api/v2/campaign.py:109) with CampaignMember,
-      Actor, Malware, Technique, Family, Brand.
-    - Event: a tagged union of MessageEvent (src/client_api/v2/siem.py:121) and ClickEvent
-      (src/client_api/v2/siem.py:231) plus the list it came from ("Message Blocked",
-      "Message Delivered", "Click Blocked", "Click Permitted"), as done by MessageEventAPIV2 /
-      ClickEventAPIV2 (src/proofpoint_tap/adapters/events.py:86, src/proofpoint_tap/adapters/events.py:216).
+    CampaignDetailsResponse (src/client_api/v2/campaign.py:109) for campaigns;
+    MessageEvent (src/client_api/v2/siem.py:121) or ClickEvent (src/client_api/v2/siem.py:231)
+    plus the event kind (Message Blocked / Message Delivered / Click Blocked /
+    Click Permitted, set from the response list it came from, events.py:379-394) for events.
   contract_gaps:
-    - "SIEM events have no detail endpoint: the listing (endpoint 3) returns full events, so extract cannot re-fetch an event by GUID and must rely on data cached during poll_new_ids."
-    - "The event type (blocked/delivered/click) comes from the array the event sits in, not from the event itself; it must be carried along with the id."
-    - "SIEM API only accepts windows starting within the last 7 days; a cursor older than that raises ProofPointAPIRequestParamsError (src/client_api/v2/siem.py:379-382), which is not a DataRetrievalError and ends the run through the generic handler while the state still moves forward (src/proofpoint_tap/connector.py:325-331): data is lost silently."
-    - "Campaign id listing does not paginate (page/size never passed, src/proofpoint_tap/adapters/campaign.py:156-158): at most the API default page (100 per the API documentation) per 24h window is retrieved."
-    - "Two independent streams with their own enable flag and state key do not fit a single Cursor; needs two providers or a composite cursor."
-    - "Strict API quotas (50 calls/24h on /v2/campaign/ids, 1800/24h on SIEM per the API documentation) while windows are fetched concurrently and unbounded; poll_new_ids must bound the number of windows per run."
-    - "A 404 on /v2/campaign/ids is turned into an empty result (src/proofpoint_tap/adapters/campaign.py:159-162), which can hide a wrong base URL."
-    - "SIEM windows are padded backwards (src/proofpoint_tap/adapters/events.py:327-332), so consecutive runs overlap and the same GUIDs can be returned again; deduplication relies on deterministic STIX ids."
+    - >-
+      SIEM events have no lookup by id: the listing returns full records, so extract must read
+      them from a cache filled by poll_new_ids (or the event flow is treated as a listing that
+      yields whole records).
+    - >-
+      SIEM interval constraints: 30 s to 1 h per call, start within the last 7 days, end in the
+      past (siem.py:371-404); a cursor older than 7 days raises ProofPointAPIRequestParamsError,
+      which is not a DataRetrievalError (errors.py:8) and is only caught by the generic handler
+      (connector.py:325-328).
+    - >-
+      Campaign id listing is not paginated by the connector: size/page are never set (and are
+      passed in swapped positions, campaign.py:262 vs :194-199), so only the first page
+      (API default 100 ids) of each 1-day window is read.
+    - >-
+      Two independent flows (campaigns, events) with separate cursors, switched by
+      PROOFPOINT_TAP_EXPORT_CAMPAIGNS / PROOFPOINT_TAP_EXPORT_EVENTS.
+    - >-
+      Quotas: /v2/campaign/ids is limited to 50 calls per 24 h and SIEM routes to 1800 calls per
+      24 h (API documentation); a catch-up over a long period multiplies calls (one per day /
+      one per 30 minutes) and can hit HTTP 429.
+    - >-
+      SIEM windows overlap (start padded back to a whole number of 30-minute chunks,
+      events.py:327-332) and the API notes overlapping intervals return duplicates: ids must be
+      de-duplicated by GUID.
 
 documentation:
   urls:
     - url: https://help.proofpoint.com/Threat_Insight_Dashboard/API_Documentation
       found_in: "src/client_api/README.md:14"
-      reachable: not_checked
-      access: unknown
+      reachable: true
+      access: public
       is_api_documentation: true
     - url: https://help.proofpoint.com/Threat_Insight_Dashboard/API_Documentation/Campaign_API
       found_in: "src/client_api/v2/campaign.py:25"
@@ -300,22 +469,37 @@ documentation:
       access: public
       is_api_documentation: false
   notes: |
-    The Campaign API page confirms: interval 30s..1 day, size default 100 / max 200, page default 1,
-    50 requests per rolling 24h on /v2/campaign/ids, HTTP 429 when exceeded. The SIEM API page
-    confirms: interval 30s..1h, look-back 7 days, no paging, 1800 requests per 24h (clicks/permitted
-    has its own pool). The page header shows sign-in links; content was readable without login.
-    The client package also contains ThreatClient (/v2/threat/summary), ForensicsClient (/v2/forensics)
-    and a CompiledCampaignClient (src/client_api/v2/compiled_campaign.py:101-138), but none of them is
-    used by the connector (only CampaignClient and SIEMClient are instantiated, src/proofpoint_tap/adapters/campaign.py:121,
-    src/proofpoint_tap/adapters/events.py:299), so they are not listed as endpoints.
-    A dev-only pickle response cache exists (src/client_api/tools.py:135-199), enabled only when
-    BaseClient.cache_folder_path is set, which the connector never does.
+    The Campaign API page confirms: interval min 30 s / max 1 day, size default 100 / max 200,
+    page in multiples of size, /v2/campaign/ids limited to 50 requests per rolling 24 h,
+    /v2/campaign/{id} not throttled. The SIEM API page confirms: interval max 1 h, up to 7 days
+    back, no pagination, filters apply to the time the event was created in the SIEM,
+    overlapping intervals can return duplicates, 1800 requests per 24 h per pool
+    (clicks/permitted has its own pool). The pages are marked "Proofpoint proprietary"; they
+    were readable without login at the time of the check.
+    Defined but never called by the connector: ThreatClient (/v2/threat/summary/{threatId},
+    src/client_api/v2/threat.py:171), ForensicsClient (/v2/forensics,
+    src/client_api/v2/forensics.py:447) and TAPCompiledCampaignClient
+    (src/client_api/v2/compiled_campaign.py:38). A dev-only pickle response cache is available
+    through BaseClient.cache_folder_path (src/client_api/tools.py:135-199), unset in production.
 
 open_questions:
-  - "Which timestamp does the /v2/campaign/ids `interval` filter on (campaign start, last update)? lastUpdatedAt is returned but ignored; updated campaigns may need re-import, which changes the cursor semantics."
-  - "Should the campaign listing paginate (page/size) to avoid truncation at 100 ids per 24h window, given the 50 calls/24h quota?"
-  - "Which HTTP statuses are actually retried by aiohttp_retry with these options (5xx by default?), and should 429 be retried after a wait instead of aborting the stream?"
-  - "fetch_campaign_ids passes (page, size) positionally to _build_campaign_ids_query(start, end, size, page) (src/client_api/v2/campaign.py:262 vs src/client_api/v2/campaign.py:194-199): harmless today because both are None, but swapped."
-  - "In _process_events, `return True` on an event producing no entities stops processing the remaining events (src/proofpoint_tap/connector.py:279-281): intended or bug?"
-  - "Should the event stream default start be clamped to the 7-day SIEM look-back instead of raising, when the connector was stopped for more than 7 days?"
-  - "The SIEM API sometimes answers 400 'The requested interval is still current' even with end_time in the past (src/client_api/v2/siem.py:385-387): should the window end be shifted back from now by a safety margin?"
+  - >-
+    Does /v2/campaign/ids filter on lastUpdatedAt or on campaign activity? The documentation
+    says "active in a time window sorted by the last updated timestamp": an updated campaign
+    may be listed again in a later window, and whether it should be re-imported must be decided.
+  - >-
+    Is the GUID unique across SIEM routes (a message can appear in both messagesDelivered and
+    issues/all)? Needed to de-duplicate event ids.
+  - >-
+    Should attachment (hash) and message-text campaign members be imported (as file
+    observables / indicators) instead of being dropped (ingest_report.py:191-206)?
+  - >-
+    Should the 7-day SIEM limit be handled by clamping the cursor (today the run fails and the
+    state is still advanced to the work start, losing data, connector.py:163-173)?
+  - >-
+    Should the campaign listing use page/size to avoid truncating windows with more than 100
+    campaigns, given the 50-calls-per-day quota on /v2/campaign/ids?
+  - >-
+    Should the manifest declare report, intrusion-set, malware, attack-pattern, identity, url,
+    indicator and the SIEM incident / email objects, or should campaigns be built as STIX
+    `campaign` as the manifest wording suggests?

@@ -1,24 +1,58 @@
-schema_version: 1
+schema_version: 3
 connector:
   name: shadowserver
   path: external-import/shadowserver
-  data_source: The Shadowserver Foundation, Reports API (transform.shadowserver.org / dl.shadowserver.org)
+  data_source: The Shadowserver Foundation, Reports API (transform.shadowserver.org/api2 + dl.shadowserver.org)
   provider_class: ShadowserverStixDataProvider
   summary: >-
-    Lists the Shadowserver network reports available to the subscriber for each day of a
-    lookback window, downloads each report CSV and turns its rows into a Report (optionally
-    a Case Incident), an Artifact with the original file, Notes, Observed Data and observables
-    (IP, domain, MAC, AS, vulnerability, X509 certificate, network traffic).
+    Lists, day by day, the Shadowserver network reports available to the subscriber, then downloads each
+    report CSV and turns it into a STIX Artifact (the file), observables (IP, domain, MAC, ASN, X509),
+    Observed Data, Vulnerabilities from CVE tags, a Report, an optional Case Incident and one Note per row.
+
+manifest:
+  title: Shadowserver
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: artifact
+      as_stated: STIX Artifact objects from the original files
+    - type: report
+      as_stated: Reports
+    - type: x-opencti-case-incident
+      as_stated: Case Incidents
+    - type: note
+      as_stated: STIX Notes with markdown renditions of each finding
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/shadowserver/api.py:121"
+  refresh: null
+  rationale: |
+    The connector first calls POST reports/list filtered on the server by a single `date`
+    (src/shadowserver/api.py:104-110, called once per day of the lookback window at
+    src/shadowserver/dataprocessor.py:74-82). The listing returns only report metadata
+    (id, file, report, timestamp, type, url; tests/fixtures/report_list.json), and each report
+    is then downloaded by its `id` with GET https://dl.shadowserver.org/{id}
+    (src/shadowserver/api.py:121-126, src/shadowserver/dataprocessor.py:66-71,90-98).
+    This is the incremental_listing + lookup_by_id pair. Each listed report is in practice a
+    daily CSV file (one per day, report name and type), so the source also looks like
+    partitioned_files, but the file ids are given by the listing, not computed by the connector.
+    A third operation, POST reports/types (src/shadowserver/api.py:131-138), is defined but never called.
 
 client:
   library: requests
   library_version: "~=2.33.0 (requirements.txt:6)"
   wrapper: "src/shadowserver/api.py:17"
-  retries: "none; errors are caught and logged, _request returns None (src/shadowserver/api.py:73-79) and get_report returns b'' (src/shadowserver/api.py:127-129)"
-  timeouts: "500 seconds on every call, constant TIMEOUT (src/shadowserver/constants.py:7, used at src/shadowserver/api.py:69 and src/shadowserver/api.py:124)"
-  rate_limiting: "none in code; downloads run in parallel with up to SHADOWSERVER_MAX_THREADS workers, each with its own requests.Session (src/shadowserver/dataprocessor.py:66-71, src/shadowserver/dataprocessor.py:90-93)"
-  proxy: "none configured; requests honours the standard HTTP(S)_PROXY environment variables by default"
-  ssl_verification: "default (verify=True), not configurable"
+  retries: none (one attempt; errors are logged and swallowed, returning None or b"", src/shadowserver/api.py:73-79,127-129)
+  timeouts: "500 s on every call, TIMEOUT at src/shadowserver/constants.py:7, used at src/shadowserver/api.py:69,124"
+  rate_limiting: "none; downloads run in parallel in a ThreadPoolExecutor of SHADOWSERVER_MAX_THREADS workers, each with its own ShadowserverAPI/Session (src/shadowserver/dataprocessor.py:66-71,90-93)"
+  proxy: none (no explicit setting; requests honours the HTTP(S)_PROXY environment variables by default)
+  ssl_verification: requests default (verify=True), not configurable
   references:
     - "src/shadowserver/api.py:33"
     - "src/shadowserver/api.py:68"
@@ -27,35 +61,33 @@ client:
 authentication:
   mechanism: other
   details: |
-    HMAC-signed JSON body on the API calls (transform.shadowserver.org/api2/): the key
-    "apikey" is added to the JSON request body (src/shadowserver/api.py:64), the body is
-    serialized with json.dumps and signed with HMAC-SHA256 using the API secret
-    (src/shadowserver/api.py:45-49); the hex digest is sent in the "HMAC2" header
-    (src/shadowserver/api.py:69). The report download GET on dl.shadowserver.org sends
-    no credentials at all: the report id in the URL acts as the access token
-    (src/shadowserver/api.py:121-124).
+    HMAC-signed JSON body for the api2 calls: `apikey` is added to the JSON request body
+    (src/shadowserver/api.py:64), the body is serialised with json.dumps and signed with
+    HMAC-SHA256 keyed by the API secret (src/shadowserver/api.py:45-50); the hex digest is sent
+    in the `HMAC2` header (src/shadowserver/api.py:69). The download call on dl.shadowserver.org
+    sends no credential at all: the report id acts as the access token (src/shadowserver/api.py:121-124).
   secret_settings: [SHADOWSERVER_API_KEY, SHADOWSERVER_API_SECRET]
   references:
     - "src/shadowserver/api.py:35-50"
-    - "src/shadowserver/api.py:63-70"
+    - "src/shadowserver/api.py:64-69"
     - "src/shadowserver/settings.py:55-60"
 
 settings:
   - name: SHADOWSERVER_API_KEY
-    default: null
-    purpose: API key, added as "apikey" in the JSON body of API calls (required)
+    default: null (required)
+    purpose: API key, put in the JSON body of api2 calls
     reference: "src/shadowserver/settings.py:55"
   - name: SHADOWSERVER_API_SECRET
-    default: null
-    purpose: Secret used to compute the HMAC2 signature of the request body (required)
+    default: null (required)
+    purpose: HMAC-SHA256 key used to sign the api2 request body
     reference: "src/shadowserver/settings.py:58"
   - name: SHADOWSERVER_REPORT_TYPES
-    default: "[]"
-    purpose: Sent as the "type" parameter of reports/list; empty means all types
+    default: "[] (all types)"
+    purpose: Sent as `type` to reports/list to restrict report types
     reference: "src/shadowserver/settings.py:84"
   - name: SHADOWSERVER_REPORT_NAMES
-    default: "[]"
-    purpose: Sent as the "reports" parameter of reports/list; empty means all report names (subscriptions)
+    default: "[] (all names)"
+    purpose: Sent as `reports` to reports/list to restrict report names
     reference: "src/shadowserver/settings.py:88"
   - name: SHADOWSERVER_INITIAL_LOOKBACK
     default: 30
@@ -63,157 +95,242 @@ settings:
     reference: "src/shadowserver/settings.py:92"
   - name: SHADOWSERVER_LOOKBACK
     default: 3
-    purpose: Extra days added to the days elapsed since last_run on subsequent runs
+    purpose: Extra days re-listed on subsequent runs, on top of the days since last_run
     reference: "src/shadowserver/settings.py:97"
   - name: SHADOWSERVER_MAX_THREADS
     default: 8
-    purpose: Number of parallel report downloads
+    purpose: Number of parallel report downloads (1-32)
     reference: "src/shadowserver/settings.py:102"
+  - name: SHADOWSERVER_CREATE_INCIDENT
+    default: false
+    purpose: Also build a Case Incident per report (no effect on the calls)
+    reference: "src/shadowserver/settings.py:72"
   - name: CONNECTOR_DURATION_PERIOD
     default: P1D
-    purpose: Interval between two runs (CONNECTOR_RUN_EVERY is deprecated)
+    purpose: Interval between two runs
     reference: "src/shadowserver/settings.py:39"
-  - name: BASE_URL (constant, not a setting)
-    default: "https://transform.shadowserver.org/api2/"
-    purpose: Base URL of the API calls
+  - name: BASE_URL (constant, not configurable)
+    default: https://transform.shadowserver.org/api2/
+    purpose: Base URL of the api2 calls
     reference: "src/shadowserver/constants.py:5"
-  - name: DOWNLOAD_URL (constant, not a setting)
-    default: "https://dl.shadowserver.org/"
+  - name: DOWNLOAD_URL (constant, not configurable)
+    default: https://dl.shadowserver.org/
     purpose: Base URL of report downloads
     reference: "src/shadowserver/constants.py:6"
-  - name: LIMIT (constant, not a setting)
-    default: 1000
-    purpose: 'The "limit" parameter of reports/list (default argument of get_report_list, src/shadowserver/api.py:84)'
-    reference: "src/shadowserver/constants.py:11"
 
 endpoints:
-  count: 3
+  count: 2
   list:
     - id: 1
       method: POST
       url: "https://transform.shadowserver.org/api2/reports/list"
       parameters:
-        - "date: YYYY-MM-DD, one single day per call (src/shadowserver/dataprocessor.py:75-81, validated at src/shadowserver/api.py:100)"
-        - "limit: 1000 (src/shadowserver/api.py:84, src/shadowserver/api.py:104)"
-        - "reports: SHADOWSERVER_REPORT_NAMES, only when non-empty (src/shadowserver/api.py:105-106)"
-        - "type: SHADOWSERVER_REPORT_TYPES, only when non-empty (src/shadowserver/api.py:107-108)"
-        - "apikey: SHADOWSERVER_API_KEY, in the JSON body (src/shadowserver/api.py:64)"
+        - "date: YYYY-MM-DD, one day per call (validated by validate_date_format, src/shadowserver/utils.py:31-45)"
+        - "limit: 1000 (default of get_report_list, src/shadowserver/api.py:84; never overridden)"
+        - "reports: SHADOWSERVER_REPORT_NAMES, only when not empty (src/shadowserver/api.py:105-106)"
+        - "type: SHADOWSERVER_REPORT_TYPES, only when not empty (src/shadowserver/api.py:107-108)"
+        - "apikey: SHADOWSERVER_API_KEY (src/shadowserver/api.py:64)"
+        - "header HMAC2: HMAC-SHA256 of the JSON body (src/shadowserver/api.py:69)"
       pagination: date_window
-      purpose: List the reports available for one day; called once per day of the lookback window, oldest first
-      called_from:
-        - "src/shadowserver/dataprocessor.py:80"
-        - "src/shadowserver/api.py:110"
+      purpose: List the reports available for one day (ids and metadata)
+      access_pattern: incremental_listing
+      called_from: ["src/shadowserver/dataprocessor.py:80"]
       response:
         format: json
         description: |
-          JSON array of report descriptors. Fields read: "id" (download token, used for the
-          download URL and as the STIX report/case name), "report" (subscription name, only
-          checked for presence at src/shadowserver/api.py:155), "type" (report type,
-          src/shadowserver/stix_transform.py:48), "url" (Shadowserver page of the report type,
-          external reference, src/shadowserver/stix_transform.py:49), "file" (file name of the
-          Artifact, src/shadowserver/stix_transform.py:292). "timestamp" is present but the
-          published date comes from the CSV rows instead. No pagination: the result is capped
-          by "limit".
+          JSON array of report records. The connector iterates it and reads, per record:
+          `id` (download id, src/shadowserver/api.py:155,161), `report` (must be present,
+          src/shadowserver/api.py:155), `type` and `url` (src/shadowserver/stix_transform.py:48-49),
+          `file` (artifact additional name, src/shadowserver/stix_transform.py:292); the whole
+          record is dumped into the Report / Case Incident description (src/shadowserver/stix_transform.py:237-244).
+          No pagination beyond the `limit` of 1000 records per day.
         schema: |
-          [
-            {
-              "file": "2024-01-04-scan_ssh-company-ip.csv",
-              "id": "<opaque download id>",
-              "report": "company",
-              "timestamp": "2024-01-04",
-              "type": "scan_ssh",
-              "url": "https://www.shadowserver.org/what-we-do/network-reporting/accessible-ssh-report/"
-            }
-          ]
+          [{"file": "2024-01-04-blocklist-company-ip.csv", "id": "<opaque>", "report": "company",
+            "timestamp": "2024-01-04", "type": "blocklist",
+            "url": "https://www.shadowserver.org/what-we-do/network-reporting/blocklist-report/"}]
         existing_model: null
+      data_types:
+        - type: report
+          condition: "metadata only (name, description, external reference); built only when rows from endpoint 2 give object_refs"
+          built_at: ["src/shadowserver/stix_transform.py:312"]
+        - type: x-opencti-case-incident
+          condition: "SHADOWSERVER_CREATE_INCIDENT; metadata only, rows come from endpoint 2"
+          built_at: ["src/shadowserver/stix_transform.py:227"]
     - id: 2
       method: GET
       url: "https://dl.shadowserver.org/{id}"
       parameters: []
       pagination: none
-      purpose: Download the CSV file of one report, by the id returned by endpoint 1
-      called_from:
-        - "src/shadowserver/api.py:124"
-        - "src/shadowserver/api.py:161"
-        - "src/shadowserver/dataprocessor.py:71"
+      purpose: Download one report as CSV from the id given by reports/list
+      access_pattern: lookup_by_id
+      called_from: ["src/shadowserver/api.py:161", "src/shadowserver/dataprocessor.py:71"]
       response:
         format: csv
         description: |
-          CSV with a header row; columns depend on the report type (see the reports.json
-          schema). Parsed with csv.DictReader into a list of dicts, empty cells become None and
-          integer-looking cells become int (src/shadowserver/utils.py:218-245). Columns read by
-          the transform include timestamp, ip, src_ip, dst_ip, hostname, asn, src_asn, dst_asn,
-          mac_address, tag, severity, vendor_severity, cert_serial_number, *_fingerprint,
-          cert_issue_date, cert_expiration_date (src/shadowserver/stix_transform.py:77-82,
-          src/shadowserver/stix_transform.py:372-381, src/shadowserver/stix_transform.py:406-436,
-          src/shadowserver/stix_transform.py:602-617). The rows are re-serialized to CSV for the
-          Artifact (src/shadowserver/stix_transform.py:72).
+          CSV with a header line, one row per finding; parsed with csv.DictReader, empty cells
+          become None and integer-looking cells int (src/shadowserver/utils.py:218-245). Columns
+          depend on the report type (see the reports.json data dictionary). Fields read:
+          `timestamp` (published date, observed-data first_observed, note created),
+          `ip`, `src_ip`, `dst_ip`, `asn`, `src_asn`, `dst_asn`, `hostname`, `mac_address`
+          (src/shadowserver/stix_transform.py:372-381), `tag` (labels, CVE-* tags become
+          vulnerabilities, :436-442), `severity`, `vendor_severity` (incident severity, :78-83),
+          `cert_serial_number`, `sha1_fingerprint`, `sha256_fingerprint`, `sha512_fingerprint`,
+          `md5_fingerprint`, `cert_issue_date`, `cert_expiration_date`, `serial_number`,
+          `signature_algorithm`, `issuer`, `subject` (:406-410, :595-626). Every row is also
+          rendered as a markdown table in a Note (:689-728), and all rows are re-serialised
+          to CSV for the Artifact (:257-270).
         schema: null
         existing_model: null
-    - id: 3
-      method: POST
-      url: "https://transform.shadowserver.org/api2/reports/types"
-      parameters: []
-      pagination: none
-      purpose: List the report types available to the subscriber. Defined but never called by the connector (only in tests)
-      called_from:
-        - "src/shadowserver/api.py:138"
-      response:
-        format: json
-        description: |
-          Not read by the connector. A fixture exists in tests/fixtures/subscriptions.json.
-        schema: null
-        existing_model: null
+      data_types:
+        - type: artifact
+          condition: null
+          built_at: ["src/shadowserver/stix_transform.py:263"]
+        - type: ipv4-addr
+          condition: "row has ip / src_ip / dst_ip holding an IPv4 address"
+          built_at: ["src/shadowserver/stix_transform.py:496"]
+        - type: ipv6-addr
+          condition: "row has ip / src_ip / dst_ip holding an IPv6 address"
+          built_at: ["src/shadowserver/stix_transform.py:499"]
+        - type: domain-name
+          condition: "row has hostname"
+          built_at: ["src/shadowserver/stix_transform.py:513"]
+        - type: mac-addr
+          condition: "row has mac_address"
+          built_at: ["src/shadowserver/stix_transform.py:524"]
+        - type: autonomous-system
+          condition: "row has asn / src_asn / dst_asn"
+          built_at: ["src/shadowserver/stix_transform.py:486"]
+        - type: x509-certificate
+          condition: "row has cert_serial_number"
+          built_at: ["src/shadowserver/stix_transform.py:626"]
+        - type: vulnerability
+          condition: "row tag contains a CVE-* value"
+          built_at: ["src/shadowserver/stix_transform.py:468"]
+        - type: observed-data
+          condition: "at least one observable built from the row"
+          built_at: ["src/shadowserver/stix_transform.py:667"]
+        - type: report
+          condition: "at least one object_ref built from the rows"
+          built_at: ["src/shadowserver/stix_transform.py:312"]
+        - type: x-opencti-case-incident
+          condition: "SHADOWSERVER_CREATE_INCIDENT and at least one object_ref"
+          built_at: ["src/shadowserver/stix_transform.py:227"]
+        - type: note
+          condition: "one per row, when a Report or Case Incident exists"
+          built_at: ["src/shadowserver/stix_transform.py:724"]
+
+data_types:
+  - type: artifact
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: report
+    declared: true
+    produced: true
+    endpoints: [1, 2]
+  - type: x-opencti-case-incident
+    declared: true
+    produced: true
+    endpoints: [1, 2]
+  - type: note
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: ipv6-addr
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: mac-addr
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: autonomous-system
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: x509-certificate
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: vulnerability
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: observed-data
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: network-traffic
+    declared: false
+    produced: false
+    endpoints: []
+data_types_notes: |
+  All four types declared by the manifest (artifact, report, case incident, note) are built.
+  Built but not declared in the manifest: ipv4-addr, ipv6-addr, domain-name, mac-addr,
+  autonomous-system, x509-certificate, vulnerability and observed-data (the manifest only says
+  "internet scanning and threat data"; the README lists them, README.md:166-183).
+  network-traffic is listed in the README (README.md:145,183) but never built:
+  create_network_traffic (src/shadowserver/stix_transform.py:526-593) is never called, its call is
+  commented out (src/shadowserver/stix_transform.py:395-404) because of a merge error.
+  Report and Case Incident take their name, description and external reference from the
+  listing record (endpoint 1) and their object_refs from the CSV rows (endpoint 2).
+  The author identity "Shadowserver Connector" (src/shadowserver/stix_transform.py:344) and the
+  TLP markings (src/shadowserver/constants.py:13-28) are left out.
 
 state:
   stored: |
-    Managed by connectors_sdk ExternalImportConnector, not by the connector code: the
-    processor only reads `self.state.last_run` (a timezone-aware datetime of the last run) to
-    compute the lookback in days (src/shadowserver/dataprocessor.py:145-150). No report id or
-    per-report progress is stored.
+    `last_run` (ISO datetime, UTC) managed by connectors_sdk ExternalImportConnector at the end of
+    each run (connectors-sdk/connectors_sdk/connectors/external_import/external_import_connector.py:163),
+    e.g. {"last_run": "2026-12-02T10:00:00+00:00"}. The processor reads it to compute the number
+    of days to list: (now - last_run).days + SHADOWSERVER_LOOKBACK, or SHADOWSERVER_INITIAL_LOOKBACK
+    when absent. No report id is stored, so reports of the overlapping days are re-downloaded
+    and re-sent every run.
   references:
-    - "src/shadowserver/dataprocessor.py:147-149"
-    - "src/main.py:11-14"
+    - "src/shadowserver/dataprocessor.py:145-150"
+    - "src/shadowserver/dataprocessor.py:73-76"
 
 stix_data_provider:
   cursor:
     type: datetime
     rationale: |
-      The API is listed by day (one date per reports/list call), so the natural cursor is the
-      last fully listed day (a date / datetime truncated to the day). Today the connector
-      re-lists SHADOWSERVER_LOOKBACK extra days on every run because reports for a day can
-      appear late; the provider should keep this overlap (re-list from cursor - lookback)
-      and rely on idempotent STIX ids for de-duplication. Alternative: a dict
-      {last_day: date, seen_ids: [...]} over the overlap window to avoid re-emitting the same
-      report ids.
+      Listing is per calendar day, and reports keep appearing for recent days, hence the
+      re-listing of SHADOWSERVER_LOOKBACK extra days (src/shadowserver/dataprocessor.py:145-150).
+      A datetime (start of the last day fully listed, or last_run) keeps today's behaviour; to avoid
+      re-downloading reports of the overlap window the cursor could be a small object
+      {date: datetime, seen_ids: [report ids listed during the last lookback days]}.
   poll_new_ids:
     endpoints: [1]
     id_field: id
     next_cursor: |
       For each day from (cursor - SHADOWSERVER_LOOKBACK days), or (now - SHADOWSERVER_INITIAL_LOOKBACK
-      days) when cursor is None, up to today (UTC), call reports/list with date=YYYY-MM-DD
-      (and the reports/type filters); return the "id" of every descriptor. The next cursor is
-      today's date at the start of the poll.
+      days) on the first run, up to today, call reports/list with date=<day>, reports and type filters;
+      return the record ids not in seen_ids. Next cursor: today's date (and the ids listed for the
+      last lookback days).
   extract:
     endpoints: [2]
     description: |
-      GET https://dl.shadowserver.org/{id} and parse the CSV into rows. The descriptor
-      metadata (type, url, file, report) only comes from endpoint 1 and is not retrievable
-      from the id alone, so poll_new_ids must keep it (e.g. in a cache keyed by id, or by
-      encoding it in the id) for extract to return it.
+      GET https://dl.shadowserver.org/{id} returns the CSV of one report; parse it into rows.
+      The report metadata (type, url, file, report, timestamp) needed by the transform only comes
+      from the listing, so it must be carried from poll_new_ids to extract (cache keyed by id or a
+      composite id) since no API returns the metadata of one report by its id.
   native_data_model: |
-    ShadowserverReportDescriptor: id: str, report: str, type: str, file: str,
-      timestamp: date, url: str | None
-    ShadowserverReport: descriptor: ShadowserverReportDescriptor,
-      rows: list[dict[str, str | int | None]]  # CSV rows, columns depend on report type
-      (optionally raw_csv: bytes, to rebuild the Artifact from the original file)
+    ShadowserverReport:
+      meta: ShadowserverReportMeta {id: str, file: str, report: str, timestamp: date, type: str, url: str}
+      rows: list[dict[str, str | int | None]]   # CSV rows, columns depend on `type` (see reports.json)
   contract_gaps:
-    - "extract(id) needs metadata (type, url, file) that only reports/list returns; the download endpoint returns only the CSV."
-    - "reports/list is capped by limit=1000 per day with no pagination; reports beyond the cap are silently lost (src/shadowserver/api.py:84)."
-    - "Late-published reports require re-listing an overlap of SHADOWSERVER_LOOKBACK days on each poll, so ids can be emitted more than once unless the cursor tracks seen ids."
-    - "API and download errors are swallowed (None / b'') and indistinguishable from 'no report' (src/shadowserver/api.py:73-79, src/shadowserver/api.py:127-129, src/shadowserver/dataprocessor.py:83-85); the cursor advances anyway."
-    - "Report ids are download tokens; their lifetime / expiry on dl.shadowserver.org is unknown, which matters if extract is called long after poll_new_ids."
-    - "Parallel downloads (SHADOWSERVER_MAX_THREADS) are a connector concern, not part of the per-id contract."
+    - "Listing metadata (type, url, file, report) is required to build the Report/Case/Artifact but the download endpoint returns only the CSV: extract(id) needs metadata from poll_new_ids."
+    - "Listing is by calendar day with a fixed 1000-record limit and no pagination (src/shadowserver/api.py:84,104); a day with more reports would be silently truncated."
+    - "Reports for a past day can still appear later, so a pure date cursor needs an overlap window (SHADOWSERVER_LOOKBACK) and id deduplication."
+    - "Errors are swallowed (None / b'' returned, src/shadowserver/api.py:73-79,127-129): a failed listing looks like an empty day and a failed download like an empty report, so the cursor can advance past them."
+    - "Downloads are parallelised (SHADOWSERVER_MAX_THREADS) in the current collect(); the per-id contract would need the generic connector to parallelise extract calls."
 
 documentation:
   urls:
@@ -227,28 +344,28 @@ documentation:
       reachable: true
       access: public
       is_api_documentation: true
-    - url: https://www.shadowserver.org/
-      found_in: "README.md:30"
-      reachable: not_checked
-      access: public
-      is_api_documentation: false
     - url: https://www.shadowserver.org/what-we-do/network-reporting/get-reports/
       found_in: "README.md:44"
       reachable: not_checked
       access: public
       is_api_documentation: false
+    - url: https://www.shadowserver.org
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
   notes: |
-    The Reports-Query wiki page documents reports/list parameters (apikey, reports, date as a
-    single day or a "YYYY-MM-DD:YYYY-MM-DD" range, type, limit) and download via
-    dl.shadowserver.org/<id>; it does not describe the HMAC2 signature, pagination or rate
-    limits. reports.json is a JSON schema of report types and their CSV columns, usable to
-    type the CSV rows per report type.
+    The wiki documents reports/list (apikey, reports, date as a day or a range
+    YYYY-MM-DD:YYYY-MM-DD, type, limit) and the download base https://dl.shadowserver.org/{id};
+    it says reports/download is deprecated (removed 2026-03-01) and that the module is limited to
+    members of the reports group. It does not mention the HMAC2 header nor pagination for
+    reports/list (a `page` parameter exists only for reports/query). reports.json is a data
+    dictionary of report types and their CSV columns, usable to type the native rows per report type.
 
 open_questions:
-  - "reports/list accepts a date range (YYYY-MM-DD:YYYY-MM-DD) per the wiki; could one call replace the per-day loop, and how does limit then apply?"
-  - "Is there any pagination or a way to get more than 'limit' reports per day for large subscribers?"
-  - "How long are the dl.shadowserver.org download ids valid?"
-  - "How late can a report for a given day be published (to size the re-list overlap, today SHADOWSERVER_LOOKBACK=3 days)?"
-  - "The connector maps SHADOWSERVER_REPORT_NAMES to 'reports' and SHADOWSERVER_REPORT_TYPES to 'type'; the wiki describes 'reports' as report types and 'type' as a single type: check the intended semantics and whether 'type' accepts a list."
-  - "Rate limits of the API and of the download host are not documented in the code or the wiki page."
-  - "The HMAC2 signing scheme is only known from the code; the API documentation page that describes it was not found."
+  - Does reports/list paginate or return more than `limit` records? The connector never handles a day with more than 1000 reports.
+  - "Can the listing be done in one call with a date range (YYYY-MM-DD:YYYY-MM-DD, per the wiki)? The connector's validate_date_format rejects ranges (src/shadowserver/utils.py:31-45)."
+  - "How long does a dl.shadowserver.org/{id} link stay valid? It needs no credential; if ids expire, extract cannot be retried later."
+  - How late can a report appear for a given day (is the 3-day overlap enough)?
+  - Is there an API returning the metadata of one report from its id (needed to make extract self-sufficient)?
+  - "Should reports/types (src/shadowserver/api.py:131-138, defined but unused) be used to validate SHADOWSERVER_REPORT_TYPES?"

@@ -1,4 +1,4 @@
-schema_version: 1
+schema_version: 3
 connector:
   name: cybersixgill
   path: external-import/cybersixgill
@@ -7,14 +7,45 @@ connector:
   summary: >-
     Consumes the Cybersixgill Darkfeed stream (STIX 2.1 indicators of IOCs
     extracted from deep and dark web sources) through the vendor SDK
-    sixgill-clients, and re-builds each indicator as observables, indicators and
-    based-on relationships (file hashes, IPv4, domains, URLs).
+    sixgill-clients, acknowledging each batch with a commit, and re-builds each
+    indicator as observables (file hashes, IPv4, domains, URLs), indicators and
+    based-on relationships.
+
+manifest:
+  title: Cybersixgill
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: "IOCs automatically extracted from Cybersixgill's underground web sources (Darkfeed)"
+    - type: campaign
+      as_stated: "covering adversary campaigns and dark web threat intelligence (short_description; reads as a topic rather than an object type)"
+
+access_category:
+  primary: queue
+  patterns: [queue]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    The connector sends no date, offset or token: it calls
+    SixgillFeedClient.get_bundle() (src/cybersixgill/client.py:50) and then
+    commit_indicators() (src/cybersixgill/client.py:54). The read position is
+    kept by Cybersixgill per client/channel and advanced by the commit, so a
+    committed batch is not returned again: this is the queue pattern. The only
+    local state (latest_pulse_timestamp, src/cybersixgill/importer.py:28,88-94)
+    is written but never read to drive the fetch. No per-id call exists in the
+    connector code; the SDK surface used is only get_bundle and
+    commit_indicators.
 
 client:
   library: "sixgill-clients (vendor SDK, SixgillFeedClient)"
   library_version: "0.2.27 (src/requirements.txt:2)"
   wrapper: "src/cybersixgill/client.py:24"
-  retries: "none in the connector code; any exception aborts the run and is logged (src/cybersixgill/core.py:108-111). Behaviour inside the SDK is unknown."
+  retries: "none in the connector code; any exception aborts the run and is only logged (src/cybersixgill/core.py:108-111). Behaviour inside the SDK is unknown."
   timeouts: "none set by the connector (src/cybersixgill/client.py:34-41); SDK defaults unknown"
   rate_limiting: "none in the connector code; README only advises increasing CONNECTOR_DURATION_PERIOD on rate limits (README.md:194)"
   proxy: "none configured by the connector; SDK behaviour unknown"
@@ -32,9 +63,10 @@ authentication:
     internally. The connector never builds a request itself, so the token URL,
     grant type and header are not visible in the code (README.md:155-157 only
     says "Authenticates with Cybersixgill API using Client ID and Client
-    Secret"). A hard-coded channel id CHANNEL_ID (src/cybersixgill/utils/constants.py:14)
-    identifies the OpenCTI integration channel and is sent with the requests.
-    Mechanism inferred from the client id/secret pair; exact flow unknown.
+    Secret"). A hard-coded channel id CHANNEL_ID
+    (src/cybersixgill/utils/constants.py:14) identifies the integration channel
+    and is given to the SDK. Mechanism inferred from the client id/secret pair;
+    exact flow unknown.
   secret_settings: [CYBERSIXGILL_CLIENT_ID, CYBERSIXGILL_CLIENT_SECRET]
   references:
     - "src/cybersixgill/settings.py:44"
@@ -53,7 +85,7 @@ settings:
     reference: "src/cybersixgill/settings.py:47"
   - name: CYBERSIXGILL_FETCH_SIZE
     default: 2000
-    purpose: bulk_size of SixgillFeedClient, number of indicators returned by one get_bundle call (one call per run)
+    purpose: bulk_size of SixgillFeedClient, maximum number of indicators returned by the single get_bundle call of a run
     reference: "src/cybersixgill/settings.py:62"
   - name: CONNECTOR_DURATION_PERIOD
     default: PT5M
@@ -73,7 +105,7 @@ settings:
     reference: "src/cybersixgill/settings.py:54"
   - name: CYBERSIXGILL_ENABLE_RELATIONSHIPS
     default: true
-    purpose: Transform only, create based-on relationships (does not drive the call)
+    purpose: "Meant to toggle based-on relationships, but stored only (src/cybersixgill/builder.py:81) and never checked: relationships are built whenever both an observable and an indicator exist (src/cybersixgill/builder.py:155)"
     reference: "src/cybersixgill/settings.py:58"
 
 endpoints:
@@ -89,15 +121,16 @@ endpoints:
       pagination: other
       purpose: |
         Fetch the next batch of Darkfeed indicators not yet committed by this
-        client. The position in the stream is kept server side; no date or offset
-        is sent by the connector.
+        client. The position in the stream is kept server side; no date or
+        offset is sent by the connector. One call per run.
+      access_pattern: queue
       called_from: ["src/cybersixgill/client.py:50"]
       response:
         format: stix_bundle
         description: |
           A STIX bundle as a dict; the connector reads raw_response["objects"]
-          (src/cybersixgill/client.py:52) and keeps the objects accepted by the SDK
-          helper sixgill_utils.is_indicator. For each kept indicator it reads:
+          (src/cybersixgill/client.py:52) and keeps the objects accepted by the
+          SDK helper sixgill_utils.is_indicator. For each kept indicator it reads:
           pattern (parsed with a regex into file MD5/SHA-1/SHA-256, url,
           ipv4-addr, domain-name values, src/cybersixgill/client.py:68-101),
           modified (format %Y-%m-%dT%H:%M:%S.%fZ, src/cybersixgill/importer.py:66,89-91),
@@ -105,8 +138,13 @@ endpoints:
           sixgill_actor, sixgill_feedid, sixgill_feedname, sixgill_source,
           sixgill_severity, sixgill_posttitle, sixgill_postid, author_name
           (src/cybersixgill/builder.py:87,107,147-153,207-215,228-231). It pops
-          object_marking_refs (src/cybersixgill/importer.py:123, KeyError if absent).
-          The STIX id of each indicator is never read by the connector.
+          object_marking_refs (src/cybersixgill/importer.py:123, KeyError if
+          absent). The STIX id of each indicator is never read. The objects are
+          not forwarded as is: they are re-built as new STIX objects.
+          A pattern whose object type is not in opencti_mapping
+          (src/cybersixgill/client.py:15-21, e.g. ipv6-addr) makes
+          indicator_type None and raises AttributeError at
+          src/cybersixgill/client.py:79, after the batch was already committed.
         schema: |
           {
             "type": "bundle",
@@ -117,7 +155,7 @@ endpoints:
                 "created": "...", "modified": "2026-11-03T10:00:01.123Z",
                 "valid_from": "...", "pattern": "[file:hashes.MD5 = '...']",
                 "labels": ["..."], "revoked": false, "description": "...",
-                "object_marking_refs": ["..."],
+                "object_marking_refs": ["..."], "author_name": "...",
                 "sixgill_confidence": 0, "sixgill_severity": 0,
                 "sixgill_actor": "...", "sixgill_feedid": "...",
                 "sixgill_feedname": "...", "sixgill_source": "...",
@@ -126,6 +164,42 @@ endpoints:
             ]
           }
         existing_model: null
+      data_types:
+        - type: file
+          condition: "CYBERSIXGILL_CREATE_OBSERVABLES, pattern on file:hashes.MD5 / SHA-1 / SHA-256"
+          built_at:
+            - "src/cybersixgill/builder.py:131"
+            - "src/cybersixgill/utils/observables.py:103"
+        - type: ipv4-addr
+          condition: "CYBERSIXGILL_CREATE_OBSERVABLES, pattern on ipv4-addr"
+          built_at:
+            - "src/cybersixgill/builder.py:131"
+            - "src/cybersixgill/utils/observables.py:51"
+        - type: domain-name
+          condition: "CYBERSIXGILL_CREATE_OBSERVABLES, pattern on domain-name / domain"
+          built_at:
+            - "src/cybersixgill/builder.py:131"
+            - "src/cybersixgill/utils/observables.py:69"
+        - type: url
+          condition: "CYBERSIXGILL_CREATE_OBSERVABLES, pattern on url"
+          built_at:
+            - "src/cybersixgill/builder.py:131"
+            - "src/cybersixgill/utils/observables.py:89"
+        - type: indicator
+          condition: CYBERSIXGILL_CREATE_INDICATORS
+          built_at:
+            - "src/cybersixgill/builder.py:142"
+            - "src/cybersixgill/utils/__init__.py:151"
+        - type: relationship
+          condition: "based-on indicator -> observable, when both CYBERSIXGILL_CREATE_OBSERVABLES and CYBERSIXGILL_CREATE_INDICATORS are true (CYBERSIXGILL_ENABLE_RELATIONSHIPS is ignored)"
+          built_at:
+            - "src/cybersixgill/builder.py:156"
+            - "src/cybersixgill/utils/__init__.py:182"
+        - type: identity
+          condition: "organization named after the indicator author_name, when present and different from the Cybersixgill author"
+          built_at:
+            - "src/cybersixgill/builder.py:92"
+            - "src/cybersixgill/utils/__init__.py:109"
     - id: 2
       method: unknown
       url: "unknown (SDK SixgillFeedClient.commit_indicators)"
@@ -134,9 +208,10 @@ endpoints:
       purpose: |
         Acknowledge the batch returned by get_bundle so that the next get_bundle
         returns the following indicators. Called right after get_bundle, before
-        the indicators are transformed and sent to OpenCTI
+        the indicators are parsed, transformed and sent to OpenCTI
         (src/cybersixgill/client.py:54), so a failure later in the run loses the
-        batch.
+        batch (at-most-once).
+      access_pattern: queue
       called_from: ["src/cybersixgill/client.py:54"]
       response:
         format: other
@@ -144,6 +219,58 @@ endpoints:
           Return value ignored by the connector.
         schema: null
         existing_model: null
+      data_types: []
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: campaign
+    declared: true
+    produced: false
+    endpoints: []
+  - type: file
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: url
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  The manifest only speaks of "IOCs" (mapped to indicator) and of "adversary
+  campaigns", which reads as a topic: no campaign object is ever built.
+  The observables (file, ipv4-addr, domain-name, url) and the based-on
+  relationships are built but not named in the manifest (the README lists them,
+  README.md:143-151).
+  ipv6-addr and hostname (pycti CustomObservableHostname) factories exist
+  (src/cybersixgill/builder.py:54,56, src/cybersixgill/utils/observables.py:60,80)
+  but are unreachable: the pattern parser only emits FileHash-*, URL, IPv4 and
+  domain (src/cybersixgill/client.py:15-21,79-101); an ipv6-addr pattern even
+  crashes the run (src/cybersixgill/client.py:78-79). The README claims
+  IPv6-Addr observables (README.md:147,167), which the code does not produce.
+  The relationship is a based-on between two objects built from the same
+  indicator (src/cybersixgill/builder.py:155-159). The identity listed is the
+  per-indicator author (author_name, src/cybersixgill/builder.py:87-92), not the
+  fixed Cybersixgill author (src/cybersixgill/core.py:59-60), which is left to
+  the generic connector.
 
 state:
   stored: |
@@ -163,7 +290,7 @@ state:
 
 stix_data_provider:
   cursor:
-    type: "None (server-side cursor); optionally datetime of last modified for observability"
+    type: "None (server-side cursor); optionally datetime of last modified, for observability only"
     rationale: |
       The SDK keeps the stream position on the Cybersixgill side, per client and
       channel, and advances it with commit_indicators. The connector sends no
@@ -176,10 +303,10 @@ stix_data_provider:
     endpoints: [1, 2]
     id_field: "STIX id of each indicator object (objects[].id); not read by today's code"
     next_cursor: |
-      Max (or last, as today) "modified" of the indicators returned by
-      get_bundle, parsed with %Y-%m-%dT%H:%M:%S.%fZ; unchanged when the batch is
-      empty. The actual advance is commit_indicators, which should be called only
-      once the batch is safely kept (ideally after the bundles are sent).
+      Max "modified" of the indicators returned by get_bundle (today: the last
+      one), parsed with %Y-%m-%dT%H:%M:%S.%fZ; unchanged when the batch is
+      empty. The actual advance is commit_indicators, which should be called
+      only once the batch is safely kept (ideally after the bundles are sent).
   extract:
     endpoints: []
     description: |
@@ -211,12 +338,12 @@ stix_data_provider:
     building (src/cybersixgill/importer.py:110-114) are pure and belong to the
     transform step.
   contract_gaps:
-    - Stream semantics with a server-side cursor; poll_new_ids is not idempotent, calling get_bundle again without commit returns the same batch, and commit is irreversible.
-    - commit_indicators acknowledges the batch before it is processed; the provider needs a hook to commit only after the transform/send succeeded, which the per-id contract does not offer.
-    - No per-id fetch endpoint; extract must reuse data cached by poll_new_ids.
-    - Local cursor has no effect on the query, so resetting the connector state does not replay data.
-    - One batch of at most CYBERSIXGILL_FETCH_SIZE indicators per run; backlog drains only over successive runs.
-    - All HTTP details (URLs, auth flow, retries, timeouts) are hidden in the vendor SDK.
+    - "Queue semantics with a server-side cursor: poll_new_ids is not idempotent; get_bundle without commit returns the same batch, and commit is irreversible."
+    - "commit_indicators acknowledges the batch before it is processed; the provider needs a hook to commit only after transform/send succeeded, which the per-id contract does not offer."
+    - "No per-id fetch endpoint; extract must reuse data cached by poll_new_ids."
+    - "Local cursor has no effect on the query, so resetting the connector state does not replay data."
+    - "One batch of at most CYBERSIXGILL_FETCH_SIZE indicators per run; a backlog drains only over successive runs."
+    - "All HTTP details (URLs, auth flow, retries, timeouts) are hidden in the vendor SDK."
 
 documentation:
   urls:
@@ -239,7 +366,8 @@ documentation:
     README.md:232 states the API documentation requires customer access; no API
     documentation URL is given. The endpoints are only reachable through the
     sixgill-clients SDK (PyPI package), whose source would document the URLs,
-    the auth flow and the commit semantics.
+    the auth flow and the commit semantics. The portal URL is only used to build
+    external references, never called.
 
 open_questions:
   - Which HTTP endpoints, methods and auth flow do SixgillFeedClient.get_bundle and commit_indicators use (check the sixgill-clients 0.2.27 source)?
@@ -247,6 +375,8 @@ open_questions:
   - Is the stream position kept per client_id, per channel_id, or both? Can it be reset or rewound?
   - Does the Darkfeed API offer a date filter or a per-id lookup that would allow a real datetime cursor and an extract endpoint?
   - What does sixgill_utils.is_indicator filter out, and what other object types does the bundle contain?
+  - Can the Darkfeed contain ipv6-addr or other pattern types (they currently crash the parser at src/cybersixgill/client.py:79)?
   - Are indicators returned in modified order? Today's state stores the last one, not the max.
   - Is it acceptable to move commit_indicators after the OpenCTI send, changing today's at-most-once behaviour to at-least-once?
+  - Should CYBERSIXGILL_ENABLE_RELATIONSHIPS be honoured in the rewrite (ignored today)?
   - Can the hard-coded CHANNEL_ID be kept as is in the rewrite (is it tied to the OpenCTI integration)?

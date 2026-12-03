@@ -1,4 +1,4 @@
-schema_version: 1
+schema_version: 3
 connector:
   name: s3
   path: external-import/s3
@@ -8,9 +8,38 @@ connector:
   provider_class: S3StixDataProvider
   summary: >-
     Lists the JSON files of one or more prefixes of an S3 bucket, downloads them,
-    parses each as a STIX 2.1 bundle carrying Accenture ACTI custom x_* fields
-    (vulnerabilities, indicators, malware, notes...), maps them to OpenCTI fields and
-    sends one bundle per file, then deletes the file from the bucket by default.
+    parses each as a STIX 2.1 bundle carrying Accenture ACTI custom x_* fields,
+    maps those fields to OpenCTI properties, adds Title / Analysis / History notes and
+    credit identities, sends one bundle per file, then deletes the file from the bucket
+    by default.
+
+manifest:
+  title: S3
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Other]
+  solution_categories: ["Import, Export & Sharing"]
+  declared_data_types: []
+  # The manifest only says "STIX 2.1 bundles and threat intelligence files"
+  # (__metadata__/connector_manifest.json:4-5): no STIX type is named.
+
+access_category:
+  primary: queue
+  patterns: [queue, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/s3.py:1010"
+  refresh: null
+  rationale: |
+    The bucket is used as a queue: each run lists what is left under each prefix
+    (ListObjectsV2, src/s3.py:982-997), downloads every listed file by its key
+    (GetObject, src/s3.py:1008-1012, src/s3.py:1197-1200) and deletes it once its
+    bundle was sent (DeleteObject, src/s3.py:1014-1016, src/s3.py:1276-1280), or when
+    it holds no valid STIX content (src/s3.py:1292-1297). The read position is kept
+    by the source itself (what was processed is gone), the connector state holds no
+    position (src/s3.py:1077-1140). With S3_DELETE_AFTER_IMPORT=false the same 1000
+    oldest files are processed again on every run (README.md:24): there is no
+    client-side high-water mark. GetObject is a true lookup by id (the object key).
 
 client:
   library: boto3
@@ -18,14 +47,14 @@ client:
   wrapper: null
   retries: >-
     none in the connector code; boto3 client created without a botocore Config
-    (src/s3.py:245-251), so botocore default retry behaviour applies. A failed run
-    stops and the next scheduled run starts over (src/s3.py:1151-1161, README.md:30).
+    (src/s3.py:245-251), so botocore default retries apply. A failed run stops and
+    the next scheduled run starts over (src/s3.py:1151-1161, README.md:30).
   timeouts: "none configured, botocore defaults (src/s3.py:245-251); timeouts mapped to ProviderApiTimeoutError (src/s3_errors.py:86-89)"
   rate_limiting: >-
     none client-side; downloads run in parallel with 8 threads
     (src/s3.py:72, src/s3.py:1197-1200); S3 throttling codes mapped to
     ProviderApiRateLimitError (src/s3_errors.py:37-43, src/s3_errors.py:57-58)
-  proxy: none (not configured, src/s3.py:245-251)
+  proxy: "none configured (src/s3.py:245-251)"
   ssl_verification: "not configured, boto3 default (src/s3.py:245-251)"
   references:
     - "src/s3.py:245"
@@ -38,10 +67,10 @@ authentication:
   mechanism: aws_keys
   details: >-
     Static AWS access key id and secret access key passed to boto3.client("s3", ...)
-    together with region_name and an optional endpoint_url (src/s3.py:217-220,
-    src/s3.py:245-251). No session token setting. Missing / rejected credentials are
-    mapped to ProviderApiAuthenticationError (src/s3_errors.py:28-35, src/s3_errors.py:55-56,
-    src/s3_errors.py:80-84).
+    with region_name and an optional endpoint_url (src/s3.py:217-220,
+    src/s3.py:245-251). No session token setting. Missing or rejected credentials are
+    mapped to ProviderApiAuthenticationError (src/s3_errors.py:28-35,
+    src/s3_errors.py:55-56, src/s3_errors.py:80-84).
   secret_settings: [S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY]
   references:
     - "src/settings.py:51"
@@ -78,13 +107,25 @@ settings:
     default: "true"
     purpose: >-
       Delete each file after its bundle is sent (DeleteObject). This is what moves the
-      connector forward: with false, the same 1000 oldest files are reprocessed every run
-      (README.md:24)
+      connector forward: with false, the same 1000 oldest files are reprocessed every
+      run (README.md:24)
     reference: "src/settings.py:108"
   - name: S3_ATTACH_ORIGINAL_FILE
     default: "false"
     purpose: Keep the raw file content to attach it to vulnerabilities (does not change the calls)
     reference: "src/settings.py:104"
+  - name: S3_NO_SPLIT_BUNDLES
+    default: "true"
+    purpose: Send each bundle without splitting (platform side, does not change the S3 calls)
+    reference: "src/settings.py:115"
+  - name: S3_AUTHOR
+    default: null
+    purpose: Author organization added as created_by_ref when an object has none (platform side)
+    reference: "src/settings.py:75"
+  - name: S3_MARKING
+    default: "TLP:GREEN"
+    purpose: Default marking added when an object has none (platform side)
+    reference: "src/settings.py:82"
   - name: CONNECTOR_DURATION_PERIOD
     default: PT30S
     purpose: Interval between two polls of the bucket
@@ -105,9 +146,10 @@ endpoints:
         - "Prefix=<one of S3_BUCKET_PREFIXES>"
       pagination: cursor_token
       purpose: >-
-        List every object of a prefix (boto3 paginator, continuation token, 1000 keys
-        per page). The whole prefix is read every run, only the MAX_FILES_PER_RUN=1000
-        oldest (LastModified, Key) entries are kept.
+        List every object left under a prefix (boto3 paginator, continuation token,
+        1000 keys per page). The whole prefix is read every run; only the
+        MAX_FILES_PER_RUN=1000 oldest (LastModified, Key) entries are kept.
+      access_pattern: queue
       called_from:
         - "src/s3.py:982"
         - "src/s3.py:987"
@@ -117,9 +159,12 @@ endpoints:
         description: |
           S3 ListObjectsV2 result, exposed by boto3 as dicts. The connector reads
           page["Contents"][*]["Key"] and ["LastModified"] (datetime) only
-          (src/s3.py:988, src/s3.py:996, src/s3.py:1203-1204).
+          (src/s3.py:988, src/s3.py:996, src/s3.py:1203-1204). It returns keys, not
+          records, and has no server-side date filter: it is the "what is left in the
+          queue" listing, the position being kept by the deletions of endpoint 3.
         schema: null
         existing_model: null
+      data_types: []
     - id: 2
       method: GET
       url: "GetObject on {S3_ENDPOINT_URL or Amazon S3 in S3_REGION}/{S3_BUCKET_NAME}/{Key}"
@@ -128,6 +173,7 @@ endpoints:
         - "Key=<object key from endpoint 1>"
       pagination: none
       purpose: Download the content of one file (8 in parallel)
+      access_pattern: lookup_by_id
       called_from:
         - "src/s3.py:1010"
         - "src/s3.py:1199"
@@ -135,16 +181,19 @@ endpoints:
         format: stix_bundle
         description: |
           Raw bytes (Body.read()) of a JSON STIX 2.1 bundle; files that are not valid
-          JSON are skipped (src/s3.py:569-578). The connector reads "objects" and on each
-          object: id, type, name, created, modified, pattern, identity_class, x_mitre_id,
-          external_references[].url, labels, relationship_type, source_ref, target_ref,
-          object_refs, start_time, stop_time, and the custom keys x_severity, x_alias,
-          x_title, x_analysis, x_cvss_v2, x_cvss_v2_vector, x_cvss_v2_temporal_score,
-          x_cvss_v3, x_cvss_v3_vector, x_cvss_v3_temporal_score, x_wormable, x_zero_day,
-          x_notable_vuln, x_and_prior_versions, x_cwe, x_first_seen_active, x_description,
+          JSON are skipped (src/s3.py:569-578). The connector reads "objects" and on
+          each object: id, type, name, created, modified, pattern, identity_class,
+          x_mitre_id, external_references[].url, labels, relationship_type, source_ref,
+          target_ref, object_refs, start_time, stop_time, and the custom keys
+          x_severity, x_alias, x_title, x_analysis, x_cvss_v2, x_cvss_v2_vector,
+          x_cvss_v2_temporal_score, x_cvss_v3, x_cvss_v3_vector,
+          x_cvss_v3_temporal_score, x_wormable, x_zero_day, x_notable_vuln,
+          x_and_prior_versions, x_cwe, x_first_seen_active, x_description,
           x_history[] (timestamp, comment), x_acti_uuid, x_product, x_credit
           (src/s3.py:30-53, src/s3.py:580-946). x_severity is an int 1-5 on
-          vulnerabilities and "high"/"medium"/"low" on other objects (src/s3.py:666-687).
+          vulnerabilities and "high"/"medium"/"low" on other objects
+          (src/s3.py:666-687). The objects are forwarded after mapping; relationships
+          whose source or target is not in the file are dropped (src/s3.py:927-945).
         schema: |
           {
             "type": "bundle",
@@ -153,12 +202,54 @@ endpoints:
               {"type": "vulnerability", "id": "vulnerability--...", "name": "CVE-...",
                "created": "...", "modified": "...", "x_acti_uuid": "...",
                "x_severity": 4, "x_title": "...", "x_analysis": "...",
-               "x_history": [{"timestamp": "...", "comment": "..."}], "x_alias": "..." },
+               "x_history": [{"timestamp": "...", "comment": "..."}],
+               "x_alias": "...", "x_credit": "..."},
               {"type": "relationship", "relationship_type": "related-to",
                "source_ref": "vulnerability--...", "target_ref": "software--..."}
             ]
           }
         existing_model: null
+      data_types:
+        - type: vulnerability
+          condition: forwarded from the file (expected type, standard id rewritten)
+          built_at: ["src/s3.py:307", "src/s3.py:554", "src/s3.py:666", "src/s3.py:946"]
+        - type: indicator
+          condition: forwarded from the file (expected type, standard id rewritten)
+          built_at: ["src/s3.py:317", "src/s3.py:554", "src/s3.py:946"]
+        - type: malware
+          condition: forwarded from the file (expected type, standard id rewritten)
+          built_at: ["src/s3.py:315", "src/s3.py:554", "src/s3.py:946"]
+        - type: infrastructure
+          condition: forwarded from the file (expected type, standard id rewritten)
+          built_at: ["src/s3.py:309", "src/s3.py:554", "src/s3.py:946"]
+        - type: course-of-action
+          condition: forwarded from the file (expected type, standard id rewritten)
+          built_at: ["src/s3.py:313", "src/s3.py:554", "src/s3.py:946"]
+        - type: software
+          condition: forwarded from the file (expected as target of related-to / remediated-by relationships)
+          built_at: ["src/s3.py:899", "src/s3.py:911", "src/s3.py:922", "src/s3.py:946"]
+        - type: identity
+          condition: >-
+            forwarded from the file (standard id rewritten, src/s3.py:311), and built
+            as an individual for each object with x_credit
+          built_at: ["src/s3.py:311", "src/s3.py:869"]
+        - type: relationship
+          condition: >-
+            forwarded from the file (related-to vulnerability->software turned into
+            "has", remediated-by into "remediates", ids regenerated), and built as
+            related-to between an object and its x_credit identity
+          built_at: ["src/s3.py:540", "src/s3.py:895-925", "src/s3.py:877"]
+        - type: note
+          condition: >-
+            built from x_title, x_analysis and x_history when x_acti_uuid is present
+            (not for vulnerabilities superseded by a newer platform version); notes
+            present in the file are forwarded with rewritten object_refs
+          built_at: ["src/s3.py:741", "src/s3.py:763", "src/s3.py:797", "src/s3.py:549"]
+        - type: unknown
+          condition: >-
+            any other type in the file is forwarded as is; the code does not restrict
+            the types of the bundle
+          built_at: ["src/s3.py:946"]
     - id: 3
       method: DELETE
       url: "DeleteObject on {S3_ENDPOINT_URL or Amazon S3 in S3_REGION}/{S3_BUCKET_NAME}/{Key}"
@@ -167,8 +258,9 @@ endpoints:
         - "Key=<object key>"
       pagination: none
       purpose: >-
-        Delete a file once its bundle was sent, or when it has no valid STIX content,
-        when S3_DELETE_AFTER_IMPORT is true
+        Acknowledge a file: delete it once its bundle was sent, or when it has no valid
+        STIX content, when S3_DELETE_AFTER_IMPORT is true
+      access_pattern: queue
       called_from:
         - "src/s3.py:1016"
         - "src/s3.py:1280"
@@ -179,12 +271,63 @@ endpoints:
           Empty DeleteObject response; nothing is read.
         schema: null
         existing_model: null
+      data_types: []
+
+data_types:
+  - type: vulnerability
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: indicator
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: malware
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: infrastructure
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: course-of-action
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: software
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: note
+    declared: false
+    produced: true
+    endpoints: [2]
+data_types_notes: |
+  The manifest declares no STIX type, only "STIX 2.1 bundles and threat intelligence
+  files" (__metadata__/connector_manifest.json:4-5), so every type is "built but not
+  declared". The payload is a STIX bundle forwarded after mapping: the types listed
+  are those the code expects and handles (generate_standard_id, src/s3.py:304-319;
+  rewrite_stix_ids, src/s3.py:516-567; relationship rewrites with "software" targets,
+  src/s3.py:895-925); any other type in the file is forwarded unchanged
+  (src/s3.py:946). Objects built by the connector itself, all derived from the
+  objects of the file: Title / Analysis / History notes (src/s3.py:736-812), the
+  x_credit individual identity and its related-to relationship (src/s3.py:867-892).
+  The author organization (S3_AUTHOR, src/s3.py:1344-1374) and the default TLP
+  marking (src/s3.py:187-233) are left out as generic additions.
 
 state:
   stored: |
-    No position in the source. The state holds only key "pending_works", a list of
-    the OpenCTI works sent by previous runs and not yet complete, used to delay the
-    next run until they are ingested (src/s3.py:77, src/s3.py:1077-1140). Example:
+    No position in the source. The state holds only the key "pending_works", the
+    OpenCTI works sent by previous runs and not yet complete, used to delay the next
+    run until they are ingested (src/s3.py:77, src/s3.py:1077-1140). Example:
     {"pending_works": [{"work_id": "...", "processed": 0,
                         "progress_at": "2026-12-03T10:00:00+00:00"}]}
     Progress through the bucket is implicit: processed files are deleted.
@@ -196,15 +339,16 @@ state:
 
 stix_data_provider:
   cursor:
-    type: "dict[str, tuple[datetime, str]]  (per prefix: LastModified, Key of the last file polled)"
+    type: "dict[str, tuple[datetime, str]] (per prefix: LastModified, Key of the last file polled)"
     rationale: |
-      S3 has no server-side date filter: every poll must list the whole prefix
-      (endpoint 1). The connector already orders files by (LastModified, Key)
-      (src/s3.py:996, src/s3.py:1213), so the last pair polled per prefix is a natural
-      high-water mark that also works when S3_DELETE_AFTER_IMPORT is false (today
-      that mode reprocesses the same 1000 files forever, README.md:24). When deletion
-      stays enabled the cursor is redundant but harmless. A plain datetime would lose
-      files sharing the same LastModified second, hence the key tie-breaker.
+      S3 has no server-side date filter: every poll lists the whole prefix
+      (endpoint 1). With deletion enabled (the default) the bucket itself is the
+      position and the cursor is redundant but harmless. The connector already orders
+      files by (LastModified, Key) (src/s3.py:996, src/s3.py:1213), so the last pair
+      polled per prefix is a natural high-water mark that also makes
+      S3_DELETE_AFTER_IMPORT=false progress (today it reprocesses the same 1000 files
+      forever, README.md:24). A plain datetime would lose files sharing the same
+      LastModified, hence the key tie-breaker.
   poll_new_ids:
     endpoints: [1]
     id_field: "Key (S3 object key, prefix included)"
@@ -217,8 +361,8 @@ stix_data_provider:
     endpoints: [2]
     description: |
       GetObject on the key, read the body, json.loads it (None / skipped when it is
-      not valid JSON). Keep the raw bytes when S3_ATTACH_ORIGINAL_FILE is true and
-      the key / LastModified for ordering and the file attachment name.
+      not valid JSON). Keep the raw bytes when S3_ATTACH_ORIGINAL_FILE is true, and
+      the key / LastModified for ordering and the attachment name.
   native_data_model: |
     S3BundleFile:
       key: str
@@ -226,25 +370,26 @@ stix_data_provider:
       last_modified: datetime
       raw_content: bytes | None      # only when attach_original_file
       bundle: dict | None            # parsed STIX 2.1 bundle, None if invalid JSON
-    Optionally a pydantic AcctiStixObject model for the x_* custom fields listed in
+    Optionally a pydantic model of the ACTI custom x_* fields listed in
     src/s3.py:30-53.
   contract_gaps:
     - >-
-      Deletion after import (endpoint 3, src/s3.py:1276-1297) is a write side effect
-      that must happen only after the bundle is sent; it fits neither poll_new_ids nor
-      extract and needs an acknowledge / post-send hook in the generic connector.
+      Deletion after import (endpoint 3, src/s3.py:1276-1297) is a queue
+      acknowledgement that must happen only after the bundle is sent; it fits neither
+      poll_new_ids nor extract and needs an acknowledge / post-send hook in the
+      generic connector.
     - >-
       Cross-file version resolution (resolve_versions, src/s3.py:340-387) merges all
-      versions of an entity found in the batch: the transform needs the whole batch of
-      extracted files, not one id at a time.
+      versions of an entity found in the batch: the transform needs the whole batch
+      of extracted files, not one id at a time.
     - >-
       supersede_outdated_vulnerabilities (src/s3.py:444-513) queries the OpenCTI
       platform (helper.api.vulnerability.list) during the transform, and note ids
       depend on the platform `created` (src/s3.py:257-301): the transform is not pure.
     - >-
       Runs are gated on the completion of the previous OpenCTI works (pending_works
-      state, src/s3.py:1077-1125, src/s3.py:1182-1187); this is connector-level
-      orchestration outside the provider contract.
+      state, src/s3.py:1077-1125, src/s3.py:1182-1187): connector-level orchestration
+      outside the provider contract.
     - >-
       One OpenCTI work per prefix (src/s3.py:1237-1319) and all bundles built before
       the first is sent (fail-fast, src/s3.py:1223-1235).
@@ -253,8 +398,8 @@ stix_data_provider:
       overwritten under the same key gets a new LastModified and is polled again
       under the same id.
     - >-
-      Ids are per batch capped at 1000 per prefix and the whole batch is held in
-      memory (src/s3.py:70-71).
+      At most 1000 files per prefix per run and the whole batch is held in memory
+      (src/s3.py:70-71).
 
 documentation:
   urls:
@@ -275,16 +420,16 @@ documentation:
 
 open_questions:
   - >-
-    Who produces the files and what is their exact schema? The code hints at Accenture
-    (src/s3.py:571, prefixes ACI_TI / ACI_Vuln, x_acti_uuid) but no format spec is
-    referenced; a sample file or the producer documentation is needed to write the
-    native model.
+    Who produces the files and what is their exact schema and set of STIX types? The
+    code hints at Accenture (src/s3.py:571, prefixes ACI_TI / ACI_Vuln, x_acti_uuid)
+    but no format spec is referenced; a sample file or the producer documentation is
+    needed to write the native model and fix the produced types.
   - >-
-    Must the rewrite keep deleting files from the bucket (default true), and if so where
-    does the acknowledge step live in the generic connector?
+    Must the rewrite keep deleting files from the bucket (default true), and if so
+    where does the acknowledge step live in the generic connector?
   - >-
-    Can a producer overwrite a key or upload a file with an older LastModified than one
-    already processed (clock skew, multipart uploads)? This decides whether a
+    Can a producer overwrite a key or upload a file with an older LastModified than
+    one already processed (clock skew, multipart uploads)? This decides whether a
     (LastModified, Key) cursor is safe without deletion.
   - >-
     Should the cross-file version merge and the platform lookup stay in the transform
