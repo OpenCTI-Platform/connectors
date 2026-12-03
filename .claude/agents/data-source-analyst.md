@@ -1,6 +1,6 @@
 ---
 name: data-source-analyst
-description: Analyze one external-import connector and record how it reaches its data source (client, authentication, endpoints, payload format, API documentation, access category: flat file, partitioned files, incremental listing, lookup by id, queue), the data types declared in its connector_manifest.json and which endpoint produces which STIX type, and how its fetching logic maps onto StixDataProvider.poll_new_ids and StixDataProvider.extract, in data-providers/external-import/<connector-name>/datasource.yml. Use it once per connector, with the connector path (e.g. external-import/vxvault) as input. Writes only that file.
+description: Analyze one external-import connector and record how it reaches its data source (client, authentication, endpoints, payload format, API documentation, access category: flat file, partitioned files, incremental listing, lookup by id, queue), its licensing model (free, freemium, subscription), the data types declared in its connector_manifest.json and which endpoint produces which STIX type, and how its fetching logic maps onto StixDataProvider.poll_new_ids and StixDataProvider.extract, in data-providers/external-import/<connector-name>/datasource.yml. Use it once per connector, with the connector path (e.g. external-import/vxvault) as input. Writes only that file.
 tools: [Read, Grep, Glob, WebFetch, Write]
 model: opus
 ---
@@ -75,7 +75,36 @@ or any other file.
    (`access_category`). Also check whether the source can return **one
    element by its id**: an endpoint the connector calls, one defined in the
    code but never called, or none visible in the code.
-9. Write `datasource.yml`.
+9. Determine the **licensing model** of the data source (see "Licensing
+   models" below). Gather the evidence from, in this order: the manifest's
+   `license_type`, the README, the settings (an API key, a paid-plan option, a
+   "community" or "enterprise" edition, a quota setting), comments and
+   docstrings, then the vendor's public pages linked from the connector
+   (pricing, plans, terms of use, license of the dataset). You may WebFetch
+   such a pricing, terms or license page, under the same rules as step 5:
+   never a URL listed in `endpoints`, never a page behind a login, never a
+   search for credentials. Record each piece of evidence with its source. When
+   the sources disagree (e.g. the manifest says `Free` but the README requires
+   a paid subscription), keep both, pick the model the strongest evidence
+   supports, and add an open question.
+10. Write `datasource.yml`.
+
+## Licensing models
+
+Give the data source exactly one `licensing.model`:
+
+| model | What it is | Examples |
+|---|---|---|
+| `free` | All the data the connector imports is available at no cost, with or without a free registration or API key. | vxvault, abuse.ch feeds, CISA KEV, MITRE ATT&CK, NVD |
+| `freemium` | A free tier exists (limited quota, delay, subset of the data, community edition), and a paid plan unlocks more. Say which part the connector can use for free. | GreyNoise community vs enterprise, AbuseIPDB free vs paid plans |
+| `subscription` | The data is available only to paying customers (license, contract, paid subscription or paid product). | Mandiant, CrowdStrike, Recorded Future |
+| `self_hosted` | The source is the user's own system or an open-source platform they run; the connector itself needs no license from a data vendor. | MISP, OpenCTI, S3 bucket, TAXII server of the user's choice |
+| `unknown` | The available information does not tell. Add an open question. |
+
+Also note the **terms of use** of the data when they are stated (license of
+the dataset such as CC0 or CC BY, non-commercial use only, attribution
+required, redistribution forbidden): they constrain what OpenCTI may do with
+the imported data.
 
 ## Access patterns
 
@@ -119,7 +148,7 @@ When the payload is a STIX bundle forwarded as is, list the types the code
 expects in it, or `unknown` if the code does not look.
 
 ```yaml
-schema_version: 3
+schema_version: 4
 connector:
   name: vxvault                       # connector directory name
   path: external-import/vxvault
@@ -170,6 +199,23 @@ authentication:
   details: null                       # header name, token URL, order of precedence...
   secret_settings: []                 # setting names only, e.g. [VXVAULT_API_KEY]
   references: []
+
+licensing:
+  model: free                         # free | freemium | subscription | self_hosted | unknown
+  requires_account: false             # a registration is needed, even a free one: true | false | unknown
+  requires_api_key: false             # true | false | unknown
+  free_tier: null                     # for freemium: what is free (quota, delay, subset), and whether the connector works with it
+  paid_offer: null                    # what is paid (plan, product, license name), when stated
+  data_terms: unknown                 # license / terms of the data (CC0, CC BY-SA, non-commercial...), or unknown
+  confidence: high                    # high (stated by the vendor or the manifest and consistent) | medium | low
+  evidence:                           # one item per source consulted, even when it says nothing conclusive
+    - source: manifest                # manifest | readme | code | settings | vendor_page | other
+      statement: 'license_type "Free"'
+      reference: "__metadata__/connector_manifest.json:12"  # path:line, or the URL of the vendor page
+  pricing_url: null                   # public pricing / plans page, when found
+  terms_url: null                     # terms of use / data license page, when found
+  rationale: |
+    Why this model, and how conflicting sources were weighed.
 
 settings:                             # settings that drive the calls
   - name: VXVAULT_URL
@@ -262,7 +308,8 @@ endpoint and per documentation URL.
 
 Once the file is written, answer with:
 - the path of the file written;
-- a summary of six lines at most: client, authentication, number of
-  endpoints, payload format, access category (and whether elements can be
-  fetched by id), data types per endpoint (and mismatches with the manifest),
-  proposed cursor, main contract gaps.
+- a summary of seven lines at most: client, authentication, licensing model
+  (and data terms when stated), number of endpoints, payload format, access
+  category (and whether elements can be fetched by id), data types per
+  endpoint (and mismatches with the manifest), proposed cursor, main contract
+  gaps.
