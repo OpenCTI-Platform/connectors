@@ -1,92 +1,155 @@
-schema_version: 1
+schema_version: 3
 connector:
   name: vulncheck
   path: external-import/vulncheck
   data_source: VulnCheck API v3 (api.vulncheck.com)
   provider_class: VulncheckStixDataProvider
   summary: >-
-    Imports up to twelve configurable VulnCheck data sources (VulnCheck KEV, NIST NVD2,
-    VulnCheck NVD2, EPSS, exploits, initial access, IP intel C2, botnets, ransomware,
-    threat actors, Snort and Suricata rules) as vulnerabilities, software, malware,
-    threat actors, infrastructure, IPs, locations, indicators, attack patterns,
-    courses of action, data sources and reports.
+    Pulls up to twelve configurable VulnCheck "data sources" (VulnCheck KEV,
+    NIST NVD-2, VulnCheck NVD-2, EPSS, exploits, ransomware, threat actors,
+    botnets, initial access, IP intelligence, Snort and Suricata rules) through
+    the vulncheck-sdk index and rules endpoints. It converts them into vulnerabilities, malware,
+    threat actors, infrastructures, observables, software, attack patterns,
+    courses of action, indicators and reports, linked by relationships.
+
+manifest:
+  title: VulnCheck
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Vulnerability & Exploit Awareness]
+  solution_categories: [Vulnerability & Exposure Management, Threat Intelligence Feed]
+  declared_data_types:
+    - type: vulnerability
+      as_stated: "Known Exploited Vulnerabilities (KEVs), NVD CVEs, SSVC; 'structured, meaningful objects like vulnerabilities'"
+    - type: malware
+      as_stated: "ransomware, exploits; 'objects like ... malware'"
+    - type: infrastructure
+      as_stated: "botnets; 'objects like ... infrastructure'"
+    - type: threat-actor
+      as_stated: threat actors
+    - type: indicator
+      as_stated: initial access indicators
+    - type: ipv4-addr
+      as_stated: IP intelligence
+    - type: relationship
+      as_stated: "'objects like ... relationships'"
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file, incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    Every configured source except the two NVD-2 ones is re-read in full on
+    each run. For the `/index/*` sources the connector walks the whole index
+    with cursor paging (start_cursor="true", limit=2000, then next_cursor),
+    with no date filter (src/vulncheck_client/api_client.py:72-84). For the
+    rules sources it downloads the whole Snort/Suricata rule text
+    (src/vulncheck_client/api_client.py:158). The scheduler fires every
+    CONNECTOR_DURATION_PERIOD (default PT1H, src/connector/settings.py:78-81,
+    src/connector/connector.py:257-260). process_message returns early when
+    `last_run` is less than 24 h old (src/connector/connector.py:159-171,
+    src/connector/util/config.py:35-44), so the effective refresh is about
+    daily. That guard uses `hours != 0 and minutes != 0`
+    (src/connector/connector.py:167), so a run also goes through when either
+    value is 0. The code reads no change indicator (ETag, Last-Modified,
+    version): it only logs `meta.total_documents`
+    (src/vulncheck_client/api_client.py:76). The payload size is unknown.
+  rationale: |
+    The connector is a set of independent per-source collectors
+    (src/connector/sources/registry.py:36-54), run one after the other
+    (src/connector/connector.py:57-70).
+    - flat_file: 8 index listings (vulncheck-kev, epss, botnets, ransomware,
+      threat-actors, exploits, initial-access, ipintel) are paged API listings
+      called without any server-side "since" filter. The whole index is
+      re-downloaded on every run and deduplication is left to the platform
+      through deterministic STIX ids. The rules endpoint (snort, suricata)
+      returns one text file of rules.
+    - incremental_listing: nist-nvd2 and vulncheck-nvd2 are filtered on the
+      server by `last_mod_start_date` (and optionally `last_mod_end_date`),
+      computed from the per-source state (src/connector/util/nvd.py:69-115,
+      src/connector/sources/nistnvd2.py:297-305,
+      src/connector/sources/vcnvd2.py:592-600).
+    flat_file is the primary pattern: it covers most sources, including the
+    default `vulncheck-kev` (src/connector/settings.py:40-43). The default
+    `nist-nvd2` is incremental. The client defines no lookup of a single
+    element by id (src/vulncheck_client/api_client.py:22-165).
 
 client:
-  library: "vendor SDK (vulncheck-sdk) + requests"
-  library_version: "vulncheck-sdk==0.1.2 (pyproject.toml:13); requests unpinned (transitive), unknown"
+  library: vulncheck-sdk
+  library_version: "vulncheck-sdk==0.1.2 (pyproject.toml:13); requests is also used directly for the HEAD check (version not pinned in pyproject.toml)"
   wrapper: "src/vulncheck_client/api_client.py:22"
-  retries: >-
-    none in the connector code (api_client.py:62-86, 152-164); whatever the generated
-    vulncheck_sdk ApiClient does by default is unknown. A failing source is skipped and
-    its state not advanced, so it is retried on the next run (connector.py:71-77, 236-241).
-  timeouts: >-
-    10 s on the HEAD availability probe (src/vulncheck_client/api_client.py:55); none set
-    on the SDK calls (api_client.py:33-36, 69-74).
-  rate_limiting: "none in code; page size fixed at limit=2000 (src/vulncheck_client/api_client.py:73, 83)"
-  proxy: none
-  ssl_verification: "default (not configured), src/vulncheck_client/api_client.py:33, 51"
+  retries: "none in the connector code. The SDK default (urllib3 retries of the generated client) is not overridden (src/vulncheck_client/api_client.py:33-36)"
+  timeouts: "HEAD availability check: 10 s (src/vulncheck_client/api_client.py:55). SDK index/rules calls: no timeout passed (src/vulncheck_client/api_client.py:72-84, 158)"
+  rate_limiting: "none in code. Runs are gated to about once every 24 h (src/connector/connector.py:159-171)"
+  proxy: "none configured. requests.head uses the environment proxies by default. vulncheck_sdk.Configuration.proxy is not set (src/vulncheck_client/api_client.py:33)"
+  ssl_verification: "default (verify on), not configurable"
   references:
-    - "src/vulncheck_client/api_client.py:33"
-    - "src/vulncheck_client/api_client.py:51"
-    - "src/vulncheck_client/api_client.py:69"
-    - "src/vulncheck_client/api_client.py:155"
+    - "src/vulncheck_client/api_client.py:33-36"
+    - "src/vulncheck_client/api_client.py:51-56"
+    - "src/vulncheck_client/api_client.py:69-86"
+    - "src/vulncheck_client/api_client.py:155-164"
 
 authentication:
   mechanism: bearer
-  details: >-
-    SDK configured with vc_config.api_key["Bearer"] = api key (api_client.py:33-34);
-    the HEAD probe sends "Authorization: Bearer <key>" explicitly (api_client.py:46-47).
-    Legacy env name CONNECTOR_VULNCHECK_API_KEY is still accepted (settings.py:105-109).
-  secret_settings: [VULNCHECK_API_KEY]
+  details: |
+    The API key is passed to the SDK as `Configuration.api_key["Bearer"]`
+    (src/vulncheck_client/api_client.py:33-34). The HEAD availability check
+    sends `Authorization: Bearer <key>` explicitly
+    (src/vulncheck_client/api_client.py:46-49). The key is read from
+    VULNCHECK_API_KEY, or from the deprecated CONNECTOR_VULNCHECK_API_KEY
+    alias (src/connector/settings.py:33-35, 105-109,
+    src/connector/connector.py:40).
+  secret_settings: [VULNCHECK_API_KEY, CONNECTOR_VULNCHECK_API_KEY]
   references:
     - "src/vulncheck_client/api_client.py:34"
     - "src/vulncheck_client/api_client.py:47"
     - "src/connector/settings.py:33"
-    - "src/connector/connector.py:40"
 
 settings:
   - name: VULNCHECK_API_KEY
     default: null
-    purpose: Bearer token for the VulnCheck API (required)
+    purpose: Bearer API key (required). The deprecated alias is CONNECTOR_VULNCHECK_API_KEY.
     reference: "src/connector/settings.py:33"
   - name: VULNCHECK_API_BASE_URL
     default: https://api.vulncheck.com/v3
-    purpose: Base URL of all calls (SDK host and HEAD probe)
+    purpose: Base URL of every call (SDK host and HEAD check). The deprecated alias is CONNECTOR_VULNCHECK_API_BASE_URL.
     reference: "src/connector/settings.py:36"
   - name: VULNCHECK_DATA_SOURCES
-    default: "vulncheck-kev,nist-nvd2"
-    purpose: >-
-      Sources to collect, among botnets, epss, exploits, initial-access, ipintel, nist-nvd2,
-      ransomware, snort, suricata, threat-actors, vulncheck-kev, vulncheck-nvd2; nist-nvd2 is
-      dropped when vulncheck-nvd2 is also selected (registry.py:71-78)
+    default: vulncheck-kev,nist-nvd2
+    purpose: |
+      Sources to collect, among botnets, epss, exploits, initial-access,
+      ipintel, nist-nvd2, ransomware, snort, suricata, threat-actors,
+      vulncheck-kev and vulncheck-nvd2. nist-nvd2 is dropped when
+      vulncheck-nvd2 is also selected (src/connector/sources/registry.py:71-78).
     reference: "src/connector/settings.py:40"
   - name: VULNCHECK_NVD2_PULL_HISTORY
     default: "false"
-    purpose: First run of NVD2 sources without state - no lastModStartDate filter (full history)
+    purpose: First NVD-2 run only. When true, no last_mod_start_date is sent and the full history is pulled.
     reference: "src/connector/settings.py:45"
   - name: VULNCHECK_NVD2_MAX_DATE_RANGE
     default: P120D
-    purpose: First run of NVD2 sources - start date = now - this duration
+    purpose: First NVD-2 run only. last_mod_start_date is set to now minus this duration.
     reference: "src/connector/settings.py:52"
   - name: VULNCHECK_NVD2_LAST_MOD_START_DATE
     default: null
-    purpose: Manual backfill override of the NVD2 last-modified start date (takes precedence over state)
+    purpose: Manual backfill start (last_mod_start_date, YYYY-MM-DD). It takes precedence over the state.
     reference: "src/connector/settings.py:59"
   - name: VULNCHECK_NVD2_LAST_MOD_END_DATE
     default: null
-    purpose: Manual backfill NVD2 last-modified end date
+    purpose: Manual backfill end (last_mod_end_date, YYYY-MM-DD).
     reference: "src/connector/settings.py:63"
   - name: CONNECTOR_SCOPE
-    default: "vulnerability,malware,threat-actor,infrastructure,location,ip-addr,indicator,external-reference,attack-pattern,course-of-action,x-mitre-data-source,report"
-    purpose: >-
-      STIX types to produce; a source whose target types do not intersect it is skipped
-      entirely (no API call), e.g. vulncheck-kev without vulnerability (vckev.py:52-61)
+    default: vulnerability,malware,threat-actor,infrastructure,location,ip-addr,indicator,external-reference,attack-pattern,course-of-action,x-mitre-data-source,report
+    purpose: |
+      Object types to build. A source whose target types are all out of
+      scope is skipped without any call (src/connector/util/config.py:18-32).
+      `software` is not in the default scope.
     reference: "src/connector/settings.py:82"
   - name: CONNECTOR_DURATION_PERIOD
     default: PT1H
-    purpose: >-
-      Scheduler period; but process_message returns early unless 24 h elapsed since
-      state.last_run (connector.py:159-171, util/config.py:35-44)
+    purpose: Scheduler period. The data pull itself is gated to every 24 h.
     reference: "src/connector/settings.py:78"
 
 endpoints:
@@ -94,248 +157,479 @@ endpoints:
   list:
     - id: 1
       method: HEAD
-      url: "{VULNCHECK_API_BASE_URL}{/index/ | /rules/initial-access/}{source_name}"
+      url: "{VULNCHECK_API_BASE_URL}/index/{source_name} | {VULNCHECK_API_BASE_URL}/rules/initial-access/{snort|suricata}"
       parameters: []
       pagination: none
-      purpose: >-
-        Availability probe per configured source, before collection; a 4xx marks the source
-        unavailable for the key and it is skipped (follows redirects)
+      purpose: |
+        Check, before each run, whether each configured source is available
+        for the API key. A 4xx response skips the source.
+      access_pattern: auxiliary
       called_from: ["src/connector/connector.py:100", "src/vulncheck_client/api_client.py:51"]
       response:
         format: other
         description: |
-          Only the HTTP status code is read (api_client.py:60). URL prefix per source in
-          registry.py:39-52 / names.py:21-22. Note that for ipintel the probe hits
-          /index/ipintel whereas data comes from the SDK ipintel-3d method (endpoint 8).
+          Only the HTTP status is read (src/vulncheck_client/api_client.py:60).
+          The path is built from the source name (src/connector/sources/names.py:8-22).
+          For ipintel the check targets `/index/ipintel`, while the data call
+          goes to the ipintel-3d index (endpoint 9).
         schema: null
         existing_model: null
+      data_types: []
     - id: 2
       method: GET
       url: "{VULNCHECK_API_BASE_URL}/index/vulncheck-kev"
-      parameters: ["start_cursor=true (first page)", "cursor=<meta.next_cursor> (next pages)", "limit=2000"]
+      parameters: [start_cursor, cursor, limit]
       pagination: cursor_token
-      purpose: VulnCheck KEV list (source vulncheck-kev), full list every run
-      called_from: ["src/connector/sources/vckev.py:66", "src/vulncheck_client/api_client.py:94"]
+      purpose: List the whole VulnCheck KEV index (source vulncheck-kev).
+      access_pattern: flat_file
+      called_from: ["src/connector/sources/vckev.py:66", "src/vulncheck_client/api_client.py:96"]
       response:
         format: json
         description: |
-          Envelope {meta: {total_documents, next_cursor}, data: [...]} (api_client.py:76-86).
-          Items AdvisoryVulnCheckKEV; only cve[0] is read (vckev.py:21-38).
+          SDK response with `data` (a list of AdvisoryVulnCheckKEV) and
+          `meta.next_cursor` / `meta.total_documents`. Only `cve[0]` is read
+          (src/connector/sources/vckev.py:20-26).
         schema: |
-          {"meta": {"total_documents": int, "next_cursor": str|null}, "data": [{"cve": ["CVE-..."], ...}]}
-        existing_model: "vulncheck_sdk.models.advisory_vuln_check_kev.AdvisoryVulnCheckKEV (imported src/vulncheck_client/api_client.py:14)"
+          {"meta": {"next_cursor": "str|null", "total_documents": "int"},
+           "data": [{"cve": ["CVE-..."], "...": "..."}]}
+        existing_model: "vulncheck_sdk.models.advisory_vuln_check_kev.AdvisoryVulnCheckKEV (src/vulncheck_client/api_client.py:14)"
+      data_types:
+        - type: vulnerability
+          condition: "vulnerability in CONNECTOR_SCOPE"
+          built_at: ["src/connector/sources/vckev.py:23", "src/connector/converter_to_stix.py:309"]
     - id: 3
       method: GET
-      url: "{VULNCHECK_API_BASE_URL}/index/nist-nvd2"
-      parameters: ["start_cursor / cursor / limit=2000", "last_mod_start_date (YYYY-MM-DD, optional)", "last_mod_end_date (YYYY-MM-DD, optional)"]
+      url: "{VULNCHECK_API_BASE_URL}/index/epss"
+      parameters: [start_cursor, cursor, limit]
       pagination: cursor_token
-      purpose: NIST NVD 2.0 CVEs modified in a date window (source nist-nvd2), incremental
-      called_from: ["src/connector/sources/nistnvd2.py:305", "src/vulncheck_client/api_client.py:145"]
+      purpose: List the whole EPSS index (source epss).
+      access_pattern: flat_file
+      called_from: ["src/connector/sources/epss.py:64", "src/vulncheck_client/api_client.py:102"]
       response:
         format: json
         description: |
-          Same envelope. Items ApiNVD20CVE; fields read: id, descriptions[lang,value],
-          weaknesses[].description[].value, metrics.cvss_metric_v2/v30/v31/v40[0].cvss_data,
-          metrics.ssvc_v203, vc_vulnerable_cpes (nistnvd2.py:166-272, util/nvd.py:48-66).
-          Date params built in util/nvd.py:69-115; SDK kwarg names, HTTP names are
-          lastModStartDate / lastModEndDate per README.md:106.
+          A paged list of ApiEPSSData. The fields read are `cve`, `epss_score`
+          and `epss_percentile` (src/connector/sources/epss.py:19-25).
         schema: null
-        existing_model: "vulncheck_sdk.models.api_nvd20_cve.ApiNVD20CVE (imported src/vulncheck_client/api_client.py:18)"
+        existing_model: "vulncheck_sdk.models.api_epss_data.ApiEPSSData (src/vulncheck_client/api_client.py:15)"
+      data_types:
+        - type: vulnerability
+          condition: "vulnerability in CONNECTOR_SCOPE"
+          built_at: ["src/connector/sources/epss.py:19"]
     - id: 4
       method: GET
-      url: "{VULNCHECK_API_BASE_URL}/index/vulncheck-nvd2"
-      parameters: ["start_cursor / cursor / limit=2000", "last_mod_start_date (YYYY-MM-DD, optional)", "last_mod_end_date (YYYY-MM-DD, optional)"]
+      url: "{VULNCHECK_API_BASE_URL}/index/botnets"
+      parameters: [start_cursor, cursor, limit]
       pagination: cursor_token
-      purpose: VulnCheck-enriched NVD2 CVEs modified in a date window (source vulncheck-nvd2), incremental
-      called_from: ["src/connector/sources/vcnvd2.py:600", "src/vulncheck_client/api_client.py:138"]
+      purpose: List the whole botnets index (source botnets).
+      access_pattern: flat_file
+      called_from: ["src/connector/sources/botnets.py:165", "src/vulncheck_client/api_client.py:108"]
       response:
         format: json
         description: |
-          Same envelope. Items ApiNVD20CVEExtended; fields read: id, descriptions, weaknesses,
-          metrics (cvss v2/v30/v31/v40, ssvc, epss), related_attack_patterns (capec_id,
-          capec_name, capec_url), mitre_attack_techniques (id, name, url, mitigations[id,
-          description, mitigation_url], detections[id, datasource]), vc_vulnerable_cpes
-          (vcnvd2.py:170-561).
+          A paged list of AdvisoryBotnet. The fields read are `botnet_name`,
+          `cve[]` and `date_added` (src/connector/sources/botnets.py:71-134).
         schema: null
-        existing_model: "vulncheck_sdk.models.api_nvd20_cve_extended.ApiNVD20CVEExtended (imported src/vulncheck_client/api_client.py:19)"
+        existing_model: "vulncheck_sdk.models.advisory_botnet.AdvisoryBotnet (src/vulncheck_client/api_client.py:8)"
+      data_types:
+        - type: infrastructure
+          condition: "infrastructure in CONNECTOR_SCOPE and botnet_name set (infrastructure_types=botnet)"
+          built_at: ["src/connector/sources/botnets.py:27", "src/connector/converter_to_stix.py:251"]
+        - type: vulnerability
+          condition: "vulnerability in CONNECTOR_SCOPE"
+          built_at: ["src/connector/sources/botnets.py:41"]
+        - type: relationship
+          condition: "infrastructure related-to vulnerability, when both are built"
+          built_at: ["src/connector/sources/botnets.py:54"]
+        - type: report
+          condition: "report in CONNECTOR_SCOPE and botnet_name and date_added set"
+          built_at: ["src/connector/sources/botnets.py:127", "src/connector/converter_to_stix.py:604"]
     - id: 5
       method: GET
-      url: "{VULNCHECK_API_BASE_URL}/index/epss"
-      parameters: ["start_cursor / cursor / limit=2000"]
+      url: "{VULNCHECK_API_BASE_URL}/index/ransomware"
+      parameters: [start_cursor, cursor, limit]
       pagination: cursor_token
-      purpose: EPSS scores for all CVEs (source epss), full list every run
-      called_from: ["src/connector/sources/epss.py:64", "src/vulncheck_client/api_client.py:100"]
+      purpose: List the whole ransomware index (source ransomware).
+      access_pattern: flat_file
+      called_from: ["src/connector/sources/ransomware.py:158", "src/vulncheck_client/api_client.py:114"]
       response:
         format: json
         description: |
-          Same envelope. Items ApiEPSSData; fields read: cve, epss_score, epss_percentile (epss.py:17-23).
+          A paged list of AdvisoryRansomwareExploit. The fields read are
+          `ransomware_family`, `cve[]` and `date_added`
+          (src/connector/sources/ransomware.py:73-128).
         schema: null
-        existing_model: "vulncheck_sdk.models.api_epss_data.ApiEPSSData (imported src/vulncheck_client/api_client.py:15)"
+        existing_model: "vulncheck_sdk.models.advisory_ransomware_exploit.AdvisoryRansomwareExploit (src/vulncheck_client/api_client.py:10)"
+      data_types:
+        - type: malware
+          condition: "malware in CONNECTOR_SCOPE (is_family=true)"
+          built_at: ["src/connector/sources/ransomware.py:28", "src/connector/converter_to_stix.py:354"]
+        - type: vulnerability
+          condition: "vulnerability in CONNECTOR_SCOPE"
+          built_at: ["src/connector/sources/ransomware.py:43"]
+        - type: relationship
+          condition: "malware exploits vulnerability, when both are built"
+          built_at: ["src/connector/sources/ransomware.py:56"]
+        - type: report
+          condition: "report in CONNECTOR_SCOPE and ransomware_family and date_added set"
+          built_at: ["src/connector/sources/ransomware.py:121"]
     - id: 6
       method: GET
-      url: "{VULNCHECK_API_BASE_URL}/index/exploits"
-      parameters: ["start_cursor / cursor / limit=2000"]
+      url: "{VULNCHECK_API_BASE_URL}/index/threat-actors"
+      parameters: [start_cursor, cursor, limit]
       pagination: cursor_token
-      purpose: Exploit intelligence per CVE (source exploits), full list every run
-      called_from: ["src/connector/sources/exploits.py:141", "src/vulncheck_client/api_client.py:126"]
+      purpose: List the whole threat-actors index (source threat-actors).
+      access_pattern: flat_file
+      called_from: ["src/connector/sources/threat_actors.py:234", "src/vulncheck_client/api_client.py:122"]
       response:
         format: json
         description: |
-          Same envelope. Items ApiExploitV3Result; fields read: id (CVE), in_kev,
-          epss.epss_score, epss.epss_percentile, exploits[].url/name/date_added (exploits.py:24-96).
+          A paged list of AdvisoryThreatActorWithExternalObjects. The fields
+          read are `threat_actor_name`, `date_added`,
+          `cve_references[].url` / `.cve[]` and
+          `misp_threat_actor.description`
+          (src/connector/sources/threat_actors.py:80-198).
         schema: null
-        existing_model: "vulncheck_sdk.models.api_exploit_v3_result.ApiExploitV3Result (imported src/vulncheck_client/api_client.py:16)"
+        existing_model: "vulncheck_sdk.models.advisory_threat_actor_with_external_objects.AdvisoryThreatActorWithExternalObjects (src/vulncheck_client/api_client.py:11)"
+      data_types:
+        - type: threat-actor
+          condition: "threat-actor in CONNECTOR_SCOPE"
+          built_at: ["src/connector/sources/threat_actors.py:54", "src/connector/converter_to_stix.py:445"]
+        - type: vulnerability
+          condition: "vulnerability in CONNECTOR_SCOPE"
+          built_at: ["src/connector/sources/threat_actors.py:41"]
+        - type: relationship
+          condition: "threat-actor targets vulnerability"
+          built_at: ["src/connector/sources/threat_actors.py:72"]
+        - type: report
+          condition: "report in CONNECTOR_SCOPE and threat_actor_name and date_added set"
+          built_at: ["src/connector/sources/threat_actors.py:191"]
     - id: 7
       method: GET
-      url: "{VULNCHECK_API_BASE_URL}/index/initial-access"
-      parameters: ["start_cursor / cursor / limit=2000"]
+      url: "{VULNCHECK_API_BASE_URL}/index/exploits"
+      parameters: [start_cursor, cursor, limit]
       pagination: cursor_token
-      purpose: Initial-access intelligence per CVE (source initial-access), full list every run
-      called_from: ["src/connector/sources/initial_access.py:125", "src/vulncheck_client/api_client.py:132"]
+      purpose: List the whole exploits index (source exploits).
+      access_pattern: flat_file
+      called_from: ["src/connector/sources/exploits.py:141", "src/vulncheck_client/api_client.py:128"]
       response:
         format: json
         description: |
-          Same envelope. Items ApiInitialAccess; fields read: cve, in_kev, vulnerable_cpes
-          (initial_access.py:22-81).
+          A paged list of ApiExploitV3Result. The fields read are `id` (the
+          CVE), `in_kev`, `epss.epss_score` / `epss_percentile` and
+          `exploits[].url` / `.name` / `.date_added`
+          (src/connector/sources/exploits.py:19-111).
         schema: null
-        existing_model: "vulncheck_sdk.models.api_initial_access.ApiInitialAccess (imported src/vulncheck_client/api_client.py:17)"
+        existing_model: "vulncheck_sdk.models.api_exploit_v3_result.ApiExploitV3Result (src/vulncheck_client/api_client.py:16)"
+      data_types:
+        - type: vulnerability
+          condition: "vulnerability in CONNECTOR_SCOPE"
+          built_at: ["src/connector/sources/exploits.py:27", "src/connector/sources/exploits.py:36"]
+        - type: malware
+          condition: "malware in CONNECTOR_SCOPE (one non-family malware per exploit URL)"
+          built_at: ["src/connector/sources/exploits.py:53"]
+        - type: relationship
+          condition: "malware exploits vulnerability"
+          built_at: ["src/connector/sources/exploits.py:70"]
     - id: 8
       method: GET
-      url: "{VULNCHECK_API_BASE_URL}/index/ipintel-3d (exact path from SDK method index_ipintel3d_get, unknown)"
-      parameters: ["id=c2", "start_cursor / cursor / limit=2000"]
+      url: "{VULNCHECK_API_BASE_URL}/index/initial-access"
+      parameters: [start_cursor, cursor, limit]
       pagination: cursor_token
-      purpose: C2 IP intelligence, last 3 days (source ipintel), full list every run
-      called_from: ["src/connector/sources/ipintel.py:166", "src/vulncheck_client/api_client.py:88-92"]
+      purpose: List the whole initial-access index (source initial-access).
+      access_pattern: flat_file
+      called_from: ["src/connector/sources/initial_access.py:125", "src/vulncheck_client/api_client.py:134"]
       response:
         format: json
         description: |
-          Same envelope. Items AdvisoryIpIntelRecord; fields read: ip, matches[0] (C2 name),
-          last_seen, country, country_code (ipintel.py:27-58).
+          A paged list of ApiInitialAccess. The fields read are `cve`, `in_kev`
+          and `vulnerable_cpes[]` (src/connector/sources/initial_access.py:17-97).
         schema: null
-        existing_model: "vulncheck_sdk.models.advisory_ip_intel_record.AdvisoryIpIntelRecord (imported src/vulncheck_client/api_client.py:9)"
+        existing_model: "vulncheck_sdk.models.api_initial_access.ApiInitialAccess (src/vulncheck_client/api_client.py:17)"
+      data_types:
+        - type: vulnerability
+          condition: "vulnerability in CONNECTOR_SCOPE"
+          built_at: ["src/connector/sources/initial_access.py:24"]
+        - type: software
+          condition: "software in CONNECTOR_SCOPE (not in the default scope)"
+          built_at: ["src/connector/sources/initial_access.py:40", "src/connector/converter_to_stix.py:392"]
+        - type: relationship
+          condition: "software has vulnerability"
+          built_at: ["src/connector/sources/initial_access.py:57"]
     - id: 9
       method: GET
-      url: "{VULNCHECK_API_BASE_URL}/index/botnets"
-      parameters: ["start_cursor / cursor / limit=2000"]
+      url: "{VULNCHECK_API_BASE_URL}/index/ipintel-3d?id=c2"
+      parameters: [id=c2, start_cursor, cursor, limit]
       pagination: cursor_token
-      purpose: Botnets and the CVEs they exploit (source botnets), full list every run
-      called_from: ["src/connector/sources/botnets.py:165", "src/vulncheck_client/api_client.py:106"]
+      purpose: List the whole IP intelligence (C2, 3-day) index (source ipintel).
+      access_pattern: flat_file
+      called_from: ["src/connector/sources/ipintel.py:166", "src/vulncheck_client/api_client.py:90"]
       response:
         format: json
         description: |
-          Same envelope. Items AdvisoryBotnet; fields read: botnet_name, cve[], date_added
-          (botnets.py:25-132).
+          A paged list of AdvisoryIpIntelRecord. The fields read are `ip`,
+          `matches[0]` (the C2 name), `last_seen`, `country` and
+          `country_code` (src/connector/sources/ipintel.py:20-59). The URL path
+          is inferred from the SDK method name `index_ipintel3d_get`.
         schema: null
-        existing_model: "vulncheck_sdk.models.advisory_botnet.AdvisoryBotnet (imported src/vulncheck_client/api_client.py:8)"
+        existing_model: "vulncheck_sdk.models.advisory_ip_intel_record.AdvisoryIpIntelRecord (src/vulncheck_client/api_client.py:9)"
+      data_types:
+        - type: ipv4-addr
+          condition: "ip-addr in CONNECTOR_SCOPE and the value is IPv4"
+          built_at: ["src/connector/sources/ipintel.py:29", "src/connector/converter_to_stix.py:209"]
+        - type: ipv6-addr
+          condition: "ip-addr in CONNECTOR_SCOPE and the value is IPv6"
+          built_at: ["src/connector/converter_to_stix.py:200"]
+        - type: domain-name
+          condition: "ip-addr in CONNECTOR_SCOPE and the value is a domain"
+          built_at: ["src/connector/converter_to_stix.py:218"]
+        - type: infrastructure
+          condition: "infrastructure in CONNECTOR_SCOPE (infrastructure_types=command-and-control)"
+          built_at: ["src/connector/sources/ipintel.py:41"]
+        - type: location
+          condition: "location in CONNECTOR_SCOPE (country)"
+          built_at: ["src/connector/sources/ipintel.py:57", "src/connector/converter_to_stix.py:275"]
+        - type: relationship
+          condition: "infrastructure located-at location and infrastructure consists-of observable"
+          built_at: ["src/connector/sources/ipintel.py:71", "src/connector/sources/ipintel.py:85"]
     - id: 10
       method: GET
-      url: "{VULNCHECK_API_BASE_URL}/index/ransomware"
-      parameters: ["start_cursor / cursor / limit=2000"]
+      url: "{VULNCHECK_API_BASE_URL}/index/nist-nvd2"
+      parameters: [last_mod_start_date, last_mod_end_date, start_cursor, cursor, limit]
       pagination: cursor_token
-      purpose: Ransomware families and the CVEs they exploit (source ransomware), full list every run
-      called_from: ["src/connector/sources/ransomware.py:158", "src/vulncheck_client/api_client.py:112"]
+      purpose: List the NIST NVD 2.0 CVEs modified since the last successful run (source nist-nvd2).
+      access_pattern: incremental_listing
+      called_from: ["src/connector/sources/nistnvd2.py:305", "src/vulncheck_client/api_client.py:147"]
       response:
         format: json
         description: |
-          Same envelope. Items AdvisoryRansomwareExploit; fields read: ransomware_family, cve[],
-          date_added (ransomware.py:26-126).
+          A paged list of ApiNVD20CVE (NVD 2.0 CVE records plus
+          `vc_vulnerable_cpes`). The fields read are `id`, `descriptions`,
+          `weaknesses`, `metrics.cvssMetricV2/V30/V31/V40`,
+          `metrics.ssvc_v203` and `vc_vulnerable_cpes[]`
+          (src/connector/sources/nistnvd2.py:166-272). The date window comes
+          from src/connector/util/nvd.py:69-115.
         schema: null
-        existing_model: "vulncheck_sdk.models.advisory_ransomware_exploit.AdvisoryRansomwareExploit (imported src/vulncheck_client/api_client.py:10)"
+        existing_model: "vulncheck_sdk.models.api_nvd20_cve.ApiNVD20CVE (src/vulncheck_client/api_client.py:18)"
+      data_types:
+        - type: vulnerability
+          condition: "vulnerability in CONNECTOR_SCOPE"
+          built_at: ["src/connector/sources/nistnvd2.py:203"]
+        - type: software
+          condition: "software in CONNECTOR_SCOPE (not in the default scope)"
+          built_at: ["src/connector/sources/nistnvd2.py:218"]
+        - type: relationship
+          condition: "software has vulnerability"
+          built_at: ["src/connector/sources/nistnvd2.py:235"]
     - id: 11
       method: GET
-      url: "{VULNCHECK_API_BASE_URL}/index/threat-actors"
-      parameters: ["start_cursor / cursor / limit=2000"]
+      url: "{VULNCHECK_API_BASE_URL}/index/vulncheck-nvd2"
+      parameters: [last_mod_start_date, last_mod_end_date, start_cursor, cursor, limit]
       pagination: cursor_token
-      purpose: Threat actors and their CVE references (source threat-actors), full list every run
-      called_from: ["src/connector/sources/threat_actors.py:234", "src/vulncheck_client/api_client.py:118"]
+      purpose: List the VulnCheck-enriched NVD 2.0 CVEs modified since the last successful run (source vulncheck-nvd2).
+      access_pattern: incremental_listing
+      called_from: ["src/connector/sources/vcnvd2.py:600", "src/vulncheck_client/api_client.py:140"]
       response:
         format: json
         description: |
-          Same envelope. Items AdvisoryThreatActorWithExternalObjects; fields read:
-          threat_actor_name, date_added, cve_references[].url/cve, misp_threat_actor.description
-          (threat_actors.py:52-196).
+          A paged list of ApiNVD20CVEExtended. The fields read are `id`,
+          `descriptions`, `weaknesses`, `metrics` (CVSS v2/v3.0/v3.1/v4.0,
+          `ssvc`, `epss`), `related_attack_patterns[]` (CAPEC),
+          `mitre_attack_techniques[]` (with `mitigations[]` and
+          `detections[]`) and `vc_vulnerable_cpes[]`
+          (src/connector/sources/vcnvd2.py:171-561).
         schema: null
-        existing_model: "vulncheck_sdk.models.advisory_threat_actor_with_external_objects.AdvisoryThreatActorWithExternalObjects (imported src/vulncheck_client/api_client.py:11)"
+        existing_model: "vulncheck_sdk.models.api_nvd20_cve_extended.ApiNVD20CVEExtended (src/vulncheck_client/api_client.py:19)"
+      data_types:
+        - type: vulnerability
+          condition: "vulnerability in CONNECTOR_SCOPE"
+          built_at: ["src/connector/sources/vcnvd2.py:217"]
+        - type: attack-pattern
+          condition: "attack-pattern in CONNECTOR_SCOPE and the vulnerability is built (CAPEC and ATT&CK)"
+          built_at: ["src/connector/sources/vcnvd2.py:271", "src/connector/sources/vcnvd2.py:310"]
+        - type: course-of-action
+          condition: "course-of-action in CONNECTOR_SCOPE and ATT&CK attack patterns are built"
+          built_at: ["src/connector/sources/vcnvd2.py:351"]
+        - type: x-mitre-data-source
+          condition: "x-mitre-data-source in CONNECTOR_SCOPE and ATT&CK attack patterns are built"
+          built_at: ["src/connector/sources/vcnvd2.py:422", "src/connector/converter_to_stix.py:648"]
+        - type: software
+          condition: "software in CONNECTOR_SCOPE (not in the default scope)"
+          built_at: ["src/connector/sources/vcnvd2.py:232"]
+        - type: relationship
+          condition: "attack-pattern targets vulnerability, course-of-action mitigates attack-pattern, attack-pattern related-to data source, software has vulnerability"
+          built_at: ["src/connector/sources/vcnvd2.py:280", "src/connector/sources/vcnvd2.py:319", "src/connector/sources/vcnvd2.py:372", "src/connector/sources/vcnvd2.py:454", "src/connector/sources/vcnvd2.py:249"]
     - id: 12
       method: GET
       url: "{VULNCHECK_API_BASE_URL}/rules/initial-access/{snort|suricata}"
-      parameters: []
+      parameters: [rule_type (path)]
       pagination: none
-      purpose: Whole Snort or Suricata initial-access rule set (sources snort, suricata), every run
-      called_from:
-        - "src/connector/sources/snort.py:50"
-        - "src/connector/sources/suricata.py:50"
-        - "src/vulncheck_client/api_client.py:152-164"
+      purpose: Download the whole Snort or Suricata rule set (sources snort and suricata).
+      access_pattern: flat_file
+      called_from: ["src/connector/sources/snort.py:50", "src/connector/sources/suricata.py:50", "src/vulncheck_client/api_client.py:158"]
       response:
         format: text
         description: |
-          A single string of rules; split into rules starting with "alert" and ending with
-          ";)\n", then name built from msg "VULNCHECK..." and sid, description from msg
-          (models/rule.py:28-107).
+          A text file of rules. Each rule starts with `alert` and ends with
+          `;)`. The parser extracts the name from `msg:"...VULNCHECK..."` plus
+          `sid`, the description, and the full rule text
+          (src/connector/models/rule.py:14-115).
         schema: null
         existing_model: "src/connector/models/rule.py:8"
+      data_types:
+        - type: indicator
+          condition: "indicator in CONNECTOR_SCOPE (pattern_type snort or suricata)"
+          built_at: ["src/connector/sources/snort.py:17", "src/connector/sources/suricata.py:17", "src/connector/converter_to_stix.py:473"]
+
+data_types:
+  - type: vulnerability
+    declared: true
+    produced: true
+    endpoints: [2, 3, 4, 5, 6, 7, 8, 10, 11]
+  - type: malware
+    declared: true
+    produced: true
+    endpoints: [5, 7]
+  - type: infrastructure
+    declared: true
+    produced: true
+    endpoints: [4, 9]
+  - type: threat-actor
+    declared: true
+    produced: true
+    endpoints: [6]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [12]
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [9]
+  - type: relationship
+    declared: true
+    produced: true
+    endpoints: [4, 5, 6, 7, 8, 9, 10, 11]
+  - type: ipv6-addr
+    declared: false
+    produced: true
+    endpoints: [9]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [9]
+  - type: location
+    declared: false
+    produced: true
+    endpoints: [9]
+  - type: report
+    declared: false
+    produced: true
+    endpoints: [4, 5, 6]
+  - type: software
+    declared: false
+    produced: true
+    endpoints: [8, 10, 11]
+  - type: attack-pattern
+    declared: false
+    produced: true
+    endpoints: [11]
+  - type: course-of-action
+    declared: false
+    produced: true
+    endpoints: [11]
+  - type: x-mitre-data-source
+    declared: false
+    produced: true
+    endpoints: [11]
+data_types_notes: |
+  The manifest lists sources rather than types. The mapping used here:
+  KEVs, NVD and SSVC become vulnerability, ransomware and exploits become
+  malware, botnets become infrastructure, "IP intelligence" becomes ipv4-addr,
+  and "initial access indicators" becomes indicator.
+  - "Initial access indicators" (manifest) is misleading: the initial-access
+    index (endpoint 8) builds vulnerability, software and relationship, never
+    an indicator. Indicators come only from the Snort and Suricata rules
+    (endpoint 12), which the manifest does not mention.
+  - SSVC is not an object type: it becomes `x_opencti_ssvc_*` properties of
+    the vulnerability (src/connector/util/nvd.py:22-59). Likewise EPSS becomes
+    `x_opencti_epss_*` properties.
+  - Built but not declared: report (wrapping each botnet, ransomware family
+    or threat actor), location, ipv6-addr, domain-name, software (only when
+    `software` is added to CONNECTOR_SCOPE), attack-pattern, course-of-action
+    and the custom x-mitre-data-source (src/connector/converter_to_stix.py:25-50).
+  - The threat-actors source also builds external references attached to the
+    threat actor (src/connector/sources/threat_actors.py:32). They are not
+    separate objects.
+  - Not tied to an endpoint: the first run (empty state) sends a bundle with
+    TLP_AMBER, TLP_WHITE and the VulnCheck author identity
+    (src/connector/connector.py:114-133). These are excluded here because the
+    generic connector adds them.
 
 state:
   stored: |
-    Dict of strings formatted "%Y-%m-%d %H:%M:%S" (local time of the run start):
-      - last_run: global, always written (connector.py:210, 241); used as a 24 h gate,
-        the run returns early if less than 24 h elapsed (connector.py:159-171,
-        util/config.py:35-44).
-      - one key per source name that completed successfully, e.g. "nist-nvd2",
-        "vulncheck-nvd2", "vulncheck-kev" (connector.py:238-240). Only the NVD2 sources
-        read theirs back, truncated to YYYY-MM-DD as last_mod_start_date (util/nvd.py:88-91).
-    Example: {"last_run": "2026-12-01 10:00:00", "vulncheck-kev": "2026-12-01 10:00:00", "nist-nvd2": "2026-12-01 10:00:00"}
-    An empty state also triggers an initial bundle of TLP markings + author (connector.py:177-181).
+    A dict saved after each run (src/connector/connector.py:210-216, 230-242):
+      last_run: "%Y-%m-%d %H:%M:%S" (local time of the run start), used by the 24 h gate
+      <source-name>: "%Y-%m-%d %H:%M:%S", one key per source that completed
+                     successfully (e.g. "nist-nvd2": "2026-12-02 10:00:00")
+    Only the date part of the per-source value is used, and only by the NVD-2
+    sources, as `last_mod_start_date` (src/connector/util/nvd.py:88-91).
+    The other sources ignore the state.
   references:
     - "src/connector/connector.py:152"
-    - "src/connector/connector.py:159"
     - "src/connector/connector.py:216"
-    - "src/connector/connector.py:230"
-    - "src/connector/util/nvd.py:89"
+    - "src/connector/connector.py:238-241"
+    - "src/connector/util/nvd.py:88-91"
 
 stix_data_provider:
   cursor:
-    type: "dict[str, datetime] (one datetime per data source name)"
+    type: "dict[str, datetime | None]  (one watermark per data source)"
     rationale: |
-      The connector multiplexes independent sources, each with its own success timestamp
-      in state. For nist-nvd2 / vulncheck-nvd2 the datetime is the last-modified lower bound
-      sent as last_mod_start_date (day granularity). For the other sources there is no
-      server-side incremental filter; their datetime only records the last full snapshot and
-      enforces the current 24 h refresh. The server's next_cursor is a within-listing page
-      token and is not kept across runs. Alternative: one provider per source, each with a
-      plain datetime cursor.
+      The sources are independent and advance separately: a failed source
+      keeps its previous watermark (src/connector/connector.py:200-241). Only
+      the NVD-2 sources can use a server-side date filter
+      (last_mod_start_date, day granularity). The cursor-token paging is
+      per-request and is not persisted between runs. Another option is one
+      provider per source: a `datetime` cursor for nist-nvd2 / vulncheck-nvd2,
+      and a "last full pull" timestamp for the full-refresh sources, used only
+      to enforce the 24 h cadence.
   poll_new_ids:
-    endpoints: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    endpoints: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     id_field: |
-      Per source: nvd2 -> id (CVE id); vulncheck-kev -> cve[0]; epss -> cve; exploits -> id;
-      initial-access -> cve; ipintel -> ip; botnets -> botnet_name; ransomware ->
-      ransomware_family; threat-actors -> threat_actor_name; snort/suricata -> rule name
-      "VulnCheck_<msg>_<sid>" (or sid). Ids should be prefixed by source name to stay unique.
+      Per source: the CVE id (`cve[0]` for KEV, `cve` for EPSS and
+      initial-access, `id` for exploits, NVD-2 and vulncheck-nvd2), the
+      `botnet_name`, `ransomware_family`, `threat_actor_name`, `ip` for
+      ipintel, and rule `sid` (or the rule text hash) for snort/suricata.
+      The id must be prefixed with the source name to stay unique.
     next_cursor: |
-      For each source collected successfully: the run start time (as today, connector.py:150,
-      210, 240). Failed sources keep their previous value. For NVD2 a safer value would be the
-      max lastModified seen, but the code does not read that field.
+      NVD-2: the run start time (the state stores the run start and the next
+      query uses its date part). Using the max `lastModified` of the records
+      would be more accurate, but the code does not read it. Full-refresh
+      sources: the run start time. All ids of the index are returned on every
+      run, because the code uses no server filter.
   extract:
     endpoints: []
     description: |
-      No per-id endpoint is used: every listing (endpoints 2-11) already returns full records,
-      and the rules endpoint returns the whole set. extract(id) would have to serve the record
-      cached during poll_new_ids, or call a per-id API that the connector does not use today.
+      No endpoint returns a single element: the listings already return full
+      records. extract(id) must serve the record kept from the listing page
+      (cache filled by poll_new_ids). Snort/Suricata: the rule parsed from
+      the downloaded text.
   native_data_model: |
-    A discriminated union keyed by source, reusing the vulncheck_sdk Pydantic models:
-    AdvisoryVulnCheckKEV, ApiNVD20CVE, ApiNVD20CVEExtended, ApiEPSSData, ApiExploitV3Result,
-    ApiInitialAccess, AdvisoryIpIntelRecord, AdvisoryBotnet, AdvisoryRansomwareExploit,
-    AdvisoryThreatActorWithExternalObjects (src/vulncheck_client/api_client.py:8-19), plus
-    Rule(name, description, rule) with a rule_type snort|suricata (src/connector/models/rule.py:8).
+    The vulncheck-sdk Pydantic models, one per source: AdvisoryVulnCheckKEV,
+    ApiEPSSData, AdvisoryBotnet, AdvisoryRansomwareExploit,
+    AdvisoryThreatActorWithExternalObjects, ApiExploitV3Result,
+    ApiInitialAccess, AdvisoryIpIntelRecord, ApiNVD20CVE and
+    ApiNVD20CVEExtended (src/vulncheck_client/api_client.py:8-19), plus
+    connector.models.rule.Rule (src/connector/models/rule.py:8) for the rules.
+    Wrap them in a tagged union `VulncheckRecord(source: str, record: <model>)`.
   contract_gaps:
-    - Listings return full records; there is no per-id fetch, so extract must rely on a cache filled by poll_new_ids.
-    - Ten of the twelve sources (all but nist-nvd2 / vulncheck-nvd2) have no incremental filter; the whole dataset (EPSS covers every CVE) is re-downloaded on each 24 h run.
-    - Snort/Suricata rules come as one text blob that must be parsed to obtain ids.
-    - "NVD2 incremental window is day-granular (YYYY-MM-DD, util/nvd.py:91), so the last day is re-pulled each run."
-    - "The 24 h gate on last_run (connector.py:159-171) is independent of CONNECTOR_DURATION_PERIOD and is buggy: it only blocks when both hours and minutes are non-zero (connector.py:167)."
-    - The HEAD availability probe (endpoint 1) is a pre-flight call with no place in poll_new_ids/extract; it hits /index/ipintel while data comes from ipintel-3d.
-    - Source selection depends on CONNECTOR_SCOPE (a transform concern) which today prevents API calls for out-of-scope sources.
-    - The connector multiplexes heterogeneous sources in one run; a single NativeDataModel type needs a union, or one provider per source.
+    - No lookup by id in the code. Every record must come from the listing, and extract only reads data already fetched.
+    - "Nine of the eleven data endpoints have no server-side \"since\" filter in the code: the whole index (or rule file) is re-downloaded each run, so poll_new_ids returns every id every time unless a content hash is kept on the client side."
+    - The connector combines up to 12 independent sources with per-source state and per-source failure isolation, which does not fit a single cursor.
+    - A source can be skipped at run time when the HEAD availability check returns 4xx (endpoint 1), and scope filtering (CONNECTOR_SCOPE) decides whether a source is called at all. Neither belongs to the per-id contract.
+    - The NVD-2 window has day granularity (YYYY-MM-DD, src/connector/util/nvd.py:91), so records modified on the boundary day are re-polled.
+    - The 24 h run gate (src/connector/connector.py:159-171) is a scheduling concern. It has a bug that lets runs through when hours or minutes equals 0 (src/connector/connector.py:167).
+    - Some objects aggregate several records into one (one report per botnet/family/actor, built from the record). Shared vulnerabilities across sources rely on deterministic ids for deduplication.
 
 documentation:
   urls:
@@ -344,24 +638,25 @@ documentation:
       reachable: true
       access: public
       is_api_documentation: false
-    - url: https://api.vulncheck.com/v3
-      found_in: "src/connector/settings.py:37"
-      reachable: not_checked
-      access: login
-      is_api_documentation: false
+    - url: https://docs.vulncheck.com/api
+      found_in: "linked from the footer of https://www.vulncheck.com/ (not in the connector code)"
+      reachable: true
+      access: public
+      is_api_documentation: true
   notes: |
-    The URL is also in __metadata__/connector_manifest.json:21 (subscription_link). No API
-    documentation link is in the connector. The vendor homepage links to
-    https://docs.vulncheck.com/api (reachable, public). It documents Bearer auth,
-    GET /v3/index/{index} (paginated), GET /v3/rules/initial-access/{rules}, an OpenAPI spec
-    at /v3/openapi, and a 1000 req/min limit for community users (HTTP 429). That page does
-    not document the cursor parameters.
+    No API documentation link appears in the connector code or metadata. The
+    vendor homepage (README.md:66, also the manifest's subscription_link) links
+    to https://docs.vulncheck.com/api, the V3 API overview. It lists
+    `/v3/index/{index}` ("paginated list of documents") and
+    `/v3/rules/initial-access/{rules}`, and points to an OpenAPI spec at
+    /v3/openapi. Parameter details (cursor, date filters, cve filter) were not
+    confirmed there. The connector relies on the generated vulncheck-sdk 0.1.2.
 
 open_questions:
-  - Exact HTTP path and query names produced by vulncheck_sdk 0.1.2 for index_ipintel3d_get(id="c2") and for start_cursor / cursor / limit / last_mod_start_date (README.md:106 says lastModStartDate / lastModEndDate).
-  - Does the vulncheck_sdk ApiClient retry, set a timeout, honour proxy env vars, or handle 429 rate limiting? Nothing in the connector does.
-  - Is meta.next_cursor valid across runs, or only within one listing? It decides whether it could serve as a resumable cursor.
-  - Do non-NVD indices (KEV, exploits, botnets, ransomware, threat-actors, initial-access) accept a date filter (e.g. lastModStartDate or pubStartDate) to enable incremental polling? The code never sends one.
-  - Is there a per-id lookup (e.g. /v3/index/{index}?cve=...) usable for extract()? The connector does not call one.
-  - Which unique key identifies a VulnCheck KEV entry (cve[0] is used, but cve is a list)?
-  - Is the 24 h gate (connector.py:159-171) intended despite the PT1H duration period, and is the hours/minutes condition at connector.py:167 a bug?
+  - Do the non-NVD indexes (vulncheck-kev, exploits, botnets, ransomware, threat-actors, initial-access, epss, ipintel) accept server-side date filters (e.g. updated / date_added ranges)? These would make them incremental_listing instead of full re-downloads. The code uses none.
+  - Do the index endpoints accept a `cve` (or other id) query parameter that would give a lookup_by_id for extract? The SDK methods take **kwargs, but the connector never passes any.
+  - The exact URL paths are inferred from the SDK method names (index_ipintel3d_get, index_vulncheck_kev_get...). Check them against the OpenAPI spec, especially for ipintel, where the HEAD check uses `/index/ipintel` while the data comes from the ipintel-3d index with id=c2.
+  - What are the SDK default retry and timeout settings in vulncheck-sdk 0.1.2? The connector does not set them.
+  - What are the API rate limits per key tier? They are not visible in the code.
+  - Does the API expose a per-record last-modified field that could serve as a more precise NVD-2 cursor than the run start date?
+  - What is the size of each index (meta.total_documents is only logged)?

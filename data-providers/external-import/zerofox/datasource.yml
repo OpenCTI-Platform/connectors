@@ -1,4 +1,4 @@
-schema_version: 1
+schema_version: 3
 connector:
   name: zerofox
   path: external-import/zerofox
@@ -6,8 +6,45 @@ connector:
   provider_class: ZerofoxStixDataProvider
   summary: >-
     Imports the ZeroFox CTI feeds (c2-domains, exploits, malware, phishing,
-    ransomware, vulnerabilities, botnet) created since the last run of each feed,
-    and maps them to STIX Infrastructure, Tool, Malware and Vulnerability objects.
+    ransomware, vulnerabilities, botnet), each listed from the time of its last
+    run, and maps their records to STIX Infrastructure, Malware, Indicator,
+    Vulnerability, Tool and related observables.
+
+manifest:
+  title: ZeroFox
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Brand, Digital Risk & Underground Exposure]
+  solution_categories: [Digital Risk Protection, Threat Intelligence Feed]
+  declared_data_types:
+    - type: infrastructure
+      as_stated: phishing (description and short_description)
+    - type: unknown
+      as_stated: brand threats
+    - type: unknown
+      as_stated: account takeovers, and credential exposure
+    - type: unknown
+      as_stated: dark web exposure
+    - type: unknown
+      as_stated: external attack surface data
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    Every data endpoint is GET https://api.zerofox.com/cti/<feed>/ filtered on the
+    server by a date query parameter (created_after, scanned_after for phishing,
+    listed_after for botnet) set to the last run time of the feed
+    (src/zerofox/app/zerofox.py:25-32, src/zerofox/app/endpoints.py:16-56), and
+    paged by following the "next" link of the response
+    (src/zerofox/app/zerofox.py:60-70). The listing returns full records, which are
+    parsed directly into Pydantic models (src/zerofox/app/zerofox.py:61,70). The
+    only other call is the token request (auxiliary, src/zerofox/app/zerofox.py:72-81).
+    No per-record endpoint is defined or called anywhere in the code.
 
 client:
   library: requests
@@ -15,11 +52,11 @@ client:
   wrapper: "src/zerofox/app/zerofox.py:10"
   retries: >-
     none; a non-200 status raises ApiResponseException (src/http_/http_request.py:26-27),
-    the exception is logged and the feed is skipped (src/main.py:147-148); the main
-    loop sleeps 60 s between iterations (src/main.py:213)
-  timeouts: "60 s per request, src/http_/http_request.py:9,16"
+    the exception is logged and the feed is skipped for this run
+    (src/main.py:147-148); the main loop wakes every 60 s (src/main.py:213)
+  timeouts: "60 s per request, src/http_/http_request.py:9,16,20-25"
   rate_limiting: none
-  proxy: "none configured; requests default (environment variables) applies, src/http_/http_request.py:20"
+  proxy: "none configured; requests defaults (environment variables) apply, src/http_/http_request.py:20"
   ssl_verification: "requests default (verify=True), not configurable, src/http_/http_request.py:20-25"
   references:
     - "src/http_/http_request.py:12-30"
@@ -28,54 +65,58 @@ client:
 authentication:
   mechanism: bearer
   details: |
-    Two-step: POST {base}/auth/token/ with form body username/password
-    (src/zerofox/app/zerofox.py:72-81), reads the "access" field of the JSON
-    response, then sends "Authorization: Bearer <access>" plus header
-    "zf-source: OpenCTI" on every CTI call (src/zerofox/app/zerofox.py:94-100).
-    The token is fetched in the client constructor (src/zerofox/app/zerofox.py:17-20)
-    and re-fetched when older than 29 minutes (src/zerofox/app/zerofox.py:83-92).
-    No refresh-token use.
-  secret_settings: [ZEROFOX_USERNAME, ZEROFOX_PASSWORD]
+    POST https://api.zerofox.com/auth/token/ with form data username / password
+    (ZEROFOX_USERNAME / ZEROFOX_PASSWORD) returns a JSON with an "access" token
+    (src/zerofox/app/zerofox.py:72-81), fetched once at client creation
+    (src/zerofox/app/zerofox.py:17-20). Each CTI request sends
+    "Authorization: Bearer <access>", plus "zf-source: OpenCTI" and JSON
+    Content-Type / Accept headers (src/zerofox/app/zerofox.py:94-100). The token
+    is re-requested when it is older than 29 minutes
+    (src/zerofox/app/zerofox.py:83-92). It looks like a JWT obtain-pair flow, but
+    no refresh token is used.
+  secret_settings: [ZEROFOX_PASSWORD]
   references:
     - "src/zerofox/app/zerofox.py:72-100"
-    - "src/settings.py:62-67"
     - "src/main.py:42-44"
+    - "src/settings.py:62-67"
 
 settings:
   - name: ZEROFOX_USERNAME
     default: null
-    purpose: Username for the token endpoint (required)
+    purpose: Username sent to the token endpoint (required)
     reference: "src/settings.py:62-64"
   - name: ZEROFOX_PASSWORD
     default: null
-    purpose: Password for the token endpoint (required, SecretStr)
+    purpose: Password sent to the token endpoint (required, secret)
     reference: "src/settings.py:65-67"
   - name: ZEROFOX_FIRST_RUN
     default: P1D
-    purpose: Start date of the first pull of each feed (ISO date or duration back from now)
+    purpose: >-
+      Start date of the first pull of each feed (ISO date or duration back from
+      now), used as the date filter when the feed has no state
+      (src/main.py:104-109)
     reference: "src/settings.py:68-74"
   - name: ZEROFOX_COLLECTORS
     default: "c2-domains,exploits,malware,phishing,scanned_after,ransomware,vulnerabilities,botnet"
     purpose: >-
-      Feeds to collect; each name is an endpoint path segment. Unknown names
-      (such as the default "scanned_after") are silently ignored.
+      Feeds to collect, one endpoint each (src/collectors/builder.py:20-23).
+      Unknown names, including the default "scanned_after", are silently ignored
+      (src/collectors/builder.py:44-47); all feeds are used when empty.
     reference: "src/settings.py:75-92"
   - name: CONNECTOR_DURATION_PERIOD
     default: P1D
-    purpose: Minimum interval between two runs of the same feed
+    purpose: >-
+      Minimum time between two runs of a feed; checked per feed against its
+      stored last_run every 60 s (src/main.py:110-117, src/main.py:213)
     reference: "src/settings.py:33-36"
   - name: CONNECTOR_RUN_EVERY
     default: null
-    purpose: Deprecated alias of CONNECTOR_DURATION_PERIOD
+    purpose: Deprecated, converted into CONNECTOR_DURATION_PERIOD
     reference: "src/settings.py:37-42"
   - name: CONNECTOR_FIRST_RUN
     default: null
-    purpose: Deprecated alias of ZEROFOX_FIRST_RUN
+    purpose: Deprecated, converted into ZEROFOX_FIRST_RUN (now minus the interval)
     reference: "src/settings.py:43-49"
-  - name: base URL (hardcoded, not a setting)
-    default: https://api.zerofox.com
-    purpose: API base URL
-    reference: "src/zerofox/app/zerofox.py:15"
 
 endpoints:
   count: 8
@@ -86,184 +127,436 @@ endpoints:
       parameters: ["username (form body)", "password (form body)"]
       pagination: none
       purpose: Obtain the bearer access token
-      called_from: ["src/zerofox/app/zerofox.py:74-79"]
+      access_pattern: auxiliary
+      called_from:
+        - "src/zerofox/app/zerofox.py:18"
+        - "src/zerofox/app/zerofox.py:88"
       response:
         format: json
         description: |
-          JSON object; only "access" (the token) is read.
+          JSON object; only "access" is read (src/zerofox/app/zerofox.py:80).
         schema: |
-          {"access": "string"}
+          {"access": "<token>", ...}
         existing_model: null
+      data_types: []
     - id: 2
       method: GET
       url: "https://api.zerofox.com/cti/c2-domains/"
       parameters: ["created_after (ISO 8601 datetime)"]
       pagination: next_link
-      purpose: C2 domains created since the last run
-      called_from: ["src/zerofox/app/zerofox.py:50-70", "src/zerofox/app/endpoints.py:26-29"]
+      purpose: List C2 domains created since the last run
+      access_pattern: incremental_listing
+      called_from:
+        - "src/zerofox/app/zerofox.py:28-32"
+        - "src/zerofox/app/zerofox.py:51-70"
       response:
         format: json
         description: |
-          Paged envelope {"results": [...], "next": url|null}; next pages are fetched
-          by following "next" (src/zerofox/app/zerofox.py:60-70). Each result is
-          parsed into C2Domain (domain, port, tags, ip_addresses, created_at, updated_at).
+          Page {"results": [...], "next": url|null}; each result is parsed into
+          C2Domain: domain, port, tags, ip_addresses, created_at, updated_at.
+          port is parsed but not used. Tags "sample_type:<name>" become Software
+          objects, the other tags become labels.
         schema: |
-          {"next": "url|null", "results": [{"domain": "str", "port": 0, "tags": ["str"],
-            "ip_addresses": ["str"], "created_at": "datetime", "updated_at": "datetime"}]}
+          {"next": "string|null", "results": [{"domain": "string", "port": 0,
+            "tags": ["string"], "ip_addresses": ["string"],
+            "created_at": "datetime", "updated_at": "datetime"}]}
         existing_model: "src/zerofox/domain/c2Domains.py:8"
+      data_types:
+        - type: infrastructure
+          condition: null
+          built_at: ["src/collectors/mappers/c2DomainsToInfrastructure.py:21"]
+        - type: ipv4-addr
+          condition: one per IPv4 entry of ip_addresses
+          built_at: ["src/collectors/mappers/c2DomainsToInfrastructure.py:90"]
+        - type: ipv6-addr
+          condition: one per IPv6 entry of ip_addresses
+          built_at: ["src/collectors/mappers/c2DomainsToInfrastructure.py:92"]
+        - type: software
+          condition: "one per tag starting with 'sample_type:'"
+          built_at: ["src/collectors/mappers/c2DomainsToInfrastructure.py:64"]
+        - type: relationship
+          condition: null
+          built_at:
+            - "src/collectors/mappers/c2DomainsToInfrastructure.py:40"
+            - "src/collectors/mappers/c2DomainsToInfrastructure.py:77"
     - id: 3
       method: GET
       url: "https://api.zerofox.com/cti/exploits/"
       parameters: ["created_after (ISO 8601 datetime)"]
       pagination: next_link
-      purpose: Exploits created since the last run
-      called_from: ["src/zerofox/app/zerofox.py:50-70", "src/zerofox/app/endpoints.py:30-33"]
+      purpose: List exploits created since the last run
+      access_pattern: incremental_listing
+      called_from:
+        - "src/zerofox/app/zerofox.py:28-32"
+        - "src/zerofox/app/zerofox.py:51-70"
       response:
         format: json
         description: |
-          Same envelope; results parsed into Exploit (created_at, cve, urls, exploit).
+          Page {"results": [...], "next": url|null}; each result is parsed into
+          Exploit: created_at, cve, urls, exploit.
         schema: |
-          {"next": "url|null", "results": [{"created_at": "datetime", "cve": "str",
-            "urls": ["str"], "exploit": "str"}]}
+          {"next": "string|null", "results": [{"created_at": "datetime",
+            "cve": "string", "urls": ["string"], "exploit": "string"}]}
         existing_model: "src/zerofox/domain/exploits.py:8"
+      data_types:
+        - type: tool
+          condition: >-
+            never in practice: exploit_to_tool passes name= to the tool() helper,
+            whose signature has no name parameter (src/open_cti/domain_objects.py:106-112),
+            so every entry raises TypeError and is counted as missed
+            (src/collectors/collector.py:21-25)
+          built_at: ["src/collectors/mappers/exploitToTool.py:15"]
+        - type: vulnerability
+          condition: never in practice (same TypeError, raised before it is built)
+          built_at: ["src/collectors/mappers/exploitToTool.py:23"]
+        - type: relationship
+          condition: never in practice (same TypeError)
+          built_at: ["src/collectors/mappers/exploitToTool.py:33"]
     - id: 4
       method: GET
       url: "https://api.zerofox.com/cti/malware/"
       parameters: ["created_after (ISO 8601 datetime)"]
       pagination: next_link
-      purpose: Malware samples created since the last run
-      called_from: ["src/zerofox/app/zerofox.py:50-70", "src/zerofox/app/endpoints.py:34-37"]
+      purpose: List malware samples created since the last run
+      access_pattern: incremental_listing
+      called_from:
+        - "src/zerofox/app/zerofox.py:28-32"
+        - "src/zerofox/app/zerofox.py:51-70"
       response:
         format: json
         description: |
-          Same envelope; results parsed into FoxMalware (created_at, family, md5, sha1,
-          sha256, sha512, tags, botnet, c2).
+          Page {"results": [...], "next": url|null}; each result is parsed into
+          FoxMalware: created_at, family, md5, sha1, sha256, sha512, tags, botnet,
+          c2. tags and botnet are parsed but not used by the mapper.
         schema: |
-          {"next": "url|null", "results": [{"created_at": "datetime", "family": ["str"],
-            "md5": "str|null", "sha1": "str|null", "sha256": "str", "sha512": "str|null",
-            "tags": ["str"], "botnet": ["str"], "c2": ["str"]}]}
+          {"next": "string|null", "results": [{"created_at": "datetime",
+            "family": ["string"]|null, "md5": "string|null", "sha1": "string|null",
+            "sha256": "string", "sha512": "string|null", "tags": ["string"],
+            "botnet": ["string"]|null, "c2": ["string"]|null}]}
         existing_model: "src/zerofox/domain/malware.py:8"
+      data_types:
+        - type: url
+          condition: one per c2 entry
+          built_at: ["src/collectors/mappers/malwareToMalware.py:22"]
+        - type: malware
+          condition: one per family entry
+          built_at: ["src/collectors/mappers/malwareToMalware.py:27"]
+        - type: file
+          condition: null
+          built_at: ["src/collectors/mappers/malwareToMalware.py:33"]
+        - type: indicator
+          condition: null
+          built_at: ["src/collectors/mappers/malwareToMalware.py:45"]
+        - type: relationship
+          condition: null
+          built_at:
+            - "src/collectors/mappers/malwareToMalware.py:55"
+            - "src/collectors/mappers/malwareToMalware.py:59"
     - id: 5
       method: GET
       url: "https://api.zerofox.com/cti/phishing/"
       parameters: ["scanned_after (ISO 8601 datetime)"]
       pagination: next_link
-      purpose: Phishing URLs scanned since the last run
-      called_from: ["src/zerofox/app/zerofox.py:50-70", "src/zerofox/app/endpoints.py:38-42"]
+      purpose: List phishing sites scanned since the last run
+      access_pattern: incremental_listing
+      called_from:
+        - "src/zerofox/app/zerofox.py:28-32"
+        - "src/zerofox/app/zerofox.py:51-70"
       response:
         format: json
         description: |
-          Same envelope; results parsed into FoxPhishing (scanned, domain, url,
-          host{ip, asn, geo}, cert{authority, fingerprint, issued}|null).
+          Page {"results": [...], "next": url|null}; each result is parsed into
+          FoxPhishing: scanned, domain, url, host {ip, asn, geo}, cert
+          {authority, fingerprint, issued} or null. host.geo and cert.issued are
+          not used.
         schema: |
-          {"next": "url|null", "results": [{"scanned": "datetime", "domain": "str",
-            "url": "str", "host": {"ip": "str", "asn": 0, "geo": "str"},
-            "cert": {"authority": "str", "fingerprint": "str", "issued": "datetime"}}]}
+          {"next": "string|null", "results": [{"scanned": "datetime",
+            "domain": "string", "url": "string",
+            "host": {"ip": "string", "asn": 0, "geo": "string"},
+            "cert": {"authority": "string", "fingerprint": "string",
+                     "issued": "datetime"}|null}]}
         existing_model: "src/zerofox/domain/phishing.py:20"
+      data_types:
+        - type: infrastructure
+          condition: null
+          built_at: ["src/collectors/mappers/phishingToInfrastructure.py:33"]
+        - type: url
+          condition: null
+          built_at: ["src/collectors/mappers/phishingToInfrastructure.py:43"]
+        - type: ipv4-addr
+          condition: always IPv4Address, an IPv6 host.ip would fail the entry
+          built_at: ["src/collectors/mappers/phishingToInfrastructure.py:56"]
+        - type: autonomous-system
+          condition: null
+          built_at: ["src/collectors/mappers/phishingToInfrastructure.py:69"]
+        - type: x509-certificate
+          condition: when cert and cert.authority are present
+          built_at: ["src/collectors/mappers/phishingToInfrastructure.py:96"]
+        - type: relationship
+          condition: null
+          built_at:
+            - "src/collectors/mappers/phishingToInfrastructure.py:49"
+            - "src/collectors/mappers/phishingToInfrastructure.py:62"
+            - "src/collectors/mappers/phishingToInfrastructure.py:75"
+            - "src/collectors/mappers/phishingToInfrastructure.py:102"
     - id: 6
       method: GET
       url: "https://api.zerofox.com/cti/ransomware/"
       parameters: ["created_after (ISO 8601 datetime)"]
       pagination: next_link
-      purpose: Ransomware samples created since the last run
-      called_from: ["src/zerofox/app/zerofox.py:50-70", "src/zerofox/app/endpoints.py:43-46"]
+      purpose: List ransomware samples created since the last run
+      access_pattern: incremental_listing
+      called_from:
+        - "src/zerofox/app/zerofox.py:28-32"
+        - "src/zerofox/app/zerofox.py:51-70"
       response:
         format: json
         description: |
-          Same envelope; results parsed into FoxRansomware (created_at, md5, sha1,
-          sha256, sha512, emails, ransom_note, ransomware_name, tags).
+          Page {"results": [...], "next": url|null}; each result is parsed into
+          FoxRansomware: created_at, md5, sha1, sha256, sha512, emails,
+          ransom_note, ransomware_name, tags. emails is parsed but not used.
         schema: |
-          {"next": "url|null", "results": [{"created_at": "datetime", "sha256": "str",
-            "md5": "str|null", "sha1": "str|null", "sha512": "str|null",
-            "emails": ["str"], "ransom_note": "str", "ransomware_name": ["str"],
-            "tags": ["str"]}]}
+          {"next": "string|null", "results": [{"created_at": "datetime",
+            "md5": "string|null", "sha1": "string|null", "sha256": "string",
+            "sha512": "string|null", "emails": ["string"]|null,
+            "ransom_note": "string", "ransomware_name": ["string"]|null,
+            "tags": ["string"]}]}
         existing_model: "src/zerofox/domain/ransomware.py:8"
+      data_types:
+        - type: malware
+          condition: null
+          built_at: ["src/collectors/mappers/ransomwareToMalware.py:30"]
+        - type: file
+          condition: null
+          built_at: ["src/collectors/mappers/ransomwareToMalware.py:50"]
+        - type: indicator
+          condition: null
+          built_at: ["src/collectors/mappers/ransomwareToMalware.py:65"]
+        - type: relationship
+          condition: null
+          built_at:
+            - "src/collectors/mappers/ransomwareToMalware.py:75"
+            - "src/collectors/mappers/ransomwareToMalware.py:82"
     - id: 7
       method: GET
       url: "https://api.zerofox.com/cti/vulnerabilities/"
       parameters: ["created_after (ISO 8601 datetime)"]
       pagination: next_link
-      purpose: Vulnerabilities created since the last run
-      called_from: ["src/zerofox/app/zerofox.py:50-70", "src/zerofox/app/endpoints.py:47-50"]
+      purpose: List vulnerabilities created since the last run
+      access_pattern: incremental_listing
+      called_from:
+        - "src/zerofox/app/zerofox.py:28-32"
+        - "src/zerofox/app/zerofox.py:51-70"
       response:
         format: json
         description: |
-          Same envelope; results parsed into Vulnerability (base_score, description,
-          exploitability_score, impact_score, created_at, updated_at, vector_string,
-          cve, summary, remediation).
+          Page {"results": [...], "next": url|null}; each result is parsed into
+          Vulnerability: base_score, description, exploitability_score,
+          impact_score, created_at, updated_at, vector_string, cve, summary,
+          remediation. Only cve, description, summary, remediation and
+          updated_at are used; the CVSS fields are dropped.
         schema: |
-          {"next": "url|null", "results": [{"cve": "str", "base_score": 0.0,
-            "exploitability_score": 0.0, "impact_score": 0.0, "description": "str",
-            "vector_string": "str", "created_at": "datetime", "updated_at": "datetime",
-            "summary": "str|null", "remediation": "str|null"}]}
+          {"next": "string|null", "results": [{"cve": "string",
+            "description": "string", "summary": "string|null",
+            "remediation": "string|null", "base_score": 0.0,
+            "exploitability_score": 0.0, "impact_score": 0.0,
+            "vector_string": "string", "created_at": "datetime",
+            "updated_at": "datetime"}]}
         existing_model: "src/zerofox/domain/vulnerabilities.py:8"
+      data_types:
+        - type: vulnerability
+          condition: null
+          built_at: ["src/collectors/mappers/vulnerabilityToVulnerability.py:17"]
     - id: 8
       method: GET
       url: "https://api.zerofox.com/cti/botnet/"
       parameters: ["listed_after (ISO 8601 datetime)"]
       pagination: next_link
-      purpose: Botnet-infected IPs listed since the last run
-      called_from: ["src/zerofox/app/zerofox.py:50-70", "src/zerofox/app/endpoints.py:52-56"]
+      purpose: List botnet-infected IPs listed since the last run
+      access_pattern: incremental_listing
+      called_from:
+        - "src/zerofox/app/zerofox.py:28-32"
+        - "src/zerofox/app/zerofox.py:51-70"
       response:
         format: json
         description: |
-          Same envelope; results parsed into FoxBotnet (bot_name, c2_domain,
-          c2_ip_address, ip_address, listed_at, country_code, zip_code, tags).
+          Page {"results": [...], "next": url|null}; each result is parsed into
+          FoxBotnet: bot_name, c2_domain, c2_ip_address, ip_address, listed_at,
+          country_code, zip_code, tags.
         schema: |
-          {"next": "url|null", "results": [{"bot_name": "str", "ip_address": "str",
-            "c2_domain": "str|null", "c2_ip_address": "str|null", "listed_at": "datetime",
-            "country_code": "str|null", "zip_code": "str|null", "tags": ["str"]}]}
+          {"next": "string|null", "results": [{"bot_name": "string",
+            "c2_domain": "string|null", "c2_ip_address": "string|null",
+            "ip_address": "string", "listed_at": "datetime",
+            "country_code": "string|null", "zip_code": "string|null",
+            "tags": ["string"]}]}
         existing_model: "src/zerofox/domain/botnet.py:8"
+      data_types:
+        - type: infrastructure
+          condition: botnet always; command-and-control one when c2_domain is set
+          built_at:
+            - "src/collectors/mappers/botnetToInfrastructure.py:23"
+            - "src/collectors/mappers/botnetToInfrastructure.py:73"
+        - type: ipv4-addr
+          condition: ip_address and c2_ip_address when IPv4
+          built_at:
+            - "src/collectors/mappers/botnetToInfrastructure.py:33"
+            - "src/collectors/mappers/botnetToInfrastructure.py:78"
+            - "src/open_cti/observables.py:39"
+        - type: ipv6-addr
+          condition: ip_address and c2_ip_address when IPv6
+          built_at:
+            - "src/collectors/mappers/botnetToInfrastructure.py:33"
+            - "src/collectors/mappers/botnetToInfrastructure.py:78"
+            - "src/open_cti/observables.py:41"
+        - type: location
+          condition: when country_code is set
+          built_at: ["src/collectors/mappers/botnetToInfrastructure.py:58"]
+        - type: relationship
+          condition: null
+          built_at:
+            - "src/collectors/mappers/botnetToInfrastructure.py:39"
+            - "src/collectors/mappers/botnetToInfrastructure.py:64"
+            - "src/collectors/mappers/botnetToInfrastructure.py:82"
+            - "src/collectors/mappers/botnetToInfrastructure.py:87"
+
+data_types:
+  - type: infrastructure
+    declared: true
+    produced: true
+    endpoints: [2, 5, 8]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [2, 5, 8]
+  - type: ipv6-addr
+    declared: false
+    produced: true
+    endpoints: [2, 8]
+  - type: software
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: url
+    declared: false
+    produced: true
+    endpoints: [4, 5]
+  - type: malware
+    declared: false
+    produced: true
+    endpoints: [4, 6]
+  - type: file
+    declared: false
+    produced: true
+    endpoints: [4, 6]
+  - type: indicator
+    declared: false
+    produced: true
+    endpoints: [4, 6]
+  - type: autonomous-system
+    declared: false
+    produced: true
+    endpoints: [5]
+  - type: x509-certificate
+    declared: false
+    produced: true
+    endpoints: [5]
+  - type: vulnerability
+    declared: false
+    produced: true
+    endpoints: [7]
+  - type: location
+    declared: false
+    produced: true
+    endpoints: [8]
+  - type: tool
+    declared: false
+    produced: false
+    endpoints: [3]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2, 4, 5, 6, 8]
+data_types_notes: |
+  The manifest describes a digital risk protection product (brand threats,
+  account takeovers, credential exposure, dark web exposure, external attack
+  surface data); none of these is imported. Only "phishing" matches a feed
+  (endpoint 5, mapped to infrastructure). Everything the connector really imports
+  (C2 infrastructure, malware and ransomware samples with indicators, botnets,
+  vulnerabilities, exploits) is not named in the manifest.
+  The exploits feed (endpoint 3) is meant to produce tool, vulnerability and
+  relationship objects, but exploit_to_tool calls tool(name=...) while the
+  helper has no name parameter (src/collectors/mappers/exploitToTool.py:15-21,
+  src/open_cti/domain_objects.py:106-112): every entry raises TypeError and is
+  counted as missed (src/collectors/collector.py:21-25). It also passes
+  urls=[entry.urls], a list of lists. tool is therefore listed as not produced;
+  vulnerability still comes from endpoint 7.
+  A ZeroFox organization identity (src/main.py:51-56) is sent at the start of
+  every run (src/main.py:132); it is the author and is left out here. All
+  objects carry TLP:AMBER (src/open_cti/domain_objects.py:23-27,
+  src/open_cti/observables.py:32) while the author carries TLP:WHITE
+  (src/main.py:55).
 
 state:
   stored: |
-    One entry per feed, keyed by the endpoint name, holding the run start time as
-    integer epoch seconds: {"malware": {"last_run": 1733184000}, "botnet": {...}}.
+    One entry per feed name, holding the epoch seconds (int) of the run start:
+    {"c2-domains": {"last_run": 1733200000}, "malware": {"last_run": 1733200000}, ...}
     It is written after every feed run, even when the collection raised
-    (the exception is swallowed at src/main.py:147-148), so a failed run still
-    advances the cursor. The value is the time of the loop iteration start
-    (src/main.py:175), not the newest record time. On read, a state that exists
-    but lacks a feed key raises KeyError (src/main.py:181), aborting the iteration.
+    (src/main.py:147-162). On the next run, last_run is turned into the date
+    filter of the feed (src/main.py:137, src/zerofox/app/zerofox.py:31); without
+    state, ZEROFOX_FIRST_RUN is used (src/main.py:104-109).
   references:
     - "src/main.py:157-162"
     - "src/main.py:176-189"
-    - "src/main.py:104-110"
 
 stix_data_provider:
   cursor:
-    type: "dict[str, datetime] (one datetime per feed)"
+    type: "dict[str, datetime]"
     rationale: |
-      Every feed is filtered server-side by a single datetime parameter
-      (created_after, scanned_after or listed_after, src/zerofox/app/endpoints.py:16,41,55)
-      and the current state is already a per-feed timestamp. Alternatively one
-      provider instance per feed with a plain datetime cursor.
+      Each feed has its own server-side date filter and its own last_run in the
+      state (src/main.py:159-161), so the cursor maps a feed name to the
+      datetime sent as created_after / scanned_after / listed_after. A single
+      datetime would work if all feeds always run together, but the current
+      code runs and records them independently.
   poll_new_ids:
     endpoints: [1, 2, 3, 4, 5, 6, 7, 8]
-    id_field: null
+    id_field: unknown
     next_cursor: |
-      Today: start time of the run. Better: the max of the feed's time field seen
-      (created_at, scanned for phishing, listed_at for botnet), or the poll start
-      time when no record is returned. Inclusive/exclusive semantics of the *_after
-      filters are unknown, so ids must be deduplicated or the boundary overlapped.
+      Today: the run start time (src/main.py:121,159), taken before the listing.
+      Better: per feed, the maximum created_at / scanned_at (phishing "scanned") /
+      listed_at seen in the results, or the run start time when the feed returned
+      nothing. Only advance it when the listing of the feed succeeded.
   extract:
     endpoints: []
     description: |
-      No per-record endpoint is used; the listing already returns the full record.
-      extract would have to return the records cached during poll_new_ids, keyed by
-      a synthetic id (e.g. "<feed>:<natural key>").
+      No per-record endpoint is known. The listing already returns full records,
+      so poll_new_ids has to keep the records it lists (cache keyed by id) and
+      extract returns the cached record.
   native_data_model: |
-    A discriminated union of the existing Pydantic models, tagged by feed:
-    C2Domain, Exploit, FoxMalware, FoxPhishing, FoxRansomware, Vulnerability,
-    FoxBotnet (src/zerofox/domain/*.py). Candidate natural keys: c2-domains
-    domain+port, exploits cve+exploit, malware/ransomware sha256, phishing url,
-    vulnerabilities cve, botnet ip_address+listed_at.
+    A discriminated union of the existing Pydantic models, tagged with the feed:
+    C2Domain (src/zerofox/domain/c2Domains.py:8), Exploit
+    (src/zerofox/domain/exploits.py:8), FoxMalware (src/zerofox/domain/malware.py:8),
+    FoxPhishing (src/zerofox/domain/phishing.py:20), FoxRansomware
+    (src/zerofox/domain/ransomware.py:8), Vulnerability
+    (src/zerofox/domain/vulnerabilities.py:8), FoxBotnet (src/zerofox/domain/botnet.py:8).
   contract_gaps:
-    - No id field in the models and no per-id fetch endpoint; extract must serve data cached by poll_new_ids.
-    - Seven independent feeds with different filter parameters; the cursor must be per feed.
-    - Bearer token obtained via a separate POST and refreshed every 29 minutes; the client is stateful.
-    - The token is requested in the client constructor (network call at init).
-    - c2-domains and vulnerabilities carry updated_at, but filtering is on creation time, so updates are never re-imported.
-    - Cursor is advanced to the run start time even when the collection fails.
+    - >-
+      No record id is read from the API (the Pydantic models have none and drop
+      extra fields); ids would be composite natural keys per feed (c2-domains:
+      domain; malware / ransomware: sha256; vulnerabilities: cve; exploits: cve +
+      created_at; phishing: url + scanned; botnet: bot_name + ip_address +
+      listed_at) unless the API returns an id.
+    - No lookup by id; extract must serve records cached by poll_new_ids.
+    - Seven independent feeds with different date filter names; one provider needs a composite cursor, or one provider per feed.
+    - >-
+      Filtering is on creation / scan / listing time; updated records
+      (updated_at on c2-domains and vulnerabilities) are never re-imported.
+    - >-
+      The cursor is advanced to the run start time even when the collection
+      fails (src/main.py:147-162), and it is taken before the listing, which is
+      safe for gaps but may duplicate records.
+    - >-
+      Exploits feed never produces anything (TypeError in
+      src/collectors/mappers/exploitToTool.py:15-21).
 
 documentation:
   urls:
@@ -272,16 +565,27 @@ documentation:
       reachable: true
       access: public
       is_api_documentation: false
+    - url: https://docs.opencti.io/latest/deployment/connectors/
+      found_in: "README.md:38"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
   notes: |
-    Also listed as subscription_link in __metadata__/connector_manifest.json:21.
-    It is a marketing page; no API documentation URL is referenced in the connector.
+    https://www.zerofox.com/threat-intelligence/ is also the subscription_link of
+    __metadata__/connector_manifest.json:21. It is a marketing page with no link
+    to an API reference. The connector references no ZeroFox API documentation.
 
 open_questions:
   - Where is the ZeroFox CTI API documentation, and is it public or customer-portal only?
   - Do the CTI results carry an id field (Pydantic ignores extra fields, so the models would hide it)?
-  - Are created_after / scanned_after / listed_after inclusive or exclusive, and what timezone format is expected?
-  - Default page size, maximum page size and any rate limits of the CTI endpoints.
   - Is there a per-record endpoint (e.g. /cti/<feed>/<id>/) usable for extract?
-  - Should updated records (updated_at on c2-domains, vulnerabilities) be re-imported, and is there an updated_after filter?
-  - Is "scanned_after" in the default ZEROFOX_COLLECTORS a mistake (it is not a feed and is ignored)?
-  - Should the base URL be configurable (regional or test environments)?
+  - Are created_after / scanned_after / listed_after inclusive or exclusive, and which timezone format is expected?
+  - Default and maximum page size, ordering of the results, and rate limits of the CTI endpoints.
+  - Is there an updated_after filter, and should updated records (c2-domains, vulnerabilities) be re-imported?
+  - Is "scanned_after" in the default ZEROFOX_COLLECTORS a mistake (it is not a feed name and is ignored, src/collectors/builder.py:44-47)?
+  - >-
+    When a feed is added to ZEROFOX_COLLECTORS after a first run, current_state[feed]
+    raises KeyError (src/main.py:181), caught by src/main.py:204, which aborts the
+    whole iteration: is that intended?
+  - Should the base URL (hard-coded, src/zerofox/app/zerofox.py:15) be configurable?
+  - Which feeds does each subscription tier give access to, and what does a feed outside the subscription return?

@@ -1,4 +1,4 @@
-schema_version: 2
+schema_version: 3
 connector:
   name: mandiant
   path: external-import/mandiant
@@ -12,7 +12,7 @@ connector:
 manifest:
   title: Mandiant (Deprecated)
   deprecated: true
-  deprecation_note: "DEPRECATED, support ends in April 2027, migrate to google-ti-feeds (connector_manifest.json description, DEPRECATION.md:3-5)"
+  deprecation_note: "DEPRECATED, support ends in April 2027, migrate to google-ti-feeds (__metadata__/connector_manifest.json:2-5, DEPRECATION.md)"
   license_type: Commercial
   use_cases: [Adversary & Campaign Insights, Vulnerability & Exploit Awareness]
   solution_categories: [Threat Intelligence Feed]
@@ -31,6 +31,29 @@ manifest:
       as_stated: threat analysis reports
     - type: relationship
       as_stated: relationship inference for enhanced threat context
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/connector/api.py:20"
+  refresh: null
+  rationale: |
+    Every collection starts with a server-side filtered, paginated listing (_process follows the "next"
+    token, src/connector/api.py:131-172):
+    - reports, indicators and vulnerabilities are filtered by a start_epoch/end_epoch window
+      (src/connector/api.py:174-235, src/connector/base.py:755-760);
+    - actors, malwares and campaigns are listed from a stored offset (src/connector/api.py:237-256,
+      src/connector/base.py:752-753).
+    Indicators (13), vulnerabilities (14) and malwares (8) listings return the full records used for the
+    STIX objects. Reports (2), actors (6) and campaigns (10) listings only bring ids (plus a few report
+    fields) and each element is then fetched by id: GET v4/report/{id} in JSON and STIX
+    (src/connector/reports.py:35-36), GET v4/actor/{id} (src/connector/actors.py:18), GET v4/campaign/{id}
+    (src/connector/campaigns.py:23), plus GET v4/malware/{id} (src/connector/malwares.py:71). The report PDF
+    (5) and the campaign attack patterns (12) are auxiliary enrichments of an element already polled; the
+    token request (1) is authentication. Defined but never called: v4/report/{id}/indicators,
+    v4/campaign/{id}/timeline, v4/campaign/{id}/indicators, v4/campaign/{id}/reports
+    (src/connector/api.py:21, src/connector/api.py:28-31). No queue semantics: nothing is acknowledged.
 
 client:
   library: requests
@@ -201,6 +224,7 @@ endpoints:
         - "HTTP Basic auth MANDIANT_API_V4_KEY_ID / MANDIANT_API_V4_KEY_SECRET"
       pagination: none
       purpose: Obtain the OAuth2 bearer token (at start-up and on 401/403)
+      access_pattern: auxiliary
       called_from: ["src/connector/api.py:44", "src/connector/api.py:71", "src/connector/api.py:119"]
       response:
         format: json
@@ -222,6 +246,7 @@ endpoints:
         - "accept: application/json"
       pagination: cursor_token
       purpose: List the reports published in the time window
+      access_pattern: incremental_listing
       called_from: ["src/connector/base.py:767", "src/connector/api.py:199-215", "src/connector/api.py:131-172"]
       response:
         format: json
@@ -236,13 +261,14 @@ endpoints:
       data_types:
         - type: report
           condition: "the listed report_type must be enabled; contributes report_type (vocabulary) and report_link (external reference) to the report built from endpoint 4"
-          built_at: ["src/connector/reports.py:17-26", "src/connector/reports.py:182", "src/connector/reports.py:203"]
+          built_at: ["src/connector/reports.py:17-26", "src/connector/reports.py:42-49"]
     - id: 3
       method: GET
       url: "https://api.intelligence.mandiant.com/v4/report/{report_id}"
       parameters: ["accept: application/json"]
       pagination: none
       purpose: Report details (JSON) used to enrich the report and the note
+      access_pattern: lookup_by_id
       called_from: ["src/connector/reports.py:35"]
       response:
         format: json
@@ -269,6 +295,7 @@ endpoints:
       parameters: ["accept: application/stix+json;version=2.1"]
       pagination: none
       purpose: Native STIX 2.1 bundle of the report, rewritten and forwarded
+      access_pattern: lookup_by_id
       called_from: ["src/connector/reports.py:36"]
       response:
         format: stix_bundle
@@ -339,6 +366,7 @@ endpoints:
       parameters: ["accept: application/pdf"]
       pagination: none
       purpose: PDF of the report, attached to the report object
+      access_pattern: auxiliary
       called_from: ["src/connector/reports.py:37"]
       response:
         format: binary
@@ -360,6 +388,7 @@ endpoints:
         - "next (pagination token on following pages)"
       pagination: cursor_token
       purpose: List threat actors from the stored offset
+      access_pattern: incremental_listing
       called_from: ["src/connector/base.py:767", "src/connector/api.py:237-242"]
       response:
         format: json
@@ -375,6 +404,7 @@ endpoints:
       parameters: ["accept: application/json"]
       pagination: none
       purpose: Actor details
+      access_pattern: lookup_by_id
       called_from: ["src/connector/actors.py:18"]
       response:
         format: json
@@ -416,6 +446,7 @@ endpoints:
         - "next (pagination token on following pages)"
       pagination: cursor_token
       purpose: List malware families from the stored offset
+      access_pattern: incremental_listing
       called_from: ["src/connector/base.py:767", "src/connector/api.py:251-256"]
       response:
         format: json
@@ -436,6 +467,7 @@ endpoints:
       parameters: ["accept: application/json"]
       pagination: none
       purpose: Malware details (industries and CVEs)
+      access_pattern: lookup_by_id
       called_from: ["src/connector/malwares.py:71"]
       response:
         format: json
@@ -463,6 +495,7 @@ endpoints:
         - "next (pagination token on following pages)"
       pagination: cursor_token
       purpose: List campaigns from the stored offset
+      access_pattern: incremental_listing
       called_from: ["src/connector/base.py:767", "src/connector/api.py:244-249"]
       response:
         format: json
@@ -478,6 +511,7 @@ endpoints:
       parameters: ["accept: application/json"]
       pagination: none
       purpose: Campaign details (also called per campaign of an indicator when MANDIANT_IMPORT_INDICATORS_WITH_FULL_CAMPAIGNS)
+      access_pattern: lookup_by_id
       called_from: ["src/connector/campaigns.py:23", "src/connector/indicators.py:176"]
       response:
         format: json
@@ -512,13 +546,14 @@ endpoints:
           built_at: ["src/connector/campaigns.py:369"]
         - type: relationship
           condition: null
-          built_at: ["src/connector/common.py:32"]
+          built_at: ["src/connector/common.py:32", "src/connector/campaigns.py:377"]
     - id: 12
       method: GET
       url: "https://api.intelligence.mandiant.com/v4/campaign/{id}/attack-pattern"
       parameters: ["accept: application/json"]
       pagination: none
-      purpose: ATT&CK techniques of a campaign
+      purpose: ATT&CK techniques of a campaign (enrichment of a campaign already polled)
+      access_pattern: auxiliary
       called_from: ["src/connector/campaigns.py:24"]
       response:
         format: json
@@ -536,7 +571,7 @@ endpoints:
           built_at: ["src/connector/campaigns.py:109"]
         - type: relationship
           condition: "campaign uses attack-pattern, and intrusion-set uses attack-pattern from the timeline"
-          built_at: ["src/connector/campaigns.py:132-135", "src/connector/campaigns.py:192"]
+          built_at: ["src/connector/campaigns.py:132", "src/connector/campaigns.py:192"]
     - id: 13
       method: GET
       url: "https://api.intelligence.mandiant.com/v4/indicator"
@@ -551,6 +586,7 @@ endpoints:
         - "next (pagination token on following pages)"
       pagination: cursor_token
       purpose: List the indicators of the time window, with full data
+      access_pattern: incremental_listing
       called_from: ["src/connector/base.py:767", "src/connector/api.py:174-197"]
       response:
         format: json
@@ -594,6 +630,7 @@ endpoints:
         - "next (pagination token, only parameter on following pages)"
       pagination: cursor_token
       purpose: List the vulnerabilities of the time window, with full data
+      access_pattern: incremental_listing
       called_from: ["src/connector/base.py:767", "src/connector/api.py:217-235"]
       response:
         format: json
@@ -694,9 +731,9 @@ data_types:
     endpoints: [4]
 data_types_notes: |
   - The manifest says "threat actors"; the connector never emits threat-actor: actors become intrusion-set
-    (src/connector/actors.py:57-58, src/connector/indicators.py:147-148, src/connector/common.py:51-52) and
+    (src/connector/actors.py:57, src/connector/indicators.py:147, src/connector/common.py:51) and
     threat-actor objects of the report bundles are converted (src/connector/reports.py:320-323). The README
-    (README.md:247) documents the Intrusion-Set mapping.
+    documents the Intrusion-Set mapping.
   - Built but not declared: intrusion-set, identity (sectors, identity_class "class"), location (countries),
     tool, attack-pattern (endpoint 12, MITRE techniques), note (MANDIANT_CREATE_NOTES), and everything
     forwarded from the native report STIX bundle (endpoint 4): software, course-of-action and the SCOs
@@ -721,11 +758,12 @@ state:
     start_epoch (ISO datetime string), end_epoch (ISO string or null), last_run (ISO string) and offset (int)
     (src/connector/constants.py:23-26, src/connector/base.py:283-294).
     - reports, vulnerabilities, indicators: a window [start_epoch, end_epoch] of MANDIANT_IMPORT_PERIOD days;
-      after a successful run start_epoch = previous end (or the time before the run), end_epoch = start +
+      after a run start_epoch = previous end (or the time before the run), end_epoch = start +
       period or null if in the future (src/connector/base.py:839-856).
     - actors, malwares, campaigns: offset = number of items already processed, increased by one per listed
-      item when at least one bundle was produced (src/connector/base.py:813-833).
-    - last_run is used with MANDIANT_IMPORT_<COLLECTION>_INTERVAL to skip a collection (src/connector/base.py:476-498).
+      item, saved only when at least one bundle was produced (src/connector/base.py:813-833).
+    - last_run is used with MANDIANT_IMPORT_<COLLECTION>_INTERVAL to skip a collection (src/connector/base.py:476-498,
+      src/connector/base.py:858-862).
     Example:
       {"reports": {"start_epoch": "2026-11-01T00:00:00+00:00", "end_epoch": "2026-11-02T00:00:00+00:00",
                    "last_run": "2026-12-01T10:00:00+00:00", "offset": 0},
@@ -748,16 +786,16 @@ stix_data_provider:
       MandiantActorsStixDataProvider with an int offset cursor, etc.). Per-collection intervals
       (MANDIANT_IMPORT_<X>_INTERVAL) map naturally onto separate providers.
   poll_new_ids:
-    endpoints: [2, 6, 8, 10, 13, 14]
+    endpoints: [1, 2, 6, 8, 10, 13, 14]
     id_field: "report_id (reports), id (actors, malwares, campaigns, indicators, vulnerabilities); prefix the id with the collection"
     next_cursor: |
       Time-window collections: query [cursor, min(cursor + MANDIANT_IMPORT_PERIOD days, now)], follow "next"
-      until absent, next cursor = window end (as base.py:839-856). For indicators also pass gte_mscore,
-      exclude_osint, include_reports, include_campaigns. Reports can be filtered here on report_type
-      (enabled MANDIANT_<TYPE>_REPORT) to avoid three detail calls for skipped reports.
+      until absent, next cursor = window end (as src/connector/base.py:839-856). For indicators also pass
+      gte_mscore, exclude_osint, include_reports, include_campaigns. Reports can be filtered here on
+      report_type (enabled MANDIANT_<TYPE>_REPORT) to avoid three detail calls for skipped reports.
       Offset collections: list from offset, follow "next", next cursor = offset + number of ids returned.
   extract:
-    endpoints: [3, 4, 5, 7, 9, 11, 12]
+    endpoints: [1, 3, 4, 5, 7, 9, 11, 12]
     description: |
       report: GET v4/report/{id} three times (Accept JSON, STIX 2.1, PDF).
       actor: GET v4/actor/{id}.
@@ -766,7 +804,7 @@ stix_data_provider:
       indicator and vulnerability: no per-id endpoint is used; the listing (13, 14) already returns the full
       object, so poll_new_ids must keep the items (or the ids must carry them). When
       MANDIANT_IMPORT_INDICATORS_WITH_FULL_CAMPAIGNS is set, the indicator extract also calls endpoints 11
-      and 12 for each of its campaigns.
+      and 12 for each of its campaigns. The token (1) is refreshed on 401/403 in both steps.
   native_data_model: |
     Tagged union keyed by collection:
     - MandiantReport: summary (report_id, report_type, title, report_link from endpoint 2), details (dict,
@@ -791,7 +829,7 @@ stix_data_provider:
 documentation:
   urls:
     - url: https://www.mandiant.com/advantage
-      found_in: "README.md:291, __metadata__/connector_manifest.json:21"
+      found_in: "__metadata__/connector_manifest.json:21, README.md"
       reachable: true
       access: public
       is_api_documentation: false

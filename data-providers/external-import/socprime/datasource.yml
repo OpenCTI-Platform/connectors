@@ -1,4 +1,4 @@
-schema_version: 1
+schema_version: 3
 connector:
   name: socprime
   path: external-import/socprime
@@ -6,18 +6,62 @@ connector:
   provider_class: SocprimeStixDataProvider
   summary: >-
     Imports detection rules (Sigma or SIEM-translated queries) selected through
-    SOC Prime content lists and/or CCM jobs, as Indicators linked to MITRE ATT&CK
-    techniques, tools/malware, intrusion sets and CVE vulnerabilities. The ATT&CK
-    enterprise dataset is downloaded from GitHub (mitre/cti) on each run to enrich
-    the rules.
+    SOC Prime content lists and/or CCM jobs, as Indicators linked by "indicates"
+    relationships to MITRE ATT&CK techniques, tools/malware, intrusion sets and
+    CVE vulnerabilities. The ATT&CK enterprise bundle is downloaded from GitHub
+    (mitre/cti) on each run to resolve the rule tags.
+
+manifest:
+  title: SOC Prime
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Detection & Response Enablement]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: "import rules (indicators) from the SOC Prime Platform"
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    Every content list (endpoint 1) and every job (endpoint 2) is re-downloaded in
+    full on each run, every CONNECTOR_DURATION_PERIOD (default PT1H,
+    src/socprime/settings.py:32-35; scheduler at src/socprime/core.py:543-546).
+    The code sends no since/modified filter and does not use ETag, Last-Modified or
+    any version field: detecting what changed requires a client-side diff (e.g. a
+    hash per rule). The rule objects carry a release_date (src/socprime/core.py:172)
+    but no modification date is read. Payload size is unknown (depends on the size
+    of the content lists / jobs). The auxiliary MITRE ATT&CK bundle (endpoint 4) is
+    also re-downloaded in full on each run (src/socprime/core.py:430,
+    src/socprime/mitre_attack.py:29-31), without change detection.
+  rationale: |
+    The main data comes from GET /v1/content-list (src/socprime/tdm_api_client.py:66-83)
+    and GET /v1/ccm/jobs/{job_id}/get-content (src/socprime/tdm_api_client.py:85-88):
+    each returns the whole set of rules of a list or job in one JSON array, without
+    pagination nor any server-side date/offset filter, called once per configured
+    list name / job id on every run (src/socprime/core.py:376-384). This is a
+    flat_file pattern (one payload per selection, re-downloaded in full).
+    GET /v1/search-sigmas (src/socprime/tdm_api_client.py:90-115) is a paged search
+    used only to learn in which SIEM types the already polled rules exist
+    (src/socprime/core.py:355-374): auxiliary enrichment. The MITRE ATT&CK bundle
+    (src/socprime/mitre_attack.py:14-19) is reference data: auxiliary.
+    No endpoint returning one rule by its id is called or defined in the code. The
+    search endpoint accepts a free query (client_query_string "case.id: (...)",
+    src/socprime/core.py:359) and could probably be used to fetch one rule by
+    case.id, but it is a search, its payload is not shown to match the listings,
+    and the connector only reads case.id from it (src/socprime/core.py:365).
 
 client:
   library: requests
   library_version: "2.33.0 (src/requirements.txt:6)"
   wrapper: "src/socprime/tdm_api_client.py:29"
   retries: |
-    TDM API: decorator retry_request_on_429_error retries only on HTTP 429, up to
-    4 tries, sleeping 1, 2, 3 seconds between tries (src/socprime/tdm_api_client.py:12-26,
+    TDM API: decorator retry_request_on_429_error retries only on HTTP 429, up to 4
+    tries, sleeping 1, 2, 3 seconds between tries (src/socprime/tdm_api_client.py:12-26,
     applied at src/socprime/tdm_api_client.py:34). Any other non-2xx raises
     TdmApiResponseError (src/socprime/tdm_api_client.py:58-61).
     MITRE ATT&CK download: no retry (src/socprime/mitre_attack.py:16-18).
@@ -25,7 +69,7 @@ client:
     TDM API: 60 seconds (src/socprime/tdm_api_client.py:56).
     MITRE ATT&CK download: no timeout (src/socprime/mitre_attack.py:16-18).
   rate_limiting: "none proactive; reactive back-off on HTTP 429 only, src/socprime/tdm_api_client.py:21-22"
-  proxy: none (no explicit proxy setting; requests only honours the standard proxy environment variables)
+  proxy: none (no proxy setting; requests only honours the standard proxy environment variables)
   ssl_verification: "default (verified), not configurable, src/socprime/tdm_api_client.py:50-57"
   references:
     - "src/socprime/tdm_api_client.py:29"
@@ -37,8 +81,8 @@ authentication:
   details: |
     The API key is sent in the custom HTTP header `client_secret_id` on every TDM
     request (src/socprime/tdm_api_client.py:49). The host is hard-coded to
-    api.tdm.socprime.com (src/socprime/tdm_api_client.py:32). The MITRE ATT&CK
-    download from raw.githubusercontent.com is anonymous.
+    api.tdm.socprime.com (src/socprime/tdm_api_client.py:32), there is no base URL
+    setting. The MITRE ATT&CK download from raw.githubusercontent.com is anonymous.
   secret_settings: [SOCPRIME_API_KEY]
   references:
     - "src/socprime/settings.py:43"
@@ -52,15 +96,15 @@ settings:
     reference: "src/socprime/settings.py:43"
   - name: SOCPRIME_CONTENT_LIST_NAME
     default: "[]"
-    purpose: Comma-separated list of content list names; one GET /v1/content-list per name
+    purpose: Comma-separated list of content list names; one GET /v1/content-list per name (at least one of content lists / job ids is required, settings.py:140)
     reference: "src/socprime/settings.py:46"
   - name: SOCPRIME_JOB_IDS
     default: "[]"
-    purpose: Comma-separated list of CCM job ids; one GET /v1/ccm/jobs/{job_id}/get-content per id (at least one of content lists / job ids is required, settings.py:140)
+    purpose: Comma-separated list of CCM job ids; one GET /v1/ccm/jobs/{job_id}/get-content per id
     reference: "src/socprime/settings.py:55"
   - name: SOCPRIME_SIEM_TYPE
     default: "[]"
-    purpose: SIEM types for which /v1/search-sigmas is queried to know which renderings exist per rule (used for external references)
+    purpose: SIEM types for which /v1/search-sigmas is queried to know which renderings exist per rule (adds "Detection <siem_type>" external references)
     reference: "src/socprime/settings.py:63"
   - name: SOCPRIME_INDICATOR_SIEM_TYPE
     default: sigma
@@ -92,6 +136,7 @@ endpoints:
         - "header client_secret_id: SOCPRIME_API_KEY"
       pagination: none
       purpose: Get all rules of one content list, rendered in the configured SIEM type
+      access_pattern: flat_file
       called_from:
         - "src/socprime/tdm_api_client.py:66-83"
         - "src/socprime/core.py:378-380"
@@ -129,6 +174,32 @@ endpoints:
             }
           ]
         existing_model: null
+      data_types:
+        - type: indicator
+          condition: null
+          built_at: ["src/socprime/core.py:103"]
+        - type: tool
+          condition: "rule tags.tool name matches an ATT&CK tool in endpoint 4"
+          built_at: ["src/socprime/core.py:201", "src/socprime/mitre_attack.py:82"]
+        - type: malware
+          condition: "rule tags.tool name matches an ATT&CK malware in endpoint 4"
+          built_at: ["src/socprime/core.py:201", "src/socprime/mitre_attack.py:75"]
+        - type: attack-pattern
+          condition: "rule tags.technique[].id found in endpoint 4"
+          built_at: ["src/socprime/core.py:236", "src/socprime/mitre_attack.py:47"]
+        - type: intrusion-set
+          condition: "rule tags.actor name found in endpoint 4"
+          built_at: ["src/socprime/core.py:268", "src/socprime/mitre_attack.py:98"]
+        - type: vulnerability
+          condition: "rule has tags.cve_id"
+          built_at: ["src/socprime/core.py:579"]
+        - type: relationship
+          condition: "one 'indicates' per resolved tool/malware, attack-pattern, intrusion-set, vulnerability"
+          built_at:
+            - "src/socprime/core.py:206"
+            - "src/socprime/core.py:241"
+            - "src/socprime/core.py:273"
+            - "src/socprime/core.py:557"
     - id: 2
       method: GET
       url: "https://api.tdm.socprime.com/v1/ccm/jobs/{job_id}/get-content"
@@ -137,6 +208,7 @@ endpoints:
         - "header client_secret_id: SOCPRIME_API_KEY"
       pagination: none
       purpose: Get all rules produced by one SOC Prime CCM job
+      access_pattern: flat_file
       called_from:
         - "src/socprime/tdm_api_client.py:85-88"
         - "src/socprime/core.py:382-383"
@@ -144,11 +216,38 @@ endpoints:
       response:
         format: json
         description: |
-          JSON array of rule objects, handled exactly like endpoint 1 (same fields read).
-          The SIEM type of the rules is defined by the job on the SOC Prime side.
+          JSON array of rule objects, handled exactly like endpoint 1 (same fields read,
+          same transformation in src/socprime/core.py:439-445). The SIEM type of the
+          rules is defined by the job on the SOC Prime side.
           Errors are logged and the list is treated as empty (src/socprime/core.py:406-410).
         schema: "same as endpoint 1"
         existing_model: null
+      data_types:
+        - type: indicator
+          condition: null
+          built_at: ["src/socprime/core.py:103"]
+        - type: tool
+          condition: "rule tags.tool name matches an ATT&CK tool in endpoint 4"
+          built_at: ["src/socprime/core.py:201", "src/socprime/mitre_attack.py:82"]
+        - type: malware
+          condition: "rule tags.tool name matches an ATT&CK malware in endpoint 4"
+          built_at: ["src/socprime/core.py:201", "src/socprime/mitre_attack.py:75"]
+        - type: attack-pattern
+          condition: "rule tags.technique[].id found in endpoint 4"
+          built_at: ["src/socprime/core.py:236", "src/socprime/mitre_attack.py:47"]
+        - type: intrusion-set
+          condition: "rule tags.actor name found in endpoint 4"
+          built_at: ["src/socprime/core.py:268", "src/socprime/mitre_attack.py:98"]
+        - type: vulnerability
+          condition: "rule has tags.cve_id"
+          built_at: ["src/socprime/core.py:579"]
+        - type: relationship
+          condition: "one 'indicates' per resolved tool/malware, attack-pattern, intrusion-set, vulnerability"
+          built_at:
+            - "src/socprime/core.py:206"
+            - "src/socprime/core.py:241"
+            - "src/socprime/core.py:273"
+            - "src/socprime/core.py:557"
     - id: 3
       method: GET
       url: "https://api.tdm.socprime.com/v1/search-sigmas"
@@ -160,7 +259,8 @@ endpoints:
       pagination: page_number
       purpose: |
         For each configured SIEM type, find which of the imported rules exist in that
-        SIEM type, to add "Detection <siem_type>" external references.
+        SIEM type, to add "Detection <siem_type>" external references to the indicators.
+      access_pattern: auxiliary
       called_from:
         - "src/socprime/tdm_api_client.py:90-115"
         - "src/socprime/core.py:355-374"
@@ -168,7 +268,7 @@ endpoints:
       response:
         format: json
         description: |
-          JSON array of rule objects (same shape as endpoint 1 presumably); only
+          JSON array of rule objects (shape presumably the same as endpoint 1); only
           case.id is read (src/socprime/core.py:365). Pagination stops on an empty
           page or HTTP 404 (src/socprime/tdm_api_client.py:105-111). Page size is not
           set by the connector (page_size is explicitly forbidden, tdm_api_client.py:96-98).
@@ -176,12 +276,14 @@ endpoints:
         schema: |
           [{"case": {"id": "string"}, "...": "..."}]
         existing_model: null
+      data_types: []
     - id: 4
       method: GET
       url: "https://raw.githubusercontent.com/mitre/cti/master/enterprise-attack/enterprise-attack.json"
       parameters: []
       pagination: none
-      purpose: Download the MITRE ATT&CK enterprise STIX bundle used to resolve techniques, tools/malware and intrusion sets referenced by the rules
+      purpose: Download the MITRE ATT&CK enterprise STIX bundle used to resolve techniques, tools/malware and intrusion sets referenced by the rule tags
+      access_pattern: auxiliary
       called_from:
         - "src/socprime/mitre_attack.py:14-19"
         - "src/socprime/mitre_attack.py:29-32"
@@ -194,8 +296,66 @@ endpoints:
           (case-insensitive) and intrusion-set by exact name
           (src/socprime/mitre_attack.py:34-107). Fields read: name, description,
           external_references, labels, x_mitre_aliases, is_family, aliases, id, type.
+          The objects are not forwarded as is: new stix2 objects are rebuilt with
+          SOC Prime as author and the configured TLP.
         schema: null
         existing_model: null
+      data_types:
+        - type: attack-pattern
+          condition: "only techniques referenced by a rule from endpoint 1/2"
+          built_at: ["src/socprime/mitre_attack.py:47"]
+        - type: tool
+          condition: "only tools referenced by a rule from endpoint 1/2"
+          built_at: ["src/socprime/mitre_attack.py:82"]
+        - type: malware
+          condition: "only malware referenced (as tags.tool) by a rule from endpoint 1/2"
+          built_at: ["src/socprime/mitre_attack.py:75"]
+        - type: intrusion-set
+          condition: "only intrusion sets referenced by a rule from endpoint 1/2"
+          built_at: ["src/socprime/mitre_attack.py:98"]
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1, 2]
+  - type: attack-pattern
+    declared: false
+    produced: true
+    endpoints: [1, 2, 4]
+  - type: tool
+    declared: false
+    produced: true
+    endpoints: [1, 2, 4]
+  - type: malware
+    declared: false
+    produced: true
+    endpoints: [1, 2, 4]
+  - type: intrusion-set
+    declared: false
+    produced: true
+    endpoints: [1, 2, 4]
+  - type: vulnerability
+    declared: false
+    produced: true
+    endpoints: [1, 2]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1, 2]
+data_types_notes: |
+  The manifest only declares rules as indicators (connector_manifest.json:4); MITRE
+  ATT&CK is mentioned only as part of SOC Prime's positioning, not as imported data.
+  Built but not declared: attack-pattern, tool, malware, intrusion-set (rebuilt from
+  the MITRE ATT&CK bundle, endpoint 4, when a rule tag resolves,
+  src/socprime/mitre_attack.py:47, 75, 82, 98), vulnerability (one per tags.cve_id,
+  src/socprime/core.py:579) and "indicates" relationships from the indicator to each
+  of them (src/socprime/core.py:206, 241, 273, 557).
+  Declared but never built: none.
+  Not from an endpoint: the SOC Prime author identity (src/socprime/core.py:412-427)
+  and the TLP marking (src/socprime/core.py:58-77), left out as generic.
+  Note: intrusion-set objects keep the MITRE STIX id (src/socprime/mitre_attack.py:100),
+  unlike the other ATT&CK objects which get pycti-generated ids.
 
 state:
   stored: |
@@ -210,33 +370,32 @@ state:
 
 stix_data_provider:
   cursor:
-    type: datetime
+    type: "dict[str, str] (rule key -> content hash)"
     rationale: |
-      The connector stores a last_run datetime today (src/socprime/core.py:499-502),
-      but none of the endpoints used accept a "since" filter: content lists and jobs
-      are always returned in full. Keeping a datetime cursor preserves the existing
-      state format; it can only be informative unless the API offers a modification
-      date filter. An alternative is a mapping {case.id: hash of the rule} to emit only
-      new or changed rules, but whether rules change in place is unknown.
+      The listings are flat files without any server-side since filter, and the
+      stored last_run datetime (src/socprime/core.py:499-502) filters nothing. To
+      emit only new or changed rules, the cursor must remember what was already
+      polled: a mapping from a rule key (case.id, possibly combined with the source
+      list/job and siem_type, since the same rule may come in several renderings)
+      to a hash of its payload (at least sigma.text, which drives the indicator id
+      via the pattern, src/socprime/core.py:104). A plain datetime cursor would keep
+      today's behaviour (re-send everything) but brings no incrementality.
   poll_new_ids:
     endpoints: [1, 2]
     id_field: "case.id"
     next_cursor: |
-      Run start time (datetime.now(UTC)), as the connector does today
-      (src/socprime/core.py:471, 500). poll_new_ids returns every case.id of every
-      configured content list and job (deduplicated), since no incremental filter exists.
+      Download every configured content list (endpoint 1) and job (endpoint 2),
+      compute the key and hash of each rule, return the keys absent from the cursor
+      or whose hash changed, and the updated mapping (optionally pruned of rules no
+      longer listed) as the next cursor.
   extract:
     endpoints: [3, 4]
     description: |
-      There is no per-rule detail endpoint used by the connector: the rule payload
-      comes from the listing (endpoints 1/2), so the provider must cache the listing
-      payloads in poll_new_ids and return them in extract. Endpoint 3 could fetch a
-      rule by id (client_query_string "case.id: (<id>)") but it is called per SIEM
-      type and only to know the available SIEM types; its payload equivalence with
-      endpoints 1/2 is not established. The available SIEM types for an id are
-      obtained from endpoint 3 (ideally batched over all ids of the poll). The MITRE
-      ATT&CK objects needed to resolve techniques/tools/actors come from endpoint 4,
-      downloaded once per run and shared across ids.
+      No per-rule detail endpoint is used: the rule payload comes from the listing
+      (endpoints 1/2), so extract must serve payloads cached by poll_new_ids. It adds
+      the available SIEM types of the rule from endpoint 3 (ideally batched over all
+      new ids of the poll, as today, src/socprime/core.py:355-374) and the ATT&CK
+      objects resolved from endpoint 4, downloaded once per run and shared across ids.
   native_data_model: |
     SocprimeRule (Pydantic):
       case: {id: str, name: str}
@@ -254,12 +413,12 @@ stix_data_provider:
       attack_objects: list[dict]             # resolved ATT&CK attack-pattern/tool/malware/intrusion-set
                                              # STIX dicts for this rule, from endpoint 4
   contract_gaps:
-    - Content lists and jobs are bulk listings re-downloaded in full every run; no since/modified filter, so "new ids" cannot be computed server-side.
-    - No per-id fetch endpoint for the rule itself; extract must serve payloads cached by poll_new_ids (or re-query endpoint 3 per id, which is unverified).
-    - Available SIEM types (endpoint 3) are fetched in one batched query per SIEM type over all rule ids; doing it per id multiplies calls by the number of rules.
-    - Transform depends on reference data (MITRE ATT&CK enterprise bundle, ~tens of MB) fetched once per run; it must be resolved in extract or loaded as shared provider data to keep transform pure.
-    - The same rule may appear in several content lists/jobs, possibly in different SIEM renderings; the id (case.id) is then not unique per payload.
-    - Errors on one content list, job or the SIEM-type lookup are swallowed and treated as empty (src/socprime/core.py:395-400, 406-410, 369-373).
+    - Content lists and jobs are bulk listings re-downloaded in full every run; no since/modified filter, new or changed rules must be found client-side (hash per rule).
+    - No per-id fetch endpoint for the rule itself; extract must serve payloads cached by poll_new_ids (or query endpoint 3 per id, unverified).
+    - Available SIEM types (endpoint 3) are fetched in one batched query per SIEM type over all rule ids; doing it per id multiplies the calls by the number of rules.
+    - Transform depends on reference data (MITRE ATT&CK enterprise bundle) fetched once per run; it must be resolved in extract or loaded as shared provider data to keep transform pure.
+    - The same rule may appear in several content lists/jobs, possibly in different SIEM renderings; case.id alone is then not a unique key per payload.
+    - Errors on one content list, job or the SIEM-type lookup are swallowed and treated as empty (src/socprime/core.py:395-400, 406-410, 369-373); with a diff cursor, a failed list must not be read as "all rules removed".
 
 documentation:
   urls:
@@ -273,22 +432,23 @@ documentation:
       reachable: not_checked
       access: unknown
       is_api_documentation: false
-    - url: https://github.com/mitre/cti
-      found_in: "src/socprime/mitre_attack.py:17"
+    - url: https://docs.opencti.io/latest/deployment/connectors/
+      found_in: "README.md:31"
       reachable: not_checked
       access: public
       is_api_documentation: false
   notes: |
     No link to the SOC Prime TDM API documentation is present in the README,
     metadata or code. The API host api.tdm.socprime.com is hard-coded
-    (src/socprime/tdm_api_client.py:32).
+    (src/socprime/tdm_api_client.py:32). The MITRE ATT&CK bundle URL is an
+    endpoint (endpoint 4) and was not fetched.
 
 open_questions:
   - Where is the SOC Prime TDM API documentation (endpoints /v1/content-list, /v1/ccm/jobs/{job_id}/get-content, /v1/search-sigmas), and is it public?
   - Does any TDM endpoint support a modification-date or "since" filter to make polling incremental?
-  - Is there an endpoint to fetch a single rule by case.id in a given SIEM type, returning the same payload as content lists/jobs?
-  - Can a rule be updated in place under the same case.id (affects the cursor choice and change detection)?
+  - Is there an endpoint to fetch a single rule by case.id in a given SIEM type, returning the same payload as content lists/jobs? Does /v1/search-sigmas with "case.id: (<id>)" return the full rule?
+  - Can a rule be updated in place under the same case.id (affects change detection and the cursor key)?
   - Page size and maximum length of client_query_string for /v1/search-sigmas (the query embeds all rule ids of the run).
   - Exact schema of the rule objects (types of release_date, tags, context_resources keys); no sample payload exists in the tests.
-  - Are content-list and job responses paginated or truncated server-side?
+  - Are content-list and job responses paginated or truncated server-side, and how large can they be?
   - Documented rate limits of the TDM API (the code only reacts to HTTP 429).

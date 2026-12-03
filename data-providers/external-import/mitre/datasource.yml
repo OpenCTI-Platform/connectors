@@ -1,4 +1,4 @@
-schema_version: 1
+schema_version: 3
 connector:
   name: mitre
   path: external-import/mitre
@@ -8,14 +8,68 @@ connector:
     Downloads up to four complete STIX 2.1 bundles (Enterprise ATT&CK, Mobile ATT&CK,
     ICS ATT&CK, CAPEC) from MITRE's GitHub repositories every MITRE_INTERVAL days,
     drops revoked/deprecated objects, optionally strips the statement markings,
-    enriches kill chain phases with x_opencti_order and versioned phases, and sends
-    each bundle as-is to OpenCTI.
+    enriches attack-pattern kill chain phases with x_opencti_order and versioned
+    phases, and forwards each bundle as is to OpenCTI.
+
+manifest:
+  title: MITRE ATT&CK
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: tool
+      as_stated: tools
+    - type: malware
+      as_stated: malware
+    - type: campaign
+      as_stated: campaigns
+    - type: intrusion-set
+      as_stated: intrusion sets
+    - type: attack-pattern
+      as_stated: attack patterns / techniques
+    - type: course-of-action
+      as_stated: courses of action
+    - type: x-mitre-matrix
+      as_stated: x-mitre-matrix
+    - type: x-mitre-tactic
+      as_stated: x-mitre-tactic / tactics
+    - type: x-mitre-collection
+      as_stated: x-mitre-collection
+    - type: x-mitre-data-source
+      as_stated: x-mitre-data-source
+    - type: x-mitre-data-component
+      as_stated: x-mitre-data-component
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    Each enabled bundle is re-downloaded in full every MITRE_INTERVAL days (default 7,
+    src/models/configs/mitre_configs.py:26), checked every 60 s against state last_run
+    (src/__main__.py:21, src/__main__.py:377). No change detection: no ETag /
+    Last-Modified / If-None-Match is used (src/__main__.py:103-106), and the
+    x_mitre_version of the x-mitre-collection object (src/__main__.py:180-184) is read
+    only to pick the kill-chain mapping, not to skip an unchanged release. The default
+    URLs point to the unversioned "latest" files; per the attack-stix-data README,
+    versioned files (enterprise-attack-<version>.json) and an index.json listing the
+    releases also exist, unused by the code. Payload size is not stated in the code
+    (README.md:193 only says ATT&CK is large).
+  rationale: |
+    Every endpoint is a single static STIX bundle file, downloaded whole with one GET
+    and no server-side filter (src/__main__.py:102-111, called for each URL at
+    src/__main__.py:392-394). What has changed is not computed at all: the whole
+    bundle is sent with update=True (src/__main__.py:399-404). There is no per-object
+    endpoint in the code.
 
 client:
   library: urllib
   library_version: "stdlib (urllib.request); urllib3==2.8.0 is listed in src/requirements.txt:2 but not used by the connector code"
   wrapper: null
-  retries: "none; download errors are logged, counted (client_error_count) and re-raised, src/__main__.py:143-150; the whole run is retried by the pycti scheduler on the next check (CHECK_PERIOD=60 s, src/__main__.py:21, src/__main__.py:439-442) since last_run is not updated"
+  retries: "none; download errors are logged, counted (client_error_count) and re-raised, src/__main__.py:143-150; since last_run is not updated, the whole run is attempted again on the next scheduler check (CHECK_PERIOD=60 s, src/__main__.py:21, src/__main__.py:439-442)"
   timeouts: "none; urlopen called without timeout, src/__main__.py:103-106"
   rate_limiting: none
   proxy: "none explicit; urllib.request.urlopen default opener (src/__main__.py:103) honours the standard HTTP(S)_PROXY environment variables"
@@ -31,7 +85,7 @@ authentication:
 settings:
   - name: MITRE_ENTERPRISE_FILE_URL
     default: https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/enterprise-attack/enterprise-attack.json
-    purpose: URL of the Enterprise ATT&CK bundle; skipped when null or "false"
+    purpose: URL of the Enterprise ATT&CK bundle; skipped when null or "false" (src/__main__.py:76-78)
     reference: "src/models/configs/mitre_configs.py:33"
   - name: MITRE_MOBILE_ATTACK_FILE_URL
     default: https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/mobile-attack/mobile-attack.json
@@ -43,7 +97,7 @@ settings:
     reference: "src/models/configs/mitre_configs.py:48"
   - name: MITRE_CAPEC_FILE_URL
     default: https://raw.githubusercontent.com/mitre/cti/master/capec/2.1/stix-capec.json
-    purpose: URL of the CAPEC bundle; skipped when null or "false"; a URL containing "capec" disables kill-chain enrichment (src/__main__.py:262)
+    purpose: URL of the CAPEC bundle; skipped when null or "false"; a URL containing "capec" disables the versioned kill-chain enrichment (src/__main__.py:262)
     reference: "src/models/configs/mitre_configs.py:55"
   - name: MITRE_INTERVAL
     default: 7
@@ -51,8 +105,12 @@ settings:
     reference: "src/models/configs/mitre_configs.py:26"
   - name: MITRE_REMOVE_STATEMENT_MARKING
     default: false
-    purpose: Remove the MITRE statement marking-definitions and their references (transform-side, no effect on the calls)
+    purpose: Remove the MITRE statement marking-definitions and their references (transform side, no effect on the calls)
     reference: "src/models/configs/mitre_configs.py:19"
+  - name: CONNECTOR_SCOPE
+    default: "attack-pattern,campaign,course-of-action,identity,intrusion-set,malware,marking-definition,tool,report,x-mitre-collection,x-mitre-data-component,x-mitre-data-source,x-mitre-matrix,x-mitre-tactic"
+    purpose: Entity types passed to send_stix2_bundle (entities_types, src/__main__.py:401); not a filter of the calls
+    reference: "src/models/configs/config_loader.py:50"
 
 endpoints:
   count: 4
@@ -63,6 +121,7 @@ endpoints:
       parameters: []
       pagination: none
       purpose: Download the whole Enterprise ATT&CK STIX 2.1 bundle
+      access_pattern: flat_file
       called_from: ["src/__main__.py:103", "src/__main__.py:394"]
       response:
         format: stix_bundle
@@ -72,7 +131,8 @@ endpoints:
           (relationships), `sighting_of_ref`/`where_sighted_refs` (sightings),
           `object_marking_refs`, `kill_chain_phases` (attack-pattern) and
           `x_mitre_version` on the `x-mitre-collection` object
-          (src/__main__.py:111-141, 180-184, 297-348).
+          (src/__main__.py:111-141, 180-184, 297-348). Everything else is forwarded
+          untouched.
         schema: |
           {"type": "bundle", "id": "bundle--...", "objects": [
             {"type": "x-mitre-collection", "id": "...", "x_mitre_version": "19.0", ...},
@@ -81,47 +141,218 @@ endpoints:
             {"type": "relationship", "source_ref": "...", "target_ref": "...", ...}
           ]}
         existing_model: null
+      data_types:
+        - type: attack-pattern
+          condition: null
+          built_at: ["src/__main__.py:298-348 (kill_chain_phases rewritten)", "src/__main__.py:399"]
+        - type: relationship
+          condition: "dropped when source_ref/target_ref is revoked (src/__main__.py:45-48)"
+          built_at: ["src/__main__.py:399"]
+        - type: x-mitre-collection
+          condition: null
+          built_at: ["src/__main__.py:181 (read)", "src/__main__.py:399"]
+        - type: sighting
+          condition: "only if present in the bundle; handled by the revocation filter at src/__main__.py:50-54"
+          built_at: ["src/__main__.py:399"]
+        - type: intrusion-set
+          condition: "forwarded as is, not inspected; expected from CONNECTOR_SCOPE (src/models/configs/config_loader.py:21-36)"
+          built_at: ["src/__main__.py:399"]
+        - type: malware
+          condition: "forwarded as is, not inspected; expected from CONNECTOR_SCOPE"
+          built_at: ["src/__main__.py:399"]
+        - type: tool
+          condition: "forwarded as is, not inspected; expected from CONNECTOR_SCOPE"
+          built_at: ["src/__main__.py:399"]
+        - type: campaign
+          condition: "forwarded as is, not inspected; expected from CONNECTOR_SCOPE"
+          built_at: ["src/__main__.py:399"]
+        - type: course-of-action
+          condition: "forwarded as is, not inspected; expected from CONNECTOR_SCOPE"
+          built_at: ["src/__main__.py:399"]
+        - type: identity
+          condition: "forwarded as is (MITRE's own identity inside the bundle); expected from CONNECTOR_SCOPE"
+          built_at: ["src/__main__.py:399"]
+        - type: x-mitre-matrix
+          condition: "forwarded as is, not inspected; expected from CONNECTOR_SCOPE"
+          built_at: ["src/__main__.py:399"]
+        - type: x-mitre-tactic
+          condition: "forwarded as is, not inspected; expected from CONNECTOR_SCOPE"
+          built_at: ["src/__main__.py:399"]
+        - type: x-mitre-data-source
+          condition: "forwarded as is, not inspected; expected from CONNECTOR_SCOPE"
+          built_at: ["src/__main__.py:399"]
+        - type: x-mitre-data-component
+          condition: "forwarded as is, not inspected; expected from CONNECTOR_SCOPE"
+          built_at: ["src/__main__.py:399"]
     - id: 2
       method: GET
       url: "{MITRE_MOBILE_ATTACK_FILE_URL}"
       parameters: []
       pagination: none
       purpose: Download the whole Mobile ATT&CK STIX 2.1 bundle
+      access_pattern: flat_file
       called_from: ["src/__main__.py:103", "src/__main__.py:394"]
       response:
         format: stix_bundle
         description: |
-          Same structure and fields read as endpoint 1 (kill_chain_name mitre-mobile-attack).
+          Same structure and fields read as endpoint 1 (kill_chain_name
+          mitre-mobile-attack, src/__main__.py:241-242).
         schema: null
         existing_model: null
+      data_types:
+        - type: attack-pattern
+          condition: null
+          built_at: ["src/__main__.py:298-348", "src/__main__.py:399"]
+        - type: relationship
+          condition: "dropped when an end is revoked (src/__main__.py:45-48)"
+          built_at: ["src/__main__.py:399"]
+        - type: x-mitre-collection
+          condition: null
+          built_at: ["src/__main__.py:181 (read)", "src/__main__.py:399"]
+        - type: sighting
+          condition: "only if present in the bundle (src/__main__.py:50-54)"
+          built_at: ["src/__main__.py:399"]
+        - type: unknown
+          condition: "other objects of the bundle are forwarded without inspection; same CONNECTOR_SCOPE expectations as endpoint 1"
+          built_at: ["src/__main__.py:399"]
     - id: 3
       method: GET
       url: "{MITRE_ICS_ATTACK_FILE_URL}"
       parameters: []
       pagination: none
       purpose: Download the whole ICS ATT&CK STIX 2.1 bundle
+      access_pattern: flat_file
       called_from: ["src/__main__.py:103", "src/__main__.py:394"]
       response:
         format: stix_bundle
         description: |
-          Same structure and fields read as endpoint 1 (kill_chain_name mitre-ics-attack).
+          Same structure and fields read as endpoint 1 (kill_chain_name
+          mitre-ics-attack, src/__main__.py:243-244).
         schema: null
         existing_model: null
+      data_types:
+        - type: attack-pattern
+          condition: null
+          built_at: ["src/__main__.py:298-348", "src/__main__.py:399"]
+        - type: relationship
+          condition: "dropped when an end is revoked (src/__main__.py:45-48)"
+          built_at: ["src/__main__.py:399"]
+        - type: x-mitre-collection
+          condition: null
+          built_at: ["src/__main__.py:181 (read)", "src/__main__.py:399"]
+        - type: sighting
+          condition: "only if present in the bundle (src/__main__.py:50-54)"
+          built_at: ["src/__main__.py:399"]
+        - type: unknown
+          condition: "other objects of the bundle are forwarded without inspection; same CONNECTOR_SCOPE expectations as endpoint 1"
+          built_at: ["src/__main__.py:399"]
     - id: 4
       method: GET
       url: "{MITRE_CAPEC_FILE_URL}"
       parameters: []
       pagination: none
       purpose: Download the whole CAPEC STIX 2.1 bundle
+      access_pattern: flat_file
       called_from: ["src/__main__.py:103", "src/__main__.py:394"]
       response:
         format: stix_bundle
         description: |
           STIX 2.1 bundle; deprecated objects are flagged by
           `x_capec_status == "Deprecated"` (src/__main__.py:118). No
-          x-mitre-collection version is read for CAPEC (src/__main__.py:262-267).
+          x-mitre-collection version is read for CAPEC (src/__main__.py:262-267);
+          attack-pattern kill_chain_phases are rebuilt without x_opencti_order
+          (src/__main__.py:297-348).
         schema: null
         existing_model: null
+      data_types:
+        - type: attack-pattern
+          condition: null
+          built_at: ["src/__main__.py:298-348", "src/__main__.py:399"]
+        - type: relationship
+          condition: "if present; dropped when an end is deprecated/revoked (src/__main__.py:45-48)"
+          built_at: ["src/__main__.py:399"]
+        - type: unknown
+          condition: "other objects forwarded without inspection; README.md:151 says CAPEC also brings vulnerability, which is not in CONNECTOR_SCOPE"
+          built_at: ["src/__main__.py:399"]
+
+data_types:
+  - type: attack-pattern
+    declared: true
+    produced: true
+    endpoints: [1, 2, 3, 4]
+  - type: intrusion-set
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: malware
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: tool
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: campaign
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: course-of-action
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: x-mitre-matrix
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: x-mitre-tactic
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: x-mitre-collection
+    declared: true
+    produced: true
+    endpoints: [1, 2, 3]
+  - type: x-mitre-data-source
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: x-mitre-data-component
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1, 2, 3, 4]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: sighting
+    declared: false
+    produced: false
+    endpoints: []
+data_types_notes: |
+  The payload is a STIX bundle forwarded as is (src/__main__.py:399-404): no object is
+  built by the connector. The code only inspects attack-pattern (src/__main__.py:298),
+  x-mitre-collection (src/__main__.py:181), relationship and sighting
+  (src/__main__.py:45-54) and the statement marking-definitions
+  (src/__main__.py:136, src/constants.py:1-4). The other types are listed from
+  CONNECTOR_SCOPE (src/models/configs/config_loader.py:21-36) and are only attributed
+  to endpoint 1 for SDOs; their exact per-matrix presence (e.g. campaign or
+  x-mitre-data-component in Mobile/ICS) is not visible in the code.
+  - Built but not declared: relationship (uses, mitigates, subtechnique-of, README.md:178),
+    identity (MITRE identity inside the bundle, in scope), marking-definition (the
+    MITRE statement markings, kept unless MITRE_REMOVE_STATEMENT_MARKING, in scope),
+    report (in CONNECTOR_SCOPE, src/models/configs/config_loader.py:29, but not
+    declared nor documented as present).
+  - sighting: handled by the revocation filter (src/__main__.py:50-54) but not known to
+    exist in the bundles; marked produced: false.
+  - vulnerability: README.md:151 says CAPEC brings vulnerabilities, but it is neither
+    declared in the manifest nor in CONNECTOR_SCOPE.
+  - The attack-stix-data USAGE.md mentions x-mitre-detection-strategy objects, absent
+    from the manifest and CONNECTOR_SCOPE; whether they are sent is unknown.
+  - Nothing is produced outside the endpoints.
 
 state:
   stored: |
@@ -139,10 +370,9 @@ stix_data_provider:
       downloaded whole, and the current state is only the time of the last
       successful run (src/__main__.py:415). A datetime cursor (last run) reproduces
       today's behaviour: poll_new_ids returns nothing until MITRE_INTERVAL days have
-      passed. A possible refinement is a dict {dataset_url: x_mitre_version} (or an
-      HTTP ETag/Last-Modified) so a dataset is only re-imported when MITRE publishes a
-      new release, but that requires downloading the file (or a HEAD/ETag call the
-      code does not make today).
+      passed. A possible refinement is a dict {dataset: x_mitre_version} (or HTTP
+      ETag/Last-Modified, or the attack-stix-data index.json) so a dataset is only
+      re-imported when MITRE publishes a new release; the code does none of this today.
   poll_new_ids:
     endpoints: []
     id_field: "the dataset URL (one of the four MITRE_*_FILE_URL settings, after filtering null/\"false\", src/__main__.py:70-78)"
@@ -165,10 +395,10 @@ stix_data_provider:
       kind: Literal["enterprise", "mobile", "ics", "capec"]  # replaces the "capec" in url test
       bundle: dict                      # raw STIX 2.1 bundle {"type": "bundle", "objects": [...]}
       collection_version: str | None    # x_mitre_version of the x-mitre-collection object, if any
-    No existing Pydantic model in the connector; objects can stay as raw STIX dicts
+    No existing Pydantic model in the connector; objects can stay raw STIX dicts
     (or stix2 parsed objects) since they are forwarded natively.
   contract_gaps:
-    - "No incremental API: each id is a whole bundle (Enterprise ATT&CK is large) re-downloaded every MITRE_INTERVAL days, regardless of whether MITRE published a change."
+    - "No incremental API: each id is a whole bundle (Enterprise ATT&CK is large) re-downloaded every MITRE_INTERVAL days, whether or not MITRE published a change."
     - "Ids are dataset URLs, not STIX object ids: one extract returns thousands of objects; per-object ids would require downloading the full bundle in poll_new_ids anyway."
     - "Revocation filtering spans the whole bundle (relationships/sightings whose refs are revoked, src/__main__.py:40-55, 114-130), so the transform must see the entire bundle at once."
     - "The CAPEC detection relies on the URL string containing \"capec\" (src/__main__.py:262); a custom mirror URL breaks it unless the dataset kind is modelled explicitly."
@@ -180,7 +410,12 @@ documentation:
       found_in: "src/models/configs/mitre_configs.py:7 (repository of the default raw URLs)"
       reachable: true
       access: public
-      is_api_documentation: false
+      is_api_documentation: true
+    - url: https://github.com/mitre-attack/attack-stix-data/blob/master/USAGE.md
+      found_in: "referenced by the attack-stix-data README (not in the connector code)"
+      reachable: true
+      access: public
+      is_api_documentation: true
     - url: https://attack.mitre.org/
       found_in: "README.md:196"
       reachable: true
@@ -198,15 +433,18 @@ documentation:
       is_api_documentation: false
   notes: |
     There is no API: the data are static STIX 2.1 files served by raw.githubusercontent.com.
-    The attack-stix-data repository README states that versioned bundles
-    (e.g. enterprise-attack-<version>.json) and a machine-readable index.json exist,
-    and refers to USAGE.md for the data model; the connector uses neither the
+    The attack-stix-data README documents unversioned "latest" bundles, versioned
+    bundles (e.g. enterprise-attack-<version>.json) and a machine-readable index.json
+    listing releases; USAGE.md documents the data model and says revoked objects carry
+    `revoked` and deprecated ones `x_mitre_deprecated`. The connector uses neither the
     versioned files nor the index. The CAPEC default points to the mitre/cti repository
     (src/models/configs/mitre_configs.py:11), whose documentation was not checked.
 
 open_questions:
   - "Should the provider skip a dataset when its x-mitre-collection x_mitre_version (or HTTP ETag/Last-Modified) is unchanged since the last run? The code always re-imports every MITRE_INTERVAL days."
-  - "Could the attack-stix-data index.json be used in poll_new_ids to detect new releases cheaply? Its schema is not documented in the code."
+  - "Could the attack-stix-data index.json be used in poll_new_ids to detect new releases cheaply (partitioned_files over versioned bundles)? Its schema is not in the code."
+  - "Objects flagged x_mitre_deprecated (per USAGE.md) are not filtered by the code (only revoked and x_capec_status, src/__main__.py:116-119): intended?"
+  - "Which object types does each bundle actually contain (sightings, report, x-mitre-detection-strategy, CAPEC vulnerability claimed by README.md:151)? The code does not look."
   - "Is the CAPEC bundle (mitre/cti repository) still maintained, and does it carry a version field usable as a cursor? The code reads none for CAPEC."
   - "Is the all-or-nothing cursor update (last_run only after all datasets succeed) a requirement, or may each dataset advance independently?"
-  - "Does raw.githubusercontent.com apply rate limits that would justify retries/timeouts? The code sets none."
+  - "Payload size of each bundle is not stated in the code; does raw.githubusercontent.com rate limiting justify retries/timeouts? The code sets none."

@@ -1,14 +1,62 @@
-schema_version: 1
+schema_version: 3
 connector:
   name: kaspersky
   path: external-import/kaspersky
   data_source: Kaspersky Threat Intelligence Portal (tip.kaspersky.com)
   provider_class: KasperskyStixDataProvider
   summary: >-
-    Imports Kaspersky TIP publications (APT threat reports with the PDF, OpenIOC
-    XML and YARA rules attached), the "apt" Master IOC file (CSV of indicators
-    grouped by publication) and the "apt" Master YARA file (YARA rules grouped by
-    report), each scope being enabled by KASPERSKY_SCOPES.
+    Imports Kaspersky TIP publications (threat reports with their PDF, OpenIOC XML
+    and YARA rules attached), the "apt" Master IOC file (CSV of indicators grouped
+    by publication) and the "apt" Master YARA file (YARA rules grouped by report),
+    each of the three scopes being enabled by KASPERSKY_SCOPES.
+
+manifest:
+  title: Kaspersky
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: report
+      as_stated: "threat reports / report PDFs (short_description, description)"
+    - type: indicator
+      as_stated: "Indicators of Compromise (IOCs), and YARA rules"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id, flat_file]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/kaspersky/client.py:293"
+  refresh: |
+    Mixed connector. The publication scope (main data) is an incremental listing
+    (get_list filtered by date_start) followed by a lookup by id (get_one), so no
+    refresh question there. The Master IOC (endpoint 3) and Master YARA (endpoint 4)
+    are flat files re-downloaded in full on every run, or only once on the ISO
+    weekday given by KASPERSKY_MASTER_IOC_FETCH_WEEKDAY /
+    KASPERSKY_MASTER_YARA_FETCH_WEEKDAY (src/kaspersky/master_ioc/importer.py:70-76,
+    src/kaspersky/master_yara/importer.py:65-71, src/kaspersky/utils/common.py:42-52).
+    The run itself happens every CONNECTOR_DURATION_PERIOD (default 12h,
+    src/kaspersky/settings.py:30-33, src/kaspersky/connector.py:308-317). The code
+    reads no version/ETag/Last-Modified for those files; novelty is decided on the
+    client side: Master IOC rows are kept when detection_date >= date of the last
+    fetch (src/kaspersky/master_ioc/importer.py:146-168), Master YARA rules are kept
+    when no OpenCTI indicator with the same name exists (src/kaspersky/utils/yara.py:58-79).
+    Payload size unknown.
+  rationale: |
+    Every call is a POST on {KASPERSKY_BASE_URL}/api/publications/... through
+    KasperskyClient._call_api (src/kaspersky/client.py:146-176).
+    - get_list takes date_start/date_end (Unix seconds) and returns publication
+      summaries updated since the cursor (src/kaspersky/client.py:232-245,
+      src/kaspersky/publication/importer.py:74,122-123): incremental_listing.
+    - get_one takes publication_id and returns one publication with its pdf, yara
+      and iocs (src/kaspersky/client.py:279-295, src/kaspersky/publication/importer.py:125-131,183):
+      lookup_by_id, called for every listed publication.
+    - get_master_ioc / get_master_yara take only report_group ("apt", hardcoded,
+      src/kaspersky/master_ioc/importer.py:131, src/kaspersky/master_yara/importer.py:129)
+      and return the whole base64+gzip file (src/kaspersky/client.py:301-353): flat_file.
+    The publication pair is the main stream (the only one that builds reports with
+    PDFs, intrusion sets, locations, sectors), hence primary incremental_listing.
 
 client:
   library: requests
@@ -17,84 +65,91 @@ client:
   retries: |
     urllib3 Retry mounted on the session for http:// and https://: total=5,
     backoff_factor=5, status_forcelist=(429, 500, 502, 503, 504), methods GET and
-    POST, Retry-After honored, raise_on_status=False (src/kaspersky/client.py:33-36,
-    src/kaspersky/client.py:80-91). Non-2xx after retries raises
-    KasperskyClientException (src/kaspersky/client.py:157-164). On any exception
-    the whole run is retried after 60 s (src/kaspersky/connector.py:255-265).
-  timeouts: "connect 10 s, read 30 s (src/kaspersky/client.py:28-31, src/kaspersky/client.py:115)"
-  rate_limiting: "none besides retrying HTTP 429 with Retry-After (src/kaspersky/client.py:36, src/kaspersky/client.py:86)"
-  proxy: "none configured in code (requests default environment proxies only)"
-  ssl_verification: "default requests verification, not configurable; mutual TLS client certificate set via session.cert (src/kaspersky/client.py:76)"
+    POST, Retry-After honored, raise_on_status=False (src/kaspersky/client.py:33-36,80-91).
+  timeouts: "connect 10 s, read 30 s (src/kaspersky/client.py:28-31,115)"
+  rate_limiting: "none besides the Retry on HTTP 429 honoring Retry-After (src/kaspersky/client.py:36,86)"
+  proxy: "none in code (requests default: HTTP(S)_PROXY environment variables are honored)"
+  ssl_verification: "requests default (verify=True), not configurable (src/kaspersky/client.py:74-76)"
   references:
-    - "src/kaspersky/client.py:74"
-    - "src/kaspersky/client.py:80"
-    - "src/kaspersky/client.py:115"
+    - "src/kaspersky/client.py:74-91"
+    - "src/kaspersky/client.py:105-133"
+    - "src/kaspersky/client.py:146-176"
 
 authentication:
   mechanism: basic
   details: |
-    HTTP Basic auth with user/password on the requests session
-    (src/kaspersky/client.py:75), plus an optional TLS client certificate
-    (PEM file containing certificate and private key) passed as session.cert
-    (src/kaspersky/client.py:76, src/kaspersky/settings.py:49-55). Both are sent
-    on every request.
+    HTTP basic auth on the requests session (session.auth = (user, password)),
+    plus an optional TLS client certificate (session.cert = certificate_path, PEM
+    holding certificate and private key) when KASPERSKY_CERTIFICATE_PATH is set
+    (src/kaspersky/client.py:74-76, src/kaspersky/settings.py:43-55). The README
+    lists the client certificate as a requirement (README.md:33).
   secret_settings: [KASPERSKY_USER, KASPERSKY_PASSWORD, KASPERSKY_CERTIFICATE_PATH]
   references:
-    - "src/kaspersky/settings.py:43"
-    - "src/kaspersky/settings.py:46"
-    - "src/kaspersky/settings.py:49"
-    - "src/kaspersky/client.py:75"
-    - "src/kaspersky/client.py:76"
+    - "src/kaspersky/client.py:74-76"
+    - "src/kaspersky/settings.py:43-55"
+    - "src/kaspersky/connector.py:48-51,97-99"
 
 settings:
   - name: KASPERSKY_BASE_URL
     default: https://tip.kaspersky.com
-    purpose: Base URL of the TIP API; trailing slash stripped (src/kaspersky/client.py:72)
-    reference: "src/kaspersky/settings.py:39"
+    purpose: Base URL of the TIP API (trailing slash removed)
+    reference: "src/kaspersky/settings.py:39-42"
   - name: KASPERSKY_USER
     default: null
-    purpose: Basic auth username (required)
-    reference: "src/kaspersky/settings.py:43"
+    purpose: Basic auth user (required)
+    reference: "src/kaspersky/settings.py:43-45"
   - name: KASPERSKY_PASSWORD
     default: null
     purpose: Basic auth password (required, secret)
-    reference: "src/kaspersky/settings.py:46"
+    reference: "src/kaspersky/settings.py:46-48"
   - name: KASPERSKY_CERTIFICATE_PATH
     default: null
-    purpose: Path to the PEM client certificate + key for mutual TLS; none sent when unset
-    reference: "src/kaspersky/settings.py:49"
+    purpose: Path of the PEM client certificate (certificate + private key) sent with every request
+    reference: "src/kaspersky/settings.py:49-55"
   - name: KASPERSKY_SCOPES
-    default: "publication,master_ioc,master_yara"
-    purpose: Selects which importers (and therefore which endpoints) run
-    reference: "src/kaspersky/settings.py:68"
+    default: publication,master_ioc,master_yara
+    purpose: Which endpoints/importers run (publication -> endpoints 1-2, master_ioc -> 3, master_yara -> 4)
+    reference: "src/kaspersky/settings.py:68-74"
   - name: KASPERSKY_PUBLICATION_START_TIMESTAMP
-    default: 0
-    purpose: Unix timestamp used as date_start of get_list on the first run (no state)
-    reference: "src/kaspersky/settings.py:75"
+    default: "0"
+    purpose: Initial date_start (Unix seconds) of get_list when no state exists
+    reference: "src/kaspersky/settings.py:75-81"
   - name: KASPERSKY_PUBLICATION_REPORT_IGNORE_PREFIXES
     default: "[]"
-    purpose: Publications whose name starts with one of these prefixes are skipped before get_one is called
-    reference: "src/kaspersky/settings.py:93"
+    purpose: Client-side filter, publications whose name starts with a prefix are not fetched with get_one
+    reference: "src/kaspersky/settings.py:93-99"
   - name: KASPERSKY_PUBLICATION_EXCLUDED_IOC_INDICATOR_TYPES
     default: "[]"
-    purpose: OpenIOC search values dropped from publication IoCs (transform only)
-    reference: "src/kaspersky/settings.py:100"
+    purpose: Client-side filter on OpenIOC search values (and "Yara") of publications
+    reference: "src/kaspersky/settings.py:100-106"
   - name: KASPERSKY_MASTER_IOC_FETCH_WEEKDAY
     default: null
     purpose: ISO weekday on which get_master_ioc is called; every run when unset
-    reference: "src/kaspersky/settings.py:107"
+    reference: "src/kaspersky/settings.py:107-113"
   - name: KASPERSKY_MASTER_IOC_EXCLUDED_IOC_INDICATOR_TYPES
     default: "[]"
-    purpose: Master IOC indicator types dropped (transform only)
-    reference: "src/kaspersky/settings.py:114"
+    purpose: Client-side filter on the indicator_type column of the Master IOC
+    reference: "src/kaspersky/settings.py:114-120"
   - name: KASPERSKY_MASTER_YARA_FETCH_WEEKDAY
     default: null
     purpose: ISO weekday on which get_master_yara is called; every run when unset
-    reference: "src/kaspersky/settings.py:132"
+    reference: "src/kaspersky/settings.py:132-138"
+  - name: KASPERSKY_MASTER_YARA_INCLUDE_REPORT
+    default: "true"
+    purpose: Build one report per group of Master YARA rules
+    reference: "src/kaspersky/settings.py:139-142"
+  - name: KASPERSKY_CREATE_OBSERVABLES
+    default: "true"
+    purpose: Build observables from IOCs (publication and Master IOC)
+    reference: "src/kaspersky/settings.py:60-63"
+  - name: KASPERSKY_CREATE_INDICATORS
+    default: "true"
+    purpose: Build indicators from IOCs and publication YARA rules
+    reference: "src/kaspersky/settings.py:64-67"
   - name: CONNECTOR_DURATION_PERIOD
     default: PT12H
-    purpose: Minimum interval between two runs, checked against latest_run_timestamp (KASPERSKY_INTERVAL_SEC is the deprecated alias)
-    reference: "src/kaspersky/settings.py:30"
+    purpose: Interval between two runs (KASPERSKY_INTERVAL_SEC is deprecated in its favor)
+    reference: "src/kaspersky/settings.py:30-33,154-159"
 
 endpoints:
   count: 4
@@ -103,213 +158,372 @@ endpoints:
       method: POST
       url: "{KASPERSKY_BASE_URL}/api/publications/get_list"
       parameters:
-        - "date_start (query string, Unix timestamp in seconds, src/kaspersky/client.py:237-238)"
-        - "date_end (query string, Unix timestamp; supported by the client but never passed by the connector, src/kaspersky/client.py:240-241)"
+        - "date_start: Unix seconds, query string (src/kaspersky/client.py:237-238)"
+        - "date_end: Unix seconds, query string, never set by the connector (src/kaspersky/client.py:240-241)"
       pagination: none
-      purpose: List the publications published (or updated, see open_questions) since the cursor
+      purpose: List the publications updated since the last cursor
+      access_pattern: incremental_listing
       called_from:
-        - "src/kaspersky/publication/importer.py:123"
-        - "src/kaspersky/client.py:243"
+        - "src/kaspersky/client.py:243-245"
+        - "src/kaspersky/publication/importer.py:122-123"
       response:
         format: json
         description: |
-          Envelope {status, status_msg, return_data}; the call fails unless
-          status == "ok" (src/kaspersky/client.py:168-176). return_data holds
-          {count, publications}; count is only compared with len(publications)
-          and logged (src/kaspersky/client.py:220-228). Each publication is parsed
-          as Publication: id, updated, published, name, desc, report_group, tags,
-          tags_industry, tags_geo, tags_actors. The connector reads id, name
-          (prefix filter) and updated (incremental filter and cursor).
+          Envelope {status: "ok", status_msg, return_data} checked at
+          src/kaspersky/client.py:168-176,190-194. return_data holds count and
+          publications (src/kaspersky/client.py:220-230), each parsed as Publication.
+          The connector reads id, updated (filter on updated > cursor and next
+          cursor, src/kaspersky/publication/importer.py:95-104,142-157) and name
+          (ignore prefixes, src/kaspersky/publication/importer.py:159-176). The other
+          fields of the summary are not used: get_one is called for each one.
         schema: |
-          {
-            "status": "ok",
-            "status_msg": "...",
-            "return_data": {
-              "count": 1,
-              "publications": [
-                {"id": "...", "updated": "<datetime>", "published": "<datetime>",
-                 "name": "...", "desc": "...", "report_group": "apt",
-                 "tags": [], "tags_industry": [], "tags_geo": [], "tags_actors": []}
-              ]
-            }
-          }
+          {"status": "ok", "return_data": {"count": 2, "publications": [
+            {"id": "str", "updated": "datetime", "published": "datetime",
+             "name": "str", "desc": "str", "report_group": "str",
+             "tags": ["str"], "tags_industry": ["str"], "tags_geo": ["str"],
+             "tags_actors": ["str"]}]}}
         existing_model: "src/kaspersky/models.py:39"
+      data_types: []
     - id: 2
       method: POST
       url: "{KASPERSKY_BASE_URL}/api/publications/get_one"
       parameters:
-        - "publication_id (query string)"
-        - "include_info=pdf,yara,iocs (hard-coded, src/kaspersky/publication/importer.py:126)"
-        - "lang=en (hard-coded, src/kaspersky/publication/importer.py:127)"
+        - "publication_id (src/kaspersky/client.py:285)"
+        - "include_info=pdf,yara,iocs (src/kaspersky/publication/importer.py:126, src/kaspersky/client.py:287-288)"
+        - "lang=en (src/kaspersky/publication/importer.py:127, src/kaspersky/client.py:290-291)"
       pagination: none
-      purpose: Fetch the full publication with its PDF, YARA rules and OpenIOC attachments
+      purpose: Fetch one publication with its PDF, YARA rules and OpenIOC
+      access_pattern: lookup_by_id
       called_from:
-        - "src/kaspersky/publication/importer.py:129"
-        - "src/kaspersky/client.py:293"
+        - "src/kaspersky/client.py:293-295"
+        - "src/kaspersky/publication/importer.py:125-131,183"
       response:
         format: json
         description: |
-          Same envelope; return_data is one Publication with, in addition to the
-          list fields, report_pdf, report_yara and report_iocs, each a
-          base64-encoded gzip blob (src/kaspersky/models.py:52-54). The builder
-          decodes report_pdf into a PDF file attached to the report
-          (src/kaspersky/publication/builder.py:299-306), report_iocs into
-          OpenIOC XML (src/kaspersky/publication/builder.py:337-342,
-          src/kaspersky/utils/openioc.py:340) and report_yara into YARA rule text
-          (src/kaspersky/publication/builder.py:447-452). tags_geo, tags_industry
-          and tags_actors become locations, sectors and intrusion sets.
+          Same envelope; return_data is one Publication (src/kaspersky/client.py:277).
+          Read fields: id, name, desc, published, updated, tags (labels), tags_actors
+          (intrusion sets), tags_industry (sectors), tags_geo (regions or countries),
+          report_pdf (base64+gzip PDF attached as x_opencti_files,
+          src/kaspersky/publication/builder.py:298-306), report_iocs (base64+gzip
+          OpenIOC XML, src/kaspersky/publication/builder.py:336-342), report_yara
+          (base64+gzip YARA text, src/kaspersky/publication/builder.py:446-452).
+          OpenIOC items are mapped by their context search value
+          (src/kaspersky/utils/openioc.py:35-76).
         schema: |
-          {
-            "status": "ok",
-            "return_data": {
-              "id": "...", "updated": "...", "published": "...", "name": "...",
-              "desc": "...", "report_group": "...", "tags": [], "tags_industry": [],
-              "tags_geo": [], "tags_actors": [],
-              "report_pdf": "<base64 gzip PDF>",
-              "report_yara": "<base64 gzip YARA text>",
-              "report_iocs": "<base64 gzip OpenIOC XML>"
-            }
-          }
+          {"status": "ok", "return_data": {"id": "str", "updated": "datetime",
+           "published": "datetime", "name": "str", "desc": "str",
+           "report_group": "str", "tags": [], "tags_industry": [], "tags_geo": [],
+           "tags_actors": [], "report_pdf": "base64(gzip(pdf))",
+           "report_yara": "base64(gzip(yara))", "report_iocs": "base64(gzip(openioc xml))"}}
         existing_model: "src/kaspersky/models.py:39"
+      data_types:
+        - type: report
+          condition: "skipped when the publication yields no object at all (src/kaspersky/publication/builder.py:148-149)"
+          built_at: ["src/kaspersky/publication/builder.py:263", "src/kaspersky/utils/stix2.py:554"]
+        - type: intrusion-set
+          condition: "one per tags_actors entry"
+          built_at: ["src/kaspersky/publication/builder.py:177", "src/kaspersky/utils/stix2.py:373"]
+        - type: identity
+          condition: "sector (identity_class class), one per tags_industry entry"
+          built_at: ["src/kaspersky/publication/builder.py:200", "src/kaspersky/utils/stix2.py:292,268"]
+        - type: location
+          condition: "one per tags_geo entry; region when the name is a Region in OpenCTI, else country with country=ZZ"
+          built_at: ["src/kaspersky/publication/builder.py:227-230", "src/kaspersky/utils/stix2.py:314,328,342"]
+        - type: indicator
+          condition: "KASPERSKY_CREATE_INDICATORS; STIX pattern per OpenIOC item, YARA pattern per rule of report_yara unless 'Yara' is excluded"
+          built_at: ["src/kaspersky/utils/stix2.py:152,610", "src/kaspersky/publication/builder.py:462", "src/kaspersky/utils/yara.py:357"]
+        - type: ipv4-addr
+          condition: "KASPERSKY_CREATE_OBSERVABLES; PortItem/localIP, PortItem/remoteIP, RouteEntryItem/Destination"
+          built_at: ["src/kaspersky/utils/observables.py:68"]
+        - type: ipv6-addr
+          condition: "KASPERSKY_CREATE_OBSERVABLES; same items as ipv4-addr when the value is not IPv4"
+          built_at: ["src/kaspersky/utils/observables.py:77"]
+        - type: domain-name
+          condition: "KASPERSKY_CREATE_OBSERVABLES; Network/DNS, RouteEntryItem/Destination when not an IP"
+          built_at: ["src/kaspersky/utils/observables.py:110"]
+        - type: x-opencti-hostname
+          condition: "KASPERSKY_CREATE_OBSERVABLES; *HostName, DnsEntryItem/Host, DnsEntryItem/RecordName"
+          built_at: ["src/kaspersky/utils/observables.py:121"]
+        - type: email-addr
+          condition: "KASPERSKY_CREATE_OBSERVABLES; Email/To, Email/From"
+          built_at: ["src/kaspersky/utils/observables.py:130"]
+        - type: email-message
+          condition: "KASPERSKY_CREATE_OBSERVABLES; Email/Subject"
+          built_at: ["src/kaspersky/utils/observables.py:326"]
+        - type: url
+          condition: "KASPERSKY_CREATE_OBSERVABLES; Network/URI, UrlHistoryItem/URL"
+          built_at: ["src/kaspersky/utils/observables.py:139"]
+        - type: file
+          condition: "KASPERSKY_CREATE_OBSERVABLES; hashes (Md5sum, Sha1sum, Sha256sum...) and file names/paths"
+          built_at: ["src/kaspersky/utils/observables.py:155"]
+        - type: mutex
+          condition: "KASPERSKY_CREATE_OBSERVABLES; ProcessItem/Mutex, ProcessItem/Mutex/Name"
+          built_at: ["src/kaspersky/utils/observables.py:201"]
+        - type: process
+          condition: "KASPERSKY_CREATE_OBSERVABLES; ServiceItem/name, startedAs, descriptiveName (windows-service-ext)"
+          built_at: ["src/kaspersky/utils/observables.py:240"]
+        - type: x509-certificate
+          condition: "KASPERSKY_CREATE_OBSERVABLES; *CertificateIssuer, CertificateSubject"
+          built_at: ["src/kaspersky/utils/observables.py:269"]
+        - type: x-opencti-user-agent
+          condition: "KASPERSKY_CREATE_OBSERVABLES; Network/UserAgent"
+          built_at: ["src/kaspersky/utils/observables.py:315"]
+        - type: relationship
+          condition: "targets (intrusion-set -> sector/location), indicates (indicator -> intrusion-set), based-on (indicator -> observable when both are created)"
+          built_at: ["src/kaspersky/publication/builder.py:90,100,126", "src/kaspersky/utils/stix2.py:168,405"]
     - id: 3
       method: POST
       url: "{KASPERSKY_BASE_URL}/api/publications/get_master_ioc"
       parameters:
-        - "report_group=apt (hard-coded, src/kaspersky/master_ioc/importer.py:131)"
+        - "report_group=apt (hardcoded, src/kaspersky/master_ioc/importer.py:131, src/kaspersky/client.py:325-326)"
       pagination: none
-      purpose: Download the whole Master IOC file of the apt report group
+      purpose: Download the whole Master IOC file of the APT report group
+      access_pattern: flat_file
       called_from:
-        - "src/kaspersky/master_ioc/importer.py:132"
-        - "src/kaspersky/client.py:318"
+        - "src/kaspersky/client.py:301-320"
+        - "src/kaspersky/master_ioc/importer.py:130-133"
       response:
         format: json
         description: |
-          Same envelope; return_data.master_ioc is a base64-encoded gzip CSV
-          (src/kaspersky/client.py:311-313). The CSV uses ',' as delimiter and '\''
-          as quote char, has a header row that is skipped, and columns
-          uid, publication, indicator, detection_date (%Y-%m-%d), indicator_type
-          (src/kaspersky/utils/openioc.py:95-101, src/kaspersky/utils/openioc.py:353-392).
-          Rows are parsed into OpenIOCCSVIndicator, filtered by detection_date
-          and type, then grouped by publication name.
+          Envelope with return_data.master_ioc holding a base64+gzip CSV
+          (src/kaspersky/client.py:311-313). CSV with a header line, quotechar "'",
+          columns uid, publication (name), indicator, detection_date (YYYY-MM-DD),
+          indicator_type (src/kaspersky/utils/openioc.py:95-101,353-392). Only
+          indicator types md5Hash, sha1Hash, sha256Hash and networkActivity are
+          mapped (src/kaspersky/utils/openioc.py:79-84). Rows are grouped by
+          publication, one bundle per group (src/kaspersky/master_ioc/importer.py:192-203).
         schema: |
-          {"status": "ok", "return_data": {"master_ioc": "<base64 gzip CSV>"}}
+          {"status": "ok", "return_data": {"master_ioc": "base64(gzip(csv))"}}
+          csv: uid,publication,indicator,detection_date,indicator_type
         existing_model: "src/kaspersky/models.py:79"
+      data_types:
+        - type: indicator
+          condition: KASPERSKY_CREATE_INDICATORS
+          built_at: ["src/kaspersky/utils/stix2.py:152,610"]
+        - type: file
+          condition: "KASPERSKY_CREATE_OBSERVABLES; md5Hash, sha1Hash, sha256Hash"
+          built_at: ["src/kaspersky/utils/observables.py:155"]
+        - type: ipv4-addr
+          condition: "KASPERSKY_CREATE_OBSERVABLES; networkActivity with an IPv4 value"
+          built_at: ["src/kaspersky/utils/observables.py:68"]
+        - type: ipv6-addr
+          condition: "KASPERSKY_CREATE_OBSERVABLES; networkActivity with an IPv6 value"
+          built_at: ["src/kaspersky/utils/observables.py:77"]
+        - type: domain-name
+          condition: "KASPERSKY_CREATE_OBSERVABLES; networkActivity with a non-IP value"
+          built_at: ["src/kaspersky/utils/observables.py:110"]
+        - type: relationship
+          condition: "based-on, when both indicator and observable are created"
+          built_at: ["src/kaspersky/utils/stix2.py:168,405"]
+        - type: report
+          condition: "one per publication group, named after the publication"
+          built_at: ["src/kaspersky/master_ioc/builder.py:159", "src/kaspersky/utils/stix2.py:554"]
     - id: 4
       method: POST
       url: "{KASPERSKY_BASE_URL}/api/publications/get_master_yara"
       parameters:
-        - "report_group=apt (hard-coded, src/kaspersky/master_yara/importer.py:129)"
+        - "report_group=apt (hardcoded, src/kaspersky/master_yara/importer.py:129, src/kaspersky/client.py:325-326)"
       pagination: none
-      purpose: Download the whole Master YARA file of the apt report group
+      purpose: Download the whole Master YARA file of the APT report group
+      access_pattern: flat_file
       called_from:
-        - "src/kaspersky/master_yara/importer.py:130"
-        - "src/kaspersky/client.py:351"
+        - "src/kaspersky/client.py:334-353"
+        - "src/kaspersky/master_yara/importer.py:128-131"
       response:
         format: json
         description: |
-          Same envelope; return_data.master_yara is a base64-encoded gzip text of
-          YARA rules (src/kaspersky/client.py:344-346), imports at the top. Rules
-          are split and their name, description, report and last_modified are
-          extracted from the meta section by regex (src/kaspersky/utils/yara.py:23-32,
-          src/kaspersky/utils/yara.py:208), then grouped by report.
+          Envelope with return_data.master_yara holding base64+gzip YARA text
+          (src/kaspersky/client.py:344-346). Split into rules, imports at the top
+          prepended to each rule (src/kaspersky/utils/yara.py:223-262); name,
+          description, report and last_modified are read from the rule text by
+          regex (src/kaspersky/utils/yara.py:276-316). Rules are grouped by their
+          report meta (src/kaspersky/master_yara/importer.py:133-146).
         schema: |
-          {"status": "ok", "return_data": {"master_yara": "<base64 gzip YARA text>"}}
+          {"status": "ok", "return_data": {"master_yara": "base64(gzip(yara text))"}}
         existing_model: "src/kaspersky/models.py:95"
+      data_types:
+        - type: indicator
+          condition: "YARA pattern, only for rules whose name is not already an indicator in OpenCTI"
+          built_at: ["src/kaspersky/master_yara/builder.py:90", "src/kaspersky/utils/yara.py:357", "src/kaspersky/utils/stix2.py:610"]
+        - type: report
+          condition: "KASPERSKY_MASTER_YARA_INCLUDE_REPORT and non-empty report meta"
+          built_at: ["src/kaspersky/master_yara/builder.py:113", "src/kaspersky/utils/stix2.py:554"]
+
+data_types:
+  - type: report
+    declared: true
+    produced: true
+    endpoints: [2, 3, 4]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [2, 3, 4]
+  - type: intrusion-set
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: location
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+  - type: ipv6-addr
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+  - type: x-opencti-hostname
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: email-addr
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: email-message
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: url
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: file
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+  - type: mutex
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: process
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: x509-certificate
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: x-opencti-user-agent
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+data_types_notes: |
+  The manifest only speaks of reports ("threat reports", "report PDFs"), IOCs and
+  YARA rules, mapped here to report and indicator. The PDF is not a STIX object: it
+  is attached to the report as x_opencti_files (src/kaspersky/publication/builder.py:291-306,
+  src/kaspersky/utils/stix2.py:576-585). "IOCs" may be read as covering the observables
+  too, but no observable type is named. Built and not declared: intrusion-set,
+  identity (sectors), location, every observable type and relationship
+  (targets, indicates, based-on). The README (README.md:161-213) names Observables
+  and the based-on relationships, not intrusion sets, sectors, locations or the
+  targets/indicates relationships.
+  Factories defined but never reachable: x-opencti-cryptocurrency-wallet
+  (src/kaspersky/utils/observables.py:208-216) and x509 serial number
+  (src/kaspersky/utils/observables.py:278-286) are not referenced by either mapping
+  table (src/kaspersky/utils/openioc.py:35-84), so they are not listed.
+  The author identity (src/kaspersky/connector.py:172-175) and the TLP marking are
+  left out (added by the generic connector).
+  Master YARA also updates existing OpenCTI indicators in place through the platform
+  API (src/kaspersky/utils/yara.py:122-124,165-176) instead of producing STIX.
 
 state:
   stored: |
-    One flat dict, merged from the importers (src/kaspersky/connector.py:207-224),
-    all values Unix timestamps in seconds (int):
-      latest_run_timestamp: end of the last run, used for scheduling
-        (src/kaspersky/connector.py:40, src/kaspersky/connector.py:218).
-      latest_publication_timestamp: max `updated` of the publications seen
-        (src/kaspersky/publication/importer.py:28, src/kaspersky/publication/importer.py:102-120).
-      latest_master_ioc_timestamp: time of the last Master IOC fetch, now()
-        (src/kaspersky/master_ioc/importer.py:26, src/kaspersky/master_ioc/importer.py:119).
-      latest_master_yara_timestamp: time of the last Master YARA fetch, now()
-        (src/kaspersky/master_yara/importer.py:27, src/kaspersky/master_yara/importer.py:117).
-    Example: {"latest_run_timestamp": 1704110400, "latest_publication_timestamp": 1704067200,
-    "latest_master_ioc_timestamp": 1704110300, "latest_master_yara_timestamp": 1704110350}
+    One dict, all values Unix timestamps in seconds (int):
+    - latest_run_timestamp: end of the last run, used for scheduling
+      (src/kaspersky/connector.py:40,199-202,218-224).
+    - latest_publication_timestamp: max updated of the publications listed
+      (src/kaspersky/publication/importer.py:28,66-72,102-120); falls back to
+      KASPERSKY_PUBLICATION_START_TIMESTAMP.
+    - latest_master_ioc_timestamp: time of the last Master IOC fetch
+      (src/kaspersky/master_ioc/importer.py:26,62-68,119-128).
+    - latest_master_yara_timestamp: time of the last Master YARA fetch
+      (src/kaspersky/master_yara/importer.py:27,57-63,117-126).
+    Example {"latest_run_timestamp": 1764748800, "latest_publication_timestamp": 1764700000,
+    "latest_master_ioc_timestamp": 1764748700, "latest_master_yara_timestamp": 1764748750}
   references:
-    - "src/kaspersky/connector.py:196"
-    - "src/kaspersky/connector.py:224"
-    - "src/kaspersky/publication/importer.py:66"
-    - "src/kaspersky/master_ioc/importer.py:62"
-    - "src/kaspersky/master_yara/importer.py:57"
+    - "src/kaspersky/connector.py:196-224"
+    - "src/kaspersky/publication/importer.py:116-120"
+    - "src/kaspersky/master_ioc/importer.py:121-128"
+    - "src/kaspersky/master_yara/importer.py:119-126"
 
 stix_data_provider:
   cursor:
-    type: "KasperskyCursor (composite: publication: datetime, master_ioc: datetime | None, master_yara: datetime | None)"
+    type: "composite model {publications: datetime, master_ioc: datetime | None, master_yara: datetime | None}"
     rationale: |
-      The three scopes advance independently today, each with its own state key.
-      Publications are naturally incremental on `updated` (get_list takes
-      date_start), so a datetime is the right cursor for them. The Master IOC and
-      Master YARA files are full snapshots; their cursor is only the date of the
-      last fetch, used for the weekday schedule and, for Master IOC, to drop
-      indicators whose detection_date is older than that date. A composite
-      serializable object keeps compatibility with the existing state keys.
-      Alternative: split into three providers (publications, master IOC,
-      master YARA), each with a plain datetime cursor.
+      The three scopes advance independently, as today (one state key each). The
+      publication part is the max updated seen in get_list, sent back as date_start.
+      The master parts are the last fetch time, used both for the weekday schedule
+      and for the detection_date filter of the Master IOC. An alternative is three
+      providers (publications, master IOC, master YARA), each with its own datetime
+      cursor, which would make each one fit the contract more cleanly.
   poll_new_ids:
-    endpoints: [1]
-    id_field: "publication.id (endpoint 1); synthetic ids such as 'master_ioc:apt:<YYYY-MM-DD>' and 'master_yara:apt:<YYYY-MM-DD>' for the master files"
+    endpoints: [1, 3, 4]
+    id_field: |
+      Publications: Publication.id from get_list (after the updated > cursor and
+      ignore-prefix filters). Master IOC: synthetic id per publication group (the
+      publication column). Master YARA: synthetic id per report group (report meta,
+      "" for rules without one).
     next_cursor: |
-      publication: call get_list with date_start = cursor.publication, keep the
-      publications whose updated > cursor.publication and whose name does not start
-      with an ignored prefix; next cursor = max(updated) of the returned
-      publications, or unchanged when none (src/kaspersky/publication/importer.py:102-104).
-      master_ioc / master_yara: no API call; when the fetch weekday matches (or is
-      unset) and the last fetch date is before today
-      (src/kaspersky/utils/common.py:42-52), emit one synthetic id and set the
-      cursor to now(); otherwise keep the cursor.
+      publications = max(updated) of the listed publications, or the previous value
+      when none (src/kaspersky/publication/importer.py:102-104). master_ioc /
+      master_yara = now when the file was fetched, unchanged when the weekday
+      schedule skipped it (src/kaspersky/master_ioc/importer.py:70-76,119).
   extract:
-    endpoints: [2, 3, 4]
+    endpoints: [2]
     description: |
-      Publication id: call get_one with include_info=pdf,yara,iocs and lang=en,
-      return the Publication with its three base64 gzip attachments (decoding can
-      be done in extract or in the transform).
-      'master_ioc:...' id: call get_master_ioc(report_group=apt), decode the
-      base64 gzip CSV and parse it into OpenIOCCSV.
-      'master_yara:...' id: call get_master_yara(report_group=apt), decode and
-      parse the YARA text into Yara.
+      Publication ids: get_one with include_info=pdf,yara,iocs and lang=en, returning
+      the full Publication with base64+gzip PDF, YARA and OpenIOC XML. Master IOC and
+      Master YARA group ids: no per-id endpoint; the group must be taken from the
+      file downloaded during poll_new_ids (kept in memory/cache) or the file must be
+      downloaded again.
   native_data_model: |
-    Union of the existing pydantic v1 models (to migrate to pydantic v2):
-      - Publication (src/kaspersky/models.py:39), with report_pdf / report_iocs /
-        report_yara optionally decoded into bytes, OpenIOC (src/kaspersky/models.py:69)
-        and Yara (src/kaspersky/models.py:147);
-      - MasterIoc { report_group: str, fetched_at: datetime, since: date | None,
-        indicators: list[OpenIOCCSVIndicator] } (src/kaspersky/models.py:79-92);
-      - MasterYara { report_group: str, fetched_at: datetime, rules: list[YaraRule] }
-        (src/kaspersky/models.py:95-150).
+    Publication (src/kaspersky/models.py:39) with report_pdf/report_yara/report_iocs
+    already decoded (bytes, YARA text, OpenIOC model at src/kaspersky/models.py:69);
+    MasterIocGroup(publication: str, indicators: list[OpenIOCCSVIndicator])
+    (src/kaspersky/models.py:79); MasterYaraGroup(report: str, rules: list[YaraRule])
+    (src/kaspersky/models.py:95). A discriminated union of the three.
   contract_gaps:
-    - "Master IOC and Master YARA are single bulk snapshots (endpoints 3 and 4): one id maps to the whole file, and the connector then splits it into one bundle per publication / report group; ids cannot be known without downloading the file."
-    - "Master IOC incremental filtering depends on the previous cursor (detection_date >= last fetch date, src/kaspersky/master_ioc/importer.py:146-168), so extract needs the previous cursor value or the filter must move to the transform with that date carried in the native model."
-    - "Master YARA transform is not pure: YaraRuleUpdater queries OpenCTI and updates existing indicators in place before building bundles (src/kaspersky/master_yara/importer.py:83, src/kaspersky/utils/yara.py:58-176)."
-    - "Publication transform depends on the list of Region names loaded from OpenCTI on every run (src/kaspersky/publication/importer.py:64, src/kaspersky/publication/importer.py:240-291)."
-    - "Master file fetch is scheduled by ISO weekday rather than by data freshness (src/kaspersky/master_ioc/importer.py:70-76, src/kaspersky/master_yara/importer.py:65-71)."
-    - "The publication cursor advances even when processing a publication fails or is skipped (src/kaspersky/publication/importer.py:95-104), and get_list has no pagination, so a large date window returns everything in one response."
-    - "report_group=apt, include_info and lang are hard-coded, not settings."
+    - "Master IOC and Master YARA are whole files re-downloaded (every run or once per weekday) with no per-id endpoint: grouping ids are synthetic and extract depends on the file fetched in poll_new_ids."
+    - "Master YARA novelty is decided by querying OpenCTI for indicators of the same name, and existing ones are updated in place through the platform API (src/kaspersky/utils/yara.py:58-176): this side effect and platform lookup do not fit a pure transform."
+    - "Location building depends on the list of Regions read from OpenCTI before each publication run (src/kaspersky/publication/importer.py:240-291, src/kaspersky/publication/builder.py:227-230): the transform is not pure unless that list is injected as reference data."
+    - "Master IOC novelty uses detection_date >= date of last fetch (day granularity), so rows of the same day are re-sent (src/kaspersky/master_ioc/importer.py:154-160)."
+    - "get_list has no pagination in code; whether the API caps the number of publications returned is unknown (count vs len check only logs, src/kaspersky/client.py:223-228)."
+    - "Publication cursor uses updated > cursor with second granularity; publications sharing the cursor second may be skipped (src/kaspersky/publication/importer.py:145-157)."
 
 documentation:
   urls:
     - url: https://tip.kaspersky.com/
       found_in: "README.md:247"
-      reachable: true
-      access: unknown
+      reachable: not_checked
+      access: login
       is_api_documentation: false
   notes: |
-    The README only links the portal home page; WebFetch returned an empty page
-    (client-side rendered), so neither the API documentation nor whether it needs a
-    login could be confirmed. The README states that a TIP license and a client
-    certificate are required (README.md:21, README.md:33). The client docstrings
-    refer to "API documentation" for include_info and report_group values
-    (src/kaspersky/client.py:259, src/kaspersky/client.py:306) without a URL.
+    The only vendor URL is the portal itself, which is also the API base URL
+    (KASPERSKY_BASE_URL default), so it was not fetched. Docstrings refer to "API
+    documentation" for include_info and report_group values
+    (src/kaspersky/client.py:258-259,305-306) without a link. Access marked login
+    because the README requires a TIP license (README.md:21,32); not verified.
 
 open_questions:
-  - "Does date_start of get_list filter on `published` (as the docstring says, src/kaspersky/client.py:202-204) or on `updated` (what the connector filters on, src/kaspersky/publication/importer.py:145-157)? If it filters on published, updated publications older than the cursor are never seen again."
-  - Does get_list have a maximum number of results or a pagination mechanism? The connector compares count with len(publications) and only logs a warning (src/kaspersky/client.py:223-228).
-  - What is the URL of the Kaspersky TIP API documentation, and does it require a login?
-  - Are other report groups (fin, all) wanted for the master files? Only apt is fetched (src/kaspersky/master_ioc/importer.py:131, src/kaspersky/master_yara/importer.py:129).
-  - What timezone and precision does `updated` have? The cursor is truncated to seconds by calendar.timegm (src/kaspersky/utils/common.py:25-29).
-  - What does the API return in status/status_msg on errors with HTTP 200, and are some of them retryable?
-  - Is mutual TLS mandatory for tip.kaspersky.com (README.md:33 says the certificate is required, while the setting is optional, src/kaspersky/settings.py:49-55)?
+  - Where is the Kaspersky TIP publications API documented (link to the reference for get_list, get_one, get_master_ioc, get_master_yara)?
+  - Does get_list paginate or cap its results? The code makes a single call with only date_start.
+  - Does date_start filter on publication updated or published date? The code assumes updated (filters and cursor on updated).
+  - Is the TLS client certificate mandatory for every account, or only for some? The code makes it optional.
+  - Do the Master IOC / Master YARA endpoints expose a version, last update date or ETag that could avoid re-downloading the whole file? Size of the files?
+  - Is there a way to get one Master IOC / YARA entry, or the entries changed since a date, instead of the full file?
+  - Should report_group ("apt", hardcoded) be configurable (the docstrings mention fin, apt, all)?

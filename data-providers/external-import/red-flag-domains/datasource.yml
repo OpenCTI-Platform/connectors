@@ -1,4 +1,4 @@
-schema_version: 1
+schema_version: 3
 connector:
   name: red-flag-domains
   path: external-import/red-flag-domains
@@ -6,8 +6,41 @@ connector:
   provider_class: RedFlagDomainsStixDataProvider
   summary: >-
     Downloads yesterday's daily plain-text list of recently registered, probably
-    malicious domain names in French TLDs, and imports each one as a Domain-Name
-    observable, a STIX Indicator and a based-on relationship (TLP:WHITE).
+    malicious domain names in French TLDs, and imports each one as a domain-name
+    observable, a STIX indicator and a based-on relationship (TLP:WHITE).
+
+manifest:
+  title: Red Flag Domains
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Infrastructure & Attack Surface Visibility]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: domain-name
+      as_stated: "lists of very recently registered probably malicious domain names in french TLDs / the import of domain names from the Red Flag Domains platform"
+
+access_category:
+  primary: partitioned_files
+  patterns: [partitioned_files]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    One file per day, named <YYYY-MM-DD>.txt, whose URL the connector computes
+    (src/red_flag_domains/connector.py:78-80). Each run (CONNECTOR_DURATION_PERIOD,
+    default P1D, src/red_flag_domains/settings.py:30-33) fetches only yesterday's
+    file; earlier files are never fetched, so a failed or delayed run loses that
+    day. No ETag / Last-Modified / hash check is done in the code. A daily file is
+    presumably immutable once published, so each one only needs to be fetched once
+    (to be confirmed). Payload size unknown (one line per domain registered and
+    flagged that day).
+  rationale: |
+    The only endpoint is GET {RED_FLAG_DOMAINS_URL}/{YYYY-MM-DD}.txt
+    (src/red_flag_domains/connector.py:80-81): a series of files, one per day,
+    whose name is computed from the date. There is no server-side filter, no
+    listing and no per-domain endpoint. The daily file itself is addressed by
+    its date, which plays the role of the id for the provider, but no endpoint
+    returns one domain by its id.
 
 client:
   library: requests
@@ -30,14 +63,16 @@ settings:
   - name: RED_FLAG_DOMAINS_URL
     default: https://dl.red.flag.domains/daily/
     purpose: |
-      Base URL of the daily lists directory; the file name "<YYYY-MM-DD>.txt" is
-      appended. docker-compose.yml:12 and README.md:32 use REDFLAGDOMAINS_URL and
-      config.yml.sample:11 uses "redflagdomains", which do not match the settings
-      namespace "red_flag_domains" (__metadata__/CONNECTOR_CONFIG_DOC.md:16).
+      Base URL of the daily lists directory; "/<YYYY-MM-DD>.txt" is appended
+      (src/red_flag_domains/connector.py:19,80). docker-compose.yml:12 and
+      README.md:32 use REDFLAGDOMAINS_URL and config.yml.sample:11 uses
+      "redflagdomains", which do not match the settings namespace
+      "red_flag_domains" (src/red_flag_domains/settings.py:55,
+      __metadata__/CONNECTOR_CONFIG_DOC.md:16).
     reference: "src/red_flag_domains/settings.py:41-44"
   - name: CONNECTOR_DURATION_PERIOD
     default: P1D
-    purpose: Interval between two runs (schedule_iso)
+    purpose: Interval between two runs (helper.schedule_iso, src/red_flag_domains/connector.py:33-36)
     reference: "src/red_flag_domains/settings.py:30-33"
 
 endpoints:
@@ -50,20 +85,56 @@ endpoints:
         - "path segment YYYY-MM-DD = datetime.now() - 1 day, local naive time (src/red_flag_domains/connector.py:78-80)"
       pagination: date_window
       purpose: Download the list of domains flagged for one day (always yesterday)
+      access_pattern: partitioned_files
       called_from: ["src/red_flag_domains/connector.py:81"]
       response:
         format: text
         description: |
           Plain text, one domain name per line. The connector splits on "\n" and
-          keeps every non-blank line as is (not stripped), src/red_flag_domains/connector.py:83-86.
-          Only HTTP 200 is accepted; otherwise an error is logged and None is
-          returned (src/red_flag_domains/connector.py:88-91), which then makes
+          keeps every non-blank line as is (not stripped),
+          src/red_flag_domains/connector.py:83-86. Only HTTP 200 is accepted;
+          otherwise an error is logged and None is returned
+          (src/red_flag_domains/connector.py:88-91), which then makes
           create_observables fail on iteration and the whole run end in the
-          generic exception handler without set_state (src/red_flag_domains/connector.py:72-73).
+          generic exception handler without set_state
+          (src/red_flag_domains/connector.py:72-73).
           Note: the default URL ends with "/" and the code adds another "/",
           producing ".../daily//YYYY-MM-DD.txt".
         schema: null
         existing_model: null
+      data_types:
+        - type: domain-name
+          condition: null
+          built_at: ["src/red_flag_domains/connector.py:99"]
+        - type: indicator
+          condition: null
+          built_at: ["src/red_flag_domains/connector.py:116"]
+        - type: relationship
+          condition: "always; based-on from the indicator to the domain-name"
+          built_at: ["src/red_flag_domains/connector.py:134"]
+
+data_types:
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: indicator
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  The manifest only speaks of domain names. The code also builds, for every
+  domain, a STIX indicator with pattern [domain-name:value = '...']
+  (src/red_flag_domains/connector.py:115-126) and a based-on relationship
+  indicator -> domain-name (src/red_flag_domains/connector.py:134-142); neither
+  is declared. Both are derived one-to-one from the domain line, without any
+  extra field from the source. All objects carry TLP:WHITE and the labels
+  "phishing", "red-flag-domains" hard-coded in the code (connector.py:101-105,123-124).
+  The author identity "Red Flag Domains" (connector.py:14-18) is left out.
 
 state:
   stored: |
@@ -76,13 +147,12 @@ stix_data_provider:
   cursor:
     type: date
     rationale: |
-      The source is partitioned by day: one immutable-looking file per date. A
-      cursor holding the last day successfully imported (datetime.date, or a
-      datetime truncated to the day) lets poll_new_ids return every missing day
-      since then up to yesterday, which also fixes the current behaviour that
-      silently skips days when a run fails or is delayed. On the first run
-      (cursor None), start with yesterday (current behaviour) or a configurable
-      start date.
+      The source is partitioned by day: one file per date. A cursor holding the
+      last day successfully imported (datetime.date, or a datetime truncated to
+      the day) lets poll_new_ids return every missing day since then up to
+      yesterday, which also fixes the current behaviour that silently skips days
+      when a run fails or is delayed. On the first run (cursor None), start with
+      yesterday (current behaviour) or a configurable start date.
   poll_new_ids:
     endpoints: []
     id_field: "the date of the daily file, formatted YYYY-MM-DD"
@@ -93,8 +163,8 @@ stix_data_provider:
   extract:
     endpoints: [1]
     description: |
-      GET {RED_FLAG_DOMAINS_URL}/{date}.txt and split it into the list of
-      non-blank, stripped domain names.
+      GET {RED_FLAG_DOMAINS_URL}/{date}.txt (joining without a double slash) and
+      split it into the list of non-blank, stripped domain names.
   native_data_model: |
     RedFlagDomainsDailyList(date: datetime.date, domains: list[str])
     (no existing model in the connector).
@@ -115,22 +185,21 @@ documentation:
       reachable: true
       access: public
       is_api_documentation: true
-    - url: https://dl.red.flag.domains/daily/
-      found_in: "src/red_flag_domains/settings.py:43"
-      reachable: not_checked
-      access: public
-      is_api_documentation: false
   notes: |
-    The /details/ page documents raw text downloads on dl.red.flag.domains
-    (red.flag.domains.txt with a header line, per-TLD files, pihole/adguard
-    variants), but does not document the /daily/<YYYY-MM-DD>.txt files used by
-    the connector, nor their publication time, header line or rate limits.
-    Data is published under CC BY-NC-SA 4.0.
+    The /details/ page documents raw text downloads on https://dl.red.flag.domains
+    (red.flag.domains.txt with all TLDs, red.flag.domains_<tld>.txt per TLD,
+    pihole/adguard variants), whose first line holds the last update time and
+    must be removed. It does not document the /daily/<YYYY-MM-DD>.txt files used
+    by the connector, nor their publication time, header line or rate limits.
+    Data is published under CC BY-NC-SA 4.0. The endpoint URL
+    https://dl.red.flag.domains/daily/ (src/red_flag_domains/settings.py:43) was
+    not fetched.
 
 open_questions:
   - Is the /daily/<YYYY-MM-DD>.txt layout officially supported, and does a daily file start with a header line (like red.flag.domains.txt) that the connector would wrongly import as a domain?
   - At what time and in which timezone is a daily file published, and is it immutable afterwards?
   - How far back are daily files kept (needed to bound backfill on the first run or after an outage)?
+  - What is the typical size of a daily file?
   - Does the server tolerate the double slash produced by the default URL ending with "/"?
   - Which environment variable name is actually honoured, RED_FLAG_DOMAINS_URL (settings) or REDFLAGDOMAINS_URL (docker-compose.yml, README.md)? Does connectors-sdk accept the legacy alias?
   - Are lines ever carrying extra data (comments, CRLF line endings)? The code does not strip lines before use.

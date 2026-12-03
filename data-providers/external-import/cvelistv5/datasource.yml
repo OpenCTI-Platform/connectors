@@ -1,4 +1,4 @@
-schema_version: 1
+schema_version: 3
 connector:
   name: cvelistv5
   path: external-import/cvelistv5
@@ -6,18 +6,60 @@ connector:
   provider_class: Cvelistv5StixDataProvider
   summary: >-
     Keeps a local git clone of the CVEProject/cvelistV5 repository, lists the CVE
-    JSON 5.x record files added or modified since the previous run (from git
-    history), and converts each record into a STIX Vulnerability with related
-    Software, vendor Identity, relationships and Notes.
+    JSON 5.x record files added or modified since the previous run from the git
+    history, and converts each record into a STIX Vulnerability with affected and
+    remediating Software, vendor Identity, relationships and Notes.
+
+manifest:
+  title: CVE List V5
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Vulnerability & Exploit Awareness]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: vulnerability
+      as_stated: converts each CVE v5.1 record into STIX 2.1 Vulnerability objects
+    - type: note
+      as_stated: Workarounds, solutions, configurations and exploits exposed by upstream are attached as STIX Note objects
+    - type: software
+      as_stated: Software ... objects are also created (when the affected products expose CPEs or version ranges)
+    - type: identity
+      as_stated: Identity (vendor) objects are also created
+
+access_category:
+  primary: other
+  patterns: [other]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    The source is a git repository, not an HTTP API or a downloaded file. The
+    connector clones it once into CVELISTV5_LOCAL_PATH (src/git_handler.py:47-58),
+    then at every run does `git fetch` + `git reset --hard origin/<branch>`
+    (src/git_handler.py:68-71), which transfers only the new commits. What is new
+    is found on the client side from the local history: `iter_commits(since=last_run)`
+    and the paths in `commit.stats.files` (src/git_handler.py:113-133), or a walk
+    of cves/<year>/ on the first run (src/git_handler.py:88-111). Each record is then
+    read from the local working tree (src/cve_processor.py:44-45). This matches the
+    `other` pattern (git clone/fetch of a repository): it behaves like an
+    incremental listing (server keeps the history, client asks for what changed
+    since a point), but the listing and the per-record reads are local, and no
+    network call returns one record by its id. The record path is computable from
+    the CVE id (cves/<year>/<bucket>/CVE-<id>.json), so a per-id lookup on the
+    clone, or on a raw file URL of the repository, is possible but not used.
+    Refresh: every CONNECTOR_DURATION_PERIOD (default PT1H, src/settings.py:34-39);
+    the clone is about 8 GB (README.md:141); git itself tells what changed, no
+    hash is needed.
 
 client:
   library: "other (GitPython, git CLI over HTTPS)"
   library_version: "GitPython~=3.1 (src/requirements.txt:3)"
   wrapper: "src/git_handler.py:24"
-  retries: "none; a failed clone/fetch makes the whole run fail and the work is closed in error (src/main.py:126-129)"
+  retries: "none; a failed clone or fetch makes the whole run fail and the work is closed in error (src/main.py:126-129)"
   timeouts: "none; clone_from and fetch are called without timeout (src/git_handler.py:53-58, src/git_handler.py:69)"
   rate_limiting: none
-  proxy: "none configured in code; git inherits the process environment (behaviour not set by the connector)"
+  proxy: "none configured in code; git inherits the process environment"
   ssl_verification: "not configured in code; git defaults apply"
   references:
     - "src/git_handler.py:53"
@@ -29,7 +71,7 @@ client:
 authentication:
   mechanism: none
   details: >-
-    Anonymous HTTPS clone/fetch of a public GitHub repository. No credential
+    Anonymous HTTPS clone and fetch of a public GitHub repository. No credential
     setting exists; a private mirror would need credentials embedded in
     CVELISTV5_REPO_URL or provided by the git environment (not handled by the code).
   secret_settings: []
@@ -59,15 +101,15 @@ settings:
     default: "true"
     purpose: >-
       When false and no state exists, the first run only records the state
-      without importing existing records
+      without importing the existing records (src/main.py:86-88)
     reference: "src/settings.py:70"
   - name: CONNECTOR_DURATION_PERIOD
     default: PT1H
-    purpose: Interval between two runs (must be > 0)
+    purpose: Interval between two runs (must be greater than zero)
     reference: "src/settings.py:34"
 
 endpoints:
-  count: 4
+  count: 2
   list:
     - id: 1
       method: "git clone (HTTPS, single branch)"
@@ -77,9 +119,12 @@ endpoints:
         - "single_branch=True"
       pagination: none
       purpose: >-
-        Initial clone of the whole repository into CVELISTV5_LOCAL_PATH, done
-        once when the directory is missing or empty (lazily, on the first run
-        after container start).
+        Initial clone of the whole repository into CVELISTV5_LOCAL_PATH, done once
+        when the directory is missing or empty (lazily, on the first run after the
+        container starts, src/main.py:45-57). On the first run, every record of
+        cves/<year>/ with year >= start_year is then listed by a local directory
+        walk (src/git_handler.py:88-111) and read locally.
+      access_pattern: other
       called_from:
         - "src/git_handler.py:53"
         - "src/main.py:52"
@@ -87,78 +132,20 @@ endpoints:
         format: other
         description: |
           Git repository (about 8 GB, README.md:141). CVE records live under
-          cves/<year>/<bucket>/CVE-<year>-<n>.json; delta.json and deltaLog.json
-          are excluded (src/git_handler.py:18-21).
-        schema: null
-        existing_model: null
-    - id: 2
-      method: "git fetch + git reset --hard origin/<branch>"
-      url: "{CVELISTV5_REPO_URL}"
-      parameters:
-        - "refspec={CVELISTV5_REPO_BRANCH}"
-        - "prune=True"
-      pagination: none
-      purpose: Bring the local clone to the latest upstream commit at every run.
-      called_from:
-        - "src/git_handler.py:69"
-        - "src/git_handler.py:71"
-        - "src/main.py:84"
-      response:
-        format: other
-        description: |
-          Git objects of the new commits; the working tree is hard-reset to
-          origin/<branch>.
-        schema: null
-        existing_model: null
-    - id: 3
-      method: "local git log (iter_commits since=<datetime>) or directory walk"
-      url: "{CVELISTV5_LOCAL_PATH} (local, no network)"
-      parameters:
-        - "since=<last_run ISO datetime> (incremental)"
-        - "start_year filter on cves/<year>/"
-      pagination: date_window
-      purpose: >-
-        List the record files to process. Incremental: union of the paths in
-        commit.stats.files of every commit since last_run, kept when under
-        cves/, ending in .json, not delta files, year >= start_year. First run:
-        os.walk of cves/<year>/ for every year >= start_year.
-      called_from:
-        - "src/git_handler.py:73"
-        - "src/git_handler.py:88"
-        - "src/git_handler.py:113"
-        - "src/main.py:90"
-      response:
-        format: other
-        description: |
-          List of absolute file paths in the local clone. The path encodes the
-          CVE id (file name) and year (second path segment).
-        schema: null
-        existing_model: null
-    - id: 4
-      method: "local file read"
-      url: "{CVELISTV5_LOCAL_PATH}/cves/<year>/<bucket>/CVE-<id>.json (local, no network)"
-      parameters: []
-      pagination: none
-      purpose: Read one CVE record (JSON 5.x).
-      called_from:
-        - "src/cve_processor.py:44"
-        - "src/main.py:102"
-      response:
-        format: json
-        description: |
-          One CVE Record Format 5.x document. Fields read by the connector:
-          - cveMetadata.cveId, state (REJECTED/RESERVED skipped,
-            src/cve_processor.py:19,55), datePublished, dateUpdated, dateReserved
-          - containers.cna.descriptions[].lang/value (English required, else skipped)
-          - containers.cna.references[].url/name/tags
-          - containers.cna.problemTypes[].descriptions[].cweId/description
-          - containers.cna.metrics[] and containers.adp[].metrics[]
-            (cvssV3_1, cvssV3_0, cvssV4_0: baseScore, baseSeverity, attackVector,
-            scope, vectorString...)
+          cves/<year>/<bucket>/CVE-<year>-<n>.json, one CVE JSON 5.x document per
+          file; delta.json and deltaLog.json are excluded (src/git_handler.py:18-21).
+          Fields read in each record (src/cve_processor.py):
+          - cveMetadata.cveId, state (REJECTED/RESERVED skipped, :19, :55),
+            datePublished, dateUpdated, dateReserved (:80-83)
+          - containers.cna.descriptions[].lang/value (record skipped without one, :84-90)
+          - containers.cna.references[].url/name/tags (:364-372)
+          - containers.cna.problemTypes[].descriptions[].cweId/description (:379-394)
+          - containers.cna.metrics[] and containers.adp[].metrics[] (cvssV3_1,
+            cvssV3_0, cvssV4_0 fields, :403-494)
           - containers.cna.affected[]: vendor, product/packageName, cpes[],
             versions[] (version, status, lessThan, lessThanOrEqual, versionType,
-            changes[].at/status)
-          - containers.cna.workarounds/solutions/exploits/configurations[].value
+            changes[].at/status) (:110-237)
+          - containers.cna.workarounds/solutions/exploits/configurations[].value (:113-119)
         schema: |
           {
             "dataType": "CVE_RECORD", "dataVersion": "5.1",
@@ -176,6 +163,105 @@ endpoints:
             }
           }
         existing_model: null
+      data_types:
+        - type: vulnerability
+          condition: "record not REJECTED/RESERVED and with a description"
+          built_at: ["src/cve_processor.py:96"]
+        - type: identity
+          condition: "affected[] entry with product or packageName (vendor, 'Unknown' when missing)"
+          built_at: ["src/cve_processor.py:131"]
+        - type: software
+          condition: "affected[] entry with cpes[] or versions[] status affected; fixed releases (lessThan, changes to unaffected, unaffected versions)"
+          built_at: ["src/cve_processor.py:282", "src/cve_processor.py:246"]
+        - type: relationship
+          condition: "has (software -> vulnerability), remediates (software -> vulnerability), related-to (software -> vendor identity)"
+          built_at:
+            - "src/cve_processor.py:291"
+            - "src/cve_processor.py:253"
+            - "src/cve_processor.py:263"
+            - "src/cve_processor.py:300"
+        - type: note
+          condition: "workarounds / solutions / exploits / configurations entries with a value"
+          built_at: ["src/cve_processor.py:323"]
+    - id: 2
+      method: "git fetch + git reset --hard origin/<branch>"
+      url: "{CVELISTV5_REPO_URL}"
+      parameters:
+        - "refspec={CVELISTV5_REPO_BRANCH}"
+        - "prune=True"
+      pagination: none
+      purpose: >-
+        Bring the local clone to the latest upstream commit at every run
+        (src/main.py:84). The changed records are then listed locally with
+        `iter_commits(branch, since=last_run)` and `commit.stats.files`, filtered
+        on cves/, .json, excluded delta files and year >= start_year
+        (src/git_handler.py:113-133), and read from the working tree
+        (src/cve_processor.py:44-45).
+      access_pattern: other
+      called_from:
+        - "src/git_handler.py:69"
+        - "src/git_handler.py:71"
+        - "src/main.py:84"
+      response:
+        format: other
+        description: |
+          Git objects of the new commits; the working tree is hard-reset to
+          origin/<branch>. The records read afterwards have the same CVE JSON 5.x
+          structure as for endpoint 1.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: vulnerability
+          condition: "record not REJECTED/RESERVED and with a description"
+          built_at: ["src/cve_processor.py:96"]
+        - type: identity
+          condition: "affected[] entry with product or packageName"
+          built_at: ["src/cve_processor.py:131"]
+        - type: software
+          condition: "affected[] entry with cpes[] or affected versions; fixed releases"
+          built_at: ["src/cve_processor.py:282", "src/cve_processor.py:246"]
+        - type: relationship
+          condition: "has, remediates, related-to"
+          built_at:
+            - "src/cve_processor.py:291"
+            - "src/cve_processor.py:253"
+            - "src/cve_processor.py:263"
+            - "src/cve_processor.py:300"
+        - type: note
+          condition: "workarounds / solutions / exploits / configurations entries with a value"
+          built_at: ["src/cve_processor.py:323"]
+
+data_types:
+  - type: vulnerability
+    declared: true
+    produced: true
+    endpoints: [1, 2]
+  - type: note
+    declared: true
+    produced: true
+    endpoints: [1, 2]
+  - type: software
+    declared: true
+    produced: true
+    endpoints: [1, 2]
+  - type: identity
+    declared: true
+    produced: true
+    endpoints: [1, 2]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1, 2]
+data_types_notes: |
+  Every declared type is built. Relationships (has, remediates, related-to,
+  src/cve_processor.py:253-310) are built but not named in the manifest
+  description (only the README mentions them, README.md:41-60). The
+  `remediates` relationship and the fixed-release Software
+  (src/cve_processor.py:239-272) are not mentioned in the manifest either.
+  The CONNECTOR_SCOPE default (identity, vulnerability, software,
+  src/settings.py:26-29) omits note and relationship.
+  The author identity "The CVE Program" (src/cve_processor.py:536-541) is added
+  to every bundle and is left out, as for the generic connector.
 
 state:
   stored: >-
@@ -192,32 +278,34 @@ stix_data_provider:
   cursor:
     type: "str (git commit SHA of the last processed origin/<branch> tip); legacy datetime accepted for migration"
     rationale: |
-      The source is a git history, not an API. Today the connector uses the run
-      start datetime and `git log --since` on commit dates (src/git_handler.py:114),
-      with run_started_at captured before the fetch (src/main.py:75,84). A commit
-      SHA is exact: poll_new_ids can diff <cursor>..origin/<branch> and never miss
-      or double-count commits whose commit date lags behind their push. A first
-      run (cursor None) walks the tree from start_year, or, with
+      The source is a git history. Today the connector uses the run start
+      datetime and `git log --since` on commit dates (src/git_handler.py:114),
+      with run_started_at captured before the fetch (src/main.py:75, :84). A
+      commit SHA is exact: poll_new_ids can diff <cursor>..origin/<branch> and
+      never miss or double-count commits whose commit date lags behind their
+      push. A first run (cursor None) walks the tree from start_year or, with
       import_history=false, returns no id and the current HEAD SHA. The existing
-      `last_run` datetime state can be migrated by resolving it to the last commit
-      before that date, or kept as a datetime cursor if simplicity is preferred.
+      `last_run` datetime state can be migrated by resolving it to the last
+      commit before that date, or kept as a datetime cursor for simplicity.
   poll_new_ids:
-    endpoints: [1, 2, 3]
+    endpoints: [1, 2]
     id_field: >-
       cveMetadata.cveId, derived from the file name (CVE-<year>-<n>.json); the
       relative path cves/<year>/<bucket>/CVE-<id>.json can serve as id as well
     next_cursor: |
       SHA of origin/<branch> after the fetch (or, with a datetime cursor, the
       time captured before the fetch, as src/main.py:75 does today). Ids are the
-      changed paths between the previous and new SHA, filtered on cves/, .json,
-      excluded delta files and year >= start_year (src/git_handler.py:119-133).
+      changed paths between the previous and the new SHA, filtered on cves/,
+      .json, excluded delta files and year >= start_year
+      (src/git_handler.py:119-133); on the first run, every file of the walk
+      (src/git_handler.py:88-111).
   extract:
-    endpoints: [4]
+    endpoints: []
     description: |
       Read and json.load the record file of the id from the local clone
-      (src/cve_processor.py:44-45). No network call: the clone was refreshed in
-      poll_new_ids. Alternatively, a stateless variant could fetch the same file
-      from raw.githubusercontent.com/<repo>/<sha>/cves/... per id (not done today).
+      (src/cve_processor.py:44-45). No network call: the clone was refreshed by
+      poll_new_ids. A stateless variant could fetch the same file per id from a
+      raw file URL of the repository at the polled SHA (not done today).
   native_data_model: |
     CveRecord (Pydantic, CVE JSON 5.x subset, extra fields allowed):
       cve_metadata: CveMetadata(cve_id, state, date_published, date_updated, date_reserved)
@@ -230,22 +318,22 @@ stix_data_provider:
                           less_than_or_equal, version_type, changes[Change(at, status)])])],
                           workarounds/solutions/exploits/configurations[Description]),
         adp: list[AdpContainer(metrics[dict])])
-    Filtering of REJECTED/RESERVED and records without English description can
+    Filtering of REJECTED/RESERVED records and records without description can
     stay in the pure transform step.
   contract_gaps:
-    - "The source needs a persistent local git clone (~8 GB, CVELISTV5_LOCAL_PATH): the provider is stateful on disk, and the initial clone takes 15+ minutes (README.md:141-146)."
-    - "The network work (clone, fetch) happens in bulk in poll_new_ids; extract only reads local files, so it depends on poll_new_ids having run in the same process/container."
-    - "First run lists every record from history_start_year (tens of thousands of ids) from a directory walk, not from a listing API."
-    - "import_history=false on first run returns no id but must still advance the cursor (src/main.py:86-88, src/main.py:131-153)."
-    - "Deleted or renamed paths in commit.stats.files are returned as ids; extract will fail on them (file missing) and today they only count as failed (src/main.py:104-109). No deletion is propagated."
-    - "A record modified several times between two polls is returned once (set union, src/git_handler.py:115); the version extracted is the current HEAD one, not each intermediate version."
-    - "Current datetime cursor relies on commit dates via git log --since, which can miss commits whose commit date is older than the previous run start but that were pushed after it."
+    - "The source needs a persistent local git clone (~8 GB, CVELISTV5_LOCAL_PATH): the provider is stateful on disk, and the initial clone takes 15 minutes or more (README.md:141-146)."
+    - "All network work (clone, fetch) happens in bulk in poll_new_ids; extract only reads local files, so it depends on poll_new_ids having run in the same process or container."
+    - "The first run lists every record from history_start_year (tens of thousands of ids) from a directory walk, not from a listing API."
+    - "import_history=false on the first run returns no id but must still advance the cursor (src/main.py:86-88, src/main.py:131-153)."
+    - "Deleted or renamed paths in commit.stats.files are returned as ids; extract fails on them (file missing) and today they only count as failed (src/main.py:104-109). No deletion is propagated."
+    - "A record modified several times between two polls is returned once (set union, src/git_handler.py:115); the version extracted is the current HEAD one."
+    - "The current datetime cursor relies on commit dates via git log --since, which can miss commits whose commit date is older than the previous run start but that were pushed after it."
 
 documentation:
   urls:
     - url: https://github.com/CVEProject/cvelistV5
       found_in: "README.md:4"
-      reachable: true
+      reachable: not_checked
       access: public
       is_api_documentation: false
     - url: https://github.com/CVEProject/cve-schema/tree/main
@@ -265,15 +353,17 @@ documentation:
       is_api_documentation: false
   notes: |
     The "API" is a git repository; its record format is documented by the CVE
-    JSON schema (schema/CVE_Record_Format.json in CVEProject/cve-schema). The
-    cvelistV5 repository page states that records are updated about every 7
-    minutes and also publishes hourly delta and daily baseline zip releases and
-    a deltaLog.json file (rolling ~30 days), which the connector does not use
-    (delta files are explicitly excluded, src/git_handler.py:21).
+    Record Format JSON schema in CVEProject/cve-schema (landing page reachable,
+    "the JSON schema defining the structure of CVE records"; the page itself does
+    not state the 5.x version). The cvelistV5 repository page is the same
+    location as the cloned repository (CVELISTV5_REPO_URL default), so it was not
+    fetched. Delta files (delta.json, deltaLog.json) present in the repository
+    are explicitly excluded by the connector (src/git_handler.py:21).
 
 open_questions:
-  - "Should the provider keep the local git clone, or switch to a stateless source (GitHub release delta zips, deltaLog.json, raw.githubusercontent.com per file, or the CVE Services API) to fit the per-id extract contract without 8 GB on disk?"
-  - "How should deleted/renamed record files (present in commit.stats.files) be handled: dropped in poll_new_ids, or reported as deletions?"
-  - "Is the commit date used by git log --since reliable for upstream commits (bot commits every ~7 minutes)? Changing to a SHA cursor needs a migration of the existing last_run state."
+  - "Should the provider keep the local git clone, or switch to a stateless source (release delta archives, deltaLog.json, raw file per id, or the CVE Services API) to fit the per-id extract contract without 8 GB on disk? None of these is used or described in the code."
+  - "How should deleted or renamed record files (present in commit.stats.files) be handled: dropped in poll_new_ids, or reported as deletions?"
+  - "Is the commit date used by git log --since reliable for the upstream commits? Moving to a SHA cursor needs a migration of the existing last_run state."
   - "Should history_start_year keep filtering incremental updates of older records (src/git_handler.py:130-132), or only the initial import as the setting description says (src/settings.py:66)?"
-  - "No timeout or retry exists around clone/fetch: what are the expected values for the rewrite?"
+  - "No timeout or retry exists around clone and fetch: what values are expected for the rewrite?"
+  - "Should note and relationship be added to the manifest description and to the CONNECTOR_SCOPE default?"
