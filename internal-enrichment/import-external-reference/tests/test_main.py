@@ -112,7 +112,8 @@ def test_connector_is_instantiated(mock_opencti_connector_helper, monkeypatch):
     assert connector.timestamp_files is False
     assert connector.cache_size == 32
     assert connector.cache_ttl == 3600
-    assert connector.worker_count == 4
+    # `browser_worker_count` (4 in the stub config) is deprecated and ignored.
+    assert connector.worker_count == 1
     assert connector.max_download_size == 52428800
 
 

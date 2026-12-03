@@ -44,7 +44,12 @@ class ImportExternalReferenceConnector:
         self.timestamp_files = self.config.import_external_reference.timestamp_files
         self.cache_size = self.config.import_external_reference.cache_size
         self.cache_ttl = self.config.import_external_reference.cache_ttl
-        self.worker_count = self.config.import_external_reference.browser_worker_count
+        # pycti handles one message at a time and `_on_message` waits for the result,
+        # so one worker is enough. The `browser_worker_count` setting is ignored.
+        # TODO (#8802): with one import at a time, the queue, the future, the semaphore and
+        # the worker loop add nothing. Replace them with a direct async call that
+        # loads the page and returns the HTML and the PDF.
+        self.worker_count = 1
 
         # Max download size (in bytes)
         self.max_download_size = self.config.import_external_reference.max_download_size
@@ -55,10 +60,6 @@ class ImportExternalReferenceConnector:
             )
         if not isinstance(self.cache_ttl, (int, float)) or self.cache_ttl <= 0:
             raise ValueError(f"cache_ttl must be positive (got {self.cache_ttl!r})")
-        if not isinstance(self.worker_count, int) or self.worker_count <= 0:
-            raise ValueError(
-                f"browser_worker_count must be a positive integer (got {self.worker_count!r})"
-            )
         if not isinstance(self.max_download_size, int) or self.max_download_size <= 0:
             raise ValueError(
                 f"max_download_size must be a positive integer (got {self.max_download_size!r})"
