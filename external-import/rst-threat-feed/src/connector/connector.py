@@ -268,7 +268,10 @@ class RSTThreatFeed:
 
         for obj in ordered:
             obj_type, oid = cls._stix_type_and_id(obj)
-            if obj_type == "identity" and getattr(obj, "identity_class", None) == "organization":
+            if (
+                obj_type == "identity"
+                and getattr(obj, "identity_class", None) == "organization"
+            ):
                 preamble.append(obj)
                 if oid:
                     preamble_ids.add(oid)
@@ -334,7 +337,10 @@ class RSTThreatFeed:
             new_items = collect_new(group)
             if not new_items:
                 return
-            if chunk_objects and len(preamble) + len(chunk_objects) + len(new_items) > effective_max:
+            if (
+                chunk_objects
+                and len(preamble) + len(chunk_objects) + len(new_items) > effective_max
+            ):
                 flush()
                 new_items = collect_new(group)
             for item_id, item in new_items:
@@ -425,9 +431,7 @@ class RSTThreatFeed:
             else:
                 entities.append(obj)
 
-        return (
-            authors + markings + other_identities + entities + notes + relationships
-        )
+        return authors + markings + other_identities + entities + notes + relationships
 
     def _sleep_before_retry(self, delay_s: int) -> int:
         sleep_s = max(_OPENCTI_RETRY_MIN_DELAY_S, int(delay_s))

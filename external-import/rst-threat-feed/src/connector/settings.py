@@ -115,8 +115,7 @@ class RstThreatFeedConfig(BaseConfigModel):
     )
     interval: int | None = DeprecatedField(
         description=(
-            "Deprecated. Run interval in seconds. Prefer "
-            "CONNECTOR_DURATION_PERIOD."
+            "Deprecated. Run interval in seconds. Prefer " "CONNECTOR_DURATION_PERIOD."
         ),
         deprecated="Use 'CONNECTOR_DURATION_PERIOD' in the 'connector' section instead.",
         new_namespace="connector",

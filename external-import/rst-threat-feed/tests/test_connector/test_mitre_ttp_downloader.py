@@ -52,9 +52,7 @@ def test_load_ttp_mapping_bad_json(downloader, mapping_file):
 
 def test_download_skips_when_cache_fresh(downloader, mapping_file):
     mapping_file.write_text(json.dumps({"T1001": "Data Obfuscation"}))
-    with patch(
-        "rst_threat_feed_client.mitre_ttp_downloader.requests.get"
-    ) as mock_get:
+    with patch("rst_threat_feed_client.mitre_ttp_downloader.requests.get") as mock_get:
         result = downloader.download_mitre_ttps()
     assert result == str(mapping_file)
     mock_get.assert_not_called()

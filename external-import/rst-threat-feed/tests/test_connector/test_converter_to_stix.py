@@ -206,9 +206,7 @@ def test_create_stix_objects_orders_author_marking_entities_relationships():
         (ThreatTypes.TOOL, "tool", None, lambda n: Tool.generate_id(n)),
     ],
 )
-def test_make_threat_type_matrix(
-    threat_type, expected_type, malware_types, id_factory
-):
+def test_make_threat_type_matrix(threat_type, expected_type, malware_types, id_factory):
     converter = _converter()
     name = f"Sample {threat_type}"
     obj = converter._make_threat(
@@ -246,7 +244,9 @@ def test_make_threat_custom_ttp_attack_pattern():
 def test_make_threat_mitre_ttp_attack_pattern():
     converter = _converter(create_custom_ttps=False, create_mitre_ttps=True)
     obj = converter._make_threat(
-        AttackPattern.generate_id(name="Command and Scripting Interpreter", x_mitre_id="T1059"),
+        AttackPattern.generate_id(
+            name="Command and Scripting Interpreter", x_mitre_id="T1059"
+        ),
         {
             "name": "Command and Scripting Interpreter",
             "type": ThreatTypes.TTP,

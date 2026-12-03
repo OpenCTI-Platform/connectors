@@ -247,7 +247,9 @@ def test_url_feed_creates_url_indicator(tmp_path: Path):
     by_type = _by_type(iocs)
 
     assert list(by_type) == ["Url"]
-    assert by_type["Url"]["pattern"] == "[url:value = 'https://evil.example/path?q=%271']"
+    assert (
+        by_type["Url"]["pattern"] == "[url:value = 'https://evil.example/path?q=%271']"
+    )
     assert by_type["Url"]["name"] == "https://evil.example/path?q=%271"
 
 
@@ -437,9 +439,7 @@ def test_mitre_ttp_mapping_creates_attack_pattern(tmp_path: Path):
     )
 
     ttp_threats = [
-        threat
-        for threat in threats.values()
-        if threat.get("mitre_id") == "T1059"
+        threat for threat in threats.values() if threat.get("mitre_id") == "T1059"
     ]
     assert len(ttp_threats) == 1
     assert ttp_threats[0]["type"] == "attack-pattern"
