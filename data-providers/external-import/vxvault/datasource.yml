@@ -1,0 +1,135 @@
+schema_version: 1
+connector:
+  name: vxvault
+  path: external-import/vxvault
+  data_source: VX Vault (vxvault.net)
+  provider_class: VxvaultStixDataProvider
+  summary: >-
+    Downloads the public VX Vault URL list (one URL per line, wrapped in a little
+    HTML) and imports every URL as a STIX 2.1 URL observable marked TLP:WHITE,
+    score 80, optionally with indicator creation.
+
+client:
+  library: urllib
+  library_version: unknown  # stdlib urllib.request; urllib3==2.8.0 is listed in src/requirements.txt:2 but not used by the connector code
+  wrapper: null
+  retries: "none, a failure is logged and the run ends (src/connector/connector.py:128-129)"
+  timeouts: "none, urllib.request.urlopen is called without timeout (src/connector/connector.py:71-74)"
+  rate_limiting: none
+  proxy: "none explicit; urllib.request honours the standard HTTP(S)_PROXY environment variables by default"
+  ssl_verification: "configurable with VXVAULT_SSL_VERIFY, disabled by default (src/connector/settings.py:57-60, src/connector/connector.py:66-69)"
+  references:
+    - "src/connector/connector.py:66"
+    - "src/connector/connector.py:71"
+    - "src/connector/connector.py:75"
+
+authentication:
+  mechanism: none
+  details: null
+  secret_settings: []
+  references: []
+
+settings:
+  - name: VXVAULT_URL
+    default: https://vxvault.net/URL_List.php
+    purpose: URL of the VX Vault list to download
+    reference: "src/connector/settings.py:42"
+  - name: VXVAULT_SSL_VERIFY
+    default: false
+    purpose: Verify the TLS certificate of the source (hostname check and CA validation disabled when false)
+    reference: "src/connector/settings.py:57"
+  - name: VXVAULT_CREATE_INDICATORS
+    default: true
+    purpose: Sets x_opencti_create_indicator on each URL observable (transform only, does not drive the call)
+    reference: "src/connector/settings.py:46"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: P3D
+    purpose: Interval between two runs (scheduler)
+    reference: "src/connector/settings.py:31"
+  - name: VXVAULT_INTERVAL
+    default: null
+    purpose: Deprecated, number of days, mapped to CONNECTOR_DURATION_PERIOD
+    reference: "src/connector/settings.py:50"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{VXVAULT_URL}"
+      parameters: []
+      pagination: none
+      purpose: Download the whole URL list
+      called_from: ["src/connector/connector.py:71"]
+      response:
+        format: text
+        description: |
+          Text/HTML page decoded as UTF-8 with errors replaced
+          (src/connector/connector.py:75). The connector drops the first 3 lines
+          (src/connector/connector.py:81-82), lines starting with an HTML tag such
+          as <pre> or </pre> (src/connector/connector.py:85-86) and blank lines
+          (src/connector/connector.py:88-89). Every remaining stripped line is taken
+          as a URL value (src/connector/connector.py:90-91). No date, id or other
+          metadata per entry is read; the whole list is returned on every call.
+        schema: null
+        existing_model: null
+
+state:
+  stored: none  # no helper.get_state() / set_state() call; every run re-imports the whole list
+  references: []
+
+stix_data_provider:
+  cursor:
+    type: list[str]
+    rationale: |
+      The feed has no timestamps, ids or pagination: the only way to tell new
+      entries is to compare with what was already seen. A cursor holding the set
+      of URLs already polled (or a hash of each) lets poll_new_ids return only new
+      URLs. Its size grows with the list; a bounded variant (only the URLs present
+      in the last download) is enough if entries that disappear never come back.
+      Alternative: no cursor (None) and re-emit the full list every run, as today.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: "the URL line itself"
+    next_cursor: |
+      URLs present in the current download (optionally united with the previous
+      cursor). New ids = current URLs minus cursor.
+  extract:
+    endpoints: []
+    description: |
+      No per-URL endpoint exists. The listing already carries all the data (the
+      URL string), so extract(id) returns the id wrapped in the native model
+      without any network call, or reads it from a cache filled by poll_new_ids.
+  native_data_model: |
+    VxvaultUrl(BaseModel):
+        url: str   # the stripped line of the list
+  contract_gaps:
+    - Bulk list re-downloaded in full on every poll; no incremental query is possible.
+    - No per-id fetch endpoint; extract has nothing to call and must reuse the data of poll_new_ids.
+    - No stable identifier other than the URL value, and no date per entry, so a datetime cursor is not usable.
+    - Parsing relies on positional rules (skip first 3 lines, skip HTML tag lines) that are undocumented.
+
+documentation:
+  urls:
+    - url: http://vxvault.net
+      found_in: "README.md:3"
+      reachable: false  # WebFetch (upgraded to HTTPS) failed with "certificate has expired"
+      access: public
+      is_api_documentation: false
+    - url: https://vxvault.net/URL_List.php
+      found_in: "src/connector/settings.py:44"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No API documentation found in the README, metadata or code. The source site
+    serves an expired TLS certificate, which explains why VXVAULT_SSL_VERIFY
+    defaults to false. The author identity external reference also points to
+    http://vxvault.net (src/connector/connector.py:33).
+
+open_questions:
+  - Exact format of URL_List.php (number of header lines, HTML wrapping, ordering of entries) is not documented; the 3-line skip is an assumption of the code.
+  - Does the list only ever grow, or do entries rotate out (how many URLs are served)? This drives the cursor bounding strategy.
+  - Is there any per-entry metadata (date added, hash, IP) available on another vxvault.net page that could provide a date cursor or richer extract?
+  - Is the source still maintained, given the expired certificate?
+  - Should a timeout and retries be added to the client in the rewrite?
