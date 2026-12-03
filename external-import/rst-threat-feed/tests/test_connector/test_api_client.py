@@ -2,7 +2,6 @@ import gzip
 from unittest.mock import MagicMock, patch
 
 import pytest
-
 from rst_threat_feed_client.api_client import ThreatFeedClient, _sanitize_output_path
 
 
