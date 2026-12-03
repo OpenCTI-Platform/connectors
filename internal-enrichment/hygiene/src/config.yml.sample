@@ -10,7 +10,7 @@ connector:
   # auto: true
   # max_tlp: 'amber' # Available values: 'clear', 'white', 'green', 'amber', 'amber+strict', 'red'
 
-hygiene:
+# hygiene:
   # warninglists_slow_search: false
   # label_name: 'hygiene'
   # label_color: '#fc0341'
