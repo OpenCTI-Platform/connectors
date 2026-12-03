@@ -12,9 +12,11 @@ from sentinelone_connector.settings import ConnectorSettings
 # The suffix to be appended to a base URL for a POST request of IOCs to S1
 IOC_ENDPOINT_URL = "/web/api/v2.1/threat-intelligence/iocs/stix"
 
-# Statuses meaning every following push will fail too: unauthenticated,
-# forbidden and rate limited. They must stop the stream, not be skipped.
-SYSTEMIC_STATUS_CODES = {401, 403, 429}
+# Statuses saying that only this indicator is rejected (payload too large,
+# unprocessable): it is skipped with a warning and the stream goes on. Every
+# other error status stops the stream, as it may come from the configuration
+# or the credentials and would fail the following pushes too.
+OBJECT_LEVEL_STATUS_CODES = {413, 422}
 
 # 4xx statuses that say nothing about the indicator and may clear on their own:
 # request timeout and rate limited. Together with every 5xx, they are retried
@@ -228,21 +230,16 @@ class SentinelOneClient:
         """
         Tell whether a failed request only concerns the pushed indicator.
 
-        A 4xx response other than the systemic ones (invalid or expired
-        credentials, missing permission, exhausted quota) means SentinelOne
-        rejected this indicator, so the next ones can still succeed.
+        Only the statuses of OBJECT_LEVEL_STATUS_CODES qualify. Any other
+        4xx may come from the configuration (wrong URL, scope or proxy) or
+        the credentials, and would fail every following push too.
 
         :param error: Exception raised by the request
         :return: True if the error is specific to the indicator
         """
-        response = getattr(error, "response", None)
-        if response is None or not isinstance(error, requests.HTTPError):
+        if not isinstance(error, requests.HTTPError) or error.response is None:
             return False
-        return (
-            400 <= response.status_code < 500
-            and response.status_code not in SYSTEMIC_STATUS_CODES
-            and response.status_code not in TRANSIENT_STATUS_CODES
-        )
+        return error.response.status_code in OBJECT_LEVEL_STATUS_CODES
 
     @staticmethod
     def backoff_delay(backoff_factor: int, attempts: int) -> float:

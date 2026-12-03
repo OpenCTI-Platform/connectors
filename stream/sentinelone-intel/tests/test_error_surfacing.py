@@ -95,7 +95,18 @@ def test_create_indicator_raises_on_a_server_error_status(client, status_code):
         client.create_indicator(dict(INDICATOR))
 
 
-@pytest.mark.parametrize("status_code", [400, 404, 422])
+@pytest.mark.parametrize("status_code", [400, 404, 405, 407])
+def test_create_indicator_raises_on_a_status_caused_by_the_configuration(
+    client, status_code
+):
+    client.session.post.return_value = make_response(status_code)
+
+    with pytest.raises(requests.HTTPError, match=str(status_code)):
+        client.create_indicator(dict(INDICATOR))
+    assert client.session.post.call_count == 1
+
+
+@pytest.mark.parametrize("status_code", [413, 422])
 def test_create_indicator_skips_an_indicator_rejected_by_the_api(
     client, helper, status_code
 ):
