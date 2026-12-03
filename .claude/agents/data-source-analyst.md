@@ -1,6 +1,6 @@
 ---
 name: data-source-analyst
-description: Analyze one external-import connector and record how it reaches its data source (client, authentication, endpoints, payload format, API documentation), the data types declared in its connector_manifest.json and which endpoint produces which STIX type, and how its fetching logic maps onto StixDataProvider.poll_new_ids and StixDataProvider.extract, in data-providers/external-import/<connector-name>/datasource.yml. Use it once per connector, with the connector path (e.g. external-import/vxvault) as input. Writes only that file.
+description: Analyze one external-import connector and record how it reaches its data source (client, authentication, endpoints, payload format, API documentation, access category: flat file, partitioned files, incremental listing, lookup by id, queue), the data types declared in its connector_manifest.json and which endpoint produces which STIX type, and how its fetching logic maps onto StixDataProvider.poll_new_ids and StixDataProvider.extract, in data-providers/external-import/<connector-name>/datasource.yml. Use it once per connector, with the connector path (e.g. external-import/vxvault) as input. Writes only that file.
 tools: [Read, Grep, Glob, WebFetch, Write]
 model: opus
 ---
@@ -70,7 +70,30 @@ or any other file.
    each endpoint **actually** produces, with `path:line` of where they are
    built. Then compare with the declared types: types declared but never
    built, and types built but not declared.
-8. Write `datasource.yml`.
+8. Classify how each endpoint gives access to the data (its
+   `access_pattern`, see below), then the connector as a whole
+   (`access_category`). Also check whether the source can return **one
+   element by its id**: an endpoint the connector calls, one defined in the
+   code but never called, or none visible in the code.
+9. Write `datasource.yml`.
+
+## Access patterns
+
+Give each endpoint exactly one `access_pattern`:
+
+| access_pattern | What it is | Examples |
+|---|---|---|
+| `flat_file` | One large payload (CSV, JSON, text, HTML, STIX bundle, archive) holding the whole dataset or a rolling window of it, re-downloaded in full from time to time. No server-side "since" filter: what is new is found on the client side. | vxvault, threatfox, urlhaus, ipsum, MITRE ATT&CK bundles |
+| `partitioned_files` | A series of files, one per period or version (day, hour, release), whose name or URL the connector computes. Each file is fetched once; new files appear over time. | red-flag-domains, tweetfeed daily CSV, EPSS daily file, hourly IOC packages |
+| `incremental_listing` | An API listing filtered on the server by a date, offset or cursor token, usually paged, returning **full records**. | NVD CVE API, OTX pulses, TAXII collections, MISP restSearch |
+| `lookup_by_id` | An API returning **one element** (document, report, file, object) from its id. | S3 GetObject, a report detail, `GET /objects/{id}` |
+| `queue` | The source keeps the read position: what is read is acknowledged, committed or deleted, and is not returned again. | Cybersixgill commit, S3 delete after import |
+| `auxiliary` | Not a data source of its own: authentication, health or version check, reference data, enrichment of an element already polled (its PDF, its relationships...). | token request, MITRE lookup table, report PDF |
+| `other` | None of the above; explain in `rationale`. | git clone/fetch of a repository |
+
+An `incremental_listing` used only to list ids before a `lookup_by_id` call
+stays `incremental_listing`: the pair is what makes `poll_new_ids` +
+`extract` fit naturally.
 
 Base every statement on the code and cite it as `path:line`, relative to the
 connector directory. When something cannot be determined from the code, write
@@ -96,7 +119,7 @@ When the payload is a STIX bundle forwarded as is, list the types the code
 expects in it, or `unknown` if the code does not look.
 
 ```yaml
-schema_version: 2
+schema_version: 3
 connector:
   name: vxvault                       # connector directory name
   path: external-import/vxvault
@@ -117,6 +140,19 @@ manifest:                             # from __metadata__/connector_manifest.jso
       as_stated: URL observables      # the wording of the manifest
     - type: indicator
       as_stated: STIX indicators (when indicator creation is enabled)
+
+access_category:
+  primary: flat_file                  # access_pattern of the endpoint(s) bringing the main data
+  patterns: [flat_file]               # every access_pattern used, auxiliary excluded; several when mixed
+  lookup_by_id: none_in_code          # used | defined_not_used | none_in_code
+  lookup_by_id_reference: null        # "path:line" of the id endpoint, or null
+  refresh: |
+    For flat_file / partitioned_files: how often it is pulled again, whether the
+    source can tell it changed (ETag, Last-Modified, version field, release
+    date) or a hash is needed, and the size of the payload when known.
+    For the other categories: null.
+  rationale: |
+    Why this category, with path:line.
 
 client:
   library: urllib                     # requests | httpx | aiohttp | urllib | boto3 | taxii2-client | <vendor SDK> | other
@@ -150,6 +186,7 @@ endpoints:
       parameters: []                  # query / body parameters
       pagination: none                # none | page_number | offset_limit | cursor_token | next_link | date_window | other
       purpose: Download the whole list
+      access_pattern: flat_file       # see "Access patterns"
       called_from: ["src/connector/connector.py:71"]
       response:
         format: text                  # json | csv | xml | stix_bundle | taxii_envelope | text | compressed | binary | other
@@ -226,5 +263,6 @@ endpoint and per documentation URL.
 Once the file is written, answer with:
 - the path of the file written;
 - a summary of six lines at most: client, authentication, number of
-  endpoints, payload format, data types per endpoint (and mismatches with the
-  manifest), proposed cursor, main contract gaps.
+  endpoints, payload format, access category (and whether elements can be
+  fetched by id), data types per endpoint (and mismatches with the manifest),
+  proposed cursor, main contract gaps.
