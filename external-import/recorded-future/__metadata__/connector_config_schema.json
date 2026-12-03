@@ -238,6 +238,15 @@
       "description": "Whether to import Threat Actors and Malware from Recorded Future threat maps.",
       "type": "boolean"
     },
+    "RECORDED_FUTURE_THREAT_MAPS_LINKS_SOURCES": {
+      "default": null,
+      "description": "Limits the search to only one source type: technical links, or links from Insikt notes. Allowed: technical or insikt.",
+      "enum": [
+        "technical",
+        "insikt"
+      ],
+      "type": "string"
+    },
     "ALERT_ENABLE": {
       "default": false,
       "description": "Whether to enable fetching Recorded Future alerts.",

@@ -38,6 +38,7 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | RECORDED_FUTURE_RISK_LIST_THRESHOLD_VULNERABILITY | `integer` |  | `0 <= x <= 100` | `null` | Minimum risk score (0-100) for the vulnerability risk list. Overrides `risk_list_threshold` for this list when set. |
 | RECORDED_FUTURE_RISKLIST_RELATED_ENTITIES | `array` |  | Length: `string >= 1` | `["Malware", "Hash", "URL", "Threat Actor", "MitreAttackIdentifier"]` | Comma-separated list of entity types to import from risk lists. Available choices: Malware, Hash, URL, Threat Actor, MitreAttackIdentifier. |
 | RECORDED_FUTURE_PULL_THREAT_MAPS | `boolean` |  | boolean | `false` | Whether to import Threat Actors and Malware from Recorded Future threat maps. |
+| RECORDED_FUTURE_THREAT_MAPS_LINKS_SOURCES | `string` |  | `technical` `insikt` | `null` | Limits the search to only one source type: technical links, or links from Insikt notes. Allowed: technical or insikt. |
 | ALERT_ENABLE | `boolean` |  | boolean | `false` | Whether to enable fetching Recorded Future alerts. |
 | ALERT_DEFAULT_OPENCTI_SEVERITY | `string` |  | `low` `medium` `high` `critical` | `"low"` | Default severity level for alerts imported into OpenCTI. |
 | ALERT_PRIORITY_ALERTS_ONLY | `boolean` |  | boolean | `false` | Whether to import only high-priority alerts. |

@@ -188,6 +188,13 @@ class _ConfigLoaderRecordedFuture(ConfigBaseSettings):
         default=False,
         description="Whether to import Threat Actors and Malware from Recorded Future threat maps.",
     )
+    threat_maps_links_sources: Optional[Literal["technical", "insikt"]] = Field(
+        default=None,
+        description=(
+            "Limits the search to only one source type: technical links, or links from Insikt notes. "
+            "Allowed: technical or insikt."
+        ),
+    )
 
 
 class _ConfigLoaderAlert(ConfigBaseSettings):
