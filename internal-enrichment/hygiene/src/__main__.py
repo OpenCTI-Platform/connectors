@@ -1,7 +1,7 @@
 import traceback
 
 from pycti import OpenCTIConnectorHelper
-from src import ConfigLoader, HygieneConnector
+from src import ConnectorSettings, HygieneConnector
 
 if __name__ == "__main__":
     """
@@ -14,9 +14,9 @@ if __name__ == "__main__":
     It signals to the operating system and any calling processes that the program did not complete successfully.
     """
     try:
-        config = ConfigLoader()
+        config = ConnectorSettings()
         helper = OpenCTIConnectorHelper(
-            config=config.model_dump_pycti(), playbook_compatible=True
+            config=config.to_helper_config(), playbook_compatible=True
         )
         connector = HygieneConnector(config, helper)
         connector.run()
