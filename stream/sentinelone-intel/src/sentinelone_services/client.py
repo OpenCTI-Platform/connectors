@@ -16,12 +16,12 @@ IOC_ENDPOINT_URL = "/web/api/v2.1/threat-intelligence/iocs/stix"
 # unprocessable): it is skipped with a warning and the stream goes on. Every
 # other error status stops the stream, as it may come from the configuration
 # or the credentials and would fail the following pushes too.
-OBJECT_LEVEL_STATUS_CODES = {413, 422}
+OBJECT_LEVEL_ERROR_STATUS_CODES = {413, 422}
 
 # 4xx statuses that say nothing about the indicator and may clear on their own:
 # request timeout and rate limited. Together with every 5xx, they are retried
 # with a back-off, then raised if they persist.
-TRANSIENT_STATUS_CODES = {408, 429}
+TRANSIENT_ERROR_STATUS_CODES = {408, 429}
 
 
 # SentinelOne can only accept Patterns with single elements of the types:
@@ -173,7 +173,7 @@ class SentinelOneClient:
                     time.sleep(0.2)
                     return True
 
-                elif self._is_transient_status(response.status_code):
+                elif self._is_retry_needed(response.status_code):
                     if attempt < request_attempts - 1:
                         delay = self.backoff_delay(backoff_factor, attempt + 1)
                         self.helper.connector_logger.debug(
@@ -212,21 +212,21 @@ class SentinelOneClient:
                 raise
 
     @staticmethod
-    def _is_transient_status(status_code: int) -> bool:
+    def _is_retry_needed(status_code: int) -> bool:
         """
-        Tell whether a status is worth retrying with a back-off.
+        Tell whether a response status calls for a retry with a back-off.
 
         :param status_code: HTTP status code of the response
         :return: True for a request timeout, a rate limit or a server error
         """
-        return status_code in TRANSIENT_STATUS_CODES or status_code >= 500
+        return status_code in TRANSIENT_ERROR_STATUS_CODES or status_code >= 500
 
     @staticmethod
     def _is_object_level_error(error: requests.RequestException) -> bool:
         """
         Tell whether a failed request only concerns the pushed indicator.
 
-        Only the statuses of OBJECT_LEVEL_STATUS_CODES qualify. Any other
+        Only the statuses of OBJECT_LEVEL_ERROR_STATUS_CODES qualify. Any other
         4xx may come from the configuration (wrong URL, scope or proxy) or
         the credentials, and would fail every following push too.
 
@@ -235,7 +235,7 @@ class SentinelOneClient:
         """
         if not isinstance(error, requests.HTTPError) or error.response is None:
             return False
-        return error.response.status_code in OBJECT_LEVEL_STATUS_CODES
+        return error.response.status_code in OBJECT_LEVEL_ERROR_STATUS_CODES
 
     @staticmethod
     def backoff_delay(backoff_factor: int, attempts: int) -> float:
