@@ -1,4 +1,4 @@
-schema_version: 3
+schema_version: 4
 connector:
   name: s3
   path: external-import/s3
@@ -36,7 +36,7 @@ access_category:
     (GetObject, src/s3.py:1008-1012, src/s3.py:1197-1200) and deletes it once its
     bundle was sent (DeleteObject, src/s3.py:1014-1016, src/s3.py:1276-1280), or when
     it holds no valid STIX content (src/s3.py:1292-1297). The read position is kept
-    by the source itself (what was processed is gone), the connector state holds no
+    by the source itself (what was processed is gone); the connector state holds no
     position (src/s3.py:1077-1140). With S3_DELETE_AFTER_IMPORT=false the same 1000
     oldest files are processed again on every run (README.md:24): there is no
     client-side high-water mark. GetObject is a true lookup by id (the object key).
@@ -77,6 +77,55 @@ authentication:
     - "src/settings.py:54"
     - "src/s3.py:219"
     - "src/s3.py:245"
+
+licensing:
+  model: self_hosted
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: >-
+    None stated by the connector. The storage is the user's own bucket (Amazon S3
+    storage is billed by AWS, or an S3-compatible service of the user's choice). The
+    content the code is tuned for (Accenture ACTI files, src/s3.py:571, prefixes
+    ACI_TI / ACI_Vuln, src/settings.py:73) is presumably delivered under an Accenture
+    contract, but nothing in the connector says so.
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; describes a generic import of STIX 2.1 bundles from an Amazon S3 bucket, "useful for integrating custom or third-party feeds delivered via S3"'
+      reference: "__metadata__/connector_manifest.json:4"
+    - source: manifest
+      statement: 'license_type "Free", subscription_link null'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: >-
+        Says nothing about licensing; recommends one dedicated bucket per
+        connector / platform, i.e. a bucket the user operates.
+      reference: "README.md:44-48"
+    - source: settings
+      statement: >-
+        AWS credentials (S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY), bucket name, region
+        and optional custom endpoint for S3-compatible services: the user points the
+        connector at a bucket of their choice. No plan, edition or quota setting.
+      reference: "src/settings.py:51-73"
+    - source: code
+      statement: >-
+        Comment "Accenture sometimes sends bad data" and handling of ACTI custom
+        fields (x_acti_uuid...): the files are expected to come from Accenture Cyber
+        Threat Intelligence, a commercial vendor, but no license is referenced.
+      reference: "src/s3.py:571"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The connector reads a bucket the user owns or controls (S3 or any S3-compatible
+    storage, src/settings.py:57-70), which the "Licensing models" table classifies as
+    self_hosted; the manifest's "Free" (__metadata__/connector_manifest.json:13) is
+    consistent with that, as the connector needs no license from a data vendor. The
+    files dropped in the bucket are, by default prefixes and code comments, Accenture
+    ACTI data (src/s3.py:571, src/settings.py:73), which is likely a paid feed; this is
+    a property of the content, not of the connector, and is not stated anywhere, hence
+    medium confidence and an open question.
 
 settings:
   - name: S3_ACCESS_KEY_ID
@@ -416,7 +465,8 @@ documentation:
   notes: >-
     No documentation of the source is referenced by the connector: neither the AWS S3
     API (ListObjectsV2 / GetObject / DeleteObject) nor the format of the Accenture
-    ACTI files (x_* custom properties), which is only inferred from the code.
+    ACTI files (x_* custom properties), which is only inferred from the code. No
+    pricing, terms or data license page is linked either.
 
 open_questions:
   - >-
@@ -424,6 +474,12 @@ open_questions:
     code hints at Accenture (src/s3.py:571, prefixes ACI_TI / ACI_Vuln, x_acti_uuid)
     but no format spec is referenced; a sample file or the producer documentation is
     needed to write the native model and fix the produced types.
+  - >-
+    Licensing of the content: the bucket is self-hosted and the manifest says "Free",
+    but the default prefixes point to Accenture ACTI data, presumably delivered under
+    a paid contract with its own terms of use (redistribution, marking). Confirm with
+    the maintainers whether the connector should be documented as requiring an
+    Accenture subscription.
   - >-
     Must the rewrite keep deleting files from the bucket (default true), and if so
     where does the acknowledge step live in the generic connector?

@@ -1,4 +1,4 @@
-schema_version: 3
+schema_version: 4
 connector:
   name: vxvault
   path: external-import/vxvault
@@ -58,6 +58,42 @@ authentication:
   details: null
   secret_settings: []
   references: []
+
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; description calls VX Vault "a publicly available repository"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: manifest
+      statement: 'subscription_link is the public home page "http://vxvault.net", no pricing page'
+      reference: "__metadata__/connector_manifest.json:20"
+    - source: readme
+      statement: '"VX Vault is a public repository that tracks URLs associated with potential malicious payloads"; no account or key mentioned'
+      reference: "README.md:23"
+    - source: settings
+      statement: "No API key, account or plan setting; only VXVAULT_URL, VXVAULT_CREATE_INDICATORS, VXVAULT_SSL_VERIFY"
+      reference: "src/connector/settings.py:37-60"
+    - source: code
+      statement: "Plain unauthenticated urllib GET of the feed URL; data marked TLP:WHITE"
+      reference: "src/connector/connector.py:71-74"
+    - source: vendor_page
+      statement: 'WebFetch of http://vxvault.net failed on 2026-12-03 with "certificate has expired"; no terms could be read'
+      reference: "http://vxvault.net"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest declares license_type Free, the manifest and README describe VX
+    Vault as public, and the code downloads the list without any credential
+    (src/connector/connector.py:71-74) and marks it TLP:WHITE
+    (src/connector/connector.py:92). All sources agree. No terms of use or
+    dataset license are stated anywhere, and the vendor page could not be read.
 
 settings:
   - name: VXVAULT_URL
@@ -120,9 +156,10 @@ data_types:
 data_types_notes: |
   The manifest says the connector "generates corresponding STIX indicators" when
   indicator creation is enabled. The code never builds an indicator: it only sets
-  the custom property x_opencti_create_indicator on the URL observable
-  (src/connector/connector.py:97), and the OpenCTI platform creates the indicator
-  on ingestion. The rewrite must keep that property (or build indicators itself).
+  the custom property x_opencti_create_indicator from VXVAULT_CREATE_INDICATORS on
+  the URL observable (src/connector/connector.py:97), and the OpenCTI platform
+  creates the indicator on ingestion. The rewrite must keep that property (or
+  build indicators itself).
   The author identity (src/connector/connector.py:25-37) and TLP:WHITE marking
   (src/connector/connector.py:92) are left out, as added by the generic connector.
   Each URL also carries custom properties description "VX Vault URL" and
@@ -181,4 +218,5 @@ open_questions:
   - Size and window of the list (whole history or rolling window), and how often VX Vault updates it, are unknown.
   - Whether the server returns ETag / Last-Modified headers that would allow conditional downloads is unknown.
   - Whether the expired TLS certificate is why VXVAULT_SSL_VERIFY defaults to false is not stated in the code.
+  - Terms of use of the VX Vault data (redistribution, attribution) are not stated anywhere; to check with the vendor.
   - Should the rewrite build indicators itself or keep relying on x_opencti_create_indicator?

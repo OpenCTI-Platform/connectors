@@ -1,15 +1,15 @@
-schema_version: 3
+schema_version: 4
 connector:
   name: silobreaker
   path: external-import/silobreaker
   data_source: Silobreaker (api.silobreaker.com)
   provider_class: SilobreakerStixDataProvider
   summary: >-
-    Imports the Silobreaker documents (reports, news, blogs, user articles) from
-    configured Silobreaker lists as STIX reports. Each report contains the
-    entities extracted by Silobreaker (threat actors, malware, techniques,
-    locations, organizations, vulnerabilities, network observables with their
-    indicators) and the relationships the connector infers between them.
+    Imports the Silobreaker documents (reports, news, blogs, user articles) of the
+    configured Silobreaker lists as STIX reports. Each report holds the entities
+    extracted by Silobreaker (threat actors, malware, techniques, locations,
+    organizations, vulnerabilities, network observables with their indicators) and
+    the relationships the connector infers between them.
 
 manifest:
   title: Silobreaker
@@ -22,8 +22,8 @@ manifest:
     - type: report
       as_stated: >-
         "import of Silobreaker threat data" / "retrieve all documents from that
-        date onwards" (documents are interpreted as reports; no STIX type is
-        named in the manifest)
+        date onwards" (documents interpreted as reports; the manifest names no
+        STIX type)
 
 access_category:
   primary: incremental_listing
@@ -77,6 +77,54 @@ authentication:
     - "src/connector/connector.py:57-69"
     - "src/connector/connector.py:95-108"
     - "src/connector/settings.py:47-52"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: >-
+    Silobreaker "Subscription Service" bought through an Order Confirmation
+    (subscription package and Subscription Fees); a trial/evaluation can be granted
+    by Silobreaker through an Order Confirmation. No public pricing.
+  data_terms: |
+    Proprietary. Silobreaker Terms of Use (November 2025): non-exclusive,
+    non-transferable right, without sub-licence, for Subscriber Users to use the
+    Content to produce work product supporting the Customer's business (2.1).
+    The Customer must not copy, redistribute, republish or distribute any portion
+    of the Subscription Service (3.3.1), use it to provide services to third
+    parties (3.3.4) or make it available to anyone but Subscriber Users (3.3.5);
+    API keys must stay confidential (3.1.3). Content includes snippets of
+    Third Party Content (1.1).
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link "https://www.silobreaker.com/"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: 'Requests return empty results when "token or account is expired"; users must keep their "account and token" active'
+      reference: "README.md:18-24"
+    - source: settings
+      statement: SILOBREAKER_API_KEY and SILOBREAKER_API_SHARED are required, with no default
+      reference: "src/connector/settings.py:47-52"
+    - source: code
+      statement: 'Error log "please check your account activation and API key" when a list cannot be read'
+      reference: "src/connector/connector.py:655-658"
+    - source: vendor_page
+      statement: Homepage offers "Request a Demo"; no pricing, plan or free tier is published
+      reference: https://www.silobreaker.com/
+    - source: vendor_page
+      statement: >-
+        Terms of Use define a paid "Subscription Service" with "Subscription Fees"
+        under an Order Confirmation, API key confidentiality and redistribution bans
+      reference: https://4605528.fs1.hubspotusercontent-na1.net/hubfs/4605528/Silobreaker-Terms-of-Use-2025.pdf
+  pricing_url: null
+  terms_url: https://www.silobreaker.com/legal/
+  rationale: |
+    The manifest says Commercial, the connector needs an API key plus a shared
+    secret tied to an active account, and the vendor's Terms of Use describe a paid
+    Subscription Service (fees, order confirmation, subscriber users). No free
+    tier or community edition is mentioned anywhere. All sources agree.
 
 settings:
   - name: SILOBREAKER_API_URL
@@ -400,9 +448,20 @@ documentation:
       reachable: true
       access: public
       is_api_documentation: false
+    - url: https://www.silobreaker.com/legal/
+      found_in: "vendor homepage footer (https://www.silobreaker.com/)"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://4605528.fs1.hubspotusercontent-na1.net/hubfs/4605528/Silobreaker-Terms-of-Use-2025.pdf
+      found_in: "https://www.silobreaker.com/legal/"
+      reachable: true
+      access: public
+      is_api_documentation: false
   notes: |
     No link to the Silobreaker API documentation appears in the code, README or
-    metadata. The vendor homepage links to no API documentation either.
+    metadata, and the vendor homepage links to none either. The legal page and the
+    Terms of Use were consulted for the licensing section only.
 
 open_questions:
   - Which field identifies a document in the /v2/documents/search response (an Id field is not read by the code)?
@@ -411,3 +470,4 @@ open_questions:
   - What does the "15_" prefix of /v2/lists/15_<id> mean, and can the search filter on the list id instead of its description?
   - Is the PDF DownloadUrl on the API host and subject to the same signing and rate limit?
   - Is the API documentation public, and where?
+  - Do the Terms of Use (no redistribution, no making the Content available to non-Subscriber Users, 3.3.1 and 3.3.5) allow importing Silobreaker content into an OpenCTI platform shared with other users or organizations?

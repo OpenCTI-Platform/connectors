@@ -1,15 +1,15 @@
-schema_version: 3
+schema_version: 4
 connector:
   name: malpedia
   path: external-import/malpedia
   data_source: Malpedia (Fraunhofer FKIE, malpedia.caad.fkie.fraunhofer.de)
   provider_class: MalpediaStixDataProvider
   summary: >-
-    Imports every Malpedia malware family as a malware object, with its YARA
-    rules (indicators), its sample SHA-256 hashes (file observables and
-    indicators, authenticated mode only) and its attributed actors (intrusion
-    sets with origin / victim country locations). A full re-import runs only
-    when the global Malpedia version has increased.
+    Imports every Malpedia malware family as a Malware, with, per family, its
+    YARA rules (Indicators), its sample SHA-256 hashes (File observables and
+    Indicators, authenticated only) and its attributed actors (Intrusion Sets
+    with origin and victim countries). A full re-import runs only when the
+    global Malpedia version number increases.
 
 manifest:
   title: Malpedia
@@ -20,7 +20,7 @@ manifest:
   solution_categories: [Threat Intelligence Feed]
   declared_data_types:
     - type: malware
-      as_stated: "malware families / Malware family import with descriptions, aliases, and references"
+      as_stated: "imports malware families ... Malware family import with descriptions, aliases, and references"
     - type: intrusion-set
       as_stated: "associated threat actors (intrusion sets) / Threat actor (intrusion set) associations"
     - type: indicator
@@ -34,105 +34,142 @@ access_category:
   lookup_by_id: used
   lookup_by_id_reference: "src/malpedia_connector/connector.py:461"
   refresh: |
-    `get/families` (endpoint 3) returns the whole family catalogue in one JSON
-    object and is re-downloaded in full on each run that passes both gates in
-    src/malpedia_connector/connector.py:104-106: CONNECTOR_DURATION_PERIOD
-    elapsed since `last_run` (src/malpedia_services/utils.py:53-57, default 24h,
-    src/malpedia_connector/settings.py:32-35) AND the global Malpedia version
-    from `get/version` (endpoint 2) strictly greater than the stored
-    `last_version` (src/malpedia_services/utils.py:59-63). So the source does
-    tell when it changed (a global integer version, src/malpedia_services/client.py:133-135),
-    but only globally: no per-family change information is used, and every run
-    then re-fetches all families plus one yara, one samples and N actor calls
-    per family. Each family record has an `updated` date
-    (src/malpedia_services/models.py:18) that the code parses but never uses
-    for filtering. No ETag / Last-Modified handling. Payload size unknown
-    (several thousand families on the public site).
+    get/families (the whole catalogue of families, one JSON object keyed by
+    family name) is re-downloaded in full on every import. An import happens
+    only when CONNECTOR_DURATION_PERIOD (default 24h) has elapsed since
+    last_run AND get/version returns a version number greater than the stored
+    last_version (src/malpedia_connector/connector.py:86, :104-106,
+    src/malpedia_services/utils.py:53-63). So the source does tell that it
+    changed, through a global version number (endpoint 2); no hash is needed.
+    Each family also carries an "updated" date (src/malpedia_services/models.py:18)
+    which the code parses but never uses to filter. Payload size not stated in
+    the code (several thousand families; unknown exact size).
   rationale: |
-    The main data (malware families) comes from one bulk JSON call without any
-    server-side "since" filter, `get/families`
-    (src/malpedia_connector/connector.py:182), iterated client side
-    (connector.py:187). The per-family calls `get/yara/{family}`
-    (connector.py:215) and `list/samples/{family}` (connector.py:244) enrich an
-    already polled family (auxiliary). `get/actor/{actor_id}`
-    (connector.py:461) returns one actor by its id, which is a true
-    lookup_by_id producing a distinct object (intrusion-set). `get/version`
-    (src/malpedia_services/client.py:134) and `check/apikey` (client.py:127)
-    are technical calls. The documented API also offers
-    `get/family/<family_id>` (one family by id) and `list/families`
-    (ids only), not used by the code.
+    The main data comes from one bulk JSON listing of all families,
+    GET get/families, with no server-side "since" filter
+    (src/malpedia_connector/connector.py:182): flat_file. For each family the
+    connector then calls per-id routes: get/yara/{family}
+    (src/malpedia_connector/connector.py:215), list/samples/{family}
+    (src/malpedia_connector/connector.py:244) and get/actor/{actor}
+    (src/malpedia_connector/connector.py:461), each returning the data of one
+    element: lookup_by_id. get/version and check/apikey are auxiliary. The
+    Malpedia API also documents get/family/{family} (one family by id) and
+    get/yara/after/{date}, but neither appears in the code.
 
 client:
   library: requests
   library_version: unknown
   wrapper: "src/malpedia_services/client.py:15"
-  retries: |
-    Only on HTTP 429: up to 3 attempts (src/malpedia_services/client.py:104-111),
-    sleeping max(`available_in` from the response, 65 s)
-    (client.py:72-92). After 3 rate-limited attempts the loop ends and
-    `query` returns None implicitly. Other non-200 statuses call
-    raise_for_status (client.py:95-98), caught and turned into None
-    (client.py:113-124); 403 invalid token and 404 return the JSON error body
-    (client.py:44-71).
+  retries: "up to 3 attempts per query, a new attempt only after a 429 (api_response returns None), src/malpedia_services/client.py:104-111; any other error status raises and query returns None (client.py:95-98, :113-124)"
   timeouts: "30 s per request, src/malpedia_services/client.py:39 and :42"
-  rate_limiting: "reactive only, on HTTP 429 (src/malpedia_services/client.py:72-92); no proactive throttling"
-  proxy: "none configured in code (requests honours HTTP(S)_PROXY environment variables by default)"
-  ssl_verification: "default (verify=True), not configurable, src/malpedia_services/client.py:39"
+  rate_limiting: "on HTTP 429, sleeps the server 'available_in' delay if it is greater than 65 s, else 65 s, then retries; src/malpedia_services/client.py:72-92, :105"
+  proxy: none
+  ssl_verification: "requests default (verified), not configurable"
   references:
-    - "src/malpedia_services/client.py:37"
-    - "src/malpedia_services/client.py:100"
+    - "src/malpedia_services/client.py:37-98"
+    - "src/malpedia_services/client.py:100-124"
     - "src/malpedia_services/constants.py:8"
 
 authentication:
-  mechanism: api_key_header
+  mechanism: other
   details: |
     Optional. When MALPEDIA_AUTH_KEY is set, every request carries the header
-    `Authorization: apitoken <key>` (src/malpedia_services/client.py:41-42) and
-    the token is validated at start-up with `check/apikey`
-    (client.py:30-35, 126-131; a ValueError is raised when invalid). Without a
-    key the client runs unauthenticated (client.py:26-27, 39): samples are
-    skipped (src/malpedia_connector/connector.py:235, 264-268) and the default
-    marking becomes TLP:WHITE instead of TLP:AMBER (connector.py:62-65).
-    The API documentation also accepts HTTP Basic auth with account
-    credentials (not used by the code).
+    "Authorization: apitoken <key>" (src/malpedia_services/client.py:41-42),
+    a custom scheme (not Bearer). The key is validated at start-up with
+    GET check/apikey, and the connector refuses to start if it is invalid
+    (client.py:30-35, :126-131). Without a key, requests are anonymous
+    (client.py:38-39), samples are skipped (src/malpedia_connector/connector.py:235, :264-268)
+    and the default marking becomes TLP:WHITE instead of TLP:AMBER
+    (connector.py:62-65). The API documentation also accepts HTTP Basic auth
+    with account credentials, unused here.
   secret_settings: [MALPEDIA_AUTH_KEY]
   references:
-    - "src/malpedia_services/client.py:41"
+    - "src/malpedia_services/client.py:26-35"
+    - "src/malpedia_services/client.py:41-42"
     - "src/malpedia_connector/settings.py:43"
+
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: false
+  free_tier: |
+    Not a commercial freemium: the service is free. Public data (families,
+    actors, public YARA rules) needs no account and the connector works
+    without a key. An account (invite-only, vetted) and an API key unlock
+    samples (list/samples) and non-public YARA rules.
+  paid_offer: null
+  data_terms: |
+    Website content under Creative Commons BY-NC-SA 3.0 (attribution,
+    non-commercial, share-alike); non-public material (reachable only with an
+    account) is to be treated as TLP:AMBER unless agreed otherwise; the
+    informal policy forbids profiting from the community's work.
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; description "Malpedia is a free resource from Fraunhofer FKIE"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Malpedia API key (optional for public data, required for YARA rules); Request API key at Malpedia"
+      reference: "README.md:39"
+    - source: settings
+      statement: "MALPEDIA_AUTH_KEY optional (default None); default marking TLP:AMBER with a key, TLP:WHITE without"
+      reference: "src/malpedia_connector/settings.py:43-69"
+    - source: code
+      statement: "Samples are only queried when authenticated"
+      reference: "src/malpedia_connector/connector.py:235"
+    - source: vendor_page
+      statement: "Malpedia is a free service offered by Fraunhofer FKIE; an account is needed to access all data (malware samples, non-public YARA rules); invite-only trust group"
+      reference: "https://malpedia.caad.fkie.fraunhofer.de/"
+    - source: vendor_page
+      statement: "Content under CC BY-NC-SA 3.0; non-public material is TLP:AMBER; registrations are vetted"
+      reference: "https://malpedia.caad.fkie.fraunhofer.de/usage/tos"
+  pricing_url: null
+  terms_url: https://malpedia.caad.fkie.fraunhofer.de/usage/tos
+  rationale: |
+    The manifest, the README and the vendor home page all say Malpedia is
+    free, and no paid plan exists. Part of the data (samples, non-public YARA
+    rules) requires a vetted, invite-only account, which does not make it
+    freemium (nothing is sold). requires_account / requires_api_key are false
+    because the connector runs anonymously on the public subset. The
+    non-commercial (NC) license is a constraint for OpenCTI usage.
 
 settings:
   - name: MALPEDIA_AUTH_KEY
     default: null
-    purpose: Optional API token; enables authentication, the samples endpoint and TLP:AMBER default marking
+    purpose: Optional API token sent as "Authorization apitoken"; enables samples and non-public YARA rules, switches the default marking to TLP:AMBER
     reference: "src/malpedia_connector/settings.py:43"
-  - name: MALPEDIA_IMPORT_YARA
-    default: true
-    purpose: Call get/yara/{family} for each family and build YARA indicators
-    reference: "src/malpedia_connector/settings.py:51"
-  - name: MALPEDIA_CREATE_INDICATORS
-    default: true
-    purpose: Build sample-hash indicators; with MALPEDIA_CREATE_OBSERVABLES, gates the list/samples/{family} call (connector.py:236-244)
-    reference: "src/malpedia_connector/settings.py:55"
-  - name: MALPEDIA_CREATE_OBSERVABLES
-    default: true
-    purpose: Build sample file observables; with MALPEDIA_CREATE_INDICATORS, gates the list/samples/{family} call
-    reference: "src/malpedia_connector/settings.py:59"
   - name: MALPEDIA_IMPORT_INTRUSION_SETS
-    default: true
+    default: "true"
     purpose: Call get/actor/{actor} for each attributed actor and build intrusion sets and locations
     reference: "src/malpedia_connector/settings.py:47"
+  - name: MALPEDIA_IMPORT_YARA
+    default: "true"
+    purpose: Call get/yara/{family} and build YARA indicators
+    reference: "src/malpedia_connector/settings.py:51"
+  - name: MALPEDIA_CREATE_INDICATORS
+    default: "true"
+    purpose: Build SHA-256 pattern indicators from samples (list/samples is called if this or CREATE_OBSERVABLES is true)
+    reference: "src/malpedia_connector/settings.py:55"
+  - name: MALPEDIA_CREATE_OBSERVABLES
+    default: "true"
+    purpose: Build File observables from sample SHA-256
+    reference: "src/malpedia_connector/settings.py:59"
   - name: MALPEDIA_DEFAULT_MARKING
     default: null
-    purpose: TLP marking applied to created objects (does not change the calls)
+    purpose: TLP marking of produced objects; when unset TLP:AMBER if authenticated, TLP:WHITE otherwise (no effect on calls)
     reference: "src/malpedia_connector/settings.py:63"
   - name: CONNECTOR_DURATION_PERIOD
     default: PT24H
-    purpose: Scheduling interval and minimum time between two imports (utils.py:53-57)
+    purpose: Scheduler period, also the minimum time between two imports (is_scheduled)
     reference: "src/malpedia_connector/settings.py:32"
   - name: MALPEDIA_INTERVAL_SEC
     default: null
     purpose: Deprecated alias migrated to CONNECTOR_DURATION_PERIOD
     reference: "src/malpedia_connector/settings.py:100"
+  - name: "(hard-coded) default_api_url"
+    default: https://malpedia.caad.fkie.fraunhofer.de/api/
+    purpose: API base URL, not configurable
+    reference: "src/malpedia_services/constants.py:8"
 
 endpoints:
   count: 6
@@ -142,13 +179,14 @@ endpoints:
       url: "https://malpedia.caad.fkie.fraunhofer.de/api/check/apikey"
       parameters: []
       pagination: none
-      purpose: Validate the API token at start-up (only when MALPEDIA_AUTH_KEY is set)
+      purpose: Validate MALPEDIA_AUTH_KEY at start-up (only when a key is set)
       access_pattern: auxiliary
-      called_from: ["src/malpedia_services/client.py:127", "src/malpedia_services/client.py:30"]
+      called_from: ["src/malpedia_services/client.py:30", "src/malpedia_services/client.py:127"]
       response:
         format: json
         description: |
-          JSON object; the code checks that `detail` contains "Valid token".
+          Object with a "detail" string; the key is valid when it contains
+          "Valid token" (client.py:128).
         schema: |
           {"detail": "Valid token ..."}
         existing_model: null
@@ -158,17 +196,16 @@ endpoints:
       url: "https://malpedia.caad.fkie.fraunhofer.de/api/get/version"
       parameters: []
       pagination: none
-      purpose: Read the global Malpedia version to decide whether to re-import
+      purpose: Read the global Malpedia version; an import runs only when it is greater than the stored last_version
       access_pattern: auxiliary
-      called_from: ["src/malpedia_services/client.py:134", "src/malpedia_connector/connector.py:86"]
+      called_from: ["src/malpedia_connector/connector.py:86", "src/malpedia_services/client.py:134"]
       response:
         format: json
         description: |
-          JSON object; only `version` is read and cast to int
-          (src/malpedia_services/client.py:135). The API doc says it also
-          holds the commit and date.
+          Object; only "version" is read and cast to int (client.py:135).
+          The API documentation says it holds the commit number and date.
         schema: |
-          {"version": 1234, "...": "..."}
+          {"version": 1234, "date": "..."}
         existing_model: null
       data_types: []
     - id: 3
@@ -182,75 +219,83 @@ endpoints:
       response:
         format: json
         description: |
-          JSON object keyed by Malpedia family id (e.g. "win.emotet"). Each
-          value is parsed into the Family model: updated ("" turned into None,
-          connector.py:189-190), attribution (list of actor names, used for
-          endpoint 6), description, alt_names, urls, common_name, uuid,
-          library_entries, notes, sources. The key becomes `malpedia_name`
-          (connector.py:193). The malware name is common_name or the key
-          (models.py:40-44), aliases are alt_names + key (models.py:35-37),
-          external references are the family page URL + urls
-          (connector.py:294-299).
+          Object keyed by Malpedia family id (e.g. "win.emotet"); each value
+          is parsed into the Family model: updated (date or ""), library_entries,
+          attribution (list of actor names, drives endpoint 6), description,
+          notes, alt_names, sources, urls, common_name, uuid. The key becomes
+          malpedia_name (connector.py:187-193). Read: common_name/malpedia_name
+          (name), description, alt_names (aliases), urls (external references,
+          plus https://malpedia.caad.fkie.fraunhofer.de/details/{family}).
         schema: |
-          {"<family_id>": {"updated": "YYYY-MM-DD", "attribution": ["APT28"],
-            "description": "...", "alt_names": ["..."], "urls": ["https://..."],
-            "common_name": "...", "uuid": "...", "library_entries": [],
-            "notes": [], "sources": []}}
+          {"<family_id>": {"updated": "YYYY-MM-DD", "attribution": ["APT 28"],
+            "description": "...", "notes": [], "alt_names": ["..."],
+            "sources": [], "urls": ["https://..."], "common_name": "...",
+            "uuid": "...", "library_entries": []}}
         existing_model: "src/malpedia_services/models.py:14"
       data_types:
         - type: malware
           condition: null
-          built_at: ["src/malpedia_connector/connector.py:307", "src/malpedia_services/converter_to_stix.py:109"]
+          built_at:
+            - "src/malpedia_connector/connector.py:300"
+            - "src/malpedia_services/converter_to_stix.py:109"
     - id: 4
       method: GET
       url: "https://malpedia.caad.fkie.fraunhofer.de/api/get/yara/{family_id}"
-      parameters: []
+      parameters: [family_id (path, key of get/families)]
       pagination: none
-      purpose: YARA rules of one family (content depends on the access level)
-      access_pattern: auxiliary
+      purpose: YARA rules of one family
+      access_pattern: lookup_by_id
       called_from: ["src/malpedia_connector/connector.py:215"]
       response:
         format: json
         description: |
-          JSON object keyed by TLP level (tlp_white, tlp_green, tlp_amber...),
-          each mapping a rule name to the rule text (connector.py:320-336).
-          The TLP key gives the marking (constants.py:18-21).
+          Object keyed by TLP level ("tlp_white", "tlp_green", "tlp_amber",
+          "tlp_red"), each an object {rule_name: rule_text}. The TLP key is
+          mapped to the marking of the indicator (connector.py:320-336,
+          constants.py:12-22). Results vary with authentication (non-public
+          rules need an account).
         schema: |
-          {"tlp_white": {"win_emotet_auto.yar": "rule win_emotet_auto { ... }"}}
+          {"tlp_white": {"win_emotet_auto.yar": "rule ... {...}"}, "tlp_amber": {}}
         existing_model: null
       data_types:
         - type: indicator
           condition: MALPEDIA_IMPORT_YARA
-          built_at: ["src/malpedia_connector/connector.py:337", "src/malpedia_services/converter_to_stix.py:128"]
+          built_at:
+            - "src/malpedia_connector/connector.py:330"
+            - "src/malpedia_services/converter_to_stix.py:128"
         - type: relationship
           condition: "MALPEDIA_IMPORT_YARA (indicator indicates malware)"
           built_at: ["src/malpedia_connector/connector.py:341"]
     - id: 5
       method: GET
       url: "https://malpedia.caad.fkie.fraunhofer.de/api/list/samples/{family_id}"
-      parameters: []
+      parameters: [family_id (path)]
       pagination: none
-      purpose: Known samples of one family (requires authentication)
-      access_pattern: auxiliary
+      purpose: Known samples of one family (requires an API key)
+      access_pattern: lookup_by_id
       called_from: ["src/malpedia_connector/connector.py:244"]
       response:
         format: json
         description: |
-          JSON list of sample objects; only `sha256` is read, kept when 64
-          characters long and lower-cased (connector.py:356-361). The API doc
-          says entries also hold packed status and version.
+          List of sample objects; only "sha256" is read (64 hex chars,
+          others skipped) (connector.py:356-360). The API documentation says
+          entries also carry packed status and version.
         schema: |
-          [{"sha256": "<64 hex>", "...": "..."}]
+          [{"sha256": "<64 hex>", "status": "...", "version": "..."}]
         existing_model: null
       data_types:
         - type: file
-          condition: "authenticated and MALPEDIA_CREATE_OBSERVABLES"
-          built_at: ["src/malpedia_connector/connector.py:376", "src/malpedia_services/converter_to_stix.py:169"]
+          condition: "MALPEDIA_AUTH_KEY set and MALPEDIA_CREATE_OBSERVABLES"
+          built_at:
+            - "src/malpedia_connector/connector.py:369"
+            - "src/malpedia_services/converter_to_stix.py:169"
         - type: indicator
-          condition: "authenticated and MALPEDIA_CREATE_INDICATORS"
-          built_at: ["src/malpedia_connector/connector.py:415", "src/malpedia_services/converter_to_stix.py:128"]
+          condition: "MALPEDIA_AUTH_KEY set and MALPEDIA_CREATE_INDICATORS"
+          built_at:
+            - "src/malpedia_connector/connector.py:406"
+            - "src/malpedia_services/converter_to_stix.py:128"
         - type: relationship
-          condition: "authenticated; file related-to malware, indicator indicates malware, indicator based-on file (both settings true)"
+          condition: "file related-to malware (CREATE_OBSERVABLES), indicator indicates malware (CREATE_INDICATORS), indicator based-on file (both)"
           built_at:
             - "src/malpedia_connector/connector.py:381"
             - "src/malpedia_connector/connector.py:420"
@@ -258,51 +303,50 @@ endpoints:
     - id: 6
       method: GET
       url: "https://malpedia.caad.fkie.fraunhofer.de/api/get/actor/{actor_id}"
-      parameters: []
+      parameters: ["actor_id (path): attribution name lower-cased, spaces replaced by _"]
       pagination: none
-      purpose: Metadata of one actor attributed to a family; actor_id is the attribution name lower-cased with spaces replaced by "_"
+      purpose: Metadata of one actor attributed to a family
       access_pattern: lookup_by_id
       called_from: ["src/malpedia_connector/connector.py:461"]
       response:
         format: json
         description: |
-          JSON object (MISP-galaxy-like): value (name), description, meta with
-          synonyms, country (ISO alpha-2), refs, cfr-type-of-incident
-          (motivations), cfr-suspected-victims (countries and organisations,
-          only countries kept via pycountry, utils.py:70-86). A 404 returns
-          {"detail": "No Actor matches the given query."} (connector.py:469-476).
+          Object: value (name), description, meta.cfr-type-of-incident
+          (str or list; first = primary motivation, rest = secondary),
+          meta.refs (external references, plus
+          https://malpedia.caad.fkie.fraunhofer.de/actor/{name}), meta.synonyms
+          (aliases), meta.country (ISO alpha-2, resolved by pycountry),
+          meta.cfr-suspected-victims (countries kept, organisations dropped).
+          A 404 returns {"detail": "No Actor matches the given query."}
+          and the actor is skipped (connector.py:469-476).
         schema: |
-          {"value": "APT28", "description": "...",
-           "meta": {"synonyms": ["..."], "country": "RU", "refs": ["https://..."],
-                    "cfr-type-of-incident": ["Espionage"],
-                    "cfr-suspected-victims": ["Germany", "..."]}}
+          {"value": "APT28", "description": "...", "meta": {"refs": [], "synonyms": [],
+            "country": "RU", "cfr-suspected-victims": [], "cfr-type-of-incident": []}}
         existing_model: null
       data_types:
         - type: intrusion-set
-          condition: MALPEDIA_IMPORT_INTRUSION_SETS
-          built_at: ["src/malpedia_connector/connector.py:533", "src/malpedia_services/converter_to_stix.py:149"]
-        - type: location
-          condition: "MALPEDIA_IMPORT_INTRUSION_SETS, when meta.country or meta.cfr-suspected-victims holds countries"
+          condition: "MALPEDIA_IMPORT_INTRUSION_SETS and family attribution non-empty"
           built_at:
-            - "src/malpedia_connector/connector.py:549"
+            - "src/malpedia_connector/connector.py:524"
+            - "src/malpedia_services/converter_to_stix.py:149"
+        - type: location
+          condition: "MALPEDIA_IMPORT_INTRUSION_SETS; meta.country or country victims present"
+          built_at:
+            - "src/malpedia_connector/connector.py:548"
             - "src/malpedia_connector/connector.py:566"
             - "src/malpedia_services/converter_to_stix.py:186"
         - type: relationship
-          condition: "MALPEDIA_IMPORT_INTRUSION_SETS; intrusion-set uses malware, originates-from location, targets location"
+          condition: "intrusion-set uses malware, originates-from location, targets location"
           built_at:
             - "src/malpedia_connector/connector.py:537"
             - "src/malpedia_connector/connector.py:552"
-            - "src/malpedia_connector/connector.py:570"
+            - "src/malpedia_connector/connector.py:571"
 
 data_types:
   - type: malware
     declared: true
     produced: true
     endpoints: [3]
-  - type: intrusion-set
-    declared: true
-    produced: true
-    endpoints: [6]
   - type: indicator
     declared: true
     produced: true
@@ -311,6 +355,10 @@ data_types:
     declared: true
     produced: true
     endpoints: [5]
+  - type: intrusion-set
+    declared: true
+    produced: true
+    endpoints: [6]
   - type: location
     declared: false
     produced: true
@@ -320,77 +368,69 @@ data_types:
     produced: true
     endpoints: [4, 5, 6]
 data_types_notes: |
-  - location (countries of origin and victims, connector.py:543-575) and
-    relationship objects (indicates, related-to, based-on, uses,
-    originates-from, targets) are built but not declared in the manifest.
-  - The manifest only mentions YARA indicators; the code also builds STIX
-    pattern indicators from sample SHA-256 hashes (connector.py:400-425).
-  - The README says MALPEDIA_CREATE_INDICATORS creates indicators "from YARA
-    rules" and that a YARA indicator is based-on a file; in the code
-    MALPEDIA_CREATE_INDICATORS only drives sample-hash indicators
-    (connector.py:400) and based-on links the sample-hash indicator to its
-    file (connector.py:442-445). YARA indicators depend on MALPEDIA_IMPORT_YARA
-    only.
-  - The README says YARA needs an API key; the code calls get/yara without
-    checking authentication (connector.py:209-215), only the samples call is
-    restricted (connector.py:235).
-  - file observables (sample hashes) require an API key (connector.py:235).
-  - The Malpedia organization identity (converter_to_stix.py:38) is the
-    author, left out as added by the generic connector.
+  All four declared types are built. Built but not declared: location
+  (country of origin and victim countries of actors) and relationships
+  (indicates, related-to, based-on, uses, originates-from, targets). The
+  manifest/README present indicators as YARA only, while the code also builds
+  SHA-256 pattern indicators from samples (connector.py:406). README.md:165
+  and :182 show "YARA Indicator based-on File", but in the code based-on
+  links the sample-hash indicator to the file (connector.py:442); YARA
+  indicators only "indicates" malware. README.md:190 lists "Labels
+  (categories)" for malware, never set in the code. The Malpedia identity
+  (author, converter_to_stix.py:38) is left out.
+  Implementation notes: self.stix_objects / self.stix_relationships are
+  initialised in __init__ (connector.py:72-73) and never cleared, so a
+  long-running process re-sends objects of previous runs; a failed malware
+  build returns None as malware_id (connector.py:311).
 
 state:
   stored: |
     {"last_run": <int unix timestamp of the end of the last import>,
-     "last_version": <int Malpedia version imported>}
-    e.g. {"last_run": 1733212800, "last_version": 1234}
+     "last_version": <int Malpedia version from get/version>}
   references:
-    - "src/malpedia_services/constants.py:4"
-    - "src/malpedia_connector/connector.py:101"
-    - "src/malpedia_connector/connector.py:120"
-    - "src/malpedia_connector/connector.py:126"
+    - "src/malpedia_services/constants.py:4-5"
+    - "src/malpedia_connector/connector.py:101-102"
+    - "src/malpedia_connector/connector.py:120-126"
 
 stix_data_provider:
   cursor:
-    type: "object {version: int, last_updated: date | null}"
+    type: "int (Malpedia version from get/version); optionally a composite {version: int, families_updated: date}"
     rationale: |
-      The connector already relies on the global Malpedia version
-      (client.py:133-135, utils.py:59-63) as change signal; keeping it in the
-      cursor allows poll_new_ids to return no id at all when the version has
-      not moved. Adding the max `updated` date of the families seen
-      (models.py:18) would let poll_new_ids return only the families changed
-      since the last poll instead of the whole catalogue, which the current
-      connector does not do (open question: is `updated` reliable).
+      The connector already uses the global version number as its change
+      detector (connector.py:104-106). It is monotonic and cheap to read. If
+      per-family incrementality is wanted, the "updated" date of each family
+      in get/families can filter the families changed since the previous
+      poll, which needs the date in the cursor too.
   poll_new_ids:
     endpoints: [2, 3]
-    id_field: "key of the get/families object (Malpedia family id, e.g. win.emotet)"
+    id_field: "family id (key of the get/families object, e.g. win.emotet)"
     next_cursor: |
-      version = int(get/version.version); if it is not greater than
-      cursor.version, return no ids and the same cursor. Otherwise download
-      get/families, return the family ids (optionally only those whose
-      `updated` > cursor.last_updated), and next cursor = {version: new
-      version, last_updated: max(updated) over all families}.
+      Call get/version; if not greater than the cursor, return no ids and the
+      same cursor. Otherwise download get/families, return every family id
+      (or only those whose "updated" is after the previous date), and the new
+      version (and max "updated") as the next cursor.
   extract:
-    endpoints: [3, 4, 5, 6]
+    endpoints: [4, 5, 6]
     description: |
-      For one family id: its family record (from the get/families payload
-      cached during poll_new_ids, or from the documented but unused
-      get/family/{family_id}), then get/yara/{family_id} when
-      MALPEDIA_IMPORT_YARA, list/samples/{family_id} when authenticated and
-      indicators or observables are enabled, and get/actor/{actor_id} for each
-      name in `attribution` when MALPEDIA_IMPORT_INTRUSION_SETS.
+      For one family id: take its entry from the get/families payload of the
+      poll (or call the documented but unused get/family/{family_id}), then
+      get/yara/{family_id} if YARA import is on, list/samples/{family_id} if
+      authenticated and indicators/observables are on, and get/actor/{actor}
+      for each name in "attribution" if intrusion sets are on.
   native_data_model: |
-    MalpediaFamilyBundle:
-      family_id: str
-      family: Family (existing pydantic v1 model, models.py:14)
-      yara_rules: dict[tlp_level, dict[rule_name, rule_text]]
-      samples: list[{sha256: str, ...}]
-      actors: list[MalpediaActor{value, description, meta{synonyms, country,
-              refs, cfr-type-of-incident, cfr-suspected-victims}}]
+    MalpediaFamilyBundle: family (existing Family model, models.py:14, with
+    malpedia_name), yara_rules: dict[tlp_level, dict[rule_name, rule_text]],
+    samples: list[{sha256, status?, version?}], actors: list[Actor{value,
+    description, meta{refs, synonyms, country, cfr-suspected-victims,
+    cfr-type-of-incident}}].
   contract_gaps:
-    - "get/families is a bulk file re-downloaded in full whenever the global version increases; extract either reuses the cached bulk payload or needs get/family/{id}, which the code does not call."
-    - "Change detection is global (version) in the current code: without using the per-family `updated` date, every family is re-extracted after each version bump (3+ calls per family)."
-    - "Actors are shared between families and fetched once per attribution (connector.py:456-463); per-family extract re-fetches the same actor many times unless cached."
-    - "Rate limiting (HTTP 429 with 65 s+ sleeps, client.py:72-92) makes thousands of per-family calls slow; the provider needs shared throttling."
+    - "get/families is a bulk JSON re-downloaded in full; extract needs either the poll's payload (cache) or the get/family/{id} route, documented but absent from the code."
+    - "Change detection is global (version number): every new version re-imports all families unless the per-family 'updated' date is used."
+    - "Actors are shared by many families: get/actor is called again for each family that cites the actor; per-family extract duplicates calls and intrusion sets."
+    - "Actor ids are derived from attribution names (lower-case, spaces to _), which can 404."
+    - "Several thousand families times up to 2 + n_actors calls each, under a 429 rate limit with 65 s back-off: one poll can take very long."
+    - "Samples and non-public YARA rules depend on authentication; the marking of YARA indicators comes from the response key, the others from the auth-dependent default."
+    - "get/yara/after/{date} (YARA rules newer than a date) exists in the API but is not used."
 
 documentation:
   urls:
@@ -400,25 +440,26 @@ documentation:
       access: public
       is_api_documentation: false
     - url: https://malpedia.caad.fkie.fraunhofer.de/usage/api
-      found_in: "not in the connector; linked from the Malpedia site (Usage section)"
+      found_in: "not in the connector; reached from the Malpedia site (Usage section)"
       reachable: true
       access: public
       is_api_documentation: true
+    - url: https://malpedia.caad.fkie.fraunhofer.de/usage/tos
+      found_in: "not in the connector; linked from https://malpedia.caad.fkie.fraunhofer.de/"
+      reachable: true
+      access: public
+      is_api_documentation: false
   notes: |
-    The API documentation (usage/api) lists get/version, get/families,
-    get/family/<id>, list/families, get/yara/<id>, list/samples/<id>
-    (registration required), get/actor/<id>, list/actors, check/apikey, bulk
-    exports (get/actors, get/misp, get/yara/<tlp>/zip) and one date filter,
-    get/yara/after/<yyyy-mm-dd>. Authentication: header
-    `Authorization: apitoken <TOKEN>` or HTTP Basic. No rate limit is
-    documented there although the client handles HTTP 429.
+    The API page documents get/version, get/families, get/family/{id},
+    get/yara/{id}, get/yara/after/{date}, list/samples/{id} (registration
+    required), get/actor/{id}, check/apikey, and auth by
+    "Authorization: apitoken <TOKEN>" or HTTP Basic.
 
 open_questions:
-  - Is the family `updated` date reliable enough to select changed families instead of re-importing everything on each version bump?
-  - "Is get/family/{family_id} equivalent to one entry of get/families (same fields), so extract can fetch one family by id?"
-  - What are the actual rate limits of the API (the code assumes 429 with an `available_in` field, client.py:73-74)?
-  - "After 3 consecutive 429 responses query returns None (client.py:107-111): get/version then raises a TypeError and the connector exits (connector.py:149-154); intended?"
-  - "self.stix_objects / self.stix_relationships are initialised once (connector.py:72-73) and never cleared, so objects accumulate across scheduled runs in the same process; intended?"
-  - "Is the actor id mapping (lower-case, spaces to underscores, connector.py:462) always correct, or should list/actors be used to resolve ids?"
-  - Could get/yara/after/<date> replace the per-family yara calls for incremental updates?
-  - Payload size of get/families is unknown.
+  - "Size of the get/families payload and the number of families (drives the cost of a full poll)."
+  - "Is the per-family 'updated' field reliable enough to import only changed families between versions?"
+  - "Does the 'updated' date cover changes to YARA rules, samples and actors, or only the family metadata?"
+  - "Exact rate limits of the API (anonymous vs authenticated) behind the 429 'available_in' answer."
+  - "README says an API key is required for YARA rules, the API documentation says get/yara has no access limitation (results vary when registered): which rules are returned anonymously?"
+  - "Can OpenCTI users import CC BY-NC-SA 3.0 data in a commercial deployment, and how should the TLP:AMBER rule for non-public data be enforced?"
+  - "requests is not pinned in requirements.txt (comes transitively through pycti): which version?"

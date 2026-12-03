@@ -1,4 +1,4 @@
-schema_version: 3
+schema_version: 4
 connector:
   name: threatfox
   path: external-import/threatfox
@@ -37,7 +37,7 @@ access_category:
   lookup_by_id_reference: null
   refresh: |
     The whole "recent" export is re-downloaded on every run, every THREATFOX_INTERVAL
-    days (default 3, src/models/configs/threatfox_configs.py:61, converted to seconds
+    days (default 3, src/models/configs/threatfox_configs.py:61-64, converted to seconds
     at src/__main__.py:84-87), or sooner after a failed run (exponential backoff from
     1 minute, capped at the interval, src/__main__.py:89-94, 146-181).
     The request is a plain GET with no conditional headers (src/__main__.py:313-317):
@@ -88,6 +88,56 @@ authentication:
     - "src/models/configs/threatfox_configs.py:20-32"
     - "src/models/configs/threatfox_configs.py:70-104"
     - "src/__main__.py:55-61"
+
+licensing:
+  model: free
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: |
+    Per the abuse.ch terms of use, commercial use of ThreatFox may require a paid
+    subscription managed by Spamhaus; the ThreatFox FAQ also mentions an "enhanced
+    abuse.ch commercial API". No price or plan is listed.
+  data_terms: |
+    abuse.ch Terms of Use: access for authenticated users, for not-for-profit purposes,
+    under fair-use limits on API queries and file exports; commercial use may require a
+    paid Spamhaus subscription; no high-volume automated harvesting; no use to train AI
+    models without Spamhaus' prior written consent; no derivative works of the platforms
+    without permission. The free CC0 terms named on that page cover Feodo Tracker,
+    SSL Blacklist and YARAify, not ThreatFox.
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; subscription_link https://threatfox.abuse.ch/'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: '"ThreatFox is a free platform from abuse.ch"; requirements say the CSV feed is "publicly available"'
+      reference: "README.md:30"
+    - source: readme
+      statement: "abuse.ch requires an Auth-Key to download ThreatFox exports; create an account on https://auth.abuse.ch to get one"
+      reference: "README.md:217"
+    - source: settings
+      statement: "THREATFOX_AUTH_KEY is required (unless THREATFOX_CSV_URL is set); no paid-plan or quota setting"
+      reference: "src/models/configs/threatfox_configs.py:20-24, 70-83"
+    - source: code
+      statement: "Retired public export (threatfox.abuse.ch/export/...) answers 410 Gone, so an Auth-Key is now needed"
+      reference: "src/models/configs/threatfox_configs.py:10-13"
+    - source: vendor_page
+      statement: '"This API is available free of charge under the fair use principles"; commercial needs "may require a paid subscription for the enhanced abuse.ch commercial API"'
+      reference: https://threatfox.abuse.ch/faq/
+    - source: vendor_page
+      statement: 'Authenticated users may access the platforms "for not-for-profit purposes"; fair-use limits; commercial use "may require a paid subscription, which will be managed by Spamhaus"; no AI training without consent'
+      reference: https://abuse.ch/terms-of-use/
+  pricing_url: null
+  terms_url: https://abuse.ch/terms-of-use/
+  rationale: |
+    All the data the connector imports (the recent CSV export) is obtained at no cost with
+    a free abuse.ch account and Auth-Key: the manifest says Free, the README says the
+    platform is free, and the vendor FAQ says the API is free of charge under fair use.
+    The paid Spamhaus subscription does not unlock more data for this connector; it is a
+    usage right for commercial users (and an enhanced commercial API). Hence `free`, with
+    medium confidence because the terms restrict free use to not-for-profit purposes,
+    which matters for commercial OpenCTI deployments (see open_questions).
 
 settings:
   - name: THREATFOX_AUTH_KEY
@@ -302,6 +352,16 @@ documentation:
       reachable: true
       access: public
       is_api_documentation: true
+    - url: https://threatfox.abuse.ch/faq/
+      found_in: "linked from https://threatfox.abuse.ch/ (not in the connector code)"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://abuse.ch/terms-of-use/
+      found_in: "abuse.ch terms of use, referenced by https://threatfox.abuse.ch/faq/ (not in the connector code)"
+      reachable: true
+      access: public
+      is_api_documentation: false
   notes: |
     https://threatfox.abuse.ch/ links to the API documentation (/api/) and to an export page
     (/export/); the latter was not fetched because the code treats
@@ -311,9 +371,11 @@ documentation:
     filtered on first_seen), ioc (one IOC by id), search_ioc, search_hash, taginfo,
     malwareinfo; no numeric rate limit, "fair use". It does not describe the
     /v2/files/exports/{key}/recent.csv URL the connector calls, whose reachability was not
-    checked.
+    checked. The FAQ and the terms of use were fetched for the licensing section only.
 
 open_questions:
+  - "Licensing: the manifest and README say Free, but the abuse.ch terms of use limit free access to not-for-profit purposes and say commercial use may require a paid Spamhaus subscription. Does an OpenCTI deployment by a commercial organization need that subscription, and should the manifest say so?"
+  - "The abuse.ch terms forbid using the data to train AI models without Spamhaus' consent and high-volume automated harvesting: does this constrain how OpenCTI stores or processes the imported ThreatFox data?"
   - "Time window and size of recent.csv: README.md:219 says 7 days, not confirmed by the code or the API page; and whether the export is ever served zipped (the code handles both, src/__main__.py:337-344)."
   - "Whether the export server returns ETag / Last-Modified headers allowing a conditional download."
   - "Whether the get_iocs JSON API (days 1-7, Auth-Key header) should replace the CSV export as an incremental_listing, with the ioc query as lookup_by_id for extract."

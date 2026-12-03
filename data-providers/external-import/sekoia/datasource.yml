@@ -1,4 +1,4 @@
-schema_version: 3
+schema_version: 4
 connector:
   name: sekoia
   path: external-import/sekoia
@@ -6,7 +6,7 @@ connector:
   provider_class: SekoiaStixDataProvider
   summary: >-
     Imports the STIX 2.1 objects of a Sekoia.io Intelligence Center collection (feed),
-    page by page with an opaque cursor, then resolves their references, the related
+    one page per run with an opaque cursor, then resolves their references, the related
     objects and relationships of indicators, the attached files and the source identities.
 
 manifest:
@@ -57,6 +57,41 @@ authentication:
     - "src/connector/sekoia.py:37"
     - "src/connector/sekoia.py:474"
     - "src/connector/models/configs/sekoia_configs.py:22"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "Sekoia CTI subscription (Sekoia Intelligence), README.md:17; trials on request to the vendor (README.md:17-18)"
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link https://www.sekoia.io/en/product/cti/'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: '"An active Sekoia CTI subscription (Sekoia Intelligence)" is a prerequisite; to test it, contact the vendor'
+      reference: "README.md:17-18"
+    - source: readme
+      statement: "An API key with the 'View intelligence' permission is required"
+      reference: "README.md:19-20"
+    - source: settings
+      statement: "SEKOIA_API_KEY is a required setting (no default); no free/community edition or quota setting"
+      reference: "src/connector/models/configs/sekoia_configs.py:22-24"
+    - source: code
+      statement: 'The connector creates a "Copyright SEKOIA.IO" statement marking at startup'
+      reference: "src/connector/sekoia.py:59-63"
+    - source: vendor_page
+      statement: "Product page (redirected from www.sekoia.io/en/product/cti/) shows no pricing, free tier or trial, only a demo request; data terms not stated"
+      reference: https://www.sekoia.com/platform/intelligence
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest (Commercial) and the README (active Sekoia CTI subscription required)
+    agree, and the vendor page offers no free tier, only a demo request. The data is
+    available to paying customers only: subscription. The data terms are not stated
+    beyond the "Copyright SEKOIA.IO" marking the connector applies.
 
 settings:
   - name: SEKOIA_API_KEY
@@ -425,8 +460,8 @@ documentation:
       access: public
       is_api_documentation: false
     - url: https://www.sekoia.io/en/product/cti/
-      found_in: "README.md:17"
-      reachable: not_checked
+      found_in: "README.md:17, __metadata__/connector_manifest.json:20"
+      reachable: true
       access: public
       is_api_documentation: false
     - url: https://docs.sekoia.com/developer/filtering/
@@ -435,8 +470,10 @@ documentation:
       access: public
       is_api_documentation: true
   notes: |
-    Reachability recorded during a previous analysis of this connector; not re-checked.
-    docs.sekoia.io redirects (301) to docs.sekoia.com. The filtering page documents cursor
+    Reachability of the docs.sekoia.io pages recorded during a previous analysis of this
+    connector; not re-checked. docs.sekoia.io redirects (301) to docs.sekoia.com.
+    www.sekoia.io/en/product/cti/ redirects (301) to https://www.sekoia.com/platform/intelligence,
+    a product page with a demo request and no pricing. The filtering page documents cursor
     pagination for GET /v2/inthreat/collections/{feed_id}/objects: `items`, `next_cursor`
     passed back as `cursor`, default limit 100, maximum 2000, stop when `items` is empty or
     shorter than `limit`. It does not document `match[type]`, the cursor format, nor the
@@ -454,3 +491,4 @@ open_questions:
   - "Which STIX types does the collection actually contain? The code forwards them as is; only the README scope example lists them."
   - "_add_sources_to_items removes items from the list it iterates (src/connector/sekoia.py:574-579), so some cached sources may be skipped or re-fetched: intended?"
   - "Should the rewritten provider loop over all pages in one poll, or keep one page per run as today?"
+  - "What are the terms of use of Sekoia CTI data (redistribution, sharing from OpenCTI)? Only the 'Copyright SEKOIA.IO' marking (src/connector/sekoia.py:59-63) hints at them; no pricing or terms page was found."

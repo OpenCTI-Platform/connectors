@@ -1,4 +1,4 @@
-schema_version: 3
+schema_version: 4
 connector:
   name: shadowserver
   path: external-import/shadowserver
@@ -48,11 +48,11 @@ client:
   library: requests
   library_version: "~=2.33.0 (requirements.txt:6)"
   wrapper: "src/shadowserver/api.py:17"
-  retries: none (one attempt; errors are logged and swallowed, returning None or b"", src/shadowserver/api.py:73-79,127-129)
+  retries: "none: one attempt; errors are logged and swallowed, returning None or b'' (src/shadowserver/api.py:73-79,127-129)"
   timeouts: "500 s on every call, TIMEOUT at src/shadowserver/constants.py:7, used at src/shadowserver/api.py:69,124"
   rate_limiting: "none; downloads run in parallel in a ThreadPoolExecutor of SHADOWSERVER_MAX_THREADS workers, each with its own ShadowserverAPI/Session (src/shadowserver/dataprocessor.py:66-71,90-93)"
-  proxy: none (no explicit setting; requests honours the HTTP(S)_PROXY environment variables by default)
-  ssl_verification: requests default (verify=True), not configurable
+  proxy: "none (no explicit setting; requests honours the HTTP(S)_PROXY environment variables by default)"
+  ssl_verification: "requests default (verify=True), not configurable"
   references:
     - "src/shadowserver/api.py:33"
     - "src/shadowserver/api.py:68"
@@ -71,6 +71,48 @@ authentication:
     - "src/shadowserver/api.py:35-50"
     - "src/shadowserver/api.py:64-69"
     - "src/shadowserver/settings.py:55-60"
+
+licensing:
+  model: free
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: null
+  data_terms: |
+    Shadowserver Privacy & Terms: reports are "Restricted Content" (confidential, proprietary)
+    under a personal, nonexclusive, nontransferable, non-sublicenseable, limited and revocable
+    license; no distribution to third parties nor in violation of the Shadowserver Nondisclosure
+    Agreement; published distribution requires the Shadowserver copyright notice, a link and logo
+    (attribution); research use listed only on a non-profit basis. Reports concern the subscriber's
+    own networks/domains/country and are meant for use within that organization.
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link "https://www.shadowserver.org"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: 'Requires a "Shadowserver Reports subscription"; "Subscription Required: Shadowserver Reports subscription is required"; Shadowserver "freely shares cyber threat intelligence with network owners and national CERTs"'
+      reference: "README.md:30,44,227"
+    - source: settings
+      statement: SHADOWSERVER_API_KEY and SHADOWSERVER_API_SECRET are required (no default); no plan / tier / quota setting
+      reference: "src/shadowserver/settings.py:55-60"
+    - source: vendor_page
+      statement: '"There is no charge for this service." "Shadowserver offers all services free of charge, for public benefit." Reports are granted to vetted network owners (ASN/CIDR they control), domain owners and national CSIRTs, with references verifying identity; no paid tier described.'
+      reference: https://www.shadowserver.org/what-we-do/network-reporting/get-reports/
+    - source: vendor_page
+      statement: Reports are Restricted Content under a limited, non-transferable license and the Shadowserver NDA; redistribution to third parties forbidden; attribution required for published distribution.
+      reference: https://www.shadowserver.org/privacy-and-terms/
+  pricing_url: https://www.shadowserver.org/what-we-do/network-reporting/get-reports/
+  terms_url: https://www.shadowserver.org/privacy-and-terms/
+  rationale: |
+    The vendor states explicitly that the reports service has no charge and that all its services
+    are free for public benefit; the "subscription" in the README is a free, vetted registration
+    (network / domain ownership or national CSIRT, references checked) that yields the API key and
+    secret. The manifest's license_type "Commercial" contradicts the vendor page; the vendor page is
+    the stronger evidence, so the model is free with requires_account true. Confidence is medium
+    because of the conflict with the manifest and because access is restricted to eligible
+    organizations (not open to anyone). The data terms are restrictive (confidential, NDA, no
+    redistribution to third parties).
 
 settings:
   - name: SHADOWSERVER_API_KEY
@@ -346,12 +388,17 @@ documentation:
       is_api_documentation: true
     - url: https://www.shadowserver.org/what-we-do/network-reporting/get-reports/
       found_in: "README.md:44"
-      reachable: not_checked
+      reachable: true
       access: public
       is_api_documentation: false
     - url: https://www.shadowserver.org
       found_in: "__metadata__/connector_manifest.json:20"
       reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://www.shadowserver.org/privacy-and-terms/
+      found_in: "linked from https://www.shadowserver.org/what-we-do/network-reporting/get-reports/"
+      reachable: true
       access: public
       is_api_documentation: false
   notes: |
@@ -361,8 +408,11 @@ documentation:
     members of the reports group. It does not mention the HMAC2 header nor pagination for
     reports/list (a `page` parameter exists only for reports/query). reports.json is a data
     dictionary of report types and their CSV columns, usable to type the native rows per report type.
+    The get-reports page describes the free, vetted subscription; privacy-and-terms gives the data terms.
 
 open_questions:
+  - "The manifest says license_type Commercial and the README requires a \"Reports subscription\", while the vendor states the service is free of charge: should the manifest be corrected to Free (with a vetted registration)?"
+  - "Do the Shadowserver terms (Restricted Content, NDA, no distribution to third parties) allow importing reports into a shared OpenCTI instance, beyond the subscribing organization?"
   - Does reports/list paginate or return more than `limit` records? The connector never handles a day with more than 1000 reports.
   - "Can the listing be done in one call with a date range (YYYY-MM-DD:YYYY-MM-DD, per the wiki)? The connector's validate_date_format rejects ranges (src/shadowserver/utils.py:31-45)."
   - "How long does a dl.shadowserver.org/{id} link stay valid? It needs no credential; if ids expire, extract cannot be retried later."

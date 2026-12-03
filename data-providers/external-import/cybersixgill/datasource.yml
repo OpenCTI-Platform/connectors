@@ -1,4 +1,4 @@
-schema_version: 3
+schema_version: 4
 connector:
   name: cybersixgill
   path: external-import/cybersixgill
@@ -7,7 +7,7 @@ connector:
   summary: >-
     Consumes the Cybersixgill Darkfeed stream (STIX 2.1 indicators of IOCs
     extracted from deep and dark web sources) through the vendor SDK
-    sixgill-clients, acknowledging each batch with a commit, and re-builds each
+    sixgill-clients, acknowledging each batch with a commit, and rebuilds each
     indicator as observables (file hashes, IPv4, domains, URLs), indicators and
     based-on relationships.
 
@@ -33,12 +33,12 @@ access_category:
   rationale: |
     The connector sends no date, offset or token: it calls
     SixgillFeedClient.get_bundle() (src/cybersixgill/client.py:50) and then
-    commit_indicators() (src/cybersixgill/client.py:54). The read position is
-    kept by Cybersixgill per client/channel and advanced by the commit, so a
+    commit_indicators() (src/cybersixgill/client.py:54). Cybersixgill keeps the
+    read position per client/channel and the commit advances it, so a
     committed batch is not returned again: this is the queue pattern. The only
     local state (latest_pulse_timestamp, src/cybersixgill/importer.py:28,88-94)
     is written but never read to drive the fetch. No per-id call exists in the
-    connector code; the SDK surface used is only get_bundle and
+    connector code; the only SDK methods used are get_bundle and
     commit_indicators.
 
 client:
@@ -74,6 +74,55 @@ authentication:
     - "src/cybersixgill/core.py:27-28"
     - "src/cybersixgill/client.py:34-41"
 
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "Cybersixgill (now Bitsight Threat Intelligence) Darkfeed / API access, under an Order or SOW per the Cybersixgill End User Agreement; no public price"
+  data_terms: |
+    Cybersixgill End User Agreement (legacy terms on bitsight.com): limited,
+    non-exclusive, non-sublicensable, non-transferable right to use the data
+    solely for internal business purposes; no resale, sharing, copying,
+    distribution or publication of the deliverables, no use to perform
+    services for third parties; content is confidential. The API restrictions
+    add a monthly request quota and per-minute / per-second rate limits, forbid
+    sharing access credentials, and forbid redistributing Twitter-sourced
+    content except the Tweet ID and URL.
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Requires a Cybersixgill Client ID and Client Secret (contact Cybersixgill for access)"
+      reference: "README.md:42"
+    - source: readme
+      statement: "API documentation requires customer access"
+      reference: "README.md:232"
+    - source: settings
+      statement: "CYBERSIXGILL_CLIENT_ID and CYBERSIXGILL_CLIENT_SECRET are required (no default); no edition, plan or quota setting"
+      reference: "src/cybersixgill/settings.py:44-49"
+    - source: vendor_page
+      statement: "Cybersixgill is now part of Bitsight; the product page offers a personal demo with no free tier or trial for the feed, and links to a pricing page and to legacy Cybersixgill terms"
+      reference: "https://www.bitsight.com/cybersixgill"
+    - source: vendor_page
+      statement: "Fees follow the payment terms, subscription plans and metrics of the Order or SOW; use solely for internal business purposes, no redistribution. Also mentions subscriptions 'under free access programs' without describing them."
+      reference: "https://www.bitsight.com/sixgill-end-user-agreement"
+    - source: vendor_page
+      statement: "API access is capped by a monthly request quota and per-minute/per-second rates; credentials must not be shared"
+      reference: "https://www.bitsight.com/sixgill-api-restrictions"
+  pricing_url: https://www.bitsight.com/pricing-packaging
+  terms_url: https://www.bitsight.com/sixgill-end-user-agreement
+  rationale: |
+    The manifest says Commercial, the README says access is obtained by
+    contacting Cybersixgill and the API documentation is for customers only,
+    and the vendor's End User Agreement ties access to fees defined in an
+    Order or SOW. All sources agree on a paid product. The agreement mentions
+    "free access programs" but no public free tier of the Darkfeed is
+    described, so the model is subscription (see open questions). The pricing
+    page was not fetched.
+
 settings:
   - name: CYBERSIXGILL_CLIENT_ID
     default: null
@@ -89,7 +138,7 @@ settings:
     reference: "src/cybersixgill/settings.py:62"
   - name: CONNECTOR_DURATION_PERIOD
     default: PT5M
-    purpose: Interval between two runs; 0 means run once (src/cybersixgill/core.py:154-156)
+    purpose: "Interval between two runs; 0 means run once (src/cybersixgill/core.py:154-156)"
     reference: "src/cybersixgill/settings.py:33"
   - name: CYBERSIXGILL_INTERVAL_SEC
     default: null
@@ -140,7 +189,7 @@ endpoints:
           (src/cybersixgill/builder.py:87,107,147-153,207-215,228-231). It pops
           object_marking_refs (src/cybersixgill/importer.py:123, KeyError if
           absent). The STIX id of each indicator is never read. The objects are
-          not forwarded as is: they are re-built as new STIX objects.
+          not forwarded as is: they are rebuilt as new STIX objects.
           A pattern whose object type is not in opencti_mapping
           (src/cybersixgill/client.py:15-21, e.g. ipv6-addr) makes
           indicator_type None and raises AttributeError at
@@ -349,7 +398,7 @@ documentation:
   urls:
     - url: https://www.cybersixgill.com/
       found_in: "README.md:27"
-      reachable: true  # 301 redirect to https://www.bitsight.com/cybersixgill, not followed
+      reachable: true  # redirects to https://www.bitsight.com/cybersixgill (product page, fetched)
       access: public
       is_api_documentation: false
     - url: https://www.cybersixgill.com/contact-us/
@@ -367,7 +416,9 @@ documentation:
     documentation URL is given. The endpoints are only reachable through the
     sixgill-clients SDK (PyPI package), whose source would document the URLs,
     the auth flow and the commit semantics. The portal URL is only used to build
-    external references, never called.
+    external references, never called. Vendor licensing pages consulted (linked
+    from https://www.bitsight.com/cybersixgill): the Cybersixgill End User
+    Agreement and API restrictions (legacy terms), see licensing.evidence.
 
 open_questions:
   - Which HTTP endpoints, methods and auth flow do SixgillFeedClient.get_bundle and commit_indicators use (check the sixgill-clients 0.2.27 source)?
@@ -380,3 +431,5 @@ open_questions:
   - Is it acceptable to move commit_indicators after the OpenCTI send, changing today's at-most-once behaviour to at-least-once?
   - Should CYBERSIXGILL_ENABLE_RELATIONSHIPS be honoured in the rewrite (ignored today)?
   - Can the hard-coded CHANNEL_ID be kept as is in the rewrite (is it tied to the OpenCTI integration)?
+  - "The Cybersixgill End User Agreement mentions subscriptions 'under free access programs': does a free Darkfeed access exist (e.g. for partners or community), and would it work with this connector?"
+  - Are the legacy Cybersixgill terms (internal business use only, no redistribution) still in force under Bitsight, and how do they constrain sharing the imported data inside OpenCTI (e.g. with third parties or via streams)?

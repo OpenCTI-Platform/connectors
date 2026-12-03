@@ -1,4 +1,4 @@
-schema_version: 3
+schema_version: 4
 connector:
   name: red-flag-domains
   path: external-import/red-flag-domains
@@ -59,13 +59,50 @@ authentication:
   secret_settings: []
   references: ["src/red_flag_domains/connector.py:81"]
 
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: "CC BY-NC-SA 4.0 (attribution, non-commercial use only, share-alike), stated by the vendor; also 'published for security purposes only'"
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; subscription_link "https://red.flag.domains"'
+      reference: "__metadata__/connector_manifest.json:13,20"
+    - source: readme
+      statement: "Describes the source and links to https://red.flag.domains/; says nothing about cost or license."
+      reference: "README.md:9"
+    - source: settings
+      statement: "Only a URL setting (RED_FLAG_DOMAINS_URL); no API key, account or plan setting."
+      reference: "src/red_flag_domains/settings.py:41-44"
+    - source: code
+      statement: "Anonymous requests.get without any header or credential."
+      reference: "src/red_flag_domains/connector.py:81"
+    - source: vendor_page
+      statement: "\"Data published under Creative Commons BY-NC-SA 4.0 license.\" \"Data are published for security purposes only, and can be used to feed an automatic filtering solution like proxy.\" Only an optional Ko-fi donation link; no paid offer or pricing."
+      reference: "https://red.flag.domains/"
+    - source: vendor_page
+      statement: "\"Data published under Creative Commons BY-NC-SA 4.0 license.\" \"You can automaticaly download data in raw text files here.\" No registration or key mentioned."
+      reference: "https://red.flag.domains/details/"
+  pricing_url: null
+  terms_url: https://creativecommons.org/licenses/by-nc-sa/4.0/
+  rationale: |
+    The manifest says Free, the code downloads the files anonymously, and the
+    vendor pages offer raw text downloads without registration, with only a
+    voluntary donation link and no paid plan. All sources agree: free. The data
+    is however licensed CC BY-NC-SA 4.0: non-commercial use only, attribution
+    and share-alike required, which may constrain commercial OpenCTI
+    deployments (see open questions).
+
 settings:
   - name: RED_FLAG_DOMAINS_URL
     default: https://dl.red.flag.domains/daily/
     purpose: |
       Base URL of the daily lists directory; "/<YYYY-MM-DD>.txt" is appended
       (src/red_flag_domains/connector.py:19,80). docker-compose.yml:12 and
-      README.md:32 use REDFLAGDOMAINS_URL and config.yml.sample:11 uses
+      README.md:32 use REDFLAGDOMAINS_URL and src/config.yml.sample:11 uses
       "redflagdomains", which do not match the settings namespace
       "red_flag_domains" (src/red_flag_domains/settings.py:55,
       __metadata__/CONNECTOR_CONFIG_DOC.md:16).
@@ -133,8 +170,9 @@ data_types_notes: |
   indicator -> domain-name (src/red_flag_domains/connector.py:134-142); neither
   is declared. Both are derived one-to-one from the domain line, without any
   extra field from the source. All objects carry TLP:WHITE and the labels
-  "phishing", "red-flag-domains" hard-coded in the code (connector.py:101-105,123-124).
-  The author identity "Red Flag Domains" (connector.py:14-18) is left out.
+  "phishing", "red-flag-domains" hard-coded in the code
+  (src/red_flag_domains/connector.py:101-105,123-124). The author identity
+  "Red Flag Domains" (src/red_flag_domains/connector.py:14-18) is left out.
 
 state:
   stored: |
@@ -188,10 +226,9 @@ documentation:
   notes: |
     The /details/ page documents raw text downloads on https://dl.red.flag.domains
     (red.flag.domains.txt with all TLDs, red.flag.domains_<tld>.txt per TLD,
-    pihole/adguard variants), whose first line holds the last update time and
-    must be removed. It does not document the /daily/<YYYY-MM-DD>.txt files used
-    by the connector, nor their publication time, header line or rate limits.
-    Data is published under CC BY-NC-SA 4.0. The endpoint URL
+    pihole/adguard variants). It does not document the /daily/<YYYY-MM-DD>.txt
+    files used by the connector, nor their publication time, header line or rate
+    limits. Data is published under CC BY-NC-SA 4.0. The endpoint URL
     https://dl.red.flag.domains/daily/ (src/red_flag_domains/settings.py:43) was
     not fetched.
 
@@ -203,3 +240,4 @@ open_questions:
   - Does the server tolerate the double slash produced by the default URL ending with "/"?
   - Which environment variable name is actually honoured, RED_FLAG_DOMAINS_URL (settings) or REDFLAGDOMAINS_URL (docker-compose.yml, README.md)? Does connectors-sdk accept the legacy alias?
   - Are lines ever carrying extra data (comments, CRLF line endings)? The code does not strip lines before use.
+  - The data is licensed CC BY-NC-SA 4.0 (non-commercial). Is importing it into commercial OpenCTI deployments (e.g. SaaS or enterprise customers) compatible with these terms, and how should attribution and share-alike be carried on the imported objects?

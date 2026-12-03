@@ -1,15 +1,15 @@
-schema_version: 3
+schema_version: 4
 connector:
   name: feedly
   path: external-import/feedly
-  data_source: Feedly for Threat Intelligence (Feedly Enterprise IoC export API)
+  data_source: Feedly for Threat Intelligence (Feedly Enterprise IoC API, cloud.feedly.com)
   provider_class: FeedlyStixDataProvider
   summary: >-
-    For each configured Feedly stream (AI Feed, Folder/category, Board/tag), downloads the
-    articles published since the last run as STIX 2.1 bundles (reports, indicators, observables,
-    threat actors, relationships...) from the Feedly enterprise IoC export endpoint, then
-    post-processes them (markdown content, threat-actor to intrusion-set, source author
-    identities, IP:port split into network-traffic) before sending them to OpenCTI.
+    For each configured Feedly stream (board, folder, tag), downloads the STIX 2.1
+    bundles of the articles published since the last run through the Feedly
+    enterprise IoC export, then lightly rewrites them (report content as markdown,
+    threat actors turned into intrusion sets, source authors, ip:port split into
+    network-traffic) before sending them to OpenCTI.
 
 manifest:
   title: Feedly
@@ -20,13 +20,15 @@ manifest:
   solution_categories: [Threat Intelligence Feed]
   declared_data_types:
     - type: report
-      as_stated: "curated threat intelligence articles (\"retrieves the latest articles from designated Feedly boards and folders\")"
+      as_stated: curated threat intelligence articles / the latest articles from designated Feedly boards and folders
     - type: indicator
       as_stated: indicators
     - type: indicator
-      as_stated: detection rules
+      as_stated: detection rules (no STIX type is given; assumed to be indicators with a rule pattern)
     - type: relationship
-      as_stated: "relationships / inter-entity relationships"
+      as_stated: relationships / inter-entity relationships
+    - type: unknown
+      as_stated: relevant entities (not detailed in the manifest; the README lists vulnerability, threat actor, malware and observables)
 
 access_category:
   primary: incremental_listing
@@ -35,165 +37,193 @@ access_category:
   lookup_by_id_reference: null
   refresh: null
   rationale: |
-    The only external call is GET /v3/enterprise/ioc, filtered on the server by streamId and
-    newerThan (a date taken from the state, src/feedly/opencti_connector/runner.py:57,92-99,
-    passed to StixIoCDownloader at src/feedly/opencti_connector/connector.py:65-70) and paged with
-    a continuation token read from the Link header (feedly-client 0.27
-    feedly/api_client/enterprise/indicators_of_compromise.py:60-85). Each page returns full
-    records (a STIX bundle with the reports and all their objects), so it is an
-    incremental_listing. Neither the connector nor the SDK module it uses calls an endpoint that
-    returns one article / report by its id; the vendor documentation of this endpoint does not
-    mention one either.
+    The only data call is the Feedly enterprise IoC export made by the feedly-client
+    SDK `StixIoCDownloader` (src/feedly/opencti_connector/connector.py:65-73). It is
+    filtered on the server by stream (`streamId`) and date (`newerThan`, Unix
+    timestamp from the saved state, src/feedly/opencti_connector/runner.py:92-99),
+    and paged with a `continuation` token read from the `link` response header
+    (feedly-client `indicators_of_compromise.py`, not in the repository). Each page
+    is a full STIX 2.1 bundle (reports and their entities), so it is an
+    incremental listing of full records. No call fetching one article or one
+    object by its id exists in the code.
 
 client:
-  library: "feedly-client (vendor SDK, built on requests)"
-  library_version: "feedly-client==0.27 (src/requirements.txt:2); requests pulled in transitively, version unknown"
-  wrapper: "src/feedly/opencti_connector/connector.py:51 (FeedlySession from feedly.api_client.session, driven by StixIoCDownloader at src/feedly/opencti_connector/connector.py:65)"
+  library: feedly-client (vendor SDK, on top of requests)
+  library_version: "feedly-client==0.27 (src/requirements.txt:2)"
+  wrapper: "src/feedly/opencti_connector/connector.py:44"
   retries: |
-    None in the connector code. The SDK (feedly-client 0.27, feedly/api_client/session.py) mounts
-    HTTPAdapter(max_retries=1) on https://feedly.com (session.py:108-110) and retries up to
-    max_tries=3 (session.py:113) with exponential backoff 1s, 2s (session.py:257). It does not retry
-    status codes 400-500 inclusive (session.py:248-255). On 401 it tries a refresh token only when an
-    Auth object with a refresh_token is used, which is not the case here (session.py:262-284).
+    None in the connector. Inside feedly-client `FeedlySession.make_api_request`
+    (not in the repository): up to 3 tries on connection errors and non-4xx failures
+    (1 s, 2 s back-off), 4xx/5xx statuses raise without retry, plus
+    HTTPAdapter(max_retries=1). A failed stream is logged and the work marked in
+    error (src/feedly/opencti_connector/runner.py:78-84); it is retried on the
+    next scheduled run.
   timeouts: |
-    None in practice. The SDK sets self.timeout = 10 (session.py:112), but make_api_request only
-    applies it when self.timeout is None (session.py:190-191, inverted condition), so timeout=None
-    is passed to requests (session.py:236-238). The connector comments acknowledge blocking HTTP
-    waits (src/feedly/opencti_connector/connector.py:75-76).
+    None set by the connector (FeedlySession built without timeout,
+    src/feedly/opencti_connector/connector.py:51-53). The SDK default of 10 s is
+    never applied because of an inverted check in feedly-client, so requests
+    have no timeout (comment at src/feedly/opencti_connector/connector.py:75-76
+    acknowledges stalls).
   rate_limiting: |
-    Done by the SDK. The rate limiter is updated from each response (session.py:242-243) and, once
-    the client is rate limited, requests fail fast (session.py:222-228). A 429 marks the client as
-    limited (session.py:285-288). The connector does not handle it: errors are caught per stream
-    and logged (src/feedly/opencti_connector/runner.py:78-84).
-  proxy: "none (no proxy setting; requests honours the standard HTTP(S)_PROXY environment variables)"
-  ssl_verification: "default (requests verifies certificates; not configurable)"
+    None in the connector. feedly-client tracks the rate limit from response
+    headers and raises RateLimitedAPIError on HTTP 429.
+  proxy: none (no proxy setting; requests honours HTTP(S)_PROXY environment variables by default)
+  ssl_verification: "always on (requests default; not configurable)"
   references:
-    - "src/feedly/opencti_connector/connector.py:6-7"
-    - "src/feedly/opencti_connector/connector.py:51-53"
-    - "src/feedly/opencti_connector/connector.py:65-73"
-    - "src/requirements.txt:2"
-    - "feedly-client 0.27 feedly/api_client/session.py:78-118"
-    - "feedly-client 0.27 feedly/api_client/session.py:169-292"
-    - "feedly-client 0.27 feedly/api_client/enterprise/indicators_of_compromise.py:60-88"
+    - "src/feedly/opencti_connector/connector.py:51"
+    - "src/feedly/opencti_connector/connector.py:65"
+    - "src/feedly/opencti_connector/connector.py:73"
 
 authentication:
   mechanism: other
   details: |
-    The API key is passed as a string to FeedlySession (src/feedly/opencti_connector/connector.py:51-53,
-    src/feedly/opencti_connector/runner.py:18-22). The SDK sends it as the raw value of the
-    "Authorization" header, without a "Bearer " prefix (feedly/api_client/session.py:98-101,229).
-    The vendor documentation (https://docs.feedly.com/reference/collect-iocs.md) describes it as a
-    Bearer token. Every request also gets the query parameter client=feedly.opencti.client
-    (connector.py:52, session.py:211-212).
+    The API key is passed to `FeedlySession(feedly_api_key, client_name="feedly.opencti.client")`
+    (src/feedly/opencti_connector/connector.py:51-53). feedly-client sends it as the
+    raw value of the `Authorization` header (no `Bearer` prefix). The key is
+    generated in the Feedly team console (https://feedly.com/i/team/api).
   secret_settings: [FEEDLY_API_KEY]
   references:
-    - "src/models/configs/feedly_configs.py:31-36"
-    - "src/feedly/opencti_connector/runner.py:18-22"
-    - "src/feedly/opencti_connector/connector.py:51-53"
-    - "feedly-client 0.27 feedly/api_client/session.py:98-101"
-    - "feedly-client 0.27 feedly/api_client/session.py:229"
+    - "src/models/configs/feedly_configs.py:31"
+    - "src/feedly/opencti_connector/runner.py:19"
+    - "src/feedly/opencti_connector/connector.py:51"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: |
+    Feedly for Threat Intelligence (Standard / Advanced plans, "Request pricing").
+    The pricing page lists "Open CTI, XSOAR, MISP no code integrations" and the
+    "Threat Graph STIX API" under the Advanced plan only.
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: manifest
+      statement: '"users need the Feedly for Threat Intelligence package"; subscription_link https://feedly.com/threat-intelligence'
+      reference: "__metadata__/connector_manifest.json:4"
+    - source: readme
+      statement: '"Feedly Threat Intelligence account with API access" and a Feedly API key are required'
+      reference: "README.md:34"
+    - source: settings
+      statement: FEEDLY_API_KEY is mandatory (no default)
+      reference: "src/models/configs/feedly_configs.py:31"
+    - source: code
+      statement: The export route is under /v3/enterprise/ (feedly-client enterprise module), i.e. an enterprise feature
+      reference: "src/feedly/opencti_connector/connector.py:6"
+    - source: vendor_page
+      statement: 'Product page offers "Get started for free" and a 30-day evaluation, with a link to pricing; no free tier limits described'
+      reference: https://feedly.com/threat-intelligence
+    - source: vendor_page
+      statement: 'Standard and Advanced plans, both "Request pricing"; OpenCTI integration and Threat Graph STIX API listed in Advanced; no free plan listed'
+      reference: https://feedly.com/threat-intelligence/pricing
+  pricing_url: https://feedly.com/threat-intelligence/pricing
+  terms_url: https://feedly.com/legal/terms
+  rationale: |
+    The manifest (Commercial, Feedly for Threat Intelligence package required), the
+    README (Threat Intelligence account with API access) and the vendor pricing page
+    (paid plans, OpenCTI integration in the Advanced plan) agree. The "Get started
+    for free" button on the product page looks like a trial (30-day evaluation),
+    not a free tier usable by the connector, so the model is subscription.
 
 settings:
   - name: FEEDLY_API_KEY
     default: null
-    purpose: Feedly API token sent in the Authorization header (required, secret)
+    purpose: Feedly API key sent in the Authorization header (required, secret)
     reference: "src/models/configs/feedly_configs.py:31"
   - name: FEEDLY_STREAM_IDS
-    default: "[] (required; the validator rejects an empty list)"
-    purpose: "Comma-separated Feedly stream ids (e.g. enterprise/<org>/category/<id>, .../tag/<id>); one paged export per stream, sent as streamId"
-    reference: "src/models/configs/feedly_configs.py:17-23,45-52"
+    default: "[] (at least one required)"
+    purpose: |
+      Comma-separated Feedly stream ids (e.g. enterprise/<org>/category/<id>,
+      user/<id>/category/<id>, .../tag/...), sent as `streamId`; one export per stream.
+      Tag streams use the last run date as cursor instead of the last article date.
+    reference: "src/models/configs/feedly_configs.py:17"
   - name: FEEDLY_DAYS_TO_BACK_FILL
     default: 7
-    purpose: "How far back newerThan goes on the first run of a stream (now - N days)"
-    reference: "src/models/configs/feedly_configs.py:24-30; used at src/feedly/opencti_connector/runner.py:99"
+    purpose: "`newerThan` = now - N days when a stream has no saved state"
+    reference: "src/models/configs/feedly_configs.py:24"
   - name: FEEDLY_INTERVAL
     default: 60
     purpose: Polling interval in minutes (schedule library)
-    reference: "src/models/configs/feedly_configs.py:10-16; used at src/feedly/opencti_connector/runner.py:28"
+    reference: "src/models/configs/feedly_configs.py:10"
   - name: FEEDLY_ENABLE_RELATIONSHIPS
     default: true
-    purpose: "Transform only: when false, relationship objects are dropped from the bundles. It does not change the API calls"
-    reference: "src/models/configs/feedly_configs.py:37-43; used at src/feedly/opencti_connector/connector.py:143-145"
+    purpose: When false, relationship objects are removed from the bundles (client side only, no effect on the call)
+    reference: "src/models/configs/feedly_configs.py:37"
 
 endpoints:
   count: 1
   list:
     - id: 1
       method: GET
-      url: "https://feedly.com/v3/enterprise/ioc (host hard-coded in the SDK: FeedlySession api_host default, session.py:82; path IoCDownloaderABC.RELATIVE_URL, indicators_of_compromise.py:24)"
+      url: "https://cloud.feedly.com/v3/enterprise/ioc"
       parameters:
-        - "streamId: one entry of FEEDLY_STREAM_IDS (indicators_of_compromise.py:66)"
-        - "format: stix2.1 (indicators_of_compromise.py:67,163)"
-        - "newerThan: int(newer_than.timestamp()), Unix epoch in seconds (indicators_of_compromise.py:69-70)"
-        - "olderThan: not sent, older_than=None (src/feedly/opencti_connector/connector.py:68)"
-        - "continuation: None on the first page, then parsed from the Link response header (indicators_of_compromise.py:65,82-85)"
-        - "client: feedly.opencti.client (session.py:211-212)"
+        - "streamId: one of FEEDLY_STREAM_IDS"
+        - "format: stix2.1 (fixed by StixIoCDownloader)"
+        - "newerThan: Unix timestamp of the cursor (state or now - FEEDLY_DAYS_TO_BACK_FILL)"
+        - "olderThan: not sent (older_than=None)"
+        - "continuation: token of the next page, from the `link` response header"
       pagination: cursor_token
-      purpose: Export the articles of one stream newer than a date as STIX 2.1 bundles, one bundle per page
+      purpose: Export the STIX 2.1 intelligence (articles as reports, extracted entities, indicators, relationships) of one stream newer than a date
       access_pattern: incremental_listing
       called_from:
-        - "src/feedly/opencti_connector/connector.py:65-73"
-        - "src/feedly/opencti_connector/runner.py:62-65"
-        - "feedly-client 0.27 feedly/api_client/enterprise/indicators_of_compromise.py:74"
+        - "src/feedly/opencti_connector/connector.py:65"
+        - "src/feedly/opencti_connector/connector.py:73"
       response:
         format: stix_bundle
         description: |
-          Each page is a JSON STIX 2.1 bundle {type: bundle, id, objects: [...]} (resp.json(),
-          indicators_of_compromise.py:87-88). The next page is given by the "link" response header
-          "<...?continuation=XXX...>"; pagination stops when that header is absent
-          (indicators_of_compromise.py:82-85).
-          Fields the connector reads (src/feedly/opencti_connector/connector.py:127-291):
-            - objects[].type
-            - report: id, name, description (converted to markdown into content), published
-              (max used as the cursor), external_references[1].source_name (author identity),
-              object_refs
-            - indicator: pattern (main observable type derived)
-            - threat-actor: id (rewritten to intrusion-set)
-            - relationship: id, source_ref, target_ref, relationship_type
-            - ipv4-addr: value (possibly "a.b.c.d:port"), id, object_marking_refs
-          All other objects are forwarded unchanged.
+          One STIX 2.1 bundle per page (`objects` list), yielded batch by batch by
+          `StixIoCDownloader.stream_bundles()`. The connector reads:
+          - `report`: `description` (converted to markdown into `content`, then
+            replaced by `name`), `name`, `external_references[1].source_name` (source
+            author), `published` (max = next cursor), `object_refs`;
+          - `indicator`: `pattern` (to set x_opencti_main_observable_type);
+          - `threat-actor`: `id` rewritten to intrusion-set;
+          - `relationship`: `source_ref`, `target_ref`, `relationship_type`;
+          - `ipv4-addr`: `value` (split when it is "ip:port"), `object_marking_refs`.
+          All other objects are forwarded as is.
         schema: |
-          {
-            "type": "bundle",
-            "id": "bundle--...",
-            "objects": [
-              {"type": "report", "id": "report--...", "name": "...", "description": "...",
-               "published": "2026-01-01T00:00:00Z",
-               "external_references": [{"source_name": "Feedly", ...}, {"source_name": "<source>", ...}],
-               "object_refs": ["indicator--...", "threat-actor--..."]},
-              {"type": "indicator", "id": "indicator--...", "pattern": "[ipv4-addr:value = '1.2.3.4']"},
-              {"type": "threat-actor", "id": "threat-actor--...", ...},
-              {"type": "ipv4-addr", "id": "ipv4-addr--...", "value": "1.2.3.4:8080"},
-              {"type": "relationship", "source_ref": "...", "target_ref": "...", "relationship_type": "..."}
-            ]
-          }
+          {"type": "bundle", "id": "bundle--...", "objects": [
+            {"type": "report", "id": "report--...", "name": "...", "description": "<html/text>",
+             "published": "2024-01-01T00:00:00Z", "object_refs": ["..."],
+             "external_references": [{...}, {"source_name": "<site>", "url": "..."}]},
+            {"type": "indicator", "pattern": "[ipv4-addr:value = '...']", ...},
+            {"type": "threat-actor", ...}, {"type": "malware", ...},
+            {"type": "relationship", "source_ref": "...", "target_ref": "...", "relationship_type": "..."},
+            {"type": "ipv4-addr", "value": "1.2.3.4:8080", ...}
+          ]}
         existing_model: null
       data_types:
         - type: report
           condition: null
-          built_at:
-            - "src/feedly/opencti_connector/connector.py:192-222 (forwarded, description moved to content as markdown)"
-            - "src/feedly/opencti_connector/connector.py:270 (created_by_ref set to the source identity)"
+          built_at: ["src/feedly/opencti_connector/connector.py:195", "src/feedly/opencti_connector/connector.py:219"]
         - type: indicator
           condition: null
-          built_at: ["src/feedly/opencti_connector/connector.py:226-233 (forwarded, x_opencti_main_observable_type added)"]
+          built_at: ["src/feedly/opencti_connector/connector.py:228"]
         - type: intrusion-set
-          condition: "when the bundle holds threat-actor objects"
-          built_at: ["src/feedly/opencti_connector/connector.py:235-239 (threat-actor renamed to intrusion-set)"]
+          condition: when the bundle holds threat-actor objects (converted)
+          built_at: ["src/feedly/opencti_connector/connector.py:237"]
         - type: relationship
-          condition: FEEDLY_ENABLE_RELATIONSHIPS (dropped when false)
-          built_at:
-            - "src/feedly/opencti_connector/connector.py:240-251 (forwarded, refs rewritten, located-at -> originates-from)"
-            - "src/feedly/opencti_connector/connector.py:143-161 (filtered out when disabled)"
+          condition: FEEDLY_ENABLE_RELATIONSHIPS (removed when false)
+          built_at: ["src/feedly/opencti_connector/connector.py:240", "src/feedly/opencti_connector/connector.py:150"]
         - type: ipv4-addr
-          condition: "when the bundle holds ipv4-addr objects"
-          built_at: ["src/feedly/opencti_connector/connector.py:168-179 (forwarded, port stripped from value)"]
+          condition: null
+          built_at: ["src/feedly/opencti_connector/connector.py:172"]
         - type: network-traffic
-          condition: "when an ipv4-addr value is of the form a.b.c.d:port"
-          built_at: ["src/feedly/opencti_connector/connector.py:181-187"]
+          condition: when an ipv4-addr value is "ip:port"
+          built_at: ["src/feedly/opencti_connector/connector.py:181"]
         - type: identity
-          condition: "when a report has at least 2 external_references (source author)"
-          built_at: ["src/feedly/opencti_connector/connector.py:257-280"]
+          condition: when a report has at least two external references (source of the article as author)
+          built_at: ["src/feedly/opencti_connector/connector.py:274"]
+        - type: unknown
+          condition: |
+            Other objects of the bundle forwarded as is (README lists malware,
+            vulnerability and observables; tests use malware,
+            tests/test_filter_relationships.py:9); the code does not inspect them.
+          built_at: ["src/feedly/opencti_connector/connector.py:103"]
 
 data_types:
   - type: report
@@ -224,123 +254,118 @@ data_types:
     declared: false
     produced: true
     endpoints: [1]
+  - type: malware
+    declared: false
+    produced: unknown
+    endpoints: [1]
+  - type: vulnerability
+    declared: false
+    produced: unknown
+    endpoints: [1]
 data_types_notes: |
-  The payload is a STIX bundle forwarded mostly as is: the types above are only those the code
-  inspects or builds (src/feedly/opencti_connector/connector.py:127-291). Every other object type
-  in the bundle is forwarded unchanged and is not visible in the code. The README entity mapping
-  (README.md:135-143) also mentions malware, vulnerability and observables in general; the code
-  never looks at them.
-  - "relevant entities" in the manifest description is too vague to map to a STIX type; it
-    probably covers threat actors (sent as intrusion-set), malware, vulnerabilities...
-  - "detection rules" is mapped to indicator (STIX detection rules are indicators with a
-    yara/sigma/... pattern_type); the code does not distinguish them, it only reads the pattern
-    prefix (connector.py:228-233), which would give a meaningless main observable type for
-    non-STIX patterns.
-  - threat-actor is received but never sent: it is renamed to intrusion-set (connector.py:237-239).
-  - Built but not declared: intrusion-set, ipv4-addr (observables), network-traffic (built by the
-    connector from "ip:port" values, connector.py:181-187) and identity (one organization per
-    report source, used as report author, connector.py:266-280).
-  - The fixed Feedly AI identity constant FEEDLY_AI_UUID (connector.py:12) is never used.
+  - The bundle is forwarded mostly as is: the code only touches report, indicator,
+    threat-actor, relationship and ipv4-addr objects. The rest of its content
+    ("relevant entities" in the manifest; malware, vulnerability, observables in the
+    README entity table, README.md:137-143) is not visible in the code.
+  - The README says threat actors become Threat-Actor (README.md:141), but the code
+    converts every threat-actor into an intrusion-set and located-at relationships
+    into originates-from (src/feedly/opencti_connector/connector.py:235-255).
+  - "Detection rules" are declared but nothing in the code identifies them; they are
+    presumably indicators with a non-STIX pattern_type (yara/sigma...).
+  - Built but not declared: intrusion-set (conversion), network-traffic (from
+    ip:port, src/feedly/opencti_connector/connector.py:181), identity of the article
+    source set as report author (src/feedly/opencti_connector/connector.py:266-280),
+    ipv4-addr (observables are only implied by the manifest).
+  - Dead code: `notes` list is always empty (src/feedly/opencti_connector/connector.py:193,223)
+    and FEEDLY_AI_UUID is never used (src/feedly/opencti_connector/connector.py:12).
 
 state:
   stored: |
-    One dict for the whole connector (src/feedly/opencti_connector/runner.py:86-90,101-109):
-      {"version": 1,
-       "streams": {
-         "<stream_id>": {"last_run": "2026-12-03T10:00:00+00:00",
-                         "last_article_publish_date": "2026-12-03T09:12:00Z"}}}
-    last_run is the start time of the run (runner.py:40,105). last_article_publish_date is the max
-    report.published across all batches (connector.py:108-114,286-291). For streams whose id
-    contains "/tag/" (Boards) the next newerThan comes from last_run, for the others from
-    last_article_publish_date (runner.py:92-99). When a run returns no report, the fallback reads a
-    top-level state["last_article_publish_date"] that never exists (runner.py:106-107), so the
-    stream's date becomes None and the next run goes back to FEEDLY_DAYS_TO_BACK_FILL.
+    {"version": 1, "streams": {"<stream_id>": {"last_run": "<ISO datetime of the run start>",
+     "last_article_publish_date": "<max report.published of the run, ISO string, or null>"}}}
+    Non-tag streams resume from last_article_publish_date, tag streams ("/tag/" in the
+    id) from last_run; missing value -> now - FEEDLY_DAYS_TO_BACK_FILL.
+    Note: when a run brings no report, the fallback reads the top-level
+    state.get("last_article_publish_date") instead of the stream's previous value
+    (src/feedly/opencti_connector/runner.py:106-107), so the cursor is reset to null
+    and the next run back-fills again.
   references:
     - "src/feedly/opencti_connector/runner.py:10"
-    - "src/feedly/opencti_connector/runner.py:47-48"
-    - "src/feedly/opencti_connector/runner.py:86-109"
-    - "src/feedly/opencti_connector/connector.py:286-291"
+    - "src/feedly/opencti_connector/runner.py:86"
+    - "src/feedly/opencti_connector/runner.py:92"
+    - "src/feedly/opencti_connector/runner.py:101"
 
 stix_data_provider:
   cursor:
-    type: "dict[str, datetime] (stream_id -> newerThan watermark)"
+    type: "dict[str, datetime] (per stream id)"
     rationale: |
-      The source is filtered only by streamId and a newerThan date. The connector already keeps one
-      watermark per stream (runner.py:104-108). A per-stream datetime keeps that behaviour and
-      handles adding or removing streams. It is the max report.published for feeds/folders, and the
-      run start time for "/tag/" Boards (runner.py:93-96). The continuation token only chains the
-      pages of one newerThan query, so it is not a durable cursor.
+      The server filters by `newerThan` per stream, and the state already keeps one
+      date per stream. Keep the last report `published` date per stream (or the run
+      start time for tag streams, where articles are tagged after publication), and
+      fix the reset bug by keeping the previous value when a run has no report.
   poll_new_ids:
     endpoints: [1]
-    id_field: "report.id of each STIX report object (one Feedly article = one report), qualified by stream_id"
+    id_field: "report `id` (report--<uuid>), one per article"
     next_cursor: |
-      For each stream, follow every continuation page of endpoint 1 from newerThan=cursor[stream]
-      (or now - FEEDLY_DAYS_TO_BACK_FILL on the first run). The next cursor is the max
-      report.published seen (feeds/folders) or the poll start time (tag/Board streams). When nothing
-      new comes back, keep the previous value (the current code loses it, runner.py:106-107).
+      For each stream: max(report.published) over all pages (tag streams: start
+      time of the poll), or the previous cursor when nothing was returned.
   extract:
     endpoints: []
     description: |
-      There is no per-article endpoint: the only call (endpoint 1) returns whole pages of mixed
-      STIX objects. extract(id) can only serve data cached during poll_new_ids: the report object
-      plus the objects it references (object_refs) and the relationships touching them, taken from
-      the page bundle. Alternative: one id per page (stream_id, newerThan, continuation), but the
-      continuation is only known after fetching the previous page, so poll_new_ids still has to
-      download everything.
+      No per-article endpoint in the code. The listing already returns the full
+      STIX objects, so poll_new_ids must keep the pages and extract(id) returns the
+      report and the objects it references (object_refs, plus the relationships
+      between them) from that cache.
   native_data_model: |
-    FeedlyStixPage (pydantic): stream_id: str, objects: list[dict] (raw STIX 2.1 objects as returned,
-    type/id required). Optionally a FeedlyArticle view per id: report: dict (STIX report with id,
-    name, description, published, external_references, object_refs), related_objects: list[dict].
-    No model exists today; bundles are handled as plain dicts (connector.py:127-291).
+    FeedlyArticleBundle: {stream_id: str, report: dict (STIX report), objects:
+    list[dict] (STIX objects referenced by the report, relationships included)}.
+    Objects stay STIX 2.1 dicts; the transform applies the current rewrites
+    (markdown content, intrusion-set conversion, source identity, ip:port split,
+    relationship filter).
   contract_gaps:
-    - "No per-id fetch endpoint: the listing already returns the full data, so poll_new_ids downloads everything and extract must serve from a cache."
-    - "Objects are shared between reports in a page (indicators, threat actors, relationships). Splitting per report id needs object_refs and relationships resolved, and shared objects get duplicated."
-    - "Not every object belongs to a report: relationships and objects not reachable from a report's object_refs would be dropped by a strict per-report split."
-    - "Continuation tokens are ephemeral and chained (Link header), so pages cannot be re-fetched independently by id."
-    - "The cursor semantics depend on the stream type: published date for feeds/folders, run time for /tag/ boards (runner.py:93-96)."
-    - "Several streams per connector (FEEDLY_STREAM_IDS): the cursor is per stream and ids must be qualified by stream (the same report can appear in several streams)."
-    - "newerThan with a watermark taken from the max published date can return already-seen reports again; deduplication relies on deterministic STIX ids."
+    - No lookup by id: the export returns STIX bundles by page, so extract must read from what poll_new_ids already downloaded.
+    - Pages are bundles mixing several reports with shared entities; splitting them per report duplicates shared objects (or a page-level id is needed).
+    - One cursor per stream, with a different cursor meaning for tag streams (last run vs last published date).
+    - Single-call SDK streaming (StixIoCDownloader.stream_bundles) hides the continuation token; a resumable poll would need direct control over it.
+    - No timeout on requests (feedly-client bug), long stalls are possible.
 
 documentation:
   urls:
     - url: https://feedly.com/i/team/api
-      found_in: "README.md:168, src/models/configs/feedly_configs.py:35"
+      found_in: "README.md:168"
       reachable: not_checked
       access: login
       is_api_documentation: false
     - url: https://feedly.com/threat-intelligence
-      found_in: "README.md:171, __metadata__/connector_manifest.json:20"
-      reachable: not_checked
+      found_in: "README.md:171"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://feedly.com/threat-intelligence/pricing
+      found_in: https://feedly.com/threat-intelligence
+      reachable: true
       access: public
       is_api_documentation: false
     - url: https://developers.feedly.com
-      found_in: "feedly-client 0.27 feedly/api_client/session.py:152,204 (SDK, not the connector)"
+      found_in: https://feedly.com/threat-intelligence
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: true
+    - url: https://docs.opencti.io/latest/deployment/connectors/
+      found_in: "README.md:42"
       reachable: not_checked
       access: public
-      is_api_documentation: true
-    - url: https://docs.feedly.com/reference/collect-iocs.md
-      found_in: "Feedly docs site (developers.feedly.com redirects to docs.feedly.com); not cited in the connector"
-      reachable: true
-      access: public
-      is_api_documentation: true
+      is_api_documentation: false
   notes: |
-    The connector README and manifest only link to the API-key page and the marketing page. The API
-    docs come from the vendor SDK. According to docs.feedly.com/reference/collect-iocs.md the
-    endpoint is GET https://api.feedly.com/v3/enterprise/ioc with streamId (required), newerThan
-    (epoch in milliseconds, or negative relative milliseconds, not older than 31 days), count (max
-    100, default 20) and continuation (Link header rel=next); the response is always a STIX 2.1
-    bundle; authorization is a Bearer token. No format or olderThan parameter is documented, and no
-    single-article endpoint is mentioned.
+    No API documentation link in the connector itself. The route, parameters and
+    pagination come from the feedly-client source on GitHub
+    (feedly/python-api-client, feedly/api_client/enterprise/indicators_of_compromise.py
+    and session.py), read as source code, not by calling the API.
 
 open_questions:
-  - "newerThan unit: the SDK sends epoch seconds (indicators_of_compromise.py:70) but the docs say milliseconds. Which does the API accept, and how does it read a seconds value?"
-  - "Host: the SDK calls https://feedly.com/v3/... (session.py:82) while the docs show https://api.feedly.com. Are both supported long-term?"
-  - "Auth header: the SDK sends the raw token without 'Bearer ' (session.py:229). Does the API require the prefix?"
-  - "Back-fill limit: the docs say newerThan cannot be older than 31 days. What happens when FEEDLY_DAYS_TO_BACK_FILL > 31 or a stored cursor is older?"
-  - "count (page size, max 100) is never sent, so the default (20 per the docs) applies. Should the provider set it?"
-  - "Is report.id stable across exports (deterministic per article), so it can serve as the poll id?"
-  - "Does the Feedly API offer an endpoint returning one article (or its STIX export) by id? None is visible in the code or the IoC doc page."
-  - "Which STIX types can the bundle contain besides those the code inspects (malware, vulnerability, attack-pattern, other SCOs, indicators with yara/sigma patterns for detection rules)?"
-  - "Why do /tag/ (Board) streams use the run time instead of the published date (runner.py:93-96)? Assumed: articles are added to boards after publication. Confirm with the maintainers."
-  - "Is the newerThan filter inclusive or exclusive, and is it applied to the publication date or to the date the article entered the stream?"
-  - "Should the state fallback bug (runner.py:106-107, top-level key that never exists) be fixed in the provider?"
+  - Is there a Feedly API to fetch one article (or its STIX export) by id, so that extract could make its own call instead of reading cached pages?
+  - Which STIX types does the Feedly STIX export actually contain (malware, vulnerability, attack-pattern, location, detection-rule indicators...)? The code does not look.
+  - Is the stix2.1 export included in the Standard plan or only in Advanced (pricing page lists OpenCTI integration and the Threat Graph STIX API under Advanced)?
+  - What are the terms of use of the exported data (redistribution of article content inside OpenCTI)?
+  - Is the reset of last_article_publish_date to null after a run with no report (src/feedly/opencti_connector/runner.py:106-107) intended?
+  - Does `newerThan` filter on article publication date or on the date the article entered the stream (relevant for tag streams)?

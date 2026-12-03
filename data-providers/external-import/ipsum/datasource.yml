@@ -1,14 +1,14 @@
-schema_version: 3
+schema_version: 4
 connector:
   name: ipsum
   path: external-import/ipsum
-  data_source: IPsum (stamparm/ipsum GitHub repository, raw.githubusercontent.com)
+  data_source: IPsum (github.com/stamparm/ipsum, raw GitHub content)
   provider_class: IpsumStixDataProvider
   summary: >-
-    Downloads one IPsum level file (a plain-text list of malicious IP addresses
-    aggregated from 30+ public blocklists) from GitHub raw content, drops private
-    and full-network entries, expands CIDRs, and imports each address as an
-    ipv4-addr / ipv6-addr observable with a fixed score and a TLP marking.
+    Downloads one IPsum level file (by default levels/5.txt, IPs seen on 5+
+    public blacklists) from raw.githubusercontent.com and imports every
+    non-private IP (CIDR ranges expanded) as an IPv4/IPv6 address observable
+    with a fixed score and TLP marking.
 
 manifest:
   title: IPsum
@@ -21,7 +21,7 @@ manifest:
     - type: ipv4-addr
       as_stated: IPv4-Addr observables
     - type: indicator
-      as_stated: "STIX 2.1 Indicators (description); \"imports malicious IP addresses ... into OpenCTI as indicators\" (short_description)"
+      as_stated: STIX 2.1 Indicators (description) / "into OpenCTI as indicators" (short_description)
 
 access_category:
   primary: flat_file
@@ -29,72 +29,99 @@ access_category:
   lookup_by_id: none_in_code
   lookup_by_id_reference: null
   refresh: |
-    The whole level file is downloaded again on every run, every
-    CONNECTOR_DURATION_PERIOD (default PT6H, src/external_import_connector/settings.py:30-33;
-    scheduler at src/external_import_connector/connector.py:176-179). The upstream
-    repository is regenerated once a day (README.md:30, GitHub repository README),
-    so most runs re-import an unchanged file. The code sends no conditional
-    request and reads no ETag / Last-Modified / version (client_api.py:31); the
-    file has no version or date field the code reads. Change detection would need
-    an HTTP validator (if raw.githubusercontent.com exposes one) or a content
-    hash. Payload size: unknown (not stated in the code nor in the GitHub README).
+    The whole level file is re-downloaded on every run, every
+    CONNECTOR_DURATION_PERIOD (default 6 hours, src/external_import_connector/settings.py:30-33).
+    The source regenerates it once a day (README.md:30, README.md:189). The code
+    sends no conditional request (no If-None-Match / If-Modified-Since,
+    src/external_import_connector/client_api.py:31) and reads no ETag or
+    Last-Modified; raw.githubusercontent.com usually returns an ETag, which could
+    be used, otherwise a hash of the body is needed. The file has no version or
+    date field read by the code. Payload size is unknown from the code (a plain
+    text list of IPs, one per line).
   rationale: |
-    A single GET on a fixed URL (CONNECTOR_IPSUM_API_BASE_URL) returns the full
-    current list (src/external_import_connector/client_api.py:31,56-58), without
-    any server-side "since" filter, page or cursor (get_entities is called
-    without params, connector.py:63). Nothing is filtered on the stored state
-    (connector.py:92-100 only logs it). The source is a static file in a git
-    repository: there is no per-IP endpoint.
+    A single GET of the configured URL returns the full current list
+    (src/external_import_connector/client_api.py:56-58); there is no server-side
+    filter, no pagination, and the client keeps only lines not starting with "#"
+    (client_api.py:60-70). Every run re-imports the whole list: the stored
+    last_run is never used to filter (connector.py:92-104). This is the canonical
+    flat_file pattern.
 
 client:
   library: requests
-  library_version: "unknown (not pinned in src/requirements.txt; comes transitively, e.g. through pycti==7.261127.0)"
+  library_version: unknown (not pinned in src/requirements.txt; transitive dependency of pycti==7.261127.0)
   wrapper: "src/external_import_connector/client_api.py:12"
-  retries: none
-  timeouts: "none (session.get without timeout, src/external_import_connector/client_api.py:31)"
+  retries: "none; errors are logged and None is returned (src/external_import_connector/client_api.py:41-46), so the run ends with no data"
+  timeouts: "none; session.get without timeout (src/external_import_connector/client_api.py:31)"
   rate_limiting: "none in code; the optional CONNECTOR_IPSUM_API_KEY is described as a way to avoid GitHub rate limiting (src/external_import_connector/settings.py:45-48)"
-  proxy: "none configured in code (requests honours HTTP(S)_PROXY environment variables by default)"
-  ssl_verification: "default (verify=True), not configurable"
+  proxy: "none explicit; requests honours HTTP(S)_PROXY environment variables by default"
+  ssl_verification: "requests default (verify=True), not configurable"
   references:
     - "src/external_import_connector/client_api.py:20"
     - "src/external_import_connector/client_api.py:31"
-    - "src/external_import_connector/client_api.py:37"
     - "src/external_import_connector/client_api.py:56"
 
 authentication:
   mechanism: other
   details: |
-    Optional. When CONNECTOR_IPSUM_API_KEY is set, the session sends it in a
-    non-standard HTTP header literally named "Bearer" (header "Bearer: <key>"),
-    not in "Authorization: Bearer <key>" (src/external_import_connector/client_api.py:21-23).
-    Without the key, the request is anonymous; the default feed is public.
+    Optional. When CONNECTOR_IPSUM_API_KEY is set, the session sends a header
+    literally named "Bearer" whose value is the key
+    (src/external_import_connector/client_api.py:21-23). This is not the standard
+    "Authorization: Bearer <token>" form, so GitHub most likely ignores it. The
+    public feed needs no authentication (README.md:188).
   secret_settings: [CONNECTOR_IPSUM_API_KEY]
   references:
     - "src/external_import_connector/client_api.py:21"
-    - "src/external_import_connector/client_api.py:23"
     - "src/external_import_connector/settings.py:45"
+
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: Unlicense (public domain dedication) for the repository, per its license badge; the data is aggregated from publicly available blacklists (mainly the maltrail project)
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: '"Public Feed: IPsum data is publicly available without authentication"'
+      reference: "README.md:188"
+    - source: settings
+      statement: CONNECTOR_IPSUM_API_KEY is optional (default None), only meant to avoid GitHub rate limiting; no paid-plan setting
+      reference: "src/external_import_connector/settings.py:45-48"
+    - source: vendor_page
+      statement: Repository licensed under the Unlicense; lists are retrieved and parsed every 24 hours and pushed to the repository
+      reference: https://github.com/stamparm/ipsum
+  pricing_url: null
+  terms_url: https://github.com/stamparm/ipsum
+  rationale: |
+    The manifest, the README and the vendor repository all agree: the feed is a
+    public file on GitHub, readable without account or key, under the Unlicense.
+    No paid offer exists.
 
 settings:
   - name: CONNECTOR_IPSUM_API_BASE_URL
     default: https://raw.githubusercontent.com/stamparm/ipsum/refs/heads/master/levels/5.txt
-    purpose: Full URL of the IPsum feed file to download (levels 1-8)
-    reference: "src/external_import_connector/settings.py:41"
+    purpose: URL of the IPsum level file to download (levels 1-8)
+    reference: "src/external_import_connector/settings.py:41-44"
   - name: CONNECTOR_IPSUM_API_KEY
     default: null
-    purpose: Optional GitHub token sent in a "Bearer" header to avoid rate limiting
-    reference: "src/external_import_connector/settings.py:45"
+    purpose: Optional GitHub token, sent in a "Bearer" header, meant to avoid rate limiting
+    reference: "src/external_import_connector/settings.py:45-48"
   - name: CONNECTOR_IPSUM_DEFAULT_X_OPENCTI_SCORE
     default: 60
-    purpose: x_opencti_score set on every observable (transform only, does not drive the call)
-    reference: "src/external_import_connector/settings.py:49"
+    purpose: x_opencti_score set on every observable (does not drive the call)
+    reference: "src/external_import_connector/settings.py:49-52"
   - name: CONNECTOR_IPSUM_TLP_LEVEL
     default: white
-    purpose: TLP marking applied to every observable (transform only)
-    reference: "src/external_import_connector/settings.py:53"
+    purpose: TLP marking applied to observables (does not drive the call)
+    reference: "src/external_import_connector/settings.py:53-58"
   - name: CONNECTOR_DURATION_PERIOD
     default: PT6H
-    purpose: Interval between two runs (scheduler)
-    reference: "src/external_import_connector/settings.py:30"
+    purpose: Interval between two downloads of the file
+    reference: "src/external_import_connector/settings.py:30-33"
 
 endpoints:
   count: 1
@@ -104,38 +131,35 @@ endpoints:
       url: "{CONNECTOR_IPSUM_API_BASE_URL}"
       parameters: []
       pagination: none
-      purpose: Download the whole IPsum level file (full snapshot) on every run
+      purpose: Download the whole IPsum level file
       access_pattern: flat_file
       called_from:
         - "src/external_import_connector/client_api.py:31"
-        - "src/external_import_connector/client_api.py:56"
+        - "src/external_import_connector/client_api.py:56-58"
         - "src/external_import_connector/connector.py:63"
       response:
         format: text
         description: |
           Plain text, one entry per line. Lines starting with "#" are skipped
-          (client_api.py:61). Each remaining line is stripped and parsed:
-          - if it parses as an IP network (ipaddress.ip_network, which also
-            accepts a bare IP as a /32 or /128), "0.0.0.0/0" / "::/0" and private
-            networks are skipped, otherwise the network is expanded into its host
-            addresses (client_api.py:63-67, utils.py:29-60);
-          - otherwise it must be a public IP (utils.py:6-12). A line that is not
-            an IP (empty line, "IP<TAB>count" line of ipsum.txt, domain...) makes
-            ipaddress raise ValueError, which is caught at client_api.py:72 and
-            stops the parsing: the IPs read so far are returned.
-          The level files carry only addresses; no occurrence count, date or
-          other field is read.
+          (client_api.py:61). Each other line is stripped and read as an IP or a
+          CIDR (client_api.py:62-70): CIDRs are skipped when they are 0.0.0.0/0,
+          ::/0 or private, otherwise expanded into their host addresses
+          (utils.py:54-60); single IPs are kept when not private (utils.py:6-12).
+          Note that a bare IP is also a valid ip_network, so it goes through the
+          CIDR branch and is expanded to itself. The occurrence count of the
+          main ipsum.txt file (tab-separated "IP<TAB>count") is not read; the
+          level files hold only IPs.
         schema: null
         existing_model: null
       data_types:
         - type: ipv4-addr
-          condition: entry is an IPv4 address
+          condition: value parses as an IPv4 address
           built_at: ["src/external_import_connector/converter_to_stix.py:151"]
         - type: ipv6-addr
-          condition: entry is an IPv6 address
+          condition: value parses as an IPv6 address (IPsum lists are IPv4 in practice)
           built_at: ["src/external_import_connector/converter_to_stix.py:140"]
         - type: domain-name
-          condition: "entry is a valid domain; unreachable in practice, since the client only returns IP addresses (client_api.py:60-70)"
+          condition: value is a valid domain (unreachable in practice, client_api.py only keeps IP/CIDR lines and raises on others)
           built_at: ["src/external_import_connector/converter_to_stix.py:162"]
 
 data_types:
@@ -156,67 +180,62 @@ data_types:
     produced: true
     endpoints: [1]
 data_types_notes: |
-  - indicator: declared by the manifest (description and short_description) and
-    by the README (README.md:130-158, "Indicator -- based-on --> IP"), but the
-    code never builds any indicator nor any based-on relationship. The only
-    constructors are in create_obs (converter_to_stix.py:133-176).
-  - The manifest's "confidence scoring based on cross-list occurrence count" is
-    not implemented: the level files carry no count and every observable gets
-    the fixed CONNECTOR_IPSUM_DEFAULT_X_OPENCTI_SCORE (converter_to_stix.py:146,157,168).
-  - ipv6-addr: built when an entry is IPv6 (converter_to_stix.py:140), not
-    declared by the manifest (which only mentions IPv4-Addr).
-  - domain-name: a branch exists (converter_to_stix.py:162), not declared, and
-    effectively dead code because the client only yields IP addresses.
-  - relationship: a create_relationship helper exists (converter_to_stix.py:72-92)
-    but is never called; no relationship is produced.
-  - The author identity (converter_to_stix.py:44) and TLP marking
-    (converter_to_stix.py:53-70) are appended to the bundle (connector.py:74-75)
-    and left out per the format rules. The external reference to
-    https://github.com/stamparm/ipsum/tree/master is static (converter_to_stix.py:31-35).
+  - indicator is declared by the manifest (description and short_description,
+    __metadata__/connector_manifest.json:4-5) and by the README (README.md:130,
+    README.md:158, with a based-on relationship README.md:150) but the code never
+    builds any Indicator nor relationship: create_obs only returns observables
+    (src/external_import_connector/converter_to_stix.py:133-176) and
+    create_relationship (converter_to_stix.py:72) is never called.
+  - The README says the occurrence count drives x_opencti_score (README.md:159);
+    the code uses a fixed CONNECTOR_IPSUM_DEFAULT_X_OPENCTI_SCORE
+    (converter_to_stix.py:146,157) and never reads a count.
+  - ipv6-addr and domain-name have code paths but are not declared; domain-name
+    is unreachable since the client only yields IPs (client_api.py:60-70).
+  - The IPsum author identity (converter_to_stix.py:44) and the TLP marking
+    (converter_to_stix.py:53-70) are added to every bundle (connector.py:74-75)
+    and are left out here.
 
 state:
   stored: |
-    {"last_run": "<YYYY-MM-DD HH:MM:SS>"} (UTC string, e.g. "2026-12-03 10:00:00"),
-    written after each run (connector.py:136-145). It is read and logged
-    (connector.py:92-100) but never used to filter the download or the entries.
+    {"last_run": "<YYYY-MM-DD HH:MM:SS>"} (UTC string), written at the end of each
+    run. It is read only for logging and never used to filter the data.
   references:
-    - "src/external_import_connector/connector.py:92"
-    - "src/external_import_connector/connector.py:145"
+    - "src/external_import_connector/connector.py:92-104"
+    - "src/external_import_connector/connector.py:136-145"
 
 stix_data_provider:
   cursor:
-    type: datetime
+    type: "object: {etag or content_sha256: str, ids: list[str]} (or datetime of last download as a minimal fallback)"
     rationale: |
-      The feed is a full daily snapshot without per-entry dates or ids other
-      than the address itself, so there is nothing to page through. A datetime
-      of the last poll keeps parity with the current "last_run" state and can
-      be used to skip a poll when the source has not been refreshed. Alternatives
-      to discuss: an HTTP validator (ETag / Last-Modified of the raw GitHub file)
-      or a content hash to avoid re-importing an unchanged file, or the set of
-      addresses already seen to only return additions (at the cost of a large
-      cursor and of not refreshing addresses still listed).
+      The file has no date per entry and no server-side filter, so a datetime
+      cursor cannot tell what is new. To avoid re-sending the whole list every 6
+      hours, the cursor can hold the ETag (or a SHA-256 of the body) of the last
+      processed file, so an unchanged file yields no ids; optionally the set of
+      IPs already emitted, so only newly listed IPs are returned. Keeping the
+      current behaviour (re-import everything) only needs a datetime of the last
+      run, as today.
   poll_new_ids:
     endpoints: [1]
-    id_field: "the IP address string itself (after CIDR expansion and private-range filtering)"
+    id_field: the IP address string (one per non-comment line, after CIDR expansion)
     next_cursor: |
-      Time of the poll (now, UTC). Every poll returns all addresses currently in
-      the file, as the connector does today.
+      Download the file, compare its ETag / hash with the cursor; when unchanged
+      return no ids. Otherwise parse the lines (client_api.py:60-70), return the
+      IPs (all of them, or those not in the stored set), and the new ETag / hash
+      (and IP set) as next cursor.
   extract:
     endpoints: []
     description: |
-      No API call: the id is the whole native datum (an IP address). extract
-      returns it (optionally with its IP version), or reads it from the snapshot
-      kept by poll_new_ids.
+      No call: the IP string is the whole native record. extract returns the
+      value cached from the download done in poll_new_ids (or simply wraps the
+      id). There is no per-IP endpoint.
   native_data_model: |
-    IpsumEntry(value: str, version: Literal[4, 6]) - or simply the
-    ipaddress.IPv4Address / IPv6Address of the id. The feed level (taken from
-    the URL) could be added if the scoring by level is to be implemented.
+    IpsumEntry(value: str, ip_version: Literal[4, 6], source_url: str,
+    level: int | None)  # level parsed from the levels/N.txt file name
   contract_gaps:
-    - The whole file is re-downloaded on every run (flat_file); there is no incremental listing and no change detection.
-    - extract has nothing to fetch per id; the listing already holds all data, and the source offers no lookup by id.
-    - Removals from the feed (an IP no longer listed) are not represented.
-    - "Parsing stops silently at the first non-IP line (client_api.py:72), so polling may return a partial list without error."
-    - "Errors are swallowed: HTTP errors return None and an empty list (client_api.py:41-46), which the poll cannot distinguish from an empty feed."
+    - Bulk file re-downloaded every run; no per-id endpoint, so extract can only serve data cached during poll_new_ids.
+    - No change detection in the current code (no ETag / Last-Modified use); new or removed IPs must be computed client-side.
+    - IPs that leave the list are never revoked or expired; the per-id contract has no notion of removal.
+    - A large CIDR in the file is expanded into many ids (utils.py:54-60), which may be large.
 
 documentation:
   urls:
@@ -224,23 +243,22 @@ documentation:
       found_in: "README.md:30"
       reachable: true
       access: public
-      is_api_documentation: false
+      is_api_documentation: true
     - url: https://github.com/stamparm/ipsum/tree/master
       found_in: "src/external_import_connector/converter_to_stix.py:33"
       reachable: not_checked
       access: public
       is_api_documentation: false
   notes: |
-    No formal API: the GitHub repository README describes the files (ipsum.txt
-    with IP and occurrence count lines sorted by count, levels/N.txt with IPs
-    seen on N or more lists, comment lines starting with "#") and a 24h refresh.
-    No documented rate limit, size nor schema. The feed URL itself (endpoint 1)
-    was not fetched.
+    There is no API: the repository README describes the ipsum.txt format
+    (IP<TAB>occurrence count, "#" comments) and the levels/N.txt files (IPs seen
+    on N or more lists), updated every 24 hours. The feed URL
+    (raw.githubusercontent.com levels file) was not fetched, as it is an
+    endpoint.
 
 open_questions:
-  - "Is the \"Bearer\" header (client_api.py:23) intended? GitHub expects \"Authorization: Bearer <token>\" (or \"token <token>\"); as written, the key is probably ignored by raw.githubusercontent.com."
-  - Should indicators (with based-on relationships to the observables) be produced, as the manifest and README state? Under which pattern and validity?
-  - Should the score depend on the feed level or on the occurrence count (which requires ipsum.txt instead of a level file and a parser for "IP<TAB>count" lines)?
-  - Is CONNECTOR_IPSUM_API_BASE_URL expected to point only at levels/N.txt? Pointing it at ipsum.txt breaks the parser at the first data line.
-  - Does raw.githubusercontent.com return a usable ETag / Last-Modified to skip unchanged snapshots? What is the payload size of each level file?
-  - "CIDR expansion (utils.py:53-60) can yield very large lists for wide public networks; is a size limit needed?"
+  - Should the provider build the Indicators (and based-on relationships) the manifest and README promise, or should the manifest be corrected to observables only?
+  - The README says the score derives from the occurrence count, but the level files hold no count; should the provider read ipsum.txt (IP<TAB>count) instead, or derive the score from the level number? The current parser would reject ipsum.txt lines (tab-separated values are not valid IPs, client_api.py:62-63).
+  - The "Bearer" header (client_api.py:23) is not a valid GitHub authentication header; should it become "Authorization: Bearer <token>", or be dropped since raw.githubusercontent.com does not need it?
+  - Does raw.githubusercontent.com return a stable ETag for this file that can serve as a change marker (to be checked without relying on this analysis)?
+  - Should IPs that disappear from the list be revoked or have their score lowered?
