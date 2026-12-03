@@ -1,0 +1,16 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  # id: '0220df24-20d1-4094-b8fe-38d0b6f139ce'
+  name: 'VPNDetection'
+  # scope: 'IPv4-Addr,IPv6-Addr'
+  # log_level: 'error'
+  # auto: false # Each enrichment is one VPNDetection lookup
+  # max_tlp: 'green' # Available values: clear, white, green, amber, amber+strict, red
+
+vpndetection:
+  # api_key: 'ChangeMe' # Optional: a free key keeps the VPN flag (https://vpndetection.io/terms, https://vpndetection.io/privacy)
+  # api_base_url: 'https://api.vpndetection.io'
+  # tlp_level: 'clear' # Available values: clear, white, green, amber, amber+strict, red
