@@ -5,7 +5,7 @@ import os
 import sys
 import time
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 import requests
 from connector.converter_to_stix import ConverterToStix
@@ -15,6 +15,7 @@ from pycti import OpenCTIConnectorHelper
 from rst_threat_feed_client import MitreTtpDownloader, ThreatFeedClient
 
 _OPENCTI_RETRY_MIN_DELAY_S = 1
+_MAX_BUNDLE_OBJECTS = 5000
 
 
 class RSTThreatFeed:
@@ -58,7 +59,6 @@ class RSTThreatFeed:
         self._max_retries = int(feed.max_retries)
         self._retry_delay = int(feed.retry_delay)
         self._retry_backoff_multiplier = float(feed.retry_backoff_multiplier)
-        self.update_existing_data = bool(self.config.connector.update_existing_data)
 
         self.mitre_downloader = MitreTtpDownloader()
         self.mitre_ttp_mapping = self.mitre_downloader.load_ttp_mapping()
@@ -129,8 +129,7 @@ class RSTThreatFeed:
     def run(self) -> None:
         self.helper.connector_logger.info("Starting RST Threat Feed connector")
         self.helper.connector_logger.info(
-            "OpenCTI import: one bundle per feed, "
-            f"CONNECTOR_UPDATE_EXISTING_DATA={self.update_existing_data}"
+            f"OpenCTI import: bounded bundles (max {_MAX_BUNDLE_OBJECTS} objects per bundle)"
         )
         enabled = [name for name, on in self._feed_flags.items() if on]
         self.helper.connector_logger.info(f"Enabled feeds: {enabled}")
@@ -205,11 +204,152 @@ class RSTThreatFeed:
         if not stix_objects:
             return True
 
-        ordered = self._order_stix_objects(stix_objects)
+        bundles = self._split_into_bundles(stix_objects)
+        total_batches = len(bundles)
         self.helper.connector_logger.info(
-            f"[{feed_type}] OpenCTI push ({len(ordered)} object(s))"
+            f"[{feed_type}] OpenCTI push ({len(stix_objects)} object(s) in "
+            f"{total_batches} bundle(s))"
         )
-        return self._batch_send_one(ordered, timestamp, feed_type)
+        for idx, bundle in enumerate(bundles, start=1):
+            ok = (
+                self._batch_send_one(bundle, timestamp, feed_type)
+                if total_batches == 1
+                else self._batch_send_one(
+                    bundle,
+                    timestamp,
+                    feed_type,
+                    batch_index=idx,
+                    total_batches=total_batches,
+                )
+            )
+            if not ok:
+                return False
+        return True
+
+    @classmethod
+    def _split_into_bundles(
+        cls,
+        stix_objects: List[Any],
+        max_bundle_objects: Optional[int] = None,
+    ) -> List[List[Any]]:
+        """
+        Split STIX objects into bounded, self-contained bundles.
+
+        Every bundle repeats the author and marking-definition preamble,
+        keeps each relationship together with its source and target endpoints,
+        and preserves dependency-safe ordering.
+        """
+        limit = (
+            _MAX_BUNDLE_OBJECTS
+            if max_bundle_objects is None
+            else int(max_bundle_objects)
+        )
+        ordered = cls._order_stix_objects(stix_objects)
+        if not ordered:
+            return []
+        if len(ordered) <= limit:
+            return [ordered]
+
+        preamble: List[Any] = []
+        preamble_ids: Set[str] = set()
+        entities_list: List[Tuple[Optional[str], Any]] = []
+        entities_by_id: Dict[str, Any] = {}
+        relationships: List[Any] = []
+
+        for obj in ordered:
+            obj_type, oid = cls._stix_type_and_id(obj)
+            if obj_type == "identity" and getattr(obj, "identity_class", None) == "organization":
+                preamble.append(obj)
+                if oid:
+                    preamble_ids.add(oid)
+            elif obj_type == "marking-definition":
+                preamble.append(obj)
+                if oid:
+                    preamble_ids.add(oid)
+            elif obj_type == "relationship":
+                relationships.append(obj)
+            else:
+                entities_list.append((oid, obj))
+                if oid:
+                    entities_by_id[oid] = obj
+
+        effective_max = max(len(preamble) + 3, limit)
+
+        rels_by_source: Dict[str, List[Tuple[Any, Optional[str]]]] = {}
+        orphan_rels: List[Tuple[Any, Optional[str]]] = []
+        for rel in relationships:
+            source_ref, target_ref = cls._relationship_refs(rel)
+            if source_ref and source_ref in entities_by_id:
+                rels_by_source.setdefault(source_ref, []).append((rel, target_ref))
+            else:
+                orphan_rels.append((rel, target_ref))
+
+        bundles: List[List[Any]] = []
+        chunk_objects: List[Any] = []
+        chunk_ids: Set[str] = set(preamble_ids)
+
+        def flush() -> None:
+            nonlocal chunk_objects, chunk_ids
+            if not chunk_objects:
+                return
+            bundles.append(cls._order_stix_objects(preamble + chunk_objects))
+            chunk_objects = []
+            chunk_ids = set(preamble_ids)
+
+        def collect_new(group: List[Any]) -> List[Tuple[Optional[str], Any]]:
+            result: List[Tuple[Optional[str], Any]] = []
+            local_ids: Set[str] = set()
+            for item in group:
+                _, item_id = cls._stix_type_and_id(item)
+                if item_id:
+                    if item_id in chunk_ids or item_id in local_ids:
+                        continue
+                    local_ids.add(item_id)
+                result.append((item_id, item))
+            return result
+
+        def add_group(group: List[Any]) -> None:
+            new_items = collect_new(group)
+            if not new_items:
+                return
+            if chunk_objects and len(preamble) + len(chunk_objects) + len(new_items) > effective_max:
+                flush()
+                new_items = collect_new(group)
+            for item_id, item in new_items:
+                chunk_objects.append(item)
+                if item_id:
+                    chunk_ids.add(item_id)
+
+        emitted_entity_ids: Set[str] = set()
+
+        for oid, entity in entities_list:
+            if not oid or oid not in rels_by_source:
+                continue
+            emitted_entity_ids.add(oid)
+            for rel, target_ref in rels_by_source[oid]:
+                unit: List[Any] = [entity]
+                if target_ref and target_ref in entities_by_id:
+                    unit.append(entities_by_id[target_ref])
+                    emitted_entity_ids.add(target_ref)
+                unit.append(rel)
+                add_group(unit)
+
+        for oid, entity in entities_list:
+            if oid and oid in emitted_entity_ids:
+                continue
+            add_group([entity])
+            if oid:
+                emitted_entity_ids.add(oid)
+
+        for rel, target_ref in orphan_rels:
+            unit = []
+            if target_ref and target_ref in entities_by_id:
+                unit.append(entities_by_id[target_ref])
+            unit.append(rel)
+            add_group(unit)
+
+        flush()
+        return bundles
 
     @classmethod
     def _order_stix_objects(cls, stix_objects: List[Any]) -> List[Any]:
@@ -283,14 +423,26 @@ class RSTThreatFeed:
             )
 
     def _batch_send_one(
-        self, stix_objects: List[Any], timestamp: int, feed_type: str
+        self,
+        stix_objects: List[Any],
+        timestamp: int,
+        feed_type: str,
+        *,
+        batch_index: Optional[int] = None,
+        total_batches: Optional[int] = None,
     ) -> bool:
         now = datetime.fromtimestamp(timestamp, tz=timezone.utc)
+        batch_suffix = (
+            f" ({batch_index}/{total_batches})"
+            if batch_index is not None and total_batches and total_batches > 1
+            else ""
+        )
         friendly_name = (
-            f"RST Threat Feed [{feed_type}] @ {now.strftime('%Y-%m-%d %H:%M:%S')}"
+            f"RST Threat Feed [{feed_type}]{batch_suffix} @ "
+            f"{now.strftime('%Y-%m-%d %H:%M:%S')}"
         )
         self.helper.connector_logger.debug(
-            f"[{feed_type}] start uploading {len(stix_objects)} object(s)"
+            f"[{feed_type}]{batch_suffix} start uploading {len(stix_objects)} object(s)"
         )
 
         max_retries = max(1, int(self._max_retries))
@@ -304,16 +456,17 @@ class RSTThreatFeed:
                 )
                 self.helper.send_stix2_bundle(
                     self.helper.stix2_create_bundle(stix_objects),
-                    update=self.update_existing_data,
                     work_id=work_id,
                     cleanup_inconsistent_bundle=True,
                 )
                 self.helper.connector_logger.info(
-                    f"[{feed_type}] sent bundle of {len(stix_objects)} object(s)"
+                    f"[{feed_type}]{batch_suffix} sent bundle of "
+                    f"{len(stix_objects)} object(s)"
                 )
                 self.helper.api.work.to_processed(
                     work_id,
-                    f"Sent bundle of {len(stix_objects)} object(s) for {feed_type}",
+                    f"Sent bundle of {len(stix_objects)} object(s) for "
+                    f"{feed_type}{batch_suffix}",
                 )
                 return True
 
@@ -339,6 +492,25 @@ class RSTThreatFeed:
                 raise
 
         return False
+
+    @staticmethod
+    def _relationship_refs(obj: Any) -> Tuple[Optional[str], Optional[str]]:
+        source_ref = getattr(obj, "source_ref", None)
+        target_ref = getattr(obj, "target_ref", None)
+        if isinstance(source_ref, str) or isinstance(target_ref, str):
+            return (
+                str(source_ref) if isinstance(source_ref, str) and source_ref else None,
+                str(target_ref) if isinstance(target_ref, str) and target_ref else None,
+            )
+        try:
+            payload = json.loads(obj.serialize())
+        except Exception:
+            return None, None
+        if not isinstance(payload, dict):
+            return None, None
+        src = payload.get("source_ref")
+        tgt = payload.get("target_ref")
+        return (str(src) if src else None, str(tgt) if tgt else None)
 
     @staticmethod
     def _stix_type_and_id(obj: Any) -> Tuple[Optional[str], Optional[str]]:

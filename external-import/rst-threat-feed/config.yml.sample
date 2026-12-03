@@ -10,7 +10,6 @@ connector:
   log_level: 'info'
   duration_period: 'PT24H' # ISO-8601; replaces legacy rst_threat_feed.interval
   queue_threshold: 500
-  update_existing_data: true
   auto_create_service_account: true
   auto_create_service_account_confidence_level: 50
 

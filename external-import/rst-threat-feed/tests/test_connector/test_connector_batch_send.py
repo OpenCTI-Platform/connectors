@@ -60,6 +60,7 @@ def test_batch_send_uses_helper_bundle_pattern(connector):
     kwargs = connector.helper.send_stix2_bundle.call_args.kwargs
     assert kwargs["cleanup_inconsistent_bundle"] is True
     assert kwargs["work_id"] == "work-1"
+    assert "update" not in kwargs
 
 
 def test_batch_send_marks_failed_work_on_retry(connector, monkeypatch):
@@ -154,6 +155,82 @@ def test_batch_send_sends_one_ordered_bundle(connector):
     ]
 
 
+def test_split_into_bundles_bounds_size_and_keeps_endpoints_and_preamble(connector):
+    author = MagicMock(
+        type="identity", id="identity--author", identity_class="organization"
+    )
+    marking = MagicMock(type="marking-definition", id="marking--1")
+    threat = MagicMock(type="malware", id="malware--1")
+    indicators = [MagicMock(type="indicator", id=f"indicator--{i}") for i in range(6)]
+    relationships = [
+        MagicMock(
+            type="relationship",
+            id=f"relationship--{i}",
+            source_ref=f"indicator--{i}",
+            target_ref="malware--1",
+        )
+        for i in range(4)
+    ]
+
+    bundles = connector._split_into_bundles(
+        [author, marking, threat, *indicators, *relationships],
+        max_bundle_objects=6,
+    )
+
+    assert len(bundles) > 1
+    seen_indicators = set()
+    seen_relationships = set()
+
+    for bundle in bundles:
+        assert len(bundle) <= 6
+        ids = [obj.id for obj in bundle]
+        # Preamble repeated at the start of every bundle
+        assert ids[0] == "identity--author"
+        assert ids[1] == "marking--1"
+        id_set = set(ids)
+        # Every relationship in a bundle has both endpoints present in the same bundle
+        for obj in bundle:
+            if obj.type == "indicator":
+                seen_indicators.add(obj.id)
+            elif obj.type == "relationship":
+                seen_relationships.add(obj.id)
+                assert obj.source_ref in id_set
+                assert obj.target_ref in id_set
+        # Relationships come after entities in every bundle
+        rel_indices = [i for i, o in enumerate(bundle) if o.type == "relationship"]
+        non_rel_indices = [i for i, o in enumerate(bundle) if o.type != "relationship"]
+        if rel_indices and non_rel_indices:
+            assert max(non_rel_indices) < min(rel_indices)
+
+    assert seen_indicators == {f"indicator--{i}" for i in range(6)}
+    assert seen_relationships == {f"relationship--{i}" for i in range(4)}
+
+
+def test_batch_send_sends_multiple_bundles_when_over_limit(connector, monkeypatch):
+    author = MagicMock(
+        type="identity", id="identity--author", identity_class="organization"
+    )
+    marking = MagicMock(type="marking-definition", id="marking--1")
+    indicators = [MagicMock(type="indicator", id=f"indicator--{i}") for i in range(10)]
+    monkeypatch.setattr("connector.connector._MAX_BUNDLE_OBJECTS", 5)
+
+    sent = []
+
+    def capture(chunk, timestamp, feed_type, *, batch_index=None, total_batches=None):
+        sent.append((chunk, batch_index, total_batches))
+        return True
+
+    connector._batch_send_one = capture
+    ok = connector._batch_send(
+        [author, marking, *indicators], timestamp=1_700_000_000, feed_type="domain"
+    )
+
+    assert ok is True
+    assert len(sent) > 1
+    assert all(total == len(sent) for _, _, total in sent)
+    assert [idx for _, idx, _ in sent] == list(range(1, len(sent) + 1))
+
+
 def test_batch_send_empty_list_is_noop(connector):
     assert connector._batch_send([], timestamp=1, feed_type="domain") is True
     connector.helper.send_stix2_bundle.assert_not_called()
@@ -234,6 +311,6 @@ def test_process_message_runs_enabled_feeds(connector):
 
 
 def test_stix_type_and_id_falls_back_to_serialize(connector):
-    obj = MagicMock(spec=[])
+    obj = MagicMock(spec=["serialize"])
     obj.serialize.return_value = '{"type":"indicator","id":"indicator--9"}'
     assert connector._stix_type_and_id(obj) == ("indicator", "indicator--9")

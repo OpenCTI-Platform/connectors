@@ -16,10 +16,6 @@
       "type": "string",
       "writeOnly": true
     },
-    "CONNECTOR_ID": {
-      "description": "A UUID v4 to identify the connector in OpenCTI.",
-      "type": "string"
-    },
     "CONNECTOR_NAME": {
       "default": "RST Threat Feed",
       "description": "The name of the connector.",
@@ -72,15 +68,6 @@
       ],
       "exclusiveMinimum": 0,
       "type": "number"
-    },
-    "CONNECTOR_UPDATE_EXISTING_DATA": {
-      "default": true,
-      "description": "Whether to update existing STIX objects in OpenCTI.",
-      "examples": [
-        true,
-        false
-      ],
-      "type": "boolean"
     },
     "CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT": {
       "default": false,
@@ -187,7 +174,8 @@
     },
     "RST_THREAT_FEED_INTERVAL": {
       "default": null,
-      "description": "Deprecated. Run interval in seconds. Prefer CONNECTOR_DURATION_PERIOD. When set, overrides duration_period.",
+      "deprecated": true,
+      "description": "Use CONNECTOR_DURATION_PERIOD instead.",
       "examples": [
         86400,
         3600
@@ -318,6 +306,12 @@
       ],
       "type": "boolean"
     },
+    "RST_THREAT_FEED_CREATE_MITRE_TTP": {
+      "default": null,
+      "deprecated": true,
+      "description": "Use RST_THREAT_FEED_CREATE_MITRE_TTPS instead.",
+      "type": "boolean"
+    },
     "RST_THREAT_FEED_CREATE_CUSTOM_TTPS": {
       "default": true,
       "description": "Create custom Attack-Pattern objects for named techniques not yet covered by MITRE ATT&CK.",
@@ -373,7 +367,6 @@
   "required": [
     "OPENCTI_URL",
     "OPENCTI_TOKEN",
-    "CONNECTOR_ID",
     "CONNECTOR_SCOPE",
     "RST_THREAT_FEED_APIKEY"
   ],

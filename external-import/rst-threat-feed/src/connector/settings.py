@@ -1,10 +1,11 @@
 from datetime import timedelta
-from typing import Any, Literal
+from typing import Literal
 
 from connectors_sdk import (
     BaseConfigModel,
     BaseConnectorSettings,
     BaseExternalImportConnectorConfig,
+    DeprecatedField,
 )
 from connectors_sdk.settings.deprecations import migrate_deprecated_namespace
 from pydantic import Field, HttpUrl, SecretStr, model_validator
@@ -13,6 +14,10 @@ from pydantic import Field, HttpUrl, SecretStr, model_validator
 class ExternalImportConnectorConfig(BaseExternalImportConnectorConfig):
     """OpenCTI external-import connector settings."""
 
+    id: str = Field(
+        description="A UUID v4 to identify the connector in OpenCTI.",
+        default="c17be91c-4879-4f17-8091-6fd8ad2b99ab",
+    )
     name: str = Field(
         description="The name of the connector.",
         default="RST Threat Feed",
@@ -35,11 +40,6 @@ class ExternalImportConnectorConfig(BaseExternalImportConnectorConfig):
         default=500.0,
         gt=0,
         examples=[500.0],
-    )
-    update_existing_data: bool = Field(
-        description="Whether to update existing STIX objects in OpenCTI.",
-        default=True,
-        examples=[True, False],
     )
     auto_create_service_account: bool = Field(
         description=(
@@ -113,11 +113,15 @@ class RstThreatFeedConfig(BaseConfigModel):
         default="day",
         examples=["day", "1h", "4h", "12h"],
     )
-    interval: int | None = Field(
+    interval: int | None = DeprecatedField(
         description=(
             "Deprecated. Run interval in seconds. Prefer "
-            "CONNECTOR_DURATION_PERIOD. When set, overrides duration_period."
+            "CONNECTOR_DURATION_PERIOD."
         ),
+        deprecated="Use 'CONNECTOR_DURATION_PERIOD' in the 'connector' section instead.",
+        new_namespace="connector",
+        new_namespaced_var="duration_period",
+        new_value_factory=lambda seconds: timedelta(seconds=int(seconds)),
         default=None,
         gt=0,
         examples=[86400, 3600],
@@ -200,6 +204,12 @@ class RstThreatFeedConfig(BaseConfigModel):
         default=False,
         examples=[False, True],
     )
+    create_mitre_ttp: bool | None = DeprecatedField(
+        description="Deprecated. Use RST_THREAT_FEED_CREATE_MITRE_TTPS instead.",
+        deprecated="Use 'RST_THREAT_FEED_CREATE_MITRE_TTPS' instead.",
+        new_namespaced_var="create_mitre_ttps",
+        default=None,
+    )
     create_custom_ttps: bool = Field(
         description=(
             "Create custom Attack-Pattern objects for named techniques not yet "
@@ -253,56 +263,6 @@ class ConnectorSettings(BaseConnectorSettings):
     rst_threat_feed: RstThreatFeedConfig = Field(default_factory=RstThreatFeedConfig)
 
     @classmethod
-    def config_json_schema(
-        cls,
-        *,
-        connector_name: str,
-        by_alias: bool = False,
-        mode: str = "validation",
-    ) -> dict[str, Any]:
-        """Generate env-var JSON schema, keeping CONNECTOR_ID (required at runtime).
-
-        connectors-sdk currently strips CONNECTOR_ID from the catalog schema
-        (filter_schema TODO upstream). Re-insert it so UI/docs match validation.
-        """
-        schema = super().config_json_schema(
-            connector_name=connector_name,
-            by_alias=by_alias,
-            mode=mode,
-        )
-        properties = schema.setdefault("properties", {})
-        if "CONNECTOR_ID" not in properties:
-            connector_id_schema = {
-                "description": "A UUID v4 to identify the connector in OpenCTI.",
-                "type": "string",
-            }
-            ordered: dict[str, Any] = {}
-            inserted = False
-            for key, value in properties.items():
-                if not inserted and key.startswith("CONNECTOR_"):
-                    ordered["CONNECTOR_ID"] = connector_id_schema
-                    inserted = True
-                ordered[key] = value
-            if not inserted:
-                ordered["CONNECTOR_ID"] = connector_id_schema
-            schema["properties"] = ordered
-            properties = ordered
-
-        required = schema.setdefault("required", [])
-        if "CONNECTOR_ID" not in required:
-            if "OPENCTI_TOKEN" in required:
-                required.insert(required.index("OPENCTI_TOKEN") + 1, "CONNECTOR_ID")
-            else:
-                required.insert(0, "CONNECTOR_ID")
-
-        apikey = properties.get("RST_THREAT_FEED_APIKEY")
-        if isinstance(apikey, dict):
-            apikey.setdefault("format", "password")
-            apikey.setdefault("writeOnly", True)
-
-        return schema
-
-    @classmethod
     def _migrate_deprecated_namespaces(cls, data: dict) -> dict:
         data = super()._migrate_deprecated_namespaces(data)
         migrate_deprecated_namespace(
@@ -312,15 +272,8 @@ class ConnectorSettings(BaseConnectorSettings):
         )
         feed = data.get("rst_threat_feed")
         if isinstance(feed, dict):
-            # Feeds are imported as one bundle; the old chunk size is unused.
+            # The old chunk size setting is unused; bundle size is bounded internally.
             feed.pop("opencti_batch_size", None)
-            if "create_mitre_ttp" in feed:
-                feed.setdefault("create_mitre_ttps", feed.pop("create_mitre_ttp"))
-            interval = feed.get("interval")
-            if interval is not None:
-                connector = data.setdefault("connector", {})
-                if isinstance(connector, dict):
-                    connector["duration_period"] = timedelta(seconds=int(interval))
         return data
 
     @model_validator(mode="after")
