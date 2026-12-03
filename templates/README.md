@@ -484,7 +484,7 @@ The connector's manifest must contain the info below (all fields are required):
 
 #### Error observability
 
-`error_observability` tells the catalog whether the connector reports its run errors to OpenCTI. Keep it `false` until the connector does, and set it to `true` in the pull request that makes it report them. The README of a connector that sets it to `true` also declares the level in its status table, with the date of the change:
+`error_observability` tells the catalog whether the connector reports its run errors to OpenCTI. Every manifest must declare it. Keep it `false` until the connector does, and set it to `true` in the pull request that makes it report them. The README of a connector that sets it to `true` also declares the level in its status table, with the date of the change:
 
 ```markdown
 | Status | Date | Comment |

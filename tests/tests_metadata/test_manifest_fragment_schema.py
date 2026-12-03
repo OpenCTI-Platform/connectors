@@ -2,7 +2,7 @@
 
 The generator copies the manifest keys it does not handle explicitly into the
 fragment, and warns about every fragment key the schema does not declare. These
-tests check that `error_observability` is declared and validated.
+tests check that `error_observability` is declared, required and validated.
 """
 
 import json
@@ -46,6 +46,7 @@ def build_valid_fragment() -> dict:
         "subscription_link": None,
         "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/template",
         "manager_supported": False,
+        "error_observability": False,
         "min_version": "7.260507.0",
         "version": "7.260601.0",
         "image_name": "opencti/connector-template",
@@ -60,14 +61,15 @@ def build_valid_fragment() -> dict:
     }
 
 
-def test_fragment_schema_accepts_a_fragment_without_error_observability():
-    # Given a valid fragment that does not carry the flag
+def test_fragment_schema_rejects_a_fragment_without_error_observability():
+    # Given a valid fragment from which the flag is removed
     fragment = build_valid_fragment()
+    del fragment["error_observability"]
 
     # When validating it against the schema
-    jsonschema.validate(instance=fragment, schema=load_schema())
-
-    # Then no error is raised (the key is optional)
+    # Then the fragment is rejected (the key is required)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(instance=fragment, schema=load_schema())
 
 
 @pytest.mark.parametrize("value", [True, False])
