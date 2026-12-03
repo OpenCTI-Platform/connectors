@@ -13,7 +13,7 @@ from typing import Dict, List, Optional
 
 from pycti import OpenCTIConnectorHelper
 
-from .api_handler import MispApiHandler
+from .api_handler import MispApiHandler, MispApiHandlerError
 from .event_tags import get_marking_tag, get_removed_container_values
 from .utils import (
     convert_stix_bundle_to_misp_event,
@@ -81,72 +81,63 @@ class MispIntelConnector:
         :param container_data: Container STIX data from stream
         :return: Complete STIX bundle with all references
         """
-        try:
-            container_id = self.helper.get_attribute_in_extension("id", container_data)
-            container_type = get_container_type(container_data)
+        container_id = self.helper.get_attribute_in_extension("id", container_data)
+        container_type = get_container_type(container_data)
 
-            self.helper.connector_logger.info(
-                f"Resolving {container_type} with ID {container_id}"
-            )
+        self.helper.connector_logger.info(
+            f"Resolving {container_type} with ID {container_id}"
+        )
 
-            # Map container types to entity types for the API
-            entity_type_mapping = {
-                "report": "Report",
-                "grouping": "Grouping",
-                "case-incident": "Case-Incident",
-                "case-rfi": "Case-Rfi",
-                "case-rft": "Case-Rft",
-            }
+        # Map container types to entity types for the API
+        entity_type_mapping = {
+            "report": "Report",
+            "grouping": "Grouping",
+            "case-incident": "Case-Incident",
+            "case-rfi": "Case-Rfi",
+            "case-rft": "Case-Rft",
+        }
 
-            entity_type = entity_type_mapping.get(container_type)
-            if not entity_type:
-                self.helper.connector_logger.error(
-                    f"Unsupported container type: {container_type}"
-                )
-                return None
-
-            # Use the same method as export-file-stix to get the FULL bundle with all content
-            # This will include the container, all its content (indicators, observables, etc.),
-            # and all relationships
-            self.helper.connector_logger.info(
-                f"Fetching full STIX bundle for {entity_type} {container_id}"
-            )
-
-            stix_bundle = (
-                self.helper.api.stix2.get_stix_bundle_or_object_from_entity_id(
-                    entity_type=entity_type,
-                    entity_id=container_id,
-                    mode="full",  # Get FULL bundle with all content
-                    access_filter=None,  # No access filter for now
-                )
-            )
-
-            if not stix_bundle:
-                self.helper.connector_logger.warning(
-                    f"Could not fetch full bundle for {container_id}"
-                )
-                return None
-
-            # Log bundle content for debugging
-            objects = stix_bundle.get("objects", [])
-            object_types = {}
-            for obj in objects:
-                obj_type = obj.get("type", "unknown")
-                object_types[obj_type] = object_types.get(obj_type, 0) + 1
-
-            self.helper.connector_logger.info(
-                f"Generated STIX bundle with {len(objects)} objects",
-                {"object_types": object_types},
-            )
-
-            return stix_bundle
-
-        except Exception as e:
-            self.helper.connector_logger.error(
-                f"Error resolving container references: {str(e)}",
-                {"trace": traceback.format_exc()},
+        entity_type = entity_type_mapping.get(container_type)
+        if not entity_type:
+            self.helper.connector_logger.warning(
+                "Unsupported container type",
+                meta={"container_type": container_type, "container_id": container_id},
             )
             return None
+
+        # Use the same method as export-file-stix to get the FULL bundle with all content
+        # This will include the container, all its content (indicators, observables, etc.),
+        # and all relationships
+        self.helper.connector_logger.info(
+            f"Fetching full STIX bundle for {entity_type} {container_id}"
+        )
+
+        stix_bundle = self.helper.api.stix2.get_stix_bundle_or_object_from_entity_id(
+            entity_type=entity_type,
+            entity_id=container_id,
+            mode="full",  # Get FULL bundle with all content
+            access_filter=None,  # No access filter for now
+        )
+
+        if not stix_bundle:
+            self.helper.connector_logger.warning(
+                f"Could not fetch full bundle for {container_id}"
+            )
+            return None
+
+        # Log bundle content for debugging
+        objects = stix_bundle.get("objects", [])
+        object_types = {}
+        for obj in objects:
+            obj_type = obj.get("type", "unknown")
+            object_types[obj_type] = object_types.get(obj_type, 0) + 1
+
+        self.helper.connector_logger.info(
+            f"Generated STIX bundle with {len(objects)} objects",
+            {"object_types": object_types},
+        )
+
+        return stix_bundle
 
     def _find_existing_misp_event_uuid(self, container: Dict) -> Optional[str]:
         """
@@ -159,170 +150,189 @@ class MispIntelConnector:
         :param container: Container STIX data
         :return: MISP event UUID if at least one valid match found, None otherwise
         """
-        container_id = None
-        try:
-            if not container or "external_references" not in container:
-                return None
-
-            container_id = self.helper.get_attribute_in_extension("id", container)
-
-            misp_refs = []
-            for ext_ref in container["external_references"]:
-                if ext_ref.get("source_name", "").lower() == "misp" and ext_ref.get(
-                    "external_id"
-                ):
-                    misp_refs.append(ext_ref["external_id"])
-
-            original_misp_refs = misp_refs.copy()
-
-            for misp_ref in misp_refs.copy():
-                # Check if the external_id still exists in MISP.
-                if not self.api.get_event_by_uuid(misp_ref):
-                    misp_refs.remove(misp_ref)
-
-            if not misp_refs:
-                if not original_misp_refs:
-                    self.helper.connector_logger.info(
-                        "[MISP-TO-MISP] No MISP external reference found for container",
-                        {"container_id": container_id},
-                    )
-                else:
-                    self.helper.connector_logger.info(
-                        "[MISP-TO-MISP] MISP external references found for "
-                        "container, but none still exist in MISP",
-                        {
-                            "container_id": container_id,
-                            "misp_refs_count": len(original_misp_refs),
-                            "misp_refs": original_misp_refs,
-                        },
-                    )
-                return None
-
-            if len(misp_refs) == 1:
-                self.helper.connector_logger.info(
-                    "[MISP-TO-MISP] Found existing MISP external reference",
-                    {
-                        "container_id": container_id,
-                        "misp_event_uuid": misp_refs[0],
-                    },
-                )
-
-            if len(misp_refs) > 1:
-                self.helper.connector_logger.warning(
-                    "[MISP-TO-MISP] Multiple MISP external references found, "
-                    "taking the first one",
-                    {
-                        "container_id": container_id,
-                        "misp_event_uuid": misp_refs[0],
-                        "misp_refs_count": len(misp_refs),
-                        "misp_refs": misp_refs,
-                    },
-                )
-
-            return misp_refs[0]
-
-        except Exception as e:
-            self.helper.connector_logger.warning(
-                f"[MISP-TO-MISP] Could not check external references: {str(e)}",
-                {"container_id": container_id},
-            )
+        if not container or "external_references" not in container:
             return None
+
+        container_id = self.helper.get_attribute_in_extension("id", container)
+
+        misp_refs = []
+        for ext_ref in container["external_references"]:
+            if ext_ref.get("source_name", "").lower() == "misp" and ext_ref.get(
+                "external_id"
+            ):
+                misp_refs.append(ext_ref["external_id"])
+
+        original_misp_refs = misp_refs.copy()
+
+        for misp_ref in misp_refs.copy():
+            # Check if the external_id still exists in MISP. A failing lookup
+            # raises: falling back to None would create a duplicate MISP event.
+            if not self.api.get_event_by_uuid(misp_ref):
+                misp_refs.remove(misp_ref)
+
+        if not misp_refs:
+            if not original_misp_refs:
+                self.helper.connector_logger.info(
+                    "[MISP-TO-MISP] No MISP external reference found for container",
+                    {"container_id": container_id},
+                )
+            else:
+                self.helper.connector_logger.info(
+                    "[MISP-TO-MISP] MISP external references found for "
+                    "container, but none still exist in MISP",
+                    {
+                        "container_id": container_id,
+                        "misp_refs_count": len(original_misp_refs),
+                        "misp_refs": original_misp_refs,
+                    },
+                )
+            return None
+
+        if len(misp_refs) == 1:
+            self.helper.connector_logger.info(
+                "[MISP-TO-MISP] Found existing MISP external reference",
+                {
+                    "container_id": container_id,
+                    "misp_event_uuid": misp_refs[0],
+                },
+            )
+
+        if len(misp_refs) > 1:
+            self.helper.connector_logger.warning(
+                "[MISP-TO-MISP] Multiple MISP external references found, "
+                "taking the first one",
+                {
+                    "container_id": container_id,
+                    "misp_event_uuid": misp_refs[0],
+                    "misp_refs_count": len(misp_refs),
+                    "misp_refs": misp_refs,
+                },
+            )
+
+        return misp_refs[0]
 
     def _create_misp_event(self, container_data: Dict) -> Optional[Dict]:
         """
         Create a MISP event from an OpenCTI container
         :param container_data: Container STIX data
-        :return: Created MISP event data or None
+        :return: Created MISP event data, or None when there is nothing to create
+        :raises Exception: any failure of the creation, to the caller
         """
-        try:
-            container_id = self.helper.get_attribute_in_extension("id", container_data)
+        container_id = self.helper.get_attribute_in_extension("id", container_data)
 
-            # MISP-to-MISP round-trip detection:
-            # Check if this container already has a MISP external reference,
-            # meaning it was originally imported from MISP. If so, update
-            # the existing MISP event instead of creating a duplicate.
-            # _find_existing_misp_event_uuid already verifies the event exists in MISP.
-            if self.config.misp.detect_round_trip:
-                existing_uuid = self._find_existing_misp_event_uuid(container_data)
-                if existing_uuid:
-                    self.helper.connector_logger.info(
-                        "[MISP-TO-MISP] Updating existing MISP event "
-                        "instead of creating a duplicate",
-                        {
+        # MISP-to-MISP round-trip detection:
+        # Check if this container already has a MISP external reference,
+        # meaning it was originally imported from MISP. If so, update
+        # the existing MISP event instead of creating a duplicate.
+        # _find_existing_misp_event_uuid already verifies the event exists in MISP.
+        if self.config.misp.detect_round_trip:
+            existing_uuid = self._find_existing_misp_event_uuid(container_data)
+            if existing_uuid:
+                self.helper.connector_logger.info(
+                    "[MISP-TO-MISP] Updating existing MISP event "
+                    "instead of creating a duplicate",
+                    {
+                        "misp_event_uuid": existing_uuid,
+                        "opencti_id": container_id,
+                    },
+                )
+                updated = self._update_misp_event(container_data, existing_uuid)
+                if not updated:
+                    self.helper.connector_logger.warning(
+                        "[MISP-TO-MISP] Existing MISP event was not updated",
+                        meta={
                             "misp_event_uuid": existing_uuid,
                             "opencti_id": container_id,
                         },
                     )
-                    updated = self._update_misp_event(container_data, existing_uuid)
-                    if not updated:
-                        self.helper.connector_logger.error(
-                            "[MISP-TO-MISP] Failed to update existing MISP event",
-                            {
-                                "misp_event_uuid": existing_uuid,
-                                "opencti_id": container_id,
-                            },
-                        )
-                    return None
-
-            # Resolve full container with references
-            stix_bundle = self._resolve_container_references(container_data)
-            if not stix_bundle:
                 return None
 
-            # Convert STIX bundle to MISP event format
-            # Pass the container_id as the custom UUID for direct mapping
-            misp_event_data = convert_stix_bundle_to_misp_event(
-                stix_bundle, self.helper, self.config, custom_uuid=container_id
-            )
-            if not misp_event_data:
-                self.helper.connector_logger.error(
-                    f"Failed to convert STIX bundle to MISP event for {container_id}"
-                )
-                return None
+        # Resolve full container with references
+        stix_bundle = self._resolve_container_references(container_data)
+        if not stix_bundle:
+            return None
 
-            # Create event in MISP
-            result = self.api.create_event(misp_event_data)
-            if result:
-                self.helper.connector_logger.info(
-                    "[CREATE] MISP event created",
-                    {
-                        "misp_event_id": result.get("id"),
-                        "misp_event_uuid": result.get("uuid"),
-                        "opencti_id": container_id,
-                    },
-                )
-
-                # Add external reference back to OpenCTI
-                if result.get("id") and result.get("uuid"):
-                    misp_event_url = (
-                        f"{self.config.misp.url}/events/view/{result['id']}"
-                    )
-                    external_reference = self.helper.api.external_reference.create(
-                        source_name="MISP",
-                        external_id=result["uuid"],
-                        url=misp_event_url,
-                        description=f"MISP Event: {misp_event_data.get('info', 'Unknown')}",
-                    )
-
-                    # Add external reference to the container
-                    self.helper.api.stix_domain_object.add_external_reference(
-                        id=container_id,
-                        external_reference_id=external_reference["id"],
-                    )
-
-                    self.helper.connector_logger.info(
-                        f"Added external reference to container {container_id}",
-                        {"misp_url": misp_event_url},
-                    )
-
-                return result
-
-        except Exception as e:
-            self.helper.connector_logger.error(
-                f"Error creating MISP event: {str(e)}",
-                {"trace": traceback.format_exc()},
+        # Convert STIX bundle to MISP event format
+        # Pass the container_id as the custom UUID for direct mapping
+        misp_event_data = convert_stix_bundle_to_misp_event(
+            stix_bundle, self.helper, self.config, custom_uuid=container_id
+        )
+        if not misp_event_data:
+            self.helper.connector_logger.warning(
+                "No MISP event data from the STIX bundle, nothing to create",
+                meta={"container_id": container_id},
             )
             return None
+
+        # Create event in MISP
+        try:
+            result = self.api.create_event(misp_event_data)
+        except MispApiHandlerError as err:
+            # The MISP event is saved but some steps failed (for example the
+            # publication): link it to the container like a success, then
+            # report the failure.
+            if err.event:
+                try:
+                    self._add_misp_external_reference(
+                        container_id, err.event, misp_event_data
+                    )
+                except Exception as link_err:
+                    self.helper.connector_logger.warning(
+                        "Could not add the MISP external reference to the "
+                        "container after a partial creation",
+                        meta={"container_id": container_id, "error": str(link_err)},
+                    )
+            raise
+
+        if result:
+            self.helper.connector_logger.info(
+                "[CREATE] MISP event created",
+                {
+                    "misp_event_id": result.get("id"),
+                    "misp_event_uuid": result.get("uuid"),
+                    "opencti_id": container_id,
+                },
+            )
+
+            # Add external reference back to OpenCTI
+            self._add_misp_external_reference(container_id, result, misp_event_data)
+
+            return result
+
+        return None
+
+    def _add_misp_external_reference(
+        self, container_id: str, misp_event: Dict, misp_event_data: Dict
+    ) -> None:
+        """
+        Add an external reference to the MISP event on the OpenCTI container.
+
+        :param container_id: OpenCTI container ID
+        :param misp_event: MISP event as saved in MISP (with its id and uuid)
+        :param misp_event_data: MISP event data sent to MISP (for its info)
+        :return: None
+        """
+        if not (misp_event.get("id") and misp_event.get("uuid")):
+            return
+
+        misp_event_url = f"{self.config.misp.url}/events/view/{misp_event['id']}"
+        external_reference = self.helper.api.external_reference.create(
+            source_name="MISP",
+            external_id=misp_event["uuid"],
+            url=misp_event_url,
+            description=f"MISP Event: {misp_event_data.get('info', 'Unknown')}",
+        )
+
+        # Add external reference to the container
+        self.helper.api.stix_domain_object.add_external_reference(
+            id=container_id,
+            external_reference_id=external_reference["id"],
+        )
+
+        self.helper.connector_logger.info(
+            "Added MISP external reference to container",
+            meta={"container_id": container_id, "misp_url": misp_event_url},
+        )
 
     def _update_misp_event(
         self,
@@ -335,55 +345,58 @@ class MispIntelConnector:
         :param container_data: Container STIX data
         :param misp_event_uuid: UUID of the MISP event to update
         :param tags_to_remove: Event tags of removed markings/report types
-        :return: True if successful, False otherwise
+        :return: True if successful, False when there is nothing to update
+        :raises Exception: any failure of the update, to the caller
         """
-        try:
-            container_id = self.helper.get_attribute_in_extension("id", container_data)
+        container_id = self.helper.get_attribute_in_extension("id", container_data)
 
-            # Resolve full container with references
-            stix_bundle = self._resolve_container_references(container_data)
-            if not stix_bundle:
-                return False
-
-            # Convert STIX bundle to MISP event format. Use the UUID of the
-            # event being updated, which differs from the container id in
-            # MISP-to-MISP round-trip mode: the description report UUID derives
-            # from it, so the report always belongs to the updated event.
-            misp_event_data = convert_stix_bundle_to_misp_event(
-                stix_bundle, self.helper, self.config, custom_uuid=misp_event_uuid
-            )
-            if not misp_event_data:
-                self.helper.connector_logger.error(
-                    f"Failed to convert STIX bundle to MISP event for {container_id}"
-                )
-                return False
-
-            # Update event in MISP
-            result = self.api.update_event(
-                misp_event_uuid, misp_event_data, tags_to_remove=tags_to_remove
-            )
-            if result:
-                self.helper.connector_logger.info(
-                    "[UPDATE] MISP event updated",
-                    {"misp_event_uuid": misp_event_uuid, "opencti_id": container_id},
-                )
-                return True
-
+        # Resolve full container with references
+        stix_bundle = self._resolve_container_references(container_data)
+        if not stix_bundle:
             return False
 
-        except Exception as e:
-            self.helper.connector_logger.error(
-                f"Error updating MISP event: {str(e)}",
-                {"trace": traceback.format_exc()},
+        # Convert STIX bundle to MISP event format. Use the UUID of the
+        # event being updated, which differs from the container id in
+        # MISP-to-MISP round-trip mode: the description report UUID derives
+        # from it, so the report always belongs to the updated event.
+        misp_event_data = convert_stix_bundle_to_misp_event(
+            stix_bundle, self.helper, self.config, custom_uuid=misp_event_uuid
+        )
+        if not misp_event_data:
+            self.helper.connector_logger.warning(
+                "No MISP event data from the STIX bundle, nothing to update",
+                meta={"container_id": container_id},
             )
             return False
 
-    def _resolve_removed_event_tags(self, removed: Optional[Dict]) -> List[str]:
+        # Update event in MISP
+        result = self.api.update_event(
+            misp_event_uuid, misp_event_data, tags_to_remove=tags_to_remove
+        )
+        if result:
+            self.helper.connector_logger.info(
+                "[UPDATE] MISP event updated",
+                {"misp_event_uuid": misp_event_uuid, "opencti_id": container_id},
+            )
+            return True
+
+        return False
+
+    def _resolve_removed_event_tags(
+        self,
+        removed: Optional[Dict],
+        errors: Optional[List[Exception]] = None,
+    ) -> List[str]:
         """
         Convert the markings and report types removed from a container to
         the MISP event tags they were converted to.
 
+        A marking that cannot be read is skipped with a warning: the update goes
+        on without its tag. The error is appended to ``errors`` so that the
+        caller can report it once the update is done.
+
         :param removed: Removed values, as returned by get_removed_container_values()
+        :param errors: Optional list that collects the errors of the skipped markings
         :return: Sorted list of MISP tag names
         """
         if not removed:
@@ -394,11 +407,13 @@ class MispIntelConnector:
         for marking_id in removed.get("object_marking_refs", []):
             try:
                 marking = self.helper.api.marking_definition.read(id=marking_id)
-            except Exception as e:
+            except Exception as err:
                 self.helper.connector_logger.warning(
-                    f"Could not read removed marking definition: {str(e)}",
-                    {"marking_id": marking_id},
+                    "Could not read removed marking definition",
+                    meta={"marking_id": marking_id, "error": str(err)},
                 )
+                if errors is not None:
+                    errors.append(err)
                 continue
             if not marking:
                 continue
@@ -425,92 +440,131 @@ class MispIntelConnector:
         In case 2, we need to remove the external reference since the container still exists.
 
         :param container_id: OpenCTI container ID (which is also the MISP event UUID)
-        :return: True if successful, False otherwise
+        :return: True if deleted, False when MISP did not delete the event
+            (not found, already deleted or refused by MISP)
+        :raises MispApiHandlerError: when the external reference of an existing
+            container could not be removed. The MISP event is deleted first, then
+            the error is raised (``from`` the original one).
+        :raises Exception: any failure of the MISP deletion, to the caller (it
+            takes precedence over a failed reference removal)
         """
+        # Check if the container still exists in OpenCTI
+        # If it does, it means the "delete" is due to filter change, not actual deletion
+        container = None
         try:
-            # Check if the container still exists in OpenCTI
-            # If it does, it means the "delete" is due to filter change, not actual deletion
-            try:
-                container = self.helper.api.stix_domain_object.read(id=container_id)
-                if container:
-                    # Container still exists - remove the external reference
-                    self.helper.connector_logger.info(
-                        "[DELETE] Container still exists in OpenCTI, removing external reference",
-                        {"container_id": container_id},
-                    )
-
-                    if "externalReferences" in container:
-                        # Look for the MISP external reference
-                        for ext_ref_edge in container["externalReferences"]["edges"]:
-                            ext_ref = ext_ref_edge["node"]
-                            # Check if this is a MISP reference
-                            if (
-                                ext_ref.get("source_name") == "MISP"
-                                or (
-                                    ext_ref.get("url")
-                                    and f"{self.config.misp.url}/events/view/"
-                                    in ext_ref.get("url", "")
-                                )
-                                or ext_ref.get("external_id") == container_id
-                            ):
-                                # Remove this external reference from the container
-                                self.helper.api.stix_domain_object.remove_external_reference(
-                                    id=container_id, external_reference_id=ext_ref["id"]
-                                )
-                                self.helper.connector_logger.info(
-                                    "[DELETE] Removed external reference from OpenCTI container",
-                                    {
-                                        "container_id": container_id,
-                                        "external_ref_id": ext_ref["id"],
-                                    },
-                                )
-                                break
-                else:
-                    # Container doesn't exist - it was actually deleted
-                    self.helper.connector_logger.info(
-                        "[DELETE] Container was deleted from OpenCTI",
-                        {"container_id": container_id},
-                    )
-            except Exception as e:
-                # If we can't read the container, assume it was deleted
+            container = self.helper.api.stix_domain_object.read(id=container_id)
+        except Exception as err:
+            # If we can't read the container, assume it was deleted and go on
+            # with the deletion of the MISP event
+            self.helper.connector_logger.warning(
+                "[DELETE] Could not read the container, assuming it was deleted",
+                meta={"container_id": container_id, "error": str(err)},
+            )
+        else:
+            if not container:
+                # Container doesn't exist - it was actually deleted
                 self.helper.connector_logger.info(
-                    f"[DELETE] Could not read container (likely deleted): {str(e)}",
+                    "[DELETE] Container was deleted from OpenCTI",
                     {"container_id": container_id},
                 )
 
-            # Delete the MISP event using container_id as the UUID
-            # Use hard_delete setting from configuration
-            result = self.api.delete_event(
-                container_id, hard=self.config.misp.hard_delete
+        # A failure on a container that exists is not hidden: the MISP event is
+        # deleted anyway, then the error is raised
+        reference_error: Optional[Exception] = None
+        if container:
+            try:
+                self._remove_misp_external_reference(container, container_id)
+            except Exception as err:
+                self.helper.connector_logger.warning(
+                    "[DELETE] Could not remove the MISP external reference from "
+                    "the container",
+                    meta={"container_id": container_id, "error": str(err)},
+                )
+                reference_error = err
+
+        # Delete the MISP event using container_id as the UUID
+        # Use hard_delete setting from configuration
+        result = self.api.delete_event(container_id, hard=self.config.misp.hard_delete)
+        if result:
+            delete_type = (
+                "hard deleted"
+                if self.config.misp.hard_delete
+                else "soft deleted (blocklisted)"
             )
+            self.helper.connector_logger.info(
+                f"[DELETE] MISP event {delete_type}",
+                {
+                    "container_id": container_id,
+                    "misp_event_uuid": container_id,
+                    "hard_delete": self.config.misp.hard_delete,
+                },
+            )
+        else:
+            self.helper.connector_logger.warning(
+                "[DELETE] MISP event not deleted: not found, already deleted "
+                "or refused by MISP",
+                meta={"container_id": container_id},
+            )
+
+        if reference_error is not None:
             if result:
-                delete_type = (
-                    "hard deleted"
-                    if self.config.misp.hard_delete
-                    else "soft deleted (blocklisted)"
+                prefix = "MISP event deleted but removing"
+            else:
+                prefix = (
+                    "MISP event not deleted (not found, already deleted or "
+                    "refused) and removing"
+                )
+            raise MispApiHandlerError(
+                f"{prefix} its external reference from the container failed: "
+                f"{str(reference_error)}"
+            ) from reference_error
+
+        return bool(result)
+
+    def _remove_misp_external_reference(
+        self, container: Dict, container_id: str
+    ) -> None:
+        """
+        Remove the MISP external reference from a container that still exists.
+
+        :param container: Container read from OpenCTI
+        :param container_id: OpenCTI container ID (which is also the MISP event UUID)
+        :raises Exception: any failure of the removal, to the caller
+        """
+        # Container still exists - remove the external reference
+        self.helper.connector_logger.info(
+            "[DELETE] Container still exists in OpenCTI, removing external reference",
+            {"container_id": container_id},
+        )
+
+        # pycti returns a list of nodes, the GraphQL format uses edges/node
+        ext_refs = container.get("externalReferences")
+        if not ext_refs:
+            return
+        if isinstance(ext_refs, dict):
+            ext_refs = [edge["node"] for edge in ext_refs.get("edges", [])]
+
+        # Look for this connector's own MISP external reference: the MISP event
+        # was created with the container ID as UUID, so its reference has the
+        # container ID as external_id. Other MISP references (for example the
+        # ones of the MISP import connector) must be left alone.
+        for ext_ref in ext_refs:
+            if (
+                ext_ref.get("source_name") == "MISP"
+                and ext_ref.get("external_id") == container_id
+            ):
+                # Remove this external reference from the container
+                self.helper.api.stix_domain_object.remove_external_reference(
+                    id=container_id, external_reference_id=ext_ref["id"]
                 )
                 self.helper.connector_logger.info(
-                    f"[DELETE] MISP event {delete_type}",
+                    "[DELETE] Removed external reference from OpenCTI container",
                     {
                         "container_id": container_id,
-                        "misp_event_uuid": container_id,
-                        "hard_delete": self.config.misp.hard_delete,
+                        "external_ref_id": ext_ref["id"],
                     },
                 )
-                return True
-            else:
-                self.helper.connector_logger.warning(
-                    "[DELETE] MISP event not found or already deleted",
-                    {"container_id": container_id},
-                )
-                return False
-
-        except Exception as e:
-            self.helper.connector_logger.error(
-                f"Error deleting MISP event: {str(e)}",
-                {"container_id": container_id, "trace": traceback.format_exc()},
-            )
-            return False
+                break
 
     def _worker_process_queue(self) -> None:
         """
@@ -520,6 +574,8 @@ class MispIntelConnector:
         self.helper.connector_logger.info("Worker thread started")
 
         while not self.stop_worker.is_set():
+            event_type = None
+            container_id = None
             try:
                 # Get item from queue with timeout to check stop signal
                 try:
@@ -558,13 +614,25 @@ class MispIntelConnector:
                         existing_event = self.api.get_event_by_uuid(misp_event_uuid)
 
                     if existing_event:
-                        tags_to_remove = self._resolve_removed_event_tags(removed)
+                        tag_errors: List[Exception] = []
+                        tags_to_remove = self._resolve_removed_event_tags(
+                            removed, tag_errors
+                        )
                         if tags_to_remove:
                             self._update_misp_event(
                                 container_data, misp_event_uuid, tags_to_remove
                             )
                         else:
                             self._update_misp_event(container_data, misp_event_uuid)
+
+                        # The update ran without the tags of the markings that
+                        # could not be read: report it now that it is done
+                        if tag_errors:
+                            raise MispApiHandlerError(
+                                "MISP event update incomplete: could not read "
+                                f"{len(tag_errors)} removed marking definition(s), "
+                                f"their tags were not removed: {tag_errors[0]}"
+                            ) from tag_errors[0]
                     else:
                         # If no existing event, create a new one
                         self.helper.connector_logger.info(
@@ -575,15 +643,24 @@ class MispIntelConnector:
                 # Mark task as done
                 self.work_queue.task_done()
 
-            except Exception as e:
+            except Exception as err:
+                # Top-level handler of the worker thread: every failure of an
+                # event ends here, with its original message. It must not
+                # raise, otherwise the thread dies and queued events are lost.
+                # error() also logs the traceback.
                 self.helper.connector_logger.error(
-                    f"Worker thread error: {str(e)}",
-                    {"trace": traceback.format_exc()},
+                    "Failed to process queued event",
+                    meta={
+                        "event_type": event_type,
+                        "container_id": container_id,
+                        "error": str(err),
+                    },
                 )
                 # Continue processing even if one item fails
                 try:
                     self.work_queue.task_done()
-                except:
+                except ValueError:
+                    # task_done() was already called for this item
                     pass
 
         self.helper.connector_logger.info("Worker thread stopped")
@@ -598,10 +675,13 @@ class MispIntelConnector:
         :param msg: SSE Event object from pycti stream
         :return: None
         """
-        # Log that we received a message
-        self.helper.connector_logger.info("Stream message received")
+        event_type = None
+        container_id = None
 
         try:
+            # Log that we received a message
+            self.helper.connector_logger.info("Stream message received")
+
             # Parse SSE Event object
             # msg has attributes: data (JSON string), id, event (create/update/delete)
             import json
@@ -693,10 +773,18 @@ class MispIntelConnector:
                         {"queue_size": self.work_queue.qsize()},
                     )
 
-        except Exception as e:
+        except Exception as err:
+            # Top-level handler of the stream callback: every failure of a
+            # message ends here, with its original message. It must not raise:
+            # pycti would stop the whole connector and replay the message on
+            # restart. error() also logs the traceback.
             self.helper.connector_logger.error(
-                f"Error processing message: {str(e)}",
-                {"trace": traceback.format_exc()},
+                "Failed to process stream message",
+                meta={
+                    "event_type": event_type,
+                    "container_id": container_id,
+                    "error": str(err),
+                },
             )
 
     def start(self) -> None:
@@ -734,7 +822,7 @@ class MispIntelConnector:
         # Wait for queue to be processed (max 10 seconds)
         try:
             self.work_queue.join()
-        except:
+        except Exception:
             pass
 
         # Wait for worker thread to stop
