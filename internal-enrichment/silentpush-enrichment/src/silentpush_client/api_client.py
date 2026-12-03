@@ -53,7 +53,7 @@ class SilentpushClient:
         try:
             method = "POST" if payload else "GET"
             response = self.session.request(
-                method, api_url, json=payload, verify=self.verify, timeout=(10, 30)
+                method, api_url, json=payload, verify=self.verify, timeout=(10, 60)
             )
             self.helper.connector_logger.info(
                 f"[API] HTTP {method} request",
@@ -109,7 +109,7 @@ class SilentpushClient:
         for attempt in range(1, 11):
             self.helper.connector_logger.debug(f"attempt {attempt} job '{job_id}'")
             response = self._request_data(
-                f"{self.base_url}job/{job_id}?max_wait={attempt * 3}"
+                f"{self.base_url}job/{job_id}/?max_wait={attempt * 3}"
             )
             records = (response or {}).get("records", []) or []
             if records:

@@ -93,8 +93,8 @@ class IPEnricher(Enricher):
         Main enrichment pipeline for IPv4 and IPv6.
         Fetches SilentPush data, populates enriched_data, and builds all related observables.
         """
-        json_response = self.client.get_enrichment_data(
-            self.API_TYPE, self.ip_without_cidr
+        json_response = (
+            self.client.get_enrichment_data(self.API_TYPE, self.ip_without_cidr) or {}
         )
         ip2asn = json_response.get("ip2asn") or (
             json_response.get("response") or {}

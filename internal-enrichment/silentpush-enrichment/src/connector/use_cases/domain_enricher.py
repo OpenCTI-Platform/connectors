@@ -32,7 +32,9 @@ class DomainEnricher(Enricher):
         """
         Add Registrar enriched data to the octi bundle
         """
-        registrar_name = self.enriched_data.get("domaininfo", {}).get("registrar")
+        registrar_name = (self.enriched_data.get("domaininfo") or {}).get(
+            "registrar"
+        ) or {}
         if not registrar_name:
             return
         registrar = Organization(
@@ -47,7 +49,9 @@ class DomainEnricher(Enricher):
         """
         Add Name Server enriched data to the octi bundle
         """
-        ns_list = self.enriched_data.get("ns_reputation", {}).get("ns_srv_reputation")
+        ns_list = (self.enriched_data.get("ns_reputation") or {}).get(
+            "ns_srv_reputation"
+        ) or {}
         if not ns_list:
             return
         for ns in ns_list:
@@ -109,13 +113,15 @@ class DomainEnricher(Enricher):
         """
         Extract all boolean flags and return (value, color).
         """
-        host_flags = self.enriched_data.get("host_flags", [{}])[0]
-        ns_changes = self.enriched_data.get("nschanges", {})
-        ns_reputation = self.enriched_data.get("ns_reputation", {})
-        domain_urls = self.enriched_data.get("domain_urls", {}).get(
-            "results_summary", {}
-        )
-        domain_info = self.enriched_data.get("domaininfo", {})
+        host_flags = (self.enriched_data.get("host_flags") or [{}])[0]
+        ns_changes = (self.enriched_data.get("nschanges", {}) or {}).get(
+            "results_summary"
+        ) or {}
+        ns_reputation = self.enriched_data.get("ns_reputation") or {}
+        domain_urls = (self.enriched_data.get("domain_urls") or {}).get(
+            "results_summary"
+        ) or {}
+        domain_info = self.enriched_data.get("domaininfo") or {}
 
         return {
             "alexa_top10k": (domain_urls.get("alexa_top10k"), "#4caf50"),
@@ -230,8 +236,11 @@ class DomainEnricher(Enricher):
         """
         Enrich a Domain-Name or Hostname
         """
-        self.enriched_data = self.client.get_enrichment_data(
-            self.API_TYPE, self.stix_entity.get("value")
+        self.enriched_data = (
+            self.client.get_enrichment_data(
+                self.API_TYPE, self.stix_entity.get("value")
+            )
+            or {}
         )
         self.webscan_data = self.client.get_webscan(self.stix_entity.get("value"))
         self.helper.connector_logger.debug(
