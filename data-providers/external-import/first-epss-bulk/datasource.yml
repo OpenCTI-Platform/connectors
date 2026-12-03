@@ -1,20 +1,22 @@
-schema_version: 3
+schema_version: 4
 connector:
   name: first-epss-bulk
   path: external-import/first-epss-bulk
-  data_source: FIRST EPSS (Exploit Prediction Scoring System) daily scores file, hosted by Cyentia / Empirical Security
+  data_source: FIRST EPSS (Exploit Prediction Scoring System), daily bulk CSV published by Cyentia / Empirical Security
   provider_class: FirstEpssBulkStixDataProvider
   summary: >-
-    Downloads the gzipped EPSS scores CSV of the current UTC day and updates the
-    vulnerability objects already present in OpenCTI with their EPSS score and
-    percentile (custom properties x_opencti_epss_score / x_opencti_epss_percentile).
+    Downloads the daily gzipped EPSS CSV (one row per CVE with its EPSS score and
+    percentile) and re-emits, for each CVE already present as a Vulnerability in
+    OpenCTI, a vulnerability carrying x_opencti_epss_score and
+    x_opencti_epss_percentile.
 
 manifest:
   title: FIRST EPSS Bulk
   deprecated: false
   deprecation_note: >-
-    Not deprecated in the manifest, but README.md:7 warns that this connector is not the
-    recommended way and advises the internal-enrichment FIRST EPSS connector instead.
+    Not deprecated in the manifest, but README.md:7 warns that this connector is not
+    the recommended way and advises using the internal enrichment connector for
+    FIRST EPSS instead.
   license_type: Free
   use_cases: [Vulnerability & Exploit Awareness]
   solution_categories: [Threat Intelligence Feed]
@@ -29,51 +31,91 @@ access_category:
   lookup_by_id_reference: null
   refresh: |
     One file per day, named epss_scores-YYYY-MM-DD.csv.gz; the connector computes the
-    name from the current UTC date at each run (src/connector/client_api.py:36-37) and
-    runs every CONNECTOR_DURATION_PERIOD (PT24H in src/config.yml.sample:11,
-    scheduled at src/connector/connector.py:37-40). It only ever fetches today's file:
-    no catch-up of missed days, and a run on the same day re-downloads the same file.
-    No ETag / Last-Modified check; the first line of the file (a "#" comment holding
-    the model version and score date, per https://www.first.org/epss/data) is skipped
-    without being read (src/connector/client_api.py:42-43). Payload is the whole
-    scored CVE corpus, gzipped; its size is not stated in the code.
+    name from the current UTC date (src/connector/client_api.py:36-37) and runs every
+    CONNECTOR_DURATION_PERIOD (PT24H by default, src/config.yml.sample:11,
+    src/connector/connector.py:37-40). Each file is a full snapshot of all scored CVEs
+    (not a delta), so a new day's file supersedes the previous one. The file name
+    itself carries the version (the score date); the first line of the file is a
+    comment with the model version and score date, skipped without being read
+    (src/connector/client_api.py:43). No ETag / Last-Modified check in the code.
+    Payload size is not stated in the code nor on the vendor data page (open question).
   rationale: |
-    The URL is built by the connector from a date: "{FIRST_EPSS_API_BASE_URL}/epss_scores-{utc_date}.csv.gz"
-    (src/connector/client_api.py:36-38), one file per day, which is the partitioned_files
-    pattern (EPSS daily file is the reference example). Each file is a full snapshot of
-    all CVE scores, so only the latest partition matters. The EPSS API
-    (https://api.first.org/epss/, documented at https://www.first.org/epss/data) can
-    return the score of one CVE, but no such call exists in this connector's code.
+    The URL is computed per day: "{api_base_url}/epss_scores-{utc_date}.csv.gz"
+    (src/connector/client_api.py:36-38); each daily file is a distinct partition
+    fetched once per run. The whole CSV is parsed into a dict keyed by CVE id
+    (src/connector/client_api.py:41-52). No per-CVE call exists in the code: the
+    source offers one (FIRST EPSS API, https://api.first.org/data/v1/epss?cve=...,
+    documented at https://api.first.org/epss/) but the connector never defines or calls it.
 
 client:
   library: requests
-  library_version: unknown (not pinned; transitive dependency of pycti==7.261127.0, src/requirements.txt:1)
+  library_version: unknown
   wrapper: "src/connector/client_api.py:12"
-  retries: "none; errors are logged and None is returned (src/connector/client_api.py:55-66)"
-  timeouts: "none; session.get without timeout (src/connector/client_api.py:38)"
+  retries: none (single session.get, errors logged and None returned, src/connector/client_api.py:38,55-66)
+  timeouts: none (no timeout argument, src/connector/client_api.py:38)
   rate_limiting: none
-  proxy: "none configured in code (requests honours HTTP(S)_PROXY environment variables by default)"
-  ssl_verification: "requests default (verify=True), not configurable"
+  proxy: none configured in code (requests default honours HTTP(S)_PROXY env variables)
+  ssl_verification: default (verify=True, not configurable)
   references:
     - "src/connector/client_api.py:25"
     - "src/connector/client_api.py:38"
-    - "src/connector/connector.py:140"
+    - "src/requirements.txt:1"
 
 authentication:
   mechanism: none
-  details: "Empty header dict set on the session (src/connector/client_api.py:24-26); the file is public."
+  details: null
   secret_settings: []
-  references: ["src/connector/client_api.py:24"]
+  references: ["src/connector/client_api.py:24-26"]
+
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: >-
+    No formal license stated. Free, no registration; attribution requested (not
+    required) when EPSS data is used in publications or products (FIRST EPSS FAQ).
+    Commercial use not addressed.
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: '"Public Data: EPSS data is publicly available"'
+      reference: "README.md:189"
+    - source: settings
+      statement: Only setting for the source is FIRST_EPSS_API_BASE_URL; no API key or plan setting
+      reference: "src/connector/config_variables.py:55-62"
+    - source: code
+      statement: No authentication header, empty headers dict
+      reference: "src/connector/client_api.py:24-26"
+    - source: vendor_page
+      statement: EPSS "makes the data freely and openly accessible" via CSV and API; scores "published freely to the community"
+      reference: https://www.first.org/epss/
+    - source: vendor_page
+      statement: Daily CSV published freely, no registration required; no license or terms section
+      reference: https://www.first.org/epss/data
+    - source: vendor_page
+      statement: '"EPSS scores are published freely via CSV download and API with no registration required." "Attribution is requested when EPSS data is used in publications or products."'
+      reference: https://www.first.org/epss/faq
+  pricing_url: null
+  terms_url: https://www.first.org/epss/faq
+  rationale: |
+    The manifest, the README, the code (no credentials) and the vendor pages all agree:
+    the EPSS daily files are free and require no registration. No paid tier exists for
+    this dataset. The only stated term is a requested attribution.
 
 settings:
   - name: FIRST_EPSS_API_BASE_URL
     default: https://epss.cyentia.com
-    purpose: Base URL of the daily scores files; the file name is appended
-    reference: "src/connector/config_variables.py:55"
+    purpose: Base URL of the daily EPSS file host; the file name epss_scores-YYYY-MM-DD.csv.gz is appended
+    reference: "src/connector/config_variables.py:55-62"
   - name: CONNECTOR_DURATION_PERIOD
-    default: "PT24H (config.yml.sample / docker-compose.yml; no default in code)"
-    purpose: Interval between runs (one download per run)
-    reference: "src/connector/config_variables.py:48"
+    default: PT24H (config.yml.sample / docker-compose; no default in code)
+    purpose: Interval between runs (schedule_iso)
+    reference: "src/connector/config_variables.py:48-52"
 
 endpoints:
   count: 1
@@ -82,29 +124,35 @@ endpoints:
       method: GET
       url: "{FIRST_EPSS_API_BASE_URL}/epss_scores-{YYYY-MM-DD}.csv.gz"
       parameters:
-        - "YYYY-MM-DD: current UTC date, in the path (src/connector/client_api.py:36)"
+        - "YYYY-MM-DD: current UTC date, in the path (src/connector/client_api.py:36-37)"
       pagination: none
-      purpose: Download the full EPSS scores snapshot of the current UTC day
+      purpose: Download the full EPSS snapshot of the current UTC day
       access_pattern: partitioned_files
-      called_from: ["src/connector/client_api.py:38", "src/connector/connector.py:140"]
+      called_from:
+        - "src/connector/connector.py:140"
+        - "src/connector/client_api.py:38"
       response:
         format: compressed
         description: |
-          Gzip-compressed CSV (src/connector/client_api.py:41). First line is a comment
-          (skipped, src/connector/client_api.py:43), then a header line "cve,epss,percentile"
-          and one row per CVE. The connector reads cve, epss and percentile and builds a
-          dict {cve: {"epss": float, "percentile": float}} (src/connector/client_api.py:45-52).
+          Gzip-compressed CSV. First line is a '#' comment (model_version, score_date),
+          skipped by next(f) (src/connector/client_api.py:43). Then a header
+          cve,epss,percentile and one row per CVE. The connector reads cve, epss and
+          percentile into {cve: {"epss": float, "percentile": float}}
+          (src/connector/client_api.py:45-52).
         schema: |
-          #model_version:...,score_date:...
+          #model_version:v2025.03.14,score_date:2026-12-03T00:00:00+0000
           cve,epss,percentile
-          CVE-2024-0001,0.00043,0.0812
+          CVE-1999-0001,0.01141,0.77846
         existing_model: null
       data_types:
         - type: vulnerability
           condition: >-
-            Only for CVE ids matching ^CVE-\d{4}-\d{4,7}$ that already exist as vulnerabilities
-            in OpenCTI (listed via helper.api.vulnerability.list, src/connector/connector.py:48, 141, 69-71)
-          built_at: ["src/connector/connector.py:72", "src/connector/converter_to_stix.py:41"]
+            Only for CVE ids that already exist as Vulnerability in OpenCTI
+            (helper.api.vulnerability.list, src/connector/connector.py:48-51) and match
+            ^CVE-\d{4}-\d{4,7}$ (src/connector/utils.py:13, src/connector/connector.py:71)
+          built_at:
+            - "src/connector/converter_to_stix.py:41"
+            - "src/connector/connector.py:72"
 
 data_types:
   - type: vulnerability
@@ -112,58 +160,51 @@ data_types:
     produced: true
     endpoints: [1]
 data_types_notes: |
-  Manifest and code agree: only vulnerability objects are produced, with name and the
-  custom properties x_opencti_epss_score / x_opencti_epss_percentile
-  (src/connector/converter_to_stix.py:41-49). They are partial updates of existing
-  vulnerabilities: the set of CVEs comes from the OpenCTI platform itself
-  (src/connector/connector.py:42-52, 141), not from the source. The "FIRST EPSS"
-  author identity (src/connector/converter_to_stix.py:25) is left out as usual.
+  No mismatch: the manifest declares Vulnerability updates and the code builds only
+  stix2.Vulnerability objects (name + custom properties x_opencti_epss_score and
+  x_opencti_epss_percentile, src/connector/converter_to_stix.py:41-49). The author
+  identity "FIRST EPSS" (src/connector/converter_to_stix.py:25) is left out as per
+  convention. The set of vulnerabilities emitted depends on an OpenCTI platform read
+  (src/connector/connector.py:48), not only on the source: the connector never creates
+  vulnerabilities absent from OpenCTI.
 
 state:
   stored: >-
-    {"last_run": <int unix timestamp of the run start>} (src/connector/connector.py:154-158);
-    read and logged (src/connector/connector.py:113-126) but never used to choose what to fetch.
-  references: ["src/connector/connector.py:113", "src/connector/connector.py:158"]
+    {"last_run": <int unix timestamp of the run start>} (src/connector/connector.py:155-158);
+    read and logged only (src/connector/connector.py:113-131), never used to choose the file.
+  references:
+    - "src/connector/connector.py:113"
+    - "src/connector/connector.py:155-158"
 
 stix_data_provider:
   cursor:
     type: date
     rationale: |
-      Files are partitioned by day and each one is a full snapshot. Storing the score date
-      of the last file imported lets poll_new_ids skip a file already imported (today the
-      connector re-imports the same file if run twice a day) and wait when today's file is
-      not published yet. Only the latest available date needs importing.
+      The source is partitioned by day; the natural cursor is the score date of the
+      last daily file imported (e.g. "2026-12-03"). Each file is a full snapshot, so
+      there is no need to replay missed days: only the latest available file matters.
   poll_new_ids:
-    endpoints: [1]
-    id_field: "file date (YYYY-MM-DD), i.e. the score_date of the partition"
+    endpoints: []
+    id_field: score date (YYYY-MM-DD) used in the file name
     next_cursor: |
-      If the cursor is before today's UTC date, return [today] (or the latest date available)
-      as the only id and today as the next cursor; otherwise return no id and keep the cursor.
-      Availability of today's file is not checked by the current code (a missing file ends
-      in an error, see contract_gaps); it would require a HEAD/GET of endpoint 1 or
-      tolerating a 404 in extract.
+      Compute today's UTC date (or the latest published date). If it is later than the
+      cursor, return [that date] as the only id and the same date as next cursor; else
+      return no id and keep the cursor. No network call is needed to list ids unless
+      the provider checks that the file is published (e.g. HEAD, or fall back to
+      yesterday on 404).
   extract:
     endpoints: [1]
     description: |
-      GET {FIRST_EPSS_API_BASE_URL}/epss_scores-{id}.csv.gz, gunzip, parse the comment line
-      (model version, score date) and the CSV rows.
+      Download {FIRST_EPSS_API_BASE_URL}/epss_scores-{id}.csv.gz, gunzip, parse the
+      comment line (model_version, score_date) and the CSV rows.
   native_data_model: |
-    EpssDailyScores(score_date: date, model_version: str | None,
-                    scores: list[EpssScore(cve: str, epss: float, percentile: float)])
+    EpssDailyFile(score_date: date, model_version: str | None,
+                  scores: list[EpssScore(cve: str, epss: float, percentile: float)])
   contract_gaps:
-    - >-
-      One id is a whole daily file covering every scored CVE; per-CVE ids are not practical
-      since there is no per-CVE call in the code (the EPSS API at api.first.org would allow it
-      but is not used).
-    - >-
-      The transform is not pure today: it keeps only the CVEs already present in OpenCTI, fetched
-      from the platform (src/connector/connector.py:141, 69-71). The rewrite must either emit
-      vulnerabilities for every CVE in the file (creating new ones) or keep a platform lookup
-      outside the provider.
-    - >-
-      The file name uses the current UTC date (src/connector/client_api.py:36); if it is not yet
-      published, request_data returns None and epss_data.get raises at src/connector/connector.py:70,
-      caught at src/connector/connector.py:179: no state is saved and the work is not marked processed.
+    - One id is a whole daily snapshot of every scored CVE (hundreds of thousands of rows), not a single element; the per-CVE API (api.first.org/data/v1/epss?cve=) exists but is not used.
+    - The current connector filters rows against the vulnerabilities already in OpenCTI (src/connector/connector.py:48-51,69-71); this platform read cannot live in the pure transform step and must move to the generic connector, or the provider must emit every CVE (which would create vulnerabilities not yet in OpenCTI).
+    - Each daily file supersedes the previous one; missed days need not be replayed.
+    - The date is taken from the local UTC clock; if today's file is not yet published the download fails (src/connector/client_api.py:36-39).
 
 documentation:
   urls:
@@ -173,25 +214,31 @@ documentation:
       access: public
       is_api_documentation: false
     - url: https://www.first.org/epss/data
-      found_in: "linked from https://www.first.org/epss/ (not in the connector)"
+      found_in: "linked from https://www.first.org/epss/"
       reachable: true
       access: public
       is_api_documentation: true
-    - url: https://api.first.org/epss/
-      found_in: "linked from https://www.first.org/epss/data (not in the connector)"
-      reachable: not_checked
+    - url: https://www.first.org/epss/faq
+      found_in: "linked from https://www.first.org/epss/"
+      reachable: true
       access: public
       is_api_documentation: false
+    - url: https://api.first.org/epss/
+      found_in: "linked from https://www.first.org/epss/"
+      reachable: true
+      access: public
+      is_api_documentation: true
   notes: |
-    https://www.first.org/epss/data documents the daily CSV (columns cve, epss, percentile,
-    "#" comment line with model version and publish date from EPSS v2) and recommends
-    https://epss.empiricalsecurity.com/epss_scores-current.csv.gz, which redirects. It does not
-    document the dated epss_scores-YYYY-MM-DD.csv.gz naming nor the epss.cyentia.com host used by
-    the connector. The FIRST EPSS API supports per-CVE lookups but is not used here.
+    https://www.first.org/epss/data documents the bulk files (gzip CSV, '#' comment line
+    since EPSS v2, history in github.com/empiricalsec/epss_scores since 2021-04-14) and
+    gives https://epss.empiricalsecurity.com/epss_scores-current.csv.gz as the current
+    stable URL (redirecting). https://api.first.org/epss/ documents the per-CVE API
+    (cve=, date=), not used by this connector. Endpoint URLs were not fetched.
 
 open_questions:
-  - Is https://epss.cyentia.com still the canonical host for dated files, or does it redirect to epss.empiricalsecurity.com? (not checked, endpoint not fetched)
-  - At what UTC time is the file of the day published? Runs before that time fail (404) with the current code.
-  - Size of the daily file (compressed and uncompressed), not stated in the code.
-  - Should the rewrite create vulnerabilities for all CVEs of the file, or keep updating only those already in OpenCTI (current behaviour, which needs a platform query)?
-  - Should the comment line (model_version, score_date) be parsed and used as the cursor value instead of the computed UTC date?
+  - The default host epss.cyentia.com is not the host given on the vendor data page (epss.empiricalsecurity.com); does it still serve dated files, or does it redirect (requests follows redirects by default)?
+  - At what UTC time is the daily file published? Runs before that time get a 404 and the run fails without fallback (src/connector/client_api.py:55-66 returns None, then epss_data.get raises at src/connector/connector.py:70, caught at :179, state not updated).
+  - Size of the daily file (compressed and uncompressed) is unknown from the code and the vendor page.
+  - Should the provider emit every CVE in the file (creating vulnerabilities) or keep the "only existing vulnerabilities" filter, which needs an OpenCTI read outside the provider?
+  - Given README.md:7, should this connector be rewritten at all, or retired in favour of the EPSS internal enrichment connector?
+  - requests is not pinned in src/requirements.txt (comes transitively via pycti); its version is unknown.

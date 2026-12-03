@@ -1,4 +1,4 @@
-schema_version: 3
+schema_version: 4
 connector:
   name: misp
   path: external-import/misp
@@ -103,6 +103,52 @@ authentication:
     - "src/connector/settings.py:224-226"
     - "src/connector/connector.py:43"
     - "src/api_client/client.py:127-136"
+
+licensing:
+  model: self_hosted
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: |
+    None needed by the connector. The MISP project site mentions optional commercial
+    support and professional services (https://www.misp-project.org/), not a paid data
+    plan.
+  data_terms: |
+    unknown for the imported events: they belong to whoever shares them on the MISP
+    instance, under the instance's sharing groups, distribution levels and TLP / PAP tags
+    (which the connector maps to markings, src/connector/use_cases/convert_tag.py:108-160).
+    The MISP software is AGPL-3.0-or-later; the MISP knowledge bases (taxonomies,
+    galaxies, warning lists) and object templates are CC0 1.0 or BSD 2-Clause
+    (https://www.misp-project.org/license/).
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; subscription_link "https://www.misp-project.org"'
+      reference: "__metadata__/connector_manifest.json:14"
+    - source: readme
+      statement: 'MISP "is an open-source threat intelligence platform"'
+      reference: "README.md:29"
+    - source: settings
+      statement: "MISP_URL is required with no default (the user's own instance) and MISP_KEY is the instance API key; no plan, edition or quota setting"
+      reference: "src/connector/settings.py:221-226"
+    - source: code
+      statement: "The client talks only to {MISP_URL} through PyMISP; no vendor-hosted endpoint is called"
+      reference: "src/api_client/client.py:127-136"
+    - source: vendor_page
+      statement: '"The software is free to use", "Software released under approved open source licenses"; commercial support and professional services are offered separately'
+      reference: "https://www.misp-project.org/"
+    - source: vendor_page
+      statement: "MISP core is AGPL-3.0-or-later; knowledge bases (taxonomies, galaxies, warning lists) and MISP objects content are CC0 1.0 or BSD 2-Clause; nothing about the license of event data shared on an instance"
+      reference: "https://www.misp-project.org/license/"
+  pricing_url: null
+  terms_url: "https://www.misp-project.org/license/"
+  rationale: |
+    The source is a MISP instance chosen by the user (MISP_URL, no default), an
+    open-source platform (AGPL) the user runs or is given access to; the connector needs
+    no license from a data vendor, only an account and API key on that instance. This is
+    the self_hosted model (MISP is the example given for it). The manifest's "Free" is
+    consistent with it. Access to a community MISP instance run by a third party may come
+    with that community's own membership and sharing rules, which the code cannot tell.
 
 settings:
   - name: MISP_URL
@@ -560,8 +606,13 @@ documentation:
       access: public
       is_api_documentation: true
     - url: "https://www.misp-project.org/"
-      found_in: "README.md:260"
-      reachable: not_checked
+      found_in: "README.md:260; __metadata__/connector_manifest.json:21 (subscription_link)"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: "https://www.misp-project.org/license/"
+      found_in: "not in the connector; license page linked from the footer of https://www.misp-project.org/"
+      reachable: true
       access: public
       is_api_documentation: false
     - url: "https://www.misp-project.org/openapi/"
@@ -573,9 +624,10 @@ documentation:
     The CIRCL automation page (MISP user guide) documents POST /events/restSearch with
     limit, page, timestamp and from, and GET /events/view/{uuid} for one event; it does not
     mention the `order` parameter, which the code calls undocumented
-    (src/api_client/client.py:268). __metadata__/connector_manifest.json:21 also points to
-    https://www.misp-project.org. The OpenAPI page is reachable but its endpoint list is
-    rendered client-side and could not be read.
+    (src/api_client/client.py:268). The OpenAPI page is reachable but its endpoint list is
+    rendered client-side and could not be read. The license page gives the software
+    license (AGPL-3.0-or-later) and the knowledge-base licenses (CC0 1.0 / BSD 2-Clause),
+    not the terms of the event data shared on an instance.
 
 open_questions:
   - "Which exact URLs PyMISP calls when it is instantiated (version check, users/view/me, describeTypes?): they are inside PyMISP 2.5.x, not in the connector."
@@ -587,3 +639,4 @@ open_questions:
   - "Should the manifest declare the additional types (note, location, identity, hostname, phone-number, etc.) and drop the README's mention of Threat Actor, which is never built?"
   - "Does the PyMISP session honor HTTP(S)_PROXY environment variables? No proxy setting exists in the connector."
   - "Retry count and backoff are hard-coded defaults (src/api_client/client.py:85-86): should they become settings?"
+  - "The terms of the imported event data depend on each MISP instance and its sharing communities (sharing groups, distribution levels, TLP / PAP tags): should the provider expose them, beyond the markings already built from tags?"

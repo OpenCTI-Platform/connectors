@@ -1,8 +1,8 @@
-schema_version: 3
+schema_version: 4
 connector:
   name: ransomwarelive
   path: external-import/ransomwarelive
-  data_source: Ransomware.live (free API v2 api.ransomware.live/v2, or API PRO api-pro.ransomware.live)
+  data_source: Ransomware.live (free API v2 api.ransomware.live/v2, or free-with-key API PRO api-pro.ransomware.live)
   provider_class: RansomwareliveStixDataProvider
   summary: >-
     Imports ransomware victims disclosed on leak sites, as tracked by ransomware.live
@@ -33,10 +33,10 @@ access_category:
   refresh: |
     Steady state: the recent-victims feed (endpoint 2 on v2, 5 on PRO) is re-downloaded in full on every
     run, every CONNECTOR_DURATION_PERIOD (default 10 min, src/ransomwarelive/settings.py:49-52,
-    src/ransomwarelive/ransom_conn.py:1113-1117), together with the full group list (endpoint 1/4).
-    The code sends no conditional request (no ETag / If-Modified-Since, src/ransomwarelive_client/api_v2.py:36-40)
-    and reads no version field: what is new is found client-side by filtering on "discovered"
-    (src/ransomwarelive/ransom_conn.py:908-942). Payload size is not visible in the code.
+    src/ransomwarelive/ransom_conn.py:1113-1117), together with the full group list (endpoint 1/4,
+    src/ransomwarelive/ransom_conn.py:874). The code sends no conditional request (no ETag / If-Modified-Since,
+    src/ransomwarelive_client/api_v2.py:36-40) and reads no version field: what is new is found client-side
+    by filtering on "discovered" (src/ransomwarelive/ransom_conn.py:908-942). Payload size is not visible in the code.
     The monthly archive (endpoint 3/6) is only used on the first run when RANSOMWARELIVE_PULL_HISTORY is true,
     each month fetched once (src/ransomwarelive/ransom_conn.py:789-797, 1040-1041); the current month is
     then still incomplete and is not re-fetched later.
@@ -60,14 +60,15 @@ client:
     backoff_jitter=30 (src/ransomwarelive_client/api_v2.py:22-31, src/ransomwarelive_client/protocol.py:3-5);
     a RetryError is turned into RansomwareAPIError (api_v2.py:47-55).
     PRO: BaseClientApi with max_retries=5, backoff_factor=60 (src/ransomwarelive_client/api_pro.py:30-35);
-    the SDK retries on 408/429/500/502/503/504 and honors Retry-After
-    (../../connectors-sdk/connectors_sdk/client/base_client_api.py:117-118).
+    the SDK retries on 408/429/500/502/503/504
+    (../../connectors-sdk/connectors_sdk/client/base_client_api.py:117).
     A RansomwareAPIError aborts the run without updating the state (src/ransomwarelive/ransom_conn.py:1090-1093).
   timeouts: "30 s per request (src/ransomwarelive_client/protocol.py:6, used in api_v2.py:39 and api_pro.py:32)"
   rate_limiting: |
     No client-side throttling: only the retry backoff on 429. The PRO client does not pass rate_limit
     to BaseClientApi (default None, ../../connectors-sdk/connectors_sdk/client/base_client_api.py:79).
-    The public site states API v2 is limited to 1 request/min per endpoint (https://www.ransomware.live/api).
+    The public site states API v2 is limited to 1 request/min per endpoint, and API PRO to
+    500,000 calls/month with fair use (https://www.ransomware.live/api).
   proxy: "none configured (requests honors the standard HTTP(S)_PROXY environment variables)"
   ssl_verification: "always on, not configurable (requests default in api_v2.py:36; BaseClientApi ssl_verify default True, not passed in api_pro.py:30-35)"
   references:
@@ -89,6 +90,55 @@ authentication:
     - "src/ransomwarelive_client/api_pro.py:37-42"
     - "src/ransomwarelive/settings.py:135-138"
     - "src/ransomwarelive/settings.py:192-206"
+
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: false
+  free_tier: |
+    Both offers used by the connector are free. API v2 (default) needs no account nor key, but is limited to
+    1 request/min per endpoint, its victims are delayed compared with PRO, and it is labeled "Personal use only".
+    API PRO is "Free (for ever)" but needs a registration at my.ransomware.live and an API key
+    (RANSOMWARELIVE_API_KEY), 500,000 calls/month with fair use. The connector works with either.
+  paid_offer: "none stated (an \"API PRO+\" tier is announced as coming soon, without pricing; donations are optional)"
+  data_terms: |
+    Ransomware.live Terms & Conditions (no formal data license such as CC): commercial use of the data is
+    prohibited without prior written approval of the owner; redistribution of the data "in whole or in part,
+    as if via an API" and publication of raw data are not allowed; attribution "Source: Ransomware.live" with
+    a link back is required; service provided as-is, no SLA; French law. API v2 is "personal use only, not
+    intended for corporate or business use".
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; subscription_link https://www.ransomware.live'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Describes ransomware.live as a community-maintained feed; explains how to request an API-PRO key from https://www.ransomware.live/api (no price mentioned)"
+      reference: "README.md:3"
+    - source: readme
+      statement: "How to get a ransomware.live API-PRO key: follow the registration/request process"
+      reference: "README.md:20-25"
+    - source: settings
+      statement: "RANSOMWARELIVE_API_KEY optional, required only with the API PRO base URL; default base URL is the keyless API v2"
+      reference: "src/ransomwarelive/settings.py:128-138"
+    - source: code
+      statement: "Author identity contact_information points to https://www.ransomware.live/about#data; no licensing statement in the code"
+      reference: "src/ransomwarelive/converter_to_stix.py:94"
+    - source: vendor_page
+      statement: "API v2: Free, no authentication, 1 req/min per endpoint, personal use only. API PRO: Free (for ever), API key from my.ransomware.live, 500,000 calls/month, fair use, TAXII 2.1 feed PRO only. API PRO+: coming soon."
+      reference: "https://www.ransomware.live/api"
+    - source: vendor_page
+      statement: "The API is free and will remain free; commercial use of the data strictly prohibited without prior written approval; no redistribution as if via an API; attribution required; donations optional, never required for access."
+      reference: "https://www.ransomware.live/t&c"
+  pricing_url: https://www.ransomware.live/api
+  terms_url: https://www.ransomware.live/t&c
+  rationale: |
+    The manifest (Free), the README (keyless v2 by default) and the vendor pages agree: both API v2 and
+    API PRO cost nothing, PRO only requires a free registration and key. No paid plan exists today, so the
+    model is free, not freemium. requires_account / requires_api_key are false because the default
+    configuration (API v2) needs neither; they become true when API PRO is selected. The real constraint is
+    the data terms: commercial use needs written approval and API v2 is personal use only, which matters for
+    OpenCTI deployments in companies (see open questions).
 
 settings:
   - name: RANSOMWARELIVE_API_BASE_URL
@@ -154,8 +204,8 @@ endpoints:
         format: json
         description: |
           Top-level JSON array of group objects (checked in api_v2.py:90-99). Fields read:
-          name (match key with the victim "group", src/ransomwarelive/utils.py:47),
-          description (utils.py:66-72, converter_to_stix.py:645-648), altname (converter_to_stix.py:457),
+          name (match key with the victim "group", src/ransomwarelive/utils.py:36-48),
+          description (utils.py:52-72, converter_to_stix.py:645-648), altname (converter_to_stix.py:457),
           url (converter_to_stix.py:480), locations[].fqdn/slug/title (converter_to_stix.py:491-495, 521-522),
           ttps[].techniques[].technique_id (src/ransomwarelive/ransom_conn.py:278-280).
           These fields also fill the description, aliases and external references of the intrusion-set,
@@ -349,6 +399,8 @@ data_types_notes: |
     and relationship.
   - Sector identities and locations are either built (converter_to_stix.py:365, 272) or exported as is from
     OpenCTI when they already exist (ransom_conn.py:96-104, 208-216): the transform reads the platform.
+  - Relationships attributed-to intrusion-set -> threat-actor and campaign -> intrusion-set are built from two
+    objects already produced from the same victim (ransom_conn.py:458-481).
   - create_ipv4 / create_ipv6 are defined (converter_to_stix.py:155, 178) but never called: no ipv4-addr /
     ipv6-addr is produced.
   - The CONNECTOR_SCOPE default (settings.py:37-48) lists attack-pattern, course-of-action, malware and tool,
@@ -391,7 +443,7 @@ stix_data_provider:
     description: |
       No per-victim endpoint exists in the code (nor in the v2 docs): the victim payload comes only from the
       listings. extract(id) must return the victim record kept in memory by poll_new_ids, plus the matching
-      group entry from endpoint 1/4 (looked up by name, utils.py:46-48), fetched once per poll and cached,
+      group entry from endpoint 1/4 (looked up by name, utils.py:36-48), fetched once per poll and cached,
       since the transform needs the group description, altname, url, locations and ttps.
   native_data_model: |
     RansomwareVictim (pydantic): victim: str, group: str, discovered: datetime, attackdate: datetime | None,
@@ -425,6 +477,11 @@ documentation:
       reachable: not_checked
       access: public
       is_api_documentation: false
+    - url: https://www.ransomware.live/about#data
+      found_in: "src/ransomwarelive/converter_to_stix.py:94"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
     - url: https://www.ransomware.live/apidocs
       found_in: "linked from https://www.ransomware.live/api (not in the connector)"
       reachable: true
@@ -435,17 +492,23 @@ documentation:
       reachable: true
       access: unknown
       is_api_documentation: true
+    - url: https://www.ransomware.live/t&c
+      found_in: "linked from https://www.ransomware.live/api (not in the connector)"
+      reachable: true
+      access: public
+      is_api_documentation: false
   notes: |
-    https://www.ransomware.live/api is a comparison page of the API offers: v2 needs no authentication and is
-    limited to 1 request/min per endpoint; PRO needs an API key, 500,000 calls/month, fair use. It links
-    the v2 docs (/apidocs) and the PRO docs (api-pro.ransomware.live/docs, a page whose content was not rendered
-    by the fetcher, probably an interactive Swagger UI; marked as API documentation on the strength of that link).
+    https://www.ransomware.live/api is a comparison page of the API offers: v2 is free, needs no authentication,
+    is limited to 1 request/min per endpoint and is for personal use only; PRO is free "for ever", needs an
+    API key (my.ransomware.live), 500,000 calls/month, fair use; PRO+ is announced. It links the v2 docs
+    (/apidocs), the PRO docs (api-pro.ransomware.live/docs, a page whose content was not rendered by the
+    fetcher in an earlier analysis, probably an interactive Swagger UI) and the Terms & Conditions (/t&c).
     /apidocs lists /groups, /group/<group_name>, /recentvictims, /victims/{year}/{month} and other endpoints
-    (groupvictims, searchvictims, countryvictims, sectorvictims), with no per-victim endpoint or victim id;
-    it only documents the victim fields victim, group, attackdate, country, infostealer, press, updates.
+    (groupvictims, searchvictims, countryvictims, sectorvictims), with no per-victim endpoint or victim id.
     It also mentions a PRO-only TAXII 2.1 feed with added_after and next/more pagination, not used by the code.
 
 open_questions:
+  - "Data terms: the T&C forbid commercial use without prior written approval and API v2 is 'personal use only'. Does running this connector in a corporate OpenCTI (or Filigran's hosted offer) need an approval from ransomware.live or the PRO key, and is storing the data in OpenCTI compatible with the no-redistribution clause?"
   - "How many victims do /recentvictims (v2) and /victims/recent (PRO) return, and over which period? This decides whether polling every 10 min can miss victims."
   - "Is there a stable victim identifier in the payload (v2 or PRO) that could replace the synthetic {group}|{victim}|{discovered} id?"
   - "Does API PRO offer a per-victim endpoint or a date filter on /victims/? The PRO docs could not be read. Could its TAXII 2.1 feed (added_after, next/more) replace the flat recent feed as an incremental_listing?"

@@ -1,17 +1,15 @@
-schema_version: 3
+schema_version: 4
 connector:
   name: group-ib-ti
   path: external-import/group-ib-ti
-  data_source: Group-IB Threat Intelligence (TI portal API, tap.group-ib.com)
+  data_source: Group-IB Threat Intelligence (TI portal API, tap.group-ib.com/api/v2)
   provider_class: GroupIbTiStixDataProvider
   summary: >-
     Pulls up to 31 Group-IB TI collections (APT / cybercrime reports and actors,
-    IOCs, malware profiles, C2, configs, YARA / Suricata signatures, attacks,
-    compromised accounts / cards / chats, dark-web posts, OSI leaks and
-    vulnerabilities, suspicious IPs) through the vendor SDK ciaops, each
-    collection read incrementally with its own seqUpdate cursor, and converts
-    every event into a STIX bundle (reports, actors, malware, observables,
-    indicators, incidents, notes...).
+    malware, C2, IOCs, attacks, compromised accounts and cards, dark-web, OSI leaks,
+    vulnerabilities, suspicious IPs) through the Group-IB `ciaops` SDK, using the
+    per-collection `/<collection>/updated` incremental feed driven by a `seqUpdate`
+    cursor, and converts each event into STIX 2.1 objects.
 
 manifest:
   title: Group-IB Threat Intelligence
@@ -43,44 +41,48 @@ manifest:
     - type: user-account
       as_stated: compromised credentials
     - type: payment-card
-      as_stated: compromised ... payment cards / cards
+      as_stated: compromised ... payment cards / compromised cards
     - type: note
-      as_stated: dark-web and public-source leaks / dark-web leaks (no single STIX type; mapped to note, leaks also produce incident)
+      as_stated: dark-web and public-source leaks (interpretation; no single STIX type named)
 
 access_category:
   primary: incremental_listing
   patterns: [incremental_listing]
-  lookup_by_id: none_in_code
-  lookup_by_id_reference: null
+  lookup_by_id: defined_not_used
+  lookup_by_id_reference: "ciaops==1.1.0 pollers/ti.py:30 (TIPoller.search_feed_by_id, GET {TI_API_URL}{collection}/{feed_id}; library code, never called by the connector)"
   refresh: null
   rationale: |
-    Every collection is read through the ciaops TIAdapter (client/api_client.py:24),
-    which builds one generator of "portions" per enabled collection
-    (connector.py:243) from the stored per-collection seqUpdate cursor
-    (connector.py:77, connector.py:242). Each portion carries full event
-    records (parsed at connector.py:146) and a new seqUpdate that is saved after
-    the portion (connector.py:486-487). This is a server-side cursor-filtered,
-    paged listing returning full records: incremental_listing. README.md:966
-    names these the "/…/updated" endpoints. No call fetches one event by id
-    (the only other call is the MITRE attack-pattern map, mitre_mapper.py:21,
-    auxiliary). Portal links built in mapping.json (e.g.
-    src/docs/configs/mapping.json:21-27) are web UI URLs, not API calls.
+    Every enabled collection is read through ciaops TIPoller.create_update_generator
+    (ciaops pollers/ti.py:304), which loops on GET {TI_API_URL}{collection}/updated
+    with the server-side cursor `seqUpdate` (ciaops generators/ti.py:25,57-71) and
+    stops on an empty portion (generators/ti.py:50). Each portion carries full
+    records (`items`) plus the next `seqUpdate`. The connector builds the
+    generators at src/connector/connector.py:243 and consumes them at
+    src/connector/connector.py:278 and :338, persisting the cursor per portion
+    (src/connector/connector.py:486-487). The bootstrap call `sequence_list`
+    (date -> seqUpdate) and the MITRE vocabulary call are auxiliary. ciaops also
+    exposes a per-id read (`{collection}/{feed_id}`, pollers/ti.py:30) that the
+    connector never uses.
 
 client:
-  library: ciaops (Group-IB vendor SDK; HTTP library underneath not visible)
-  library_version: "ciaops==1.1.0 (src/requirements.txt:2)"
-  wrapper: "src/client/api_client.py:8"
+  library: ciaops (Group-IB vendor SDK, built on requests)
+  library_version: "ciaops==1.1.0 (src/requirements.txt:2); requests version not pinned by the connector"
+  wrapper: "src/client/api_client.py:8 (build_ti_adapter -> ciaops TIAdapter, ciaops adapters/opencti_adapter.py:25; HTTP in ciaops pollers/base.py:64 Poller)"
   retries: |
-    Delegated to ciaops (src/client/api_client.py:21-22, "pagination, auth and
-    retries are the library's responsibility"); details not visible. The
-    connector itself only classifies transient network errors
-    (src/connector/connector.py:149-174) and closes the work as interrupted so
-    the next scheduled run resumes from the stored cursor
-    (src/connector/connector.py:359-382).
-  timeouts: unknown (inside ciaops)
-  rate_limiting: "create_generators(sleep_amount=1), src/connector/connector.py:243 (sleep between requests inside ciaops, exact semantics not visible)"
-  proxy: "configurable, TI_API_PROXY_IP/PORT/PROTOCOL/USERNAME/PASSWORD, src/connector/connector.py:50-56, src/connector/settings.py:240-247"
-  ssl_verification: unknown (inside ciaops)
+    In ciaops: urllib3 Retry(total=6, backoff_factor=1, status_forcelist=[429,500,502,503,504])
+    mounted on the session (pollers/base.py:100-114, const.py:41-43), plus 3 extra
+    retries with exponential backoff (2s base) on gzip ContentDecodingError
+    (pollers/base.py:36-61, const.py:47-48). In the connector: transient network
+    errors abort the collection and resume next run from the stored cursor
+    (src/connector/connector.py:149-174, 359-382).
+  timeouts: "120 s per request (ciaops const.py:44, pollers/base.py:176)"
+  rate_limiting: |
+    No explicit limiter on TI update feeds (RATE_LIMIT_DELAY const.py:45 is only used by
+    the ASM generator). 429 handled by urllib3 Retry. 1 s sleep between collections when
+    the generators are created (src/connector/connector.py:243 sleep_amount=1,
+    ciaops adapters/opencti_adapter.py:262).
+  proxy: "configurable: TI_API_PROXY_IP / _PORT / _PROTOCOL / _USERNAME / _PASSWORD (src/connector/settings.py:240-247, src/connector/connector.py:50-56; applied in ciaops adapters/opencti_adapter.py:69-70, pollers/base.py:227-305)"
+  ssl_verification: "always on, not configurable (ciaops adapters/opencti_adapter.py:68 set_verify(True))"
   references:
     - "src/client/api_client.py:24"
     - "src/connector/connector.py:67-78"
@@ -88,888 +90,476 @@ client:
     - "src/support/mitre_mapper.py:19-23"
 
 authentication:
-  mechanism: unknown
+  mechanism: basic
   details: |
-    The connector passes {"api_key": TI_API_TOKEN, "username": TI_API_USERNAME}
-    as ti_creds_dict to ciaops TIAdapter (src/connector/connector.py:68-71). How
-    they are put on the HTTP request (Basic auth, header...) is decided inside
-    ciaops and is not visible in the connector code.
-  secret_settings: [TI_API_TOKEN, TI_API_PROXY_PASSWORD]
+    HTTP Basic auth with the TI portal profile email as user and the API token as
+    password (ciaops pollers/base.py:85 HTTPBasicAuth(username, api_key)). A
+    User-Agent "SCRIPT/OpenCTI/GroupIB_TI_OpenCTI_Connector_2.0.0/<username>/ciaops_1.1.0"
+    is set (pollers/base.py:322-347, src/connector/settings.py:901-905).
+  secret_settings: [TI_API_TOKEN, TI_API_USERNAME, TI_API_PROXY_PASSWORD]
   references:
-    - "src/connector/connector.py:68-71"
     - "src/connector/settings.py:650-651"
+    - "src/connector/connector.py:68-71"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: |
+    Group-IB Threat Intelligence license; each collection must be covered by the
+    customer's license ("a deployment ingests only the feeds it is licensed for").
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:15"
+    - source: manifest
+      statement: '"please ensure that you have an active Threat Intelligence license covering the API endpoints you intend to reach"; "a deployment ingests only the feeds it is licensed for"'
+      reference: "__metadata__/connector_manifest.json:4"
+    - source: manifest
+      statement: 'subscription_link "https://www.group-ib.com"'
+      reference: "__metadata__/connector_manifest.json:22"
+    - source: readme
+      statement: '"ensure that you have an active Threat Intelligence license to access the interface and that it covers the API endpoints you wish to reach"; requirement "Active Threat Intelligence license"'
+      reference: "README.md:20-21, README.md:110"
+    - source: settings
+      statement: TI_API_USERNAME (portal profile email) and TI_API_TOKEN are required fields without default
+      reference: "src/connector/settings.py:650-651"
+    - source: vendor_page
+      statement: Home page mentions no price or free tier for Threat Intelligence; only a "Talk to sales" call-to-action
+      reference: https://www.group-ib.com
+    - source: other
+      statement: The API documentation (help center) redirects to the Group-IB SSO login, so it is reserved to customers
+      reference: https://tap.group-ib.com/hc/api?scope=integrations&q=en%2FIntegrations%2FStarting%20Guide%2FInitial%20Steps%2FInitial%20Steps
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest (Commercial), its description and the README all state that an
+    active Group-IB TI license is required, per collection. The settings require a
+    portal account and an API token, and even the API documentation sits behind
+    the customer SSO. No free tier is mentioned anywhere. All sources agree.
 
 settings:
   - name: TI_API_URL
     default: https://tap.group-ib.com/api/v2/
-    purpose: Base URL of the Group-IB TI API
+    purpose: Base URL of the Group-IB TI API (urljoin with the endpoint path, ciaops pollers/base.py:155)
     reference: "src/connector/settings.py:646-649"
   - name: TI_API_USERNAME
     default: null
-    purpose: TI portal profile e-mail, credential passed to ciaops (required)
+    purpose: TI portal profile email, Basic-auth user
     reference: "src/connector/settings.py:650"
   - name: TI_API_TOKEN
     default: null
-    purpose: TI API token (secret, required)
+    purpose: TI API token, Basic-auth password (secret)
     reference: "src/connector/settings.py:651"
   - name: TI_API_PROXY_IP / TI_API_PROXY_PORT / TI_API_PROXY_PROTOCOL / TI_API_PROXY_USERNAME / TI_API_PROXY_PASSWORD
     default: null
-    purpose: Optional outbound proxy handed to ciaops
-    reference: "src/connector/settings.py:240-247, src/connector/connector.py:50-56"
+    purpose: Optional HTTP(S) proxy for the API calls
+    reference: "src/connector/settings.py:240-247, 546-551"
   - name: CONNECTOR_DURATION_PERIOD
     default: PT4H
     purpose: Interval between two runs (schedule_iso)
-    reference: "src/connector/settings.py:722-725, src/connector/connector.py:235-238"
+    reference: "src/connector/settings.py:722-725, src/connector/connector.py:42, 235-238"
   - name: TI_API_COLLECTIONS_<SLUG>_ENABLE
     default: "false"
-    purpose: Enables the collection; only enabled collections are passed to ciaops and polled (31 slugs, settings.py:975-1007)
-    reference: "src/connector/settings.py:255-257, src/connector/connector.py:58-62"
+    purpose: Enables one of the 31 collections (slug list in COLLECTION_MAP); only enabled collections are polled
+    reference: "src/connector/settings.py:255-257, 975-1007, src/connector/connector.py:58-62"
   - name: TI_API_COLLECTIONS_<SLUG>_DEFAULT_DATE
-    default: null
-    purpose: First-run lookback date (YYYY-MM-DD) used by ciaops when no seqUpdate is stored; README says ciaops falls back to today minus 3 days when empty (README.md:248)
-    reference: "src/connector/settings.py:258-263"
+    default: null (ciaops falls back to today - 3 days)
+    purpose: First-run start date (YYYY-MM-DD) converted to a seqUpdate through sequence_list; ignored once a cursor is stored
+    reference: "src/connector/settings.py:258-263; ciaops adapters/opencti_adapter.py:82-92"
   - name: TI_API_COLLECTIONS_<SLUG>_USE_HUNTING_RULES
     default: null
-    purpose: Forwarded by ciaops as apply_hunting_rules query parameter (server-side filter on portal hunting rules) for the collections that support it (README.md:1296)
-    reference: "src/connector/settings.py:273-277"
+    purpose: Sent as `apply_hunting_rules` query parameter on /updated (server-side filtering by portal hunting rules)
+    reference: "src/connector/settings.py:273-277; ciaops adapters/opencti_adapter.py:132-154, generators/ti.py:61"
   - name: TI_API_COLLECTIONS_COMPROMISED_ACCOUNT_GROUP_UNIQUE / _COMBOLIST / _PROBABLE_CORPORATE_ACCESS
     default: null
-    purpose: Upstream API filter parameters of compromised/account_group (forwarded by ciaops when not None, settings.py:569-571)
-    reference: "src/connector/settings.py:374-386, src/connector/settings.py:464-469"
+    purpose: Sent as `unique`, `combolist`, `probable_corporate_access` query parameters on compromised/account_group/updated
+    reference: "src/connector/settings.py:374-387, 464-469; ciaops adapters/opencti_adapter.py:144-168, generators/ti.py:64-66"
   - name: TI_API_COLLECTIONS_<SLUG>_TTL
     default: null (365 days downstream)
-    purpose: Indicator validity, transform only (no effect on calls)
+    purpose: Indicator validity, transform only
     reference: "src/connector/settings.py:264-268, src/connector/connector.py:311-319"
   - name: TI_API_EXTRA_SETTINGS_IGNORE_NON_MALWARE_DDOS / _IGNORE_NON_INDICATOR_THREATS / _IGNORE_NON_INDICATOR_THREAT_REPORTS
     default: "false"
-    purpose: Client-side filters applied when parsing a portion (attacks/ddos, apt/threat, hi/threat)
+    purpose: Client-side filtering of parsed events of attacks/ddos, apt/threat, hi/threat
     reference: "src/connector/settings.py:395-403, src/connector/connector.py:114-146"
   - name: TI_API_EXTRA_SETTINGS_INTRUSION_SET_INSTEAD_OF_THREAT_ACTOR
     default: "false"
-    purpose: Transform switch, intrusion-set instead of threat-actor in the default flow
-    reference: "src/connector/settings.py:391-394, src/pipeline/collect_intelligence.py:157-182"
+    purpose: Emit intrusion-set instead of threat-actor in the default flow (transform only)
+    reference: "src/connector/settings.py:391-394, src/connector/connector.py:323-327"
+  - name: src/docs/configs/mapping.json (file, not a setting)
+    default: shipped with the connector
+    purpose: Per-collection key mapping handed to ciaops (set_keys) to reshape each raw item into the event dict consumed by the adapters
+    reference: "src/connector/settings.py:782-784, 916; ciaops adapters/opencti_adapter.py:184-192"
 
 endpoints:
-  count: 32
+  count: 3
   list:
-    # Common to endpoints 1-31: called by ciaops TIAdapter.create_generators
-    # (src/connector/connector.py:243), iterated at connector.py:278 and 338,
-    # parsed at connector.py:146 with src/docs/configs/mapping.json, converted
-    # per event by src/pipeline/collect_intelligence.py:16. Exact path, method
-    # and page size are inside ciaops; README.md:966 calls them "/…/updated".
     - id: 1
-      method: unknown
-      url: "{TI_API_URL}apt/threat/updated (path built by ciaops, README.md:966)"
-      parameters: [seqUpdate (stored cursor) or DEFAULT_DATE on first run, apply_hunting_rules (USE_HUNTING_RULES)]
-      pagination: cursor_token
-      purpose: Nation-state threat reports (default flow)
-      access_pattern: incremental_listing
-      called_from: ["src/connector/connector.py:243", "src/connector/connector.py:338"]
-      response:
-        format: json
-        description: |
-          Portions of threat report events; ciaops reshapes each event with
-          mapping.json into threat_report (id, title, description, sectors,
-          regions, targetedCompany, labels...), file / network (from
-          indicators.params), malware_report (malwareList), threat_actor,
-          vulnerability (cveList), evaluation (tlp, admiraltyCode...),
-          mitre_matrix, date. Each portion exposes .sequpdate
-          (connector.py:486).
-        schema: null
-        existing_model: "src/docs/configs/mapping.json:2"
-      data_types:
-        - {type: report, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:1519", "src/models/report.py:78"]}
-        - {type: threat-actor, condition: "INTRUSION_SET_INSTEAD_OF_THREAT_ACTOR=false", built_at: ["src/adapters/stix_adapter_sdo_mixin.py:724", "src/models/sdo.py:85"]}
-        - {type: intrusion-set, condition: "TI_API_EXTRA_SETTINGS_INTRUSION_SET_INSTEAD_OF_THREAT_ACTOR", built_at: ["src/adapters/stix_adapter_sdo_mixin.py:889", "src/models/sdo.py:130"]}
-        - {type: malware, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:293", "src/models/sdo.py:175"]}
-        - {type: attack-pattern, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:648", "src/models/sdo.py:364"]}
-        - {type: vulnerability, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:593", "src/models/sdo.py:329"]}
-        - {type: domain-name, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:30", "src/models/indicators.py:184"]}
-        - {type: url, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:46", "src/models/indicators.py:160"]}
-        - {type: ipv4-addr, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:62", "src/models/indicators.py:136"]}
-        - {type: ipv6-addr, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:1302", "src/models/indicators.py:136"]}
-        - {type: file, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:1051", "src/models/indicators.py:74"]}
-        - {type: indicator, condition: "IOC flags of the collection (src/pipeline/collection_dispatch.py:23)", built_at: ["src/models/_common.py:327", "src/models/indicators.py:91"]}
-        - {type: location, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:88", "src/models/location.py:36"]}
-        - {type: identity, condition: TARGETED_ENTITIES_AS_SDO, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:171", "src/models/sdo.py:43"]}
-        - {type: note, condition: STORE_REPORT_LABELS_IN_NOTE, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:1598", "src/models/report.py:63"]}
-        - {type: relationship, condition: null, built_at: ["src/models/_common.py:200"]}
-    - id: 2
-      method: unknown
-      url: "{TI_API_URL}apt/threat_actor/updated (path built by ciaops)"
-      parameters: [seqUpdate or DEFAULT_DATE, apply_hunting_rules]
-      pagination: cursor_token
-      purpose: Nation-state threat actor profiles (default flow)
-      access_pattern: incremental_listing
-      called_from: ["src/connector/connector.py:243", "src/connector/connector.py:338"]
-      response:
-        format: json
-        description: |
-          Actor profile: id, name, country, aliases, description, goals,
-          roles, isAPT, langs and stat.* (countries, sectors, regions,
-          malware, cve, expertise, dateFirstSeen/LastSeen...).
-        schema: null
-        existing_model: "src/docs/configs/mapping.json:124"
-      data_types:
-        - {type: threat-actor, condition: "INTRUSION_SET_INSTEAD_OF_THREAT_ACTOR=false", built_at: ["src/adapters/stix_adapter_sdo_mixin.py:724"]}
-        - {type: intrusion-set, condition: "TI_API_EXTRA_SETTINGS_INTRUSION_SET_INSTEAD_OF_THREAT_ACTOR", built_at: ["src/adapters/stix_adapter_sdo_mixin.py:889"]}
-        - {type: malware, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:247"]}
-        - {type: vulnerability, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:538"]}
-        - {type: location, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:88", "src/models/location.py:52"]}
-        - {type: note, condition: "actor profile note (ACTOR_PROFILE_COLLECTIONS, settings.py:179)", built_at: ["src/adapters/stix_adapter_sdo_mixin.py:817", "src/adapters/stix_adapter_sdo_mixin.py:980"]}
-        - {type: relationship, condition: null, built_at: ["src/models/_common.py:200"]}
-    - id: 3
-      method: unknown
-      url: "{TI_API_URL}hi/threat/updated (path built by ciaops)"
-      parameters: [seqUpdate or DEFAULT_DATE, apply_hunting_rules]
-      pagination: cursor_token
-      purpose: Cybercrime threat reports (default flow, same shape as apt/threat)
-      access_pattern: incremental_listing
-      called_from: ["src/connector/connector.py:243", "src/connector/connector.py:338"]
-      response:
-        format: json
-        description: Same structure as apt/threat (mapping.json:431).
-        schema: null
-        existing_model: "src/docs/configs/mapping.json:431"
-      data_types:
-        - {type: report, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:1519"]}
-        - {type: threat-actor, condition: "INTRUSION_SET_INSTEAD_OF_THREAT_ACTOR=false", built_at: ["src/adapters/stix_adapter_sdo_mixin.py:724"]}
-        - {type: intrusion-set, condition: "TI_API_EXTRA_SETTINGS_INTRUSION_SET_INSTEAD_OF_THREAT_ACTOR", built_at: ["src/adapters/stix_adapter_sdo_mixin.py:889"]}
-        - {type: malware, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:293"]}
-        - {type: attack-pattern, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:648"]}
-        - {type: vulnerability, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:593"]}
-        - {type: domain-name, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:30"]}
-        - {type: url, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:46"]}
-        - {type: ipv4-addr, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:62"]}
-        - {type: ipv6-addr, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:1302"]}
-        - {type: file, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:1051"]}
-        - {type: indicator, condition: null, built_at: ["src/models/_common.py:327"]}
-        - {type: location, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:88"]}
-        - {type: identity, condition: TARGETED_ENTITIES_AS_SDO, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:171"]}
-        - {type: note, condition: STORE_REPORT_LABELS_IN_NOTE, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:1598"]}
-        - {type: relationship, condition: null, built_at: ["src/models/_common.py:200"]}
-    - id: 4
-      method: unknown
-      url: "{TI_API_URL}hi/threat_actor/updated (path built by ciaops)"
-      parameters: [seqUpdate or DEFAULT_DATE, apply_hunting_rules]
-      pagination: cursor_token
-      purpose: Cybercrime threat actor profiles (default flow)
-      access_pattern: incremental_listing
-      called_from: ["src/connector/connector.py:243", "src/connector/connector.py:338"]
-      response:
-        format: json
-        description: Same structure as apt/threat_actor (mapping.json:553).
-        schema: null
-        existing_model: "src/docs/configs/mapping.json:553"
-      data_types:
-        - {type: threat-actor, condition: "INTRUSION_SET_INSTEAD_OF_THREAT_ACTOR=false", built_at: ["src/adapters/stix_adapter_sdo_mixin.py:724"]}
-        - {type: intrusion-set, condition: "TI_API_EXTRA_SETTINGS_INTRUSION_SET_INSTEAD_OF_THREAT_ACTOR", built_at: ["src/adapters/stix_adapter_sdo_mixin.py:889"]}
-        - {type: malware, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:247"]}
-        - {type: vulnerability, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:538"]}
-        - {type: location, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:88"]}
-        - {type: note, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:817"]}
-        - {type: relationship, condition: null, built_at: ["src/models/_common.py:200"]}
-    - id: 5
-      method: unknown
-      url: "{TI_API_URL}hi/open_threats/updated (path built by ciaops)"
-      parameters: [seqUpdate or DEFAULT_DATE, apply_hunting_rules]
-      pagination: cursor_token
-      purpose: Consolidated public threat reports (special handler generate_hi_open_threats)
-      access_pattern: incremental_listing
-      called_from: ["src/connector/connector.py:243", "src/adapters/stix_adapter_osi_hi_mixin.py:572"]
-      response:
-        format: json
-        description: Open threat report events reshaped by mapping.json:377.
-        schema: null
-        existing_model: "src/docs/configs/mapping.json:377"
-      data_types:
-        - {type: report, condition: null, built_at: ["src/adapters/stix_adapter_osi_hi_mixin.py:819"]}
-        - {type: note, condition: null, built_at: ["src/adapters/stix_adapter_osi_hi_mixin.py:859"]}
-        - {type: threat-actor, condition: null, built_at: ["src/adapters/stix_adapter_osi_hi_mixin.py:679"]}
-        - {type: malware, condition: null, built_at: ["src/adapters/stix_adapter_osi_hi_mixin.py:696"]}
-        - {type: vulnerability, condition: null, built_at: ["src/adapters/stix_adapter_osi_hi_mixin.py:709"]}
-        - {type: domain-name, condition: null, built_at: ["src/adapters/stix_adapter_osi_hi_mixin.py:572"]}
-        - {type: url, condition: null, built_at: ["src/adapters/stix_adapter_osi_hi_mixin.py:572"]}
-        - {type: ipv4-addr, condition: null, built_at: ["src/adapters/stix_adapter_osi_hi_mixin.py:572"]}
-        - {type: ipv6-addr, condition: null, built_at: ["src/adapters/stix_adapter_osi_hi_mixin.py:572"]}
-        - {type: file, condition: null, built_at: ["src/adapters/stix_adapter_osi_hi_mixin.py:572"]}
-        - {type: indicator, condition: OBSERVABLES_AS_INDICATORS, built_at: ["src/models/_common.py:327"]}
-        - {type: location, condition: null, built_at: ["src/adapters/stix_adapter_osi_hi_mixin.py:572"]}
-        - {type: relationship, condition: null, built_at: ["src/models/_common.py:200"]}
-    - id: 6
-      method: unknown
-      url: "{TI_API_URL}ioc/primary/updated (path built by ciaops)"
-      parameters: [seqUpdate or DEFAULT_DATE]
-      pagination: cursor_token
-      purpose: Primary IOC stream (consolidates apt/threat, hi/threat, malware/cnc IOCs, README.md:336)
-      access_pattern: incremental_listing
-      called_from: ["src/connector/connector.py:243", "src/adapters/stix_adapter_osi_hi_mixin.py:889"]
-      response:
-        format: json
-        description: |
-          ioc_primary object: type (network / file), domain / url / ip / hash
-          lists with riskScore, malware_list, threat_list, tags, dates.
-        schema: null
-        existing_model: "src/docs/configs/mapping.json:1284"
-      data_types:
-        - {type: indicator, condition: null, built_at: ["src/adapters/stix_adapter_osi_hi_mixin.py:985-1006", "src/models/_common.py:327"]}
-        - {type: malware, condition: null, built_at: ["src/adapters/stix_adapter_osi_hi_mixin.py:941"]}
-        - {type: threat-actor, condition: null, built_at: ["src/adapters/stix_adapter_osi_hi_mixin.py:956"]}
-        - {type: note, condition: null, built_at: ["src/adapters/stix_adapter_osi_hi_mixin.py:1147"]}
-        - {type: relationship, condition: null, built_at: ["src/adapters/stix_adapter_osi_hi_mixin.py:1001"]}
-    - id: 7
-      method: unknown
-      url: "{TI_API_URL}malware/malware/updated (path built by ciaops)"
-      parameters: [seqUpdate or DEFAULT_DATE]
-      pagination: cursor_token
-      purpose: Malware family profiles (default flow)
-      access_pattern: incremental_listing
-      called_from: ["src/connector/connector.py:243", "src/connector/connector.py:338"]
-      response:
-        format: json
-        description: |
-          name, category, platform, malwareAliasList, shortDescription,
-          description, threatLevel, linkedMalware, taList, threatActorList,
-          mitreMatrix, sourceCountry, geoRegion, updatedAt.
-        schema: null
-        existing_model: "src/docs/configs/mapping.json:599"
-      data_types:
-        - {type: malware, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:293", "src/adapters/stix_adapter_sdo_mixin.py:408"]}
-        - {type: threat-actor, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:387"]}
-        - {type: attack-pattern, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:446"]}
-        - {type: location, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:88"]}
-        - {type: note, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:342"]}
-        - {type: relationship, condition: null, built_at: ["src/models/_common.py:200"]}
-    - id: 8
-      method: unknown
-      url: "{TI_API_URL}malware/cnc/updated (path built by ciaops)"
-      parameters: [seqUpdate or DEFAULT_DATE]
-      pagination: cursor_token
-      purpose: Malware command-and-control servers
-      access_pattern: incremental_listing
-      called_from: ["src/connector/connector.py:243", "src/adapters/stix_adapter_special_mixin.py:210"]
-      response:
-        format: json
-        description: CnC events (domain, url, ipv4/ipv6, file, malware, threat actor) reshaped by mapping.json:1320.
-        schema: null
-        existing_model: "src/docs/configs/mapping.json:1320"
-      data_types:
-        - {type: indicator, condition: "ALL_OBSERVABLES_AS_INDICATORS (false = primary only)", built_at: ["src/models/_common.py:327"]}
-        - {type: domain-name, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:505"]}
-        - {type: url, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:518"]}
-        - {type: ipv4-addr, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:538"]}
-        - {type: ipv6-addr, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:538"]}
-        - {type: file, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:572"]}
-        - {type: malware, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:292"]}
-        - {type: threat-actor, condition: "INTRUSION_SET_INSTEAD_OF_THREAT_ACTOR=false", built_at: ["src/adapters/stix_adapter_special_mixin.py:323"]}
-        - {type: intrusion-set, condition: "TI_API_EXTRA_SETTINGS_INTRUSION_SET_INSTEAD_OF_THREAT_ACTOR", built_at: ["src/adapters/stix_adapter_special_mixin.py:315"]}
-        - {type: note, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:432"]}
-        - {type: relationship, condition: null, built_at: ["src/models/_common.py:200"]}
-    - id: 9
-      method: unknown
-      url: "{TI_API_URL}malware/config/updated (path built by ciaops)"
-      parameters: [seqUpdate or DEFAULT_DATE, apply_hunting_rules]
-      pagination: cursor_token
-      purpose: Decoded malware configurations
-      access_pattern: incremental_listing
-      called_from: ["src/connector/connector.py:243", "src/adapters/stix_adapter_malware_mixin.py:15"]
-      response:
-        format: json
-        description: Malware config events reshaped by mapping.json:1122.
-        schema: null
-        existing_model: "src/docs/configs/mapping.json:1122"
-      data_types:
-        - {type: incident, condition: null, built_at: ["src/adapters/stix_adapter_malware_mixin.py:61", "src/models/report.py:171"]}
-        - {type: malware, condition: null, built_at: ["src/adapters/stix_adapter_malware_mixin.py:132"]}
-        - {type: file, condition: null, built_at: ["src/adapters/stix_adapter_malware_mixin.py:98", "src/adapters/stix_adapter_malware_mixin.py:120"]}
-        - {type: indicator, condition: file IOC, built_at: ["src/models/indicators.py:91"]}
-        - {type: domain-name, condition: null, built_at: ["src/adapters/stix_adapter_malware_mixin.py:144"]}
-        - {type: ipv4-addr, condition: null, built_at: ["src/adapters/stix_adapter_malware_mixin.py:155"]}
-        - {type: ipv6-addr, condition: null, built_at: ["src/adapters/stix_adapter_malware_mixin.py:155"]}
-        - {type: note, condition: null, built_at: ["src/adapters/stix_adapter_malware_mixin.py:187"]}
-        - {type: relationship, condition: null, built_at: ["src/models/_common.py:200"]}
-    - id: 10
-      method: unknown
-      url: "{TI_API_URL}malware/signature/updated (path built by ciaops)"
-      parameters: [seqUpdate or DEFAULT_DATE]
-      pagination: cursor_token
-      purpose: Suricata signatures (default flow)
-      access_pattern: incremental_listing
-      called_from: ["src/connector/connector.py:243", "src/connector/connector.py:338"]
-      response:
-        format: json
-        description: sid, name, content, malware list, createdAt.
-        schema: null
-        existing_model: "src/docs/configs/mapping.json:634"
-      data_types:
-        - {type: indicator, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:105", "src/models/indicators.py:37"]}
-        - {type: malware, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:293"]}
-        - {type: relationship, condition: null, built_at: ["src/models/_common.py:200"]}
-    - id: 11
-      method: unknown
-      url: "{TI_API_URL}malware/yara/updated (path built by ciaops)"
-      parameters: [seqUpdate or DEFAULT_DATE]
-      pagination: cursor_token
-      purpose: Group-IB YARA rules (default flow)
-      access_pattern: incremental_listing
-      called_from: ["src/connector/connector.py:243", "src/connector/connector.py:338"]
-      response:
-        format: json
-        description: name, sourceName, content, malware list, createdAt.
-        schema: null
-        existing_model: "src/docs/configs/mapping.json:662"
-      data_types:
-        - {type: indicator, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:50", "src/models/indicators.py:37"]}
-        - {type: malware, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:293"]}
-        - {type: relationship, condition: null, built_at: ["src/models/_common.py:200"]}
-    - id: 12
-      method: unknown
-      url: "{TI_API_URL}attacks/ddos/updated (path built by ciaops)"
-      parameters: [seqUpdate or DEFAULT_DATE, apply_hunting_rules]
-      pagination: cursor_token
-      purpose: DDoS attacks
-      access_pattern: incremental_listing
-      called_from: ["src/connector/connector.py:243", "src/adapters/stix_adapter_special_mixin.py:1980"]
-      response:
-        format: json
-        description: DDoS events (target, CnC, malware, threat actor) reshaped by mapping.json:170; events without malware dropped client-side when IGNORE_NON_MALWARE_DDOS (connector.py:115-120).
-        schema: null
-        existing_model: "src/docs/configs/mapping.json:170"
-      data_types:
-        - {type: incident, condition: CREATE_INCIDENT, built_at: ["src/adapters/stix_adapter_special_mixin.py:2134"]}
-        - {type: domain-name, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:1430"]}
-        - {type: url, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:1430"]}
-        - {type: ipv4-addr, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:1430"]}
-        - {type: ipv6-addr, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:1430"]}
-        - {type: indicator, condition: CNC_AS_INDICATOR, built_at: ["src/models/_common.py:327"]}
-        - {type: malware, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:2060"]}
-        - {type: threat-actor, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:1480"]}
-        - {type: location, condition: null, built_at: ["src/models/location.py:36"]}
-        - {type: note, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:2165"]}
-        - {type: relationship, condition: null, built_at: ["src/models/_common.py:200"]}
-    - id: 13
-      method: unknown
-      url: "{TI_API_URL}attacks/deface/updated (path built by ciaops)"
-      parameters: [seqUpdate or DEFAULT_DATE]
-      pagination: cursor_token
-      purpose: Website defacements
-      access_pattern: incremental_listing
-      called_from: ["src/connector/connector.py:243", "src/adapters/stix_adapter_special_mixin.py:1503"]
-      response:
-        format: json
-        description: Defacement events reshaped by mapping.json:233.
-        schema: null
-        existing_model: "src/docs/configs/mapping.json:233"
-      data_types:
-        - {type: incident, condition: CREATE_INCIDENT, built_at: ["src/adapters/stix_adapter_special_mixin.py:1591"]}
-        - {type: domain-name, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:1430"]}
-        - {type: url, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:1430"]}
-        - {type: ipv4-addr, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:1430"]}
-        - {type: ipv6-addr, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:1430"]}
-        - {type: threat-actor, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:1480"]}
-        - {type: location, condition: null, built_at: ["src/models/location.py:36"]}
-        - {type: note, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:1619"]}
-        - {type: relationship, condition: null, built_at: ["src/models/_common.py:200"]}
-    - id: 14
-      method: unknown
-      url: "{TI_API_URL}attacks/phishing_group/updated (path built by ciaops)"
-      parameters: [seqUpdate or DEFAULT_DATE, apply_hunting_rules]
-      pagination: cursor_token
-      purpose: Phishing campaigns
-      access_pattern: incremental_listing
-      called_from: ["src/connector/connector.py:243", "src/adapters/stix_adapter_special_mixin.py:1630"]
-      response:
-        format: json
-        description: Phishing group events (domain, urls, hosting ips, brand, threat actor) reshaped by mapping.json:275.
-        schema: null
-        existing_model: "src/docs/configs/mapping.json:275"
-      data_types:
-        - {type: domain-name, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:1430"]}
-        - {type: url, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:1430"]}
-        - {type: indicator, condition: null, built_at: ["src/models/_common.py:327"]}
-        - {type: ipv4-addr, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:1430"]}
-        - {type: ipv6-addr, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:1430"]}
-        - {type: identity, condition: BRAND_AS_IDENTITY, built_at: ["src/adapters/stix_adapter_special_mixin.py:1755"]}
-        - {type: threat-actor, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:1480"]}
-        - {type: location, condition: null, built_at: ["src/models/location.py:36"]}
-        - {type: note, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:1798"]}
-        - {type: relationship, condition: null, built_at: ["src/models/_common.py:200"]}
-    - id: 15
-      method: unknown
-      url: "{TI_API_URL}attacks/phishing_kit/updated (path built by ciaops)"
-      parameters: [seqUpdate or DEFAULT_DATE, apply_hunting_rules]
-      pagination: cursor_token
-      purpose: Phishing kit metadata
-      access_pattern: incremental_listing
-      called_from: ["src/connector/connector.py:243", "src/adapters/stix_adapter_special_mixin.py:1809"]
-      response:
-        format: json
-        description: Phishing kit events (hash, emails, domains, urls, targeted brands) reshaped by mapping.json:330.
-        schema: null
-        existing_model: "src/docs/configs/mapping.json:330"
-      data_types:
-        - {type: file, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:1881"]}
-        - {type: email-addr, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:1903", "src/models/indicators.py:207"]}
-        - {type: domain-name, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:1430"]}
-        - {type: url, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:1430"]}
-        - {type: indicator, condition: null, built_at: ["src/models/_common.py:327"]}
-        - {type: identity, condition: BRAND_AS_IDENTITY, built_at: ["src/adapters/stix_adapter_special_mixin.py:1942"]}
-        - {type: note, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:1969"]}
-        - {type: relationship, condition: null, built_at: ["src/models/_common.py:200"]}
-    - id: 16
-      method: unknown
-      url: "{TI_API_URL}compromised/access/updated (path built by ciaops)"
-      parameters: [seqUpdate or DEFAULT_DATE]
-      pagination: cursor_token
-      purpose: Initial-access broker listings
-      access_pattern: incremental_listing
-      called_from: ["src/connector/connector.py:243", "src/adapters/stix_adapter_compromised_mixin.py:531"]
-      response:
-        format: json
-        description: Access listings (CnC, target domain / ip, malware, data preview) reshaped by mapping.json:1000.
-        schema: null
-        existing_model: "src/docs/configs/mapping.json:1000"
-      data_types:
-        - {type: incident, condition: null, built_at: ["src/adapters/stix_adapter_compromised_mixin.py:568"]}
-        - {type: domain-name, condition: "CnC; target ones gated by TARGET_OBSERVABLES", built_at: ["src/adapters/stix_adapter_compromised_mixin.py:626", "src/adapters/stix_adapter_compromised_mixin.py:695"]}
-        - {type: url, condition: null, built_at: ["src/adapters/stix_adapter_compromised_mixin.py:648"]}
-        - {type: ipv4-addr, condition: "CnC; target ones gated by TARGET_OBSERVABLES", built_at: ["src/adapters/stix_adapter_compromised_mixin.py:663", "src/adapters/stix_adapter_compromised_mixin.py:711"]}
-        - {type: indicator, condition: CNC_AS_INDICATOR, built_at: ["src/models/_common.py:327"]}
-        - {type: malware, condition: null, built_at: ["src/adapters/stix_adapter_compromised_mixin.py:725"]}
-        - {type: note, condition: null, built_at: ["src/adapters/stix_adapter_compromised_mixin.py:784"]}
-        - {type: relationship, condition: null, built_at: ["src/models/_common.py:200"]}
-    - id: 17
-      method: unknown
-      url: "{TI_API_URL}compromised/account_group/updated (path built by ciaops)"
-      parameters: [seqUpdate or DEFAULT_DATE, unique, combolist, probable_corporate_access]
-      pagination: cursor_token
-      purpose: Stealer-log credential groups
-      access_pattern: incremental_listing
-      called_from: ["src/connector/connector.py:243", "src/adapters/stix_adapter_compromised_mixin.py:180"]
-      response:
-        format: json
-        description: Account group events (login, service domain / url / ip, malware, threat actor, passwords) reshaped by mapping.json:923.
-        schema: null
-        existing_model: "src/docs/configs/mapping.json:923"
-      data_types:
-        - {type: incident, condition: null, built_at: ["src/adapters/stix_adapter_compromised_mixin.py:246"]}
-        - {type: user-account, condition: null, built_at: ["src/adapters/stix_adapter_compromised_mixin.py:88", "src/models/indicators.py:239"]}
-        - {type: domain-name, condition: null, built_at: ["src/adapters/stix_adapter_compromised_mixin.py:75"]}
-        - {type: url, condition: null, built_at: ["src/adapters/stix_adapter_compromised_mixin.py:75"]}
-        - {type: ipv4-addr, condition: null, built_at: ["src/adapters/stix_adapter_compromised_mixin.py:75"]}
-        - {type: malware, condition: null, built_at: ["src/adapters/stix_adapter_compromised_mixin.py:159"]}
-        - {type: threat-actor, condition: null, built_at: ["src/adapters/stix_adapter_compromised_mixin.py:169"]}
-        - {type: note, condition: null, built_at: ["src/adapters/stix_adapter_compromised_mixin.py:292"]}
-        - {type: relationship, condition: null, built_at: ["src/models/_common.py:200"]}
-    - id: 18
-      method: unknown
-      url: "{TI_API_URL}compromised/bank_card_group/updated (path built by ciaops)"
-      parameters: [seqUpdate or DEFAULT_DATE]
-      pagination: cursor_token
-      purpose: Compromised bank cards
-      access_pattern: incremental_listing
-      called_from: ["src/connector/connector.py:243", "src/adapters/stix_adapter_compromised_mixin.py:306"]
-      response:
-        format: json
-        description: Card group events reshaped by mapping.json:1191.
-        schema: null
-        existing_model: "src/docs/configs/mapping.json:1191"
-      data_types:
-        - {type: incident, condition: null, built_at: ["src/adapters/stix_adapter_compromised_mixin.py:408"]}
-        - {type: payment-card, condition: null, built_at: ["src/adapters/stix_adapter_compromised_mixin.py:479", "src/models/indicators.py:304"]}
-        - {type: domain-name, condition: null, built_at: ["src/adapters/stix_adapter_compromised_mixin.py:306"]}
-        - {type: url, condition: null, built_at: ["src/adapters/stix_adapter_compromised_mixin.py:306"]}
-        - {type: ipv4-addr, condition: null, built_at: ["src/adapters/stix_adapter_compromised_mixin.py:306"]}
-        - {type: ipv6-addr, condition: null, built_at: ["src/adapters/stix_adapter_compromised_mixin.py:306"]}
-        - {type: malware, condition: null, built_at: ["src/adapters/stix_adapter_compromised_mixin.py:453"]}
-        - {type: threat-actor, condition: null, built_at: ["src/adapters/stix_adapter_compromised_mixin.py:465"]}
-        - {type: note, condition: null, built_at: ["src/adapters/stix_adapter_compromised_mixin.py:518"]}
-        - {type: relationship, condition: null, built_at: ["src/models/_common.py:200"]}
-    - id: 19
-      method: unknown
-      url: "{TI_API_URL}compromised/masked_card/updated (path built by ciaops)"
-      parameters: [seqUpdate or DEFAULT_DATE]
-      pagination: cursor_token
-      purpose: Compromised masked cards
-      access_pattern: incremental_listing
-      called_from: ["src/connector/connector.py:243", "src/adapters/stix_adapter_special_mixin.py:832"]
-      response:
-        format: json
-        description: Masked card events reshaped by mapping.json:1383.
-        schema: null
-        existing_model: "src/docs/configs/mapping.json:1383"
-      data_types:
-        - {type: incident, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:949"]}
-        - {type: payment-card, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:1003"]}
-        - {type: domain-name, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:664"]}
-        - {type: url, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:664"]}
-        - {type: ipv4-addr, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:664"]}
-        - {type: ipv6-addr, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:664"]}
-        - {type: malware, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:798"]}
-        - {type: threat-actor, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:786"]}
-        - {type: location, condition: null, built_at: ["src/models/location.py:36"]}
-        - {type: note, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:1059"]}
-        - {type: relationship, condition: null, built_at: ["src/models/_common.py:200"]}
-    - id: 20
-      method: unknown
-      url: "{TI_API_URL}compromised/spd/updated (path built by ciaops)"
-      parameters: [seqUpdate or DEFAULT_DATE]
-      pagination: cursor_token
-      purpose: Suspicious payment details
-      access_pattern: incremental_listing
-      called_from: ["src/connector/connector.py:243", "src/adapters/stix_adapter_compromised_mixin.py:806"]
-      response:
-        format: json
-        description: SPD events (email, card, IBAN, value) reshaped by mapping.json:1061.
-        schema: null
-        existing_model: "src/docs/configs/mapping.json:1061"
-      data_types:
-        - {type: incident, condition: null, built_at: ["src/adapters/stix_adapter_compromised_mixin.py:852"]}
-        - {type: email-addr, condition: null, built_at: ["src/adapters/stix_adapter_compromised_mixin.py:879"]}
-        - {type: payment-card, condition: null, built_at: ["src/adapters/stix_adapter_compromised_mixin.py:896"]}
-        - {type: bank-account, condition: null, built_at: ["src/adapters/stix_adapter_compromised_mixin.py:906", "src/models/indicators.py:348"]}
-        - {type: user-account, condition: null, built_at: ["src/adapters/stix_adapter_compromised_mixin.py:937"]}
-        - {type: location, condition: null, built_at: ["src/models/location.py:36"]}
-        - {type: note, condition: null, built_at: ["src/adapters/stix_adapter_compromised_mixin.py:976"]}
-        - {type: relationship, condition: null, built_at: ["src/models/_common.py:200"]}
-    - id: 21
-      method: unknown
-      url: "{TI_API_URL}compromised/discord/updated (path built by ciaops)"
-      parameters: [seqUpdate or DEFAULT_DATE, apply_hunting_rules]
-      pagination: cursor_token
-      purpose: Discord channel messages
-      access_pattern: incremental_listing
-      called_from: ["src/connector/connector.py:243", "src/adapters/stix_adapter_special_mixin.py:2202"]
-      response:
-        format: json
-        description: Chat message events (author, message, translation, channel metadata) reshaped by mapping.json:1467.
-        schema: null
-        existing_model: "src/docs/configs/mapping.json:1467"
-      data_types:
-        - {type: user-account, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:1175"]}
-        - {type: note, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:1242"]}
-    - id: 22
-      method: unknown
-      url: "{TI_API_URL}compromised/messenger/updated (path built by ciaops)"
-      parameters: [seqUpdate or DEFAULT_DATE, apply_hunting_rules]
-      pagination: cursor_token
-      purpose: Telegram chat messages
-      access_pattern: incremental_listing
-      called_from: ["src/connector/connector.py:243", "src/adapters/stix_adapter_special_mixin.py:2220"]
-      response:
-        format: json
-        description: Chat message events reshaped by mapping.json:1509.
-        schema: null
-        existing_model: "src/docs/configs/mapping.json:1509"
-      data_types:
-        - {type: user-account, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:1175"]}
-        - {type: note, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:1242"]}
-    - id: 23
-      method: unknown
-      url: "{TI_API_URL}darkweb/forums/updated (path built by ciaops)"
-      parameters: [seqUpdate or DEFAULT_DATE, apply_hunting_rules]
-      pagination: cursor_token
-      purpose: Dark-web forum posts
-      access_pattern: incremental_listing
-      called_from: ["src/connector/connector.py:243", "src/adapters/stix_adapter_special_mixin.py:1283"]
-      response:
-        format: json
-        description: Forum post events reshaped by mapping.json:1555.
-        schema: null
-        existing_model: "src/docs/configs/mapping.json:1555"
-      data_types:
-        - {type: user-account, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:1321"]}
-        - {type: note, condition: null, built_at: ["src/adapters/stix_adapter_special_mixin.py:1346"]}
-    - id: 24
-      method: unknown
-      url: "{TI_API_URL}osi/git_repository/updated (path built by ciaops)"
-      parameters: [seqUpdate or DEFAULT_DATE, apply_hunting_rules]
-      pagination: cursor_token
-      purpose: Git leaks (GitHub, GitLab)
-      access_pattern: incremental_listing
-      called_from: ["src/connector/connector.py:243", "src/adapters/stix_adapter_osi_hi_mixin.py:334"]
-      response:
-        format: json
-        description: id, name, source, files[] (hash, authorName, authorEmail, url, dataFound), evaluation, dates (mapping.json:750).
-        schema: null
-        existing_model: "src/docs/configs/mapping.json:750"
-      data_types:
-        - {type: incident, condition: null, built_at: ["src/adapters/stix_adapter_osi_hi_mixin.py:385"]}
-        - {type: url, condition: null, built_at: ["src/adapters/stix_adapter_osi_hi_mixin.py:453"]}
-        - {type: email-addr, condition: AUTHOR_EMAIL_OBSERVABLES, built_at: ["src/adapters/stix_adapter_osi_hi_mixin.py:470"]}
-        - {type: file, condition: null, built_at: ["src/adapters/stix_adapter_osi_hi_mixin.py:441"]}
-        - {type: note, condition: null, built_at: ["src/adapters/stix_adapter_osi_hi_mixin.py:502"]}
-        - {type: relationship, condition: null, built_at: ["src/models/_common.py:200"]}
-    - id: 25
-      method: unknown
-      url: "{TI_API_URL}osi/public_leak/updated (path built by ciaops)"
-      parameters: [seqUpdate or DEFAULT_DATE, apply_hunting_rules]
-      pagination: cursor_token
-      purpose: Public paste leaks
-      access_pattern: incremental_listing
-      called_from: ["src/connector/connector.py:243", "src/adapters/stix_adapter_osi_hi_mixin.py:20"]
-      response:
-        format: json
-        description: id, hash, created, data, linkList[] (author, link, title, source, dates), matches, evaluation (mapping.json:795).
-        schema: null
-        existing_model: "src/docs/configs/mapping.json:795"
-      data_types:
-        - {type: incident, condition: null, built_at: ["src/adapters/stix_adapter_osi_hi_mixin.py:61"]}
-        - {type: url, condition: null, built_at: ["src/adapters/stix_adapter_osi_hi_mixin.py:105"]}
-        - {type: file, condition: valid MD5/SHA-1/SHA-256 hash, built_at: ["src/adapters/stix_adapter_osi_hi_mixin.py:89"]}
-        - {type: note, condition: null, built_at: ["src/adapters/stix_adapter_osi_hi_mixin.py:159"]}
-        - {type: relationship, condition: null, built_at: ["src/models/_common.py:200"]}
-    - id: 26
-      method: unknown
-      url: "{TI_API_URL}osi/vulnerability/updated (path built by ciaops)"
-      parameters: [seqUpdate or DEFAULT_DATE, apply_hunting_rules]
-      pagination: cursor_token
-      purpose: Newly disclosed vulnerabilities / advisories
-      access_pattern: incremental_listing
-      called_from: ["src/connector/connector.py:243", "src/adapters/stix_adapter_osi_hi_mixin.py:203"]
-      response:
-        format: json
-        description: id, title, description, cvss, epss, cveList, cpeTable, mergedCvss, evaluation, datePublished / dateModified (mapping.json:690).
-        schema: null
-        existing_model: "src/docs/configs/mapping.json:690"
-      data_types:
-        - {type: vulnerability, condition: null, built_at: ["src/adapters/stix_adapter_osi_hi_mixin.py:265"]}
-        - {type: note, condition: null, built_at: ["src/adapters/stix_adapter_osi_hi_mixin.py:300"]}
-        - {type: relationship, condition: null, built_at: ["src/models/_common.py:200"]}
-    - id: 27
-      method: unknown
-      url: "{TI_API_URL}suspicious_ip/open_proxy/updated (path built by ciaops)"
-      parameters: [seqUpdate or DEFAULT_DATE, apply_hunting_rules]
-      pagination: cursor_token
-      purpose: Open proxy IPs (default flow, non-IOC)
-      access_pattern: incremental_listing
-      called_from: ["src/connector/connector.py:243", "src/connector/connector.py:338"]
-      response:
-        format: json
-        description: ipv4.ip, evaluation, dateFirstSeen / dateLastSeen / dateDetected (mapping.json:835).
-        schema: null
-        existing_model: "src/docs/configs/mapping.json:835"
-      data_types:
-        - {type: ipv4-addr, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:62"]}
-    - id: 28
-      method: unknown
-      url: "{TI_API_URL}suspicious_ip/scanner/updated (path built by ciaops)"
-      parameters: [seqUpdate or DEFAULT_DATE, apply_hunting_rules]
-      pagination: cursor_token
-      purpose: Scanner IPs (default flow, non-IOC)
-      access_pattern: incremental_listing
-      called_from: ["src/connector/connector.py:243", "src/connector/connector.py:338"]
-      response:
-        format: json
-        description: Same shape as open_proxy (mapping.json:857).
-        schema: null
-        existing_model: "src/docs/configs/mapping.json:857"
-      data_types:
-        - {type: ipv4-addr, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:62"]}
-    - id: 29
-      method: unknown
-      url: "{TI_API_URL}suspicious_ip/socks_proxy/updated (path built by ciaops)"
-      parameters: [seqUpdate or DEFAULT_DATE, apply_hunting_rules]
-      pagination: cursor_token
-      purpose: SOCKS proxy IPs (default flow, non-IOC)
-      access_pattern: incremental_listing
-      called_from: ["src/connector/connector.py:243", "src/connector/connector.py:338"]
-      response:
-        format: json
-        description: Same shape as open_proxy (mapping.json:879).
-        schema: null
-        existing_model: "src/docs/configs/mapping.json:879"
-      data_types:
-        - {type: ipv4-addr, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:62"]}
-    - id: 30
-      method: unknown
-      url: "{TI_API_URL}suspicious_ip/tor_node/updated (path built by ciaops)"
-      parameters: [seqUpdate or DEFAULT_DATE, apply_hunting_rules]
-      pagination: cursor_token
-      purpose: Tor node IPs (default flow, non-IOC)
-      access_pattern: incremental_listing
-      called_from: ["src/connector/connector.py:243", "src/connector/connector.py:338"]
-      response:
-        format: json
-        description: Same shape as open_proxy (mapping.json:901).
-        schema: null
-        existing_model: "src/docs/configs/mapping.json:901"
-      data_types:
-        - {type: ipv4-addr, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:62"]}
-    - id: 31
-      method: unknown
-      url: "{TI_API_URL}suspicious_ip/vpn/updated (path built by ciaops)"
-      parameters: [seqUpdate or DEFAULT_DATE, apply_hunting_rules]
-      pagination: cursor_token
-      purpose: VPN IPs (default flow, non-IOC)
-      access_pattern: incremental_listing
-      called_from: ["src/connector/connector.py:243", "src/connector/connector.py:338"]
-      response:
-        format: json
-        description: Same shape as open_proxy (mapping.json:1169).
-        schema: null
-        existing_model: "src/docs/configs/mapping.json:1169"
-      data_types:
-        - {type: ipv4-addr, condition: null, built_at: ["src/adapters/stix_adapter_sdo_mixin.py:62"]}
-    - id: 32
-      method: unknown
-      url: unknown (TIPoller.get_mitre_attack_pattern_map inside ciaops)
-      parameters: []
-      pagination: unknown
-      purpose: MITRE ATT&CK lookup map (Group-IB id to attack pattern), used by the transform of attack patterns; cached on disk by ciaops cache_data (ttl=1, unit unknown) in src/docs/cache/mitre_cache.json
+      method: GET
+      url: "{TI_API_URL}sequence_list"
+      parameters:
+        - "date: TI_API_COLLECTIONS_<SLUG>_DEFAULT_DATE or today-3d (YYYY-MM-DD)"
+        - "collection: collection slug (e.g. apt/threat)"
+        - "apply_hunting_rules: not passed by the adapter (None, dropped)"
+      pagination: none
+      purpose: |
+        Bootstrap only: translate the start date into the initial `seqUpdate` of a
+        collection when the connector state has no cursor for it.
       access_pattern: auxiliary
-      called_from: ["src/connector/connector.py:245", "src/support/mitre_mapper.py:19-23"]
+      called_from:
+        - "src/connector/connector.py:243"
+        - "ciaops adapters/opencti_adapter.py:111"
+        - "ciaops pollers/ti.py:229-266"
       response:
-        format: unknown
+        format: json
         description: |
-          Returned as dict[str, str] by ciaops (mitre_mapper.py:17); passed to
-          every converter call (connector.py:439).
-        schema: null
+          Object with `list`: {collection slug: seqUpdate int}. Only the entry of the
+          requested collection is read. A missing value makes the collection skipped
+          ("There is no data for last three days", ciaops adapters/opencti_adapter.py:195-209).
+        schema: |
+          {"list": {"apt/threat": 1751234567890123}}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{TI_API_URL}{collection}/updated"
+      parameters:
+        - "seqUpdate: cursor (from state or endpoint 1), then from each portion"
+        - "apply_hunting_rules: TI_API_COLLECTIONS_<SLUG>_USE_HUNTING_RULES"
+        - "unique / combolist / probable_corporate_access: compromised/account_group options"
+        - "is_tailored / apply_has_exploit / parse_events: read from settings by ciaops but not declared in the connector schema (normally None)"
+        - "df / dt / q / limit: always None, dropped (ciaops generators/base.py:29-35)"
+      pagination: cursor_token
+      purpose: |
+        Main data: incremental listing of new or updated records of one collection
+        since `seqUpdate`. Called once per enabled collection (31 possible slugs,
+        src/connector/settings.py:975-1007), page after page until an empty portion.
+      access_pattern: incremental_listing
+      called_from:
+        - "src/connector/connector.py:243 (generator creation)"
+        - "src/connector/connector.py:278, 338 (generator consumption, one request per portion)"
+        - "ciaops adapters/opencti_adapter.py:223"
+        - "ciaops generators/ti.py:27-55"
+      response:
+        format: json
+        description: |
+          Portion object: `count`, `seqUpdate` (next cursor) and `items` (list of full
+          records). ciaops Parser (generators/base.py:113-153) keeps `items` and
+          `seqUpdate`; the connector calls `parse_portion(use_alternative_parser=True)`
+          (src/connector/connector.py:146), which reshapes each item with the
+          collection's template from src/docs/configs/mapping.json into an event dict
+          with keys such as `threat_report`, `threat_actor`, `malware_report`,
+          `mitre_matrix`, `network`, `file`, `yara_report`, `suricata_report`,
+          `vulnerability`, `cvssv3`/`cvssv2`, `ungrouped`, `evaluation` (tlp,
+          severity, reliability), `date` (src/pipeline/collect_intelligence.py:29-42),
+          or a collection-specific shape for the special handlers
+          (src/pipeline/collection_dispatch.py:50-108). Each item has an upstream `id`
+          (src/connector/connector.py:398-407).
+        schema: |
+          {"count": 1234, "seqUpdate": 1751234567890123,
+           "items": [{"id": "...", "seqUpdate": 1751234567890100, "evaluation": {"tlp": "amber", ...}, ...}]}
+        existing_model: null
+      data_types:
+        - type: report
+          condition: apt/threat, hi/threat (when related objects exist), hi/open_threats
+          built_at: ["src/models/report.py:78", "src/adapters/stix_adapter_sdo_mixin.py:1519", "src/adapters/stix_adapter_osi_hi_mixin.py:819"]
+        - type: note
+          condition: report/profile notes (apt|hi threat, threat_actor, malware/malware) and every special handler (ddos, deface, phishing, compromised/*, darkweb, malware/cnc, config, ioc/primary, osi/*, hi/open_threats)
+          built_at: ["src/models/report.py:63", "src/models/report.py:222", "src/adapters/stix_adapter_core_mixin.py:229"]
+        - type: threat-actor
+          condition: default flow unless TI_API_EXTRA_SETTINGS_INTRUSION_SET_INSTEAD_OF_THREAT_ACTOR; several special handlers
+          built_at: ["src/models/sdo.py:85", "src/adapters/stix_adapter_sdo_mixin.py:387", "src/adapters/stix_adapter_sdo_mixin.py:724", "src/adapters/stix_adapter_special_mixin.py:323"]
+        - type: intrusion-set
+          condition: TI_API_EXTRA_SETTINGS_INTRUSION_SET_INSTEAD_OF_THREAT_ACTOR (default flow, malware/cnc)
+          built_at: ["src/models/sdo.py:130", "src/adapters/stix_adapter_sdo_mixin.py:889", "src/adapters/stix_adapter_special_mixin.py:315"]
+        - type: malware
+          condition: when the event carries malware data
+          built_at: ["src/models/sdo.py:175", "src/adapters/stix_adapter_sdo_mixin.py:247", "src/adapters/stix_adapter_special_mixin.py:292"]
+        - type: attack-pattern
+          condition: when the event carries a mitre_matrix (names resolved from endpoint 3)
+          built_at: ["src/models/sdo.py:364", "src/adapters/stix_adapter_sdo_mixin.py:446", "src/adapters/stix_adapter_sdo_mixin.py:648"]
+        - type: vulnerability
+          condition: CVE lists of reports/actors, osi/vulnerability, hi/open_threats
+          built_at: ["src/models/sdo.py:329", "src/adapters/stix_adapter_sdo_mixin.py:538", "src/adapters/stix_adapter_osi_hi_mixin.py:265"]
+        - type: indicator
+          condition: IOC collections/fields (apt|hi threat, malware/*, ioc/primary, malware/cnc, phishing, CNC_AS_INDICATOR, OBSERVABLES_AS_INDICATORS...)
+          built_at: ["src/models/_common.py:327", "src/models/indicators.py:37", "src/models/indicators.py:91"]
+        - type: location
+          condition: actor countries, targeted regions, compromised/* and attack locations
+          built_at: ["src/models/location.py:36", "src/models/location.py:52"]
+        - type: identity
+          condition: targeted sectors/organizations (TARGETED_ENTITIES_AS_SDO), impersonated brands (BRAND_AS_IDENTITY)
+          built_at: ["src/models/sdo.py:43", "src/adapters/stix_adapter_sdo_mixin.py:171", "src/adapters/stix_adapter_special_mixin.py:1755"]
+        - type: incident
+          condition: attacks/ddos and attacks/deface (CREATE_INCIDENT), compromised/*, malware/config, osi/git_repository, osi/public_leak
+          built_at: ["src/models/report.py:171", "src/adapters/stix_adapter_compromised_mixin.py:246", "src/adapters/stix_adapter_special_mixin.py:949"]
+        - type: relationship
+          condition: between objects of the same event
+          built_at: ["src/models/_common.py:200"]
+        - type: domain-name
+          condition: network IOCs / targets / CnC
+          built_at: ["src/models/indicators.py:184"]
+        - type: url
+          condition: network IOCs / targets / CnC / leak links
+          built_at: ["src/models/indicators.py:160"]
+        - type: ipv4-addr
+          condition: network IOCs / targets / CnC / suspicious_ip/*
+          built_at: ["src/models/indicators.py:136-137"]
+        - type: ipv6-addr
+          condition: IPv6 values
+          built_at: ["src/models/indicators.py:136-137"]
+        - type: file
+          condition: file hashes (reports, malware, phishing kits, leaks)
+          built_at: ["src/models/indicators.py:74"]
+        - type: email-addr
+          condition: compromised/spd, attacks/phishing_kit, osi/git_repository (AUTHOR_EMAIL_OBSERVABLES), ungrouped emails
+          built_at: ["src/models/indicators.py:207"]
+        - type: user-account
+          condition: compromised/account_group, compromised/spd, compromised/discord, compromised/messenger, darkweb/forums
+          built_at: ["src/models/indicators.py:239"]
+        - type: payment-card
+          condition: compromised/bank_card_group, compromised/masked_card, compromised/spd
+          built_at: ["src/models/indicators.py:304"]
+        - type: bank-account
+          condition: compromised/spd (IBAN)
+          built_at: ["src/models/indicators.py:348"]
+    - id: 3
+      method: GET
+      url: "{TI_API_URL}common/matrix/vocab/techniques"
+      parameters: []
+      pagination: none
+      purpose: |
+        Reference data: MITRE ATT&CK technique id -> name map, used to name the
+        attack-pattern objects. Cached on disk for 1 day (src/support/mitre_mapper.py:12-16,
+        ciaops decorators.py:83-101).
+      access_pattern: auxiliary
+      called_from:
+        - "src/connector/connector.py:245"
+        - "src/support/mitre_mapper.py:21"
+        - "ciaops pollers/ti.py:104-138"
+      response:
+        format: json
+        description: |
+          Object with `AttackPattern`: {key: {mitreId, name}}; names like
+          "[Enterprise->Phishing]" are reduced to the leaf name.
+        schema: |
+          {"AttackPattern": {"<key>": {"mitreId": "T1566", "name": "[Enterprise->Phishing]"}}}
         existing_model: null
       data_types: []
 
 data_types:
-  - {type: report, declared: false, produced: true, endpoints: [1, 3, 5]}
-  - {type: threat-actor, declared: true, produced: true, endpoints: [1, 2, 3, 4, 5, 6, 7, 8, 12, 13, 14, 17, 18, 19]}
-  - {type: intrusion-set, declared: true, produced: true, endpoints: [1, 2, 3, 4, 8]}
-  - {type: campaign, declared: true, produced: false, endpoints: []}
-  - {type: malware, declared: true, produced: true, endpoints: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 16, 17, 18, 19]}
-  - {type: infrastructure, declared: true, produced: false, endpoints: []}
-  - {type: attack-pattern, declared: false, produced: true, endpoints: [1, 3, 7]}
-  - {type: vulnerability, declared: true, produced: true, endpoints: [1, 2, 3, 4, 5, 26]}
-  - {type: indicator, declared: true, produced: true, endpoints: [1, 3, 5, 6, 8, 9, 10, 11, 12, 14, 15, 16]}
-  - {type: incident, declared: true, produced: true, endpoints: [9, 12, 13, 16, 17, 18, 19, 20, 24, 25]}
-  - {type: note, declared: true, produced: true, endpoints: [1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]}
-  - {type: location, declared: false, produced: true, endpoints: [1, 2, 3, 4, 5, 7, 12, 13, 14, 19, 20]}
-  - {type: identity, declared: false, produced: true, endpoints: [1, 3, 14, 15]}
-  - {type: domain-name, declared: false, produced: true, endpoints: [1, 3, 5, 8, 9, 12, 13, 14, 15, 16, 17, 18, 19]}
-  - {type: url, declared: false, produced: true, endpoints: [1, 3, 5, 8, 12, 13, 14, 15, 16, 17, 18, 19, 24, 25]}
-  - {type: ipv4-addr, declared: false, produced: true, endpoints: [1, 3, 5, 8, 9, 12, 13, 14, 16, 17, 18, 19, 27, 28, 29, 30, 31]}
-  - {type: ipv6-addr, declared: false, produced: true, endpoints: [1, 3, 5, 8, 9, 12, 13, 14, 18, 19]}
-  - {type: file, declared: false, produced: true, endpoints: [1, 3, 5, 8, 9, 15, 24, 25]}
-  - {type: email-addr, declared: false, produced: true, endpoints: [15, 20, 24]}
-  - {type: user-account, declared: true, produced: true, endpoints: [17, 20, 21, 22, 23]}
-  - {type: payment-card, declared: true, produced: true, endpoints: [18, 19, 20]}
-  - {type: bank-account, declared: false, produced: true, endpoints: [20]}
-  - {type: relationship, declared: false, produced: true, endpoints: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 24, 25, 26]}
+  - type: report
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: note
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: threat-actor
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: intrusion-set
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: campaign
+    declared: true
+    produced: false
+    endpoints: []
+  - type: malware
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: infrastructure
+    declared: true
+    produced: false
+    endpoints: []
+  - type: attack-pattern
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+  - type: vulnerability
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: location
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: incident
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: url
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: ipv6-addr
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: file
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: email-addr
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: user-account
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: payment-card
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: bank-account
+    declared: false
+    produced: true
+    endpoints: [2]
 data_types_notes: |
-  Declared but never built: campaign (no Campaign constructor anywhere in src/)
-  and infrastructure (C2 is emitted as domain-name / url / ipv4-addr /
-  ipv6-addr / file observables and indicators, src/adapters/stix_adapter_special_mixin.py:469-663,
-  never as an Infrastructure SDO). "Phishing and DDoS activity" is mapped to
-  incident (attacks/ddos, attacks/deface) but attacks/phishing_group and
-  attacks/phishing_kit build no incident. "Dark-web and public-source leaks"
-  has no single STIX type: darkweb/forums gives user-account + note,
-  osi/public_leak and osi/git_repository give incident + url / file + note.
-  Built but not declared: report, attack-pattern, location, identity
-  (victimology sectors / organizations and impersonated brands, not the
-  author), domain-name, url, ipv4-addr, ipv6-addr, file, email-addr,
-  bank-account (pycti CustomObservableBankAccount, src/models/indicators.py:348),
-  relationship. payment-card is the OpenCTI custom observable
-  (pycti CustomObservablePaymentCard, src/models/indicators.py:304).
-  The Group-IB author identity (src/models/_common.py:136, re-created with
-  reliability at src/adapters/stix_adapter_core_mixin.py:185) and the TLP /
-  statement markings (src/models/_common.py:147, src/connector/settings.py:928)
-  are left out. Default-flow collections (1-4, 7, 10, 11, 27-31) all go
-  through src/pipeline/collect_intelligence.py:114-282; which types appear
-  depends on the sections mapping.json defines for the collection and on
-  the IOC flags in src/pipeline/collection_dispatch.py:22-35. Per-endpoint
-  type lists for the special collections follow the handler methods and
-  README.md:358-386; observables built through shared helpers are cited at
-  the helper (e.g. stix_adapter_special_mixin.py:1430,
-  stix_adapter_compromised_mixin.py:75) or at the handler start line.
+  Declared but never built: `campaign` (no Campaign constructor anywhere in src/)
+  and `infrastructure` (C2 "infrastructure" is emitted as domain-name / url /
+  ipv4-addr / ipv6-addr / file observables and indicators, e.g. malware/cnc in
+  src/adapters/stix_adapter_special_mixin.py:210, not as an Infrastructure SDO).
+  Built but not explicitly declared: report, attack-pattern, location, identity
+  (sectors, organizations, brands), relationship, the SCOs domain-name / url /
+  ipv4-addr / ipv6-addr / file / email-addr (arguably covered by "IOCs"), and
+  bank-account (compromised/spd). "phishing and DDoS activity" maps to incident
+  only for attacks/ddos and attacks/deface (phishing collections emit observables,
+  indicators, identity and note, no incident). "dark-web and public-source leaks"
+  map to note + user-account (darkweb/forums) and incident + url + file + note
+  (osi/*). attack-pattern objects come from the event's mitre_matrix (endpoint 2)
+  with names from endpoint 3. payment-card and bank-account are OpenCTI custom
+  observables built with pycti.CustomObservablePaymentCard / CustomObservableBankAccount.
+  Author identity (src/models/_common.py:136), TLP and statement marking
+  definitions are left out as instructed.
 
 state:
   stored: |
-    One dict (src/connector/connector.py:188-198):
-      last_run: int epoch seconds of the run start (connector.py:214, 223)
-      "<collection slug>": {"sequpdate": <seqUpdate>, ...} per enabled
-        collection, from the prepared_data returned by ciaops
-        create_generators (connector.py:252), updated after every portion
-        (connector.py:486-487).
-    Example (README.md:971-976):
-      {"last_run": 1747320000, "apt/threat": {"sequpdate": "175123456789"}}
-    The whole dict is handed back to ciaops as
-    collections_last_sequence_updates (connector.py:77, 242).
+    Dict in the OpenCTI connector state:
+    {"last_run": <epoch seconds int>,
+     "<collection slug>": {"current_date": "YYYY-MM-DD", "sequpdate": <int seqUpdate>}, ...}
+    e.g. {"last_run": 1764748800, "apt/threat": {"current_date": "2022-01-01", "sequpdate": 175123456789}}.
+    The cursor is written after each processed portion (page), `last_run` after the
+    whole run. The state dict is handed to ciaops by reference and refreshed each run.
   references:
+    - "src/connector/connector.py:39, 77"
     - "src/connector/connector.py:188-198"
     - "src/connector/connector.py:223"
     - "src/connector/connector.py:242"
     - "src/connector/connector.py:486-487"
+    - "ciaops adapters/opencti_adapter.py:94-116, 229"
 
 stix_data_provider:
   cursor:
-    type: "dict[str, str] (collection slug -> seqUpdate), or one provider per collection with an opaque seqUpdate cursor"
+    type: "dict[str, int] (collection slug -> seqUpdate)"
     rationale: |
-      The API itself keeps a monotonically increasing seqUpdate per collection
-      and returns the next one with each portion (connector.py:486). It is the
-      exact incremental key used today (state per collection,
-      README.md:966-981). A datetime would only be useful for the first run
-      (DEFAULT_DATE), and the conversion date -> seqUpdate is done inside
-      ciaops. Since each collection is independent (own enable flag, own
-      cursor, own settings, and docker-instances/ already runs one container
-      per collection group), one provider instance per collection with a
-      single seqUpdate cursor is the simplest fit.
+      The source's own position marker is the opaque, monotonic `seqUpdate` token,
+      one per collection; dates are only used to bootstrap it (endpoint 1). A single
+      datetime cannot resume 31 independent feeds. Alternative: one provider
+      instance per collection with an `int` cursor, which matches the per-collection
+      Work and state entries of today's connector.
   poll_new_ids:
-    endpoints: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
-    id_field: "event id (Group-IB record id, e.g. threat_report.id / threatActor id; see _event_hint connector.py:399-407)"
+    endpoints: [1, 2]
+    id_field: "item `id` (upstream record id), qualified by the collection slug, e.g. \"apt/threat:<id>\""
     next_cursor: |
-      seqUpdate of the last portion read for the collection (portion.sequpdate,
-      connector.py:486). On the first run (cursor None) the start is
-      TI_API_COLLECTIONS_<SLUG>_DEFAULT_DATE, else today minus 3 days
-      (README.md:248), turned into a seqUpdate by ciaops.
+      For each enabled collection: start from the stored seqUpdate, or call
+      sequence_list with DEFAULT_DATE (or today - 3 days) on the first run. Page
+      on /updated with seqUpdate = the previous portion's `seqUpdate` until an empty
+      portion; the next cursor of the collection is the `seqUpdate` of the last
+      non-empty portion.
   extract:
     endpoints: []
     description: |
-      No per-id endpoint is used or defined in the connector: the /updated
-      listing already returns full records. extract must return the record
-      kept from the poll (cache keyed by id), or a Group-IB detail endpoint
-      (collection/{id}) would have to be added; its existence is not visible
-      in the code.
+      /updated already returns full records, so extract should return the record
+      kept from the listing (cache filled by poll_new_ids). A true per-id read
+      exists in ciaops (GET {collection}/{feed_id}, pollers/ti.py:30) but is unused
+      today; using it would double the number of calls and its response shape
+      equivalence with /updated items must be checked. Endpoint 3 (MITRE names) must
+      also be fetched outside the pure transform (in poll_new_ids, or injected as
+      provider reference data).
   native_data_model: |
-    One model per collection family, following the parsed event shape of
-    mapping.json (src/docs/configs/mapping.json:1-1600): e.g. ThreatReportEvent
-    {threat_report, file, network, malware_report, threat_actor,
-    vulnerability, evaluation, mitre_matrix, date}, ThreatActorEvent,
-    MalwareEvent, IocPrimaryEvent {ioc_primary}, CompromisedAccountGroupEvent,
-    ChatMessageEvent, SuspiciousIpEvent {network.ip-address, evaluation,
-    date}... plus the collection slug. Simplest start: a generic
-    GroupIbEvent(collection: str, id: str, data: dict) holding the
-    mapping.json-parsed dict, since the existing converters take that dict
-    (src/pipeline/collect_intelligence.py:16-23).
+    GroupIbEvent: collection (slug), id, seq_update, raw item (dict as returned in
+    `items`), and the event dict reshaped by mapping.json (ciaops parse_portion with
+    use_alternative_parser) - keys threat_report, threat_actor, malware_report,
+    mitre_matrix, network, file, yara_report, suricata_report, vulnerability,
+    cvssv3/cvssv2, ungrouped, evaluation, date - or the collection-specific shape for
+    special handlers. One model per family of collections (reports/actors, malware,
+    attacks, compromised, osi, suspicious_ip, ioc) would be needed for typed models;
+    no Pydantic model exists today.
   contract_gaps:
-    - No lookup by id in the code; the listing returns full records, so extract has to serve records buffered by poll_new_ids.
-    - All HTTP (paths, pagination, auth, retries, date-to-seqUpdate conversion, response parsing with mapping.json) is hidden inside the ciaops SDK; a rewrite either keeps ciaops as the client or re-implements the /updated protocol from documentation that requires a portal login.
-    - The cursor advances per portion of the listing (connector.py:486-487), not per id; a portion may hold many ids and the cursor is only valid once the whole portion is processed.
-    - 31 independent collections with their own cursor, enable flag and filters; a single provider needs a composite cursor (dict) or one provider per collection.
-    - The transform needs a MITRE attack-pattern map fetched from the API (endpoint 32, connector.py:245), so the transform step is not pure unless that map is fetched in poll / extract or loaded as reference data.
-    - Client-side filters (IGNORE_NON_MALWARE_DDOS, IGNORE_NON_INDICATOR_THREATS / _THREAT_REPORTS, connector.py:114-146) drop events after polling; they must move to poll_new_ids or the transform.
-    - Records can come back on update (seqUpdate covers new and updated records, README.md:980), so the same id may be polled again.
+    - Up to 31 independent collections, each with its own seqUpdate cursor, its own Work and its own settings; one provider must either multiplex them (dict cursor, ids prefixed by collection) or be instantiated per collection.
+    - The cursor advances per portion (page), not per record; a portion is acknowledged only after all its events are sent (src/connector/connector.py:486), so a crash re-reads the whole portion.
+    - /updated returns new AND updated records; the same id can come back with a higher seqUpdate, so ids are not "new only" and must not be deduplicated away.
+    - First-run bootstrap needs an extra call (sequence_list) that turns a date into a seqUpdate; a missing value silently skips the collection.
+    - Records are reshaped by a mapping file (src/docs/configs/mapping.json) inside ciaops before the transform; that parsing is pure but ties the native model to ciaops.
+    - The transform depends on reference data (MITRE technique names, endpoint 3, cached 1 day).
+    - Client-side filters (IGNORE_NON_MALWARE_DDOS, IGNORE_NON_INDICATOR_THREATS, IGNORE_NON_INDICATOR_THREAT_REPORTS) drop records after listing (src/connector/connector.py:114-146).
+    - extract has no natural endpoint in use; the per-id read exists only in the SDK.
 
 documentation:
   urls:
-    - url: "https://tap.group-ib.com/hc/api?scope=integrations&q=en%2FIntegrations%2FStarting%20Guide%2FInitial%20Steps%2FInitial%20Steps"
+    - url: https://tap.group-ib.com/hc/api?scope=integrations&q=en%2FIntegrations%2FStarting%20Guide%2FInitial%20Steps%2FInitial%20Steps
       found_in: "README.md:21, __metadata__/connector_manifest.json:4"
-      reachable: false
+      reachable: true
       access: login
       is_api_documentation: true
-    - url: "https://tap.group-ib.com/hc/api?scope=integrations&q=en%2FIntegrations%2FCollections%20Overview%2FCollections%20Overview"
+    - url: https://tap.group-ib.com/hc/api?scope=integrations&q=en%2FIntegrations%2FCollections%20Overview%2FCollections%20Overview
       found_in: "README.md:344"
       reachable: not_checked
       access: login
       is_api_documentation: true
+    - url: https://www.group-ib.com
+      found_in: "__metadata__/connector_manifest.json:22"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://tap.group-ib.com/service_desk
+      found_in: "README.md:1386"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
   notes: |
-    The first URL redirects to the Group-IB SSO login (sso.group-ib.com), so
-    the API help center needs a TI portal account; the second is on the same
-    help center (access assumed login, not fetched). The README
-    (README.md:350-386, 964-981, 1270-1309) is the only readable description
-    of collections, seqUpdate and apply_hunting_rules.
+    The help-center URL redirects to the Group-IB SSO login (sso.group-ib.com), so
+    the API documentation is customer-only; the redirect was not followed. The
+    Collections Overview page is on the same help center, assumed login-only (not
+    fetched). The only public, inspectable description of the endpoints is the
+    ciaops 1.1.0 SDK source (pollers/ti.py, generators/ti.py). The "is API
+    documentation" flags rely on the URL paths (hc/api) and the README wording.
 
 open_questions:
-  - Exact HTTP method, path, query parameters (seqUpdate, date, limit / page size, apply_hunting_rules) and response envelope of the /updated endpoints, all built inside ciaops 1.1.0 and not visible in the connector.
-  - Authentication scheme ciaops applies with username + api_key (Basic auth, header...), plus timeouts, retries and SSL verification.
-  - How ciaops turns DEFAULT_DATE into an initial seqUpdate (another API call?) and what create_generators(sleep_amount=1) throttles exactly.
-  - Whether Group-IB exposes a per-id detail endpoint (collection/{id}) usable for extract; none is referenced in the code.
-  - Endpoint and payload of TIPoller.get_mitre_attack_pattern_map, and the unit of the cache ttl=1 (src/support/mitre_mapper.py:12-16).
-  - Which observables of hi/open_threats, compromised/bank_card_group and attacks/* are built in which branch; the per-endpoint lists above cite the handler or shared helper and the README overview, not every individual line.
-  - Whether campaign and infrastructure in the manifest description are intended (they are never built) and should be removed from the description or implemented.
+  - Is `seqUpdate` strictly monotonic per collection, and can a record be returned twice within one /updated session (dedup needed in poll_new_ids)?
+  - Does `{collection}/{feed_id}` (ciaops search_feed_by_id) return the same record shape as an item of `{collection}/updated` for all 31 collections, so that extract could use it?
+  - Page size of /updated (no `limit` sent) and server-side rate limits/quotas per license are not documented in the code.
+  - What are the terms of use of the Group-IB TI data (redistribution, retention, sharing within OpenCTI)? The license text is not public.
+  - "The manifest declares campaigns and C2 infrastructure: should the rewrite emit campaign / infrastructure objects, or should the manifest be corrected?"
+  - Does /updated also signal deleted or withdrawn records (e.g. a flag in items), which the connector ignores today?
+  - "is_tailored, apply_has_exploit and parse_events are read by ciaops from the settings but not declared in the connector schema: are they meant to be supported?"

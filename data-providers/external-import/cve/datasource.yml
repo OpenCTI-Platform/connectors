@@ -1,16 +1,14 @@
-schema_version: 3
+schema_version: 4
 connector:
   name: cve
   path: external-import/cve
   data_source: NIST National Vulnerability Database (NVD) API 2.0 (CVE API and CPE Match API)
   provider_class: CveStixDataProvider
   summary: >-
-    Imports the CVEs last modified in a time window from the NVD CVE API 2.0 as
-    STIX vulnerabilities (CVSS v2/v3.x/v4.0, SSVC, CWE, references), keeping
-    only CVEs with at least one supported CVSS metric. When CVE_IMPORT_SOFTWARE
-    is true, it also resolves the CPE names of each CVE through the NVD CPE Match
-    API and imports them as software objects with "has" relationships to the
-    vulnerability.
+    Imports CVE records modified in a time window from the NVD CVE API 2.0 as
+    STIX vulnerabilities (CVSS v2/v3.x/v4.0, SSVC and CWE as custom properties),
+    and optionally resolves the CPEs of each CVE through the NVD CPE Match API
+    into software objects linked by "has" relationships.
 
 manifest:
   title: NIST NVD CVE
@@ -21,7 +19,7 @@ manifest:
   solution_categories: [Threat Intelligence Feed]
   declared_data_types:
     - type: vulnerability
-      as_stated: "retrieve CVE data, transform it into STIX2 format (short_description); Vulnerability catalogs / Common Vulnerabilities and Exposures (description)"
+      as_stated: "retrieve CVE data, transform it into STIX2 format (\"latest vulnerability information\")"
 
 access_category:
   primary: incremental_listing
@@ -30,48 +28,40 @@ access_category:
   lookup_by_id_reference: null
   refresh: null
   rationale: |
-    The main data comes from the NVD CVE API listing (endpoint 1), filtered on the
-    server by lastModStartDate/lastModEndDate (src/connector/cve_connector.py:238-249)
-    and paged with startIndex/resultsPerPage (src/services/client/vulnerability.py:52-74).
-    Each page returns full CVE records, converted directly
-    (src/services/converter/vulnerability_to_stix2.py:108-113, 171-306).
-    The CPE Match API (endpoint 2) is queried with cveId, but it returns the CPE
-    names linked to a CVE that was already polled, not the CVE itself: it is
-    enrichment, so auxiliary (src/services/client/cpe_match.py:37-44).
-    The code never fetches one CVE by its id. The NVD CVE API is documented as
-    accepting a cveId parameter, but the connector never uses it (see open_questions).
+    The main data comes from the NVD CVE API listing, filtered on the server by
+    lastModStartDate / lastModEndDate (cve_connector.py:239-249) and paged with
+    startIndex / resultsPerPage (src/services/client/vulnerability.py:54-63). It
+    returns full CVE records, converted without any further call
+    (src/services/converter/vulnerability_to_stix2.py:171-306). The windows are
+    capped at 120 days (MAX_AUTHORIZED, src/services/utils/constants.py:4;
+    src/connector/cve_connector.py:104-122, 207-217).
+    The CPE Match API call (src/services/client/cpe_match.py:44) takes a cveId,
+    but it fetches data related to a CVE already polled (its affected CPEs), so it
+    is classified auxiliary and excluded from patterns. No call fetches one CVE by
+    its id: the code never sends the cveId parameter to the CVE API, hence
+    lookup_by_id none_in_code.
 
 client:
   library: aiohttp
   library_version: ">=3.9, <4 (src/requirements.txt:5)"
   wrapper: "src/services/client/api.py:9"
   retries: |
-    CVEClient.request makes at most 5 attempts (max_retries=4) (src/services/client/api.py:110-114).
-    It retries on HTTP 429/500/502/503/504 with an exponential backoff of 6*2^attempt s
-    plus 0-1 s of jitter, and waits for Retry-After instead when it is longer
-    (src/services/client/api.py:62-65, 146-159).
-    It also retries on aiohttp.ClientError and TimeoutError, after resetting the
-    session (src/services/client/api.py:172-185).
-    401/403 raise an invalid-API-key error and 404 raises at once
-    (src/services/client/api.py:123-144).
-    get_complete_collection turns any failure into None and keeps the message in
-    _last_error (src/services/client/api.py:191-221). The CVE listing then raises
-    (src/services/client/vulnerability.py:24-28, 65-70), while the CPE lookup logs
-    a warning and continues without CPEs
-    (src/services/client/cpe_match.py:45-50, 81-91, 112-117).
-  timeouts: "aiohttp.ClientTimeout(total=180, connect=30, sock_connect=30, sock_read=120) (src/services/client/api.py:34-39)"
+    Up to 4 retries (5 attempts) on HTTP 429/500/502/503/504 and on
+    aiohttp.ClientError / TimeoutError, exponential backoff 6 * 2^attempt seconds
+    plus 0-1 s jitter, honouring Retry-After when larger; the session is reset after
+    a connection error. 401/403/404 raise immediately
+    (src/services/client/api.py:108-189).
+  timeouts: "aiohttp.ClientTimeout total=180 s, connect=30 s, sock_connect=30 s, sock_read=120 s (src/services/client/api.py:34-39)"
   rate_limiting: |
-    A sliding-window AsyncRateLimiter allows at most 50 requests per rolling 30 s
-    (src/services/utils/rate_limiter.py:7-8, 29-49). Both clients share one
-    instance (src/services/converter/vulnerability_to_stix2.py:38-52), and every
-    request acquires a slot first (src/services/client/api.py:115). The limiter
-    history survives consecutive asyncio.run() calls
-    (src/connector/cve_connector.py:78). CPE lookups run at most
-    CVE_CPE_MAX_CONCURRENCY at a time (src/services/converter/vulnerability_to_stix2.py:88, 140).
-  proxy: "standard proxy environment variables, through aiohttp trust_env=True (src/services/client/api.py:43)"
+    Shared sliding-window AsyncRateLimiter, 50 requests per rolling 30 s
+    (src/services/utils/rate_limiter.py:7-8, 29-49), acquired before every request
+    (src/services/client/api.py:115) and shared by the CVE and CPE Match clients
+    (src/services/converter/vulnerability_to_stix2.py:38-52). Concurrency bounded by
+    CVE_CVE_MAX_CONCURRENCY workers and CVE_CPE_MAX_CONCURRENCY semaphore
+    (src/services/converter/vulnerability_to_stix2.py:88-106, 140).
+  proxy: "environment proxies only, aiohttp trust_env=True (src/services/client/api.py:43)"
   ssl_verification: "aiohttp default (verification on), not configurable"
   references:
-    - "src/services/client/api.py:40-44"
     - "src/services/client/api.py:119"
     - "src/services/client/vulnerability.py:22"
     - "src/services/client/vulnerability.py:61"
@@ -81,60 +71,104 @@ client:
 authentication:
   mechanism: api_key_header
   details: |
-    The API key is sent in the "apiKey" header of every session, with
-    User-Agent "OpenCTI-cve/<APP_VERSION>" (src/services/client/api.py:22, 40-44;
-    src/services/converter/vulnerability_to_stix2.py:37-52). Both the CVE and
-    the CPE Match clients use the same key. The setting is required (no default)
-    (src/models/configs/cve_configs.py:20-22).
+    Header "apiKey: <CVE_API_KEY>" set on the aiohttp session together with
+    "User-Agent: OpenCTI-cve/<version>" (src/services/client/api.py:22, 40-44;
+    src/services/converter/vulnerability_to_stix2.py:37-52). Same key for the CVE and
+    CPE Match APIs. CVE_API_KEY is mandatory in the settings
+    (src/models/configs/cve_configs.py:20-22). An invalid key is reported by NVD as
+    401/403 or as a 404 with a "message" header (src/services/client/api.py:68-76,
+    123-144).
   secret_settings: [CVE_API_KEY]
   references:
     - "src/services/client/api.py:22"
     - "src/models/configs/cve_configs.py:20"
 
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: true
+  free_tier: null
+  paid_offer: null
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; subscription_link "https://nvd.nist.gov/contact"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "NVD API key required, requested on the NVD API Key Request page; with key 50 requests/30 s, without 5 requests/30 s"
+      reference: "README.md:45"
+    - source: readme
+      statement: "API Key required for reasonable rate limits (no mention of any paid plan)"
+      reference: "README.md:281-282"
+    - source: settings
+      statement: "CVE_API_KEY is a mandatory SecretStr; no plan, edition or quota setting"
+      reference: "src/models/configs/cve_configs.py:20"
+    - source: code
+      statement: "Rate limiter hardcoded to the NVD keyed limit, 50 requests per 30 s, citing https://nvd.nist.gov/developers/start-here#rate-limits"
+      reference: "src/services/utils/rate_limiter.py:5-8"
+    - source: vendor_page
+      statement: "Page reachable but its content was not rendered by WebFetch (title only): nothing conclusive on the key or the terms"
+      reference: "https://nvd.nist.gov/developers/request-an-api-key"
+    - source: vendor_page
+      statement: "Page reachable but its content was not rendered by WebFetch (title only): terms of use not readable"
+      reference: "https://nvd.nist.gov/developers/terms-of-use"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest says Free, and the README only asks for an NVD API key requested
+    from a public form, with no paid plan anywhere in the connector, the settings or
+    the docs. NVD is a public U.S. government (NIST) database, consistent with free.
+    The key is required by the connector settings even though the README says the
+    API also works (more slowly) without one. requires_account is false because the
+    README describes only a key request form, not an account; to be confirmed.
+    The data terms could not be read (vendor pages not rendered), so data_terms
+    stays unknown.
+
 settings:
   - name: CVE_BASE_URL
     default: https://services.nvd.nist.gov/rest/json/cves
-    purpose: Base URL of the CVE API. "/2.0" is appended (src/services/client/vulnerability.py:5, 11)
+    purpose: Base URL of the CVE API; "/2.0" is appended (src/services/client/vulnerability.py:5, 11)
     reference: "src/models/configs/cve_configs.py:16"
   - name: CVE_API_KEY
     default: null
-    purpose: NVD API key, sent in the apiKey header (required)
+    purpose: NVD API key sent in the apiKey header (secret, mandatory)
     reference: "src/models/configs/cve_configs.py:20"
   - name: CVE_INTERVAL
-    default: "6"
-    purpose: Hours between two incremental runs. process_data runs every 60 s and checks this interval itself (src/connector/cve_connector.py:38-44, 321-325)
+    default: 6
+    purpose: Hours between two runs; process_data runs every 60 s and checks it (src/connector/cve_connector.py:38-44, 321-325)
     reference: "src/models/configs/cve_configs.py:23"
   - name: CVE_MAX_DATE_RANGE
-    default: "120"
-    purpose: Days back from now for the first run when CVE_PULL_HISTORY is false (max 120) (src/connector/cve_connector.py:92-97)
+    default: 120
+    purpose: Days back from now of the first run window when history is off; must be <= 120 (src/connector/cve_connector.py:92-97)
     reference: "src/models/configs/cve_configs.py:27"
   - name: CVE_MAINTAIN_DATA
-    default: "true"
-    purpose: When true, later runs import the CVEs modified from last_run to now (src/connector/cve_connector.py:321-327)
+    default: true
+    purpose: Import CVEs modified from last_run to now on later runs (src/connector/cve_connector.py:321-327)
     reference: "src/models/configs/cve_configs.py:31"
   - name: CVE_PULL_HISTORY
-    default: "false"
-    purpose: When true, the first run imports every CVE modified since 1 January of CVE_HISTORY_START_YEAR (src/connector/cve_connector.py:294-309)
+    default: false
+    purpose: On the first run, import every CVE modified since 1 January of CVE_HISTORY_START_YEAR (src/connector/cve_connector.py:294-309)
     reference: "src/models/configs/cve_configs.py:35"
   - name: CVE_HISTORY_START_YEAR
-    default: "2019"
+    default: 2019
     purpose: Start year of the history import
     reference: "src/models/configs/cve_configs.py:39"
   - name: CVE_IMPORT_SOFTWARE
-    default: "false"
-    purpose: Calls the CPE Match API for each CVE and creates software and "has" relationships (src/services/converter/vulnerability_to_stix2.py:139-144)
+    default: false
+    purpose: Call the CPE Match API for each CVE and build software + has relationships (src/services/converter/vulnerability_to_stix2.py:139-144)
     reference: "src/models/configs/cve_configs.py:43"
   - name: CVE_CPE_HISTORY_INTERVAL
-    default: 120 days
-    purpose: Client-side filter. CPE match strings whose lastModified/cpeLastModified is older than now minus this interval are dropped; null disables the filter (src/services/converter/vulnerability_to_stix2.py:321-326; src/services/client/cpe_match.py:164-178)
+    default: 120 days (timedelta)
+    purpose: Keep only CPE match strings modified within this interval before now, filtered client side; null disables the filter; max 120 days (src/services/converter/vulnerability_to_stix2.py:321-326; src/services/client/cpe_match.py:164-178)
     reference: "src/models/configs/cve_configs.py:52"
   - name: CVE_CPE_MAX_CONCURRENCY
-    default: "10"
-    purpose: Maximum number of concurrent CPE lookups
+    default: 10
+    purpose: Maximum concurrent CPE Match resolutions
     reference: "src/models/configs/cve_configs.py:61"
   - name: CVE_CVE_MAX_CONCURRENCY
-    default: "50"
-    purpose: Number of CVE workers and size of the internal queue (2x) (src/services/converter/vulnerability_to_stix2.py:89-106)
+    default: 50
+    purpose: Number of CVE processing workers (queue size is twice this)
     reference: "src/models/configs/cve_configs.py:66"
 
 endpoints:
@@ -144,53 +178,44 @@ endpoints:
       method: GET
       url: "{CVE_BASE_URL}/2.0"
       parameters:
-        - "lastModStartDate (format %Y-%m-%dT%H:%M:%SZ)"
-        - "lastModEndDate (format %Y-%m-%dT%H:%M:%SZ)"
-        - "startIndex (from the second page on)"
-        - "resultsPerPage (from the second page on, set to the resultsPerPage of the previous response)"
+        - "lastModStartDate (YYYY-MM-DDTHH:MM:SSZ, window start)"
+        - "lastModEndDate (YYYY-MM-DDTHH:MM:SSZ, window end, at most 120 days after start)"
+        - "startIndex (from the second page)"
+        - "resultsPerPage (from the second page, set to the resultsPerPage of the first response)"
       pagination: offset_limit
-      purpose: |
-        List the CVEs last modified in a window of at most 120 days. Longer ranges
-        are cut into consecutive windows: the history import also splits them at
-        each year boundary (src/connector/cve_connector.py:103-122, 162-190), and
-        the incremental mode cuts last_run-to-now into 120-day windows
-        (src/connector/cve_connector.py:197-217).
+      purpose: List the full CVE records modified in a date window
       access_pattern: incremental_listing
       called_from:
         - "src/services/client/vulnerability.py:22"
         - "src/services/client/vulnerability.py:61"
         - "src/services/converter/vulnerability_to_stix2.py:108"
+        - "src/connector/cve_connector.py:83"
       response:
         format: json
         description: |
-          JSON object. The connector reads resultsPerPage and totalResults for
-          paging (src/services/client/vulnerability.py:30-31, 72-73), and
-          vulnerabilities[]. Each item has a "cve" object. Items are dropped on the
-          client side unless cve.metrics has at least one of cvssMetricV30,
-          cvssMetricV31, cvssMetricV40 or cvssMetricV2
-          (src/services/client/vulnerability.py:91-116).
-          Fields read from each kept cve (src/services/converter/vulnerability_to_stix2.py:171-306):
-          id, descriptions[0].value, published, lastModified (%Y-%m-%dT%H:%M:%S.%f),
-          references[].source/url,
-          metrics.cvssMetricV31 or cvssMetricV30 (Primary entry preferred, else
-          Secondary, else first; [].type, [].cvssData),
-          metrics.cvssMetricV2[0].cvssData, metrics.cvssMetricV40[0].cvssData,
-          metrics.ssvcV203[0].ssvcData.options[], and weaknesses[].description[0].value
-          (only values starting with "CWE").
+          Top level: resultsPerPage, totalResults, vulnerabilities[]. Each item has a
+          "cve" object; the connector reads cve.id, cve.descriptions[0].value,
+          cve.published, cve.lastModified (format %Y-%m-%dT%H:%M:%S.%f),
+          cve.references[].source/url, cve.metrics.{cvssMetricV31|cvssMetricV30}[]
+          (type Primary/Secondary, cvssData), cvssMetricV2[0].cvssData,
+          cvssMetricV40[0].cvssData, ssvcV203[0].ssvcData.options[], and
+          cve.weaknesses[].description[0].value (CWE-*).
+          CVEs without any cvssMetricV2/V30/V31/V40 entry are dropped on the client
+          side (src/services/client/vulnerability.py:91-116).
         schema: |
           {
-            "resultsPerPage": int, "startIndex": int, "totalResults": int,
+            "resultsPerPage": 2000,
+            "startIndex": 0,
+            "totalResults": 1234,
             "vulnerabilities": [
               {"cve": {
                 "id": "CVE-2024-0001",
                 "published": "2024-01-01T00:00:00.000",
-                "lastModified": "2024-01-02T00:00:00.000",
+                "lastModified": "2024-02-01T00:00:00.000",
                 "descriptions": [{"lang": "en", "value": "..."}],
-                "references": [{"source": "...", "url": "..."}],
-                "metrics": {"cvssMetricV31": [{"type": "Primary", "cvssData": {...}}],
-                            "cvssMetricV30": [...], "cvssMetricV2": [...],
-                            "cvssMetricV40": [...],
-                            "ssvcV203": [{"ssvcData": {"options": [{"exploitation": "active"}]}}]},
+                "references": [{"url": "...", "source": "..."}],
+                "metrics": {"cvssMetricV31": [{"type": "Primary", "cvssData": {}}],
+                            "cvssMetricV40": [], "cvssMetricV2": [], "ssvcV203": []},
                 "weaknesses": [{"description": [{"value": "CWE-79"}]}]
               }}
             ]
@@ -204,18 +229,11 @@ endpoints:
       method: GET
       url: "https://services.nvd.nist.gov/rest/json/cpematch/2.0"
       parameters:
-        - "cveId (CVE id of a vulnerability already listed)"
-        - "startIndex (from the second page on)"
-        - "resultsPerPage (from the second page on)"
+        - "cveId (the CVE id)"
+        - "startIndex (from the second page)"
+        - "resultsPerPage (from the second page)"
       pagination: offset_limit
-      purpose: |
-        Resolve the concrete CPE names matched by the configurations of one CVE.
-        The URL is hard-coded and does not depend on CVE_BASE_URL
-        (src/services/client/cpe_match.py:5). It is only called when
-        CVE_IMPORT_SOFTWARE is true. lastModStartDate/lastModEndDate are not sent
-        because NVD answers 500 when they are combined with cveId; the
-        CVE_CPE_HISTORY_INTERVAL filter is applied on the client side instead
-        (src/services/client/cpe_match.py:23-25, 150-187).
+      purpose: Resolve the concrete CPE names matched by the criteria of one CVE
       access_pattern: auxiliary
       called_from:
         - "src/services/client/cpe_match.py:44"
@@ -225,17 +243,21 @@ endpoints:
       response:
         format: json
         description: |
-          JSON object. The connector reads totalResults and resultsPerPage for paging
-          (src/services/client/cpe_match.py:55-56, 93), and
-          matchStrings[].matchString.{lastModified, cpeLastModified, matches[].cpeName}
-          (src/services/client/cpe_match.py:184-189). The cpeName values are
-          deduplicated in a set. Each cpeName is parsed into vendor/product/version
-          (src/services/converter/vulnerability_to_stix2.py:365-368).
+          Top level: resultsPerPage, totalResults, matchStrings[]. The connector reads
+          matchStrings[].matchString.lastModified, .cpeLastModified (to apply
+          CVE_CPE_HISTORY_INTERVAL on the client side, the API returns 500 when
+          cveId is combined with date filters, src/services/client/cpe_match.py:23-25)
+          and matchStrings[].matchString.matches[].cpeName. The URL is hardcoded,
+          not derived from CVE_BASE_URL (src/services/client/cpe_match.py:5).
+          Failures are tolerated: the CVE is sent without software
+          (src/services/client/cpe_match.py:45-50, 112-117).
         schema: |
           {
-            "resultsPerPage": int, "startIndex": int, "totalResults": int,
+            "resultsPerPage": 500,
+            "totalResults": 3,
             "matchStrings": [
               {"matchString": {
+                "criteria": "cpe:2.3:a:vendor:product:*:*:*:*:*:*:*:*",
                 "lastModified": "2023-02-09T19:31:01.650",
                 "cpeLastModified": "2023-02-09T19:31:01.650",
                 "matches": [{"cpeName": "cpe:2.3:a:vendor:product:1.0:*:*:*:*:*:*:*"}]
@@ -246,12 +268,10 @@ endpoints:
       data_types:
         - type: software
           condition: CVE_IMPORT_SOFTWARE
-          built_at: ["src/services/converter/vulnerability_to_stix2.py:387"]
+          built_at: ["src/services/converter/vulnerability_to_stix2.py:387", "src/services/converter/vulnerability_to_stix2.py:334"]
         - type: relationship
           condition: "CVE_IMPORT_SOFTWARE (software has vulnerability)"
-          built_at:
-            - "src/services/converter/vulnerability_to_stix2.py:335-339"
-            - "src/services/converter/vulnerability_to_stix2.py:396"
+          built_at: ["src/services/converter/vulnerability_to_stix2.py:396", "src/services/converter/vulnerability_to_stix2.py:335"]
 
 data_types:
   - type: vulnerability
@@ -267,34 +287,28 @@ data_types:
     produced: true
     endpoints: [2]
 data_types_notes: |
-  The manifest only states that the connector retrieves "CVE data"
-  (vulnerability). Its description lists what the NVD offers (vulnerability
-  catalogs, software vulnerability details, product identifiers, severity
-  scoring, SSVC) without saying that the connector imports them. "Product
-  identifiers" could be read as CPE/software, but the manifest does not say they
-  are imported.
-  Built but not declared: software and the "has" relationship (software ->
-  vulnerability). Both are optional, behind CVE_IMPORT_SOFTWARE (default false).
-  The README documents them (README.md:217-232).
-  CVSS, SSVC and CWE data are custom properties of the vulnerability
-  (x_opencti_cvss_*, x_opencti_ssvc_*, x_opencti_cwe), not separate objects
-  (src/services/converter/vulnerability_to_stix2.py:196-289).
-  Not listed: the fixed "NIST NVD" organization identity used as author
-  (src/services/converter/vulnerability_to_stix2.py:405-413), which the generic
-  connector adds. No marking definition is set.
+  The manifest only speaks of "CVE data" / "vulnerability information", i.e.
+  vulnerability. Its description lists "Product identifiers" among the NVD databases,
+  but as a description of NVD, not of what the connector imports. The connector also
+  builds software SCOs and "has" relationships (software -> vulnerability) when
+  CVE_IMPORT_SOFTWARE is true (README.md:149, 217-232): built but not declared in the
+  manifest. The relationship links a software from endpoint 2 to a vulnerability from
+  endpoint 1. CVSS, SSVC and CWE data are custom properties of the vulnerability,
+  not separate objects (src/services/converter/vulnerability_to_stix2.py:196-289).
+  The "NIST NVD" organization identity (src/services/converter/vulnerability_to_stix2.py:405-413)
+  is the author and is left out.
 
 state:
   stored: |
     Two shapes:
-    - After a completed run: {"last_run": <int epoch seconds>}, the start time of
-      the run (src/connector/cve_connector.py:60, 259-260, 313, 327). It is
-      read as the start of the next incremental window
-      (src/connector/cve_connector.py:263-264, 207).
-    - During an interrupted history import: {"history_start_year": <int>,
-      "history_last_window_end": <int epoch seconds>}, written after each window
-      is sent (src/connector/cve_connector.py:14-17, 124-138, 190). The run
-      resumes from it unless CVE_HISTORY_START_YEAR changed
-      (src/connector/cve_connector.py:140-160, 295).
+    - {"last_run": <int unix timestamp>} written at the end of a completed run
+      (src/connector/cve_connector.py:60), e.g. {"last_run": 1764720000}; the next
+      window starts at last_run (src/connector/cve_connector.py:207).
+    - While a history import is in progress:
+      {"history_start_year": <int>, "history_last_window_end": <int unix timestamp>}
+      written after each window (src/connector/cve_connector.py:133-138), used to
+      resume (src/connector/cve_connector.py:140-160) and replaced by last_run once
+      the history is done.
   references:
     - "src/connector/cve_connector.py:60"
     - "src/connector/cve_connector.py:133"
@@ -304,46 +318,44 @@ stix_data_provider:
   cursor:
     type: datetime
     rationale: |
-      The NVD listing is filtered on lastModStartDate/lastModEndDate, and the
-      connector already stores a timestamp (last_run, or
-      history_last_window_end during the history import). A datetime
-      high-water mark, the end of the last window fully polled, maps directly
-      to lastModStartDate. On the first run (cursor None) the start is
-      now - CVE_MAX_DATE_RANGE days, or 1 January of CVE_HISTORY_START_YEAR when
-      CVE_PULL_HISTORY is true.
+      The source is filtered by lastModified date windows, and the connector already
+      stores the end of the last window processed (last_run / history_last_window_end)
+      as a timestamp. A datetime cursor (end of the last window fully listed) covers
+      both the recent, the maintain and the history modes: the first-run start is
+      derived from CVE_PULL_HISTORY / CVE_HISTORY_START_YEAR or now - CVE_MAX_DATE_RANGE.
   poll_new_ids:
     endpoints: [1]
     id_field: cve.id
     next_cursor: |
-      The end of the last window polled: min(start + 120 days, year boundary in
-      history mode, now). poll_new_ids can cover one 120-day window per call, so
-      history and long gaps are done over several polls, as
-      _save_history_progress does today (src/connector/cve_connector.py:103-122, 190).
-      The current code uses the run start time "now" as the cursor
-      (src/connector/cve_connector.py:60, 259-260), not the max lastModified seen.
+      start = cursor, or on the first run 1 January of CVE_HISTORY_START_YEAR
+      (pull history) or now - CVE_MAX_DATE_RANGE days. end = min(start + 120 days,
+      1 January of the next year when in history mode, now). Page through
+      lastModStartDate=start / lastModEndDate=end with startIndex until totalResults
+      is reached; return the cve.id of each record kept by the CVSS filter, and
+      next cursor = end. Several polls are needed to catch up a long gap or a history.
   extract:
     endpoints: [2]
     description: |
-      The listing already returns the full CVE record, so extract should take the
-      record kept from poll_new_ids (or re-fetch it with the NVD cveId parameter,
-      which the current code does not use). When CVE_IMPORT_SOFTWARE is true,
-      extract also calls the CPE Match API with cveId=<id>, pages through it, and
-      filters the match strings by CVE_CPE_HISTORY_INTERVAL
-      (src/services/client/cpe_match.py:15-119).
+      The listing already returns the full CVE record, and the code has no call to
+      fetch one CVE by id. extract(cve_id) should return the record kept from the poll
+      (cache keyed by cve.id) rather than re-query the CVE API (the API is
+      documented to accept a cveId parameter, but the connector never uses it, to be
+      checked). When CVE_IMPORT_SOFTWARE is true, extract also calls the CPE Match API
+      with cveId (endpoint 2, paged) and attaches the cpeName list, filtered on
+      lastModified/cpeLastModified >= now - CVE_CPE_HISTORY_INTERVAL.
   native_data_model: |
-    NvdCveRecord: the "cve" object of the NVD CVE API 2.0 (id, published,
-    lastModified, descriptions, references, metrics {cvssMetricV31, cvssMetricV30,
-    cvssMetricV2, cvssMetricV40, ssvcV203}, weaknesses), plus
-    cpe_names: list[str] (deduplicated cpeName values from the CPE Match API,
-    empty when CVE_IMPORT_SOFTWARE is false or the lookup failed).
-    No Pydantic model exists today: the code works on raw dicts.
+    NvdCveRecord: the "cve" object of the CVE API (id, published, lastModified,
+    descriptions, references, metrics {cvssMetricV2, cvssMetricV30, cvssMetricV31,
+    cvssMetricV40, ssvcV203}, weaknesses), plus
+    cpe_names: list[str] | None (resolved CPE names from the CPE Match API, None when
+    CVE_IMPORT_SOFTWARE is false or the resolution failed).
   contract_gaps:
-    - "The listing returns full records. A pure per-id extract would re-fetch each CVE (cveId, not used in the code) and double the API calls under a 50 req/30 s limit; caching the records from poll_new_ids avoids this."
-    - "NVD rejects lastMod ranges over 120 days: poll_new_ids must cut long ranges (history, long downtime) into windows and return a cursor per window (src/connector/cve_connector.py:92-94, 197-217)."
-    - "The CVSS filter is applied on the client side: CVEs without a supported CVSS metric are dropped and never imported (src/services/client/vulnerability.py:91-116). It must stay in poll_new_ids or move to the transform."
-    - "The CPE Match lookup tolerates errors (it returns [] on failure, src/services/client/cpe_match.py:112-117). extract would have to keep this best-effort behavior or fail the id."
-    - "Two modes on first run (recent window vs history from a year) plus CVE_MAINTAIN_DATA=false, which stops all later runs: these need provider settings that decide the first cursor and whether to keep polling."
-    - "The NVD rate limit (50 requests per 30 s) is shared by listing and CPE lookups. The provider must keep one shared limiter across poll_new_ids and extract."
+    - "The CVE listing returns full records: extract would re-download each CVE unless poll_new_ids caches the records, and per-CVE re-queries would multiply the requests under the 50 requests / 30 s limit."
+    - "Date windows are capped at 120 days (and split per year in history mode): a single poll cannot cover a long gap or the whole history; the generic connector must loop polls or poll_new_ids must page through several windows."
+    - "History progress (history_start_year + history_last_window_end) and the CVE_HISTORY_START_YEAR change detection do not map directly onto a single datetime cursor."
+    - "CPE resolution depends on now (CVE_CPE_HISTORY_INTERVAL is relative to the current time) and makes one or more extra paged calls per CVE, possibly many software objects per CVE."
+    - "CVEs without a supported CVSS metric are dropped on the client side after listing (including CVEs with only SSVC data)."
+    - "The connector keeps its own 60 s scheduler and checks CVE_INTERVAL itself, and sends one bundle per CVE concurrently; the generic connector must take over scheduling and the rate limiter must stay shared across poll and extract."
 
 documentation:
   urls:
@@ -353,7 +365,7 @@ documentation:
       access: public
       is_api_documentation: true
     - url: https://nvd.nist.gov/developers/products
-      found_in: "README.md:33, src/services/client/cpe_match.py:12"
+      found_in: "src/services/client/cpe_match.py:12"
       reachable: true
       access: public
       is_api_documentation: true
@@ -363,8 +375,8 @@ documentation:
       access: public
       is_api_documentation: true
     - url: https://nvd.nist.gov/developers/request-an-api-key
-      found_in: "README.md:45, README.md:281"
-      reachable: not_checked
+      found_in: "README.md:45"
+      reachable: true
       access: public
       is_api_documentation: false
     - url: https://nvd.nist.gov/contact
@@ -373,17 +385,17 @@ documentation:
       access: public
       is_api_documentation: false
   notes: |
-    The three developer pages answered, but the fetch returned only the page
-    title ("NVD - Home"): the body did not render, so their content could not
-    be checked. They are marked as API documentation because the README
-    ("NVD API Documentation", "NVD CPE Match API") and the code comments
-    describe them so. The README says the rate limits are 50 requests per 30 s
-    with a key and 5 without (README.md:282).
+    The nvd.nist.gov pages answered but WebFetch only rendered their title
+    ("NVD - Home"), so their content (parameters, limits, terms) could not be read;
+    is_api_documentation is based on the URLs and on how the README and the code cite
+    them. The endpoints themselves (services.nvd.nist.gov) were not fetched.
+    https://nvd.nist.gov/developers/terms-of-use was also tried (not linked from the
+    connector), with the same title-only result.
 
 open_questions:
-  - "Can the NVD CVE API 2.0 return one CVE by its id (cveId parameter)? The code never uses it. The documentation pages did not render, so this could not be confirmed."
-  - "What is the maximum resultsPerPage of each endpoint? The code never sets it on the first page: it uses the server default and reuses the returned resultsPerPage (src/services/client/vulnerability.py:55-59)."
-  - "Is lastModEndDate inclusive? Consecutive windows share their bounds (window_end becomes the next window_start), so a CVE modified exactly at a bound may be listed twice (src/connector/cve_connector.py:117-122, 213-217)."
-  - "Using the run start time as the cursor may miss CVEs whose lastModified is set slightly before 'now' but that NVD publishes after the query. Does NVD index lastModified with a delay?"
-  - "Is the 500 answer of the CPE Match API to cveId combined with lastModStartDate/lastModEndDate (src/services/client/cpe_match.py:23-25) documented behavior or a bug that NVD may fix?"
-  - "The rate limit is fixed at 50 req/30 s (the keyed limit) in code (src/services/utils/rate_limiter.py:7-8). Behavior without a valid key is not handled beyond 401/403/404 errors."
+  - "Data terms of the NVD data (public domain, required notice that the product uses the NVD API but is not endorsed by the NVD...): the terms page could not be read."
+  - "Does obtaining an NVD API key create an account (requires_account), or is it only an e-mail key request?"
+  - "Confirm that the CVE API 2.0 accepts cveId to return one CVE (possible lookup_by_id for extract), and its maximum resultsPerPage (the code reuses the server value)."
+  - "Is dropping CVEs that have no CVSS v2/v3.x/v4.0 metric (only SSVC, or not yet scored) intended? Those CVEs are never imported, even once scored later, unless their lastModified changes."
+  - "CVE_API_KEY is mandatory in the settings although the README says the API works without a key at 5 requests / 30 s: should the provider allow keyless use?"
+  - "The CPE Match URL is hardcoded and does not follow CVE_BASE_URL: should it become a setting (mirror, proxy)?"

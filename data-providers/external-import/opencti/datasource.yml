@@ -1,13 +1,14 @@
-schema_version: 3
+schema_version: 4
 connector:
   name: opencti
   path: external-import/opencti
-  data_source: OpenCTI Datasets (GitHub repository OpenCTI-Platform/datasets, served from raw.githubusercontent.com)
+  data_source: OpenCTI Datasets (GitHub repository OpenCTI-Platform/datasets)
   provider_class: OpenctiStixDataProvider
   summary: >-
-    Downloads up to three static reference STIX bundles (industry sectors, geography
-    countries/regions, companies) from the OpenCTI datasets GitHub repository and
-    forwards them as is to OpenCTI, optionally stripping created_by_ref.
+    Downloads up to three ready-made STIX 2.1 bundles (sectors, geography,
+    companies) from the OpenCTI-Platform/datasets GitHub repository and forwards
+    them as is to OpenCTI, optionally stripping created_by_ref, to pre-populate
+    reference identities and locations.
 
 manifest:
   title: OpenCTI Datasets
@@ -32,70 +33,101 @@ access_category:
   lookup_by_id: none_in_code
   lookup_by_id_reference: null
   refresh: |
-    Each enabled bundle is re-downloaded in full once every CONFIG_INTERVAL days
-    (default 7, settings.py:130-133): process_data is scheduled every 60 seconds
-    (src/connector/connector.py:12, 146-152) and only runs when the time elapsed since
-    state.last_run exceeds the interval (src/connector/connector.py:92). The code
-    does not use any change signal: no ETag / Last-Modified / If-None-Match, no
-    version field, no hash (src/connector/connector.py:56-61); the whole bundle is
-    resent every run with update=True (src/connector/connector.py:137-142).
-    raw.githubusercontent.com usually returns an ETag that could be used, and the
-    git commit SHA of the file on master would be a natural version marker, but
-    neither is used today. Payload sizes are unknown from the code.
+    Each enabled bundle is re-downloaded in full every CONFIG_INTERVAL days
+    (default 7, settings.py:130), the check being made every 60 seconds by the
+    scheduler (connector.py:12, connector.py:146-152) against state.last_run
+    (connector.py:92). The code does not use any change detection: no ETag,
+    If-Modified-Since or hash (connector.py:57-61); every bundle is sent again
+    with update=True (connector.py:137-142). raw.githubusercontent.com serves
+    ETag headers, and the GitHub repository has no releases or tags (only
+    commits on master), so a commit SHA or an ETag/content hash would be needed
+    to detect changes. Payload size is not stated in the code (unknown).
   rationale: |
-    The three URLs (settings.py:114-125) each point to one complete JSON STIX bundle
-    holding the whole dataset; they are fetched with a plain GET without any filter
-    (src/connector/connector.py:57-61) and forwarded as is
-    (src/connector/connector.py:100-105). No server-side "since" filter exists,
-    nothing is computed per period, and no single-object endpoint exists: this is a
-    set of flat files.
+    The connector downloads fixed URLs, one per dataset (connector.py:26-39,
+    settings.py:114-125), each holding a whole STIX bundle
+    (connector.py:42-61 docstring "A bundle in dict"), with no server-side
+    filter, paging or id parameter. Each file is a complete dataset re-fetched
+    periodically: flat_file. There is no per-object lookup.
 
 client:
   library: urllib
-  library_version: "stdlib (urllib.request); urllib3==2.8.0 is pinned in src/requirements.txt:2 but not used by the connector code"
+  library_version: "stdlib (urllib3==2.8.0 is listed in src/requirements.txt:2 but not used by the connector code)"
   wrapper: null
-  retries: "none; URLError / HTTPError / ContentTooShortError are logged and None is returned (src/connector/connector.py:62-68); any other exception skips the dataset until the next run (src/connector/connector.py:106-109)"
-  timeouts: "none; urlopen is called without a timeout argument (src/connector/connector.py:58)"
+  retries: "none; URLError/HTTPError/ContentTooShortError are logged and None is returned (connector.py:62-68), the dataset is then skipped until the next run (connector.py:106-109)"
+  timeouts: "none; urlopen called without timeout (connector.py:58)"
   rate_limiting: none
-  proxy: "not configured explicitly; urllib.request.urlopen uses the default opener, which honours the HTTP(S)_PROXY environment variables (src/connector/connector.py:58)"
-  ssl_verification: "always on, ssl.create_default_context(), not configurable (src/connector/connector.py:58)"
-  references: ["src/connector/connector.py:42-68"]
+  proxy: "no setting; urllib's default opener implicitly honours the HTTP(S)_PROXY environment variables (connector.py:58)"
+  ssl_verification: "always on, not configurable: ssl.create_default_context() (connector.py:58)"
+  references: ["src/connector/connector.py:42-68", "src/connector/connector.py:100-109"]
 
 authentication:
   mechanism: none
   details: null
   secret_settings: []
-  references: []
+  references: ["src/connector/connector.py:58"]
+
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: "Apache-2.0 (license of the OpenCTI-Platform/datasets repository)"
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Only requirement is Internet access to GitHub raw content; no key or account mentioned"
+      reference: "README.md:41-44"
+    - source: settings
+      statement: "No API key or credential setting; only three public raw.githubusercontent.com URLs, remove_creator and interval"
+      reference: "src/connector/settings.py:109-133"
+    - source: code
+      statement: "Anonymous urllib GET with no header or credential"
+      reference: "src/connector/connector.py:57-61"
+    - source: vendor_page
+      statement: "Public GitHub repository OpenCTI-Platform/datasets, licensed Apache-2.0"
+      reference: https://github.com/OpenCTI-Platform/datasets
+  pricing_url: null
+  terms_url: https://github.com/OpenCTI-Platform/datasets
+  rationale: |
+    All sources agree: the manifest says Free, the README and settings require
+    no account or key, and the data is published in a public GitHub repository
+    under Apache-2.0. The dataset URLs are configurable, so a user could point
+    them at a self-hosted copy, but by default the source is Filigran's public
+    repository, hence free rather than self_hosted.
 
 settings:
   - name: CONFIG_SECTORS_FILE_URL
     default: https://raw.githubusercontent.com/OpenCTI-Platform/datasets/master/data/sectors.json
-    purpose: "URL of the sectors bundle; false / empty / null disables it (normalised to \"\" by _normalize_dataset_url, settings.py:13-60, filtered at src/connector/connector.py:39)"
-    reference: "src/connector/settings.py:114-117"
+    purpose: "URL of the sectors STIX bundle; false / empty / null disables it (settings.py:13-60)"
+    reference: "src/connector/settings.py:114"
   - name: CONFIG_GEOGRAPHY_FILE_URL
     default: https://raw.githubusercontent.com/OpenCTI-Platform/datasets/master/data/geography.json
-    purpose: URL of the geography bundle (countries, regions); false / empty disables it
-    reference: "src/connector/settings.py:118-121"
+    purpose: URL of the geography STIX bundle; false / empty / null disables it
+    reference: "src/connector/settings.py:118"
   - name: CONFIG_COMPANIES_FILE_URL
     default: https://raw.githubusercontent.com/OpenCTI-Platform/datasets/master/data/companies.json
-    purpose: URL of the companies bundle; false / empty disables it
-    reference: "src/connector/settings.py:122-125"
-  - name: CONFIG_INTERVAL
-    default: "7"
-    purpose: Days between two downloads of the bundles (checked against state.last_run)
-    reference: "src/connector/settings.py:130-133"
+    purpose: URL of the companies STIX bundle; false / empty / null disables it
+    reference: "src/connector/settings.py:122"
   - name: CONFIG_REMOVE_CREATOR
     default: "false"
-    purpose: Delete created_by_ref from every object of the bundle before sending (transform, not a call parameter)
-    reference: "src/connector/settings.py:126-129"
+    purpose: Delete created_by_ref from every object of the bundle before sending it (connector.py:70-74, 103-104)
+    reference: "src/connector/settings.py:126"
+  - name: CONFIG_INTERVAL
+    default: "7"
+    purpose: Days between two downloads; compared with state.last_run (connector.py:40, 92)
+    reference: "src/connector/settings.py:130"
   - name: CONNECTOR_DURATION_PERIOD
     default: PT1H
-    purpose: "Declared in settings but not used by run(): the scheduler period is hard-coded to CHECK_PERIOD = 60 seconds (src/connector/connector.py:12, 151)"
-    reference: "src/connector/settings.py:103-106"
+    purpose: "Declared but not used by run(): the scheduler is driven by the hard-coded CHECK_PERIOD of 60 s (connector.py:12, 151)"
+    reference: "src/connector/settings.py:103"
   - name: CONNECTOR_SCOPE
     default: marking-definition,identity,location
-    purpose: entities_types passed with the bundle to OpenCTI; documents the object types expected in the bundles
-    reference: "src/connector/settings.py:99-102"
+    purpose: Passed as entities_types when sending the bundle (connector.py:139); does not affect the download
+    reference: "src/connector/settings.py:99"
 
 endpoints:
   count: 3
@@ -105,63 +137,63 @@ endpoints:
       url: "{CONFIG_SECTORS_FILE_URL}"
       parameters: []
       pagination: none
-      purpose: Download the whole sectors STIX bundle
+      purpose: Download the sectors STIX bundle
       access_pattern: flat_file
       called_from: ["src/connector/connector.py:102", "src/connector/connector.py:58"]
       response:
         format: stix_bundle
         description: |
-          JSON STIX 2.1 bundle, decoded as UTF-8 and parsed with json.loads
-          (src/connector/connector.py:57-61). The connector only reads
-          bundle["objects"] and, when CONFIG_REMOVE_CREATOR is set, deletes
-          obj["created_by_ref"] from each object (src/connector/connector.py:70-74).
-          The bundle is otherwise forwarded unchanged (src/connector/connector.py:136-142).
+          A STIX 2.1 bundle as JSON. The connector only reads `objects` and, when
+          CONFIG_REMOVE_CREATOR is set, deletes `created_by_ref` from each object
+          (connector.py:70-74). Otherwise the bundle is forwarded untouched
+          (connector.py:105, 136-142).
         schema: |
-          {"type": "bundle", "id": "bundle--...", "objects": [{"type": "...", "id": "...", "created_by_ref": "identity--..."}]}
+          {"type": "bundle", "id": "bundle--...", "objects": [{"type": "identity", "identity_class": "class", ...}, ...]}
         existing_model: null
       data_types:
         - type: identity
-          condition: "forwarded as is; the code does not inspect object types, expectation taken from the scope comment (settings.py:95-98) and README.md:172"
+          condition: "forwarded as is; expected sector identities per README.md:172 and settings.py:95-98, the code does not inspect the types"
           built_at: ["src/connector/connector.py:105"]
     - id: 2
       method: GET
       url: "{CONFIG_GEOGRAPHY_FILE_URL}"
       parameters: []
       pagination: none
-      purpose: Download the whole geography STIX bundle (countries, regions)
+      purpose: Download the geography STIX bundle
       access_pattern: flat_file
       called_from: ["src/connector/connector.py:102", "src/connector/connector.py:58"]
       response:
         format: stix_bundle
         description: |
-          Same handling as endpoint 1: JSON STIX bundle, only "objects" and
-          "created_by_ref" are touched (src/connector/connector.py:70-74).
+          A STIX 2.1 bundle as JSON (countries and regions per README.md:173-174).
+          Same handling as endpoint 1: only `objects[].created_by_ref` may be
+          removed, the rest is forwarded untouched.
         schema: |
-          {"type": "bundle", "id": "bundle--...", "objects": [{"type": "location", "id": "location--...", "x_opencti_location_type": "Country"}]}
+          {"type": "bundle", "id": "bundle--...", "objects": [{"type": "location", "x_opencti_location_type": "Country", ...}, ...]}
         existing_model: null
       data_types:
         - type: location
-          condition: "forwarded as is; the code does not inspect object types, expectation taken from the scope comment (settings.py:95-98) and README.md:173-174"
+          condition: "forwarded as is; expected countries and regions per README.md:173-174, the code does not inspect the types"
           built_at: ["src/connector/connector.py:105"]
     - id: 3
       method: GET
       url: "{CONFIG_COMPANIES_FILE_URL}"
       parameters: []
       pagination: none
-      purpose: Download the whole companies STIX bundle
+      purpose: Download the companies STIX bundle
       access_pattern: flat_file
       called_from: ["src/connector/connector.py:102", "src/connector/connector.py:58"]
       response:
         format: stix_bundle
         description: |
-          Same handling as endpoint 1: JSON STIX bundle, only "objects" and
-          "created_by_ref" are touched (src/connector/connector.py:70-74).
+          A STIX 2.1 bundle as JSON (organization identities per README.md:175).
+          Same handling as endpoint 1.
         schema: |
-          {"type": "bundle", "id": "bundle--...", "objects": [{"type": "identity", "identity_class": "organization", "id": "identity--..."}]}
+          {"type": "bundle", "id": "bundle--...", "objects": [{"type": "identity", "identity_class": "organization", ...}, ...]}
         existing_model: null
       data_types:
         - type: identity
-          condition: "forwarded as is; the code does not inspect object types, expectation taken from the scope comment (settings.py:95-98) and README.md:175"
+          condition: "forwarded as is; expected organization identities per README.md:175, the code does not inspect the types"
           built_at: ["src/connector/connector.py:105"]
 
 data_types:
@@ -177,64 +209,63 @@ data_types:
     declared: true
     produced: false
     endpoints: []
-  - type: unknown
-    declared: true
-    produced: false
-    endpoints: []
+  - type: marking-definition
+    declared: false
+    produced: true
+    endpoints: [1, 2, 3]
 data_types_notes: |
-  The connector builds no STIX object itself: the bundles are forwarded as is
-  (src/connector/connector.py:100-105), so "produced" reflects what the code expects
-  in the bundles (scope default marking-definition, identity, location,
-  src/connector/settings.py:95-102; README entity mapping README.md:168-175), not
-  what it checks. Mismatches with the manifest:
-  - attack-pattern ("attack pattern frameworks") is declared but no URL nor scope
-    entry relates to it; it is not imported by this connector.
-  - "cities" are declared as part of geographic data; whether geography.json holds
-    city locations is not visible in the code.
-  - "commonly used STIX objects" is too vague to map to a type.
-  - Companies (identity, class organization) are imported (endpoint 3) but not
-    named in the manifest description.
-  - The bundles may also carry relationship objects (e.g. location located-at
-    region) and marking-definitions; the code neither filters nor inspects them.
+  The connector builds no STIX object itself: it forwards the downloaded
+  bundles as is (connector.py:105, 136-142), so "produced" means "expected in
+  the bundles" per the README entity mapping (README.md:168-175) and the scope
+  comment (settings.py:95-98: "the dataset bundles ship marking-definitions,
+  identities (sectors / companies), and locations (countries / regions)").
+  The marking-definitions listed here come from the bundles themselves, not
+  from the generic connector.
+  Declared but not produced: the manifest description mentions "cities",
+  "identity types", "attack pattern frameworks" and "commonly used STIX
+  objects" (connector_manifest.json:4-5); none of the three default datasets is
+  documented to contain attack patterns or cities, and no other dataset URL
+  exists in the settings. The manifest overstates the content.
+  Possibly produced but undocumented: relationships (e.g. country located-at
+  region) inside geography.json, which the code would forward unseen; unknown.
 
 state:
-  stored: "{\"last_run\": <int Unix timestamp in seconds>} e.g. {\"last_run\": 1764720000}, written after each run even when some bundles failed"
+  stored: 'last_run: int, Unix timestamp in seconds of the last full run, e.g. {"last_run": 1764720000}; set even if some datasets failed'
   references: ["src/connector/connector.py:80-82", "src/connector/connector.py:112"]
 
 stix_data_provider:
   cursor:
-    type: "dict[str, str] (dataset name -> ETag or content hash of the last imported bundle)"
+    type: "dict[str, str] (dataset name -> ETag or SHA-256 of the last imported bundle), or datetime of the last run to keep today's behaviour"
     rationale: |
-      The data has no date or incremental key: each bundle is a whole snapshot. Today
-      only a last_run timestamp is kept (src/connector/connector.py:112) and used as
-      a throttle (src/connector/connector.py:92). A per-dataset version marker (ETag
-      or SHA-256 of the payload) would let poll_new_ids return a dataset id only
-      when its bundle changed; a datetime cursor would only reproduce the current
-      "every N days" throttle.
+      The source has no "since" filter and no per-object id, only three whole
+      files. Today the state is just a run timestamp (connector.py:112) used to
+      wait CONFIG_INTERVAL days. A per-dataset ETag/hash cursor would let
+      poll_new_ids skip a bundle that did not change instead of resending it
+      every interval; a datetime cursor reproduces the current behaviour.
   poll_new_ids:
     endpoints: [1, 2, 3]
-    id_field: "dataset name (sectors | geography | companies), i.e. one id per enabled URL"
+    id_field: "dataset name (sectors | geography | companies), i.e. each enabled URL"
     next_cursor: |
-      For each enabled URL, fetch (or HEAD / conditional GET) the bundle, compute
-      its ETag / hash, and return the dataset id when it differs from the cursor
-      entry; the next cursor maps each dataset to its new marker. Without change
-      detection, return all enabled datasets every CONFIG_INTERVAL days.
+      With a datetime cursor: return the enabled dataset names when now - cursor
+      exceeds CONFIG_INTERVAL days, and now as the next cursor. With a hash/ETag
+      cursor: download (or HEAD) each enabled URL, return the datasets whose
+      ETag/hash differs from the cursor, and the new map as next cursor.
   extract:
     endpoints: [1, 2, 3]
     description: |
-      GET the URL of the dataset id and parse the JSON STIX bundle
-      (src/connector/connector.py:57-61). The bundle may be cached from
-      poll_new_ids to avoid a second download.
+      GET the URL of the given dataset and parse the JSON STIX bundle
+      (connector.py:57-61). With a hash cursor the bundle downloaded during
+      poll_new_ids could be reused.
   native_data_model: |
     DatasetBundle: {dataset: Literal["sectors", "geography", "companies"],
-    url: str, bundle: dict (STIX 2.1 bundle with "objects": list[dict])}.
-    The transform step only drops created_by_ref when CONFIG_REMOVE_CREATOR is set
-    and forwards the objects.
+    url: str, bundle: dict (STIX 2.1 bundle with objects: list[dict])}.
+    The transform is a pass-through, plus the removal of created_by_ref
+    when CONFIG_REMOVE_CREATOR is set (connector.py:70-74).
   contract_gaps:
-    - "Bulk STIX bundles re-downloaded in full: an id is a whole dataset, not a single STIX object; per-object ids would require downloading the bundle in poll_new_ids and keeping it for extract."
-    - "No change detection in the code: no ETag / Last-Modified / version used, so new vs. unchanged must be decided client-side (hash)."
-    - "Payload is already STIX: transform is a pass-through (plus optional created_by_ref removal), which bypasses a native model -> STIX mapping."
-    - "Time-based throttle (CONFIG_INTERVAL days) is applied by the connector itself rather than by the scheduler; CONNECTOR_DURATION_PERIOD is ignored (src/connector/connector.py:151)."
+    - "The unit of extraction is a whole STIX bundle (hundreds of objects), not one element; the payload is already STIX, so the transform step is a pass-through rather than a native-to-STIX mapping."
+    - "No change detection in the source as used: each bundle is re-downloaded and resent in full every interval; a hash or ETag is needed to make poll_new_ids return only changed datasets."
+    - "Errors are swallowed per dataset and last_run is still stored (connector.py:62-68, 106-112), so a failed dataset waits a full interval; the provider should keep failed datasets in the next poll."
+    - "The interval in days (CONFIG_INTERVAL) is enforced inside the callback while the scheduler runs every 60 s and CONNECTOR_DURATION_PERIOD is ignored (connector.py:12, 92, 151)."
 
 documentation:
   urls:
@@ -244,13 +275,12 @@ documentation:
       access: public
       is_api_documentation: false
   notes: |
-    Not an API: the source is a public GitHub repository whose README describes the
-    sectors / regions / countries catalogues. It has no tags or releases (checked on
-    the repository page), so a dataset version can only come from the git commit or
-    the file content.
+    There is no API: the source is a GitHub repository of static STIX bundles
+    (Apache-2.0, no releases or tags, only commits on master). The raw dataset
+    URLs (endpoints 1-3) were not fetched and their reachability is not_checked.
 
 open_questions:
-  - Exact STIX types contained in each bundle (relationships? marking-definitions? city locations?) and their sizes; the code never inspects them.
-  - "When retrieve_data returns None (network error, src/connector/connector.py:68), send_bundle is still called with json.dumps(None) unless CONFIG_REMOVE_CREATOR is set (src/connector/connector.py:102-105): is that intentional, and should the rewrite skip the dataset instead?"
-  - Does raw.githubusercontent.com return a stable ETag usable for conditional GET, or should the provider hash the payload?
-  - The manifest mentions attack pattern frameworks; is that a leftover description, or should another dataset URL exist?
+  - "Which STIX types each bundle really contains (relationships in geography.json? cities? sub-sectors relationships?): the code never inspects the objects."
+  - "The manifest declares attack pattern frameworks, cities, identity types and other foundational STIX objects; confirm with the maintainers whether the description should be narrowed to sectors, geography and companies."
+  - "Size of each bundle, and whether raw.githubusercontent.com ETags are stable enough to serve as a change cursor (or whether the GitHub commits API for data/<file>.json should be used)."
+  - "CONNECTOR_DURATION_PERIOD (settings.py:103) is declared but unused; in the rewrite, should CONFIG_INTERVAL be replaced by duration_period?"

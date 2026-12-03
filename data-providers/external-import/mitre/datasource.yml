@@ -1,4 +1,4 @@
-schema_version: 3
+schema_version: 4
 connector:
   name: mitre
   path: external-import/mitre
@@ -55,9 +55,10 @@ access_category:
     x_mitre_version of the x-mitre-collection object (src/__main__.py:180-184) is read
     only to pick the kill-chain mapping, not to skip an unchanged release. The default
     URLs point to the unversioned "latest" files; per the attack-stix-data README,
-    versioned files (enterprise-attack-<version>.json) and an index.json listing the
-    releases also exist, unused by the code. Payload size is not stated in the code
-    (README.md:193 only says ATT&CK is large).
+    versioned files (e.g. enterprise-attack-<version>.json) and a machine-readable
+    index.json listing the releases also exist, unused by the code. Payload size is not
+    stated in the code (README.md:193 only says ATT&CK is large). README.md:106 says
+    MITRE updates ATT&CK quarterly.
   rationale: |
     Every endpoint is a single static STIX bundle file, downloaded whole with one GET
     and no server-side filter (src/__main__.py:102-111, called for each URL at
@@ -82,22 +83,66 @@ authentication:
   secret_settings: []
   references: ["src/__main__.py:103-106"]
 
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: |
+    ATT&CK and CAPEC: MITRE non-exclusive, royalty-free license for research,
+    development and commercial purposes; copies must reproduce MITRE's copyright
+    designation and the license text (attribution). Provided "as is", no warranty.
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: manifest
+      statement: 'subscription_link "https://www.mitre.org/who-we-are/work-with-us" (a generic MITRE contact page, not a paid offer for the data)'
+      reference: "__metadata__/connector_manifest.json:20"
+    - source: readme
+      statement: "Data imported from MITRE's official public GitHub repository; only requirement is internet access to GitHub raw content"
+      reference: "README.md:39, README.md:46"
+    - source: settings
+      statement: "No API key, account or plan setting; only public file URLs, interval and statement-marking toggle"
+      reference: "src/models/configs/mitre_configs.py:19-61"
+    - source: code
+      statement: "Anonymous GET with urllib, no credentials"
+      reference: "src/__main__.py:103-106"
+    - source: vendor_page
+      statement: 'ATT&CK Terms of Use: "non-exclusive, royalty-free license to use ATT&CK for research, development, and commercial purposes", provided the MITRE copyright designation and license are reproduced'
+      reference: https://attack.mitre.org/resources/legal-and-branding/terms-of-use/
+    - source: vendor_page
+      statement: 'CAPEC Terms of Use: "non-exclusive, royalty-free license to use CAPEC" for research, development and commercial purposes, with the same attribution condition'
+      reference: https://capec.mitre.org/about/termsofuse.html
+    - source: vendor_page
+      statement: "attack-stix-data README: Copyright The MITRE Corporation, approved for public release, links to the ATT&CK Terms of Use"
+      reference: https://github.com/mitre-attack/attack-stix-data
+  pricing_url: null
+  terms_url: https://attack.mitre.org/resources/legal-and-branding/terms-of-use/
+  rationale: |
+    All sources agree: the manifest says Free, the code downloads public files
+    anonymously, and MITRE's terms of use for ATT&CK and CAPEC grant a royalty-free
+    license including commercial use, with an attribution requirement (copyright
+    notice and license reproduced). No conflict between sources.
+
 settings:
   - name: MITRE_ENTERPRISE_FILE_URL
     default: https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/enterprise-attack/enterprise-attack.json
-    purpose: URL of the Enterprise ATT&CK bundle; skipped when null or "false" (src/__main__.py:76-78)
+    purpose: 'URL of the Enterprise ATT&CK bundle; skipped when null or "false" (src/__main__.py:76-78)'
     reference: "src/models/configs/mitre_configs.py:33"
   - name: MITRE_MOBILE_ATTACK_FILE_URL
     default: https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/mobile-attack/mobile-attack.json
-    purpose: URL of the Mobile ATT&CK bundle; skipped when null or "false"
+    purpose: 'URL of the Mobile ATT&CK bundle; skipped when null or "false"'
     reference: "src/models/configs/mitre_configs.py:41"
   - name: MITRE_ICS_ATTACK_FILE_URL
     default: https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/ics-attack/ics-attack.json
-    purpose: URL of the ICS ATT&CK bundle; skipped when null or "false"
+    purpose: 'URL of the ICS ATT&CK bundle; skipped when null or "false"'
     reference: "src/models/configs/mitre_configs.py:48"
   - name: MITRE_CAPEC_FILE_URL
     default: https://raw.githubusercontent.com/mitre/cti/master/capec/2.1/stix-capec.json
-    purpose: URL of the CAPEC bundle; skipped when null or "false"; a URL containing "capec" disables the versioned kill-chain enrichment (src/__main__.py:262)
+    purpose: 'URL of the CAPEC bundle; skipped when null or "false"; a URL containing "capec" disables the versioned kill-chain enrichment (src/__main__.py:262)'
     reference: "src/models/configs/mitre_configs.py:55"
   - name: MITRE_INTERVAL
     default: 7
@@ -151,9 +196,6 @@ endpoints:
         - type: x-mitre-collection
           condition: null
           built_at: ["src/__main__.py:181 (read)", "src/__main__.py:399"]
-        - type: sighting
-          condition: "only if present in the bundle; handled by the revocation filter at src/__main__.py:50-54"
-          built_at: ["src/__main__.py:399"]
         - type: intrusion-set
           condition: "forwarded as is, not inspected; expected from CONNECTOR_SCOPE (src/models/configs/config_loader.py:21-36)"
           built_at: ["src/__main__.py:399"]
@@ -209,9 +251,6 @@ endpoints:
         - type: x-mitre-collection
           condition: null
           built_at: ["src/__main__.py:181 (read)", "src/__main__.py:399"]
-        - type: sighting
-          condition: "only if present in the bundle (src/__main__.py:50-54)"
-          built_at: ["src/__main__.py:399"]
         - type: unknown
           condition: "other objects of the bundle are forwarded without inspection; same CONNECTOR_SCOPE expectations as endpoint 1"
           built_at: ["src/__main__.py:399"]
@@ -240,9 +279,6 @@ endpoints:
         - type: x-mitre-collection
           condition: null
           built_at: ["src/__main__.py:181 (read)", "src/__main__.py:399"]
-        - type: sighting
-          condition: "only if present in the bundle (src/__main__.py:50-54)"
-          built_at: ["src/__main__.py:399"]
         - type: unknown
           condition: "other objects of the bundle are forwarded without inspection; same CONNECTOR_SCOPE expectations as endpoint 1"
           built_at: ["src/__main__.py:399"]
@@ -338,20 +374,20 @@ data_types_notes: |
   x-mitre-collection (src/__main__.py:181), relationship and sighting
   (src/__main__.py:45-54) and the statement marking-definitions
   (src/__main__.py:136, src/constants.py:1-4). The other types are listed from
-  CONNECTOR_SCOPE (src/models/configs/config_loader.py:21-36) and are only attributed
-  to endpoint 1 for SDOs; their exact per-matrix presence (e.g. campaign or
+  CONNECTOR_SCOPE (src/models/configs/config_loader.py:21-36) and are attributed to
+  endpoint 1 only for SDOs; their exact per-matrix presence (e.g. campaign or
   x-mitre-data-component in Mobile/ICS) is not visible in the code.
   - Built but not declared: relationship (uses, mitigates, subtechnique-of, README.md:178),
-    identity (MITRE identity inside the bundle, in scope), marking-definition (the
-    MITRE statement markings, kept unless MITRE_REMOVE_STATEMENT_MARKING, in scope),
-    report (in CONNECTOR_SCOPE, src/models/configs/config_loader.py:29, but not
-    declared nor documented as present).
+    identity (MITRE identity inside the bundle, in scope), report (in CONNECTOR_SCOPE,
+    src/models/configs/config_loader.py:29, but not declared nor documented as present).
+    The MITRE statement marking-definitions are kept unless MITRE_REMOVE_STATEMENT_MARKING
+    (src/__main__.py:132-139); they are marking data, left out of the list.
   - sighting: handled by the revocation filter (src/__main__.py:50-54) but not known to
     exist in the bundles; marked produced: false.
   - vulnerability: README.md:151 says CAPEC brings vulnerabilities, but it is neither
     declared in the manifest nor in CONNECTOR_SCOPE.
-  - The attack-stix-data USAGE.md mentions x-mitre-detection-strategy objects, absent
-    from the manifest and CONNECTOR_SCOPE; whether they are sent is unknown.
+  - The manifest short_description also cites "tactics, techniques": these map to
+    x-mitre-tactic and attack-pattern, already listed.
   - Nothing is produced outside the endpoints.
 
 state:
@@ -375,7 +411,7 @@ stix_data_provider:
       re-imported when MITRE publishes a new release; the code does none of this today.
   poll_new_ids:
     endpoints: []
-    id_field: "the dataset URL (one of the four MITRE_*_FILE_URL settings, after filtering null/\"false\", src/__main__.py:70-78)"
+    id_field: 'the dataset URL (one of the four MITRE_*_FILE_URL settings, after filtering null/"false", src/__main__.py:70-78)'
     next_cursor: |
       If cursor is None or now - cursor >= MITRE_INTERVAL days, return the list of
       enabled dataset URLs as ids and now as next cursor; otherwise return no ids and
@@ -413,16 +449,26 @@ documentation:
       is_api_documentation: true
     - url: https://github.com/mitre-attack/attack-stix-data/blob/master/USAGE.md
       found_in: "referenced by the attack-stix-data README (not in the connector code)"
-      reachable: true
+      reachable: not_checked
       access: public
       is_api_documentation: true
     - url: https://attack.mitre.org/
       found_in: "README.md:196"
-      reachable: true
+      reachable: not_checked
       access: public
       is_api_documentation: false
     - url: https://capec.mitre.org/
       found_in: "README.md:196"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://attack.mitre.org/resources/legal-and-branding/terms-of-use/
+      found_in: "ATT&CK site linked at README.md:196 (terms of use page)"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://capec.mitre.org/about/termsofuse.html
+      found_in: "CAPEC site linked at README.md:196 (terms of use page)"
       reachable: true
       access: public
       is_api_documentation: false
@@ -435,16 +481,17 @@ documentation:
     There is no API: the data are static STIX 2.1 files served by raw.githubusercontent.com.
     The attack-stix-data README documents unversioned "latest" bundles, versioned
     bundles (e.g. enterprise-attack-<version>.json) and a machine-readable index.json
-    listing releases; USAGE.md documents the data model and says revoked objects carry
-    `revoked` and deprecated ones `x_mitre_deprecated`. The connector uses neither the
-    versioned files nor the index. The CAPEC default points to the mitre/cti repository
-    (src/models/configs/mitre_configs.py:11), whose documentation was not checked.
+    listing the releases (used by ATT&CK Workbench to detect new releases). The
+    connector uses neither the versioned files nor the index. The CAPEC default points
+    to the mitre/cti repository (src/models/configs/mitre_configs.py:11), whose
+    documentation was not checked. The raw file URLs (endpoints) were not fetched.
 
 open_questions:
   - "Should the provider skip a dataset when its x-mitre-collection x_mitre_version (or HTTP ETag/Last-Modified) is unchanged since the last run? The code always re-imports every MITRE_INTERVAL days."
   - "Could the attack-stix-data index.json be used in poll_new_ids to detect new releases cheaply (partitioned_files over versioned bundles)? Its schema is not in the code."
-  - "Objects flagged x_mitre_deprecated (per USAGE.md) are not filtered by the code (only revoked and x_capec_status, src/__main__.py:116-119): intended?"
+  - "Objects flagged x_mitre_deprecated are not filtered by the code (only revoked and x_capec_status, src/__main__.py:116-119): intended?"
   - "Which object types does each bundle actually contain (sightings, report, x-mitre-detection-strategy, CAPEC vulnerability claimed by README.md:151)? The code does not look."
   - "Is the CAPEC bundle (mitre/cti repository) still maintained, and does it carry a version field usable as a cursor? The code reads none for CAPEC."
   - "Is the all-or-nothing cursor update (last_run only after all datasets succeed) a requirement, or may each dataset advance independently?"
+  - "The MITRE terms of use require reproducing MITRE's copyright designation and license in copies: does OpenCTI need to carry this attribution (e.g. via the statement marking that MITRE_REMOVE_STATEMENT_MARKING can strip)?"
   - "Payload size of each bundle is not stated in the code; does raw.githubusercontent.com rate limiting justify retries/timeouts? The code sets none."

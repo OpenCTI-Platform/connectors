@@ -1,4 +1,4 @@
-schema_version: 3
+schema_version: 4
 connector:
   name: google-ti-feeds
   path: external-import/google-ti-feeds
@@ -123,6 +123,49 @@ authentication:
     - "connector/src/custom/configs/gti_config_common.py:261"
     - "connector/src/custom/client_api/client_api.py:262"
     - "connector/src/custom/client_api/report/client_api_report.py:172"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: |
+    Google Threat Intelligence license. Reports need a Google TI Enterprise or Enterprise
+    Plus license (README.md:16, vendor reports page); threat actors and campaigns need
+    Enterprise or Enterprise Plus too (vendor list-collections page). The license tier
+    needed for malware families, vulnerabilities, software toolkits and the IOC delta
+    feed is not stated.
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:14"
+    - source: readme
+      statement: "This connector requires a Google Threat Intel API key ... obtained by signing up for the Google Threat Intel service. Reports are only available to users with the Google Threat Intelligence (Google TI) Enterprise or Enterprise Plus licenses."
+      reference: "README.md:15-16"
+    - source: readme
+      statement: "Important API quota limitations: retrieving large volumes may trigger Google TI API quota limitations (no tier detail)."
+      reference: "README.md:639-647"
+    - source: settings
+      statement: "GTI_API_KEY is mandatory (SecretStr, min_length=1); no edition / plan / quota setting."
+      reference: "connector/src/custom/configs/gti_config_common.py:261"
+    - source: vendor_page
+      statement: "Threat Actors, Campaigns, Country Profiles and Industry Profiles are only available to users with the Google TI Enterprise or Enterprise Plus licenses; no statement on a free tier."
+      reference: https://gtidocs.virustotal.com/reference/list-collections
+    - source: vendor_page
+      statement: "Reports & Analysis are only available to users with the Google TI Enterprise (and Enterprise Plus) licenses; no terms of use for the data stated."
+      reference: https://gtidocs.virustotal.com/reference/reports
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest (Commercial), the README (API key from a Google Threat Intel sign-up,
+    reports restricted to Enterprise / Enterprise Plus) and the vendor documentation
+    (reports, threat actors, campaigns restricted to Enterprise / Enterprise Plus) agree:
+    the main data of the connector (reports, enabled by default) is available only to
+    paying GTI customers. No free tier is mentioned anywhere in the connector or in the
+    vendor pages consulted. Whether a lower GTI tier (or a free VirusTotal key) could reach
+    the other collection types or the IOC delta feed is not stated: open question.
 
 settings:
   - name: GTI_API_KEY
@@ -361,7 +404,7 @@ endpoints:
           condition: GTI_IMPORT_REPORTS (collection_type report)
           built_at: ["connector/src/custom/mappers/gti_reports/gti_report_to_stix_report.py:72"]
         - type: note
-          condition: "report with attributes.analyst_comment; vulnerability with workarounds (GTI_IMPORT_VULNERABILITIES)"
+          condition: "report with attributes.analyst_comment; vulnerability with workarounds / executive summary / analysis (GTI_IMPORT_VULNERABILITIES)"
           built_at:
             - "connector/src/custom/mappers/gti_reports/gti_report_to_stix_composite.py:124"
             - "connector/src/custom/mappers/gti_vulnerabilities/gti_vulnerability_to_stix_note.py:102"
@@ -583,7 +626,7 @@ endpoints:
           condition: software_toolkits in GTI_INDICATOR_SUBENTITIES
           built_at: ["connector/src/custom/convert_to_stix/indicator/convert_to_stix_indicator.py:490"]
         - type: attack-pattern
-          condition: attack_techniques in GTI_INDICATOR_SUBENTITIES (not default) and the technique carries a name
+          condition: attack_techniques in GTI_INDICATOR_SUBENTITIES (not default) and the technique carries a name (README.md:322 says the feed carries none)
           built_at: ["connector/src/custom/convert_to_stix/indicator/convert_to_stix_indicator.py:528"]
         - type: relationship
           condition: indicates, indicator -> malware / intrusion-set / tool / attack-pattern
@@ -670,22 +713,23 @@ data_types_notes: |
   Declared and produced: report, location, identity (sectors), malware, intrusion-set,
   attack-pattern, vulnerability, indicator ("raw IOCs").
   Produced but not declared: campaign and tool (main streams GTI_IMPORT_CAMPAIGNS /
-  GTI_IMPORT_SOFTWARE_TOOLKITS and sub-entities), note (report analyst_comment,
-  vulnerability workarounds), software (vulnerability CPEs, opt-in), observables
+  GTI_IMPORT_SOFTWARE_TOOLKITS and sub-entities; the README, README.md:12, does list
+  campaigns and software toolkits), note (report analyst_comment, vulnerability
+  workarounds / summary / analysis), software (vulnerability CPEs, opt-in), observables
   domain-name / file / url / ipv4-addr / ipv6-addr (report sub-entities, endpoint 2), and
   relationship SROs. "Raw IOCs" in the manifest is ambiguous: it may cover the
   observables too.
   Identity also covers a per-report author identity built from attributes.author
   (gti_report_to_stix_identity.py:47); the fixed "Google Threat Intelligence"
   OrganizationAuthor and TLP marking (convert_to_stix_base.py:59-115) are left out.
-  The IOC delta indicators set x_opencti_create_observables (connectors-sdk
-  models/indicator.py:166), so their observables are created by the platform, not put in
-  the bundle. The PDF of endpoints 3-4 adds no object, only x_opencti_files on the report.
+  The IOC delta indicators set create_observables=True (convert_to_stix_indicator.py:242,
+  299, 332, 365), so their observables are created by the platform, not put in the
+  bundle. The PDF of endpoints 3-4 adds no object, only x_opencti_files on the report.
   The campaign stream accepts a "reports" sub-entity (gti_config_common.py:87) but no
   "campaign_reports" converter is registered (converter_config_campaign.py:255-265), so
   such reports would be fetched then dropped with a warning
   (convert_to_stix_base.py:155-173). The campaign relation of IOC deltas is commented out
-  (convert_to_stix_indicator.py:51).
+  (gti_config_common.py:142).
 
 state:
   stored: |
@@ -815,15 +859,19 @@ documentation:
       access: unknown
       is_api_documentation: true
   notes: |
-    Reachability of the first two URLs comes from a previous check of this analysis; they
-    were not fetched again. The list-collections page documents GET /collections with the
-    x-apikey header, filter, order, limit (max 40) and cursor; the relationships parameter
-    used by the connector is not documented there. It also states that threat actors and
-    campaigns need a GTI Enterprise / Enterprise Plus license. No documentation URL was
-    found for the IOC deltas endpoint (/collections/sync/ioc-deltas/{package_id}), for
-    /collections/{id}/{relationship} nor for download_report.
+    The first two URLs were fetched during this analysis. The list-collections page
+    documents GET /collections with the x-apikey header, filter, order, limit (max 40) and
+    cursor; the relationships parameter used by the connector is not documented there. It
+    states that threat actors, campaigns, country and industry profiles need a GTI
+    Enterprise / Enterprise Plus license. The reports page states that reports need a GTI
+    Enterprise (or Enterprise Plus) license. No documentation URL was found for the IOC
+    deltas endpoint (/collections/sync/ioc-deltas/{package_id}), for
+    /collections/{id}/{relationship} nor for download_report, nor any pricing or
+    terms-of-use page.
 
 open_questions:
+  - "Which GTI license tier gives access to malware families, vulnerabilities, software toolkits and the IOC delta feed? Only reports, threat actors and campaigns are documented as Enterprise / Enterprise Plus. Can a free VirusTotal public API key reach any of these routes?"
+  - "Terms of use of the imported GTI data (redistribution inside OpenCTI, sharing with other organizations) are not stated in the connector nor in the pages consulted."
   - "aio_http_client.py:136-147 raises ApiHttpError for any status >= 400 even in bytes mode, and generic_fetcher.py:496-498 turns it into the fetcher exception, so the 400/404 branches of client_api_indicator.py:52-70 look unreachable (the error surfaces at orchestrator_indicator.py:157). Which statuses does the IOC delta endpoint really return for a not-yet-available package?"
   - "Is the ioc_type selector of the IOC delta endpoint a query parameter as the code sends it, and is the duplicated package_id query parameter harmless? No documentation found."
   - At what delay after the hour is an hourly IOC package complete? The connector processes the current, still-open hour and never revisits it.

@@ -1,4 +1,4 @@
-schema_version: 3
+schema_version: 4
 connector:
   name: mandiant
   path: external-import/mandiant
@@ -12,7 +12,7 @@ connector:
 manifest:
   title: Mandiant (Deprecated)
   deprecated: true
-  deprecation_note: "DEPRECATED, support ends in April 2027, migrate to google-ti-feeds (__metadata__/connector_manifest.json:2-5, DEPRECATION.md)"
+  deprecation_note: "DEPRECATED, support ends in April 2027, migrate to google-ti-feeds (__metadata__/connector_manifest.json:2-5, DEPRECATION.md:3-5)"
   license_type: Commercial
   use_cases: [Adversary & Campaign Insights, Vulnerability & Exploit Awareness]
   solution_categories: [Threat Intelligence Feed]
@@ -62,7 +62,8 @@ client:
   retries: |
     HTTP 429: logs, sleeps 30 s and retries without limit (src/connector/api.py:109-114).
     HTTP 401/403: re-authenticates and retries, at most 3 times (max_retries, src/connector/api.py:15,
-    src/connector/api.py:116-120); after that _process returns [] (src/connector/api.py:145-147).
+    src/connector/api.py:116-120); after that _query returns None and _process returns []
+    (src/connector/api.py:91-92, src/connector/api.py:145-147).
     Any other non-2xx status raises ValueError (src/connector/api.py:122-129).
     Collection-level: an exception in process_message sleeps 360 s and moves on (src/connector/base.py:524-527).
   timeouts: "none (requests.get / requests.post without timeout, src/connector/api.py:71, src/connector/api.py:102)"
@@ -90,6 +91,43 @@ authentication:
     - "src/connector/api.py:70-85"
     - "src/connector/base.py:32-37"
     - "src/connector/models/configs/mandiant_configs.py:50-55"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "Mandiant Advantage (Threat Intelligence) subscription with API v4 access; now sold by Google Cloud (Google Threat Intelligence). Exact plan names not stated in the connector."
+  data_terms: |
+    unknown (no data license stated). Hints of restricted sharing: the default marking is TLP:AMBER+STRICT
+    (src/connector/models/configs/mandiant_configs.py:57-64), and Mandiant objects carry a Mandiant statement
+    marking (marking-definition--ad2caa47-58fd-5491-8f67-255377927369, src/connector/constants.py:28-30)
+    that is kept unless MANDIANT_REMOVE_STATEMENT_MARKING is set (src/connector/base.py:614-621).
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"; subscription_link "https://www.mandiant.com/advantage"'
+      reference: "__metadata__/connector_manifest.json:14"
+    - source: readme
+      statement: 'Requirements: "Mandiant Advantage account with API access" and "Mandiant API v4 credentials (Key ID and Secret)"'
+      reference: "README.md:53-54"
+    - source: settings
+      statement: "MANDIANT_API_V4_KEY_ID and MANDIANT_API_V4_KEY_SECRET are mandatory (no default); no free/paid tier or quota setting"
+      reference: "src/connector/models/configs/mandiant_configs.py:50-55"
+    - source: code
+      statement: "Mandiant statement marking on imported objects and TLP:AMBER+STRICT default marking, consistent with licensed, non-public intelligence"
+      reference: "src/connector/constants.py:28-30"
+    - source: vendor_page
+      statement: "https://www.mandiant.com/advantage answers 301 to the Google Cloud Mandiant consulting page; the fetched content says nothing about pricing, free tier or terms"
+      reference: "https://cloud.google.com/security/consulting/mandiant-services"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest declares the source Commercial and points to a subscription link, the README requires a
+    Mandiant Advantage account with API access, and the connector cannot run without the API v4 key id and
+    secret. These sources agree; nothing in the connector mentions a free tier. The vendor page linked from
+    the connector now redirects to a consulting page without pricing, so the plan names and data terms
+    remain unknown.
 
 settings:
   - name: MANDIANT_API_V4_KEY_ID
@@ -733,7 +771,7 @@ data_types_notes: |
   - The manifest says "threat actors"; the connector never emits threat-actor: actors become intrusion-set
     (src/connector/actors.py:57, src/connector/indicators.py:147, src/connector/common.py:51) and
     threat-actor objects of the report bundles are converted (src/connector/reports.py:320-323). The README
-    documents the Intrusion-Set mapping.
+    documents the Intrusion-Set mapping (README.md:247).
   - Built but not declared: intrusion-set, identity (sectors, identity_class "class"), location (countries),
     tool, attack-pattern (endpoint 12, MITRE techniques), note (MANDIANT_CREATE_NOTES), and everything
     forwarded from the native report STIX bundle (endpoint 4): software, course-of-action and the SCOs
@@ -754,7 +792,7 @@ data_types_notes: |
 state:
   stored: |
     One dict per collection, keys vulnerabilities, indicators, campaigns, malwares, reports, actors
-    (all six required, otherwise the state is reset, src/connector/base.py:296-344). Each holds
+    (all six required, otherwise the state is reset, src/connector/base.py:297-344). Each holds
     start_epoch (ISO datetime string), end_epoch (ISO string or null), last_run (ISO string) and offset (int)
     (src/connector/constants.py:23-26, src/connector/base.py:283-294).
     - reports, vulnerabilities, indicators: a window [start_epoch, end_epoch] of MANDIANT_IMPORT_PERIOD days;
@@ -823,13 +861,14 @@ stix_data_provider:
     - "Offset collections (actors, malwares, campaigns) never re-import updated items once the offset passed them, and the offset assumes a stable list order; the code comment says the API paginates in reverse time order (src/connector/base.py:324)."
     - "Indicator extract with MANDIANT_IMPORT_INDICATORS_WITH_FULL_CAMPAIGNS fans out to campaign endpoints, mixing two collections in one native item."
     - "Report payloads include a binary PDF (base64 in x_opencti_files) and a native STIX bundle that the transform rewrites (threat-actor to intrusion-set, report id regenerated, relationship guessing); the transform stays pure but depends on many settings."
-    - "Reports are sent in batches of 10 per work (BATCH_REPORT_SIZE, src/connector/base.py:771-797); the generic connector decides the batching instead."
+    - "Reports are sent in batches of 10 per work (BATCH_REPORT_SIZE, src/connector/constants.py:31, src/connector/base.py:771-797); the generic connector decides the batching instead."
     - "Throttle of 1 request/s and 3 calls per report make a full window slow; no timeout on HTTP calls."
+    - "The connector is deprecated (support ends April 2027, replacement google-ti-feeds): a rewrite may not be worth it."
 
 documentation:
   urls:
     - url: https://www.mandiant.com/advantage
-      found_in: "__metadata__/connector_manifest.json:21, README.md"
+      found_in: "__metadata__/connector_manifest.json:21, README.md:291"
       reachable: true
       access: public
       is_api_documentation: false
@@ -839,13 +878,14 @@ documentation:
       access: login
       is_api_documentation: false
   notes: |
-    https://www.mandiant.com/advantage answers 301 to the Google Cloud Mandiant services marketing page
-    (https://cloud.google.com/security/consulting/mandiant-services); it is not API documentation. No link to
-    the Mandiant Threat Intelligence API v4 documentation is present in the connector. The API base URL is an
-    endpoint and was not fetched.
+    https://www.mandiant.com/advantage answers 301 to the Google Cloud Mandiant consulting services page
+    (https://cloud.google.com/security/consulting/mandiant-services); it is neither API documentation nor a
+    pricing page. No link to the Mandiant Threat Intelligence API v4 documentation is present in the
+    connector. The API base URL is an endpoint and was not fetched.
 
 open_questions:
   - "Where is the Mandiant API v4 documentation (endpoints, response schemas, the meaning of next, whether offset is honoured together with next)? No link in the code."
+  - "Which Mandiant / Google Threat Intelligence plan grants API v4 access, does any free tier (formerly Mandiant Advantage Free) give API keys usable by this connector, and what are the data terms (redistribution, sharing inside OpenCTI)? Neither the connector nor the linked vendor page tells."
   - "Do v4/indicator/{id} and v4/vulnerability/{id} exist, so that extract(id) could fetch one indicator or vulnerability? The code never calls them."
   - "Which date do start_epoch/end_epoch filter on for reports, indicators and vulnerabilities (publication, last update)? Updated items may be missed or re-imported."
   - "Do v4/actor, v4/malware and v4/campaign support a date filter or a stable order? The offset cursor relies on a stable order and never revisits updated items."
@@ -855,3 +895,4 @@ open_questions:
   - "indicator_create_stix_relationship passes first_seen/last_seen in the attribution_scope/start_time positions of create_stix_relationship (src/connector/indicators.py:40-47): intended?"
   - "After 3 failed re-authentications _process returns [] even for per-id calls (src/connector/api.py:145-147), which callers then use as a dict."
   - "Full list of object types present in the native report STIX bundles (only those the code looks for are listed)."
+  - "Is a StixDataProvider rewrite wanted for a connector whose support ends in April 2027, or should the effort go to google-ti-feeds?"

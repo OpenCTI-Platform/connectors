@@ -1,8 +1,8 @@
-schema_version: 3
+schema_version: 4
 connector:
   name: crtsh
   path: external-import/crtsh
-  data_source: crt.sh certificate transparency search (Sectigo)
+  data_source: crt.sh certificate transparency search (crt.sh)
   provider_class: CrtshStixDataProvider
   summary: >-
     Searches crt.sh for the certificates logged for one configured domain and
@@ -30,33 +30,35 @@ access_category:
   lookup_by_id_reference: null
   refresh: |
     The single search URL is re-downloaded in full at every run, every
-    CONNECTOR_DURATION_PERIOD (default 1 hour, settings.py:49-52;
-    external_import.py:77). The response holds every certificate crt.sh
+    CONNECTOR_DURATION_PERIOD (default 1 hour, src/settings.py:49-52;
+    src/lib/external_import.py:77). The response holds every certificate crt.sh
     knows for the domain (optionally without expired ones); there is no
     server-side "since" filter. The code sends no conditional request
-    (no ETag / If-Modified-Since, crtsh.py:59-61) and reads no response header;
-    new certificates are found client side by comparing the crt.sh certificate
-    id with the stored last_cert_id (crtsh.py:282-283). Payload size is
-    unknown and grows with the number of certificates of the domain.
+    (no ETag / If-Modified-Since, src/crtsh/core/crtsh.py:59-61) and reads no
+    response header; new certificates are found client side by comparing the
+    crt.sh certificate id with the stored last_cert_id
+    (src/crtsh/core/crtsh.py:282-283). Payload size is unknown and grows with
+    the number of certificates of the domain.
   rationale: |
-    One GET of https://crt.sh/?q={domain}&output=json (crtsh.py:19, 34-36,
-    59-63) returns the whole result set of the search as a JSON list, not
-    paged and not filtered by date or id on the server. The only server-side
-    parameter besides the query is exclude=expired (crtsh.py:35-36), a content
-    filter, not a cursor. Novelty is computed client side by the increasing
-    crt.sh certificate id (crtsh.py:276-285), so the endpoint behaves as a
-    flat file holding the dataset of one domain. No endpoint returning one
-    certificate by its id is used or defined in the code.
+    One GET of https://crt.sh/?q={domain}&output=json
+    (src/crtsh/core/crtsh.py:19, 34-36, 59-63) returns the whole result set of
+    the search as a JSON list, not paged and not filtered by date or id on the
+    server. The only server-side parameter besides the query is exclude=expired
+    (src/crtsh/core/crtsh.py:35-36), a content filter, not a cursor. Novelty is
+    computed client side by the increasing crt.sh certificate id
+    (src/crtsh/core/crtsh.py:276-285), so the endpoint behaves as a flat file
+    holding the dataset of one domain. No endpoint returning one certificate by
+    its id is used or defined in the code.
 
 client:
   library: requests
   library_version: unknown
   wrapper: "src/crtsh/core/crtsh.py:22"
-  retries: none (one attempt; on requests.RequestException the error is logged and None returned, crtsh.py:64-66)
-  timeouts: none (requests.get called without timeout, crtsh.py:59-61)
-  rate_limiting: none (README.md:191 only advises increasing CONNECTOR_DURATION_PERIOD)
+  retries: "none (one attempt; on requests.RequestException the error is logged and None returned, src/crtsh/core/crtsh.py:64-66)"
+  timeouts: "none (requests.get called without timeout, src/crtsh/core/crtsh.py:59-61)"
+  rate_limiting: "none (README.md:191 only advises increasing CONNECTOR_DURATION_PERIOD)"
   proxy: none (only the requests environment variables, nothing in the code)
-  ssl_verification: "default requests verification, not configurable (crtsh.py:59-61)"
+  ssl_verification: "default requests verification, not configurable (src/crtsh/core/crtsh.py:59-61)"
   references: ["src/crtsh/core/crtsh.py:59", "src/crtsh/core/crtsh.py:62", "src/crtsh/core/crtsh.py:63"]
 
 authentication:
@@ -64,6 +66,40 @@ authentication:
   details: null
   secret_settings: []
   references: ["src/crtsh/core/crtsh.py:59"]
+
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; subscription_link null'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: >-
+        Requirements are only an OpenCTI platform and a domain to monitor; no
+        account, key or subscription is mentioned. Mentions possible rate
+        limiting by crt.sh.
+      reference: "README.md:35-36"
+    - source: settings
+      statement: No API key, token or plan setting; only domain, labels, marking, is_expired, is_wildcard
+      reference: "src/settings.py:60-90"
+    - source: code
+      statement: Anonymous GET without any header or credential
+      reference: "src/crtsh/core/crtsh.py:59-61"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest declares the source Free, and the code, settings and README
+    are consistent with it: the search is called anonymously, with no
+    credential and no plan option. No vendor pricing or terms page is linked
+    from the connector, and https://crt.sh/ is the host of the endpoint, so it
+    was not fetched; the terms of use of the data are therefore unknown and
+    the confidence is medium rather than high.
 
 settings:
   - name: CRTSH_DOMAIN
@@ -78,8 +114,9 @@ settings:
     default: "false"
     purpose: >-
       Meant to search the subdomains with the "%." prefix; the prefixed value
-      is stored in self.domain (crtsh.py:33, 42-43) but the URL is built from the
-      raw domain (crtsh.py:34), so it has no effect on the request
+      is stored in self.domain (src/crtsh/core/crtsh.py:33, 42-43) but the URL
+      is built from the raw domain (src/crtsh/core/crtsh.py:34), so it has no
+      effect on the request
     reference: "src/settings.py:87"
   - name: CRTSH_LABELS
     default: "crtsh,osint"
@@ -101,9 +138,9 @@ endpoints:
       method: GET
       url: "https://crt.sh/?q={CRTSH_DOMAIN}&output=json"
       parameters:
-        - "q: CRTSH_DOMAIN, inserted raw without URL encoding (crtsh.py:34)"
-        - "output=json (fixed, crtsh.py:19)"
-        - "exclude=expired when CRTSH_IS_EXPIRED is true (crtsh.py:35-36)"
+        - "q: CRTSH_DOMAIN, inserted raw without URL encoding (src/crtsh/core/crtsh.py:34)"
+        - "output=json (fixed, src/crtsh/core/crtsh.py:19)"
+        - "exclude=expired when CRTSH_IS_EXPIRED is true (src/crtsh/core/crtsh.py:35-36)"
       pagination: none
       purpose: Search every certificate logged in CT logs for the configured domain
       access_pattern: flat_file
@@ -111,14 +148,16 @@ endpoints:
       response:
         format: json
         description: |
-          A JSON list of certificate entries (crtsh.py:269). Fields read:
-          id (crt.sh certificate id, int, used as cursor, crtsh.py:278),
-          issuer_name, common_name, serial_number, not_before, not_after
-          (ISO "%Y-%m-%dT%H:%M:%S", crtsh_utils.py:32), name_value (SANs
-          separated by "\n", crtsh.py:142). issuer_ca_id is returned but not
+          A JSON list of certificate entries (src/crtsh/core/crtsh.py:269).
+          Fields read: id (crt.sh certificate id, int, used as cursor,
+          src/crtsh/core/crtsh.py:278), issuer_name, common_name,
+          serial_number, not_before, not_after (ISO "%Y-%m-%dT%H:%M:%S",
+          src/crtsh/core/crtsh_utils.py:32), name_value (SANs separated by
+          "\n", src/crtsh/core/crtsh.py:142). issuer_ca_id is returned but not
           read (tests/tests_crtsh/tests_core/fixtures/example.com.json:3).
-          Several entries can share the same serial number (precertificate
-          and certificate), they get distinct crt.sh ids.
+          Several entries can share the same serial number (precertificate and
+          certificate); they get distinct crt.sh ids
+          (tests/tests_crtsh/tests_core/fixtures/example.com.json:7-20).
         schema: |
           [
             {
@@ -139,13 +178,13 @@ endpoints:
           built_at: ["src/crtsh/core/crtsh.py:77"]
         - type: domain-name
           condition: common_name or name_value entries that are valid domains (wildcard "*." stripped)
-          built_at: ["src/crtsh/core/crtsh.py:115", "src/crtsh/core/crtsh.py:211", "src/crtsh/core/crtsh.py:147"]
+          built_at: ["src/crtsh/core/crtsh.py:115", "src/crtsh/core/crtsh.py:147", "src/crtsh/core/crtsh.py:211"]
         - type: email-addr
           condition: name_value entries that are valid email addresses
-          built_at: ["src/crtsh/core/crtsh.py:180", "src/crtsh/core/crtsh.py:145"]
+          built_at: ["src/crtsh/core/crtsh.py:145", "src/crtsh/core/crtsh.py:180"]
         - type: relationship
           condition: "related-to from the certificate to each domain-name / email-addr"
-          built_at: ["src/crtsh/core/crtsh.py:229", "src/crtsh/core/crtsh.py:154", "src/crtsh/core/crtsh.py:216"]
+          built_at: ["src/crtsh/core/crtsh.py:154", "src/crtsh/core/crtsh.py:216", "src/crtsh/core/crtsh.py:229"]
 
 data_types:
   - type: x509-certificate
@@ -167,19 +206,19 @@ data_types:
 data_types_notes: |
   The manifest only speaks of "SSL/TLS certificate transparency log data" and
   "domain-related data"; x509-certificate and domain-name are inferred from
-  that wording. email-addr (SAN emails, crtsh.py:180) and the related-to
-  relationships (crtsh.py:229) are built but not declared in the manifest
-  (they are documented in README.md:138-145). The author identity "crtsh"
-  (crtsh.py:322) and the TLP marking (main.py:65-66) are added to every bundle
-  and left out here.
+  that wording. email-addr (SAN emails, src/crtsh/core/crtsh.py:180) and the
+  related-to relationships (src/crtsh/core/crtsh.py:229) are built but not
+  declared in the manifest (they are documented in README.md:138-145). The
+  author identity "crtsh" (src/crtsh/core/crtsh.py:322) and the TLP marking
+  (src/main.py:65-66) are added to every bundle and left out here.
 
 state:
   stored: |
     {"last_run": <int unix timestamp>, "last_cert_id": <int, highest crt.sh
     certificate id imported, e.g. 8913351873>}. last_run is written after every
-    run (external_import.py:46); last_cert_id only when the run did not fail
-    (main.py:73-77, external_import.py:110). It is unchanged when the request
-    fails (crtsh.py:266-268).
+    run (src/lib/external_import.py:46); last_cert_id only when the run did not
+    fail (src/main.py:73-77, src/lib/external_import.py:110). It is unchanged
+    when the request fails (src/crtsh/core/crtsh.py:266-268).
   references: ["src/main.py:50", "src/main.py:77", "src/lib/external_import.py:46", "src/lib/external_import.py:122"]
 
 stix_data_provider:
@@ -187,16 +226,18 @@ stix_data_provider:
     type: int
     rationale: |
       The connector already uses the highest crt.sh certificate id as its
-      cursor (main.py:50, crtsh.py:282-285): crt.sh assigns ids in increasing
-      order of ingestion and no longer returns entry_timestamp (crtsh.py:248-251),
-      so a datetime cursor is not available from the response. None on the
-      first run imports every certificate returned.
+      cursor (src/main.py:50, src/crtsh/core/crtsh.py:282-285): crt.sh assigns
+      ids in increasing order of ingestion and no longer returns
+      entry_timestamp (src/crtsh/core/crtsh.py:248-251), so a datetime cursor
+      is not available from the response. None on the first run imports every
+      certificate returned.
   poll_new_ids:
     endpoints: [1]
     id_field: id
     next_cursor: |
       Max of the ids returned that are greater than the cursor; the cursor
-      unchanged when there are none or the request fails (crtsh.py:276-285, 316).
+      unchanged when there are none or the request fails
+      (src/crtsh/core/crtsh.py:276-285, 316).
   extract:
     endpoints: []
     description: |
@@ -213,7 +254,7 @@ stix_data_provider:
     - No lookup by id in the code; a re-fetch of one certificate would need a crt.sh endpoint not used today.
     - Novelty relies on crt.sh ids being monotonic; a certificate ingested with a lower id would be missed.
     - One domain per connector instance; several domains would need several cursors.
-    - CRTSH_IS_WILDCARD is ignored by the request today (crtsh.py:34 uses the raw domain), to be fixed or documented in the rewrite.
+    - "CRTSH_IS_WILDCARD is ignored by the request today (src/crtsh/core/crtsh.py:34 uses the raw domain), to be fixed or documented in the rewrite."
 
 documentation:
   urls:
@@ -230,12 +271,14 @@ documentation:
   notes: |
     No API documentation of crt.sh is referenced; the only description of the
     query format is README.md:204-209. https://crt.sh/ is the host of the
-    endpoint, so it was not fetched.
+    endpoint, so it was not fetched. The OpenCTI documentation link is about
+    connector deployment, not the source API.
 
 open_questions:
   - Is there an official crt.sh API documentation (JSON fields, limits, rate limits, maximum result size)?
-  - Are crt.sh certificate ids strictly increasing with ingestion time, as assumed by crtsh.py:248-251 and crtsh_utils.py:79-80?
+  - What are the terms of use of crt.sh data (redistribution, attribution)? No terms page is linked from the connector.
+  - Are crt.sh certificate ids strictly increasing with ingestion time, as assumed by src/crtsh/core/crtsh.py:248-251 and src/crtsh/core/crtsh_utils.py:79-80?
   - Does crt.sh truncate or time out large result sets for popular domains, given that the request has no timeout and no paging?
-  - Should the wildcard search ("%.domain", crtsh.py:42-43) actually be sent? Today the URL uses the raw domain (crtsh.py:34).
+  - Should the wildcard search ("%.domain", src/crtsh/core/crtsh.py:42-43) actually be sent? Today the URL uses the raw domain (src/crtsh/core/crtsh.py:34).
   - Can crt.sh return one certificate by its id in JSON (e.g. "?id=" with output=json)? Nothing in the code shows it.
   - Version of requests is not pinned (comes from pycti); unknown.

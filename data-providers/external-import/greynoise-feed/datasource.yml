@@ -1,14 +1,15 @@
-schema_version: 3
+schema_version: 4
 connector:
   name: greynoise-feed
   path: external-import/greynoise-feed
-  data_source: GreyNoise Intelligence (GNQL query API, via the greynoise Python SDK)
+  data_source: GreyNoise Intelligence (GNQL v3 API, api.greynoise.io)
   provider_class: GreynoiseFeedStixDataProvider
   summary: >-
-    Runs a GNQL query selecting the Internet scanner IPs GreyNoise saw in the
-    last day with a given classification (malicious by default), and imports
-    each IP as an ipv4-addr observable, a STIX indicator and a based-on
-    relationship, labelled with its GreyNoise classification and trust level.
+    Runs a GNQL query (last 24 hours of scanner IPs, filtered by GreyNoise
+    classification set by GREYNOISE_FEED_FEED_TYPE) through the official
+    greynoise Python SDK, pages through it with a scroll token, and imports
+    each IP as an ipv4-addr observable, an indicator and a based-on
+    relationship, labelled with the GreyNoise classification and trust level.
 
 manifest:
   title: GreyNoise Feed
@@ -21,7 +22,7 @@ manifest:
     - type: ipv4-addr
       as_stated: IPv4 observables
     - type: indicator
-      as_stated: optional indicators (description); indicators (short_description)
+      as_stated: optional indicators (description) / indicators (short_description)
 
 access_category:
   primary: incremental_listing
@@ -30,143 +31,203 @@ access_category:
   lookup_by_id_reference: null
   refresh: null
   rationale: |
-    The only call is a GNQL search, session.query(query=..., exclude_raw=True,
-    size=5000) (src/connector/connector.py:312), followed page by page with the
-    scroll token from request_metadata.scroll until request_metadata.complete is
-    true (src/connector/connector.py:313-314, 352-362). The query carries a
-    server-side date filter, but a fixed relative one ("last_seen_*:1d" or
-    "last_seen:1d", src/connector/connector.py:54-67), not a "since cursor"
-    filter: what is new since the previous run is found on the client side by
-    comparing internet_scanner_intelligence.last_seen_timestamp with the stored
-    most_recent_last_seen (src/connector/connector.py:322-344). Records are
-    full (the connector needs no second call), so this is an
-    incremental_listing over a rolling one-day window. GreyNoise has a
-    single-IP context endpoint in its SDK, but the connector never references
-    it: none_in_code.
+    The only external call is the greynoise SDK `GreyNoise.query()` (GNQL),
+    src/connector/connector.py:312 and :356. The query is filtered on the
+    server by a relative date window (`last_seen:1d` / `last_seen_<class>:1d`,
+    src/connector/connector.py:54-67) and paged with a scroll token
+    (`request_metadata.scroll` / `request_metadata.complete`,
+    src/connector/connector.py:313-314, :352-362). Each record is a full IP
+    record (classification, first/last seen, actor, business service
+    intelligence), so this is an incremental_listing. The window is relative
+    to "now", not to the stored cursor: what is new since the last run is
+    found on the client side by comparing `last_seen_timestamp` with the
+    stored `most_recent_last_seen` (src/connector/connector.py:335, :382).
+    The connector never fetches one IP by id. The SDK it depends on exposes
+    `GreyNoise.ip()` (GET v3/ip/{ip}), but the connector code neither calls
+    nor wraps it, hence none_in_code.
 
 client:
-  library: greynoise (official GreyNoise Python SDK)
-  library_version: "greynoise>=3.0.3,<3.1.0 (src/requirements.txt:3)"
+  library: greynoise
+  library_version: ">=3.0.3,<3.1.0 (src/requirements.txt:3); uses requests underneath"
   wrapper: null
-  retries: "none in the connector; whatever the SDK does by default (src/connector/connector.py:302-306)"
-  timeouts: "not set by the connector; SDK APIConfig default (src/connector/connector.py:302-305)"
-  rate_limiting: "none in the connector; a RequestFailure is logged and the run ends (src/connector/connector.py:431-445)"
-  proxy: "not configured by the connector (APIConfig built without proxy, src/connector/connector.py:302-305)"
-  ssl_verification: "not configurable; SDK default"
+  retries: |
+    None in the connector. The greynoise SDK (master branch, checked on
+    GitHub) mounts a requests Retry(total=3, backoff_factor=1) on 500/502/503/504,
+    429 excluded; not verified for the pinned 3.0.x version.
+  timeouts: "SDK default (APIConfig.timeout = 60 s in SDK master); not set by the connector, src/connector/connector.py:302-305"
+  rate_limiting: |
+    None. A 429 raises greynoise.exceptions.RequestFailure, logged and the run
+    ends without updating the state (src/connector/connector.py:431-445).
+  proxy: "not configured by the connector (APIConfig.proxy left at its default None, src/connector/connector.py:302-305); requests still honours HTTP(S)_PROXY"
+  ssl_verification: "not configurable; SDK default (requests verify=True)"
   references:
     - "src/connector/connector.py:8"
     - "src/connector/connector.py:302-306"
     - "src/connector/connector.py:312"
-    - "src/connector/connector.py:356-358"
+    - "src/connector/connector.py:356"
 
 authentication:
   mechanism: api_key_header
   details: |
-    The API key is passed to greynoise.api.APIConfig(api_key=...,
-    integration_name="opencti-feed-v4.0") (src/connector/connector.py:18,
-    302-305); the SDK sends it on each request (header name set by the SDK,
-    not visible in the connector code). On HTTP 401 the connector stores
-    api_key_error=True in its state and refuses to run until the state is
-    cleared (src/connector/connector.py:277-285, 433-443).
+    API key passed to greynoise.api.APIConfig(api_key=..., integration_name="opencti-feed-v4.0")
+    (src/connector/connector.py:18, :302-305). The SDK sends it in the `key`
+    HTTP header (per the SDK source and the GNQL v3 documentation). APIConfig
+    `offering` is left at its default ("enterprise"). A 401 sets
+    `api_key_error: true` in the state and blocks every later run until the
+    state is cleared (src/connector/connector.py:277-285, :433-443).
   secret_settings: [GREYNOISE_FEED_API_KEY]
   references:
     - "src/connector/config_loader.py:151"
     - "src/connector/connector.py:302-305"
 
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: |
+    GreyNoise has a Free plan (Community API, up to 50 searches per week), but
+    the pricing page lists neither GNQL nor Feeds in it: GNQL starts with the
+    Standard tier. The connector only uses GNQL, so it cannot run on the free
+    tier.
+  paid_offer: |
+    Standard / Advanced / Elite platform license plus at least one intelligence
+    module (Triage, Investigate, Hunt). README: "GreyNoise subscription with Feed
+    access". The business_service_intelligence object read by the connector
+    requires the BSI module (GNQL v3 documentation).
+  data_terms: |
+    GreyNoise EULA: use limited to "internal business purposes or noncommercial
+    purposes such as academic research" (section 3.1); no distribution or making
+    available to third parties other than Authorized Users (3.2(1)); derived
+    products only as allowed by the Quotation (3.2(2)); no use of GreyNoise Data
+    to train or improve machine learning models (3.2(7)). No attribution
+    requirement stated.
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link "https://www.greynoise.io"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: '"GreyNoise subscription with Feed access" and "GreyNoise API key" under Requirements'
+      reference: "README.md:39-40"
+    - source: readme
+      statement: '"Subscription Required: GreyNoise Feed access requires a paid subscription"'
+      reference: "README.md:201"
+    - source: settings
+      statement: "Mandatory API key GREYNOISE_FEED_API_KEY; no edition / plan setting"
+      reference: "src/connector/config_loader.py:151"
+    - source: code
+      statement: 'On HTTP 401 the connector logs "your plan may not support this endpoint"'
+      reference: "src/connector/connector.py:441-443"
+    - source: vendor_page
+      statement: "Free plan: Community API, 50 searches/week, no GNQL, no Feeds; GNQL from the Standard tier"
+      reference: "https://www.greynoise.io/pricing"
+    - source: vendor_page
+      statement: "EULA: internal business or noncommercial use only, no redistribution to third parties, no ML training"
+      reference: "https://www.greynoise.io/terms"
+  pricing_url: https://www.greynoise.io/pricing
+  terms_url: https://www.greynoise.io/terms
+  rationale: |
+    The manifest (Commercial), the README (paid subscription with Feed access)
+    and the vendor pricing page (GNQL and Feeds absent from the Free plan)
+    agree. GreyNoise as a vendor is freemium, but the part the connector uses
+    (GNQL) is paid only, so the model for this connector is subscription.
+
 settings:
   - name: GREYNOISE_FEED_API_KEY
     default: null
-    purpose: GreyNoise API key (also read as GREYNOISE_API_KEY through the greynoise alias)
+    purpose: GreyNoise API key (mandatory, SecretStr). Legacy alias prefix GREYNOISE_ accepted.
     reference: "src/connector/config_loader.py:151"
   - name: GREYNOISE_FEED_FEED_TYPE
     default: malicious
     purpose: |
       Selects the GNQL query: benign, malicious, suspicious, benign+malicious,
-      malicious+suspicious, benign+suspicious+malicious or all, each mapped to a
-      "last_seen_<class>:1d classification:<class>" query (or "last_seen:1d")
-    reference: "src/connector/config_loader.py:152-165, src/connector/connector.py:38-69"
+      malicious+suspicious, benign+suspicious+malicious, all (mapped to a query
+      string in connector.py:38-69; an invalid value exits the process).
+    reference: "src/connector/config_loader.py:152-165"
   - name: GREYNOISE_FEED_LIMIT
     default: 10000
-    purpose: Maximum number of IPs kept per run; paging stops once reached
-    reference: "src/connector/config_loader.py:166-169, src/connector/connector.py:348-350, 395-397"
+    purpose: Maximum number of IPs ingested per run; paging stops once reached and the list is truncated.
+    reference: "src/connector/config_loader.py:166-169"
   - name: GREYNOISE_FEED_INDICATOR_SCORE_MALICIOUS
     default: 75
-    purpose: x_opencti_score of malicious IPs (transform only, no effect on calls)
+    purpose: x_opencti_score for malicious IPs (transform only, no effect on calls)
     reference: "src/connector/config_loader.py:170-175"
   - name: GREYNOISE_FEED_INDICATOR_SCORE_SUSPICIOUS
     default: 50
-    purpose: x_opencti_score of suspicious IPs (transform only)
+    purpose: x_opencti_score for suspicious IPs (transform only)
     reference: "src/connector/config_loader.py:176-181"
   - name: GREYNOISE_FEED_INDICATOR_SCORE_BENIGN
     default: 20
-    purpose: x_opencti_score of benign / other IPs (transform only)
+    purpose: x_opencti_score for benign / other IPs (transform only)
     reference: "src/connector/config_loader.py:182-187"
   - name: CONNECTOR_DURATION_PERIOD
     default: PT6H
-    purpose: Interval between two runs (deprecated GREYNOISE_INTERVAL, in hours, is migrated to it)
-    reference: "src/connector/config_loader.py:132-135, src/connector/config_loader.py:257-274, src/connector/connector.py:456-460"
+    purpose: Interval between two runs (schedule_process)
+    reference: "src/connector/config_loader.py:132-135"
+  - name: GREYNOISE_INTERVAL
+    default: null
+    purpose: Deprecated interval in hours, migrated to CONNECTOR_DURATION_PERIOD
+    reference: "src/connector/config_loader.py:257-274"
 
 endpoints:
   count: 1
   list:
     - id: 1
       method: GET
-      url: "GreyNoise GNQL query API, called through the SDK method GreyNoise.query (base URL and route set by the SDK, not in the connector code)"
+      url: "https://api.greynoise.io/v3/gnql/metadata (SDK default api_server; path chosen by the SDK because exclude_raw=True, per SDK master)"
       parameters:
-        - "query: GNQL string built from GREYNOISE_FEED_FEED_TYPE (src/connector/connector.py:38-69, 308)"
-        - "exclude_raw: true"
-        - "size: 5000"
-        - "scroll: token from the previous page's request_metadata.scroll (next pages only)"
+        - "query: GNQL string from GREYNOISE_FEED_FEED_TYPE, e.g. 'last_seen_malicious:1d classification:malicious' (connector.py:54-67)"
+        - "size: 5000 (connector.py:312, :357)"
+        - "scroll: token from the previous page's request_metadata.scroll (connector.py:357)"
+        - "quick: always sent by the SDK (value not set by the connector)"
+        - "exclude_raw=True: SDK argument, not sent; selects the endpoint without raw_data"
       pagination: cursor_token
-      purpose: List the IPs seen in the last day with the selected classification(s)
+      purpose: List the IPs seen in the last 24 hours with the selected classifications
       access_pattern: incremental_listing
       called_from:
         - "src/connector/connector.py:312"
-        - "src/connector/connector.py:356-358"
+        - "src/connector/connector.py:356"
       response:
         format: json
         description: |
-          Object with request_metadata (complete: bool, scroll: str) and data:
-          a list of IP records. Fields read per record: ip,
-          internet_scanner_intelligence.classification,
-          internet_scanner_intelligence.actor (benign only),
-          internet_scanner_intelligence.first_seen,
-          internet_scanner_intelligence.last_seen_timestamp (used for the
-          client-side "new since" filter, formats like "2026-01-26 19:59:37" or
-          "2026-01-26T19:59:37Z"), business_service_intelligence.trust_level
-          ("1" / "2") and business_service_intelligence.name. Records without ip
-          or internet_scanner_intelligence are skipped
-          (src/connector/connector.py:165-166).
+          Object with `request_metadata` (`complete`: false while more pages
+          exist, `scroll`: next page token, plus count, query, adjusted_query,
+          restricted_fields) and `data[]`, one record per IP.
+          Fields read by the connector:
+          - `ip`
+          - `internet_scanner_intelligence.classification` (description, labels, score)
+          - `internet_scanner_intelligence.actor` (label when benign)
+          - `internet_scanner_intelligence.first_seen` (indicator `created`, falls back to last_seen_timestamp)
+          - `internet_scanner_intelligence.last_seen_timestamp` (client-side "new since" filter and cursor)
+          - `business_service_intelligence.trust_level` and `.name` (labels)
+          Records missing `ip` or `internet_scanner_intelligence` are skipped
+          (connector.py:165-166); records with an unparsable last_seen_timestamp
+          are skipped (connector.py:331-334).
         schema: |
           {
-            "request_metadata": {"complete": true, "scroll": "..."},
-            "data": [
-              {
-                "ip": "1.2.3.4",
-                "internet_scanner_intelligence": {
-                  "classification": "malicious|suspicious|benign|unknown",
-                  "actor": "...",
-                  "first_seen": "YYYY-MM-DD",
-                  "last_seen_timestamp": "YYYY-MM-DD HH:MM:SS"
-                },
-                "business_service_intelligence": {
-                  "trust_level": "1|2|...",
-                  "name": "..."
-                }
-              }
-            ]
+            "request_metadata": {"complete": false, "scroll": "...", "count": 12345},
+            "data": [{
+              "ip": "1.2.3.4",
+              "internet_scanner_intelligence": {
+                "classification": "malicious",
+                "actor": "unknown",
+                "first_seen": "2025-01-01",
+                "last_seen_timestamp": "2026-01-26 19:59:37"
+              },
+              "business_service_intelligence": {"trust_level": "1", "name": "..."}
+            }]
           }
         existing_model: null
       data_types:
         - type: indicator
           condition: null
-          built_at: ["src/connector/connector.py:195-214"]
+          built_at: ["src/connector/connector.py:195"]
         - type: ipv4-addr
           condition: null
-          built_at: ["src/connector/connector.py:218-233"]
+          built_at: ["src/connector/connector.py:218"]
         - type: relationship
           condition: null
-          built_at: ["src/connector/connector.py:237-246"]
+          built_at: ["src/connector/connector.py:237"]
 
 data_types:
   - type: ipv4-addr
@@ -182,27 +243,23 @@ data_types:
     produced: true
     endpoints: [1]
 data_types_notes: |
-  Declared and produced types match for ipv4-addr and indicator. The manifest
-  description calls indicators "optional", but the code always builds one per
-  IP (src/connector/connector.py:195-214): there is no setting to disable them.
-  The based-on relationship indicator -> ipv4-addr
-  (src/connector/connector.py:237-246) is built but not declared in the
-  manifest (the README mentions it, README.md:187). Labels
-  (gn-classification, gn-benign-actor, gn-trust-level, gn-provider) are
-  created through the OpenCTI API (src/connector/connector.py:130-132), not as
-  STIX objects. The "GreyNoise Feed" organization identity
-  (src/connector/connector.py:26-33) and TLP:GREEN marking are left out as
-  author / marking.
+  The manifest declares IPv4 observables and "optional indicators", but no
+  setting makes indicators optional: an indicator is always built for each IP
+  (src/connector/connector.py:195). The based-on relationship indicator ->
+  ipv4-addr (src/connector/connector.py:237) is built but not declared. Labels
+  (gn-classification, gn-benign-actor, gn-trust-level, gn-provider) are created
+  through the OpenCTI API (helper.api.label, src/connector/connector.py:130),
+  not as STIX objects. The "GreyNoise Feed" Organization identity
+  (src/connector/connector.py:26) is the author and TLP:GREEN is hard-coded on
+  every object (src/connector/connector.py:203, :221, :245); both are left out.
 
 state:
   stored: |
-    {"last_run_timestamp": "<ISO datetime of the run start, UTC>",
-     "most_recent_last_seen": "<ISO datetime, max last_seen_timestamp kept>",
-     "api_key_error": false}
-    last_run_timestamp is only logged, never used to filter
-    (src/connector/connector.py:286-298). most_recent_last_seen defaults to
-    now - 30 days and drives the client-side filter. api_key_error=true blocks
-    every following run.
+    {"last_run_timestamp": ISO datetime of the run start (only logged, not used
+    in the query), "most_recent_last_seen": ISO datetime, highest
+    internet_scanner_intelligence.last_seen_timestamp ingested (first run:
+    now - 30 days), "api_key_error": bool, true after a 401, blocks every
+    later run until the state is cleared}
   references:
     - "src/connector/connector.py:276-293"
     - "src/connector/connector.py:423-429"
@@ -212,63 +269,85 @@ stix_data_provider:
   cursor:
     type: datetime
     rationale: |
-      The connector already keeps a datetime high-water mark,
-      most_recent_last_seen, the max internet_scanner_intelligence.last_seen_timestamp
-      among the IPs kept (src/connector/connector.py:335-342, 399-400). Reusing
-      it keeps the existing state compatible. The GNQL query itself cannot take
-      it as a "since" bound in the current code (fixed "1d" window), so the
-      cursor is applied on the client side.
+      The connector already keeps a high-water mark, `most_recent_last_seen`
+      (max last_seen_timestamp ingested), and filters the listing on it
+      client-side. A datetime cursor keeps that behaviour. The GNQL query
+      itself only takes a relative window (`last_seen:1d`), so the cursor is
+      applied on the client; if GNQL accepts absolute dates, the window could
+      be computed from the cursor instead (open question).
   poll_new_ids:
     endpoints: [1]
     id_field: ip
     next_cursor: |
-      Max last_seen_timestamp among the records returned with
-      last_seen_timestamp > cursor; unchanged when none is newer.
+      Max of `internet_scanner_intelligence.last_seen_timestamp` over the
+      records kept (last_seen > cursor), or the previous cursor when nothing
+      new (connector.py:335-342, :399-400). Paging follows
+      request_metadata.scroll until complete is true or GREYNOISE_FEED_LIMIT is
+      reached.
   extract:
     endpoints: []
     description: |
-      No call: the GNQL listing already returns the full record of each IP.
-      extract(ip) returns the record kept from the listing pages fetched in
-      poll_new_ids (in-memory cache keyed by ip).
+      The GNQL listing already returns the full record of each IP; the
+      connector makes no per-IP call. extract(ip) should return the record kept
+      from poll_new_ids (cached in the provider) rather than call the API
+      again. A per-IP call would be GET v3/ip/{ip} (SDK GreyNoise.ip(), not used
+      by the connector), whose payload and quota differ.
   native_data_model: |
-    GreynoiseIpRecord(ip: str, classification: str, actor: str | None,
-    first_seen: str | None, last_seen_timestamp: datetime,
-    trust_level: str | None, business_service_name: str | None), i.e. the
-    subset of the GNQL record listed in the endpoint response description.
+    GreynoiseIpRecord (Pydantic): ip: str; internet_scanner_intelligence:
+    {classification: Literal["benign","malicious","suspicious","unknown"],
+    actor: str | None, first_seen: str | None, last_seen_timestamp: datetime};
+    business_service_intelligence: {trust_level: str | None, name: str | None}
+    (all optional, empty object without the BSI module).
   contract_gaps:
-    - "No per-IP fetch in the code: extract must serve records already returned by the listing (cache between poll_new_ids and extract)."
-    - "The server-side filter is a fixed rolling one-day window (last_seen:1d), not a since-cursor; a run older than 1 day (cursor further back) loses the IPs seen between, and the 30-day default of most_recent_last_seen is effectively capped to 1 day."
-    - "An IP seen again later has the same id: dedup on ip is wrong if re-sightings (updated last_seen / classification) must be re-imported; the id should be (ip, last_seen_timestamp) or extract always re-emits."
-    - "GREYNOISE_FEED_LIMIT truncation happens after the high-water mark is computed over the whole page (src/connector/connector.py:335-350, 395-397), so IPs cut off by the limit are skipped forever; the provider should compute the cursor only over the ids returned."
-    - "The scroll token is short-lived and cannot be persisted as a cursor between runs."
+    - The listing returns full records; extract has nothing to fetch, so the records must be cached between poll_new_ids and extract (or a per-IP v3/ip call added, costing one request per IP).
+    - The id (an IP) is not unique over time; the same IP comes back each time it is seen again with a newer last_seen_timestamp, and must be re-extracted to update it.
+    - The server-side window is relative (last 24 h) and fixed in the query, not derived from the cursor; when the connector stops for more than a day, IPs seen in between are lost.
+    - GREYNOISE_FEED_LIMIT truncates the list after the cursor has already been advanced to the max timestamp of all accepted records (connector.py:342 then :350), so truncated IPs with an older last_seen are skipped on the next run.
+    - The api_key_error state flag is a circuit breaker stored with the cursor; it has no place in a plain datetime cursor.
 
 documentation:
   urls:
     - url: https://www.greynoise.io/
       found_in: "README.md:205"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://www.greynoise.io/pricing
+      found_in: "linked from the vendor site (subscription_link in __metadata__/connector_manifest.json:20)"
       reachable: true
       access: public
       is_api_documentation: false
-    - url: https://www.greynoise.io
-      found_in: "__metadata__/connector_manifest.json:20"
+    - url: https://www.greynoise.io/terms
+      found_in: "linked from https://www.greynoise.io/pricing"
       reachable: true
       access: public
       is_api_documentation: false
     - url: https://docs.greynoise.io/
-      found_in: "linked from https://www.greynoise.io/ (Resources > Documentation), not in the connector code"
-      reachable: not_checked
-      access: unknown
+      found_in: not in the connector; GreyNoise documentation site
+      reachable: true
+      access: public
       is_api_documentation: true
+    - url: https://docs.greynoise.io/reference/gnqlv3query.md
+      found_in: "linked from https://docs.greynoise.io/"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://viz.greynoise.io/ip/{ip}
+      found_in: "src/connector/connector.py:191"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
   notes: |
-    No API documentation link in the connector. The README mentions
-    support@greynoise.io for API issues (README.md:197). The viz.greynoise.io
-    URL (src/connector/connector.py:191) is only an external reference built
-    per IP, never called.
+    The connector holds no link to the API documentation. The endpoint path,
+    auth header and SDK defaults (timeout, retries) come from the pygreynoise
+    SDK source on GitHub (master branch) and the GNQL v3 reference; the
+    pinned SDK range is greynoise>=3.0.3,<3.1.0. viz.greynoise.io is only used
+    as an external reference URL on each object.
 
 open_questions:
-  - "Exact HTTP route, base URL, auth header, retry and timeout defaults used by GreyNoise.query in greynoise SDK 3.0.x (not visible in the connector code)."
-  - "Does GNQL accept an absolute date bound (e.g. last_seen:>=<date>) that would allow a true server-side since-cursor instead of the fixed 1d window?"
-  - "Order of results in the GNQL listing (sorted by last_seen or not); this decides whether the limit truncation can be made cursor-safe."
-  - "Lifetime of the scroll token and rate limits / quotas of the Feed subscription."
-  - "Should an IP already imported be re-emitted when its last_seen or classification changes (id = ip vs. ip + last_seen)?"
-  - "The manifest says indicators are optional; is a setting to disable them expected?"
+  - Does greynoise SDK 3.0.x send query(exclude_raw=True) to v3/gnql/metadata (as SDK master does) or to v3/gnql, and does it send quick=false? The connector reads first_seen, actor and business_service_intelligence, which quick mode would omit.
+  - Without the BSI module, business_service_intelligence is an empty object; data["business_service_intelligence"]["trust_level"] (connector.py:100) would then raise KeyError and abort the whole run (caught at connector.py:446). Is the BSI module part of every plan this connector targets?
+  - Does GNQL accept absolute date filters (e.g. last_seen after a given timestamp) so the window can follow the cursor instead of the fixed 1d window? The documentation states standard plans must query at least 24 hours back.
+  - Which GreyNoise plan exactly is required (README says "Feed access"; the pricing page lists GNQL from Standard and Feeds as a separate item)? Is "Feed access" the GNQL API or a separate feed product?
+  - Are GNQL results sorted? The cursor logic does not assume an order, but truncation by GREYNOISE_FEED_LIMIT does.
+  - Rate limits and quotas of GNQL per plan (429 is not retried by the SDK).
