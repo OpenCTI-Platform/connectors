@@ -1,6 +1,7 @@
 from typing import Any
 
 import pytest
+import yaml
 from connectors_sdk import (
     BaseInternalEnrichmentConnectorSettings,
     ConfigValidationError,
@@ -102,6 +103,42 @@ def test_settings_should_apply_defaults():
     assert settings.hygiene.max_workers == 100
 
 
+def test_settings_should_load_the_sample_config(sample_config_path):
+    # Copied as `config.yml`, the sample must start the connector with the defaults
+    settings_dict = yaml.safe_load(sample_config_path.read_text())
+
+    settings = _settings_class(settings_dict)()
+
+    assert settings.hygiene.label_name == "hygiene"
+    assert settings.connector.auto is True
+
+
+def test_settings_should_use_the_default_of_an_empty_value():
+    # `HYGIENE_X=` in an environment file means "use the default"
+    settings = _settings_class(
+        {
+            **MINIMAL_VALID_SETTINGS_DICT,
+            "hygiene": {
+                "label_name": "",
+                "enrich_subdomains": "",
+                "max_workers": "",
+            },
+        }
+    )()
+
+    assert settings.hygiene.label_name == "hygiene"
+    assert settings.hygiene.enrich_subdomains is False
+    assert settings.hygiene.max_workers == 100
+
+
+def test_settings_should_strip_labels():
+    settings = _settings_class(
+        {**MINIMAL_VALID_SETTINGS_DICT, "hygiene": {"label_name": " my-label "}}
+    )()
+
+    assert settings.hygiene.label_name == "my-label"
+
+
 def test_settings_should_default_connector_id():
     # The identity of the connector in OpenCTI must not change
     settings = _settings_class(MINIMAL_VALID_SETTINGS_DICT)()
@@ -123,6 +160,14 @@ def test_settings_should_default_connector_id():
         pytest.param(
             {**MINIMAL_VALID_SETTINGS_DICT, "connector": {"log_level": "verbose"}},
             id="invalid_log_level",
+        ),
+        pytest.param(
+            {**MINIMAL_VALID_SETTINGS_DICT, "hygiene": {"label_name": "   "}},
+            id="blank_label_name",
+        ),
+        pytest.param(
+            {**MINIMAL_VALID_SETTINGS_DICT, "hygiene": {"label_parent_color": "  "}},
+            id="blank_label_parent_color",
         ),
         pytest.param(
             {**MINIMAL_VALID_SETTINGS_DICT, "hygiene": {"max_workers": 0}},

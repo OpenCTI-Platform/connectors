@@ -1,12 +1,17 @@
 """OpenCTI Hygiene connector settings module."""
 
+from typing import Annotated, Any
+
 from connectors_sdk import (
     BaseConfigModel,
     BaseInternalEnrichmentConnectorConfig,
     BaseInternalEnrichmentConnectorSettings,
     ListFromString,
 )
-from pydantic import Field
+from pydantic import Field, StringConstraints, model_validator
+
+# The settings of the connector were validated this way before the migration
+NonEmptyStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 class InternalEnrichmentConnectorConfig(BaseInternalEnrichmentConnectorConfig):
@@ -40,23 +45,34 @@ class InternalEnrichmentConnectorConfig(BaseInternalEnrichmentConnectorConfig):
 class HygieneConfig(BaseConfigModel):
     """Settings specific to the Hygiene connector."""
 
+    @model_validator(mode="before")
+    @classmethod
+    def _ignore_empty_values(cls, data: Any) -> Any:
+        """Use the default of a setting that is set but empty (`HYGIENE_X=`).
+
+        The settings loader of the connector did so before the migration.
+        """
+        if isinstance(data, dict):
+            return {key: value for key, value in data.items() if value != ""}
+        return data
+
     warninglists_slow_search: bool = Field(
         description="Enable slow search mode for the warning lists. If true, uses the most appropriate search method. Can be slower. Default: exact match.",
         default=False,
     )
-    label_name: str = Field(
+    label_name: NonEmptyStr = Field(
         description="Set the label name.",
         default="hygiene",
     )
-    label_color: str = Field(
+    label_color: NonEmptyStr = Field(
         description="Color to use for the label.",
         default="#fc0341",
     )
-    label_parent_name: str = Field(
+    label_parent_name: NonEmptyStr = Field(
         description="Label name to be used when enriching sub-domains.",
         default="hygiene_parent",
     )
-    label_parent_color: str = Field(
+    label_parent_color: NonEmptyStr = Field(
         description="Color to use for the label when enriching subdomains.",
         default="#fc0341",
     )

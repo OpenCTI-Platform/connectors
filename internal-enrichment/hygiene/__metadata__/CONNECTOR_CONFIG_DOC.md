@@ -15,9 +15,9 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | CONNECTOR_AUTO | `boolean` |  | boolean | `true` | Enables or disables automatic enrichment of observables for OpenCTI. |
 | CONNECTOR_MAX_TLP | `string` |  | `clear` `white` `green` `amber` `amber+strict` `red` | `"amber"` | The highest TLP of the entities the connector is allowed to enrich. Entities marked with a higher TLP are skipped and never sent to the external source. |
 | HYGIENE_WARNINGLISTS_SLOW_SEARCH | `boolean` |  | boolean | `false` | Enable slow search mode for the warning lists. If true, uses the most appropriate search method. Can be slower. Default: exact match. |
-| HYGIENE_LABEL_NAME | `string` |  | string | `"hygiene"` | Set the label name. |
-| HYGIENE_LABEL_COLOR | `string` |  | string | `"#fc0341"` | Color to use for the label. |
-| HYGIENE_LABEL_PARENT_NAME | `string` |  | string | `"hygiene_parent"` | Label name to be used when enriching sub-domains. |
-| HYGIENE_LABEL_PARENT_COLOR | `string` |  | string | `"#fc0341"` | Color to use for the label when enriching subdomains. |
+| HYGIENE_LABEL_NAME | `string` |  | Length: `string >= 1` | `"hygiene"` | Set the label name. |
+| HYGIENE_LABEL_COLOR | `string` |  | Length: `string >= 1` | `"#fc0341"` | Color to use for the label. |
+| HYGIENE_LABEL_PARENT_NAME | `string` |  | Length: `string >= 1` | `"hygiene_parent"` | Label name to be used when enriching sub-domains. |
+| HYGIENE_LABEL_PARENT_COLOR | `string` |  | Length: `string >= 1` | `"#fc0341"` | Color to use for the label when enriching subdomains. |
 | HYGIENE_ENRICH_SUBDOMAINS | `boolean` |  | boolean | `false` | Enable enrichment of sub-domains, This option will add 'hygiene_parent' label and ext refs of the parent domain to the subdomain, if sub-domain is not found but parent is. |
 | HYGIENE_MAX_WORKERS | `integer` |  | `1 <= x <= 500` | `100` | Maximum number of worker threads for parallel processing. Set to 1 for sequential processing (old behavior). |
