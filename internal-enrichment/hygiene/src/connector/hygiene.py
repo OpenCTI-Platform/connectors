@@ -24,7 +24,7 @@ class HygieneConnector:
         # TODO: remove the thread pool, the futures and the locks (#8803).
         # The callback waits for each message, so they are no longer useful.
         # Multi-threading configuration
-        self.max_workers = getattr(config.hygiene, "max_workers", 100)
+        self.max_workers = 1  # HYGIENE_MAX_WORKERS is deprecated and ignored
         self.thread_pool = ThreadPoolExecutor(
             max_workers=self.max_workers, thread_name_prefix="HygieneWorker"
         )
@@ -41,6 +41,13 @@ class HygieneConnector:
             "active_tasks": 0,
         }
         self.stats_lock = threading.Lock()
+
+        # model_fields_set: reading the deprecated field itself would raise a warning
+        if "max_workers" in self.config.hygiene.model_fields_set:
+            self.helper.connector_logger.warning(
+                "HYGIENE_MAX_WORKERS is deprecated and ignored: "
+                "messages are processed one at a time"
+            )
 
         self.enrich_subdomains = self.config.hygiene.enrich_subdomains
 
