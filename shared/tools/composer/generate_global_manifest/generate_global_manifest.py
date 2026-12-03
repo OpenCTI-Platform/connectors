@@ -76,15 +76,13 @@ class ManifestGenerator:
         )
         return str(DEFAULT_LOGO_PATH)
 
-    def encode_logo_to_base64(self, logo_path: str) -> str | None:
+    def encode_logo_to_base64(self, logo_path: str) -> str:
         """
-        Read logo file, downscale it if needed, and encode it as a base64 data URL
+        Read logo file, downscale it if needed, and encode it as a base64 data URL.
+        A logo that cannot be read stops the generation rather than leaving its
+        file path in the manifest; a logo Pillow cannot resize is embedded as is.
         """
-        try:
-            return encode_logo(Path(logo_path))
-        except Exception as e:
-            print(f"⚠️ Warning: Could not encode logo {logo_path}: {e}")
-            return None
+        return encode_logo(Path(logo_path))
 
     def get_connectors_contracts(self):
         contracts = []
