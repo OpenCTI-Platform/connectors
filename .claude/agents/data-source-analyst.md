@@ -1,6 +1,6 @@
 ---
 name: data-source-analyst
-description: Analyze one external-import connector and record how it reaches its data source (client, authentication, endpoints, payload format, API documentation) and how its fetching logic maps onto StixDataProvider.poll_new_ids and StixDataProvider.extract, in data-providers/external-import/<connector-name>/datasource.yml. Use it once per connector, with the connector path (e.g. external-import/vxvault) as input. Writes only that file.
+description: Analyze one external-import connector and record how it reaches its data source (client, authentication, endpoints, payload format, API documentation), the data types declared in its connector_manifest.json and which endpoint produces which STIX type, and how its fetching logic maps onto StixDataProvider.poll_new_ids and StixDataProvider.extract, in data-providers/external-import/<connector-name>/datasource.yml. Use it once per connector, with the connector path (e.g. external-import/vxvault) as input. Writes only that file.
 tools: [Read, Grep, Glob, WebFetch, Write]
 model: opus
 ---
@@ -56,7 +56,19 @@ or any other file.
    docstrings and comments. If a URL is found, you may use WebFetch to check
    that it is the API documentation and that it is reachable. Never search the
    web for credentials or call the API itself.
-6. Write `datasource.yml`.
+6. Read `__metadata__/connector_manifest.json`. It has no structured list of
+   data types: extract the data types the connector **declares** from its
+   `description` and `short_description` (e.g. "imports threat actors, malware
+   and indicators"), and record `use_cases`, `solution_categories`,
+   `license_type`, and whether the title or description says it is deprecated.
+7. Map data to endpoints: for each endpoint, follow its response through the
+   code down to the STIX objects built from it (`stix2.*` /
+   `connectors_sdk.models.*` constructors, `create_*` helpers, or objects
+   forwarded as is when the payload is already STIX). Record the STIX types
+   each endpoint **actually** produces, with `path:line` of where they are
+   built. Then compare with the declared types: types declared but never
+   built, and types built but not declared.
+8. Write `datasource.yml`.
 
 Base every statement on the code and cite it as `path:line`, relative to the
 connector directory. When something cannot be determined from the code, write
@@ -69,8 +81,20 @@ Follow this structure exactly. Keep every key, even when its value is `unknown`,
 `none`, `null` or an empty list. Use block scalars (`|`) for multi-line text
 and quote strings containing `:` or `#`. The file must be valid YAML.
 
+Data types are always written as **STIX 2.1 type names**, lowercase:
+SDOs (`indicator`, `malware`, `threat-actor`, `intrusion-set`, `campaign`,
+`attack-pattern`, `vulnerability`, `report`, `note`, `identity`, `location`,
+`tool`, `course-of-action`, `infrastructure`, `incident`...), SCOs
+(`url`, `domain-name`, `ipv4-addr`, `ipv6-addr`, `file`, `artifact`,
+`x509-certificate`, `email-addr`, `user-account`, `autonomous-system`...),
+SROs (`relationship`, `sighting`). Use the `x-opencti-*` / custom type name for
+OpenCTI-specific objects. Leave out the author identity and the marking
+definitions added to every bundle: they are added by the generic connector.
+When the payload is a STIX bundle forwarded as is, list the types the code
+expects in it, or `unknown` if the code does not look.
+
 ```yaml
-schema_version: 1
+schema_version: 2
 connector:
   name: vxvault                       # connector directory name
   path: external-import/vxvault
@@ -78,6 +102,19 @@ connector:
   provider_class: VxvaultStixDataProvider
   summary: >-
     One or two sentences on what is imported.
+
+manifest:                             # from __metadata__/connector_manifest.json
+  title: VX Vault
+  deprecated: false                   # true when the title or description says so
+  deprecation_note: null              # e.g. "migrate to google-ti-feeds", or null
+  license_type: Free
+  use_cases: [Infrastructure & Attack Surface Visibility]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:                # extracted from description / short_description
+    - type: url
+      as_stated: URL observables      # the wording of the manifest
+    - type: indicator
+      as_stated: STIX indicators (when indicator creation is enabled)
 
 client:
   library: urllib                     # requests | httpx | aiohttp | urllib | boto3 | taxii2-client | <vendor SDK> | other
@@ -118,6 +155,29 @@ endpoints:
           Structure of the payload, and the fields the connector actually reads.
         schema: null                  # short JSON schema or example, as a block scalar, when JSON
         existing_model: null          # "path:line" of a Pydantic model / dataclass / TypedDict, or null
+      data_types:                     # STIX types built from this endpoint's response; [] for auth / technical calls
+        - type: url
+          condition: null             # setting or case it depends on, or null when always produced
+          built_at: ["src/connector/connector.py:92"]
+        - type: indicator
+          condition: VXVAULT_CREATE_INDICATORS
+          built_at: ["src/connector/connector.py:98"]
+
+data_types:                           # synthesis: declared (manifest) vs produced (code)
+  - type: url
+    declared: true                    # listed in manifest.declared_data_types
+    produced: true                    # built from at least one endpoint
+    endpoints: [1]                    # endpoint ids it comes from
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1]
+  # Also list here the objects built without any endpoint (e.g. a fixed
+  # identity or a relationship between two produced objects), with endpoints: []
+  # and a reference in notes.
+data_types_notes: |
+  Mismatches between the manifest and the code (declared but never built,
+  built but not declared), and anything that does not come from an endpoint.
 
 state:
   stored: none                        # what the connector stores today (key, type, example), or none
@@ -163,5 +223,6 @@ endpoint and per documentation URL.
 
 Once the file is written, answer with:
 - the path of the file written;
-- a summary of five lines at most: client, authentication, number of
-  endpoints, payload format, proposed cursor, main contract gaps.
+- a summary of six lines at most: client, authentication, number of
+  endpoints, payload format, data types per endpoint (and mismatches with the
+  manifest), proposed cursor, main contract gaps.
