@@ -86,11 +86,19 @@ jobs:
           merge-multiple: true
         continue-on-error: true
 
+      - name: Set up Python
+        if: steps.target.outputs.branch != ''
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+
       - name: Build global manifest
         shell: bash
         if: steps.target.outputs.branch != ''
         run: |
           set -euo pipefail
+          # Pillow, to downscale the logos embedded in the manifest.
+          pip install --quiet -r shared/tools/composer/generate_global_manifest/requirements.txt
           bash ./shared/tools/composer/generate_global_manifest/generate_global_manifest.sh
 
       # GITHUB_TOKEN cannot push to the default branch: the `filigran`
