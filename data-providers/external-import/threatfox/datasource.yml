@@ -1,0 +1,245 @@
+schema_version: 1
+connector:
+  name: threatfox
+  path: external-import/threatfox
+  data_source: abuse.ch ThreatFox (threatfox.abuse.ch)
+  provider_class: ThreatfoxStixDataProvider
+  summary: >-
+    Downloads the ThreatFox "recent" CSV export (IOCs of the last days: ip:port,
+    domain, url, md5/sha1/sha256 hashes, with malware family, confidence, tags)
+    and imports them as observables, indicators, malware and relationships.
+
+client:
+  library: urllib
+  library_version: "stdlib (urllib.request); urllib3==2.8.0 is listed in src/requirements.txt:2 but not used by the code"
+  wrapper: null
+  retries: |
+    No HTTP-level retry. A failed run is retried at the run level with an
+    exponential backoff (1, 2, 4... minutes, capped at the interval), counted
+    in state `failed_attempts` (src/__main__.py:89-94, src/__main__.py:146-181).
+  timeouts: "none, urlopen is called without timeout (src/__main__.py:313)"
+  rate_limiting: none
+  proxy: "none configured by the connector; urllib.request uses the HTTP(S)_PROXY environment variables by default (src/__main__.py:313)"
+  ssl_verification: "always on, ssl.create_default_context(), not configurable (src/__main__.py:315)"
+  references:
+    - "src/__main__.py:298-349"
+    - "src/__main__.py:313"
+
+authentication:
+  mechanism: other
+  details: |
+    abuse.ch Auth-Key carried in the URL path:
+    https://threatfox-api.abuse.ch/v2/files/exports/{auth_key}/recent.csv
+    (src/models/configs/threatfox_configs.py:7-9). The key is URL-encoded with
+    quote(safe="") (src/models/configs/threatfox_configs.py:101-104).
+    Precedence: THREATFOX_CSV_URL when set and not the retired public export
+    (host threatfox.abuse.ch, path /export/...), otherwise the URL built from
+    THREATFOX_AUTH_KEY (src/models/configs/threatfox_configs.py:95-104). One of
+    the two is required (src/models/configs/threatfox_configs.py:70-83). Errors
+    are re-raised `from None` so the key never appears in logs
+    (src/__main__.py:306-335).
+  secret_settings: [THREATFOX_AUTH_KEY, THREATFOX_CSV_URL]
+  references:
+    - "src/models/configs/threatfox_configs.py:7"
+    - "src/models/configs/threatfox_configs.py:20"
+    - "src/models/configs/threatfox_configs.py:26"
+    - "src/models/configs/threatfox_configs.py:95"
+
+settings:
+  - name: THREATFOX_AUTH_KEY
+    default: null
+    purpose: abuse.ch Auth-Key, inserted in the export URL path (secret)
+    reference: "src/models/configs/threatfox_configs.py:20"
+  - name: THREATFOX_CSV_URL
+    default: null
+    purpose: Override of the export URL (secret, may embed the key); ignored when it is the retired public export
+    reference: "src/models/configs/threatfox_configs.py:26"
+  - name: THREATFOX_INTERVAL
+    default: 3
+    purpose: Days between two runs (marked deprecated in the description)
+    reference: "src/models/configs/threatfox_configs.py:61"
+  - name: THREATFOX_IOC_TO_IMPORT
+    default: all_types
+    purpose: "Client-side filter on ioc_type (comma list: all_types, ip:port, domain, url, md5_hash, sha1_hash, sha256_hash); not sent to the API"
+    reference: "src/models/configs/threatfox_configs.py:65"
+  - name: THREATFOX_IMPORT_OFFLINE
+    default: true
+    purpose: "Client-side filter: when false, rows whose last_seen is empty or in the past are skipped (src/__main__.py:258-261)"
+    reference: "src/models/configs/threatfox_configs.py:33"
+  - name: THREATFOX_CREATE_INDICATORS
+    default: true
+    purpose: Transform only, create indicators in addition to observables
+    reference: "src/models/configs/threatfox_configs.py:37"
+  - name: THREATFOX_DEFAULT_X_OPENCTI_SCORE
+    default: 50
+    purpose: Transform only, default score
+    reference: "src/models/configs/threatfox_configs.py:41"
+  - name: THREATFOX_X_OPENCTI_SCORE_IP
+    default: null
+    purpose: Transform only, score of IP observables
+    reference: "src/models/configs/threatfox_configs.py:45"
+  - name: THREATFOX_X_OPENCTI_SCORE_DOMAIN
+    default: null
+    purpose: Transform only, score of domain observables
+    reference: "src/models/configs/threatfox_configs.py:49"
+  - name: THREATFOX_X_OPENCTI_SCORE_URL
+    default: null
+    purpose: Transform only, score of URL observables
+    reference: "src/models/configs/threatfox_configs.py:53"
+  - name: THREATFOX_X_OPENCTI_SCORE_HASH
+    default: null
+    purpose: Transform only, score of file observables
+    reference: "src/models/configs/threatfox_configs.py:57"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "https://threatfox-api.abuse.ch/v2/files/exports/{THREATFOX_AUTH_KEY}/recent.csv (or {THREATFOX_CSV_URL})"
+      parameters: []
+      pagination: none
+      purpose: Download the whole recent IOC export in one request
+      called_from: ["src/__main__.py:313"]
+      response:
+        format: csv
+        description: |
+          Plain CSV, or a ZIP archive containing `full.csv` (tried first, falls
+          back to plain CSV on BadZipFile, src/__main__.py:337-344). UTF-8,
+          lines starting with `#` are comments and skipped
+          (src/__main__.py:346-349). Dialect: comma, `"` quote, skipinitialspace
+          (src/__main__.py:195-200). Rows with more than 15 columns are skipped
+          (src/__main__.py:220); unparsable rows are skipped
+          (src/__main__.py:227-234). Columns read by index (src/__main__.py:591-637):
+            0 first_seen "%Y-%m-%d %H:%M:%S" UTC (incremental key)
+            1 ioc id
+            2 ioc value ("ip:port" split on ":" for ip:port)
+            3 ioc type (ip:port, domain, url, md5_hash, sha1_hash, sha256_hash)
+            4 threat_type (botnet_cc, payload_delivery, ...)
+            5 fk_malware (malware id, "unknown" mapped to empty)
+            6 malware aliases, comma separated, "None" for none
+            7 malware_printable ("Unknown malware" mapped to empty)
+            8 last_seen "%Y-%m-%d %H:%M:%S" UTC or empty
+            9 confidence_level (int)
+            10 read as is_compromised ("true"/"false"), not used by the transform
+            11 reference URL or "None"
+            12 tags, comma separated
+            13 anonymous (0/1)
+            14 reporter
+        schema: |
+          "2026-11-10 10:00:00", "1", "1.2.3.4:80", "ip:port", "botnet_cc", "win.foo", "None", "Foo", "", "100", "False", "None", "tag", "0", "reporter"
+          (example row from tests/tests_connector/test_import_data.py:153-156)
+        existing_model: "src/__main__.py:572 (FeedRow dataclass, parses a CSV row)"
+
+state:
+  stored: |
+    On success (src/__main__.py:289-294), the state is replaced by:
+      last_run: float, epoch seconds of the run start (e.g. 1764759600.123)
+      last_processed_entry: float, epoch seconds of the max first_seen seen
+        among rows of the wanted IOC types (e.g. 1762768800.0)
+    On failure (src/__main__.py:166-172), the previous state is kept and
+    completed with:
+      failed_attempts: int, consecutive failed runs
+      last_failure: float, epoch seconds of the failed run
+    Rows with first_seen strictly older than last_processed_entry are skipped
+    (src/__main__.py:249-250), so rows equal to the cursor are re-imported.
+  references:
+    - "src/__main__.py:134-155"
+    - "src/__main__.py:166-172"
+    - "src/__main__.py:210-217"
+    - "src/__main__.py:249-256"
+    - "src/__main__.py:289-294"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The connector already uses the max `first_seen` of the processed rows as
+      its incremental key (state `last_processed_entry`, epoch seconds). A
+      datetime cursor maps directly and allows migrating the existing state
+      with datetime.fromtimestamp(last_processed_entry, UTC). The export has
+      no paging token and no server-side filter, so nothing else is available.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: "ioc id (CSV column 1)"
+    next_cursor: |
+      Download the export, parse the rows, keep those with first_seen >= cursor
+      (None on first run: all rows) and of the wanted IOC types; the next
+      cursor is max(first_seen) of these rows, or the given cursor when no row
+      matches. Keeping the comparison inclusive reproduces today's behaviour
+      (src/__main__.py:249-256); deduplicating ids at the cursor boundary would
+      avoid re-emitting them.
+  extract:
+    endpoints: []
+    description: |
+      No per-IOC endpoint is called by the connector. extract(id) must return
+      the row already downloaded by poll_new_ids (kept in an in-memory cache
+      keyed by ioc id), or re-download and scan the whole export. The IOC-type
+      and offline filters can stay in poll_new_ids (type) and in extract or the
+      transform (offline, which depends on now).
+  native_data_model: |
+    ThreatFoxIoc (Pydantic model or the existing FeedRow dataclass,
+    src/__main__.py:572), one per CSV row:
+      id: str
+      first_seen: datetime (UTC)
+      value: str
+      type: Literal["ip:port", "domain", "url", "md5_hash", "sha1_hash", "sha256_hash"] | str
+      threat_type: str
+      fk_malware: str
+      malware_aliases: list[str]
+      malware_printable: str
+      last_seen: datetime | None
+      confidence_level: int
+      is_compromised: bool
+      reference: str
+      tags: list[str]
+      anonymous: bool
+      reporter: str
+    Note that FeedRow mixes parsing and normalisation (adds malware_printable
+    to aliases and threat_type to tags, src/__main__.py:606-634); the
+    normalisation could move to the pure transform.
+  contract_gaps:
+    - "Bulk export: the whole recent.csv is re-downloaded on each poll; there is no listing endpoint separate from the data, and no per-id fetch, so extract depends on a cache filled by poll_new_ids."
+    - "The ip:port value is mutated in place during the transform (src/__main__.py:381); the native model must stay immutable and the split done in the transform."
+    - "Updates to already imported IOCs (new last_seen, confidence, tags) are not re-imported, since only first_seen drives the cursor."
+    - "The recent export only covers the last days (7 according to README.md:219): a downtime longer than that leaves a gap that only the full export (full.csv.zip, handled by the zip branch src/__main__.py:337-344) could fill."
+    - "The cursor advances on rows filtered out later by the offline filter (src/__main__.py:253-261): with THREATFOX_IMPORT_OFFLINE=false, rows that come back online later are never imported."
+    - "Run-level backoff state (failed_attempts, last_failure) is a scheduling concern, outside the provider cursor."
+
+documentation:
+  urls:
+    - url: https://threatfox.abuse.ch/
+      found_in: "README.md:221"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://threatfox.abuse.ch/
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://auth.abuse.ch
+      found_in: "src/models/configs/threatfox_configs.py:22"
+      reachable: true
+      access: login
+      is_api_documentation: false
+    - url: "https://threatfox-api.abuse.ch/v2/files/exports/{auth_key}/recent.csv"
+      found_in: "src/models/configs/threatfox_configs.py:8"
+      reachable: not_checked
+      access: login
+      is_api_documentation: false
+  notes: |
+    No API documentation URL is in the code. The ThreatFox home page links to
+    /export/ and /api/. https://threatfox.abuse.ch/export/ (fetched) shows the
+    pattern https://threatfox-api.abuse.ch/v2/files/exports/<AUTH-KEY>/full.csv.zip
+    and states that expired IOCs (older than six months) are not exported; the
+    list of CSV exports and their columns is behind the login. auth.abuse.ch is
+    the login portal where the Auth-Key is created.
+
+open_questions:
+  - "Exact coverage window and refresh frequency of recent.csv (README.md:219 says 7 days; not confirmed by the public docs)."
+  - "Official column names of the CSV header (the comment lines are skipped, the code reads by index), and the meaning of column 10, read as is_compromised (src/__main__.py:625) but not declared in FeedRow."
+  - "Is the ioc id (column 1) stable and unique across exports, so it can be used as the provider id?"
+  - "Could extract use the ThreatFox query API (by IOC id) instead of a cache? The connector never calls it, so its endpoint, auth and rate limits are unknown."
+  - "Does the export answer with a non-ZIP CSV for recent.csv in all cases, and are there rate limits on the export endpoint (auth.abuse.ch mentions API rate limits)?"
+  - "Is THREATFOX_INTERVAL (described as deprecated, src/models/configs/threatfox_configs.py:63) meant to be replaced by CONNECTOR_DURATION_PERIOD in the rewrite?"

@@ -1,0 +1,252 @@
+schema_version: 1
+connector:
+  name: alienvault
+  path: external-import/alienvault
+  data_source: AlienVault OTX (Open Threat Exchange, LevelBlue) DirectConnect API
+  provider_class: AlienvaultStixDataProvider
+  summary: >-
+    Imports the OTX pulses the API key's user is subscribed to that were modified
+    since the last run. Each pulse, with its embedded indicators, becomes one
+    STIX bundle: a report plus intrusion sets, malware, attack patterns,
+    vulnerabilities, sectors, countries, indicators and observables.
+
+client:
+  library: OTXv2 (official AlienVault OTX Python SDK, built on requests)
+  library_version: "OTXv2==1.5.12 (src/requirements.txt:3)"
+  wrapper: "src/alienvault/client.py:17"
+  retries: |
+    The connector code has no retry logic. The OTXv2 SDK mounts a requests
+    HTTPAdapter with Retry(total=5, status_forcelist=[429, 500, 502, 503, 504],
+    backoff_factor=1) on https:// in OTXv2.session(). This comes from the SDK source
+    on GitHub (master branch), not from this repository. The connector does not
+    catch errors per call. Any exception aborts the run in
+    src/alienvault/connector.py:148, and the run is retried at the next schedule.
+  timeouts: |
+    none. src/alienvault/client.py:28 builds OTXv2 without a timeout, and the SDK
+    (master source) passes no timeout= to requests, so calls can block indefinitely.
+  rate_limiting: |
+    none in the connector. The SDK retries HTTP 429 with backoff (see retries).
+    README.md:261 says "OTX has rate limits".
+  proxy: |
+    not configured. The SDK accepts proxy / proxy_https constructor arguments, but
+    src/alienvault/client.py:28 does not pass them. requests may still honour the
+    HTTP(S)_PROXY environment variables (not verified).
+  ssl_verification: |
+    The SDK default verify=True is used. It is not configurable, because
+    src/alienvault/client.py:28 passes only api_key and server.
+  references:
+    - "src/alienvault/client.py:20"
+    - "src/alienvault/client.py:28"
+    - "src/alienvault/client.py:41"
+    - "src/requirements.txt:3"
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    The OTX API key goes to the OTXv2 constructor (src/alienvault/client.py:28). The
+    SDK sends it in the "X-OTX-API-KEY" header on every request (SDK source). The
+    subscribed-pulses endpoint returns the pulses subscribed to by the key's user,
+    so the key also decides which data is returned. The SDK raises InvalidAPIKey on
+    HTTP 403.
+  secret_settings: [ALIENVAULT_API_KEY]
+  references:
+    - "src/alienvault/settings.py:46"
+    - "src/alienvault/connector.py:37"
+    - "src/alienvault/client.py:28"
+
+settings:
+  - name: ALIENVAULT_BASE_URL
+    default: https://otx.alienvault.com
+    purpose: OTX server passed to OTXv2(server=...). Trailing slashes are stripped.
+    reference: "src/alienvault/settings.py:42"
+  - name: ALIENVAULT_API_KEY
+    default: none (mandatory)
+    purpose: OTX API key, sent as the X-OTX-API-KEY header. It decides which pulses are "subscribed".
+    reference: "src/alienvault/settings.py:46"
+  - name: ALIENVAULT_PULSE_START_TIMESTAMP
+    default: "2020-05-01T00:00:00Z"
+    purpose: modified_since used on the first run, when the state has no latest_pulse_timestamp
+    reference: "src/alienvault/settings.py:61"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT30M
+    purpose: Interval between two runs (helper.schedule_iso)
+    reference: "src/alienvault/settings.py:27"
+  - name: ALIENVAULT_INTERVAL_SEC
+    default: "1800 (deprecated)"
+    purpose: Deprecated alias, migrated to CONNECTOR_DURATION_PERIOD when the latter is not set
+    reference: "src/alienvault/settings.py:133"
+  - name: ALIENVAULT_FILTER_INDICATORS
+    default: "false"
+    purpose: |
+      Filtering after the fetch, not an API parameter. It drops the indicators of a
+      pulse whose created date is before the previous cursor (latest_pulse_timestamp).
+    reference: "src/alienvault/settings.py:93"
+  - name: ALIENVAULT_EXCLUDED_PULSE_INDICATOR_TYPES
+    default: "[]"
+    purpose: Filtering in the transform, not an API parameter. It skips the listed OTX indicator types.
+    reference: "src/alienvault/settings.py:81"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{ALIENVAULT_BASE_URL}/api/v1/pulses/subscribed"
+      parameters:
+        - "limit=20 (page size, hard-coded default of get_pulses_subscribed, src/alienvault/client.py:33)"
+        - "modified_since=<datetime.isoformat()>, a naive datetime with no timezone suffix, e.g. 2020-05-01T00:00:00 (src/alienvault/client.py:41, src/alienvault/utils/__init__.py:115)"
+      pagination: next_link
+      purpose: |
+        List every subscribed pulse modified since the cursor, with its embedded
+        indicators. Called through OTXv2.getsince(timestamp, limit), which calls
+        getall(...) and walkapi. The SDK follows the "next" URL of each page until it
+        is null, with no max_page / max_items, and returns one list of all results.
+      called_from:
+        - "src/alienvault/client.py:41"
+        - "src/alienvault/importer.py:213"
+        - "src/alienvault/importer.py:115"
+      response:
+        format: json
+        description: |
+          Each page is a JSON object {"results": [...], "next": <url|null>, ...}. The
+          SDK concatenates "results" across pages. The connector parses the list into
+          List[Pulse] (src/alienvault/client.py:42).
+          Pulse fields the connector reads: id, name, description, author_name, public,
+          revision, adversary (a comma-separated string or null, split by a validator),
+          malware_families, industries, attack_ids, tlp, tags, created, modified,
+          references, targeted_countries, indicators.
+          Indicator fields: id, type (OTX type such as IPv4, domain, FileHash-SHA256,
+          YARA...), title, indicator, description, created, is_active, content,
+          observations, role, access_type, access_reason, access_groups, expiration.
+          Pulses are sorted by modified ascending in the client code
+          (src/alienvault/importer.py:217).
+        schema: |
+          {
+            "results": [
+              {
+                "id": "str", "name": "str", "description": "str",
+                "author_name": "str", "public": "bool", "revision": "int",
+                "adversary": "str|null", "malware_families": ["str"],
+                "industries": ["str"], "attack_ids": ["str"], "tlp": "str",
+                "tags": ["str"], "created": "datetime", "modified": "datetime",
+                "references": ["str"], "targeted_countries": ["str"],
+                "indicators": [
+                  {"id": "int", "type": "str", "title": "str", "indicator": "str",
+                   "description": "str", "created": "datetime",
+                   "is_active": "bool|int", "content": "str",
+                   "observations": "int|null", "role": "str|null",
+                   "access_type": "public|private|redacted|null",
+                   "access_reason": "str|null", "access_groups": ["int"],
+                   "expiration": "datetime|null"}
+                ]
+              }
+            ],
+            "next": "url|null"
+          }
+        existing_model: "src/alienvault/models.py:33"
+
+state:
+  stored: |
+    Dict stored with helper.set_state:
+      - latest_pulse_timestamp: str, the naive ISO 8601 max(pulse.modified) of the
+        processed pulses, e.g. "2024-05-01T12:34:56.123000"
+        (src/alienvault/importer.py:48, src/alienvault/importer.py:193). If no pulse
+        is returned, it is the previous value.
+      - last_run: int, a Unix timestamp of the end of the run
+        (src/alienvault/connector.py:28, src/alienvault/connector.py:136). It is
+        informational and not read back.
+    The state is also saved every 20 pulses during the run
+    (src/alienvault/importer.py:171-178). Pulses are processed in ascending modified
+    order, so a run that stops halfway resumes after the last checkpoint.
+  references:
+    - "src/alienvault/connector.py:126"
+    - "src/alienvault/connector.py:138"
+    - "src/alienvault/importer.py:195"
+    - "src/alienvault/importer.py:178"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The API filters on modified_since and the connector already stores
+      max(pulse.modified) as latest_pulse_timestamp. A datetime cursor therefore maps
+      one-to-one to the existing state and lets the old state be migrated. Pulses are
+      mutable (revision, modified), so a pulse modified again is returned again and
+      re-imported. That is the intended behaviour, and it rules out a "list of ids
+      already seen" cursor.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: id
+    next_cursor: |
+      max(pulse.modified) over the returned pulses, or the input cursor when the list
+      is empty. On the first run (cursor None), use ALIENVAULT_PULSE_START_TIMESTAMP.
+      Keep the naive UTC interpretation of today (src/alienvault/utils/__init__.py:115),
+      or normalise to aware UTC and serialise without an offset for modified_since.
+  extract:
+    endpoints: []
+    description: |
+      The listing (endpoint 1) already returns the full pulse with all its
+      indicators, and the connector makes no other call to OTX. extract(id) should
+      return the Pulse kept from the poll_new_ids response (a cache keyed by pulse
+      id). The alternative is a per-pulse call (GET /api/v1/pulses/{id}, which the
+      OTXv2 SDK exposes as get_pulse_details), but the current code never calls it,
+      so its payload equivalence is unverified.
+  native_data_model: |
+    Pulse (src/alienvault/models.py:33) with its List[PulseIndicator]
+    (src/alienvault/models.py:14), today on pydantic.v1. Port it to pydantic v2,
+    keeping the adversary split validator (src/alienvault/models.py:54). If
+    ALIENVAULT_FILTER_INDICATORS is kept, the model (or the transform input) also
+    needs the previous cursor value, because indicators are filtered against it
+    (src/alienvault/importer.py:132-136).
+  contract_gaps:
+    - |
+      The listing returns the complete pulses. A per-id extract either needs a cache
+      filled by poll_new_ids, or an extra GET /api/v1/pulses/{id} per pulse that the
+      connector does not use today.
+    - |
+      All pages are fetched into memory in a single getsince call
+      (src/alienvault/client.py:41) before any processing. A large
+      PULSE_START_TIMESTAMP backlog means one very large poll (README.md:259).
+    - |
+      ALIENVAULT_FILTER_INDICATORS makes the transform depend on the previous cursor
+      (src/alienvault/importer.py:120-136), not only on the native data of one id.
+    - |
+      ALIENVAULT_GUESS_MALWARE queries the OpenCTI platform (helper.api.malware.list,
+      src/alienvault/importer.py:333) during bundle building, so the transform is not
+      pure with respect to the platform. This is not an external-source call, but it
+      must move out of the transform or be injected.
+    - |
+      The cursor is a naive datetime and modified_since is sent without a timezone.
+      Whether the comparison is inclusive is unknown, so the pulse at the boundary
+      may be re-imported on every run.
+    - |
+      Mid-run checkpoints every 20 pulses (src/alienvault/importer.py:171) have no
+      direct equivalent in a single next_cursor per poll.
+
+documentation:
+  urls:
+    - url: https://otx.alienvault.com
+      found_in: "README.md:39"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://levelblue.com/open-threat-exchange
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    No API documentation URL appears in the connector. The endpoint path, the
+    X-OTX-API-KEY header, the retry policy and the next-link pagination were read from
+    the OTXv2 SDK source on GitHub (AlienVault-OTX/OTX-Python-SDK, master branch,
+    OTXv2.py), not from the pinned 1.5.12 release. The OTX site (otx.alienvault.com)
+    hosts API docs behind login (commonly /api), but that is not referenced in the code
+    and was not checked.
+
+open_questions:
+  - Does the OTXv2 1.5.12 release (pinned) match the master source used here (endpoint /api/v1/pulses/subscribed, Retry policy, no timeout)?
+  - Is modified_since inclusive or exclusive, and how does the API interpret a naive timestamp with no timezone (UTC assumed)?
+  - Does the subscribed-pulses listing return every indicator of a pulse, or a truncated list for pulses with very many indicators? This matters for using the listing as the extract source.
+  - Does GET /api/v1/pulses/{id} return the same fields as the listing items, so that it could back a true per-id extract?
+  - What are the OTX rate limits (requests per minute or hour) for the subscribed endpoint?
+  - Should ALIENVAULT_FILTER_INDICATORS and ALIENVAULT_GUESS_MALWARE be kept in the rewrite, given that they break transform purity?
