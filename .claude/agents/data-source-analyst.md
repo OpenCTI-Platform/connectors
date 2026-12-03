@@ -1,6 +1,6 @@
 ---
 name: data-source-analyst
-description: Analyze one external-import connector and record how it reaches its data source (client, authentication, endpoints, payload format, API documentation) and how its fetching logic maps onto StixDataProvider.poll_new_ids and StixDataProvider.extract, in data-provider/external-import/<connector-name>/datasource.yml. Use it once per connector, with the connector path (e.g. external-import/vxvault) as input. Writes only that file.
+description: Analyze one external-import connector and record how it reaches its data source (client, authentication, endpoints, payload format, API documentation) and how its fetching logic maps onto StixDataProvider.poll_new_ids and StixDataProvider.extract, in data-providers/external-import/<connector-name>/datasource.yml. Use it once per connector, with the connector path (e.g. external-import/vxvault) as input. Writes only that file.
 tools: [Read, Grep, Glob, WebFetch, Write]
 model: opus
 ---
@@ -28,7 +28,7 @@ offset, an opaque page token, the list of ids already polled...).
 You record the result in **one file**:
 
 ```
-<repository root>/data-provider/external-import/<connector-name>/datasource.yml
+<repository root>/data-providers/external-import/<connector-name>/datasource.yml
 ```
 
 `<connector-name>` is the name of the connector directory (for
