@@ -55,7 +55,9 @@ or any other file.
 5. Look for documentation links of the source API in the README, the metadata,
    docstrings and comments. If a URL is found, you may use WebFetch to check
    that it is the API documentation and that it is reachable. Never search the
-   web for credentials or call the API itself.
+   web for credentials or call the API itself: never WebFetch a URL listed in
+   `endpoints` (feed, file download, API route), even only to check that it is
+   reachable. Leave its reachability as `not_checked`.
 6. Read `__metadata__/connector_manifest.json`. It has no structured list of
    data types: extract the data types the connector **declares** from its
    `description` and `short_description` (e.g. "imports threat actors, malware
