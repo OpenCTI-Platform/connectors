@@ -1,0 +1,328 @@
+schema_version: 1
+connector:
+  name: misp
+  path: external-import/misp
+  data_source: MISP (self-hosted MISP threat sharing instance)
+  provider_class: MispStixDataProvider
+  summary: >-
+    Imports MISP events (with their attributes, objects, tags, galaxies and event
+    reports) from a configured MISP instance through the events/restSearch API, and
+    converts each event into a STIX report with indicators, observables and related
+    entities.
+
+client:
+  library: pymisp
+  library_version: "pymisp~=2.5.17 (requests/urllib3==2.8.0 underneath), src/requirements.txt:3-4"
+  wrapper: "src/api_client/client.py:75"
+  retries: |
+    Two layers. (1) A requests HTTPAdapter with urllib3 Retry(total=3, backoff_factor=1s,
+    any verb, status_forcelist=[429, 500, 502, 503, 504], respect_retry_after_header=True,
+    raise_on_status=False) is passed to PyMISP as https_adapter
+    (src/api_client/client.py:107-115, 134). (2) _search_with_retry retries each restSearch
+    page up to 3 more times with exponential backoff (1s * 2**attempt) on
+    ChunkedEncodingError, ReadTimeout and ConnectionError, but not on SSLError
+    (src/api_client/client.py:32-36, 162-181). The retry count and backoff are constructor
+    defaults (src/api_client/client.py:85-86) and no setting overrides them
+    (src/connector/connector.py:41-48).
+  timeouts: "configurable through MISP_REQUEST_TIMEOUT (default 300 s, None means no timeout), src/connector/settings.py:393-396, passed to PyMISP at src/api_client/client.py:135"
+  rate_limiting: "no client-side throttling; HTTP 429 is retried by the urllib3 Retry and Retry-After is respected (src/api_client/client.py:111-112); a 429 left over becomes ProviderApiRateLimitError (src/api_client/client.py:43)"
+  proxy: "none configured in the code (whether requests picks up HTTP(S)_PROXY env vars through PyMISP's session is not visible in the connector)"
+  ssl_verification: "configurable, MISP_SSL_VERIFY (default false), src/connector/settings.py:227-230; optional client certificate MISP_CLIENT_CERT, src/connector/settings.py:231-234; both passed to PyMISP at src/api_client/client.py:130-131"
+  references:
+    - "src/api_client/client.py:75"
+    - "src/api_client/client.py:107-136"
+    - "src/api_client/client.py:139-160"
+    - "src/api_client/client.py:162-181"
+    - "src/connector/connector.py:41-48"
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    The MISP API key (MISP_KEY) is given to PyMISP as `key` (src/api_client/client.py:129).
+    PyMISP sends it in the `Authorization` header (raw key, no Bearer prefix, per the MISP
+    automation documentation; the header itself is set inside PyMISP, not in the connector).
+    PyMISP checks the URL and the key when it is instantiated, lazily on first use
+    (src/api_client/client.py:123-126, 139-160). Optionally, a TLS client certificate
+    (MISP_CLIENT_CERT) is passed as `cert` (src/api_client/client.py:130).
+  secret_settings: [MISP_KEY]
+  references:
+    - "src/connector/settings.py:224-226"
+    - "src/connector/connector.py:43"
+    - "src/api_client/client.py:127-136"
+
+settings:
+  - name: MISP_URL
+    default: none (required)
+    purpose: Base URL of the MISP instance
+    reference: "src/connector/settings.py:221-223"
+  - name: MISP_KEY
+    default: none (required)
+    purpose: MISP API key (secret)
+    reference: "src/connector/settings.py:224-226"
+  - name: MISP_SSL_VERIFY
+    default: "false"
+    purpose: Verify the TLS certificate of MISP
+    reference: "src/connector/settings.py:227-230"
+  - name: MISP_CLIENT_CERT
+    default: "null"
+    purpose: Path of a client certificate for the MISP API calls
+    reference: "src/connector/settings.py:231-234"
+  - name: MISP_REQUEST_TIMEOUT
+    default: "300.0"
+    purpose: Timeout in seconds of each request to MISP
+    reference: "src/connector/settings.py:393-396"
+  - name: MISP_SEARCH_LIMIT
+    default: "10"
+    purpose: Page size (`limit`) of each restSearch call
+    reference: "src/connector/settings.py:408-411"
+  - name: MISP_DATE_FILTER_FIELD
+    default: timestamp
+    purpose: "restSearch date filter parameter: date_from (MISP `from`), timestamp or publish_timestamp; also selects the sort order (Event.id ASC for date_from, otherwise Event.<datetime_attribute> ASC)"
+    reference: "src/connector/settings.py:264-271"
+  - name: MISP_DATETIME_ATTRIBUTE
+    default: timestamp
+    purpose: "Event field used as the event datetime (date, timestamp, publish_timestamp, sighting_timestamp): sort order of restSearch and value stored in the state"
+    reference: "src/connector/settings.py:255-263"
+  - name: MISP_IMPORT_FROM_DATE
+    default: "null (falls back to now - 10 days, src/connector/connector.py:609-611)"
+    purpose: Start date of the first run (ISO-8601 datetime or duration)
+    reference: "src/connector/settings.py:306-309"
+  - name: MISP_IMPORT_KEYWORD
+    default: "null"
+    purpose: "restSearch `value` with `searchall=True` (full-text keyword)"
+    reference: "src/connector/settings.py:334-337"
+  - name: MISP_IMPORT_TAGS
+    default: "[]"
+    purpose: "Tags OR-ed into the restSearch `tags` complex query"
+    reference: "src/connector/settings.py:310-313"
+  - name: MISP_IMPORT_TAGS_NOT
+    default: "[]"
+    purpose: "Tags negated in the restSearch `tags` complex query"
+    reference: "src/connector/settings.py:314-317"
+  - name: MISP_IMPORT_CREATOR_ORGS
+    default: "[]"
+    purpose: "Creator orgs OR-ed into the restSearch `org` complex query"
+    reference: "src/connector/settings.py:318-321"
+  - name: MISP_IMPORT_CREATOR_ORGS_NOT
+    default: "[]"
+    purpose: "Creator orgs negated in the restSearch `org` complex query"
+    reference: "src/connector/settings.py:322-325"
+  - name: MISP_ENFORCE_WARNING_LIST
+    default: "false"
+    purpose: "restSearch `enforce_warninglist` parameter"
+    reference: "src/connector/settings.py:298-301"
+  - name: MISP_IMPORT_WITH_ATTACHMENTS
+    default: "false"
+    purpose: "restSearch `with_attachments` parameter (attachment content inlined in the response)"
+    reference: "src/connector/settings.py:361-364"
+  - name: MISP_IMPORT_OWNER_ORGS
+    default: "[]"
+    purpose: "Client-side filter on Event.Org.name (include)"
+    reference: "src/connector/settings.py:326-329"
+  - name: MISP_IMPORT_OWNER_ORGS_NOT
+    default: "[]"
+    purpose: "Client-side filter on Event.Org.name (exclude)"
+    reference: "src/connector/settings.py:330-333"
+  - name: MISP_IMPORT_DISTRIBUTION_LEVELS
+    default: "[]"
+    purpose: Client-side filter on Event.distribution
+    reference: "src/connector/settings.py:338-341"
+  - name: MISP_IMPORT_THREAT_LEVELS
+    default: "[]"
+    purpose: Client-side filter on Event.threat_level_id
+    reference: "src/connector/settings.py:342-345"
+  - name: MISP_IMPORT_ONLY_PUBLISHED
+    default: "false"
+    purpose: Client-side filter on Event.published
+    reference: "src/connector/settings.py:357-360"
+  - name: MISP_ATTRIBUTE_TIMESTAMP_FILTERING
+    default: "false"
+    purpose: Client-side filtering of attributes older than the stored last_attribute_timestamp (only for events already in OpenCTI)
+    reference: "src/connector/settings.py:398-406"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT5M
+    purpose: Interval between two runs (deprecated MISP_INTERVAL in minutes is migrated to it)
+    reference: "src/connector/settings.py:210-213"
+  - name: MISP_INTERVAL
+    default: unset (deprecated)
+    purpose: Deprecated run interval in minutes, converted to CONNECTOR_DURATION_PERIOD
+    reference: "src/connector/settings.py:432-446"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: POST
+      url: "{MISP_URL}/events/restSearch"
+      parameters:
+        - "returnFormat=json (return_format), src/api_client/client.py:259"
+        - "value={MISP_IMPORT_KEYWORD} and searchall=true when a keyword is set, src/api_client/client.py:260-261"
+        - "tags=complex query from MISP_IMPORT_TAGS / MISP_IMPORT_TAGS_NOT, src/api_client/client.py:242-245, 262"
+        - "org=complex query from MISP_IMPORT_CREATOR_ORGS / MISP_IMPORT_CREATOR_ORGS_NOT, src/api_client/client.py:247-250, 263"
+        - "enforceWarninglist={MISP_ENFORCE_WARNING_LIST}, src/api_client/client.py:264"
+        - "withAttachments={MISP_IMPORT_WITH_ATTACHMENTS}, src/api_client/client.py:265"
+        - "limit={MISP_SEARCH_LIMIT}, page=1..n, src/api_client/client.py:266-267"
+        - "order=Event.id ASC (date_from) or Event.{MISP_DATETIME_ATTRIBUTE} ASC (undocumented MISP parameter), src/api_client/client.py:237, 268-270"
+        - "one of timestamp / publish_timestamp / from (date_from) = cursor datetime; for date_from the first page is tried as a Unix timestamp then as a YYYY-MM-DD string, src/api_client/client.py:226-236, 271, 283-295"
+      pagination: page_number
+      purpose: List the events modified / published / dated since the cursor, with their full content
+      called_from:
+        - "src/api_client/client.py:166"
+        - "src/api_client/client.py:257-272"
+        - "src/connector/connector.py:674"
+      response:
+        format: json
+        description: |
+          A JSON list of `{"Event": {...}}` items, possibly empty (an empty page ends the
+          pagination, src/api_client/client.py:316-318). A dict with `errors` is an error
+          (src/api_client/client.py:273-274); anything else than a list is rejected
+          (src/api_client/client.py:276-280). Boolean Tag.user_id values are replaced by
+          "unknown" before validation (src/api_client/client.py:183-196, 322). Each item is
+          parsed as EventRestSearchListItem; malformed items are skipped and recorded
+          (src/api_client/client.py:320-335).
+          Fields read by the connector: Event.id, uuid, info, date, timestamp,
+          publish_timestamp, sighting_timestamp, published, distribution, threat_level_id,
+          Org.name, Orgc, Attribute[] (type, category, value, to_ids, timestamp, Tag,
+          Galaxy, data), Object[] (Attribute[], ObjectReference[]), Tag[], Galaxy[],
+          EventReport[] (src/connector/connector.py:251-396 and src/connector/use_cases/).
+        schema: |
+          [
+            {"Event": {
+              "id": "123", "uuid": "...", "info": "...", "date": "2025-01-15",
+              "timestamp": "1736900000", "publish_timestamp": "...", "published": true,
+              "distribution": "1", "threat_level_id": "2",
+              "Org": {"id": "1", "name": "...", "uuid": "..."}, "Orgc": {...},
+              "Attribute": [{"id": "...", "type": "ip-dst", "category": "...",
+                             "value": "...", "to_ids": true, "timestamp": "...",
+                             "Tag": [...], "Galaxy": [...]}],
+              "Object": [{"name": "...", "Attribute": [...], "ObjectReference": [...]}],
+              "Tag": [{"name": "tlp:green"}], "Galaxy": [...], "EventReport": [...]
+            }}
+          ]
+        existing_model: "src/api_client/models.py:503"
+    - id: 2
+      method: unknown
+      url: "unknown (PyMISP internal connection check on {MISP_URL})"
+      parameters: []
+      pagination: none
+      purpose: |
+        Connection and key check done by PyMISP when the client is created on first use
+        (src/api_client/client.py:123-126, 139-160). The comments say it checks the URL
+        and the key and asks MISP for the user of the key (src/api_client/client.py:155-158);
+        the exact URLs are inside PyMISP, not in the connector.
+      called_from: ["src/api_client/client.py:143"]
+      response:
+        format: json
+        description: |
+          Not read by the connector; only failures are mapped to connector errors
+          (src/api_client/client.py:144-159).
+        schema: null
+        existing_model: null
+
+state:
+  stored: |
+    A dict saved with helper.set_state through WorkManager.update_state
+    (src/utils/work_manager/work_manager.py:115-150), merged key by key:
+      - last_event_date: ISO-8601 datetime string of the most recent event datetime
+        (field MISP_DATETIME_ATTRIBUTE) processed, +1 s at the end of a complete run
+        (src/connector/connector.py:557-558, 839-855), e.g. "2025-01-15T10:00:01+00:00";
+        read back as the restSearch date filter (src/connector/connector.py:599-600).
+      - current_event_id: str, MISP Event.id being processed, only when
+        MISP_DATETIME_ATTRIBUTE=date (src/connector/connector.py:536-537, 560-561); used
+        to skip events with a lower id (src/connector/connector.py:325-342).
+      - remaining_objects_count: int, number of STIX objects of the current event still
+        to send, used to resume an event cut by buffering (src/connector/connector.py:532-538,
+        563-567, 579, 481-484).
+      - last_attribute_timestamp: int, Unix timestamp high-water mark +1 of the attributes
+        seen, only when MISP_ATTRIBUTE_TIMESTAMP_FILTERING is on
+        (src/connector/connector.py:808-816, 637).
+  references:
+    - "src/connector/connector.py:587"
+    - "src/connector/connector.py:599-614"
+    - "src/connector/connector.py:532-538"
+    - "src/connector/connector.py:557-567"
+    - "src/connector/connector.py:808-855"
+    - "src/utils/work_manager/work_manager.py:38-46"
+    - "src/utils/work_manager/work_manager.py:115-155"
+
+stix_data_provider:
+  cursor:
+    type: "MispCursor (pydantic model: last_event_datetime: datetime, last_event_id: int | None, last_attribute_timestamp: int | None)"
+    rationale: |
+      The source is filtered by a datetime (timestamp / publish_timestamp / from) that is
+      stored today as last_event_date, so a datetime is the core of the cursor. It is not
+      enough alone: with MISP_DATETIME_ATTRIBUTE=date the day granularity forces the
+      connector to also keep the last Event.id (current_event_id) to skip events already
+      done within the same day, and the optional attribute-level filtering keeps its own
+      high-water mark (last_attribute_timestamp). remaining_objects_count is a
+      sending-side concern (resuming a bundle cut by queue buffering) and should stay in
+      the generic connector, not in the provider cursor.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: Event.uuid (Event.id is the alternative, and the one MISP orders by with date_from)
+    next_cursor: |
+      Page through events/restSearch with the cursor datetime as the date filter, keep the
+      events that pass the client-side filters (owner orgs, distribution, threat level,
+      published; src/connector/connector.py:251-363), and return the max event datetime
+      (MISP_DATETIME_ATTRIBUTE) seen + 1 second (src/connector/connector.py:684-694,
+      839-855); with MISP_DATETIME_ATTRIBUTE=date also the max Event.id of that day. The
+      cursor must never move back: with date_from, events come in Event.id order, not in
+      datetime order (src/connector/connector.py:684-687). If nothing is returned, the
+      cursor is unchanged.
+  extract:
+    endpoints: [1]
+    description: |
+      Today the listing already returns the full events, so the natural implementation is
+      to keep the events fetched by poll_new_ids in memory and return them by id. A real
+      per-id fetch would need a call the connector does not make today (restSearch with an
+      eventid/uuid filter, or events/view/{id}), with the same with_attachments /
+      enforce_warninglist options. If attribute timestamp filtering is kept, extract would
+      also have to return the threshold so the transform can drop old attributes.
+  native_data_model: |
+    EventRestSearchListItem (src/api_client/models.py:503) wrapping ExtendedEvent
+    (src/api_client/models.py:465) with ExtendedAttributeItem, ObjectItem, TagItem,
+    GalaxyItem, EventReportItem, EventOrganisation (src/api_client/models.py:319-500).
+    Reuse it as is, after the Tag.user_id sanitization done in the client.
+  contract_gaps:
+    - "The listing returns full events (all attributes and objects, attachments inlined with MISP_IMPORT_WITH_ATTACHMENTS), so a poll is as heavy as the extract; a lightweight poll would need restSearch metadata-only mode, not used today."
+    - "No per-id endpoint is used today: a per-id extract adds one call per event, or the provider must cache the listing between poll_new_ids and extract."
+    - "The cursor is composite (datetime, plus Event.id for date granularity, plus attribute timestamp high-water mark), not a plain datetime."
+    - "date_from format negotiation (Unix timestamp vs YYYY-MM-DD) is remembered in the client instance across runs (src/api_client/client.py:97-105, 226-236), state that is not persisted."
+    - "Attribute timestamp filtering queries OpenCTI (helper.api externalReferences, src/connector/connector.py:398-438) to decide whether to filter an event: not pure, and it belongs to neither poll nor transform."
+    - "The transform is not pure today: ThreatsGuesser uses helper.api when MISP_GUESS_THREATS_FROM_TAGS is on (src/connector/connector.py:70-74)."
+    - "Partial event resumption (remaining_objects_count) when the OpenCTI queue is buffering is mixed with the source cursor (src/connector/connector.py:500-540)."
+    - "Events modified again after being imported reappear (timestamp filter), so the same id can be polled several times: ids are not unique across polls."
+    - "Client-side filters (owner orgs, distribution, threat level, published) are applied after the API call; they can live in poll_new_ids but need the event metadata."
+
+documentation:
+  urls:
+    - url: "https://www.circl.lu/doc/misp/automation/"
+      found_in: "src/api_client/client.py:269"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: "https://www.misp-project.org/"
+      found_in: "README.md:260"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: "https://www.misp-project.org/openapi/"
+      found_in: "linked from https://www.misp-project.org/ (Documentation menu), not in the connector"
+      reachable: true
+      access: public
+      is_api_documentation: true
+  notes: |
+    The CIRCL automation page documents POST /events/restSearch, limit/page, timestamp,
+    publish_timestamp, from, and the raw key in the Authorization header; it does not
+    mention the `order` parameter, which the code calls undocumented
+    (src/api_client/client.py:268). __metadata__/connector_manifest.json:21 also points to
+    https://www.misp-project.org.
+
+open_questions:
+  - "Which exact URLs PyMISP calls when it is instantiated (version check, users/view/me, describeTypes?): they are inside PyMISP 2.5.x, not in the connector."
+  - "Is `order` supported on all the MISP versions in use? It is undocumented (src/api_client/client.py:268); without it the page_number pagination is not stable."
+  - "Which MISP versions accept `from` as a Unix timestamp vs a YYYY-MM-DD string (src/api_client/client.py:226-231)?"
+  - "Can restSearch return event metadata only (e.g. `metadata=true`) for a lighter poll_new_ids, and is a per-id fetch (eventid/uuid filter or events/view) acceptable in number of calls?"
+  - "Should the attribute timestamp filtering (which queries OpenCTI) be kept in the provider design, moved to the generic connector, or dropped?"
+  - "Does the PyMISP session honor HTTP(S)_PROXY environment variables? No proxy setting exists in the connector."
+  - "Retry count and backoff are hard-coded defaults (src/api_client/client.py:85-86): should they become settings?"

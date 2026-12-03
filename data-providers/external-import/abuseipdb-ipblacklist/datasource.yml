@@ -1,0 +1,186 @@
+schema_version: 1
+connector:
+  name: abuseipdb-ipblacklist
+  path: external-import/abuseipdb-ipblacklist
+  data_source: AbuseIPDB Blacklist API (api.abuseipdb.com)
+  provider_class: AbuseipdbIpblacklistStixDataProvider
+  summary: >-
+    Downloads the AbuseIPDB IP blacklist (filtered by minimum confidence score, IP
+    version and countries) and imports each IP as an IPv4-Addr / IPv6-Addr observable
+    with its score, country code and last report date in the description.
+
+client:
+  library: requests
+  library_version: "2.33.0 (src/requirements.txt:1)"
+  wrapper: "src/external_import_connector/client_api.py:11"
+  retries: "none; a requests.RequestException is logged and None is returned (src/external_import_connector/client_api.py:50-55)"
+  timeouts: "none; session.get is called without timeout (src/external_import_connector/client_api.py:39)"
+  rate_limiting: "none in code; README mentions subscription-tier rate limits (README.md:184)"
+  proxy: "none configured explicitly (requests honours environment proxy variables by default)"
+  ssl_verification: "default (enabled), not configurable (src/external_import_connector/client_api.py:39)"
+  references:
+    - "src/external_import_connector/client_api.py:19-26"
+    - "src/external_import_connector/client_api.py:39"
+    - "src/external_import_connector/client_api.py:65"
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    The API key is sent in a `key` HTTP header set on the requests.Session
+    (src/external_import_connector/client_api.py:23-26). The session also sets a
+    non-standard `Content: application/json` header (client_api.py:19-21), probably
+    meant as `Accept: application/json`.
+  secret_settings: [ABUSEIPDB_API_KEY]
+  references:
+    - "src/external_import_connector/client_api.py:23"
+    - "src/external_import_connector/settings.py:43-45"
+
+settings:
+  - name: ABUSEIPDB_API_URL
+    default: https://api.abuseipdb.com/api/v2/blacklist
+    purpose: Blacklist endpoint URL (full URL, not a base URL)
+    reference: "src/external_import_connector/settings.py:39-42"
+  - name: ABUSEIPDB_API_KEY
+    default: null
+    purpose: API key sent in the `key` header (required, secret)
+    reference: "src/external_import_connector/settings.py:43-45"
+  - name: ABUSEIPDB_SCORE
+    default: null
+    purpose: Sent as `confidenceMinimum` query parameter (required, no default)
+    reference: "src/external_import_connector/settings.py:46-48"
+  - name: ABUSEIPDB_LIMIT
+    default: 500000
+    purpose: Sent as `limit` query parameter (max number of IPs returned)
+    reference: "src/external_import_connector/settings.py:49"
+  - name: ABUSEIPDB_IPVERSION
+    default: mixed
+    purpose: "Sent as `ipVersion` when 4 or 6; omitted when `mixed`"
+    reference: "src/external_import_connector/settings.py:57-59"
+  - name: ABUSEIPDB_EXCEPT_COUNTRY
+    default: "[]"
+    purpose: Sent as `exceptCountries` when not empty
+    reference: "src/external_import_connector/settings.py:60-63"
+  - name: ABUSEIPDB_ONLY_COUNTRY
+    default: "[]"
+    purpose: Sent as `onlyCountries` when not empty
+    reference: "src/external_import_connector/settings.py:64-66"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT12H
+    purpose: Interval between two runs (scheduler)
+    reference: "src/external_import_connector/settings.py:28-31"
+  - name: ABUSEIPDB_CREATE_INDICATOR
+    default: false
+    purpose: Transform-only flag (x_opencti_create_indicator), does not drive the call
+    reference: "src/external_import_connector/settings.py:50-52"
+  - name: ABUSEIPDB_TLP_LEVEL
+    default: clear
+    purpose: Transform-only marking, does not drive the call
+    reference: "src/external_import_connector/settings.py:53-56"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{ABUSEIPDB_API_URL}"
+      parameters:
+        - "confidenceMinimum = ABUSEIPDB_SCORE (src/external_import_connector/connector.py:63)"
+        - "limit = ABUSEIPDB_LIMIT (src/external_import_connector/connector.py:64)"
+        - "ipVersion = ABUSEIPDB_IPVERSION, only when 4 or 6 (src/external_import_connector/connector.py:66-72)"
+        - "exceptCountries = ABUSEIPDB_EXCEPT_COUNTRY, when set (src/external_import_connector/connector.py:73-74)"
+        - "onlyCountries = ABUSEIPDB_ONLY_COUNTRY, when set (src/external_import_connector/connector.py:75-76)"
+      pagination: none
+      purpose: Download the whole blacklist snapshot in a single call
+      called_from:
+        - "src/external_import_connector/client_api.py:39"
+        - "src/external_import_connector/client_api.py:65"
+        - "src/external_import_connector/connector.py:77"
+      response:
+        format: json
+        description: |
+          JSON object with a `data` array. For each item the connector reads
+          `ipAddress`, `countryCode`, `abuseConfidenceScore` and `lastReportedAt`
+          (src/external_import_connector/client_api.py:67-80), all cast to str.
+          Other top-level keys (e.g. metadata) are not read by the code.
+        schema: |
+          {
+            "data": [
+              {
+                "ipAddress": "string",
+                "countryCode": "string",
+                "abuseConfidenceScore": "integer",
+                "lastReportedAt": "string (date)"
+              }
+            ]
+          }
+        existing_model: null
+
+state:
+  stored: |
+    {"last_run": "<local datetime, '%Y-%m-%d %H:%M:%S'>"}, e.g.
+    {"last_run": "2026-12-03 10:00:00"}. Only logged, never used to filter the
+    request (src/external_import_connector/connector.py:107-112, 141-150).
+  references:
+    - "src/external_import_connector/connector.py:107-112"
+    - "src/external_import_connector/connector.py:141-150"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The API call has no date filter in the code, so every poll returns the full
+      current blacklist. A datetime cursor equal to the greatest `lastReportedAt`
+      seen lets poll_new_ids keep only IPs reported since the previous poll
+      (client-side filter), which also re-emits an IP when it is reported again.
+      Today the connector re-imports everything every run, so `None` (full snapshot)
+      remains the faithful behaviour for the first run. Format of `lastReportedAt`
+      must be confirmed (see open_questions).
+  poll_new_ids:
+    endpoints: [1]
+    id_field: ipAddress
+    next_cursor: |
+      max(lastReportedAt) over the returned items, or the previous cursor when the
+      list is empty. Items with lastReportedAt <= cursor are filtered out client-side.
+  extract:
+    endpoints: []
+    description: |
+      No per-IP endpoint is used by the connector. The listing already returns every
+      field consumed by the transform, so extract returns the item cached by
+      poll_new_ids for that ipAddress.
+  native_data_model: |
+    class AbuseIpdbBlacklistEntry(BaseModel):
+        ip_address: str            # ipAddress
+        country_code: str | None   # countryCode
+        abuse_confidence_score: int  # abuseConfidenceScore
+        last_reported_at: datetime   # lastReportedAt
+  contract_gaps:
+    - The whole blacklist (up to 500000 IPs by default) is downloaded on every poll; no server-side incremental filter is used.
+    - No per-id endpoint; extract must rely on data cached during poll_new_ids.
+    - The blacklist is a snapshot; IPs that drop out of the list are not signalled (no deletion / revocation semantics).
+    - Country filters are pydantic lists passed to urllib.parse.urlencode without doseq (connector.py:73-76, client_api.py:34), which likely serialises them as "['RU', 'CN']" instead of "RU,CN".
+    - Errors are swallowed and returned as None (client_api.py:50-55, 82-84), so a failed call is indistinguishable from an empty list.
+
+documentation:
+  urls:
+    - url: https://www.abuseipdb.com
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: false
+      access: unknown
+      is_api_documentation: false
+    - url: https://api.abuseipdb.com/api/v2/blacklist
+      found_in: "src/external_import_connector/settings.py:41"
+      reachable: not_checked
+      access: login
+      is_api_documentation: false
+  notes: |
+    No API documentation link is present in the code, README or metadata.
+    https://www.abuseipdb.com returned HTTP 403 to WebFetch. The API endpoint
+    itself was not called (it requires the API key).
+
+open_questions:
+  - Exact format of `lastReportedAt` (ISO 8601 with timezone?) and whether the API offers a server-side date filter for the blacklist.
+  - Whether the API exposes a per-IP endpoint usable by extract (not used by this connector).
+  - Expected encoding of `exceptCountries` / `onlyCountries` (comma-separated string?) and whether the current list serialisation actually works.
+  - Whether the response has other top-level fields (e.g. generation timestamp) usable as a cursor.
+  - Rate limits and daily quotas per subscription tier for the blacklist endpoint, and the maximum `limit` allowed per tier.
+  - Whether `countryCode` can be null for some IPs (the code casts it to str, giving "None").

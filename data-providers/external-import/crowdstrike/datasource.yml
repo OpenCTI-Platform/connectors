@@ -1,0 +1,540 @@
+schema_version: 1
+connector:
+  name: crowdstrike
+  path: external-import/crowdstrike
+  data_source: CrowdStrike Falcon Intelligence (Intel API, api.crowdstrike.com)
+  provider_class: CrowdstrikeStixDataProvider
+  summary: >-
+    Imports CrowdStrike Falcon Intelligence data through the Intel service
+    collection of the FalconPy SDK: actors (with MITRE TTPs), reports (with PDF
+    and related IOCs), indicators, malware families, vulnerabilities and the
+    YARA / Snort-Suricata master rule files. Seven independent importers
+    (scopes), each with its own incremental cursor, run one after the other.
+
+client:
+  library: "crowdstrike-falconpy (falconpy.Intel); requests for the MITRE ATT&CK dataset"
+  library_version: "crowdstrike-falconpy==1.6.7 (src/requirements.txt:3); requests version unknown (transitive dependency)"
+  wrapper: "src/crowdstrike_feeds_services/client/base_api.py:11"
+  retries: >-
+    none in the connector: no retry around any FalconPy call (client/*.py) nor
+    around requests.get (src/crowdstrike_feeds_services/utils/json_retriever.py:32).
+    A failed importer is skipped for the run and its state is not updated, so it
+    retries the same range at the next scheduled run
+    (src/crowdstrike_feeds_connector/connector.py:345-359). FalconPy internal
+    behaviour is unknown.
+  timeouts: >-
+    FalconPy: none passed to Intel(...)
+    (src/crowdstrike_feeds_services/client/base_api.py:23-27), SDK default
+    unknown. MITRE dataset download: 30 s
+    (src/crowdstrike_feeds_services/utils/json_retriever.py:21,35).
+  rate_limiting: >-
+    none handled by the connector. Indicator page size is kept at 1000 instead
+    of the 5000 maximum to bound memory and request time
+    (src/crowdstrike_feeds_connector/indicator/importer.py:199-210); indicators
+    are capped per run by CROWDSTRIKE_INDICATOR_MAX_RECORDS_PER_RUN.
+  proxy: "none configured (no proxy argument passed, src/crowdstrike_feeds_services/client/base_api.py:23-27); env-based proxies of the underlying HTTP stack unknown"
+  ssl_verification: "not configured (no ssl_verify argument, src/crowdstrike_feeds_services/client/base_api.py:23-27); SDK default"
+  references:
+    - "src/crowdstrike_feeds_services/client/base_api.py:23"
+    - "src/crowdstrike_feeds_services/client/actors.py:45"
+    - "src/crowdstrike_feeds_services/client/indicators.py:41"
+    - "src/crowdstrike_feeds_services/client/reports.py:39"
+    - "src/crowdstrike_feeds_services/client/rules.py:36"
+    - "src/crowdstrike_feeds_services/client/malware.py:31"
+    - "src/crowdstrike_feeds_services/client/vulnerabilities.py:31"
+    - "src/crowdstrike_feeds_services/utils/json_retriever.py:32"
+
+authentication:
+  mechanism: oauth2_client_credentials
+  details: >-
+    falconpy.Intel(client_id, client_secret, base_url) handles the OAuth2
+    client-credentials flow and the bearer token itself
+    (src/crowdstrike_feeds_services/client/base_api.py:23-27). Every API wrapper
+    class (ActorsAPI, ReportsAPI, IndicatorsAPI, ...) subclasses
+    BaseCrowdstrikeClient and so builds its own Intel instance, hence its own
+    token. The MITRE ATT&CK dataset download is unauthenticated, with
+    User-Agent "opencti-crowdstrike-connector" (json_retriever.py:7,34).
+  secret_settings: [CROWDSTRIKE_CLIENT_ID, CROWDSTRIKE_CLIENT_SECRET]
+  references:
+    - "src/crowdstrike_feeds_services/client/base_api.py:23"
+    - "src/crowdstrike_feeds_connector/settings.py:67"
+    - "src/crowdstrike_feeds_connector/settings.py:70"
+
+settings:
+  - name: CROWDSTRIKE_BASE_URL
+    default: https://api.crowdstrike.com
+    purpose: Base URL of the CrowdStrike API (region / cloud)
+    reference: "src/crowdstrike_feeds_connector/settings.py:63"
+  - name: CROWDSTRIKE_CLIENT_ID
+    default: null
+    purpose: OAuth2 client id (secret, required)
+    reference: "src/crowdstrike_feeds_connector/settings.py:67"
+  - name: CROWDSTRIKE_CLIENT_SECRET
+    default: null
+    purpose: OAuth2 client secret (secret, required)
+    reference: "src/crowdstrike_feeds_connector/settings.py:70"
+  - name: CROWDSTRIKE_SCOPES
+    default: "actor,report,indicator,malware,yara_master,snort_suricata_master"
+    purpose: Enabled importers (vulnerability is available but off by default); also gates related-actor resolution and report fetching from rules
+    reference: "src/crowdstrike_feeds_connector/settings.py:85"
+  - name: CROWDSTRIKE_ACTOR_START_TIMESTAMP
+    default: "now - 30 days (unix seconds)"
+    purpose: Initial last_modified_date lower bound of the actor query
+    reference: "src/crowdstrike_feeds_connector/settings.py:118"
+  - name: CROWDSTRIKE_MALWARE_START_TIMESTAMP
+    default: "now - 30 days (unix seconds)"
+    purpose: Initial last_updated lower bound of the malware query
+    reference: "src/crowdstrike_feeds_connector/settings.py:124"
+  - name: CROWDSTRIKE_REPORT_START_TIMESTAMP
+    default: "now - 30 days (unix seconds)"
+    purpose: Initial last_modified_date lower bound of the report query, and permanent created_date lower bound
+    reference: "src/crowdstrike_feeds_connector/settings.py:130"
+  - name: CROWDSTRIKE_REPORT_INCLUDE_TYPES
+    default: "notice,tipper,intelligence report,periodic report"
+    purpose: FQL type filter of the report query
+    reference: "src/crowdstrike_feeds_connector/settings.py:143"
+  - name: CROWDSTRIKE_REPORT_TARGET_INDUSTRIES
+    default: "[]"
+    purpose: FQL target_industries filter of the report query
+    reference: "src/crowdstrike_feeds_connector/settings.py:156"
+  - name: CROWDSTRIKE_INDICATOR_START_TIMESTAMP
+    default: "now - 30 days (unix seconds)"
+    purpose: Initial _marker lower bound of the indicator query
+    reference: "src/crowdstrike_feeds_connector/settings.py:191"
+  - name: CROWDSTRIKE_INDICATOR_EXCLUDE_TYPES
+    default: "hash_ion,hash_md5,hash_sha1,password,username"
+    purpose: FQL negative type filter of the indicator query
+    reference: "src/crowdstrike_feeds_connector/settings.py:195"
+  - name: CROWDSTRIKE_INDICATOR_MAX_RECORDS_PER_RUN
+    default: 20000
+    purpose: Maximum number of indicators fetched per run (0 or negative disables the cap)
+    reference: "src/crowdstrike_feeds_connector/settings.py:269"
+  - name: CROWDSTRIKE_INDICATOR_IP_MAX_AGE / _DOMAIN_MAX_AGE / _URL_MAX_AGE / _HASH_MAX_AGE / _DEFAULT_MAX_AGE
+    default: null
+    purpose: Client-side filter dropping indicators whose published_date is too old (applied after fetch, not in the query)
+    reference: "src/crowdstrike_feeds_connector/settings.py:205"
+  - name: CROWDSTRIKE_VULNERABILITY_START_TIMESTAMP
+    default: "now - 30 days (unix seconds)"
+    purpose: Initial updated_timestamp lower bound of the vulnerability query
+    reference: "src/crowdstrike_feeds_connector/settings.py:288"
+  - name: CROWDSTRIKE_ATTACK_VERSION
+    default: "17.1"
+    purpose: Version of the MITRE ATT&CK Enterprise dataset downloaded from GitHub at startup
+    reference: "src/crowdstrike_feeds_connector/settings.py:101"
+  - name: CROWDSTRIKE_ATTACK_ENTERPRISE_URL
+    default: null
+    purpose: Override URL of the MITRE ATT&CK Enterprise dataset (mirror)
+    reference: "src/crowdstrike_feeds_connector/settings.py:108"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Scheduling period of process_message
+    reference: "src/crowdstrike_feeds_connector/settings.py:51"
+
+endpoints:
+  count: 12
+  list:
+    - id: 1
+      method: POST
+      url: "{CROWDSTRIKE_BASE_URL}/oauth2/token (implicit, issued by FalconPy)"
+      parameters: [client_id, client_secret]
+      pagination: none
+      purpose: Obtain the bearer token used by every Intel call; not visible in the connector code
+      called_from: ["src/crowdstrike_feeds_services/client/base_api.py:23"]
+      response:
+        format: json
+        description: |
+          OAuth2 token response handled entirely by FalconPy; the connector
+          reads nothing from it.
+        schema: null
+        existing_model: null
+    - id: 2
+      method: GET
+      url: "{CROWDSTRIKE_BASE_URL} - FalconPy Intel.query_actor_entities (QueryIntelActorEntities, expected /intel/combined/actors/v1)"
+      parameters:
+        - "limit (50 for the actor importer, 100 for related-actor resolution)"
+        - offset
+        - "sort: last_modified_date|asc (importer) or created_date|desc (resolution)"
+        - "filter: last_modified_date:>{cursor} (importer) or (name:'{token}') (resolution)"
+        - "fields: __full__"
+      pagination: offset_limit
+      purpose: >-
+        List actors modified since the cursor (actor importer); also resolve a
+        related-actor name token to a full actor when building indicators and
+        YARA rules.
+      called_from:
+        - "src/crowdstrike_feeds_connector/actor/importer.py:113"
+        - "src/crowdstrike_feeds_connector/related_actors/importer.py:52"
+        - "src/crowdstrike_feeds_services/client/actors.py:45"
+      response:
+        format: json
+        description: |
+          FalconPy envelope {status_code, headers, body}; the connector reads
+          body.resources (list of actors) and body.meta.pagination
+          {limit, offset, total} (src/crowdstrike_feeds_services/utils/__init__.py:197-214).
+          Actor fields read: id, name, slug, last_modified_date (unix int),
+          uses_threats[].family_name, develops_threats[].family_name,
+          motivations[].value/slug, actor_type, plus the fields used by
+          ActorBundleBuilder (src/crowdstrike_feeds_connector/actor/builder.py).
+          Example payload: tests/faker/api_actor.json.
+        schema: |
+          {"meta": {"pagination": {"limit": 50, "offset": 0, "total": 123}},
+           "resources": [{"id": 123, "name": "...", "slug": "...",
+                          "last_modified_date": 1700000000, ...}],
+           "errors": []}
+        existing_model: null
+    - id: 3
+      method: GET
+      url: "{CROWDSTRIKE_BASE_URL} - FalconPy Intel.query_mitre_attacks (QueryMitreAttacks, expected /intel/queries/mitre/v1)"
+      parameters: ["id: actor id"]
+      pagination: none
+      purpose: Get the MITRE ATT&CK TTP ids of one actor (one call per actor); 403 is tolerated
+      called_from:
+        - "src/crowdstrike_feeds_connector/actor/importer.py:290"
+        - "src/crowdstrike_feeds_services/client/actors.py:72"
+      response:
+        format: json
+        description: |
+          body.resources is a list of strings such as "actor_TA0001_T1190";
+          the connector keeps the third underscore-separated part when it
+          starts with "T" (src/crowdstrike_feeds_connector/actor/importer.py:295-314).
+          Example: tests/faker/api_mitre_attacks.json.
+        schema: |
+          {"errors": [], "meta": {}, "resources": ["actor_TA0001_T1190"]}
+        existing_model: null
+    - id: 4
+      method: GET
+      url: "{CROWDSTRIKE_BASE_URL} - FalconPy Intel.query_report_entities (QueryIntelReportEntities, expected /intel/combined/reports/v1)"
+      parameters:
+        - "limit: 30"
+        - offset
+        - "sort: last_modified_date|asc"
+        - "filter: last_modified_date:>{cursor}+created_date:>{CROWDSTRIKE_REPORT_START_TIMESTAMP}[+type:{include_types}][+target_industries:{industries}]"
+        - "fields: [__full__]"
+      pagination: offset_limit
+      purpose: List reports modified since the cursor
+      called_from:
+        - "src/crowdstrike_feeds_connector/report/importer.py:172"
+        - "src/crowdstrike_feeds_services/client/reports.py:39"
+      response:
+        format: json
+        description: |
+          body.resources (list of reports) + body.meta.pagination. Report fields
+          read: id, name, slug, created_date, last_modified_date (unix int),
+          description, rich_text_description, short_description, tags[].value,
+          url, actors[].id/name, malware, plus the fields used by
+          ReportBundleBuilder (src/crowdstrike_feeds_connector/report/builder.py)
+          and create_stix2_report_from_report
+          (src/crowdstrike_feeds_services/utils/__init__.py:993-1060).
+          Example: tests/faker/api_report.json.
+        schema: null
+        existing_model: null
+    - id: 5
+      method: GET
+      url: "{CROWDSTRIKE_BASE_URL}/intel/entities/report-files/v1 (FalconPy Intel.get_report_pdf, GetIntelReportPDF)"
+      parameters: ["id: report id"]
+      pagination: none
+      purpose: Download the PDF of one report (one call per report, and per report referenced by a rule)
+      called_from:
+        - "src/crowdstrike_feeds_connector/report/importer.py:265"
+        - "src/crowdstrike_feeds_services/utils/report_fetcher.py:137"
+        - "src/crowdstrike_feeds_services/client/reports.py:76"
+      response:
+        format: binary
+        description: |
+          PDF bytes on success; a dict (JSON error envelope) when there is no
+          PDF or on error, which the connector treats as "no file". The bytes
+          are base64-encoded into an x_opencti_files entry
+          (src/crowdstrike_feeds_services/utils/__init__.py:1092-1109).
+        schema: null
+        existing_model: null
+    - id: 6
+      method: GET
+      url: "{CROWDSTRIKE_BASE_URL}/intel/combined/indicators/v1 (FalconPy Intel.query_indicator_entities, QueryIntelIndicatorEntities)"
+      parameters:
+        - "limit: 1000 (importer) or 5000 (per-report IOCs)"
+        - "sort: _marker.asc (importer) or last_updated|asc (per report)"
+        - "filter: _marker:>='{marker}'[+type:!{exclude_types}] (importer) or reports:['{REPORT_SLUG}'] (per report)"
+      pagination: cursor_token
+      purpose: >-
+        Indicator importer: list indicators after the marker, using
+        marker-based deep pagination through the FQL filter. Report importer:
+        fetch the IOCs of one report (single page, no pagination).
+      called_from:
+        - "src/crowdstrike_feeds_connector/indicator/importer.py:325"
+        - "src/crowdstrike_feeds_connector/report/importer.py:312"
+        - "src/crowdstrike_feeds_services/client/indicators.py:41"
+      response:
+        format: json
+        description: |
+          body.resources (list of indicators) and body.meta.pagination.total
+          (logged only). Indicator fields read: id, _marker (10-digit unix
+          timestamp prefix + unique suffix), last_updated, published_date,
+          type, indicator, labels, threat_types, domain_types,
+          ip_address_types, malicious_confidence, actors (name tokens), plus
+          the fields used by IndicatorBundleBuilder
+          (src/crowdstrike_feeds_connector/indicator/builder.py).
+          The FQL filter is inclusive, so the boundary row is stripped by id /
+          marker (src/crowdstrike_feeds_connector/indicator/importer.py:359-401).
+          Example: tests/faker/api_indicator.json.
+        schema: null
+        existing_model: null
+    - id: 7
+      method: GET
+      url: "{CROWDSTRIKE_BASE_URL}/intel/entities/reports/v1 (FalconPy Intel.get_report_entities, GetIntelReportEntities)"
+      parameters: ["ids: [report code]", "fields: [__full__]"]
+      pagination: none
+      purpose: Fetch the report referenced by a YARA / Snort rule (by code), cached per run; only when the report scope is enabled
+      called_from:
+        - "src/crowdstrike_feeds_services/utils/report_fetcher.py:110"
+        - "src/crowdstrike_feeds_connector/rule/yara_master_importer.py:283"
+        - "src/crowdstrike_feeds_connector/rule/snort_suricata_master_importer.py:291"
+        - "src/crowdstrike_feeds_services/client/reports.py:62"
+      response:
+        format: json
+        description: |
+          body.resources with zero or one report (same shape as endpoint 4);
+          more than one result is treated as not found
+          (src/crowdstrike_feeds_services/utils/report_fetcher.py:112-126).
+        schema: null
+        existing_model: "src/crowdstrike_feeds_services/utils/report_fetcher.py:18"
+    - id: 8
+      method: GET
+      url: "{CROWDSTRIKE_BASE_URL}/intel/entities/rules-latest-files/v1 (FalconPy Intel.get_latest_rule_file, GetLatestIntelRuleFile)"
+      parameters:
+        - "type: yara-master | snort-suricata-master"
+        - "if_none_match / if_modified_since: supported by the wrapper but never sent (HTTP 500 noted in the code)"
+      pagination: none
+      purpose: Download the whole YARA master or Snort/Suricata master rule set, every run
+      called_from:
+        - "src/crowdstrike_feeds_connector/rule/yara_master_importer.py:201"
+        - "src/crowdstrike_feeds_connector/rule/snort_suricata_master_importer.py:207"
+        - "src/crowdstrike_feeds_services/client/rules.py:36"
+      response:
+        format: compressed
+        description: |
+          ZIP, gzip (rule file or tar) or plain text; the connector extracts
+          crowdstrike_intel_yara.yara or crowdstrike_intel_snort.rules
+          (excluding suricata members) and parses it into rules
+          (src/crowdstrike_feeds_services/utils/rule_file.py:35-60,
+          utils/yara_parser.py, utils/snort_parser.py). A dict is returned on
+          error and the importer skips the run. Each rule carries name,
+          rule text, last_modified, reports (codes), actors, malware families.
+        schema: null
+        existing_model: "src/crowdstrike_feeds_services/utils/yara_parser.py (YaraRule), src/crowdstrike_feeds_services/utils/snort_parser.py (SnortRule)"
+    - id: 9
+      method: GET
+      url: "{CROWDSTRIKE_BASE_URL} - FalconPy Intel.query_malware_entities (QueryMalwareEntities, path unknown)"
+      parameters:
+        - "limit: 50"
+        - offset
+        - "sort: last_updated|asc"
+        - "filter: last_updated:>'{ISO datetime}'"
+      pagination: offset_limit
+      purpose: List malware families updated since the cursor
+      called_from:
+        - "src/crowdstrike_feeds_connector/malware/importer.py:106"
+        - "src/crowdstrike_feeds_services/client/malware.py:31"
+      response:
+        format: json
+        description: |
+          body.resources (malware entities) + body.meta.pagination. Fields
+          read: id, name, last_updated (ISO string or unix int, handled by
+          flexible_timestamp_to_datetime), mitre[].technique_id /
+          technique_name, plus the fields used by MalwareBundleBuilder
+          (src/crowdstrike_feeds_connector/malware/builder.py).
+          Example: tests/faker/api_malware.json.
+        schema: null
+        existing_model: null
+    - id: 10
+      method: GET
+      url: "{CROWDSTRIKE_BASE_URL} - FalconPy Intel.query_vulnerabilities (QueryVulnerabilities, path unknown)"
+      parameters:
+        - "limit: 50"
+        - offset
+        - "sort: updated_timestamp|asc"
+        - "filter: updated_timestamp:>{cursor}"
+      pagination: offset_limit
+      purpose: List the ids of vulnerabilities updated since the cursor
+      called_from:
+        - "src/crowdstrike_feeds_connector/vulnerability/importer.py:123"
+        - "src/crowdstrike_feeds_services/client/vulnerabilities.py:31"
+      response:
+        format: json
+        description: |
+          body.resources is a list of vulnerability ids, with
+          body.meta.pagination.
+        schema: null
+        existing_model: null
+    - id: 11
+      method: unknown
+      url: "{CROWDSTRIKE_BASE_URL} - FalconPy Intel.get_vulnerabilities (GetVulnerabilities, path unknown)"
+      parameters: ["ids: batch of up to 50 vulnerability ids"]
+      pagination: none
+      purpose: Get the details of a batch of vulnerabilities; 403 is only logged
+      called_from:
+        - "src/crowdstrike_feeds_connector/vulnerability/importer.py:145"
+        - "src/crowdstrike_feeds_services/client/vulnerabilities.py:47"
+      response:
+        format: json
+        description: |
+          body.resources (detailed vulnerabilities). Fields read: cve,
+          updated_timestamp, plus those used by VulnerabilityBundleBuilder
+          (src/crowdstrike_feeds_connector/vulnerability/builder.py).
+          Example: tests/faker/api_vulnerability.json.
+        schema: null
+        existing_model: null
+    - id: 12
+      method: GET
+      url: "https://raw.githubusercontent.com/mitre-attack/attack-stix-data/refs/heads/master/enterprise-attack/enterprise-attack-{CROWDSTRIKE_ATTACK_VERSION}.json, then .../enterprise-attack.json, or {CROWDSTRIKE_ATTACK_ENTERPRISE_URL}"
+      parameters: []
+      pagination: none
+      purpose: >-
+        Download the MITRE ATT&CK Enterprise bundle once at startup to resolve
+        technique names found in indicator labels to T-ids (not CrowdStrike
+        data; reference data for the transform)
+      called_from:
+        - "src/crowdstrike_feeds_connector/connector.py:121-130"
+        - "src/crowdstrike_feeds_services/utils/attack_lookup.py:72"
+        - "src/crowdstrike_feeds_services/utils/json_retriever.py:32"
+      response:
+        format: stix_bundle
+        description: |
+          STIX 2.1 bundle; only attack-pattern objects with name and an
+          external_references[].external_id starting with "T" are kept.
+        schema: null
+        existing_model: "src/crowdstrike_feeds_services/utils/attack_lookup.py:43"
+
+state:
+  stored: |
+    One flat dict, updated after each importer and at the end of the run
+    (src/crowdstrike_feeds_connector/connector.py:361-364, 400-403):
+      last_run: int unix seconds (connector.py:56,361)
+      latest_actor_timestamp: int unix seconds, max last_modified_date (actor/importer.py:32,72)
+      latest_report_timestamp: int unix seconds, max last_modified_date (report/importer.py:46,119)
+      latest_indicator_timestamp: int unix seconds, max last_updated (indicator/importer.py:65,184)
+      latest_indicator_marker: str, _marker of the last accepted indicator, e.g. "1700000005abc..." (indicator/importer.py:77,187)
+      latest_malware_timestamp: int unix seconds, max last_updated (malware/importer.py:29,68)
+      latest_vulnerability_timestamp: int unix seconds, max updated_timestamp (vulnerability/importer.py:28,68)
+      yara_master_e_tag / yara_master_last_modified, snort_master_e_tag / snort_master_last_modified:
+        keys defined (rule/yara_master_importer.py:45-46, rule/snort_suricata_master_importer.py:54-55)
+        but never written in practice, because e_tag and last_modified are always None
+        (yara_master_importer.py:182-186, snort_suricata_master_importer.py:188-192).
+    Actor, report, malware and vulnerability states are also saved after each
+    page (e.g. actor/importer.py:73); the indicator state is saved only at the
+    end of the importer.
+  references:
+    - "src/crowdstrike_feeds_connector/connector.py:306"
+    - "src/crowdstrike_feeds_connector/connector.py:364"
+    - "src/crowdstrike_feeds_connector/actor/importer.py:51"
+    - "src/crowdstrike_feeds_connector/report/importer.py:95"
+    - "src/crowdstrike_feeds_connector/indicator/importer.py:142"
+    - "src/crowdstrike_feeds_connector/malware/importer.py:48"
+    - "src/crowdstrike_feeds_connector/vulnerability/importer.py:47"
+    - "src/crowdstrike_feeds_connector/rule/yara_master_importer.py:84"
+
+stix_data_provider:
+  cursor:
+    type: "CrowdstrikeCursor (pydantic model, one field per scope)"
+    rationale: |
+      The connector is seven feeds with independent cursors of different
+      kinds, so a single datetime cannot represent it. Proposed model:
+        actor_last_modified: datetime
+        report_last_modified: datetime
+        malware_last_updated: datetime
+        vulnerability_updated: datetime
+        indicator_marker: str (exact _marker; the timestamp is only a fallback)
+        yara_master_last_modified / snort_master_last_modified: datetime | None
+      Keeping the existing state key names allows migration of today's state.
+      Alternative to discuss: one StixDataProvider per scope (each with a
+      simple cursor), which fits the contract much better.
+  poll_new_ids:
+    endpoints: [2, 4, 6, 9, 10, 8]
+    id_field: |
+      Scope-prefixed ids: "actor:<id>", "report:<id>", "indicator:<id>",
+      "malware:<id>", "vulnerability:<id>", "yara:<rule name>",
+      "snort:<rule name>".
+    next_cursor: |
+      Per scope, the maximum of the date field of the returned items, as today:
+      last_modified_date (actor, report), last_updated (malware),
+      updated_timestamp (vulnerability), the _marker of the last indicator
+      (sorted _marker.asc, capped by CROWDSTRIKE_INDICATOR_MAX_RECORDS_PER_RUN).
+      Rule files carry no usable date today (last_modified is None), so the
+      cursor cannot advance and every rule is polled every run.
+  extract:
+    endpoints: [3, 5, 6, 7, 2, 11]
+    description: |
+      The listings already return the full objects (fields=__full__) for
+      actors, reports, indicators and malware, so extract should reuse the
+      polled payload (cache) rather than refetch. Extra per-id calls today:
+        actor: QueryMitreAttacks (3).
+        report: report PDF (5) + IOCs of the report by slug (6).
+        indicator: resolution of each related actor name token (2), cached
+          in a class-level dict.
+        vulnerability: GetVulnerabilities (11), today called by batch of 50.
+        yara/snort rule: the rule comes from the bulk file (8); when the
+          report scope is on, each referenced report is fetched by code (7)
+          with its PDF (5), and actor tokens are resolved (2).
+      A pure refetch-by-id would need GetIntelActorEntities /
+      GetIntelIndicatorEntities / GetMalwareEntities style endpoints that the
+      connector does not use today.
+  native_data_model: |
+    A discriminated union keyed by scope, wrapping the raw CrowdStrike dicts:
+      CrowdstrikeActor { actor: dict, mitre_attack_ids: list[str] }
+      CrowdstrikeReport { report: dict, pdf: bytes | None, related_indicators: list[dict] }
+      CrowdstrikeIndicator { indicator: dict, related_actors: list[dict] }
+      CrowdstrikeMalware { malware: dict }
+      CrowdstrikeVulnerability { vulnerability: dict }
+      CrowdstrikeRule { kind: yara|snort, rule: YaraRule | SnortRule,
+                        reports: list[FetchedReport], related_actors: list[dict] }
+    No Pydantic model of the API payloads exists today; the tests/faker/api_*.json
+    fixtures can seed them.
+  contract_gaps:
+    - "Seven independent feeds with heterogeneous cursors (unix ints, an opaque _marker string, rule-file dates) in one connector; a single Cursor needs a composite model, or the connector should be split into one provider per scope."
+    - "YARA and Snort/Suricata master rules are a bulk file (endpoint 8) re-downloaded and fully re-parsed every run; conditional headers are disabled because they cause HTTP 500 (rule/yara_master_importer.py:88-90), and no rule-level id or date is persisted, so there is no incremental cursor."
+    - "Rule importers query OpenCTI (helper.api.indicator.read and stix_domain_object.update_field, rule/yara_master_importer.py:350-388) to update existing rules in place instead of sending them; this platform-side logic does not fit a pure provider and transform."
+    - "Report importer can query OpenCTI (helper.api.malware.list, report/importer.py:584) for malware guessing (CROWDSTRIKE_REPORT_GUESS_MALWARE), which makes the transform impure."
+    - "The transform needs the MITRE ATT&CK Enterprise dataset (endpoint 12), downloaded once at startup from GitHub, as reference data."
+    - "Enrichment calls per item (MITRE TTPs per actor, PDF and IOCs per report, actor-name resolution per indicator and rule, report by code per rule) multiply API calls in extract; the actor resolution cache is class-level state shared across importers (related_actors/importer.py:15)."
+    - "Vulnerability details are fetched by batch of ids (GetVulnerabilities); a per-id extract would multiply calls unless batched."
+    - "Indicator listing is aggregated into one in-memory list for the whole run and the state is saved only at the end (indicator/importer.py:152-194); failures mid-run re-fetch everything."
+    - "Reports are filtered on created_date > CROWDSTRIKE_REPORT_START_TIMESTAMP permanently, in addition to the cursor (report/importer.py:142)."
+    - "Offset pagination combined with a moving last_modified filter (actors, reports, malware, vulnerabilities) can skip or duplicate items that change during a run."
+
+documentation:
+  urls:
+    - url: https://www.falconpy.io/Service-Collections/Intel.html#queryintelindicatorentities
+      found_in: "src/crowdstrike_feeds_connector/report/importer.py:287"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://www.falconpy.io/Usage/Response-Handling.html
+      found_in: "src/crowdstrike_feeds_connector/indicator/importer.py:242"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://raw.githubusercontent.com/mitre-attack/attack-stix-data/refs/heads/master/enterprise-attack/enterprise-attack.json
+      found_in: "src/crowdstrike_feeds_services/utils/attack_lookup.py:25"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    Both falconpy.io links answer 301 and redirect to the CrowdStrike Developer
+    Center: https://developer.crowdstrike.com/api-reference/collections/intel/
+    (Intel service collection reference, confirming GetIntelReportEntities
+    GET /intel/entities/reports/v1, GetIntelReportPDF GET
+    /intel/entities/report-files/v1, GetLatestIntelRuleFile GET
+    /intel/entities/rules-latest-files/v1) and
+    https://developer.crowdstrike.com/sdks/python/responses/ (FalconPy
+    responses, which documents the _marker timestamp deep pagination with
+    QueryIntelIndicatorEntities as its example). The README has no API
+    documentation link. The MITRE URL is a data file, not documentation.
+
+open_questions:
+  - "HTTP routes and methods of QueryIntelActorEntities, QueryMitreAttacks, QueryIntelReportEntities, QueryMalwareEntities, QueryVulnerabilities and GetVulnerabilities: not visible in the code (FalconPy hides them) and not reached in the truncated documentation page."
+  - "FalconPy 1.6.7 default timeout, retry and rate-limit (HTTP 429) behaviour, and whether it honours HTTPS_PROXY env variables."
+  - "Should the rewrite be one composite provider or one provider per scope (actor, report, indicator, malware, vulnerability, yara_master, snort_suricata_master)?"
+  - "Can the rule-file download use If-None-Match / If-Modified-Since without the HTTP 500 seen earlier, and does the response expose ETag / Last-Modified to build a cursor?"
+  - "Is there a per-id GET for actors, indicators and malware (GetIntelActorEntities, GetIntelIndicatorEntities, GetMalwareEntities) that the provider should use in extract, or should extract reuse the listing payload?"
+  - "Malware state: the max of last_updated is computed on raw values that can be ISO strings or ints (malware/importer.py:125-146); which format does the API actually return?"
+  - "Required API scopes of the client credentials per endpoint (403 is tolerated for MITRE attacks, vulnerability details and per-report IOCs)."
+  - "Where should the OpenCTI-side logic of the rule importers (update existing indicators) and report malware guessing live in the new architecture?"
