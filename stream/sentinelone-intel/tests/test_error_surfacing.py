@@ -153,6 +153,45 @@ def test_create_indicator_does_not_retry_an_indicator_rejected_by_the_api(client
     assert client.session.post.call_count == 1
 
 
+def test_create_indicator_logs_a_rejected_indicator_with_a_static_message(
+    client, helper
+):
+    client.session.post.return_value = make_response(422)
+
+    client.create_indicator(dict(INDICATOR))
+
+    helper.connector_logger.warning.assert_called_once_with(
+        "[API] Request failed",
+        meta={
+            "error": "422 Client Error: Upstream said no for url: "
+            "https://s1.example.com/web/api/v2.1/threat-intelligence/iocs/stix"
+        },
+    )
+
+
+def test_create_indicator_logs_a_status_retry_with_a_static_message(client, helper):
+    client.session.post.side_effect = [make_response(503), make_response(200)]
+
+    client.create_indicator(dict(INDICATOR))
+
+    helper.connector_logger.debug.assert_any_call(
+        "[API] Transient status, retrying", meta={"status_code": 503, "delay": 5}
+    )
+
+
+def test_create_indicator_logs_a_network_retry_with_a_static_message(client, helper):
+    client.session.post.side_effect = [
+        requests.Timeout("timed out"),
+        make_response(200),
+    ]
+
+    client.create_indicator(dict(INDICATOR))
+
+    helper.connector_logger.debug.assert_any_call(
+        "[API] Network error, retrying", meta={"error": "timed out", "delay": 5}
+    )
+
+
 def test_create_indicator_returns_true_on_success(client):
     client.session.post.return_value = make_response(200)
 

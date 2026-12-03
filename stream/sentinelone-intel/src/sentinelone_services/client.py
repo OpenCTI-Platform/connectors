@@ -177,8 +177,8 @@ class SentinelOneClient:
                     if attempt < request_attempts - 1:
                         delay = self.backoff_delay(backoff_factor, attempt + 1)
                         self.helper.connector_logger.debug(
-                            f"[API] Transient status {response.status_code}, "
-                            f"retrying in {delay} seconds"
+                            "[API] Transient status, retrying",
+                            meta={"status_code": response.status_code, "delay": delay},
                         )
                         time.sleep(delay)
                         continue
@@ -196,12 +196,13 @@ class SentinelOneClient:
                 ):
                     delay = self.backoff_delay(backoff_factor, attempt + 1)
                     self.helper.connector_logger.debug(
-                        f"[API] Network error, retrying in {delay} seconds"
+                        "[API] Network error, retrying",
+                        meta={"error": str(e), "delay": delay},
                     )
                     time.sleep(delay)
                     continue
                 self.helper.connector_logger.warning(
-                    f"[API] Request failed with exception: {e}"
+                    "[API] Request failed", meta={"error": str(e)}
                 )
                 if self._is_object_level_error(e):
                     # Only this indicator is rejected: the stream goes on
@@ -209,11 +210,6 @@ class SentinelOneClient:
                 # Systemic error (credentials, quota, outage): let it reach
                 # pycti so the stream stops and resumes from the same position
                 raise
-
-        self.helper.connector_logger.warning(
-            f"[API] Failed to create Indicator: Request did not succeed after {request_attempts} retries"
-        )
-        return False
 
     @staticmethod
     def _is_transient_status(status_code: int) -> bool:
