@@ -1,0 +1,142 @@
+schema_version: 1
+connector:
+  name: abuse-ssl
+  path: external-import/abuse-ssl
+  data_source: Abuse.ch SSL Blacklist (SSLBL, sslbl.abuse.ch)
+  provider_class: AbuseSslStixDataProvider
+  summary: >-
+    Downloads the public Abuse.ch SSLBL IP blacklist CSV (botnet C&C servers
+    detected through SSL certificate fingerprints) and imports every IP as an
+    IPv4-Addr observable, a STIX indicator and a based-on relationship, all
+    marked TLP:WHITE. The connector is deprecated (README.md:7-12) because the
+    feed has not been updated since 2025-01-03.
+
+client:
+  library: requests
+  library_version: "unknown, not pinned; only pycti==7.261127.0 is listed (src/requirements.txt:1), requests comes in transitively"
+  wrapper: null
+  retries: "none on the source call; a non-2xx response raises through response.raise_for_status() (src/abuse_ssl.py:110-113), the exception is logged and the loop sleeps for the interval (src/abuse_ssl.py:97-99)"
+  timeouts: "none, requests.get(url) is called without timeout (src/abuse_ssl.py:109)"
+  rate_limiting: "none in code; only the ABUSESSL_INTERVAL sleep between runs (src/abuse_ssl.py:91)"
+  proxy: "none explicit; requests honours the standard HTTP(S)_PROXY environment variables by default"
+  ssl_verification: "requests default (verification enabled), not configurable (src/abuse_ssl.py:109)"
+  references:
+    - "src/abuse_ssl.py:109"
+
+authentication:
+  mechanism: none
+  details: null
+  secret_settings: []
+  references: []
+
+settings:
+  - name: ABUSESSL_URL
+    default: https://sslbl.abuse.ch/blacklist/sslipblacklist.csv
+    purpose: URL of the SSLBL CSV feed to download (no default in code; value from config.yml.sample and docker-compose.yml)
+    reference: "src/abuse_ssl.py:37"
+  - name: ABUSESSL_INTERVAL
+    default: 360
+    purpose: Minutes to sleep between two runs, multiplied by 60 in code (no default in code; value from src/config.yml.sample:14)
+    reference: "src/abuse_ssl.py:42"
+  - name: CONNECTOR_NAME
+    default: Abuse.ch SSL Blacklist
+    purpose: Name of the author identity (transform only, does not drive the call)
+    reference: "src/abuse_ssl.py:29"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{ABUSESSL_URL}"
+      parameters: []
+      pagination: none
+      purpose: Download the whole SSLBL IP blacklist
+      called_from: ["src/abuse_ssl.py:109"]
+      response:
+        format: csv
+        description: |
+          Plain CSV text split on newlines (src/abuse_ssl.py:115). Lines starting
+          with '#' (comments / header) and empty lines are skipped
+          (src/abuse_ssl.py:119). Each remaining line is split on ',' and only the
+          second column (index 1, the destination IP) is kept
+          (src/abuse_ssl.py:120-122). According to the SSLBL page the columns are
+          Firstseen (UTC), DstIP, DstPort; the connector ignores Firstseen and
+          DstPort. The same IP can appear on several lines (one per port), which
+          produces duplicate objects in the bundle. The whole list is returned on
+          every call.
+        schema: |
+          # Firstseen,DstIP,DstPort
+          2024-12-30 10:00:00,192.0.2.1,443
+        existing_model: null
+
+state:
+  stored: |
+    {"last_run": <float, POSIX timestamp of the run start in UTC>}, e.g.
+    {"last_run": 1735900000.0}. It is set after each successful run
+    (src/abuse_ssl.py:86-90) and read only to log the previous run time
+    (src/abuse_ssl.py:56, src/abuse_ssl.py:64-70); it does not filter the
+    imported data.
+  references:
+    - "src/abuse_ssl.py:56"
+    - "src/abuse_ssl.py:64"
+    - "src/abuse_ssl.py:86"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      Each CSV line carries a Firstseen (UTC) timestamp (first column, per the
+      SSLBL documentation page; not read by the current code). Keeping the
+      highest Firstseen already polled lets poll_new_ids return only lines first
+      seen after it, instead of re-emitting the whole list as today. If Firstseen
+      proves unreliable (entries re-listed with an older date), fall back to a
+      list[str] cursor of the ids already polled.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: "DstIP (column 2), or DstIP:DstPort if the port is to be kept"
+    next_cursor: |
+      Maximum Firstseen among the lines of the current download (or the previous
+      cursor if no newer line). New ids = lines with Firstseen > cursor,
+      de-duplicated on the id.
+  extract:
+    endpoints: []
+    description: |
+      No per-IP endpoint exists. The CSV line already carries all the data, so
+      extract(id) returns the row(s) cached by poll_new_ids for that id, without
+      a network call.
+  native_data_model: |
+    SslblIpEntry(BaseModel):
+        first_seen: datetime   # column 1, Firstseen (UTC)
+        ip: IPv4Address        # column 2, DstIP
+        port: int              # column 3, DstPort
+  contract_gaps:
+    - Bulk CSV re-downloaded in full on every poll; the source offers no incremental query.
+    - No per-id fetch endpoint; extract has nothing to call and must reuse the data downloaded by poll_new_ids.
+    - The same IP appears once per port; the id choice (IP vs IP:port) decides whether ports are merged.
+    - Feed frozen since 2025-01-03 and connector deprecated (README.md:9-12); the rewrite may not be worth doing.
+
+documentation:
+  urls:
+    - url: https://sslbl.abuse.ch/blacklist/sslipblacklist.csv
+      found_in: "src/config.yml.sample:13"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://sslbl.abuse.ch/blacklist/
+      found_in: "derived from the directory of ABUSESSL_URL (src/config.yml.sample:13); not cited in the connector"
+      reachable: true
+      access: public
+      is_api_documentation: true
+  notes: |
+    The SSLBL blacklist page describes the CSV columns (Firstseen, DstIP,
+    DstPort), says the file is generated every 5 minutes and asks not to fetch
+    it more often. It shows no deprecation notice, unlike the connector README
+    (README.md:11), which says the CSV has not been updated since 2025-01-03.
+
+open_questions:
+  - Is the feed still updated? The README says it is frozen since 2025-01-03 while the SSLBL page shows no deprecation notice; this decides whether the connector is rewritten or removed.
+  - Is Firstseen reliable and monotonic enough for a datetime cursor, and do entries rotate out of the list?
+  - Should the id be the IP alone (current behaviour, duplicates in the bundle) or IP:port?
+  - Exact header/comment lines of the CSV are not documented in the code; the code only assumes they start with '#'.
+  - Should a timeout and retries be added to the client in the rewrite?

@@ -1,0 +1,367 @@
+schema_version: 1
+connector:
+  name: vulncheck
+  path: external-import/vulncheck
+  data_source: VulnCheck API v3 (api.vulncheck.com)
+  provider_class: VulncheckStixDataProvider
+  summary: >-
+    Imports up to twelve configurable VulnCheck data sources (VulnCheck KEV, NIST NVD2,
+    VulnCheck NVD2, EPSS, exploits, initial access, IP intel C2, botnets, ransomware,
+    threat actors, Snort and Suricata rules) as vulnerabilities, software, malware,
+    threat actors, infrastructure, IPs, locations, indicators, attack patterns,
+    courses of action, data sources and reports.
+
+client:
+  library: "vendor SDK (vulncheck-sdk) + requests"
+  library_version: "vulncheck-sdk==0.1.2 (pyproject.toml:13); requests unpinned (transitive), unknown"
+  wrapper: "src/vulncheck_client/api_client.py:22"
+  retries: >-
+    none in the connector code (api_client.py:62-86, 152-164); whatever the generated
+    vulncheck_sdk ApiClient does by default is unknown. A failing source is skipped and
+    its state not advanced, so it is retried on the next run (connector.py:71-77, 236-241).
+  timeouts: >-
+    10 s on the HEAD availability probe (src/vulncheck_client/api_client.py:55); none set
+    on the SDK calls (api_client.py:33-36, 69-74).
+  rate_limiting: "none in code; page size fixed at limit=2000 (src/vulncheck_client/api_client.py:73, 83)"
+  proxy: none
+  ssl_verification: "default (not configured), src/vulncheck_client/api_client.py:33, 51"
+  references:
+    - "src/vulncheck_client/api_client.py:33"
+    - "src/vulncheck_client/api_client.py:51"
+    - "src/vulncheck_client/api_client.py:69"
+    - "src/vulncheck_client/api_client.py:155"
+
+authentication:
+  mechanism: bearer
+  details: >-
+    SDK configured with vc_config.api_key["Bearer"] = api key (api_client.py:33-34);
+    the HEAD probe sends "Authorization: Bearer <key>" explicitly (api_client.py:46-47).
+    Legacy env name CONNECTOR_VULNCHECK_API_KEY is still accepted (settings.py:105-109).
+  secret_settings: [VULNCHECK_API_KEY]
+  references:
+    - "src/vulncheck_client/api_client.py:34"
+    - "src/vulncheck_client/api_client.py:47"
+    - "src/connector/settings.py:33"
+    - "src/connector/connector.py:40"
+
+settings:
+  - name: VULNCHECK_API_KEY
+    default: null
+    purpose: Bearer token for the VulnCheck API (required)
+    reference: "src/connector/settings.py:33"
+  - name: VULNCHECK_API_BASE_URL
+    default: https://api.vulncheck.com/v3
+    purpose: Base URL of all calls (SDK host and HEAD probe)
+    reference: "src/connector/settings.py:36"
+  - name: VULNCHECK_DATA_SOURCES
+    default: "vulncheck-kev,nist-nvd2"
+    purpose: >-
+      Sources to collect, among botnets, epss, exploits, initial-access, ipintel, nist-nvd2,
+      ransomware, snort, suricata, threat-actors, vulncheck-kev, vulncheck-nvd2; nist-nvd2 is
+      dropped when vulncheck-nvd2 is also selected (registry.py:71-78)
+    reference: "src/connector/settings.py:40"
+  - name: VULNCHECK_NVD2_PULL_HISTORY
+    default: "false"
+    purpose: First run of NVD2 sources without state - no lastModStartDate filter (full history)
+    reference: "src/connector/settings.py:45"
+  - name: VULNCHECK_NVD2_MAX_DATE_RANGE
+    default: P120D
+    purpose: First run of NVD2 sources - start date = now - this duration
+    reference: "src/connector/settings.py:52"
+  - name: VULNCHECK_NVD2_LAST_MOD_START_DATE
+    default: null
+    purpose: Manual backfill override of the NVD2 last-modified start date (takes precedence over state)
+    reference: "src/connector/settings.py:59"
+  - name: VULNCHECK_NVD2_LAST_MOD_END_DATE
+    default: null
+    purpose: Manual backfill NVD2 last-modified end date
+    reference: "src/connector/settings.py:63"
+  - name: CONNECTOR_SCOPE
+    default: "vulnerability,malware,threat-actor,infrastructure,location,ip-addr,indicator,external-reference,attack-pattern,course-of-action,x-mitre-data-source,report"
+    purpose: >-
+      STIX types to produce; a source whose target types do not intersect it is skipped
+      entirely (no API call), e.g. vulncheck-kev without vulnerability (vckev.py:52-61)
+    reference: "src/connector/settings.py:82"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: >-
+      Scheduler period; but process_message returns early unless 24 h elapsed since
+      state.last_run (connector.py:159-171, util/config.py:35-44)
+    reference: "src/connector/settings.py:78"
+
+endpoints:
+  count: 12
+  list:
+    - id: 1
+      method: HEAD
+      url: "{VULNCHECK_API_BASE_URL}{/index/ | /rules/initial-access/}{source_name}"
+      parameters: []
+      pagination: none
+      purpose: >-
+        Availability probe per configured source, before collection; a 4xx marks the source
+        unavailable for the key and it is skipped (follows redirects)
+      called_from: ["src/connector/connector.py:100", "src/vulncheck_client/api_client.py:51"]
+      response:
+        format: other
+        description: |
+          Only the HTTP status code is read (api_client.py:60). URL prefix per source in
+          registry.py:39-52 / names.py:21-22. Note that for ipintel the probe hits
+          /index/ipintel whereas data comes from the SDK ipintel-3d method (endpoint 8).
+        schema: null
+        existing_model: null
+    - id: 2
+      method: GET
+      url: "{VULNCHECK_API_BASE_URL}/index/vulncheck-kev"
+      parameters: ["start_cursor=true (first page)", "cursor=<meta.next_cursor> (next pages)", "limit=2000"]
+      pagination: cursor_token
+      purpose: VulnCheck KEV list (source vulncheck-kev), full list every run
+      called_from: ["src/connector/sources/vckev.py:66", "src/vulncheck_client/api_client.py:94"]
+      response:
+        format: json
+        description: |
+          Envelope {meta: {total_documents, next_cursor}, data: [...]} (api_client.py:76-86).
+          Items AdvisoryVulnCheckKEV; only cve[0] is read (vckev.py:21-38).
+        schema: |
+          {"meta": {"total_documents": int, "next_cursor": str|null}, "data": [{"cve": ["CVE-..."], ...}]}
+        existing_model: "vulncheck_sdk.models.advisory_vuln_check_kev.AdvisoryVulnCheckKEV (imported src/vulncheck_client/api_client.py:14)"
+    - id: 3
+      method: GET
+      url: "{VULNCHECK_API_BASE_URL}/index/nist-nvd2"
+      parameters: ["start_cursor / cursor / limit=2000", "last_mod_start_date (YYYY-MM-DD, optional)", "last_mod_end_date (YYYY-MM-DD, optional)"]
+      pagination: cursor_token
+      purpose: NIST NVD 2.0 CVEs modified in a date window (source nist-nvd2), incremental
+      called_from: ["src/connector/sources/nistnvd2.py:305", "src/vulncheck_client/api_client.py:145"]
+      response:
+        format: json
+        description: |
+          Same envelope. Items ApiNVD20CVE; fields read: id, descriptions[lang,value],
+          weaknesses[].description[].value, metrics.cvss_metric_v2/v30/v31/v40[0].cvss_data,
+          metrics.ssvc_v203, vc_vulnerable_cpes (nistnvd2.py:166-272, util/nvd.py:48-66).
+          Date params built in util/nvd.py:69-115; SDK kwarg names, HTTP names are
+          lastModStartDate / lastModEndDate per README.md:106.
+        schema: null
+        existing_model: "vulncheck_sdk.models.api_nvd20_cve.ApiNVD20CVE (imported src/vulncheck_client/api_client.py:18)"
+    - id: 4
+      method: GET
+      url: "{VULNCHECK_API_BASE_URL}/index/vulncheck-nvd2"
+      parameters: ["start_cursor / cursor / limit=2000", "last_mod_start_date (YYYY-MM-DD, optional)", "last_mod_end_date (YYYY-MM-DD, optional)"]
+      pagination: cursor_token
+      purpose: VulnCheck-enriched NVD2 CVEs modified in a date window (source vulncheck-nvd2), incremental
+      called_from: ["src/connector/sources/vcnvd2.py:600", "src/vulncheck_client/api_client.py:138"]
+      response:
+        format: json
+        description: |
+          Same envelope. Items ApiNVD20CVEExtended; fields read: id, descriptions, weaknesses,
+          metrics (cvss v2/v30/v31/v40, ssvc, epss), related_attack_patterns (capec_id,
+          capec_name, capec_url), mitre_attack_techniques (id, name, url, mitigations[id,
+          description, mitigation_url], detections[id, datasource]), vc_vulnerable_cpes
+          (vcnvd2.py:170-561).
+        schema: null
+        existing_model: "vulncheck_sdk.models.api_nvd20_cve_extended.ApiNVD20CVEExtended (imported src/vulncheck_client/api_client.py:19)"
+    - id: 5
+      method: GET
+      url: "{VULNCHECK_API_BASE_URL}/index/epss"
+      parameters: ["start_cursor / cursor / limit=2000"]
+      pagination: cursor_token
+      purpose: EPSS scores for all CVEs (source epss), full list every run
+      called_from: ["src/connector/sources/epss.py:64", "src/vulncheck_client/api_client.py:100"]
+      response:
+        format: json
+        description: |
+          Same envelope. Items ApiEPSSData; fields read: cve, epss_score, epss_percentile (epss.py:17-23).
+        schema: null
+        existing_model: "vulncheck_sdk.models.api_epss_data.ApiEPSSData (imported src/vulncheck_client/api_client.py:15)"
+    - id: 6
+      method: GET
+      url: "{VULNCHECK_API_BASE_URL}/index/exploits"
+      parameters: ["start_cursor / cursor / limit=2000"]
+      pagination: cursor_token
+      purpose: Exploit intelligence per CVE (source exploits), full list every run
+      called_from: ["src/connector/sources/exploits.py:141", "src/vulncheck_client/api_client.py:126"]
+      response:
+        format: json
+        description: |
+          Same envelope. Items ApiExploitV3Result; fields read: id (CVE), in_kev,
+          epss.epss_score, epss.epss_percentile, exploits[].url/name/date_added (exploits.py:24-96).
+        schema: null
+        existing_model: "vulncheck_sdk.models.api_exploit_v3_result.ApiExploitV3Result (imported src/vulncheck_client/api_client.py:16)"
+    - id: 7
+      method: GET
+      url: "{VULNCHECK_API_BASE_URL}/index/initial-access"
+      parameters: ["start_cursor / cursor / limit=2000"]
+      pagination: cursor_token
+      purpose: Initial-access intelligence per CVE (source initial-access), full list every run
+      called_from: ["src/connector/sources/initial_access.py:125", "src/vulncheck_client/api_client.py:132"]
+      response:
+        format: json
+        description: |
+          Same envelope. Items ApiInitialAccess; fields read: cve, in_kev, vulnerable_cpes
+          (initial_access.py:22-81).
+        schema: null
+        existing_model: "vulncheck_sdk.models.api_initial_access.ApiInitialAccess (imported src/vulncheck_client/api_client.py:17)"
+    - id: 8
+      method: GET
+      url: "{VULNCHECK_API_BASE_URL}/index/ipintel-3d (exact path from SDK method index_ipintel3d_get, unknown)"
+      parameters: ["id=c2", "start_cursor / cursor / limit=2000"]
+      pagination: cursor_token
+      purpose: C2 IP intelligence, last 3 days (source ipintel), full list every run
+      called_from: ["src/connector/sources/ipintel.py:166", "src/vulncheck_client/api_client.py:88-92"]
+      response:
+        format: json
+        description: |
+          Same envelope. Items AdvisoryIpIntelRecord; fields read: ip, matches[0] (C2 name),
+          last_seen, country, country_code (ipintel.py:27-58).
+        schema: null
+        existing_model: "vulncheck_sdk.models.advisory_ip_intel_record.AdvisoryIpIntelRecord (imported src/vulncheck_client/api_client.py:9)"
+    - id: 9
+      method: GET
+      url: "{VULNCHECK_API_BASE_URL}/index/botnets"
+      parameters: ["start_cursor / cursor / limit=2000"]
+      pagination: cursor_token
+      purpose: Botnets and the CVEs they exploit (source botnets), full list every run
+      called_from: ["src/connector/sources/botnets.py:165", "src/vulncheck_client/api_client.py:106"]
+      response:
+        format: json
+        description: |
+          Same envelope. Items AdvisoryBotnet; fields read: botnet_name, cve[], date_added
+          (botnets.py:25-132).
+        schema: null
+        existing_model: "vulncheck_sdk.models.advisory_botnet.AdvisoryBotnet (imported src/vulncheck_client/api_client.py:8)"
+    - id: 10
+      method: GET
+      url: "{VULNCHECK_API_BASE_URL}/index/ransomware"
+      parameters: ["start_cursor / cursor / limit=2000"]
+      pagination: cursor_token
+      purpose: Ransomware families and the CVEs they exploit (source ransomware), full list every run
+      called_from: ["src/connector/sources/ransomware.py:158", "src/vulncheck_client/api_client.py:112"]
+      response:
+        format: json
+        description: |
+          Same envelope. Items AdvisoryRansomwareExploit; fields read: ransomware_family, cve[],
+          date_added (ransomware.py:26-126).
+        schema: null
+        existing_model: "vulncheck_sdk.models.advisory_ransomware_exploit.AdvisoryRansomwareExploit (imported src/vulncheck_client/api_client.py:10)"
+    - id: 11
+      method: GET
+      url: "{VULNCHECK_API_BASE_URL}/index/threat-actors"
+      parameters: ["start_cursor / cursor / limit=2000"]
+      pagination: cursor_token
+      purpose: Threat actors and their CVE references (source threat-actors), full list every run
+      called_from: ["src/connector/sources/threat_actors.py:234", "src/vulncheck_client/api_client.py:118"]
+      response:
+        format: json
+        description: |
+          Same envelope. Items AdvisoryThreatActorWithExternalObjects; fields read:
+          threat_actor_name, date_added, cve_references[].url/cve, misp_threat_actor.description
+          (threat_actors.py:52-196).
+        schema: null
+        existing_model: "vulncheck_sdk.models.advisory_threat_actor_with_external_objects.AdvisoryThreatActorWithExternalObjects (imported src/vulncheck_client/api_client.py:11)"
+    - id: 12
+      method: GET
+      url: "{VULNCHECK_API_BASE_URL}/rules/initial-access/{snort|suricata}"
+      parameters: []
+      pagination: none
+      purpose: Whole Snort or Suricata initial-access rule set (sources snort, suricata), every run
+      called_from:
+        - "src/connector/sources/snort.py:50"
+        - "src/connector/sources/suricata.py:50"
+        - "src/vulncheck_client/api_client.py:152-164"
+      response:
+        format: text
+        description: |
+          A single string of rules; split into rules starting with "alert" and ending with
+          ";)\n", then name built from msg "VULNCHECK..." and sid, description from msg
+          (models/rule.py:28-107).
+        schema: null
+        existing_model: "src/connector/models/rule.py:8"
+
+state:
+  stored: |
+    Dict of strings formatted "%Y-%m-%d %H:%M:%S" (local time of the run start):
+      - last_run: global, always written (connector.py:210, 241); used as a 24 h gate,
+        the run returns early if less than 24 h elapsed (connector.py:159-171,
+        util/config.py:35-44).
+      - one key per source name that completed successfully, e.g. "nist-nvd2",
+        "vulncheck-nvd2", "vulncheck-kev" (connector.py:238-240). Only the NVD2 sources
+        read theirs back, truncated to YYYY-MM-DD as last_mod_start_date (util/nvd.py:88-91).
+    Example: {"last_run": "2026-12-01 10:00:00", "vulncheck-kev": "2026-12-01 10:00:00", "nist-nvd2": "2026-12-01 10:00:00"}
+    An empty state also triggers an initial bundle of TLP markings + author (connector.py:177-181).
+  references:
+    - "src/connector/connector.py:152"
+    - "src/connector/connector.py:159"
+    - "src/connector/connector.py:216"
+    - "src/connector/connector.py:230"
+    - "src/connector/util/nvd.py:89"
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, datetime] (one datetime per data source name)"
+    rationale: |
+      The connector multiplexes independent sources, each with its own success timestamp
+      in state. For nist-nvd2 / vulncheck-nvd2 the datetime is the last-modified lower bound
+      sent as last_mod_start_date (day granularity). For the other sources there is no
+      server-side incremental filter; their datetime only records the last full snapshot and
+      enforces the current 24 h refresh. The server's next_cursor is a within-listing page
+      token and is not kept across runs. Alternative: one provider per source, each with a
+      plain datetime cursor.
+  poll_new_ids:
+    endpoints: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    id_field: |
+      Per source: nvd2 -> id (CVE id); vulncheck-kev -> cve[0]; epss -> cve; exploits -> id;
+      initial-access -> cve; ipintel -> ip; botnets -> botnet_name; ransomware ->
+      ransomware_family; threat-actors -> threat_actor_name; snort/suricata -> rule name
+      "VulnCheck_<msg>_<sid>" (or sid). Ids should be prefixed by source name to stay unique.
+    next_cursor: |
+      For each source collected successfully: the run start time (as today, connector.py:150,
+      210, 240). Failed sources keep their previous value. For NVD2 a safer value would be the
+      max lastModified seen, but the code does not read that field.
+  extract:
+    endpoints: []
+    description: |
+      No per-id endpoint is used: every listing (endpoints 2-11) already returns full records,
+      and the rules endpoint returns the whole set. extract(id) would have to serve the record
+      cached during poll_new_ids, or call a per-id API that the connector does not use today.
+  native_data_model: |
+    A discriminated union keyed by source, reusing the vulncheck_sdk Pydantic models:
+    AdvisoryVulnCheckKEV, ApiNVD20CVE, ApiNVD20CVEExtended, ApiEPSSData, ApiExploitV3Result,
+    ApiInitialAccess, AdvisoryIpIntelRecord, AdvisoryBotnet, AdvisoryRansomwareExploit,
+    AdvisoryThreatActorWithExternalObjects (src/vulncheck_client/api_client.py:8-19), plus
+    Rule(name, description, rule) with a rule_type snort|suricata (src/connector/models/rule.py:8).
+  contract_gaps:
+    - Listings return full records; there is no per-id fetch, so extract must rely on a cache filled by poll_new_ids.
+    - Ten of the twelve sources (all but nist-nvd2 / vulncheck-nvd2) have no incremental filter; the whole dataset (EPSS covers every CVE) is re-downloaded on each 24 h run.
+    - Snort/Suricata rules come as one text blob that must be parsed to obtain ids.
+    - "NVD2 incremental window is day-granular (YYYY-MM-DD, util/nvd.py:91), so the last day is re-pulled each run."
+    - "The 24 h gate on last_run (connector.py:159-171) is independent of CONNECTOR_DURATION_PERIOD and is buggy: it only blocks when both hours and minutes are non-zero (connector.py:167)."
+    - The HEAD availability probe (endpoint 1) is a pre-flight call with no place in poll_new_ids/extract; it hits /index/ipintel while data comes from ipintel-3d.
+    - Source selection depends on CONNECTOR_SCOPE (a transform concern) which today prevents API calls for out-of-scope sources.
+    - The connector multiplexes heterogeneous sources in one run; a single NativeDataModel type needs a union, or one provider per source.
+
+documentation:
+  urls:
+    - url: https://www.vulncheck.com/
+      found_in: "README.md:66"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://api.vulncheck.com/v3
+      found_in: "src/connector/settings.py:37"
+      reachable: not_checked
+      access: login
+      is_api_documentation: false
+  notes: |
+    The URL is also in __metadata__/connector_manifest.json:21 (subscription_link). No API
+    documentation link is in the connector. The vendor homepage links to
+    https://docs.vulncheck.com/api (reachable, public). It documents Bearer auth,
+    GET /v3/index/{index} (paginated), GET /v3/rules/initial-access/{rules}, an OpenAPI spec
+    at /v3/openapi, and a 1000 req/min limit for community users (HTTP 429). That page does
+    not document the cursor parameters.
+
+open_questions:
+  - Exact HTTP path and query names produced by vulncheck_sdk 0.1.2 for index_ipintel3d_get(id="c2") and for start_cursor / cursor / limit / last_mod_start_date (README.md:106 says lastModStartDate / lastModEndDate).
+  - Does the vulncheck_sdk ApiClient retry, set a timeout, honour proxy env vars, or handle 429 rate limiting? Nothing in the connector does.
+  - Is meta.next_cursor valid across runs, or only within one listing? It decides whether it could serve as a resumable cursor.
+  - Do non-NVD indices (KEV, exploits, botnets, ransomware, threat-actors, initial-access) accept a date filter (e.g. lastModStartDate or pubStartDate) to enable incremental polling? The code never sends one.
+  - Is there a per-id lookup (e.g. /v3/index/{index}?cve=...) usable for extract()? The connector does not call one.
+  - Which unique key identifies a VulnCheck KEV entry (cve[0] is used, but cve is a list)?
+  - Is the 24 h gate (connector.py:159-171) intended despite the PT1H duration period, and is the hours/minutes condition at connector.py:167 a bug?

@@ -1,0 +1,275 @@
+schema_version: 1
+connector:
+  name: silobreaker
+  path: external-import/silobreaker
+  data_source: Silobreaker (api.silobreaker.com)
+  provider_class: SilobreakerStixDataProvider
+  summary: >-
+    Imports Silobreaker documents (Report, News, User Article, Blog) from a set of
+    Silobreaker lists, with their related entities (threat actors, malware, MITRE
+    techniques, locations, organizations, vulnerabilities, domains, IPs, subdomains,
+    emails), entity risk scores from the enrichment API and attached PDF files,
+    as STIX Reports with their object graph.
+
+client:
+  library: urllib
+  library_version: "stdlib (python:3.12-alpine, Dockerfile:1)"
+  wrapper: "src/connector/connector.py:51"
+  retries: |
+    One retry only on HTTP 429: waits RETRY_QUERY_DELAY = 30 s and calls _query again,
+    guarded by the self.retry_query flag (src/connector/connector.py:33, :133-141).
+    Any other HTTPError is logged and {} is returned (:143-149); any other exception is
+    logged and None is returned implicitly (:151-157).
+  timeouts: "none, urllib.request.urlopen called without timeout (src/connector/connector.py:112, :121)"
+  rate_limiting: |
+    Fixed sleep of POST_QUERY_DELAY = 0.5 s after every successful call
+    (src/connector/connector.py:34, :117, :125). README.md:28 states a limit of
+    500 requests per minute.
+  proxy: "none configured in code; urllib.request.urlopen honours the standard *_proxy environment variables by default"
+  ssl_verification: "default urllib verification, not configurable (src/connector/connector.py:112, :121)"
+  references:
+    - "src/connector/connector.py:51"
+    - "src/connector/connector.py:111-126"
+    - "src/connector/connector.py:127-157"
+
+authentication:
+  mechanism: other
+  details: |
+    API key in query string plus an HMAC signature. For each request the connector
+    computes HMAC-SHA512, keyed with the shared secret, over the string "<VERB> <url>"
+    (url before apiKey/digest are appended; for POST the raw body is appended to the
+    message), base64-encodes it, URL-quotes it and appends
+    "?apiKey=<SILOBREAKER_API_KEY>&digest=<digest>" (or "&..." if the URL already has a
+    query string). Same scheme for GET, DOWNLOAD (GET of a file) and POST (POST is
+    implemented but never called) (src/connector/connector.py:53-109).
+  secret_settings: [SILOBREAKER_API_KEY, SILOBREAKER_API_SHARED]
+  references:
+    - "src/connector/connector.py:53-73"
+    - "src/connector/connector.py:74-91"
+    - "src/connector/connector.py:92-109"
+    - "src/connector/settings.py:47-52"
+
+settings:
+  - name: SILOBREAKER_API_URL
+    default: https://api.silobreaker.com
+    purpose: Base URL of the Silobreaker API (trailing "/" stripped, src/connector/connector.py:40)
+    reference: "src/connector/settings.py:43-46"
+  - name: SILOBREAKER_API_KEY
+    default: none (required)
+    purpose: API key sent as the apiKey query parameter
+    reference: "src/connector/settings.py:47-49"
+  - name: SILOBREAKER_API_SHARED
+    default: none (required)
+    purpose: Shared secret used as HMAC-SHA512 key to compute the digest query parameter
+    reference: "src/connector/settings.py:50-52"
+  - name: SILOBREAKER_LISTS
+    default: "138809, 96910, 36592, 55112, 50774"
+    purpose: |
+      Silobreaker list ids to import; each is resolved via /v2/lists/15_<id> to its
+      name, which is used in the search query (src/connector/connector.py:649-653).
+      config.yml.sample:17 names them Infostealers and Keyloggers, RAT Malware,
+      Ransomware, APTs, Threat Publications.
+    reference: "src/connector/settings.py:53-56"
+  - name: SILOBREAKER_IMPORT_START_DATE
+    default: P30D
+    purpose: |
+      Initial last_run when there is no state; converted into a number of days for the
+      fromdate:-<days> search filter (src/connector/connector.py:663-676).
+      config.yml.sample:18 claims a default of 2024-09-01, which contradicts settings.py.
+    reference: "src/connector/settings.py:57-60"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Scheduler period between runs (src/connector/connector.py:708-711); runs with less than one full day since last_run do nothing (:680-684)
+    reference: "src/connector/settings.py:32-35"
+  - name: SILOBREAKER_INTERVAL
+    default: none (deprecated)
+    purpose: Deprecated interval in minutes, migrated to CONNECTOR_DURATION_PERIOD
+    reference: "src/connector/settings.py:73-90"
+
+endpoints:
+  count: 4
+  list:
+    - id: 1
+      method: GET
+      url: "{SILOBREAKER_API_URL}/v2/lists/15_{list_id}"
+      parameters: ["apiKey", "digest"]
+      pagination: none
+      purpose: Resolve each configured list id into its list name (Description), used in the document search query
+      called_from: ["src/connector/connector.py:650-651"]
+      response:
+        format: json
+        description: |
+          JSON object describing the list. Only "Description" (list name) is read
+          (src/connector/connector.py:652-653). An empty/{} response is logged as
+          "No data found ... check your account activation and API key".
+        schema: |
+          {"Description": "string", "...": "unknown"}
+        existing_model: null
+    - id: 2
+      method: GET
+      url: "{SILOBREAKER_API_URL}/v2/documents/search"
+      parameters:
+        - 'query=list:"<list Description>" fromdate:-<delta_days>'
+        - "extras=documentTeasers,documentXml,DocumentFullText"
+        - "pageNumber=<n> (absent on the first request, then 1, 2, ...)"
+        - "pagesize=100"
+        - "sortDirection=asc"
+        - "includeEntities=True"
+        - "maxNoEntities=200"
+        - "entityTypes=ThreatActor,Malware,MitreTechnique,Person,Country,City,Company,Organization,GovernmentBody,Vulnerability,Domain,IPv4,Subdomain,Email"
+        - "apiKey, digest"
+      pagination: page_number
+      purpose: Search the documents of one list published in the last delta_days days, with teaser, full text and related entities
+      called_from:
+        - "src/connector/connector.py:608-617"
+        - "src/connector/connector.py:635-646"
+      response:
+        format: json
+        description: |
+          Page object with "Items", "ResultCount" (items in page), "TotalCount".
+          Number of pages computed as round(TotalCount / ResultCount) + 1 (:619).
+          Only items whose Type is Report, News, User Article or Blog are processed (:167-172).
+          Fields read per item: Type, Description (report name), PublicationDate,
+          SilobreakerUrl, SourceUrl (optional), Publisher, FileName and DownloadUrl
+          (optional, PDF only), Extras.DocumentTeasers.HtmlSnippet,
+          Extras.DocumentFullText.HtmlFullText (optional),
+          Extras.RelatedEntities.Items[].Type / .Description
+          (src/connector/connector.py:166-600). No document id field is read.
+        schema: |
+          {
+            "TotalCount": 0, "ResultCount": 0,
+            "Items": [{
+              "Type": "Report|News|User Article|Blog|...",
+              "Description": "string", "PublicationDate": "datetime string",
+              "SilobreakerUrl": "url", "SourceUrl": "url", "Publisher": "string",
+              "FileName": "string", "DownloadUrl": "url",
+              "Extras": {
+                "DocumentTeasers": {"HtmlSnippet": "html"},
+                "DocumentFullText": {"HtmlFullText": "html"},
+                "RelatedEntities": {"Items": [{"Type": "string", "Description": "string"}]}
+              }
+            }]
+          }
+        existing_model: null
+    - id: 3
+      method: GET
+      url: "{SILOBREAKER_API_URL}/v2/enrichments"
+      parameters: ["type=<entity Type>", "description=<entity Description, URL-quoted>", "apiKey", "digest"]
+      pagination: none
+      purpose: Get the risk score of a related entity (called for every entity of every document, score used only for Email, Subdomain, IPv4, Domain)
+      called_from: ["src/connector/connector.py:197-204"]
+      response:
+        format: json
+        description: |
+          Object with "modules": list of modules; the last module with
+          risk.riskScore sets x_opencti_score (default 50) (src/connector/connector.py:205-214).
+        schema: |
+          {"modules": [{"risk": {"riskScore": 0}}]}
+        existing_model: null
+    - id: 4
+      method: GET
+      url: "{DownloadUrl}"
+      parameters: ["apiKey", "digest"]
+      pagination: none
+      purpose: Download the PDF attached to a document (only when FileName ends with .pdf) to attach it to the Report as x_opencti_files
+      called_from:
+        - "src/connector/connector.py:571-580"
+        - "src/connector/connector.py:111-118"
+      response:
+        format: binary
+        description: |
+          Raw PDF bytes, base64-encoded by the connector (src/connector/connector.py:112).
+          URL taken from the item's DownloadUrl field, signed with the same HMAC scheme.
+        schema: null
+        existing_model: null
+
+state:
+  stored: |
+    {"last_run": "<ISO-8601 datetime, UTC>"}, e.g. {"last_run": "2025-01-01T00:00:00+00:00"}.
+    Set to SILOBREAKER_IMPORT_START_DATE on first run (src/connector/connector.py:663-671),
+    then to the run start time ("now", computed before processing) at the end of a run
+    (:674, :693-696). Converted into whole days (delta.days) for the fromdate filter.
+  references:
+    - "src/connector/connector.py:662-676"
+    - "src/connector/connector.py:693-696"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The connector already stores a datetime (last_run) and the API filters by a
+      relative number of days (fromdate:-N). A datetime cursor keeps the existing
+      state compatible; poll_new_ids converts it into delta days. If the API accepts an
+      absolute fromdate or a finer granularity, the cursor could use it directly
+      (to be checked). A per-list cursor (dict list_id -> datetime) could be considered
+      if lists must progress independently.
+  poll_new_ids:
+    endpoints: [1, 2]
+    id_field: null
+    next_cursor: |
+      Time of the poll start (as today, src/connector/connector.py:674, :693), or better
+      the max PublicationDate seen, to avoid losing documents published while the run is
+      in progress. The code reads no document id: a stable id must be chosen
+      (SilobreakerUrl, or an id field of the item if the API returns one; unknown).
+  extract:
+    endpoints: [3, 4]
+    description: |
+      The search (endpoint 2) already returns the whole document with full text and
+      related entities; no per-document endpoint is used by the code. extract(id) would
+      take the item retrieved during polling (cached by id, or re-fetched by a per-id
+      document endpoint if one exists) and complete it with one enrichment call per
+      related entity (endpoint 3) and the PDF download when FileName ends with .pdf
+      (endpoint 4).
+  native_data_model: |
+    SilobreakerDocument:
+      type: str                         # Report | News | User Article | Blog
+      description: str                  # title
+      publication_date: datetime
+      silobreaker_url: str
+      source_url: str | None
+      publisher: str | None
+      html_snippet: str                 # Extras.DocumentTeasers.HtmlSnippet
+      html_full_text: str | None        # Extras.DocumentFullText.HtmlFullText
+      file_name: str | None
+      file_data_b64: str | None         # downloaded PDF
+      list_name: str                    # list it came from
+      entities: list[SilobreakerEntity]
+    SilobreakerEntity:
+      type: str                         # ThreatActor, Malware, MitreTechnique, Person, Country, City, Company, Organization, GovernmentBody, Vulnerability, Domain, IPv4, Subdomain, Email
+      description: str                  # value / name
+      risk_score: int | None            # from /v2/enrichments modules[].risk.riskScore
+  contract_gaps:
+    - The listing (endpoint 2) already returns the full document; no per-document endpoint is used, so extract needs a cache filled by poll_new_ids or an unknown per-id endpoint.
+    - No document id field is read by the code; a stable id must be chosen (SilobreakerUrl or an API id field, unknown).
+    - The time filter is relative and day-granular (fromdate:-<delta.days>, truncated); runs with less than one day are skipped, so the cursor cannot be finer than a day without API changes.
+    - The same document can appear in several lists and be fetched once per list.
+    - "One enrichment call per related entity per document (up to 200 entities, maxNoEntities=200), no caching, even for entity types whose score is unused."
+    - "Pagination loop never ends if a page within total_iterations has ResultCount 0 or the call fails: page_number is only incremented inside the if (src/connector/connector.py:621-646); total_iterations = round(TotalCount/ResultCount)+1 overestimates the number of pages."
+    - "Errors are swallowed ({} or None returned, src/connector/connector.py:143-157) and last_run is still advanced, so failed windows are lost; a None response would raise TypeError at :618."
+
+documentation:
+  urls:
+    - url: https://www.silobreaker.com/
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://api.silobreaker.com
+      found_in: "src/connector/settings.py:45"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+  notes: |
+    No link to the Silobreaker API documentation in the README, metadata or code.
+    The vendor homepage is marketing only. The API base URL was not fetched (it is
+    the authenticated API itself).
+
+open_questions:
+  - Where is the Silobreaker API documentation (v2 documents/search, lists, enrichments)? Is it behind the customer portal?
+  - Does each search item carry a stable document id (e.g. Id field)? Is there a per-document endpoint (e.g. /v2/documents/{id}) usable by extract?
+  - "Exact semantics of fromdate:-N (N days before now, or since start of day N days ago?) and whether an absolute date/time filter is supported."
+  - Is pageNumber 0-based (the first request has no pageNumber, the second uses pageNumber=1)? What does the API return past the last page?
+  - What does the "15_" prefix in /v2/lists/15_<id> mean (list type)?
+  - Is the PublicationDate used for sorting (sortDirection=asc) and could it serve as cursor?
+  - Which default import_start_date is intended, P30D (settings.py:59) or 2024-09-01 (config.yml.sample:18)?
+  - Confirm the rate limit (README.md:28, 500 requests/minute) and whether enrichment results can be cached across documents.
