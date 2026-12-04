@@ -14,7 +14,7 @@ This connector retrieves urls of active websites that are suspicious of being ph
 
 ### Requirements
 
-- OpenCTI Platform >= 7.261127.0
+- OpenCTI Platform >= 7.261204.0
 
 ## Configuration variables
 

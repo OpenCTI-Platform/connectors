@@ -20,7 +20,7 @@ The connector creates the following OpenCTI entity types:
 
 ### Requirements
 
-- OpenCTI Platform >= 7.261127.0
+- OpenCTI Platform >= 7.261204.0
 
 ### Configuration
 
