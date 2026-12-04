@@ -8,7 +8,8 @@ maps all of them to one ``KeyAlgorithmFamily``, and
 ``X509Certificate`` observable.
 
 A certificate is quantum-vulnerable when its public key or its signature uses a
-classical public-key algorithm (RSA, ECDSA, ECDH, EdDSA, DSA, DH): a
+classical public-key algorithm (RSA, ECDSA, ECDH, EdDSA, DSA, DH, and the
+elliptic-curve SM2 and GOST R 34.10 schemes): a
 cryptographically relevant quantum computer breaks all of them with Shor's
 algorithm. A composite (hybrid) algorithm that holds a post-quantum component
 (ML-DSA, SLH-DSA, ML-KEM, FN-DSA) counts as post-quantum.
@@ -41,6 +42,8 @@ class KeyAlgorithmFamily(StrEnum):
     EDDSA = "EdDSA"
     DSA = "DSA"
     DH = "DH"
+    SM2 = "SM2"
+    GOST = "GOST"
     ML_DSA = "ML-DSA"
     SLH_DSA = "SLH-DSA"
     ML_KEM = "ML-KEM"
@@ -55,6 +58,8 @@ QUANTUM_VULNERABLE_FAMILIES = frozenset(
         KeyAlgorithmFamily.EDDSA,
         KeyAlgorithmFamily.DSA,
         KeyAlgorithmFamily.DH,
+        KeyAlgorithmFamily.SM2,
+        KeyAlgorithmFamily.GOST,
     }
 )
 POST_QUANTUM_FAMILIES = frozenset(
@@ -96,6 +101,23 @@ _OID_PREFIXES: tuple[tuple[str, KeyAlgorithmFamily], ...] = (
     ("1.3.101.111", KeyAlgorithmFamily.ECDH),
     ("1.3.101.112", KeyAlgorithmFamily.EDDSA),
     ("1.3.101.113", KeyAlgorithmFamily.EDDSA),
+    # SM2 (GB/T 32918): the key (.301 and its arcs) and the SM2-with-hash
+    # signatures (.501-.507); the other arcs of 1.2.156.10197.1. are hashes
+    # and ciphers (SM3, SM4), never matched.
+    ("1.2.156.10197.1.301", KeyAlgorithmFamily.SM2),
+    ("1.2.156.10197.1.301.", KeyAlgorithmFamily.SM2),
+    *((f"1.2.156.10197.1.{arc}", KeyAlgorithmFamily.SM2) for arc in range(501, 508)),
+    # GOST R 34.10-2012: keys (.1.), signatures (.3.), key agreement (.6.);
+    # .2. holds the GOST R 34.11 digests, never matched.
+    ("1.2.643.7.1.1.1.", KeyAlgorithmFamily.GOST),
+    ("1.2.643.7.1.1.3.", KeyAlgorithmFamily.GOST),
+    ("1.2.643.7.1.1.6.", KeyAlgorithmFamily.GOST),
+    # GOST R 34.10-2001 / -94 (CryptoPro): signatures (.3, .4), keys (.19, .20),
+    # key agreement (.98, .99); the digest arcs (.9, .10, ...) are never matched.
+    *(
+        (f"1.2.643.2.2.{arc}", KeyAlgorithmFamily.GOST)
+        for arc in (3, 4, 19, 20, 98, 99)
+    ),
 )
 
 # Substrings of the name lower-cased with every non-alphanumeric character
@@ -111,6 +133,9 @@ _NAME_MARKERS: tuple[tuple[str, KeyAlgorithmFamily], ...] = (
     ("kyber", KeyAlgorithmFamily.ML_KEM),
     ("fndsa", KeyAlgorithmFamily.FN_DSA),
     ("falcon", KeyAlgorithmFamily.FN_DSA),
+    ("sm2", KeyAlgorithmFamily.SM2),
+    ("gostr3410", KeyAlgorithmFamily.GOST),
+    ("gost3410", KeyAlgorithmFamily.GOST),
     ("ed25519", KeyAlgorithmFamily.EDDSA),
     ("ed448", KeyAlgorithmFamily.EDDSA),
     ("eddsa", KeyAlgorithmFamily.EDDSA),
@@ -210,7 +235,9 @@ def quantum_vulnerability_labels(
         public_key_curve: The named curve of an elliptic-curve key, when known
             (``P-256``, ``prime256v1``, ``secp256r1`` or its OID).
         public_key_size: The key size in bits, used for an elliptic-curve key
-            when its curve is not known.
+            when its curve is not known: any 256-bit elliptic-curve key then
+            counts as P-256, secp256k1 and brainpoolP256r1 included. Pass the
+            curve whenever the source gives it.
         is_ca: Whether the certificate is a certificate authority (basic
             constraints ``cA``), when known.
 

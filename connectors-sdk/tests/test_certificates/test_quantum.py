@@ -70,6 +70,19 @@ from connectors_sdk.certificates import (
         ("2.16.840.1.101.3.4.3.31", KeyAlgorithmFamily.SLH_DSA),
         ("2.16.840.1.101.3.4.4.2", KeyAlgorithmFamily.ML_KEM),
         (" 1.2.840.113549.1.1.1 ", KeyAlgorithmFamily.RSA),
+        # SM2 and GOST R 34.10, names and OIDs
+        ("SM2-with-SM3", KeyAlgorithmFamily.SM2),
+        ("SM2", KeyAlgorithmFamily.SM2),
+        ("GOST R 34.10-2012", KeyAlgorithmFamily.GOST),
+        ("id-tc26-gost3410-12-256", KeyAlgorithmFamily.GOST),
+        ("id-GostR3411-94-with-GostR3410-2001", KeyAlgorithmFamily.GOST),
+        ("1.2.156.10197.1.301", KeyAlgorithmFamily.SM2),
+        ("1.2.156.10197.1.301.1", KeyAlgorithmFamily.SM2),
+        ("1.2.156.10197.1.501", KeyAlgorithmFamily.SM2),
+        ("1.2.643.7.1.1.1.1", KeyAlgorithmFamily.GOST),
+        ("1.2.643.7.1.1.3.2", KeyAlgorithmFamily.GOST),
+        ("1.2.643.2.2.3", KeyAlgorithmFamily.GOST),
+        ("1.2.643.2.2.19", KeyAlgorithmFamily.GOST),
     ],
 )
 def test_normalize_key_algorithm_maps_every_source_name(name, expected):
@@ -78,7 +91,23 @@ def test_normalize_key_algorithm_maps_every_source_name(name, expected):
 
 
 @pytest.mark.parametrize(
-    "name", [None, "", "   ", "unknown", "1.2.3.4", "1.3.101.1120", "SHA256"]
+    "name",
+    [
+        None,
+        "",
+        "   ",
+        "unknown",
+        "1.2.3.4",
+        "1.3.101.1120",
+        "SHA256",
+        # SM3 / SM4 and GOST R 34.11 digests are not public-key algorithms
+        "SM3",
+        "1.2.156.10197.1.401",
+        "1.2.156.10197.1.104",
+        "GOST R 34.11-2012",
+        "1.2.643.7.1.1.2.2",
+        "1.2.643.2.2.9",
+    ],
 )
 def test_normalize_key_algorithm_returns_none_for_unknown(name):
     """An empty, unknown or hash-only name has no family."""
@@ -104,6 +133,8 @@ def test_families_partition():
         (None, None, False),
         ("unknown", None, False),
         (None, "ec", True),
+        ("SM2-with-SM3", "SM2", True),
+        ("GOST R 34.10-2012", "1.2.643.7.1.1.1.1", True),
     ],
 )
 def test_is_quantum_vulnerable(signature, public_key, expected):
