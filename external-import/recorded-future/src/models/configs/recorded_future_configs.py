@@ -191,7 +191,8 @@ class _ConfigLoaderRecordedFuture(ConfigBaseSettings):
     threat_maps_links_sources: ListFromString = Field(
         default=["insikt"],
         description=(
-            "Limits the search to only one source type: technical links, or links from Insikt notes. "
+            "Limits the search based on the source type: technical links, links from Insikt notes or both. "
+            "Leave an empty string or add 'technical,insikt' to fetch all. "
             "Allowed: technical or insikt."
         ),
     )

@@ -35,7 +35,8 @@ services:
       # - RECORDED_FUTURE_RISK_LIST_THRESHOLD_VULNERABILITY=0
       - RECORDED_FUTURE_RISKLIST_RELATED_ENTITIES=Malware,Hash,URL,Threat Actor,MitreAttackIdentifier #required if RECORDED_FUTURE_PULL_RISK_LIST is True, possible values: Malware,Hash,URL,Threat Actor,MitreAttackIdentifier
       - RECORDED_FUTURE_PULL_THREAT_MAPS=False #optional, can remove
-      # - RECORDED_FUTURE_THREAT_MAPS_LINKS_SOURCES=insikt # Limits the search to only one source type: technical links, or links from Insikt notes. Allowed: technical or insikt.
+      # - RECORDED_FUTURE_THREAT_MAPS_LINKS_SOURCES=insikt # Limits the search based on the source type: technical links, links from Insikt notes or both.
+      # Leave an empty string or add 'technical,insikt' to fetch all. Allowed: technical or insikt.
       - ALERT_ENABLE=False # REQUIRED
       - ALERT_DEFAULT_OPENCTI_SEVERITY=low # OPTIONAL - default: low
       - ALERT_PRIORITY_ALERTS_ONLY=False # OPTIONAL - default: False
