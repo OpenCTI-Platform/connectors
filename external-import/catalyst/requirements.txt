@@ -1,4 +1,4 @@
-pycti==7.261204.0
+pycti==7.261204.1
 PyYAML==6.0.4
 python-dateutil==2.9.0.post0
 requests<=2.33.0
