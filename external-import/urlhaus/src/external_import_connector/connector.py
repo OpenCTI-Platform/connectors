@@ -18,6 +18,8 @@ class ConnectorState:
         self.threat_cache = {}
         self.last_processed_entry_old = 0
         self.last_processed_entry_new = 0
+        # Set when the run read the community export because Spamhaus failed
+        self.fell_back_to_community = False
 
 
 class ConnectorURLhaus:
@@ -133,6 +135,7 @@ class ConnectorURLhaus:
             else:
                 self.state.last_processed_entry_old = 0
             self.state.last_processed_entry_new = self.state.last_processed_entry_old
+            self.state.fell_back_to_community = False
 
             friendly_name = "Connector urlhaus feed"
             work_id = self.helper.api.work.initiate_work(
@@ -170,7 +173,15 @@ class ConnectorURLhaus:
                 current_state["last_run"] = current_state_datetime
             else:
                 current_state = {"last_run": current_state_datetime}
-            current_state["last_processed_entry"] = self.state.last_processed_entry_new
+            # The community export only holds the last 30 days: after a fallback the
+            # checkpoint stays where the run started (also dropping the advance of the
+            # pages read before the failure), so that the next commercial run imports
+            # the history the export did not cover.
+            current_state["last_processed_entry"] = (
+                self.state.last_processed_entry_old
+                if self.state.fell_back_to_community
+                else self.state.last_processed_entry_new
+            )
             self.helper.set_state(current_state)
             message = (
                 f"{self.helper.connect_name} connector successfully run, storing last_run as "
