@@ -1,0 +1,11 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  id: 'ChangeMe'
+  name: 'X509 Quantum Readiness' # optional (default: 'X509 Quantum Readiness')
+  scope: 'X509-Certificate' # optional (default: 'X509-Certificate')
+  log_level: 'error' # optional (default: 'error')
+  auto: true # optional, enrich every certificate when it is created or updated (default: true)
+  max_tlp: 'red' # optional, nothing leaves OpenCTI (default: 'red')

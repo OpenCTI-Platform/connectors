@@ -1,16 +1,12 @@
-# pragma: no cover # Do not compute coverage on test files
-"""Test the quantum-readiness helpers of X.509 certificates."""
+"""Test the normaliser of certificate algorithm names."""
 
 import pytest
-from connectors_sdk.certificates import (
-    ECDSA_P256_CA_LABEL,
+from connector.quantum import (
     POST_QUANTUM_FAMILIES,
     QUANTUM_VULNERABLE_FAMILIES,
-    QUANTUM_VULNERABLE_LABEL,
     KeyAlgorithmFamily,
     is_quantum_vulnerable,
     normalize_key_algorithm,
-    quantum_vulnerability_labels,
 )
 
 
@@ -140,66 +136,3 @@ def test_families_partition():
 def test_is_quantum_vulnerable(signature, public_key, expected):
     """A classical signature or key makes the certificate vulnerable."""
     assert is_quantum_vulnerable(signature, public_key) is expected
-
-
-def test_labels_for_rsa_leaf():
-    """An RSA certificate gets the quantum-vulnerable label alone."""
-    assert quantum_vulnerability_labels(
-        signature_algorithm="sha256WithRSAEncryption",
-        public_key_algorithm="rsa",
-        public_key_size=2048,
-        is_ca=False,
-    ) == [QUANTUM_VULNERABLE_LABEL]
-
-
-def test_labels_for_post_quantum_certificate():
-    """A post-quantum certificate gets no label."""
-    assert (
-        quantum_vulnerability_labels(
-            signature_algorithm="ML-DSA-65", public_key_algorithm="ML-DSA-65"
-        )
-        == []
-    )
-
-
-@pytest.mark.parametrize(
-    "curve,size",
-    [
-        ("P-256", None),
-        ("prime256v1", None),
-        ("secp256r1", None),
-        ("1.2.840.10045.3.1.7", None),
-        (None, 256),
-    ],
-)
-def test_labels_for_ecdsa_p256_ca(curve, size):
-    """A certificate authority with an ECDSA P-256 key gets both labels."""
-    assert quantum_vulnerability_labels(
-        signature_algorithm="ecdsa-with-SHA256",
-        public_key_algorithm="ECDSA",
-        public_key_curve=curve,
-        public_key_size=size,
-        is_ca=True,
-    ) == [QUANTUM_VULNERABLE_LABEL, ECDSA_P256_CA_LABEL]
-
-
-@pytest.mark.parametrize(
-    "public_key,curve,size,is_ca",
-    [
-        ("ECDSA", "P-384", None, True),
-        ("ECDSA", None, 384, True),
-        ("ECDSA", None, None, True),
-        ("ECDSA", "P-256", None, False),
-        ("ECDSA", "P-256", None, None),
-        ("RSA", None, 256, True),
-    ],
-)
-def test_no_p256_ca_label_otherwise(public_key, curve, size, is_ca):
-    """Another curve, a leaf, an unknown CA flag or another key: no CA label."""
-    assert quantum_vulnerability_labels(
-        signature_algorithm="ecdsa-with-SHA256",
-        public_key_algorithm=public_key,
-        public_key_curve=curve,
-        public_key_size=size,
-        is_ca=is_ca,
-    ) == [QUANTUM_VULNERABLE_LABEL]

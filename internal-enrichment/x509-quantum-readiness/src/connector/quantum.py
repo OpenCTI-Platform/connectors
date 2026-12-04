@@ -3,34 +3,25 @@
 Each source names the algorithms of a certificate its own way: Censys writes
 ``SHA256-RSA`` and ``ECDSA``, Shodan ``sha256WithRSAEncryption`` and ``ec``,
 other sources an OID such as ``1.2.840.10045.2.1``. ``normalize_key_algorithm``
-maps all of them to one ``KeyAlgorithmFamily``, and
-``quantum_vulnerability_labels`` gives the labels a connector adds to the
-``X509Certificate`` observable.
+maps all of them to one ``KeyAlgorithmFamily``, and ``is_quantum_vulnerable``
+tells whether a certificate relies on a classical public-key algorithm.
 
 A certificate is quantum-vulnerable when its public key or its signature uses a
 classical public-key algorithm (RSA, ECDSA, ECDH, EdDSA, DSA, DH, and the
-elliptic-curve SM2 and GOST R 34.10 schemes): a
-cryptographically relevant quantum computer breaks all of them with Shor's
-algorithm. A composite (hybrid) algorithm that holds a post-quantum component
-(ML-DSA, SLH-DSA, ML-KEM, FN-DSA) counts as post-quantum.
+elliptic-curve SM2 and GOST R 34.10 schemes): a cryptographically relevant
+quantum computer breaks all of them with Shor's algorithm. A composite (hybrid)
+algorithm that holds a post-quantum component (ML-DSA, SLH-DSA, ML-KEM,
+FN-DSA) counts as post-quantum.
 
 Examples:
     >>> normalize_key_algorithm("sha256WithRSAEncryption")
     <KeyAlgorithmFamily.RSA: 'RSA'>
-    >>> quantum_vulnerability_labels(
-    ...     signature_algorithm="ecdsa-with-SHA256",
-    ...     public_key_algorithm="ec",
-    ...     public_key_size=256,
-    ...     is_ca=True,
-    ... )
-    ['quantum-vulnerable', 'ecdsa-p256-ca']
+    >>> is_quantum_vulnerable("ML-DSA-65", "ML-DSA-65")
+    False
 """
 
 import re
 from enum import StrEnum
-
-QUANTUM_VULNERABLE_LABEL = "quantum-vulnerable"
-ECDSA_P256_CA_LABEL = "ecdsa-p256-ca"
 
 
 class KeyAlgorithmFamily(StrEnum):
@@ -156,8 +147,6 @@ _EXACT_NAMES: dict[str, KeyAlgorithmFamily] = {
     "dh": KeyAlgorithmFamily.DH,
 }
 
-_P256_CURVE_NAMES = frozenset({"p256", "prime256v1", "secp256r1", "nistp256"})
-_P256_CURVE_OID = "1.2.840.10045.3.1.7"
 _OID_PATTERN = re.compile(r"^\d+(\.\d+)+$")
 _NON_ALPHANUMERIC = re.compile(r"[^a-z0-9]")
 
@@ -208,51 +197,3 @@ def is_quantum_vulnerable(
         normalize_key_algorithm(public_key_algorithm),
     }
     return bool(families & QUANTUM_VULNERABLE_FAMILIES)
-
-
-def _is_p256(curve: str | None, key_size: int | None) -> bool:
-    if curve:
-        raw = curve.strip()
-        if raw == _P256_CURVE_OID:
-            return True
-        return _NON_ALPHANUMERIC.sub("", raw.lower()) in _P256_CURVE_NAMES
-    return key_size == 256
-
-
-def quantum_vulnerability_labels(
-    *,
-    signature_algorithm: str | None,
-    public_key_algorithm: str | None,
-    public_key_curve: str | None = None,
-    public_key_size: int | None = None,
-    is_ca: bool | None = None,
-) -> list[str]:
-    """Give the quantum-readiness labels of an X.509 certificate.
-
-    Args:
-        signature_algorithm: The certificate's signature algorithm.
-        public_key_algorithm: The algorithm of the certificate's public key.
-        public_key_curve: The named curve of an elliptic-curve key, when known
-            (``P-256``, ``prime256v1``, ``secp256r1`` or its OID).
-        public_key_size: The key size in bits, used for an elliptic-curve key
-            when its curve is not known: any 256-bit elliptic-curve key then
-            counts as P-256, secp256k1 and brainpoolP256r1 included. Pass the
-            curve whenever the source gives it.
-        is_ca: Whether the certificate is a certificate authority (basic
-            constraints ``cA``), when known.
-
-    Returns:
-        ``["quantum-vulnerable"]`` for a classical certificate, plus
-        ``"ecdsa-p256-ca"`` for a certificate authority with an ECDSA P-256
-        key; an empty list otherwise.
-    """
-    if not is_quantum_vulnerable(signature_algorithm, public_key_algorithm):
-        return []
-    labels = [QUANTUM_VULNERABLE_LABEL]
-    if (
-        is_ca is True
-        and normalize_key_algorithm(public_key_algorithm) == KeyAlgorithmFamily.ECDSA
-        and _is_p256(public_key_curve, public_key_size)
-    ):
-        labels.append(ECDSA_P256_CA_LABEL)
-    return labels

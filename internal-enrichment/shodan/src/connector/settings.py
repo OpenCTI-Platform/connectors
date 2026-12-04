@@ -70,14 +70,6 @@ class ShodanConfig(BaseConfigModel):
         description="Use the ISP name for ASN name rather than AS+Number.",
         default=False,
     )
-    quantum_vulnerability_labels: bool = Field(
-        description=(
-            "Label X509 certificates whose public key or signature uses a "
-            "classical algorithm (RSA, ECDSA, ECDH, EdDSA, DSA, DH) "
-            "'quantum-vulnerable'."
-        ),
-        default=False,
-    )
 
 
 class ConnectorSettings(BaseConnectorSettings):

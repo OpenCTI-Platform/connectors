@@ -6,7 +6,6 @@ import shodan
 import stix2
 from connector.settings import ConnectorSettings
 from connectors_sdk import InternalEnrichmentConnector
-from connectors_sdk.certificates import quantum_vulnerability_labels
 from connectors_sdk.models import OrganizationAuthor
 from pycti import (
     STIX_EXT_OCTI_SCO,
@@ -47,9 +46,6 @@ class ShodanConnector:
         self.max_bundle_size_mb = self.config.shodan.max_bundle_size_mb
         self.create_note = self.config.shodan.create_note
         self.use_isp_name_for_asn = self.config.shodan.use_isp_name_for_asn
-        self.quantum_vulnerability_labels = (
-            self.config.shodan.quantum_vulnerability_labels
-        )
 
         self.shodan_identity = OrganizationAuthor(
             name="Shodan",
@@ -250,19 +246,6 @@ class ShodanConnector:
                 )
                 signature_algorithm = ssl_object["cert"]["sig_alg"]
                 subject_public_key_algorithm = ssl_object["cert"]["pubkey"]["type"]
-                custom_properties = {
-                    "x_opencti_created_by_ref": self.shodan_identity.id
-                }
-                if self.quantum_vulnerability_labels:
-                    # Shodan gives the key size but neither the curve name nor
-                    # the basic constraints, so the CA label is never set here.
-                    labels = quantum_vulnerability_labels(
-                        signature_algorithm=signature_algorithm,
-                        public_key_algorithm=subject_public_key_algorithm,
-                        public_key_size=ssl_object["cert"]["pubkey"].get("bits"),
-                    )
-                    if labels:
-                        custom_properties["x_opencti_labels"] = labels
                 hashes = {
                     "SHA-256": ssl_object["cert"]["fingerprint"]["sha256"],
                     "SHA-1": ssl_object["cert"]["fingerprint"]["sha1"],
@@ -281,7 +264,9 @@ class ShodanConnector:
                     subject_public_key_algorithm=subject_public_key_algorithm,
                     hashes=hashes,
                     version=version,
-                    custom_properties=custom_properties,
+                    custom_properties={
+                        "x_opencti_created_by_ref": self.shodan_identity.id
+                    },
                 )
                 self.stix_objects.append(stix_x509)
 
