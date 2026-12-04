@@ -24,6 +24,7 @@
   "subscription_link": "https://cyble.com",
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/cyble-vision",
   "manager_supported": false,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-cyble-vision",
   "container_type": "EXTERNAL_IMPORT"

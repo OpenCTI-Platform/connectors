@@ -22,6 +22,7 @@
   "subscription_link": "https://cyble.com",
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/stream/cyble-vision-writeback",
   "manager_supported": false,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-cyble-vision-writeback",
   "container_type": "STREAM"
