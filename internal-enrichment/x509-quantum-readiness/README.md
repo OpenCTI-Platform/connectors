@@ -40,7 +40,14 @@ The connector has no option of its own. Its defaults differ from other
 enrichment connectors:
 
 - `CONNECTOR_AUTO` is `true`: the connector costs no quota, so it enriches every
-  certificate when it is created or updated.
+  certificate when it is created.
+- `CONNECTOR_AUTO_UPDATE` is `true`: a certificate often arrives with its hashes
+  only and gets its algorithms later from another enrichment, so the connector
+  runs again when a certificate changes. A certificate that already has the
+  label is skipped, so the label it adds does not start a loop. That label update
+  still re-triggers any other `X509-Certificate` enrichment connector that runs
+  with `CONNECTOR_AUTO_UPDATE=true`, paid ones included: check them before you
+  deploy this one.
 - `CONNECTOR_MAX_TLP` is `red`: nothing leaves OpenCTI, so every certificate can
   be enriched.
 
@@ -75,7 +82,8 @@ python3 main.py
 
 The connector enriches `X509-Certificate` observables:
 
-- automatically, when a certificate is created or updated (`CONNECTOR_AUTO=true`);
+- automatically, when a certificate is created (`CONNECTOR_AUTO=true`) or updated
+  (`CONNECTOR_AUTO_UPDATE=true`);
 - manually, from the "Enrichment" button of a certificate;
 - from a playbook, with the "Enrich through connector" step.
 

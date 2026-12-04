@@ -28,6 +28,8 @@ def test_defaults_enrich_every_certificate_automatically():
 
     assert settings.connector.scope == ["X509-Certificate"]
     assert settings.connector.auto is True
+    assert settings.connector.auto_update is True
+    assert settings.to_helper_config()["connector"]["auto_update"] is True
     assert settings.connector.max_tlp == TLPLevel.RED
     assert isinstance(settings.to_helper_config(), dict)
 

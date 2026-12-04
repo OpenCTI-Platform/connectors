@@ -34,8 +34,13 @@ class InternalEnrichmentConnectorConfig(BaseInternalEnrichmentConnectorConfig):
         default=["X509-Certificate"],
     )
     auto: bool = Field(
-        description="Whether the connector enriches every certificate when it is created or updated. "
+        description="Whether the connector enriches every certificate when it is created. "
         "The connector makes no external call, so automatic enrichment costs no quota.",
+        default=True,
+    )
+    auto_update: bool = Field(
+        description="Whether the connector enriches a certificate again when it is updated. "
+        "A certificate often gets its algorithms after its creation, from another enrichment.",
         default=True,
     )
     max_tlp: TLPLevel = Field(

@@ -79,6 +79,37 @@ def test_certificate_without_algorithms_gets_nothing(connector_settings):
     assert make_processor(connector_settings).process(message) == []
 
 
+def test_already_labelled_certificate_is_not_sent_again(connector_settings):
+    """A certificate that has the label already gets nothing, wherever the label is."""
+    algorithms = {
+        "serial_number": "06",
+        "signature_algorithm": "SHA256-RSA",
+        "subject_public_key_algorithm": "RSA",
+    }
+    processor = make_processor(connector_settings)
+
+    for labelled in (
+        {"labels": [QUANTUM_VULNERABLE_LABEL]},
+        {"x_opencti_labels": ["other", QUANTUM_VULNERABLE_LABEL]},
+        {"extensions": {STIX_EXT_OCTI_SCO: {"labels": [QUANTUM_VULNERABLE_LABEL]}}},
+    ):
+        assert processor.process(build_message(**algorithms, **labelled)) == []
+
+
+def test_other_labels_do_not_stop_the_enrichment(connector_settings):
+    """A certificate with other labels only is still labelled."""
+    message = build_message(
+        serial_number="07",
+        labels=["censys"],
+        signature_algorithm="SHA256-RSA",
+        subject_public_key_algorithm="RSA",
+    )
+
+    objects = make_processor(connector_settings).process(message)
+
+    assert labels_of(objects[0]) == [QUANTUM_VULNERABLE_LABEL]
+
+
 def test_self_signed_flag_is_kept(connector_settings):
     """The is_self_signed flag of the entity is sent back unchanged."""
     message = build_message(

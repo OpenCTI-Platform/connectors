@@ -1,3 +1,5 @@
 pycti==7.261204.1
 pydantic==2.14.4
+# Not imported: pycti pulls it in; the floor keeps the image off its known CVEs
+setuptools>=84.1.0
 connectors-sdk @ git+https://github.com/OpenCTI-Platform/connectors.git@master#subdirectory=connectors-sdk

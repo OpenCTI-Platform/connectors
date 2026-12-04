@@ -13,11 +13,24 @@ from connector.quantum import is_quantum_vulnerable
 from connector.settings import ConnectorSettings
 from connectors_sdk import BaseEnrichmentProcessor, EnrichmentMessage
 from connectors_sdk.models import X509Certificate
+from pycti import STIX_EXT_OCTI_SCO
 
 QUANTUM_VULNERABLE_LABEL = "quantum-vulnerable"
 
 # The properties stix2 derives the id of an x509-certificate from.
 _ID_PROPERTIES = ("hashes", "serial_number")
+
+
+def _labels_of(stix_entity: Any) -> list[str]:
+    """Read the labels of an observable wherever OpenCTI writes them."""
+    extension = (getattr(stix_entity, "extensions", None) or {}).get(
+        STIX_EXT_OCTI_SCO, {}
+    )
+    return [
+        *(getattr(stix_entity, "labels", None) or []),
+        *(getattr(stix_entity, "x_opencti_labels", None) or []),
+        *(extension.get("labels") or []),
+    ]
 
 
 class X509QuantumProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
@@ -29,16 +42,23 @@ class X509QuantumProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
 
     handled_entity_types = frozenset({"X509-Certificate"})
 
-    def collect(self, message: EnrichmentMessage) -> dict[str, str | None]:
+    def collect(self, message: EnrichmentMessage) -> dict[str, str | None] | None:
         """Read the algorithms of the certificate from the observable itself.
 
         Args:
             message: The enrichment message.
 
         Returns:
-            The signature and public-key algorithms, ``None`` when missing.
+            The signature and public-key algorithms, ``None`` when missing, or
+            ``None`` when the certificate already has the label: sending it
+            again would only trigger another update.
         """
         stix_entity = message.stix_entity
+        if QUANTUM_VULNERABLE_LABEL in _labels_of(stix_entity):
+            self.logger.info(
+                "Certificate already labelled", meta=message.to_log_metadata()
+            )
+            return None
         return {
             "signature_algorithm": getattr(stix_entity, "signature_algorithm", None),
             "subject_public_key_algorithm": getattr(
@@ -47,7 +67,7 @@ class X509QuantumProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         }
 
     def transform(
-        self, data: dict[str, str | None], message: EnrichmentMessage
+        self, data: dict[str, str | None] | None, message: EnrichmentMessage
     ) -> list[Any]:
         """Return the certificate with the label when it is quantum-vulnerable.
 
@@ -63,6 +83,8 @@ class X509QuantumProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         Returns:
             The labelled certificate, or ``[]``.
         """
+        if data is None:
+            return []
         if not is_quantum_vulnerable(
             data["signature_algorithm"], data["subject_public_key_algorithm"]
         ):

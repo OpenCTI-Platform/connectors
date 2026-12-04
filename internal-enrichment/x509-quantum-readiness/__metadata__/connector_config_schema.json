@@ -50,7 +50,7 @@
     },
     "CONNECTOR_AUTO": {
       "default": true,
-      "description": "Whether the connector enriches every certificate when it is created or updated. The connector makes no external call, so automatic enrichment costs no quota.",
+      "description": "Whether the connector enriches every certificate when it is created. The connector makes no external call, so automatic enrichment costs no quota.",
       "type": "boolean"
     },
     "CONNECTOR_MAX_TLP": {
@@ -65,6 +65,11 @@
       ],
       "type": "string",
       "default": "red"
+    },
+    "CONNECTOR_AUTO_UPDATE": {
+      "default": true,
+      "description": "Whether the connector enriches a certificate again when it is updated. A certificate often gets its algorithms after its creation, from another enrichment.",
+      "type": "boolean"
     }
   },
   "required": [
