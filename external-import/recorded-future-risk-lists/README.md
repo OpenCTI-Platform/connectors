@@ -1,0 +1,70 @@
+# OpenCTI Recorded Future Risk Lists Connector
+
+> **Proof of concept.** Splits the Risk Lists out of the `recorded-future`
+> connector and reads them from the Fusion v3 API. Not tested against the real
+> Recorded Future API yet.
+
+## Introduction
+
+Imports the Recorded Future Risk Lists into OpenCTI:
+
+| Risk list       | Fusion file                                              | Imported as                                       |
+|-----------------|----------------------------------------------------------|---------------------------------------------------|
+| `ip`            | `/public/opencti/default_ip.csv`                         | Indicator + IPv4/IPv6 observable (`based-on`)     |
+| `domain`        | `/public/opencti/default_domain.csv`                     | Indicator + Domain-Name observable                |
+| `url`           | `/public/opencti/default_url.csv`                        | Indicator + Url observable                        |
+| `hash`          | `/public/opencti/default_hash.csv`                       | Indicator + File observable (MD5/SHA-1/256/512)   |
+| `vulnerability` | `/public/opencti/opencti_default_vulnerability_v2.csv`   | Vulnerability                                     |
+
+Each entry carries its risk score (`x_opencti_score`), the Markdown table of its
+triggered risk rules and, optionally, the rules as labels. The related Malware,
+Threat Actors and MITRE ATT&CK techniques of the `Links` column are linked with
+`indicates` (indicators) or `targets` (vulnerabilities).
+
+The ids are the ones the `recorded-future` connector generates, so moving the
+Risk Lists from one connector to the other does not duplicate anything.
+
+## Behavior
+
+- One OpenCTI work per risk list, so each list shows its own progress.
+- A `HEAD /fusion/v3/files/{path}` reads the ETag of the file first. A list
+  whose ETag did not change since the last successful run is not downloaded.
+- The file is streamed to a temporary file, then read row by row: memory does
+  not grow with the size of the list.
+- Rows are sent in bundles of about 5,000 objects, with the entities shared by
+  several rows (malware, techniques) sent once per bundle.
+- Rows below `RECORDED_FUTURE_RISK_LISTS_RISK_LIST_THRESHOLD` are skipped, and
+  so are rows whose `LastSeen` is older than the newest `LastSeen` of the last
+  file imported for that list.
+- A list outside the subscription (HTTP 403, typically the vulnerability list)
+  is skipped with a warning. A list that cannot be read (other HTTP error,
+  network error) is skipped with a warning and read again on the next run; the
+  other lists are not affected.
+
+## Configuration variables
+
+See [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md). The
+variables keep the names of the `recorded-future` connector, with the
+`RECORDED_FUTURE_RISK_LISTS_` prefix instead of `RECORDED_FUTURE_`
+(`RECORDED_FUTURE_TLP` becomes `RECORDED_FUTURE_RISK_LISTS_TLP`).
+
+When running both connectors, set `RECORDED_FUTURE_PULL_RISK_LIST=false` on the
+`recorded-future` connector.
+
+Differences with the risk list settings of the `recorded-future` connector:
+
+| Legacy setting | In this connector |
+|---|---|
+| `RECORDED_FUTURE_RISK_LIST_THRESHOLD_<LIST>` (one threshold per list) | Not supported: `RECORDED_FUTURE_RISK_LISTS_RISK_LIST_THRESHOLD` applies to every list, vulnerabilities included (default `70`). Leave it empty to import every entry. |
+| `RECORDED_FUTURE_TA_TO_INTRUSION_SET` | Not supported: threat actors are always imported as Threat Actor (Group). |
+| `RECORDED_FUTURE_RISKLIST_RELATED_ENTITIES` values `Hash` and `URL` | Accepted, but ignored with a warning. |
+
+## Deployment
+
+```shell
+docker build . -t opencti/connector-recorded-future-risk-lists:latest
+docker compose up -d
+```
+
+Or locally: `pip install -r src/requirements.txt`, fill `config.yml` from
+`config.yml.sample`, then `python src/main.py`.
