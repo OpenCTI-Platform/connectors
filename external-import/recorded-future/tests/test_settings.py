@@ -419,7 +419,7 @@ def test_per_risk_list_threshold_empty_env_var_falls_back_to_none(monkeypatch):
 def test_threat_maps_links_sources_default_is_empty():
     config = _ConfigLoaderRecordedFuture(**_minimal_kwargs())
 
-    assert config.threat_maps_links_sources is None
+    assert config.threat_maps_links_sources == ["insikt"]
 
 
 def test_threat_maps_links_sources_accepts_technical():
@@ -428,7 +428,7 @@ def test_threat_maps_links_sources_accepts_technical():
 
     config = _ConfigLoaderRecordedFuture(**kwargs)
 
-    assert config.threat_maps_links_sources == "technical"
+    assert config.threat_maps_links_sources == ["technical"]
 
 
 def test_threat_maps_links_sources_accepts_insikt():
@@ -437,4 +437,16 @@ def test_threat_maps_links_sources_accepts_insikt():
 
     config = _ConfigLoaderRecordedFuture(**kwargs)
 
-    assert config.threat_maps_links_sources == "insikt"
+    assert config.threat_maps_links_sources == ["insikt"]
+
+
+def test_threat_maps_links_sources_value_is_not_allowed():
+    kwargs = _minimal_kwargs()
+    kwargs["threat_maps_links_sources"] = "test"
+
+    with pytest.raises(ValidationError) as err:
+        _ConfigLoaderRecordedFuture(**kwargs)
+
+    assert "Invalid value for threat_m...r, input_value='test', input_type=str" in str(
+        err
+    )

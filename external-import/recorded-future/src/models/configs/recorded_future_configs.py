@@ -188,13 +188,33 @@ class _ConfigLoaderRecordedFuture(ConfigBaseSettings):
         default=False,
         description="Whether to import Threat Actors and Malware from Recorded Future threat maps.",
     )
-    threat_maps_links_sources: Optional[Literal["technical", "insikt"]] = Field(
-        default=None,
+    threat_maps_links_sources: ListFromString = Field(
+        default=["insikt"],
         description=(
             "Limits the search to only one source type: technical links, or links from Insikt notes. "
             "Allowed: technical or insikt."
         ),
     )
+
+    @field_validator("threat_maps_links_sources", mode="before")
+    @classmethod
+    def validate_threat_maps_links_sources(cls, v: str | list[str]) -> list:
+        """Check threat_maps_links_sources value."""
+        if isinstance(v, str):
+            v = [
+                stripped
+                for string in v.split(",")
+                if (stripped := string.strip())
+                and stripped not in frozenset({'""', "''"})
+            ]
+
+        for value in v:
+            if value not in ["technical", "insikt"]:
+                raise ValueError(
+                    f"Invalid value for threat_maps_links_sources: {value}. "
+                    f"Allowed values: 'technical', 'insikt'."
+                )
+        return v
 
 
 class _ConfigLoaderAlert(ConfigBaseSettings):

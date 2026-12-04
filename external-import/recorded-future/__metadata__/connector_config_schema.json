@@ -239,13 +239,13 @@
       "type": "boolean"
     },
     "RECORDED_FUTURE_THREAT_MAPS_LINKS_SOURCES": {
-      "default": null,
+      "default": "insikt",
       "description": "Limits the search to only one source type: technical links, or links from Insikt notes. Allowed: technical or insikt.",
-      "enum": [
-        "technical",
-        "insikt"
-      ],
-      "type": "string"
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "type": "array"
     },
     "ALERT_ENABLE": {
       "default": false,
