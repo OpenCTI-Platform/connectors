@@ -1,7 +1,7 @@
 from src.connector.hygiene import HygieneConnector
-from src.connector.models import ConfigLoader
+from src.connector.settings import ConnectorSettings
 
 __all__ = [
     "HygieneConnector",
-    "ConfigLoader",
+    "ConnectorSettings",
 ]
