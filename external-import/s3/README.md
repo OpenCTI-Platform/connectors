@@ -3,6 +3,7 @@
 | Status | Date | Comment |
 |--------|------|---------|
 | Community | -    | -       |
+| Error Observability | 2026-12-01 | Total |
 
 ## Installation
 
@@ -26,7 +27,9 @@ The connector uses a **fail-fast** strategy:
 5. For each file:
    - **Send** its bundle to OpenCTI
    - **Delete** the file from S3 only after successful processing
-6. If **any error occurs** at any step, the connector **crashes immediately**
+6. If **any error occurs** at any step, the run **stops immediately**: the error is reported to OpenCTI and the next run starts again
+
+Runs are scheduled by the standard connector scheduler: one run every `CONNECTOR_DURATION_PERIOD` (30 seconds by default), or a single run when `CONNECTOR_RUN_AND_TERMINATE=true` or the period is zero.
 
 ### Versioning
 
@@ -46,13 +49,28 @@ For multi-platform deployments (multiple OpenCTI instances consuming from S3):
 
 ### Error Handling
 
-- If file fetching fails → connector crashes → file remains in S3
-- If bundle parsing fails → connector crashes → file remains in S3
-- If OpenCTI ingestion fails → connector crashes → file remains in S3
-- If deletion fails → connector crashes → prevents inconsistent state
+- If file fetching fails → run stops → file remains in S3
+- If bundle parsing fails → run stops → file remains in S3
+- If OpenCTI ingestion fails → run stops → file remains in S3
+- If deletion fails → run stops → prevents inconsistent state
 - If `S3_AUTHOR` is set and the author Organization cannot be created (refused, or an empty answer from the platform) → an error naming the cause is logged and the connector stops at startup; earlier versions kept running without `created_by_ref` on an empty answer
 
-This design ensures your platform team is immediately alerted when issues occur, and no data is ever silently lost.
+A run that stops is reported to OpenCTI with its error, so your platform team is alerted when issues occur, and no data is ever silently lost.
+
+The S3 failures are reported with the standard connector error codes, and the work of the failed run is closed in error:
+
+| S3 failure | Code | Criticity |
+|---|---|---|
+| Bucket missing (`NoSuchBucket`) | `api.not_found` | CRITICAL |
+| Credentials rejected (`InvalidAccessKeyId`, `SignatureDoesNotMatch`, expired token) | `api.authentication` | CRITICAL |
+| Access denied (missing permission to list, read or delete the files) | `api.authorization` | CRITICAL |
+| Throttled (`SlowDown`, 429) | `api.rate_limit` | ERROR |
+| S3 server error (5xx) | `api.server` | ERROR |
+| Request timed out | `api.timeout` | ERROR |
+| Endpoint unreachable (network, DNS, TLS) | `api.connection` | ERROR |
+| Any other S3 failure | `api.unknown` | ERROR |
+
+Any other error is reported as `other.unknown`.
 
 ### Original File Attachment
 

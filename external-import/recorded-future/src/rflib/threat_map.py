@@ -7,12 +7,12 @@ from .rf_to_stix2 import ConversionError, IntrusionSet
 
 
 class ThreatMap(threading.Thread):
-    def __init__(self, helper, rfapi, tlp, risk_list_threshold):
+    def __init__(self, helper, rfapi, tlp, links_sources=None):
         threading.Thread.__init__(self)
         self.helper = helper
         self.rfapi = rfapi
         self.tlp = tlp
-        self.risk_list_threshold = risk_list_threshold
+        self.links_sources = links_sources
 
     def run(self):
         try:
@@ -63,7 +63,7 @@ class ThreatMap(threading.Thread):
 
                 # Getting all entities (TA or Malware) with their links
                 entities_mapped_with_links = self.rfapi.get_entities_links(
-                    entities_mapped_ids
+                    entities_mapped_ids, self.links_sources
                 )
 
                 if entities_mapped_with_links is not None:

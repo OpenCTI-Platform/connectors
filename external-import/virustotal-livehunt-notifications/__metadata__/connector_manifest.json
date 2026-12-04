@@ -20,6 +20,7 @@
   "subscription_link": null,
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/virustotal-livehunt-notifications",
   "manager_supported": true,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-virustotal-livehunt-notifications",
   "container_type": "EXTERNAL_IMPORT"

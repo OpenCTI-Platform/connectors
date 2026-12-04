@@ -1,19 +1,75 @@
 import logging
+import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Generator
-from warnings import warn
 
+import requests
 import urllib3
 from api_client.models import EventRestSearchListItem
+from connectors_sdk import (
+    ConnectorError,
+    DataConversionError,
+    ErrorStore,
+    ProviderApiAuthenticationError,
+    ProviderApiAuthorizationError,
+    ProviderApiConnectionError,
+    ProviderApiInvalidResponseError,
+    ProviderApiNotFoundError,
+    ProviderApiRateLimitError,
+    ProviderApiServerError,
+    ProviderApiTimeoutError,
+    ProviderApiUnknownError,
+)
 from pydantic import HttpUrl, ValidationError
-from pymisp import PyMISP, PyMISPError
+from pymisp import MISPServerError, PyMISP, PyMISPError, PyMISPUnexpectedResponse
 from requests.adapters import HTTPAdapter, Retry
 
 _default_logger = logging.getLogger(__name__)
 
+# Page fetch errors worth retrying: a response cut off mid-body, a read timeout
+# or a dropped connection. An SSL error is a ConnectionError too, but retrying
+# it does not help.
+_TRANSIENT_ERRORS = (
+    requests.exceptions.ChunkedEncodingError,
+    requests.exceptions.ReadTimeout,
+    requests.exceptions.ConnectionError,
+)
 
-class MISPClientError(Exception):
-    """Custom exception for MISP client errors."""
+# HTTP status of an error answered by MISP, and the matching standard error
+_ERROR_BY_STATUS_CODE: dict[int, type[ConnectorError]] = {
+    401: ProviderApiAuthenticationError,
+    403: ProviderApiAuthorizationError,
+    404: ProviderApiNotFoundError,
+    429: ProviderApiRateLimitError,
+}
+
+
+def _to_connector_error(err: Exception) -> ConnectorError:
+    """Convert a failed MISP request into a standard connector error."""
+    if isinstance(err, requests.exceptions.Timeout):
+        return ProviderApiTimeoutError(f"MISP did not answer in time: {err}")
+    if isinstance(
+        err,
+        (requests.exceptions.ConnectionError, requests.exceptions.ChunkedEncodingError),
+    ):
+        return ProviderApiConnectionError(
+            f"Cannot reach MISP, check MISP_URL and MISP_SSL_VERIFY: {err}"
+        )
+    if isinstance(err, MISPServerError):
+        return ProviderApiServerError(f"MISP server error: {err}")
+    if isinstance(err, PyMISPUnexpectedResponse):
+        return ProviderApiInvalidResponseError(f"Unexpected answer from MISP: {err}")
+    return ProviderApiUnknownError(f"MISP request failed: {err}")
+
+
+def _to_response_error(errors: Any) -> ConnectorError:
+    """Convert the `errors` of a MISP answer into a standard connector error."""
+    # PyMISP sets (status code, message) for a 4xx answer, a string otherwise
+    if not isinstance(errors, (tuple, list)) or len(errors) != 2:
+        return ProviderApiInvalidResponseError(f"MISP answered an error: {errors}")
+    status_code, message = errors
+    error_class = _ERROR_BY_STATUS_CODE.get(status_code, ProviderApiUnknownError)
+    return error_class(f"MISP rejected the request ({status_code}): {message}")
 
 
 class MISPClient:
@@ -31,6 +87,9 @@ class MISPClient:
         logger: Any = None,
     ):
         """Initialize and wrap a PyMISP instance."""
+
+        self._retry = retry
+        self._backoff = backoff
 
         # Any logger with debug(message), info(message) and warning(message),
         # e.g. the connector helper's connector_logger.
@@ -61,16 +120,65 @@ class MISPClient:
             # warnings.warn() to stderr, bypassing CONNECTOR_LOG_LEVEL.
             urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
-        self._client = PyMISP(
-            url=str(url),
-            key=key,
-            cert=certificate,
-            ssl=verify_ssl,
-            debug=False,
-            tool="OpenCTI MISP connector",
-            https_adapter=http_adapter,
-            timeout=timeout,
-        )
+        # PyMISP checks the URL and the key when it is created: it is created on
+        # first use, inside a run, so that a failure is reported to OpenCTI and
+        # tried again on the next run instead of stopping the connector.
+        self._pymisp: PyMISP | None = None
+        self._pymisp_kwargs = {
+            "url": str(url),
+            "key": key,
+            "cert": certificate,
+            "ssl": verify_ssl,
+            "debug": False,
+            "tool": "OpenCTI MISP connector",
+            "https_adapter": http_adapter,
+            "timeout": timeout,
+        }
+
+    @property
+    def _client(self) -> PyMISP:
+        """The PyMISP client, connected to MISP on first use."""
+        if self._pymisp is None:
+            try:
+                self._pymisp = PyMISP(**self._pymisp_kwargs)
+            except MISPServerError:
+                raise
+            except PyMISPUnexpectedResponse as err:
+                # Not an answer of the MISP API, e.g. an HTML page
+                raise ProviderApiInvalidResponseError(
+                    f"Unexpected answer from MISP, check MISP_URL: {err}"
+                ) from err
+            except PyMISPError as err:
+                # PyMISP wraps a network failure of its connection check
+                if isinstance(err.__context__, requests.exceptions.RequestException):
+                    raise _to_connector_error(err.__context__) from err
+                # Otherwise MISP refused to return the user of the key. The
+                # status is only in the message: it can also be a wrong URL.
+                raise ProviderApiAuthenticationError(
+                    f"MISP refused the connection, check MISP_KEY and MISP_URL: {err}"
+                ) from err
+        return self._pymisp
+
+    def _search_with_retry(self, **params: Any) -> Any:
+        """Run a restSearch, retried with an exponential backoff on a transient error."""
+        for attempt in range(self._retry + 1):
+            try:
+                return self._client.search(**params)
+            except requests.exceptions.SSLError:
+                raise
+            except _TRANSIENT_ERRORS as err:
+                if attempt == self._retry:
+                    raise
+                delay = self._backoff.total_seconds() * 2**attempt
+                self._logger.warning(
+                    "MISP request failed, retrying",
+                    {
+                        "attempt": attempt + 1,
+                        "retry_in_seconds": delay,
+                        "error": str(err),
+                    },
+                )
+                time.sleep(delay)
 
     def _sanitize_user_id_in_tags(self, obj):
         """
@@ -146,7 +254,7 @@ class MISPClient:
                         f"MISP restSearch page {current_page}: "
                         f"{date_field_filter}={value!r} ({type(value).__name__})"
                     )
-                    results = self._client.search(
+                    results = self._search_with_retry(
                         controller="events",
                         return_format="json",
                         value=keyword,
@@ -163,10 +271,12 @@ class MISPClient:
                         **{date_field_filter: value},
                     )
                     if isinstance(results, dict) and results.get("errors"):
-                        status_code, error_message = results.get("errors")
-                        raise MISPClientError(
-                            error_message,
-                            {"status_code": status_code, "response": results},
+                        raise _to_response_error(results["errors"])
+                    # A page of events is a list, possibly empty
+                    if not isinstance(results, list):
+                        raise ProviderApiInvalidResponseError(
+                            f"MISP answered something else than a list of "
+                            f"events: {str(results)[:200]}"
                         )
                     return results
 
@@ -213,14 +323,17 @@ class MISPClient:
                         yield EventRestSearchListItem(**result)
                     except ValidationError as err:
                         event_id = result.get("Event", {}).get("id", "unknown")
-                        warn(
-                            f"MISP event data seems malformed, skipping it (event id = {event_id}). "
-                            f"Validation error: {err}",
-                            UserWarning,
-                            stacklevel=3,
+                        ErrorStore().record_error(
+                            DataConversionError(
+                                f"MISP event {event_id} is malformed, skipped: {err}"
+                            )
+                        )
+                        self._logger.warning(
+                            "MISP event is malformed, skipping it",
+                            {"event_id": event_id, "error": str(err)},
                         )
                         continue
 
                 current_page += 1
-            except PyMISPError as err:
-                raise MISPClientError(f"Error searching events in MISP: {err}") from err
+            except (PyMISPError, requests.exceptions.RequestException) as err:
+                raise _to_connector_error(err) from err

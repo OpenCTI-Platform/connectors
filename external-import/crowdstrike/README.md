@@ -3,6 +3,7 @@
 | Status | Date | Comment |
 |--------|------|---------|
 | Filigran Verified | -    | -       |
+| Error Observability | 2026-12-01 | Partial |
 
 The OpenCTI CrowdStrike connector can be used to import knowledge from the CrowdStrike
 Falcon platform. The connector leverages the Intel APIs to get information about

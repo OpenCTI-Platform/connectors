@@ -289,7 +289,8 @@ def test_process_message_marks_unreadable_rule_file_as_failed_work():
 
     connector.importers = [yara, working]
 
-    connector.process_message()
+    with pytest.raises(RuntimeError, match="importer\\(s\\) failed"):
+        connector.process_message()
 
     to_processed = connector.helper.api.work.to_processed
     assert to_processed.call_count == 2
