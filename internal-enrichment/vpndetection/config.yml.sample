@@ -13,4 +13,4 @@ connector:
 vpndetection:
   # api_key: 'ChangeMe' # Optional: a free key keeps the VPN flag (https://vpndetection.io/terms, https://vpndetection.io/privacy)
   # api_base_url: 'https://api.vpndetection.io'
-  # tlp_level: 'clear' # Available values: clear, white, green, amber, amber+strict, red
+  tlp_level: 'clear' # Available values: clear, white, green, amber, amber+strict, red
