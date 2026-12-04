@@ -33,7 +33,7 @@ def connector_settings() -> TestConnectorSettings:
     return TestConnectorSettings()
 
 
-def build_message(**certificate: Any) -> EnrichmentMessage:
+def build_message(from_playbook: bool = False, **certificate: Any) -> EnrichmentMessage:
     """Build the enrichment message of an X.509 certificate."""
     stix_entity = {
         "type": "x509-certificate",
@@ -50,6 +50,6 @@ def build_message(**certificate: Any) -> EnrichmentMessage:
             },
             "stix_entity": stix_entity,
             "stix_objects": [stix_entity],
-            "from_playbook": False,
+            "from_playbook": from_playbook,
         }
     )

@@ -103,6 +103,10 @@ Each source names algorithms its own way (`SHA256-RSA`, `sha256WithRSAEncryption
 `ec`, `id-ecPublicKey`, OIDs such as `1.2.840.10045.2.1`): the connector maps
 them all to one family before it decides.
 
-The certificate is sent back with its own id and the label alone, so OpenCTI
-adds the label to the stored certificate and changes nothing else. The
-connector sets no author and no marking on it.
+The connector sends back the certificate it received, unchanged, with the label
+added, so OpenCTI adds the label to the stored certificate and changes nothing
+else, and the next steps of a playbook get the full certificate.
+
+The connector has no author identity, on purpose: an author would replace the
+certificate's `created_by_ref`. connector-linter reports it (VC301, VC302); this
+is the expected exception for this connector.

@@ -4,21 +4,22 @@ The processor reads the algorithms already stored on the ``X509-Certificate``
 observable (``signature_algorithm`` and ``subject_public_key_algorithm``), so it
 labels certificates from every source, including the ones already in the
 platform. It makes no network call.
+
+The connector has no author identity, on purpose: it sends back the certificate
+it received, with the label added, and an author would replace the
+certificate's ``created_by_ref``. connector-linter reports it (VC301, VC302);
+this is the expected exception for this connector.
 """
 
-import json
+from copy import deepcopy
 from typing import Any
 
 from connector.quantum import is_quantum_vulnerable
 from connector.settings import ConnectorSettings
 from connectors_sdk import BaseEnrichmentProcessor, EnrichmentMessage
-from connectors_sdk.models import X509Certificate
 from pycti import STIX_EXT_OCTI_SCO
 
 QUANTUM_VULNERABLE_LABEL = "quantum-vulnerable"
-
-# The properties stix2 derives the id of an x509-certificate from.
-_ID_PROPERTIES = ("hashes", "serial_number")
 
 
 def _labels_of(stix_entity: Any) -> list[str]:
@@ -31,6 +32,14 @@ def _labels_of(stix_entity: Any) -> list[str]:
         *(getattr(stix_entity, "x_opencti_labels", None) or []),
         *(extension.get("labels") or []),
     ]
+
+
+def _with_label(labels: Any) -> list[str]:
+    """Return the labels with ``quantum-vulnerable`` appended once."""
+    current = list(labels or [])
+    if QUANTUM_VULNERABLE_LABEL not in current:
+        current.append(QUANTUM_VULNERABLE_LABEL)
+    return current
 
 
 class X509QuantumProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
@@ -71,10 +80,12 @@ class X509QuantumProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
     ) -> list[Any]:
         """Return the certificate with the label when it is quantum-vulnerable.
 
-        The certificate is sent back with the id of the entity and the label
-        alone: OpenCTI adds the label to the stored certificate. A post-quantum
-        certificate, or one whose algorithms are missing or unknown, gets
-        nothing.
+        The certificate received in the bundle is sent back as it is, with the
+        label added to ``x_opencti_labels`` and to the labels of the OpenCTI SCO
+        extension: every other property (issuer, subject, algorithms, markings,
+        author, existing labels) stays untouched, so the next steps of a
+        playbook get the full certificate. A post-quantum certificate, or one
+        whose algorithms are missing or unknown, gets nothing.
 
         Args:
             data: The algorithms returned by ``collect()``.
@@ -95,21 +106,19 @@ class X509QuantumProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             return []
 
         stix_entity = message.stix_entity
-        identifying = {
-            name: getattr(stix_entity, name)
-            for name in _ID_PROPERTIES
-            if getattr(stix_entity, name, None)
-        }
-        certificate = X509Certificate(
-            **identifying,
-            is_self_signed=getattr(stix_entity, "is_self_signed", None) or False,
-            labels=[QUANTUM_VULNERABLE_LABEL],
+        received = next(
+            (obj for obj in message.stix_objects if obj.get("id") == stix_entity.id),
+            None,
         )
-        stix_certificate: dict[str, Any] = json.loads(
-            certificate.to_stix2_object().serialize()
+        # Same id as the entity received: the bundle sends it in place of the
+        # received object, and OpenCTI adds the label to the stored certificate.
+        certificate: dict[str, Any] = deepcopy(
+            received if received is not None else stix_entity.model_dump()
         )
-        # Same id as the entity received (stix2 derives it from the same
-        # properties): the bundle sends it in place of the entity, and OpenCTI
-        # adds the label to the stored certificate.
-        stix_certificate["id"] = stix_entity.id
-        return [stix_certificate]
+        certificate["x_opencti_labels"] = _with_label(
+            certificate.get("x_opencti_labels")
+        )
+        extensions = certificate.setdefault("extensions", {})
+        octi_extension = extensions.setdefault(STIX_EXT_OCTI_SCO, {})
+        octi_extension["labels"] = _with_label(octi_extension.get("labels"))
+        return [certificate]
