@@ -2,7 +2,7 @@
 
 import itertools
 from datetime import datetime
-from typing import Any, List, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from kaspersky.client import KasperskyClient
 from kaspersky.importer import BaseImporter
@@ -72,6 +72,8 @@ class MasterYaraImporter(BaseImporter):
 
         yara = self._fetch_master_yara()
 
+        report_published_by_report = self._get_earliest_last_modified_dates(yara.rules)
+
         yara_rules = yara.rules
         yara_rule_count = len(yara_rules)
 
@@ -102,7 +104,8 @@ class MasterYaraImporter(BaseImporter):
         failed_count = 0
 
         for yara_rule_group in grouped_yara_rules:
-            result = self._process_yara_rule_group(yara_rule_group)
+            report_published = report_published_by_report.get(yara_rule_group[0])
+            result = self._process_yara_rule_group(yara_rule_group, report_published)
             if not result:
                 failed_count += 1
 
@@ -145,12 +148,32 @@ class MasterYaraImporter(BaseImporter):
             groups.append((key, list(group)))
         return groups
 
+    @staticmethod
+    def _get_earliest_last_modified_dates(
+        yara_rules: List[YaraRule],
+    ) -> Mapping[str, datetime]:
+        earliest_dates: Dict[str, datetime] = {}
+        for yara_rule in yara_rules:
+            last_modified = yara_rule.last_modified
+            if last_modified is None:
+                continue
+
+            report = yara_rule.report.strip() if yara_rule.report is not None else ""
+            current = earliest_dates.get(report)
+            if current is None or last_modified < current:
+                earliest_dates[report] = last_modified
+        return earliest_dates
+
     def _process_yara_rule_group(
-        self, yara_rule_group: Tuple[str, List[YaraRule]]
+        self,
+        yara_rule_group: Tuple[str, List[YaraRule]],
+        report_published: Optional[datetime],
     ) -> bool:
         self._info("Processing YARA rule group {0}...", yara_rule_group[0])
 
-        yara_rule_group_bundle = self._create_yara_rule_group_bundle(yara_rule_group)
+        yara_rule_group_bundle = self._create_yara_rule_group_bundle(
+            yara_rule_group, report_published
+        )
         if yara_rule_group_bundle is None:
             return False
 
@@ -162,7 +185,9 @@ class MasterYaraImporter(BaseImporter):
         return True
 
     def _create_yara_rule_group_bundle(
-        self, yara_rule_group: Tuple[str, List[YaraRule]]
+        self,
+        yara_rule_group: Tuple[str, List[YaraRule]],
+        report_published: Optional[datetime],
     ) -> Optional[Bundle]:
         author = self.author
         object_markings = [self.tlp_marking]
@@ -171,6 +196,15 @@ class MasterYaraImporter(BaseImporter):
         include_report = self.master_yara_include_report
         report_type = self.master_yara_report_type
         report_status = self.master_yara_report_status
+
+        if include_report and yara_rule_group[0] and report_published is None:
+            self.helper.connector_logger.warning(
+                "No report created for YARA rule group without a last modified date",
+                meta={
+                    "report": yara_rule_group[0],
+                    "rule_count": len(yara_rule_group[1]),
+                },
+            )
 
         bundle_builder = YaraRuleGroupBundleBuilder(
             yara_rule_group[0],
@@ -182,6 +216,7 @@ class MasterYaraImporter(BaseImporter):
             include_report,
             report_type,
             report_status,
+            report_published,
         )
 
         try:

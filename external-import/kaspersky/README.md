@@ -197,12 +197,18 @@ flowchart LR
 4. Links to associated publications as Reports
 5. Excludes indicator types listed in `master_ioc_excluded_ioc_indicator_types`
 
+Each Report is identified by the publication name and the earliest detection date of its IoCs in the Master IoC file, so later runs add new IoCs to the same Report, as long as that earliest date does not change (for example if old rows are dropped from the file).
+
 #### Master YARA Import
 
 1. Downloads Master YARA file (on specified weekday or every run)
 2. Parses YARA rules
 3. Creates YARA pattern Indicators
 4. Optionally includes related publication Reports
+
+Each Report is identified by the report name and the earliest `last_modified` date of the rules of that report in the Master YARA file, so later runs add new rules to the same Report, as long as that earliest date does not change (Kaspersky bumps `last_modified` when a rule is updated). A report whose rules have no `last_modified` date gets no Report (its rules are still imported).
+
+> **Note:** Master IoC and Master YARA Reports duplicated by earlier versions of the connector are not merged automatically. Merge them in OpenCTI.
 
 ### Relationships Created
 

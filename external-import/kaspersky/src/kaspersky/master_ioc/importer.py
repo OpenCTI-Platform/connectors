@@ -2,7 +2,7 @@
 
 import itertools
 from datetime import datetime
-from typing import Any, List, Mapping, Optional, Set, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 
 from kaspersky.client import KasperskyClient
 from kaspersky.importer import BaseImporter
@@ -77,6 +77,10 @@ class MasterIOCImporter(BaseImporter):
 
         openioc_csv = self._fetch_master_ioc()
 
+        report_published_by_publication = self._get_earliest_detection_dates(
+            openioc_csv.indicators
+        )
+
         indicators = openioc_csv.indicators
         indicator_count = len(indicators)
 
@@ -104,7 +108,8 @@ class MasterIOCImporter(BaseImporter):
         failed_count = 0
 
         for indicator_group in grouped_indicators:
-            result = self._process_indicator_group(indicator_group)
+            report_published = report_published_by_publication[indicator_group[0]]
+            result = self._process_indicator_group(indicator_group, report_published)
             if not result:
                 failed_count += 1
 
@@ -202,12 +207,29 @@ class MasterIOCImporter(BaseImporter):
             groups.append((key, list(group)))
         return groups
 
+    @staticmethod
+    def _get_earliest_detection_dates(
+        indicators: List[OpenIOCCSVIndicator],
+    ) -> Mapping[str, datetime]:
+        earliest_detection_dates: Dict[str, datetime] = {}
+        for indicator in indicators:
+            publication = indicator.publication
+            detection_date = indicator.detection_date
+            current = earliest_detection_dates.get(publication)
+            if current is None or detection_date < current:
+                earliest_detection_dates[publication] = detection_date
+        return earliest_detection_dates
+
     def _process_indicator_group(
-        self, indicator_group: Tuple[str, List[OpenIOCCSVIndicator]]
+        self,
+        indicator_group: Tuple[str, List[OpenIOCCSVIndicator]],
+        report_published: datetime,
     ) -> bool:
         self._info("Processing indicator group {0}...", indicator_group[0])
 
-        indicator_group_bundle = self._create_indicator_group_bundle(indicator_group)
+        indicator_group_bundle = self._create_indicator_group_bundle(
+            indicator_group, report_published
+        )
         if indicator_group_bundle is None:
             return False
 
@@ -220,7 +242,9 @@ class MasterIOCImporter(BaseImporter):
         return True
 
     def _create_indicator_group_bundle(
-        self, indicator_group: Tuple[str, List[OpenIOCCSVIndicator]]
+        self,
+        indicator_group: Tuple[str, List[OpenIOCCSVIndicator]],
+        report_published: datetime,
     ) -> Optional[Bundle]:
         author = self.author
         source_name = self._source_name()
@@ -242,6 +266,7 @@ class MasterIOCImporter(BaseImporter):
             confidence_level,
             report_type,
             report_status,
+            report_published,
         )
 
         try:
