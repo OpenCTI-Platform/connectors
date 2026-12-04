@@ -1,0 +1,57 @@
+{
+  "type": "intelligence-requirement-template",
+  "name": "Quantum-vulnerable cryptography exposure",
+  "version": "1.0",
+  "description": "Inventory and track the public certificates of the organisation that rely on classical public-key algorithms (RSA, ECDSA, ECDH, EdDSA, DSA, DH), which a cryptographically relevant quantum computer breaks, and the certificate authorities with an ECDSA P-256 key that browsers plan to distrust.",
+  "priority": "high",
+  "drivers": [
+    "NSA, Immediate Actions to Push Toward Post-Quantum (2 Dec 2026), step 1: inventory quantum-vulnerable cryptography",
+    "Chrome root program: planned distrust of ECDSA P-256 certificate authority keys from 15 Mar 2027",
+    "Harvest-now, decrypt-later collection against long-lived confidential traffic"
+  ],
+  "key_questions": [
+    "How many of our exposed certificates are quantum-vulnerable, and on which assets?",
+    "Which public-key and signature algorithms do they use (RSA, ECDSA, EdDSA, DSA, DH)?",
+    "Which of our certificates chain to a CA with an ECDSA P-256 key?",
+    "Which certificates expire after the planned post-quantum migration date and must be reissued with a post-quantum or hybrid algorithm?",
+    "Is the share of quantum-vulnerable certificates going down over time?"
+  ],
+  "collection": {
+    "connectors": [
+      {
+        "name": "Censys Enrichment",
+        "setting": "CENSYS_ENRICHMENT_QUANTUM_VULNERABILITY_LABELS=true",
+        "scope": ["IPv4-Addr", "IPv6-Addr", "Domain-Name", "X509-Certificate"],
+        "labels": ["quantum-vulnerable", "ecdsa-p256-ca"]
+      },
+      {
+        "name": "Shodan",
+        "setting": "SHODAN_QUANTUM_VULNERABILITY_LABELS=true",
+        "scope": ["IPv4-Addr"],
+        "labels": ["quantum-vulnerable"]
+      }
+    ],
+    "recommended_playbook": "Enrich every IPv4-Addr, IPv6-Addr and Domain-Name of the organisation's attack surface with Censys Enrichment and Shodan, weekly."
+  },
+  "observables": {
+    "entity_type": "X509-Certificate",
+    "filters": [
+      {"key": "objectLabel", "operator": "eq", "values": ["quantum-vulnerable"]},
+      {"key": "objectLabel", "operator": "eq", "values": ["ecdsa-p256-ca"]}
+    ],
+    "attributes": [
+      "subject_public_key_algorithm",
+      "signature_algorithm",
+      "validity_not_after",
+      "issuer",
+      "subject"
+    ]
+  },
+  "dashboard": "Quantum-vulnerable certificates",
+  "indicators_of_progress": [
+    "Count of certificates labelled quantum-vulnerable, by month",
+    "Count of certificates labelled ecdsa-p256-ca",
+    "Share of certificates with a post-quantum or hybrid algorithm"
+  ],
+  "review_cadence": "monthly"
+}
