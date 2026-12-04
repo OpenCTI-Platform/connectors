@@ -21,6 +21,7 @@
   "subscription_link": "https://promptintel.novahunting.ai",
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/promptintel",
   "manager_supported": true,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-promptintel",
   "container_type": "EXTERNAL_IMPORT"

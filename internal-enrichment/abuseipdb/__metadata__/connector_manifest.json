@@ -21,6 +21,7 @@
   "subscription_link": "https://www.abuseipdb.com/",
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/abuseipdb",
   "manager_supported": true,
+  "error_observability": true,
   "container_version": "rolling",
   "container_image": "opencti/connector-abuseipdb",
   "container_type": "INTERNAL_ENRICHMENT"
