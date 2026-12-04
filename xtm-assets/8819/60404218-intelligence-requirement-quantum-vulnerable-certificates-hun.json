@@ -1,0 +1,58 @@
+{
+  "type": "intelligence-requirement-template",
+  "name": "Quantum-vulnerable certificates: hunting and third-party exposure",
+  "version": "1.0",
+  "description": "Context enrichment on certificates seen in threat intelligence: flag the certificates of suppliers, third parties and threat infrastructure that rely on classical public-key algorithms (RSA, ECDSA, ECDH, EdDSA, DSA, DH), which a cryptographically relevant quantum computer breaks, and the certificate authorities with an ECDSA P-256 key that browsers plan to distrust. For hunting and supplier monitoring; not an inventory of the organisation's own certificates (OpenAEV and the XTM One outside lens cover that).",
+  "priority": "high",
+  "drivers": [
+    "NSA, Immediate Actions to Push Toward Post-Quantum (2 Dec 2026): supply-chain and third-party exposure to quantum-vulnerable cryptography",
+    "Chrome root program: planned distrust of ECDSA P-256 certificate authority keys from 15 Mar 2027",
+    "Harvest-now, decrypt-later collection against long-lived confidential traffic"
+  ],
+  "key_questions": [
+    "How many certificates of monitored suppliers and third parties are quantum-vulnerable, and on which of their hosts?",
+    "Which public-key and signature algorithms do they use (RSA, ECDSA, EdDSA, DSA, DH)?",
+    "Which supplier or threat-infrastructure certificates chain to a CA with an ECDSA P-256 key?",
+    "Which third-party certificates expire after the planned post-quantum migration date and are still classical (a supplier to follow up)?",
+    "Which certificates seen on threat infrastructure share keys, issuers or algorithms that help pivot during a hunt?",
+    "Is the share of quantum-vulnerable certificates among monitored suppliers going down over time?"
+  ],
+  "collection": {
+    "connectors": [
+      {
+        "name": "Censys Enrichment",
+        "setting": "CENSYS_ENRICHMENT_QUANTUM_VULNERABILITY_LABELS=true",
+        "scope": ["IPv4-Addr", "IPv6-Addr", "Domain-Name", "X509-Certificate"],
+        "labels": ["quantum-vulnerable", "ecdsa-p256-ca"]
+      },
+      {
+        "name": "Shodan",
+        "setting": "SHODAN_QUANTUM_VULNERABILITY_LABELS=true",
+        "scope": ["IPv4-Addr"],
+        "labels": ["quantum-vulnerable"]
+      }
+    ],
+    "recommended_playbook": "Enrich the IPv4-Addr, IPv6-Addr and Domain-Name observables of monitored suppliers and of threat infrastructure (from reports, indicators and hunts) with Censys Enrichment and Shodan."
+  },
+  "observables": {
+    "entity_type": "X509-Certificate",
+    "filters": [
+      {"key": "objectLabel", "operator": "eq", "values": ["quantum-vulnerable"]},
+      {"key": "objectLabel", "operator": "eq", "values": ["ecdsa-p256-ca"]}
+    ],
+    "attributes": [
+      "subject_public_key_algorithm",
+      "signature_algorithm",
+      "validity_not_after",
+      "issuer",
+      "subject"
+    ]
+  },
+  "dashboard": "Quantum-vulnerable certificates: hunting and third-party exposure",
+  "indicators_of_progress": [
+    "Count of supplier and threat-infrastructure certificates labelled quantum-vulnerable, by month",
+    "Count of certificates labelled ecdsa-p256-ca",
+    "Share of monitored supplier certificates with a post-quantum or hybrid algorithm"
+  ],
+  "review_cadence": "monthly"
+}
