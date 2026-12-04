@@ -1,3 +1,5 @@
+from unittest.mock import Mock
+
 import pytest
 
 from .common_fixtures import (  # noqa: F401 # pylint:disable=unused-import
@@ -183,3 +185,50 @@ class TestCrowdstrikeConnector(object):
         indicator = body["indicators"][0]
         assert indicator["action"] == "detect"
         assert indicator["mobile_action"] == "detect"
+
+    @pytest.mark.parametrize(
+        "method, search_result, api_call, message",
+        [
+            (
+                "create_indicator",
+                [],
+                "indicator_create",
+                "[API] IOC cannot be created in Crowdstrike, unsupported pattern",
+            ),
+            (
+                "update_indicator",
+                ["existing-ioc-id"],
+                "indicator_update",
+                "[API] IOC cannot be updated in Crowdstrike, unsupported pattern",
+            ),
+        ],
+    )
+    def test_unsupported_pattern_logs_warning(
+        self,
+        monkeypatch,
+        method: str,
+        search_result: list,
+        api_call: str,
+        message: str,
+    ) -> None:
+        """
+        Check that an unsupported pattern is skipped with a WARNING log
+        and no create or update call to Crowdstrike
+        """
+        helper = Mock()
+        cs = Mock()
+        cs.indicator_search.return_value = {
+            "status_code": 200,
+            "body": {"resources": search_result},
+        }
+        monkeypatch.setattr(self.mock_client, "helper", helper)
+        monkeypatch.setattr(self.mock_client, "cs", cs)
+
+        data = {"pattern": self.bad_pattern}
+        getattr(self.mock_client, method)(data)
+
+        getattr(cs, api_call).assert_not_called()
+        helper.connector_logger.warning.assert_called_once_with(
+            message,
+            {"ioc_value": "https://t.me/karl3on", "pattern": self.bad_pattern},
+        )
