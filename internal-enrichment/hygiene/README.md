@@ -10,9 +10,6 @@
 - [Installation](#installation)
   - [Requirements](#requirements)
 - [Configuration](#configuration)
-  - [OpenCTI Configuration](#opencti-configuration)
-  - [Base Connector Configuration](#base-connector-configuration)
-  - [Hygiene Configuration](#hygiene-configuration)
 - [Deployment](#deployment)
   - [Docker Deployment](#docker-deployment)
   - [Manual Deployment](#manual-deployment)
@@ -23,7 +20,7 @@
   - [Warning List Matching](#warning-lists-matching)
   - [Score Adjustment](#score-adjustment)
   - [Processing Details](#processing-details)
-- [Performance and Multi-threading](#performance-and-multi-threading)
+- [Performance](#performance)
 - [Debugging](#debugging)
 - [Additional Information](#additional-information)
 
@@ -54,7 +51,7 @@ The connector also works for Indicators based on these observable types.
 - OpenCTI Platform >= 6.0.0
 - Python packages:
   - tldextract
-  - pydantic-settings
+  - connectors-sdk
   - pycti
   - PyMISPWarningLists
 
@@ -62,32 +59,9 @@ The connector also works for Indicators based on these observable types.
 
 ## Configuration
 
-### OpenCTI Configuration
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-| Parameter | Docker envvar | Mandatory | Description |
-|-----------|---------------|-----------|-------------|
-| `opencti_url` | `OPENCTI_URL` | Yes | The URL of the OpenCTI platform |
-| `opencti_token` | `OPENCTI_TOKEN` | Yes | The default admin token configured in the OpenCTI platform |
-
-### Base Connector Configuration
-
-| Parameter | Docker envvar | Mandatory | Description |
-|-----------|---------------|-----------|-------------|
-| `connector_id` | `CONNECTOR_ID` | Yes | A valid arbitrary `UUIDv4` unique for this connector |
-| `connector_name` | `CONNECTOR_NAME` | Yes | The name of the connector instance |
-| `connector_scope` | `CONNECTOR_SCOPE` | Yes | Entity types to process |
-| `connector_auto` | `CONNECTOR_AUTO` | Yes | Enable/disable auto-enrichment |
-| `connector_log_level` | `CONNECTOR_LOG_LEVEL` | Yes | Log level (`debug`, `info`, `warn`, `error`) |
-
-### Hygiene Configuration
-
-| Parameter | Docker envvar | Mandatory | Description |
-|-----------|---------------|-----------|-------------|
-| `hygiene_max_workers` | `HYGIENE_MAX_WORKERS` | No | Number of parallel workers (default: 100) |
-| `hygiene_warninglists_slow_search` | `HYGIENE_WARNINGLISTS_SLOW_SEARCH` | No | Enable slow but thorough search |
-| `hygiene_label_color` | `HYGIENE_LABEL_COLOR` | No | Color for the hygiene label |
-| `hygiene_label` | `HYGIENE_LABEL` | No | Label name (default: hygiene) |
-| `hygiene_parent_label` | `HYGIENE_PARENT_LABEL` | No | Parent domain label name |
+> **Note:** `CONNECTOR_MAX_TLP` is listed there, but the connector does not check it yet.
 
 ---
 
@@ -107,7 +81,6 @@ services:
     environment:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
-      - HYGIENE_MAX_WORKERS=100
     restart: always
 ```
 
@@ -227,25 +200,15 @@ When an observable matches a warning list entry, the connector adjusts related i
 
 ---
 
-## Performance and Multi-threading
+## Performance
 
-The connector supports multi-threaded processing for significant performance improvements:
+The connector processes one message at a time, and waits for its result before it takes the next one.
 
-### Configuration
+It used to hand each message to a pool of worker threads and return right away. For pycti, a message is then done as soon as it is handed over: the work was marked as successful in OpenCTI before the enrichment ran, and the errors of the workers were never reported. A failure was only visible in the connector logs. Processing the message in the callback lets pycti report an error in OpenCTI, with its reason, and mark the work as failed.
 
-Set the number of parallel workers using `HYGIENE_MAX_WORKERS`:
-- Default: 100 workers
-- Range: 1-500 workers
-- Set to 1 for sequential processing
+To process more messages in parallel, run several instances of the connector with the same `CONNECTOR_ID`: they consume the same queue, and each message goes to one of them.
 
-### Features
-
-- **Parallel Processing**: Process up to 100 indicators/observables simultaneously
-- **Direct Thread Pool Submission**: Messages are immediately submitted to the thread pool
-- **Thread-safe Operations**: All warning list searches are protected with thread locks
-- **Automatic Resource Management**: ThreadPoolExecutor handles queueing and worker management
-- **Statistics Tracking**: Monitor processing rates, hits, errors, and average processing time
-- **Graceful Shutdown**: Properly handles shutdown signals and waits for active tasks
+`HYGIENE_MAX_WORKERS` is deprecated and ignored. It is still accepted, so existing configurations keep working, and a warning is logged at startup when it is set.
 
 ### Performance Metrics
 
@@ -254,14 +217,6 @@ The connector logs statistics every 100 processed messages:
 - Total warning list hits
 - Processing errors
 - Average processing time per message
-- Number of active tasks vs max workers
-
-### Architecture
-
-1. Main thread receives messages from RabbitMQ via OpenCTI helper
-2. Each message is immediately submitted to a ThreadPoolExecutor
-3. Thread pool handles all queuing and worker management
-4. Workers process messages in parallel, limited by max_workers setting
 
 ---
 
@@ -274,8 +229,7 @@ Enable debug logging by setting `CONNECTOR_LOG_LEVEL=debug` to see:
 - Processing statistics
 
 Common issues:
-- **Slow Processing**: Increase `HYGIENE_MAX_WORKERS` if processing is slow
-- **Memory Issues**: Reduce `HYGIENE_MAX_WORKERS` if memory usage is high
+- **Slow Processing**: Run several instances of the connector with the same `CONNECTOR_ID`
 - **Missing Matches**: Enable `HYGIENE_WARNINGLISTS_SLOW_SEARCH` for thorough matching
 
 ---
