@@ -86,6 +86,15 @@ class _CensysEnrichmentConfig(BaseConfigModel):
     token: SecretStr = Field(
         description="Censys API token.",
     )
+    quantum_vulnerability_labels: bool = Field(
+        default=False,
+        description=(
+            "Label X509 certificates whose public key or signature uses a "
+            "classical algorithm (RSA, ECDSA, ECDH, EdDSA, DSA, DH) "
+            "'quantum-vulnerable', and certificate authorities with an ECDSA "
+            "P-256 key 'ecdsa-p256-ca'."
+        ),
+    )
 
 
 class ConfigLoader(BaseConnectorSettings):

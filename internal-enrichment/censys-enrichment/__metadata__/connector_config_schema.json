@@ -86,6 +86,11 @@
       "format": "password",
       "type": "string",
       "writeOnly": true
+    },
+    "CENSYS_ENRICHMENT_QUANTUM_VULNERABILITY_LABELS": {
+      "default": false,
+      "description": "Label X509 certificates whose public key or signature uses a classical algorithm (RSA, ECDSA, ECDH, EdDSA, DSA, DH) 'quantum-vulnerable', and certificate authorities with an ECDSA P-256 key 'ecdsa-p256-ca'.",
+      "type": "boolean"
     }
   },
   "required": [

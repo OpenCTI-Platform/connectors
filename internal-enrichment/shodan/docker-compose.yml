@@ -16,4 +16,5 @@ services:
       #- SHODAN_IMPORT_SEARCH_RESULTS=true # Optional (default: true)
       #- SHODAN_CREATE_NOTE=true # Optional (default: true)
       #- SHODAN_USE_ISP_NAME_FOR_ASN=false # Optional (default: false)
+      #- SHODAN_QUANTUM_VULNERABILITY_LABELS=false # Optional (default: false)
     restart: always

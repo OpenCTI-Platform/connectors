@@ -7,6 +7,7 @@ from censys_platform import (
     HostDNS,
     Service,
 )
+from connectors_sdk.certificates import quantum_vulnerability_labels
 from connectors_sdk.models import (
     AdministrativeArea,
     AutonomousSystem,
@@ -35,6 +36,8 @@ class CensysStixBuilder:
         self.marking = TLPMarking(level=TLPLevel.CLEAR)
         self.common_props = {"author": self.author, "markings": [self.marking]}
         self.bundle: list[BaseObject] = []
+        # Off by default: CENSYS_ENRICHMENT_QUANTUM_VULNERABILITY_LABELS turns it on.
+        self.quantum_vulnerability_labels = False
 
     def reset(self) -> None:
         self.bundle = []
@@ -292,6 +295,28 @@ class CensysStixBuilder:
             cert.parsed.extensions.certificate_policies
         )
 
+    def _add_quantum_vulnerability_labels(
+        self, certificate: X509Certificate, cert: Certificate
+    ) -> None:
+        """Label a certificate that relies on a classical public-key algorithm."""
+        parsed = cert.parsed
+        key_info = parsed.subject_key_info if parsed else None
+        ecdsa = key_info.ecdsa if key_info else None
+        basic_constraints = (
+            parsed.extensions.basic_constraints
+            if parsed and parsed.extensions
+            else None
+        )
+        labels = quantum_vulnerability_labels(
+            signature_algorithm=certificate.signature_algorithm,
+            public_key_algorithm=certificate.subject_public_key_algorithm,
+            public_key_curve=ecdsa.curve if ecdsa else None,
+            public_key_size=ecdsa.length if ecdsa else None,
+            is_ca=basic_constraints.is_ca if basic_constraints else None,
+        )
+        if labels:
+            certificate.labels = labels
+
     def add_certificate(self, cert: Certificate | None) -> X509Certificate | None:
         # An X509Certificate observable is identified by its fingerprints. The
         # SDK model rejects empty ``hashes`` at serialization (stix2 raises
@@ -323,6 +348,10 @@ class CensysStixBuilder:
             self._add_certificate_parsed_fields(certificate=certificate, cert=cert)
             if cert.parsed.extensions:
                 self._add_certificate_extensions(certificate=certificate, cert=cert)
+            if self.quantum_vulnerability_labels:
+                self._add_quantum_vulnerability_labels(
+                    certificate=certificate, cert=cert
+                )
         self.bundle.append(certificate)
         return certificate
 

@@ -104,6 +104,11 @@
       "default": false,
       "description": "Use the ISP name for ASN name rather than AS+Number.",
       "type": "boolean"
+    },
+    "SHODAN_QUANTUM_VULNERABILITY_LABELS": {
+      "default": false,
+      "description": "Label X509 certificates whose public key or signature uses a classical algorithm (RSA, ECDSA, ECDH, EdDSA, DSA, DH) 'quantum-vulnerable'.",
+      "type": "boolean"
     }
   },
   "required": [

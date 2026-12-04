@@ -75,6 +75,7 @@ This connector enriches IPv4 observables and Shodan pattern indicators with comp
 | `shodan_max_bundle_size_mb` | `SHODAN_MAX_BUNDLE_SIZE_MB` | No | Maximum request/STIX bundle size in MiB for indicator search host enrichment (default: `40`). Keep below the OpenCTI platform HTTP body limit (`app:max_payload_body_size`: `50 MB` by default, or `10 MB` when `app:http:secure_by_default` is enabled) with headroom for `pycti` metadata (`granted_refs`) and the request envelope; applies in playbooks and when `CONNECTOR_QUEUE_PROTOCOL=api`. When the limit is reached, remaining hosts are cut and recorded in the summary note. |
 | `shodan_create_note` | `SHODAN_CREATE_NOTE` | No | Create note with facets for indicators |
 | `shodan_use_isp_name` | `SHODAN_USE_ISP_NAME` | No | Use ISP name for ASN |
+| `shodan_quantum_vulnerability_labels` | `SHODAN_QUANTUM_VULNERABILITY_LABELS` | No | Label X509 certificates that rely on a classical public-key algorithm `quantum-vulnerable` (default: false). See [Quantum-vulnerable certificates](#quantum-vulnerable-certificates) |
 
 ---
 
@@ -143,6 +144,10 @@ flowchart LR
     H --> J
     I --> J
 ```
+
+### Quantum-vulnerable certificates
+
+With `SHODAN_QUANTUM_VULNERABILITY_LABELS=true`, every X509 certificate the connector creates whose signature algorithm (`sig_alg`) or public key (`pubkey.type`) is RSA, ECDSA, ECDH, EdDSA (Ed25519, Ed448), DSA or DH gets the label `quantum-vulnerable`: a large enough quantum computer breaks these algorithms. A certificate that uses only post-quantum algorithms (ML-DSA, SLH-DSA, ML-KEM, FN-DSA) gets no label. Shodan reports neither the curve nor the basic constraints of a certificate, so the `ecdsa-p256-ca` label of the Censys connector is never set here. The algorithm names are normalised by `connectors_sdk.certificates`, shared with the Censys connector.
 
 ### Observable Enrichment
 

@@ -70,6 +70,16 @@ There are a number of configuration options, which are set either in `docker-com
 |-----------------|------------------------------------|-----------------------------------------|------------|-----------|--------------------------------------------------------------------|
 | Organisation ID | censys_enrichment.organisation_id  | `CENSYS_ENRICHMENT_ORGANISATION_ID`     |            | Yes       | Your Censys organisation ID for API authentication.                |
 | API Token       | censys_enrichment.token            | `CENSYS_ENRICHMENT_TOKEN`               |            | Yes       | Your Censys API token for authentication.                          |
+| Quantum labels  | censys_enrichment.quantum_vulnerability_labels | `CENSYS_ENRICHMENT_QUANTUM_VULNERABILITY_LABELS` | `false` | No | Label X509 certificates that rely on a classical public-key algorithm. See [Quantum-vulnerable certificates](#quantum-vulnerable-certificates). |
+
+### Quantum-vulnerable certificates
+
+With `CENSYS_ENRICHMENT_QUANTUM_VULNERABILITY_LABELS=true`, every X509 certificate the connector creates gets:
+
+- the label `quantum-vulnerable` when its signature algorithm or its public key is RSA, ECDSA, ECDH, EdDSA (Ed25519, Ed448), DSA or DH: a large enough quantum computer breaks these algorithms;
+- the label `ecdsa-p256-ca` as well when it is a certificate authority (basic constraints `cA`) with an ECDSA key on the P-256 curve.
+
+A certificate that uses only post-quantum algorithms (ML-DSA, SLH-DSA, ML-KEM, FN-DSA) gets no label. The algorithm names are normalised by `connectors_sdk.certificates`, shared with the Shodan connector.
 
 ## Deployment
 

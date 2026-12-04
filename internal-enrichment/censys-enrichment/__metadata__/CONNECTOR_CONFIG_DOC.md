@@ -17,3 +17,4 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | CONNECTOR_AUTO | `boolean` |  | boolean |  | `false` | Whether the connector should run automatically when an entity is created or updated. |
 | CONNECTOR_MAX_TLP | `string` |  | `clear` `white` `green` `amber` `amber+strict` `red` |  | `"amber"` | The highest TLP of the entities the connector is allowed to enrich. Entities marked with a higher TLP are skipped and never sent to the external source. |
 | CENSYS_ENRICHMENT_MAX_TLP | `string` |  | string | ⛔️ | `null` | Use CONNECTOR_MAX_TLP instead. |
+| CENSYS_ENRICHMENT_QUANTUM_VULNERABILITY_LABELS | `boolean` |  | boolean |  | `false` | Label X509 certificates whose public key or signature uses a classical algorithm (RSA, ECDSA, ECDH, EdDSA, DSA, DH) 'quantum-vulnerable', and certificate authorities with an ECDSA P-256 key 'ecdsa-p256-ca'. |

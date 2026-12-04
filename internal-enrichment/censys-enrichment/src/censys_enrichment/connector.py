@@ -78,6 +78,9 @@ class Connector:
     def _get_converter(self, entity_type: str) -> CensysConverter:
         converter = get_converter(entity_type=entity_type)
         converter.client = self.client
+        converter.builder.quantum_vulnerability_labels = (
+            self.config.censys_enrichment.quantum_vulnerability_labels
+        )
         return converter
 
     def _process(
