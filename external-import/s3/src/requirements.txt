@@ -1,4 +1,4 @@
-pycti==7.261127.0
+pycti==7.261204.1
 boto3
 botocore
 stix2==3.0.2
