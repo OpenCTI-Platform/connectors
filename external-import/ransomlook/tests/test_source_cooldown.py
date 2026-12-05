@@ -65,6 +65,90 @@ def test_429_persists_and_stops_subsequent_network():
     assert other._get("posts") == {}
 
 
+def test_supplied_naive_cooldown_deadline_is_rejected_without_staging():
+    c = client()
+    saved = []
+    c.on_cooldown = saved.append
+    previous = datetime.now(timezone.utc) + timedelta(minutes=5)
+    c.retry_not_before = previous
+    deadline = datetime(2026, 1, 1)
+
+    with pytest.raises(ValueError, match="timezone-aware"):
+        c._defer_source(response(503), "posts", deadline)
+
+    assert c.retry_not_before == previous
+    assert saved == []
+
+
+@pytest.mark.parametrize("retry_after", ["60", "Sat, 21 Nov 2026 12:01:00 GMT"])
+def test_retry_after_rejects_naive_reference_time(retry_after):
+    with pytest.raises(ValueError, match="reference time must be timezone-aware"):
+        module.RansomLookAPIClient._retry_after_deadline(
+            retry_after, datetime(2026, 11, 21, 12)
+        )
+
+
+def test_retry_after_accepts_aware_reference_time_with_offset():
+    now = datetime(2026, 11, 21, 7, tzinfo=timezone(timedelta(hours=-5)))
+    deadline = module.RansomLookAPIClient._retry_after_deadline("60", now)
+    assert deadline == now + timedelta(seconds=60)
+    assert deadline.utcoffset() is not None
+
+
+def test_supplied_aware_cooldown_deadline_is_normalized_to_utc():
+    c = client()
+    saved = []
+    c.on_cooldown = saved.append
+    deadline = (datetime.now(timezone.utc) + timedelta(minutes=5)).astimezone(
+        timezone(timedelta(hours=2))
+    )
+
+    with pytest.raises(module.RansomLookSourceDeferred) as deferred:
+        c._defer_source(response(503), "posts", deadline)
+
+    assert deferred.value.retry_source == "retry_after"
+    assert c.retry_not_before == deadline.astimezone(timezone.utc)
+    assert c.retry_not_before.tzinfo == timezone.utc
+    assert saved == [c.export_cooldown()]
+
+
+@pytest.mark.parametrize("source", ["explicit", "header", "default"])
+def test_repeated_deferral_does_not_shorten_cooldown(source):
+    c = client()
+    saved = []
+    c.on_cooldown = saved.append
+    now = datetime.now(timezone.utc)
+    previous = now + timedelta(hours=2)
+    c.retry_not_before = previous
+    headers = {"Retry-After": "60"} if source == "header" else None
+    deadline = now + timedelta(minutes=10) if source == "explicit" else None
+
+    with pytest.raises(module.RansomLookSourceDeferred) as deferred:
+        c._defer_source(response(429, headers=headers), "posts", deadline)
+
+    assert c.retry_not_before == previous
+    assert saved == [c.export_cooldown()]
+    assert previous.isoformat() in str(deferred.value)
+    assert deferred.value.retry_source == (
+        "default" if source == "default" else "retry_after"
+    )
+
+
+def test_repeated_deferral_can_extend_cooldown():
+    c = client()
+    saved = []
+    c.on_cooldown = saved.append
+    now = datetime.now(timezone.utc)
+    c.retry_not_before = now + timedelta(minutes=10)
+    later = now + timedelta(hours=2)
+
+    with pytest.raises(module.RansomLookSourceDeferred):
+        c._defer_source(response(503), "posts", later)
+
+    assert c.retry_not_before == later
+    assert saved == [c.export_cooldown()]
+
+
 def test_torrent_429_reports_standardized_category():
     c = client()
     c.session.get = MagicMock(return_value=response(429))
@@ -147,11 +231,181 @@ def test_retry_after_http_date_and_source_binding():
     assert other.retry_not_before is None
 
 
+@pytest.mark.parametrize("retry_after", ["60", "Sat, 21 Nov 2026 12:01:00 GMT"])
+def test_503_uses_one_clock_read_to_stage_deadline(monkeypatch, retry_after):
+    class Clock(datetime):
+        calls = 0
+
+        @classmethod
+        def now(cls, tz=None):
+            cls.calls += 1
+            current = datetime(2026, 11, 21, 12, tzinfo=timezone.utc)
+            return current if tz else current.replace(tzinfo=None)
+
+    monkeypatch.setattr(module, "datetime", Clock)
+    c = client()
+    c.session.get = MagicMock(
+        return_value=response(503, headers={"Retry-After": retry_after})
+    )
+    with pytest.raises(module.RansomLookSourceDeferred) as deferred:
+        c._get("posts")
+    assert deferred.value.retry_source == "retry_after"
+    assert c.retry_not_before == datetime(2026, 11, 21, 12, 1, tzinfo=timezone.utc)
+    assert Clock.calls == 1
+
+
+@pytest.mark.parametrize("header_format", ["seconds", "http_date"])
+def test_503_future_retry_after_defers_and_restores(header_format, monkeypatch):
+    from email.utils import format_datetime
+
+    class Clock(datetime):
+        current = datetime(2026, 11, 21, 12, tzinfo=timezone.utc)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.current if tz else cls.current.replace(tzinfo=None)
+
+    monkeypatch.setattr(module, "datetime", Clock)
+    monkeypatch.setattr(module.time, "sleep", lambda _delay: None)
+    c = client()
+    c.max_run_duration_seconds = 60
+    c.begin_run()
+    saved = []
+    c.on_cooldown = saved.append
+    deadline = Clock.current + timedelta(minutes=10)
+    header = (
+        "600" if header_format == "seconds" else format_datetime(deadline, usegmt=True)
+    )
+    reply = response(503, headers={"Retry-After": header})
+    c.session.get = MagicMock(return_value=reply)
+
+    with pytest.raises(module.RansomLookSourceDeferred) as deferred:
+        c._get("posts")
+    assert deferred.value.status_code == 503
+    assert deferred.value.retry_source == "retry_after"
+    assert c.retry_not_before == deadline
+    assert saved == [c.export_cooldown()]
+    reply.close.assert_called_once()
+
+    c.begin_run()
+    with pytest.raises(module.RansomLookSourceDeferred):
+        c._get("group/example")
+    assert c.session.get.call_count == 1
+
+    restored = client()
+    restored.restore_cooldown(saved[0])
+    restored.session.get = MagicMock(return_value=response(200))
+    with pytest.raises(module.RansomLookSourceDeferred):
+        restored._get("posts")
+    restored.session.get.assert_not_called()
+    Clock.current = deadline
+    assert restored._get("posts") == {}
+
+
+def test_final_503_attempt_honors_retry_after(monkeypatch):
+    c = client()
+    saved = []
+    c.on_cooldown = saved.append
+    monkeypatch.setattr(module.time, "sleep", lambda _delay: None)
+    final = response(503, headers={"Retry-After": "3600"})
+    c.session.get = MagicMock(side_effect=[response(500) for _ in range(4)] + [final])
+
+    with pytest.raises(module.RansomLookSourceDeferred) as deferred:
+        c._get("posts")
+    assert deferred.value.status_code == 503
+    assert c.request_attempts == 5
+    assert saved == [c.export_cooldown()]
+    final.close.assert_called_once()
+
+
 @pytest.mark.parametrize(
-    "retry_after", [None, "invalid", "-1", "Sat, 21 Nov 2026 12:00:00"]
+    "retry_after",
+    [
+        None,
+        "invalid",
+        "0",
+        "-1",
+        "Sat, 21 Nov 2026 11:59:00 GMT",
+    ],
 )
+def test_503_without_future_retry_after_uses_existing_backoff(monkeypatch, retry_after):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            current = datetime(2026, 11, 21, 12, tzinfo=timezone.utc)
+            return current if tz else current.replace(tzinfo=None)
+
+    monkeypatch.setattr(module, "datetime", Clock)
+    sleep = MagicMock()
+    monkeypatch.setattr(module.time, "sleep", sleep)
+    c = client()
+    headers = {} if retry_after is None else {"Retry-After": retry_after}
+    c.session.get = MagicMock(
+        side_effect=[response(503, headers=headers), response(200)]
+    )
+
+    assert c._get("posts") == {}
+    sleep.assert_called_once_with(1.0)
+    assert c.retry_not_before is None
+    assert c.request_attempts == 2
+
+
+@pytest.mark.parametrize("retry_after", ["315537897600", "999999999999999999999"])
+def test_503_oversized_retry_after_stops_at_run_deadline(monkeypatch, retry_after):
+    sleep = MagicMock()
+    monkeypatch.setattr(module.time, "sleep", sleep)
+    c = client()
+    c.session.get = MagicMock(
+        return_value=response(503, headers={"Retry-After": retry_after})
+    )
+
+    with pytest.raises(module.RansomLookCycleBudgetExhausted):
+        c._get("posts")
+    assert c.retry_not_before is None
+    c.session.get.assert_called_once()
+    sleep.assert_not_called()
+
+
+def test_503_cooldown_staging_failure_stops_run():
+    c = client()
+    c.on_cooldown = MagicMock(side_effect=RuntimeError("save failed"))
+    reply = response(503, headers={"Retry-After": "3600"})
+    c.session.get = MagicMock(return_value=reply)
+
+    with pytest.raises(module.RansomLookCooldownPersistenceError):
+        c._get("posts")
+    assert c.session.get.call_count == 1
+    reply.close.assert_called_once()
+
+
+def test_503_on_optional_endpoint_defers_the_source():
+    c = client()
+    c.session.get = MagicMock(return_value=response(503, headers={"Retry-After": "60"}))
+
+    with pytest.raises(module.RansomLookSourceDeferred) as deferred:
+        c._get("notes/group/example", optional_capability="notes")
+    assert deferred.value.status_code == 503
+    with pytest.raises(module.RansomLookSourceDeferred):
+        c._get("posts")
+    c.session.get.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "retry_after",
+    [
+        None,
+        "invalid",
+        "-1",
+        "315537897600",
+        "999999999999999999999",
+        "Sat, 21 Nov 2026 12:00:00",
+        "Sat, 21 Nov 2026 11:59:00 GMT",
+        "Sat, 21 Nov 2026 12:00:00 GMT",
+    ],
+)
+@pytest.mark.parametrize("status", [429, 403])
 def test_invalid_or_missing_retry_after_uses_one_hour_cooldown(
-    monkeypatch, retry_after
+    monkeypatch, retry_after, status
 ):
     class Clock(datetime):
         current = datetime(2026, 11, 21, 12, tzinfo=timezone.utc)
@@ -166,7 +420,7 @@ def test_invalid_or_missing_retry_after_uses_one_hour_cooldown(
     c.on_cooldown = saved.append
     headers = {} if retry_after is None else {"Retry-After": retry_after}
     c.session.get = MagicMock(
-        side_effect=[response(429, headers=headers), response(200)]
+        side_effect=[response(status, headers=headers), response(200)]
     )
     with pytest.raises(module.RansomLookSourceDeferred) as deferred:
         c._get("posts")
@@ -177,6 +431,31 @@ def test_invalid_or_missing_retry_after_uses_one_hour_cooldown(
         c._get("posts")
     assert c.session.get.call_count == 1
     Clock.current += timedelta(hours=1)
+    assert c._get("posts") == {}
+    assert c.session.get.call_count == 2
+
+
+@pytest.mark.parametrize("status", [429, 403])
+def test_zero_retry_after_stops_run_without_one_hour_cooldown(monkeypatch, status):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            current = datetime(2026, 11, 21, 12, tzinfo=timezone.utc)
+            return current if tz else current.replace(tzinfo=None)
+
+    monkeypatch.setattr(module, "datetime", Clock)
+    c = client()
+    saved = []
+    c.on_cooldown = saved.append
+    c.session.get = MagicMock(
+        side_effect=[response(status, headers={"Retry-After": "0"}), response(200)]
+    )
+    with pytest.raises(module.RansomLookSourceDeferred) as deferred:
+        c._get("posts")
+    assert deferred.value.retry_source == "retry_after"
+    assert c.retry_not_before == Clock.now(timezone.utc)
+    assert saved == [c.export_cooldown()]
+    assert c.session.get.call_count == 1
     assert c._get("posts") == {}
     assert c.session.get.call_count == 2
 
@@ -243,13 +522,16 @@ def test_cooldown_diagnostics_do_not_expose_unknown_paths():
     assert deferred.value.retry_source == "default"
 
 
-def test_failed_cooldown_staging_still_logs_source_status():
+@pytest.mark.parametrize(
+    "headers, retry_source", [({}, "default"), ({"Retry-After": "60"}, "retry_after")]
+)
+def test_failed_cooldown_staging_still_logs_source_status(headers, retry_source):
     c = client()
     c.helper.connector_logger = MagicMock(
         spec_set=["debug", "info", "warning", "error"]
     )
     c.on_cooldown = MagicMock(side_effect=RuntimeError("save failed"))
-    c.session.get = MagicMock(return_value=response(403))
+    c.session.get = MagicMock(return_value=response(403, headers=headers))
     with pytest.raises(module.RansomLookCooldownPersistenceError):
         c._get("posts")
     c.helper.connector_logger.error.assert_called_once_with(
@@ -258,7 +540,7 @@ def test_failed_cooldown_staging_still_logs_source_status():
             "status_code": 403,
             "endpoint": "posts",
             "retry_not_before": c.retry_not_before.isoformat(),
-            "retry_source": "default",
+            "retry_source": retry_source,
             "request_attempts": 1,
         },
     )
