@@ -3,6 +3,15 @@ import sys
 from unittest.mock import MagicMock
 
 import pytest
+from network_fixtures import (  # noqa: F401  # pylint: disable=unused-import
+    fake_internet,
+    local_server,
+    no_proxy_environment,
+    proxy_tls,
+    socks_proxy,
+    tls_upstream_proxy,
+    upstream_proxy,
+)
 
 sys.path.append(os.path.join(os.path.dirname(__file__), "..", "src"))
 
