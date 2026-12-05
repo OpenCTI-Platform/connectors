@@ -70,10 +70,12 @@ class CrowdstrikeClient:
     def _parse_indicator_pattern(pattern: str) -> str:
         """
         Parse the indicator pattern got from stream
+        Quotes are removed from the object path, so that file:hashes.'MD5'
+        and file:hashes.MD5 (both valid STIX) give the same result
         :param pattern: Pattern of IOC in string
         :return: String of pattern parsed
         """
-        return pattern.strip("[]").split(" ")[0]
+        return pattern.strip("[]").split(" ")[0].replace("'", "")
 
     @staticmethod
     def _extract_indicator_value(pattern: str) -> str:
@@ -92,12 +94,8 @@ class CrowdstrikeClient:
         """
         ioc_pattern_type = self._parse_indicator_pattern(pattern)
 
-        for obs_type in observable_type_mapper:
-            if obs_type == ioc_pattern_type:
-                return observable_type_mapper[obs_type]
-
-        # If OpenCTI observable type is not in Crowdstrike
-        return None
+        # None if the OpenCTI observable type is not supported by Crowdstrike
+        return observable_type_mapper.get(ioc_pattern_type)
 
     def _resolve_action(self, ioc_type: str) -> str:
         """
@@ -270,9 +268,9 @@ class CrowdstrikeClient:
                         {"ioc_value": ioc_value},
                     )
             else:
-                self.helper.connector_logger.info(
-                    "[API] IOC cannot be created in Crowdstrike",
-                    {"ioc_value": ioc_value},
+                self.helper.connector_logger.warning(
+                    "[API] IOC cannot be created in Crowdstrike, unsupported pattern",
+                    {"ioc_value": ioc_value, "pattern": data["pattern"]},
                 )
 
         elif self.config.permanent_delete is False:
@@ -318,9 +316,9 @@ class CrowdstrikeClient:
                         {"ioc_value": ioc_value},
                     )
             else:
-                self.helper.connector_logger.info(
-                    "[API] IOC cannot be updated in Crowdstrike",
-                    {"ioc_value": ioc_value},
+                self.helper.connector_logger.warning(
+                    "[API] IOC cannot be updated in Crowdstrike, unsupported pattern",
+                    {"ioc_value": ioc_value, "pattern": data["pattern"]},
                 )
 
         else:
