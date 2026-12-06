@@ -5,9 +5,9 @@ opencti:
 connector:
   # id: 'AA0852B9-D7BE-4C09-A4A8-B1FC202A6851'
   # name: 'MITRE ATLAS'
-  # scope: 'identity,attack-pattern,course-of-action,relationship,x-mitre-collection,x-mitre-matrix,x-mitre-tactic'
+  # scope: 'identity,attack-pattern,campaign,course-of-action,intrusion-set,malware,relationship,tool,x-mitre-collection,x-mitre-matrix,x-mitre-tactic'
   # log_level: 'error'
   # duration_period: P7D
 
 # mitre_atlas:
-  # url: 'https://raw.githubusercontent.com/mitre-atlas/atlas-navigator-data/main/dist/stix-atlas.json'
+  # url: 'https://github.com/mitre-atlas/atlas-data/releases/latest/download/stix-atlas.json'

@@ -19,7 +19,7 @@ from connectors_sdk import BaseConfigModel, ConfigValidationError
                     "duration_period": "P7D",
                 },
                 "mitre_atlas": {
-                    "url": "https://raw.githubusercontent.com/mitre-atlas/atlas-navigator-data/main/dist/stix-atlas.json",
+                    "url": "https://github.com/mitre-atlas/atlas-data/releases/latest/download/stix-atlas.json",
                 },
             },
             id="full_valid_settings_dict",
@@ -31,7 +31,7 @@ from connectors_sdk import BaseConfigModel, ConfigValidationError
                     "id": "connector-id",
                 },
                 "mitre_atlas": {
-                    "url": "https://raw.githubusercontent.com/mitre-atlas/atlas-navigator-data/main/dist/stix-atlas.json",
+                    "url": "https://github.com/mitre-atlas/atlas-data/releases/latest/download/stix-atlas.json",
                 },
             },
             id="minimal_valid_settings_dict",
@@ -78,7 +78,7 @@ def test_settings_should_accept_valid_input(settings_dict):
                     "duration_period": "P7D",
                 },
                 "mitre_atlas": {
-                    "url": "https://raw.githubusercontent.com/mitre-atlas/atlas-navigator-data/main/dist/stix-atlas.json",
+                    "url": "https://github.com/mitre-atlas/atlas-data/releases/latest/download/stix-atlas.json",
                 },
             },
             "opencti.token",
@@ -95,7 +95,7 @@ def test_settings_should_accept_valid_input(settings_dict):
                     "duration_period": "P7D",
                 },
                 "mitre_atlas": {
-                    "url": "https://raw.githubusercontent.com/mitre-atlas/atlas-navigator-data/main/dist/stix-atlas.json",
+                    "url": "https://github.com/mitre-atlas/atlas-data/releases/latest/download/stix-atlas.json",
                 },
             },
             "connector.id",
