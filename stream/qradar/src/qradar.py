@@ -13,6 +13,13 @@ import yaml
 from pycti import OpenCTIConnectorHelper, get_config_variable
 from stix_shifter.stix_translation import stix_translation
 
+HASH_ATTRIBUTE_TYPES = {
+    "file:hashes.MD5": "file-md5",
+    "file:hashes.SHA-1": "file-sha1",
+    "file:hashes.SHA-256": "file-sha256",
+    "file:hashes.SHA-512": "file-sha512",
+}
+
 
 def fix_loggers() -> None:
     logging.getLogger(
@@ -269,7 +276,9 @@ class QRadarConnector:
                 for result in results:
                     result_data = data.copy()
                     stix_value = result["value"]
-                    if result["attribute"] in [
+                    # The hash key may be written with or without quotes
+                    attribute = result["attribute"].replace("'", "")
+                    if attribute in [
                         "domain-name:value",
                         "hostname:value",
                         "ipv4-addr:value",
@@ -277,24 +286,12 @@ class QRadarConnector:
                         "url:value",
                         "email-addr:value",
                     ]:
-                        stix_type = result["attribute"].replace(":value", "")
+                        stix_type = attribute.replace(":value", "")
                         result_data["type"] = stix_type
                         result_data["value"] = stix_value
                         final_data.append(result_data)
-                    elif result["attribute"] == "file:hashes.MD5":
-                        result_data["type"] = "file-md5"
-                        result_data["value"] = stix_value
-                        final_data.append(result_data)
-                    elif result["attribute"] == "file:hashes.'SHA-1'":
-                        result_data["type"] = "file-sha1"
-                        result_data["value"] = stix_value
-                        final_data.append(result_data)
-                    elif result["attribute"] == "file:hashes.'SHA-256'":
-                        result_data["type"] = "file-sha256"
-                        result_data["value"] = stix_value
-                        final_data.append(result_data)
-                    elif result["attribute"] == "file:hashes.'SHA-512'":
-                        result_data["type"] = "file-sha512"
+                    elif attribute in HASH_ATTRIBUTE_TYPES:
+                        result_data["type"] = HASH_ATTRIBUTE_TYPES[attribute]
                         result_data["value"] = stix_value
                         final_data.append(result_data)
                 return final_data
