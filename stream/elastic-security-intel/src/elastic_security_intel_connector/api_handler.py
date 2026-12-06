@@ -637,32 +637,22 @@ class ElasticApiHandler:
                     threat_indicator["type"] = "file"
                     file_hashes = {}
 
-                    # Extract MD5
-                    md5_match = re.search(
-                        r"hashes\.MD5\s*=\s*['\"]([^'\"]+)['\"]", pattern
-                    )
-                    if md5_match:
-                        file_hashes["md5"] = md5_match.group(1)
-
-                    # Extract SHA1
-                    sha1_match = re.search(
-                        r"hashes\.(SHA1|'SHA-1')\s*=\s*['\"]([^'\"]+)['\"]", pattern
-                    )
-                    if sha1_match:
-                        file_hashes["sha1"] = sha1_match.group(2)
-
-                    # Extract SHA256
-                    sha256_match = re.search(
-                        r"hashes\.(SHA256|'SHA-256')\s*=\s*['\"]([^'\"]+)['\"]", pattern
-                    )
-                    if sha256_match:
-                        file_hashes["sha256"] = sha256_match.group(2)
+                    # Extract hashes. STIX allows the object path key with or
+                    # without quotes (hashes.MD5 / hashes.'MD5'), and the
+                    # hyphenated keys ('SHA-256') must be quoted.
+                    for hash_match in re.finditer(
+                        r"hashes\.'?(MD5|SHA-?1|SHA-?256|SHA-?512)'?\s*=\s*['\"]([^'\"]+)['\"]",
+                        pattern,
+                    ):
+                        algo = hash_match.group(1).replace("-", "").lower()
+                        file_hashes.setdefault(algo, hash_match.group(2))
 
                     if file_hashes:
                         threat_indicator["file"] = {"hash": file_hashes}
                         # Use first available hash as name
                         hash_name = (
                             file_hashes.get("sha256")
+                            or file_hashes.get("sha512")
                             or file_hashes.get("sha1")
                             or file_hashes.get("md5")
                         )
