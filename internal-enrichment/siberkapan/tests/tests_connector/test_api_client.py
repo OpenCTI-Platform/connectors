@@ -43,7 +43,7 @@ def test_get_ip_should_raise_api_errors(client):
             client.get_ip("192.0.2.1")
 
 
-def test_lookup_domain_should_send_the_value_as_query_parameter(client):
+def test_lookup_domain_should_send_the_hostname_as_query_parameter(client):
     response = {
         "host": "login.bad-example.test",
         "listed": True,
@@ -57,13 +57,12 @@ def test_lookup_domain_should_send_the_value_as_query_parameter(client):
                 "source": "siberkapan",
             }
         ],
-        "reference": "https://siberkapan.org/phishing-feed",
     }
     with patch.object(client, "_get", return_value=response) as get:
-        lookup = client.lookup_domain("https://login.bad-example.test/signin")
+        lookup = client.lookup_domain("login.bad-example.test")
 
     get.assert_called_once_with(
-        "/api/v1/domain", params={"q": "https://login.bad-example.test/signin"}
+        "/api/v1/domain", params={"q": "login.bad-example.test"}
     )
     assert isinstance(lookup, DomainLookup)
     assert lookup.matches[0].match == "parent"

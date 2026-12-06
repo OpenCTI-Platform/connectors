@@ -45,7 +45,6 @@ def lookup(*matches) -> DomainLookup:
             "host": "login.bad-example.test",
             "listed": bool(matches),
             "matches": list(matches),
-            "reference": "https://siberkapan.org/phishing-feed",
         }
     )
 

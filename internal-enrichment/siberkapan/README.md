@@ -108,7 +108,8 @@ SiberKapan data is public.
 The connector calls `GET /api/v1/ip/{ip}`. When the IP address is listed, the connector:
 
 - sets the score of the IP address to the SiberKapan threat score (0-100);
-- adds the observed attack types and the background noise class (`mass-scanning`, `focused` or `opportunistic`)
+- adds the observed attack types and the background noise class (`noise-mass-scanning`, `noise-focused` or
+  `noise-opportunistic`)
   as labels;
 - adds an external reference to the IP page on siberkapan.org;
 - creates the autonomous system of the IP address with a `belongs-to` relationship, unless
@@ -129,6 +130,8 @@ for `example.test` as a parent domain match.
 - **Parent domain match:** the connector creates the listed parent domain, with the same score and labels, and a
   `related-to` relationship from the enriched entity, unless `create_parent_domain` is `false`. The enriched entity
   itself is not changed.
+
+SiberKapan has no per-domain page, so domain matches get no external reference.
 
 An entity that is not listed is left unchanged. Not being listed does not mean that an entity is safe.
 

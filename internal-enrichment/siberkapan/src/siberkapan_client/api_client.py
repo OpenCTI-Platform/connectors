@@ -31,10 +31,13 @@ class SiberkapanClient(BaseClientApi):
         return IPRecord.model_validate(self._get(f"/api/v1/ip/{ip}"))
 
     def lookup_domain(self, value: str) -> DomainLookup:
-        """Look up a domain, a hostname or a URL in SiberKapan.
+        """Look up a domain name or a hostname in SiberKapan.
+
+        Never pass a full URL: extract its hostname first, so that credentials,
+        paths and query strings are not sent to SiberKapan.
 
         Args:
-            value: The domain, hostname or URL. For a URL, SiberKapan looks up its host.
+            value: The domain name or hostname.
 
         Returns:
             The lookup result, validated against `DomainLookup`.

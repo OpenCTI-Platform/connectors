@@ -62,6 +62,3 @@ class DomainLookup(BaseModel):
     host: str = Field(description="The host SiberKapan looked up.")
     listed: bool = Field(description="Whether at least one record matches.")
     matches: list[DomainMatch] = Field(description="The matching records.", default=[])
-    reference: str | None = Field(
-        description="URL of the SiberKapan phishing feed page.", default=None
-    )

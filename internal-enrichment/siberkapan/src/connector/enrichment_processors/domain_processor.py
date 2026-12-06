@@ -8,7 +8,6 @@ from connectors_sdk.models import (
     URL,
     BaseIdentifiedObject,
     DomainName,
-    ExternalReference,
     Hostname,
     OrganizationAuthor,
     Reference,
@@ -166,11 +165,6 @@ class DomainProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         if data is None:
             return []
 
-        external_references = (
-            [ExternalReference(source_name="SiberKapan", url=data.reference)]
-            if data.reference
-            else None
-        )
         exact = [m for m in data.matches if m.match == "exact"]
         parents = [m for m in data.matches if m.match != "exact"]
 
@@ -183,7 +177,6 @@ class DomainProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
                     value=message.stix_entity.value,  # same value, so same id
                     score=max_score(exact),
                     labels=match_labels(exact),
-                    external_references=external_references,
                 )
             )
 
@@ -194,7 +187,6 @@ class DomainProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
                     value=indicator,
                     score=max_score(group),
                     labels=match_labels(group),
-                    external_references=external_references,
                     author=self.author,
                     markings=[self.tlp_marking],
                 )

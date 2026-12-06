@@ -84,7 +84,7 @@ def test_transform_should_enrich_the_ip_and_create_its_autonomous_system(
     assert isinstance(enriched_ip, IPV4Address)
     assert enriched_ip.id == ipv4_message.stix_entity.id
     assert enriched_ip.score == 90
-    assert enriched_ip.labels == ["fail2ban_ban", "honeypot_ssh", "mass-scanning"]
+    assert enriched_ip.labels == ["fail2ban_ban", "honeypot_ssh", "noise-mass-scanning"]
     assert enriched_ip.external_references[0].url == RECORD.siberkapan_url
     assert enriched_ip.author is None
     assert enriched_ip.markings is None

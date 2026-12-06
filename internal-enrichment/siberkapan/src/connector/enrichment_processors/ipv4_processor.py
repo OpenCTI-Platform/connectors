@@ -16,9 +16,9 @@ from connectors_sdk.models.enums import TLPLevel
 from siberkapan_client import IPRecord, SiberkapanClient
 
 NOISE_LABELS = {
-    "mass": "mass-scanning",
-    "focused": "focused",
-    "opportunistic": "opportunistic",
+    "mass": "noise-mass-scanning",
+    "focused": "noise-focused",
+    "opportunistic": "noise-opportunistic",
 }
 
 
@@ -88,7 +88,9 @@ class IPv4Processor(BaseEnrichmentProcessor[ConnectorSettings]):
         labels = sorted(set(data.attack_types))
         if data.noise and data.noise.noise_class:
             labels.append(
-                NOISE_LABELS.get(data.noise.noise_class, data.noise.noise_class)
+                NOISE_LABELS.get(
+                    data.noise.noise_class, f"noise-{data.noise.noise_class}"
+                )
             )
 
         enriched_ip = IPV4Address(
