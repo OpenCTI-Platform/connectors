@@ -3,10 +3,12 @@
 from unittest.mock import MagicMock
 
 import pytest
+from conftest import build_message
 from connector.enrichment_processors import DomainProcessor
 from connector.enrichment_processors.domain_processor import (
     criticality_to_score,
     match_labels,
+    url_hostname,
 )
 from connectors_sdk import BaseEnrichmentProcessor
 from connectors_sdk.models import (
@@ -79,12 +81,39 @@ def test_match_labels():
     ]
 
 
-def test_collect_should_send_the_entity_value(processor, url_message):
+@pytest.mark.parametrize(
+    "url, hostname",
+    [
+        ("https://login.bad-example.test/signin", "login.bad-example.test"),
+        (
+            "https://user:secret@Login.Bad-Example.test:8443/a?token=abc#frag",
+            "login.bad-example.test",
+        ),
+        ("login.bad-example.test/signin?x=1", "login.bad-example.test"),
+        ("https:///no-host", None),
+        ("http://[::1", None),
+    ],
+)
+def test_url_hostname(url, hostname):
+    assert url_hostname(url) == hostname
+
+
+def test_collect_should_send_the_domain_value(processor, domain_message):
+    processor.client.lookup_domain.return_value = lookup(PARENT)
+    assert processor.collect(domain_message) == lookup(PARENT)
+    processor.client.lookup_domain.assert_called_once_with("login.bad-example.test")
+
+
+def test_collect_should_send_only_the_hostname_of_a_url(processor, url_message):
     processor.client.lookup_domain.return_value = lookup(PARENT)
     assert processor.collect(url_message) == lookup(PARENT)
-    processor.client.lookup_domain.assert_called_once_with(
-        "https://login.bad-example.test/signin"
-    )
+    processor.client.lookup_domain.assert_called_once_with("login.bad-example.test")
+
+
+def test_collect_should_skip_a_url_without_hostname(processor):
+    message = build_message(URL(value="https:///no-host"), "Url")
+    assert processor.collect(message) is None
+    processor.client.lookup_domain.assert_not_called()
 
 
 def test_collect_should_return_none_when_nothing_is_listed(processor, domain_message):

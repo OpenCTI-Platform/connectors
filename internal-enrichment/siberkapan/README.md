@@ -118,7 +118,8 @@ An IP address that is not listed (HTTP 404) is left unchanged.
 
 ### Domain names, hostnames and URLs
 
-The connector calls `GET /api/v1/domain?q={value}`. For a URL, SiberKapan looks up the host of the URL. A SiberKapan
+The connector calls `GET /api/v1/domain?q={value}`. For a URL, the connector extracts the hostname locally and sends
+only the hostname, never the full URL, so credentials, query strings and paths are not shared. A SiberKapan
 record can match the queried host **exactly**, or one of its **parent domains**: `login.example.test` matches a record
 for `example.test` as a parent domain match.
 

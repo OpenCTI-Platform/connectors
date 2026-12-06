@@ -1,5 +1,7 @@
 """Enrich domain names, hostnames and URLs with SiberKapan phishing and malware domain records."""
 
+from urllib.parse import urlsplit
+
 from connector.settings import ConnectorSettings
 from connectors_sdk import BaseEnrichmentProcessor, EnrichmentMessage
 from connectors_sdk.models import (
@@ -26,6 +28,28 @@ SOURCE_LABELS = {
     "siberkapan": "siberkapan-detection",
     "usom": "usom",
 }
+
+
+def url_hostname(url: str) -> str | None:
+    """Extract the hostname of a URL locally.
+
+    Only the hostname is sent to SiberKapan, never the full URL: a URL can hold
+    credentials, tokens in its query string or other sensitive data.
+
+    Args:
+        url: The URL.
+
+    Returns:
+        The lowercase hostname, or `None` if the URL has no valid hostname.
+    """
+    value = url.strip()
+    if "://" not in value:
+        value = "//" + value
+    try:
+        hostname = urlsplit(value).hostname
+    except ValueError:
+        return None
+    return hostname.rstrip(".").lower() if hostname else None
 
 
 def criticality_to_score(level: int | None) -> int | None:
@@ -99,7 +123,7 @@ class DomainProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         self.tlp_marking = TLPMarking(level=TLPLevel.CLEAR)
 
     def collect(self, message: EnrichmentMessage) -> DomainLookup | None:
-        """Look up the domain, hostname or URL in SiberKapan.
+        """Look up the domain, the hostname or the hostname of the URL in SiberKapan.
 
         Args:
             message: The enrichment message.
@@ -107,7 +131,17 @@ class DomainProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         Returns:
             The lookup result, or `None` if nothing is listed.
         """
-        lookup = self.client.lookup_domain(message.stix_entity.value)
+        value = message.stix_entity.value
+        if message.enrichment_entity.entity_type == "Url":
+            hostname = url_hostname(value)
+            if hostname is None:
+                self.logger.warning(
+                    "URL has no valid hostname, skipping",
+                    meta=message.to_log_metadata(),
+                )
+                return None
+            value = hostname
+        lookup = self.client.lookup_domain(value)
         if not lookup.listed or not lookup.matches:
             self.logger.info(
                 "Value not listed in SiberKapan",
