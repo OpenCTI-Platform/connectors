@@ -45,6 +45,22 @@ def test_connector_accepts_the_default_scope():
     assert connector.settings == settings
 
 
+def test_connector_accepts_the_catalog_default_scope_sent_as_json():
+    """A catalog deploy with default settings starts.
+
+    The array default of CONNECTOR_SCOPE may reach the connector as the JSON
+    string '["X509-Certificate"]'.
+    """
+    settings = build_settings({"scope": '["X509-Certificate"]'})
+
+    assert settings.connector.scope == ["X509-Certificate"]
+    connector = InternalEnrichmentConnector(
+        settings=settings, enrichment_processors=[X509QuantumProcessor()]
+    )
+
+    assert connector.settings == settings
+
+
 def test_connector_refuses_a_scope_without_processor():
     """A scope type that no processor handles stops the connector."""
     settings = build_settings({"scope": "X509-Certificate,IPv4-Addr"})
