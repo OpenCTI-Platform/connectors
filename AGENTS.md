@@ -377,9 +377,9 @@ from, not in the connector or the SDK that receives it.
   connector then crashes at startup and a legacy connector gets a broken
   scope silently.
 - Before changing a connector or `connectors-sdk` for a deployment bug,
-  reproduce it through the catalog UI and read the container environment
-  (`docker inspect <container>`, never print the token) to find which
-  component produced the value: the UI, the platform API or XTM Composer.
+  reproduce it through the catalog UI and inspect only the affected non-secret
+  environment variables (never dump the full `docker inspect` output) to find
+  which component produced the value: the UI, the platform API or XTM Composer.
   If only a direct API call triggers it, the fix belongs in OpenCTI or in
   the calling script. Open an issue there instead of patching the SDK.
 
