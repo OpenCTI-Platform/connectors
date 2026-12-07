@@ -22,13 +22,14 @@ can answer:
 "Every" matters: new elements **and** elements updated after they were first
 published (a report revised, an indicator revoked, a CVSS score changed).
 
-In code, the target is the `StixDataProvider` contract
-(`shared/stix_data_provider.py`):
+The most mature sources go one step further:
 
-```python
-poll_new_ids(cursor)  # which ids are new or changed since the cursor?
-extract(id)           # give me the data of this id
-```
+> **Give me only the ids of the elements that changed after date D, so I can
+> retrieve them separately.**
+
+This is the highest level of maturity because it gives a better separation
+of concerns and better retries: I know exactly what I can download, and I
+can handle errors and retry at the element level.
 
 ## The levels at a glance
 
