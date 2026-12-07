@@ -318,11 +318,16 @@ class YaraMasterImporter(BaseImporter):
         new_rule_name = new_rule.name
         indicator_id, current_rule = existing_rule
         if self._needs_updating(current_rule, new_rule):
-            updated = self._update_indicator_pattern(indicator_id, new_rule.rule)
+            # A rule renamed with another case (Crowdstrike_ to CrowdStrike_)
+            # also renames its Indicator.
+            new_name = new_rule_name if current_rule.name != new_rule_name else None
+            updated = self._update_indicator(indicator_id, new_rule.rule, new_name)
             if updated:
                 self._info("Rule '{0}' ({1}) updated", new_rule_name, indicator_id)
             else:
-                self._error("Rule '{0}' ({1}) not updated", new_rule_name, indicator_id)
+                self._warning(
+                    "Rule '{0}' ({1}) not updated", new_rule_name, indicator_id
+                )
             return updated
         else:
             self._info("Not updating rule '{0}' ({1})", new_rule_name, indicator_id)
@@ -370,7 +375,8 @@ class YaraMasterImporter(BaseImporter):
         return self.helper.api.indicator.read(filters=filters)
 
     def _needs_updating(self, current_rule: YaraRule, new_rule: YaraRule) -> bool:
-        if current_rule.name != new_rule.name:
+        # The name filter of OpenCTI ignores the case.
+        if current_rule.name.lower() != new_rule.name.lower():
             self._error(
                 "Current ({0}) and new ({1}) YARA rules names do no match",
                 current_rule.name,
@@ -389,13 +395,21 @@ class YaraMasterImporter(BaseImporter):
 
         return False
 
-    def _update_indicator_pattern(
-        self, indicator_id: str, new_indicator_pattern: str
+    def _update_indicator(
+        self, indicator_id: str, new_pattern: str, new_name: Optional[str]
     ) -> bool:
-        updated = self.helper.api.stix_domain_object.update_field(
-            id=indicator_id,
-            input={"key": self._KEY_INDICATOR_PATTERN, "value": new_indicator_pattern},
-        )
+        field_patch = [{"key": self._KEY_INDICATOR_PATTERN, "value": new_pattern}]
+        if new_name is not None:
+            field_patch.append({"key": "name", "value": new_name})
+        try:
+            updated = self.helper.api.stix_domain_object.update_field(
+                id=indicator_id, input=field_patch
+            )
+        except ValueError as err:
+            # OpenCTI rejects the update, for example as a duplicate: skip this
+            # rule so that the other rules are still processed.
+            self._warning("Indicator '{0}' update rejected: {1}", indicator_id, err)
+            return False
         if updated is None:
             return False
         return updated.get(self._KEY_ID) == indicator_id
