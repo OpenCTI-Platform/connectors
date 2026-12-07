@@ -91,6 +91,8 @@ def test_settings_should_apply_defaults():
     assert settings.connector.duration_period == timedelta(hours=1)
     assert str(settings.obstracts.base_url) == "https://api.obstracts.com/"
     assert settings.obstracts.api_key.get_secret_value() == "test-api-key"
+    assert settings.obstracts.include_dead is True
+    assert settings.obstracts.include_dormant is True
     assert settings.obstracts.feed_ids == []
     assert settings.obstracts.days_to_backfill == 7
 

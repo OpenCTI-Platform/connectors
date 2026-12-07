@@ -46,9 +46,17 @@ class ObstractsConfig(BaseConfigModel):
     feed_ids: ListFromString = Field(
         description=(
             "Comma-separated list of Obstracts feed IDs to import. "
-            "When empty, every feed the team is subscribed to is imported."
+            "When empty, all subscribed feeds matching the feed status settings are imported."
         ),
         default=[],
+    )
+    include_dead: bool = Field(
+        description="Include subscribed feeds that have permanently stopped publishing.",
+        default=True,
+    )
+    include_dormant: bool = Field(
+        description="Include subscribed feeds that have stopped posting and may resume.",
+        default=True,
     )
     days_to_backfill: int = Field(
         description=(

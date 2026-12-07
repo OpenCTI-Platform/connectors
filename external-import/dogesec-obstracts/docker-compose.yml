@@ -13,5 +13,7 @@ services:
       - OBSTRACTS_API_KEY=ChangeMe
       # - OBSTRACTS_BASE_URL=https://api.obstracts.com/
       # - OBSTRACTS_FEED_IDS= # comma separated feed ids, empty for every subscribed feed
+      # - OBSTRACTS_INCLUDE_DEAD=true
+      # - OBSTRACTS_INCLUDE_DORMANT=true
       # - OBSTRACTS_DAYS_TO_BACKFILL=7
     restart: always

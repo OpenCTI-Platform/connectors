@@ -118,7 +118,29 @@ def test_list_feeds_success(
     assert len(feeds) == 2
     assert feeds[0]["id"] == "feed-1"
     assert feeds[1]["id"] == "feed-2"
-    mock_session.get.assert_called()
+    mock_session.get.assert_called_once()
+    request_params = mock_session.get.call_args.kwargs["params"]
+    assert request_params["show_only_my_feeds"] == "true"
+    assert request_params["include_dead"] == "true"
+    assert request_params["include_dormant"] == "true"
+
+
+@pytest.mark.parametrize("disabled_status", ["DEAD", "DORMANT"])
+def test_list_feeds_can_exclude_each_inactive_status(
+    mock_session, mocked_helper, mock_config, monkeypatch, disabled_status
+):
+    monkeypatch.setenv(f"OBSTRACTS_INCLUDE_{disabled_status}", "false")
+    response = MagicMock()
+    response.json.return_value = {"total_results_count": 0, "feeds": []}
+    mock_session.get.return_value = response
+
+    assert ObstractsConnector().list_feeds() == []
+
+    request_params = mock_session.get.call_args.kwargs["params"]
+    assert request_params["show_only_my_feeds"] == "true"
+    for status in ("DEAD", "DORMANT"):
+        expected = "false" if status == disabled_status else "true"
+        assert request_params[f"include_{status.lower()}"] == expected
 
 
 @freezegun.freeze_time("2026-02-18T15:24:00Z")

@@ -70,11 +70,21 @@
     },
     "OBSTRACTS_FEED_IDS": {
       "default": [],
-      "description": "Comma-separated list of Obstracts feed IDs to import. When empty, every feed the team is subscribed to is imported.",
+      "description": "Comma-separated list of Obstracts feed IDs to import. When empty, all subscribed feeds matching the feed status settings are imported.",
       "items": {
         "type": "string"
       },
       "type": "array"
+    },
+    "OBSTRACTS_INCLUDE_DEAD": {
+      "default": true,
+      "description": "Include subscribed feeds that have permanently stopped publishing.",
+      "type": "boolean"
+    },
+    "OBSTRACTS_INCLUDE_DORMANT": {
+      "default": true,
+      "description": "Include subscribed feeds that have stopped posting and may resume.",
+      "type": "boolean"
     },
     "OBSTRACTS_DAYS_TO_BACKFILL": {
       "default": 7,

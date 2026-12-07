@@ -78,7 +78,9 @@ For more information regarding variables, please refer to [OpenCTI's documentati
 A few notes on the Obstracts-specific settings:
 
 - **API key** (`OBSTRACTS_API_KEY`): see [Generating an API Key](#generating-an-api-key) above.
-- **Feed IDs** (`OBSTRACTS_FEED_IDS`): it is recommended to leave this setting empty. When left blank, the connector downloads post content for all feeds your team is subscribed to in Obstracts. If you only want to ingest data from specific feeds, provide a comma-separated list of feed IDs instead (for example: `a0850464-c04e-42cc-9b4f-6e8094ad90ea,87295120-5ac0-4e91-907d-32f50cd50147`).
+- **Feed IDs** (`OBSTRACTS_FEED_IDS`): it is recommended to leave this setting empty. When left blank, the connector downloads post content for subscribed feeds that match the feed status settings. If you only want to ingest data from specific feeds, provide a comma-separated list of feed IDs instead (for example: `a0850464-c04e-42cc-9b4f-6e8094ad90ea,87295120-5ac0-4e91-907d-32f50cd50147`).
+- **Include dead feeds** (`OBSTRACTS_INCLUDE_DEAD`): include subscribed feeds that have permanently stopped publishing. Defaults to `true`.
+- **Include dormant feeds** (`OBSTRACTS_INCLUDE_DORMANT`): include subscribed feeds that have stopped posting and may resume. Defaults to `true`.
 - **Days to backfill** (`OBSTRACTS_DAYS_TO_BACKFILL`): number of days of historical data to import, based on the `created` value of the report. It applies to every feed that has not been imported yet, including feeds subscribed to later in Obstracts. The recommended maximum is `365`.
 - **Duration period** (`CONNECTOR_DURATION_PERIOD`): the connector polls Obstracts for new posts in your subscriptions at this interval. The recommended value is `PT1H`. It replaces the deprecated `OBSTRACTS_INTERVAL_HOURS`, which is still read (in hours) when `CONNECTOR_DURATION_PERIOD` is not set.
 
@@ -104,6 +106,8 @@ services:
       - OBSTRACTS_BASE_URL=https://api.obstracts.com/
       - OBSTRACTS_API_KEY=${OBSTRACTS_API_KEY}
       - OBSTRACTS_FEED_IDS=
+      - OBSTRACTS_INCLUDE_DEAD=true
+      - OBSTRACTS_INCLUDE_DORMANT=true
       - OBSTRACTS_DAYS_TO_BACKFILL=90
     restart: always
     depends_on:

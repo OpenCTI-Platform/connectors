@@ -36,7 +36,15 @@ class ObstractsConnector:
     def list_feeds(self):
         try:
             feeds = self.retrieve(
-                "v1/feeds/", list_key="feeds", params=dict(show_only_my_feeds="true")
+                "v1/feeds/",
+                list_key="feeds",
+                params={
+                    "show_only_my_feeds": "true",
+                    "include_dead": str(self.config.obstracts.include_dead).lower(),
+                    "include_dormant": str(
+                        self.config.obstracts.include_dormant
+                    ).lower(),
+                },
             )
             return [feed for feed in feeds]
         except Exception as e:
