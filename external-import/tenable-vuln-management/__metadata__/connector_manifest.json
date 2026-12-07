@@ -21,7 +21,7 @@
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/tenable-vuln-management",
   "manager_supported": true,
   "error_observability": false,
-  "container_version": "rolling",
+  "container_version": "7.261207.0",
   "container_image": "opencti/connector-tenable-vuln-management",
   "container_type": "EXTERNAL_IMPORT"
 }
