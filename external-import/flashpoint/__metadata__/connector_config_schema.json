@@ -186,6 +186,11 @@
       "format": "duration",
       "type": "string"
     },
+    "FLASHPOINT_INDICATOR_REQUIRE_ATTRIBUTION": {
+      "default": false,
+      "description": "Whether to keep only indicators with at least one 'malware:' or 'actor:' tag on their sightings, i.e. attributed to a malware family or a threat actor.",
+      "type": "boolean"
+    },
     "FLASHPOINT_INTERVAL": {
       "default": null,
       "deprecated": true,
