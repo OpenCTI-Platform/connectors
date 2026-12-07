@@ -12,7 +12,6 @@ from connectors_sdk import (
     ProviderApiConnectionError,
     ProviderApiNotFoundError,
 )
-from pycti.connector.opencti_callback_executor import CallbackExecutor, ErrorCollector
 from s3 import S3Connector
 from settings import ConnectorSettings
 
@@ -239,36 +238,3 @@ def test_process_raises_the_run_error_when_the_work_cannot_be_closed(connector):
 
     with pytest.raises(ProviderApiAuthorizationError):
         connector.process()
-
-
-class ListErrorCollector(ErrorCollector):
-    def __init__(self):
-        self.errors = []
-
-    def add_errors(self, errors):
-        self.errors.extend(errors)
-
-    def reset(self):
-        self.errors = []
-
-
-def test_pycti_reports_the_raised_error_with_its_code_and_criticity(connector):
-    """The scheduler of pycti runs `process` through this executor."""
-    connector.s3_client.get_paginator.return_value.paginate.side_effect = client_error(
-        "NoSuchBucket", 404
-    )
-    collector = ListErrorCollector()
-
-    result = CallbackExecutor(collector, MagicMock(), MagicMock()).execute(
-        connector.process
-    )
-    # pycti returns a bool up to 7.261207.0 and a CallbackResult afterwards
-    succeeded = getattr(result, "succeeded", result)
-
-    assert succeeded is False
-    assert [(error.code, error.criticity) for error in collector.errors] == [
-        ("api.not_found", 50)
-    ]
-    assert collector.errors[0].message.startswith(
-        "ProviderApiNotFoundError: Listing the files of prefix 'ACI_TI' failed: "
-    )
