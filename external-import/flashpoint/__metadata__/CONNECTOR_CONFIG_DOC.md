@@ -27,4 +27,5 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | FLASHPOINT_IMPORT_CCM_ALERTS | `boolean` |  | boolean |  | `false` | Whether to import Compromised Credentials Monitoring alerts or not. |
 | FLASHPOINT_FRESH_CCM_ALERTS_ONLY | `boolean` |  | boolean |  | `true` | Whether to import only fresh Compromised Credentials Monitoring alerts or all of them. |
 | FLASHPOINT_INDICATOR_TLP | `string` |  | `TLP:CLEAR` `TLP:GREEN` `TLP:AMBER` `TLP:AMBER+STRICT` `TLP:RED` |  | `"TLP:GREEN"` | TLP marking applied to imported indicators. |
+| FLASHPOINT_INDICATOR_EXCLUDE_TYPES | `array` |  | `ipv4` `ipv6` `domain` `url` `email` `file` `asn` `text` `extracted_config` |  | `[]` | Indicator types to skip, as a comma-separated list: ipv4, ipv6, domain, url, email, file, asn, text, extracted_config. Each type also covers its API aliases (e.g. 'file' covers md5, sha1 and sha256 indicators). Empty by default: no indicator is skipped. |
 | FLASHPOINT_INTERVAL | `integer` |  | integer | ⛔️ | `null` | Use CONNECTOR_DURATION_PERIOD instead. |
