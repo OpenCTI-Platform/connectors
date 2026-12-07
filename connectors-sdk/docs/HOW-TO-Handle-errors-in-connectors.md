@@ -130,6 +130,10 @@ The SDK only defines the errors connectors use. When none fits, propose a new er
 
     → Recording never raises: creating an error can never crash a connector.
 
+    → Creating a `ConnectorError` means the failure counts: it is reported to OpenCTI even if the connector handles it. Create the error only when you give up, never inside a retry loop. Retry first, and create the error once the retries are exhausted.
+
+    → Recording is shared by the whole process: there is one recording flag. It works because pycti runs one callback at a time (scheduled runs, enrichment messages and stream events). If a connector ran callbacks at the same time, they would empty each other's errors.
+
     → A subclass that overrides `__init__` must call `super().__init__()`, or its errors are not recorded.
 
 ## Example
