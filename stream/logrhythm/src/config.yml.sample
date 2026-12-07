@@ -1,28 +1,27 @@
 opencti:
   url: 'http://localhost'
-  token: 'opencti_token'
-  ssl_verify: false
+  token: 'ChangeMe'
+  # ssl_verify: false
 
 connector:
-  type: 'STREAM'
-  id: 'bddfd745-040a-4cc3-9ed9-f5bc751f272b'
+  id: 'ChangeMe'
   live_stream_id: 'ChangeMe' # ID of the live stream created in the OpenCTI UI
-  live_stream_listen_delete: true
-  live_stream_no_dependencies: true
-  name: 'Logrhythm'
-  scope: 'Logrhythm' # Reserved
-  log_level: 'info'
-  consumer_count: 5 # number of consumer/worker used to push data to splunk
+  # live_stream_listen_delete: true
+  # live_stream_no_dependencies: true
+  # name: 'Logrhythm'
+  # scope: 'logrhythm'
+  # log_level: 'error'
+  # consumer_count: 5 # number of consumer threads used to push data to LogRhythm
 
 logrhythm:
-  url: 'https://LRIP:8501/lr-admin-api'
-  token: 'TOKEN'
-  ssl_verify: false
-  list_name: 'prefix'
-  entity: "Entity Name" # Get identity name from LR console or API request to /identities/
-  ignore_types: 'label,marking-definition,identity,organization'
+  url: 'ChangeMe' # e.g. https://LRIP:8501/lr-admin-api
+  token: 'ChangeMe'
+  # ssl_verify: false
+  entity: 'ChangeMe' # Get identity name from LR console or API request to /identities/
+  # list_name: 'prefix'
+  # ignore_types: 'label,marking-definition,identity,organization'
 
-metrics:
-  enable: true # set to true to expose prometheus metrics
-  port: 9113 # port on which metrics should be exposed
-  addr: 0.0.0.0 # ip on which metrics should be exposed
+# metrics:
+#   enable: true # set to true to expose prometheus metrics
+#   port: 9113 # port on which metrics should be exposed
+#   addr: '0.0.0.0' # ip on which metrics should be exposed
