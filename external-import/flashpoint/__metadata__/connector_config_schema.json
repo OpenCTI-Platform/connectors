@@ -180,6 +180,12 @@
       "description": "Whether to keep indicators without a verdict when FLASHPOINT_INDICATOR_MIN_VERDICT is set. No effect otherwise.",
       "type": "boolean"
     },
+    "FLASHPOINT_INDICATOR_MAX_AGE": {
+      "default": null,
+      "description": "Skip indicators last seen longer ago than this ISO-8601 duration (e.g. 'P90D' for 90 days). The date is 'last_seen_at', or the date of the latest sighting when it is missing. Indicators without a date are kept. Not set by default: no indicator is skipped for its age.",
+      "format": "duration",
+      "type": "string"
+    },
     "FLASHPOINT_INTERVAL": {
       "default": null,
       "deprecated": true,
