@@ -276,6 +276,48 @@ def test_store_failure_does_not_break_error_creation(monkeypatch, caplog):
     assert isinstance(record.exc_info[1], RuntimeError)
 
 
+class _RaisingHandler(logging.Handler):
+    """A log handler whose `emit()` raises."""
+
+    def emit(self, record):
+        raise RuntimeError("handler is broken")
+
+
+class _RaisingFilter(logging.Filter):
+    """A log filter that raises."""
+
+    def filter(self, record):
+        raise RuntimeError("filter is broken")
+
+
+@pytest.mark.parametrize("failing_part", ["handler", "filter"])
+def test_logging_failure_does_not_break_error_creation(monkeypatch, failing_part):
+    """Test that a failing log handler or filter never replaces the created error."""
+
+    # Given a store whose recording fails
+    def fail(self, error):
+        raise RuntimeError("store is broken")
+
+    monkeypatch.setattr(ErrorStore, "record_error", fail)
+    # And a logger whose handler or filter raises
+    logger = logging.getLogger("connectors_sdk.exceptions.connector_errors")
+    failing = _RaisingHandler() if failing_part == "handler" else _RaisingFilter()
+    add, remove = (
+        (logger.addHandler, logger.removeHandler)
+        if failing_part == "handler"
+        else (logger.addFilter, logger.removeFilter)
+    )
+    add(failing)
+    try:
+        # When creating an error
+        error = DataConversionError("bad item")
+    finally:
+        remove(failing)
+    # Then the error should be created normally, without the logging error
+    assert str(error) == "bad item"
+    assert error.args == ("bad item",)
+
+
 def test_error_created_in_another_thread_while_recording_is_recorded():
     """Test that the recording flag is shared by the threads of the process."""
     # Given recording started in the main thread
