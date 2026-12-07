@@ -1,0 +1,287 @@
+schema_version: 4
+connector:
+  name: honeylabs
+  path: external-import/honeylabs
+  data_source: HoneyLabs honeypot sensors (TAXII 2.1 server, honeylabs.net)
+  provider_class: HoneylabsStixDataProvider
+  summary: >-
+    Polls one to four HoneyLabs TAXII 2.1 collections (attackers, exploiters,
+    cve-probers, malware-infrastructure) with `added_after` and imports their STIX
+    indicators (IPv4/IPv6 addresses, URLs, domains), letting OpenCTI create the
+    observables behind them.
+
+manifest:
+  title: HoneyLabs
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Infrastructure & Attack Surface Visibility]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: evidence-backed indicators / honeypot indicators
+    - type: ipv4-addr
+      as_stated: addresses that ran exploit or loader commands / addresses probing specific CVEs
+    - type: url
+      as_stated: loader and command-and-control URLs extracted from captured payloads
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    `GET {api_root}/collections/{alias}/objects/` with `added_after` and `limit`,
+    paged with the TAXII `more`/`next` envelope (or `added_after` reset to the
+    X-TAXII-Date-Added-Last header) (src/honeylabs_client/api_client.py:74-117),
+    returning full STIX indicators: a TAXII collection, incremental listing. The
+    `/collections/` listing (api_client.py:54-59) is defined but never called. The
+    TAXII per-object route (`/collections/{id}/objects/{object_id}/`) is not in the code.
+
+client:
+  library: requests
+  library_version: "requests~=2.33.0 (src/requirements.txt:3)"
+  wrapper: "src/honeylabs_client/api_client.py:32 (HoneyLabsTaxiiClient, subclass of connectors_sdk BaseClientApi)"
+  retries: "max_retries=3, backoff_factor=2.0 (api_client.py:34-36); BaseClientApi mounts urllib3 Retry on 408/429/500/502/503/504 (connectors-sdk client/base_client_api.py:114-117)"
+  timeouts: "60 s (api_client.py:35)"
+  rate_limiting: "none in code; Retry handles 429"
+  proxy: "none in code (requests honours HTTP(S)_PROXY environment variables)"
+  ssl_verification: "always on (BaseClientApi default ssl_verify=True, not exposed as a setting)"
+  references:
+    - "src/honeylabs_client/api_client.py:33-46"
+    - "src/honeylabs_client/api_client.py:61-72"
+
+authentication:
+  mechanism: basic
+  details: |
+    HTTP Basic with the fixed user `taxii` and HONEYLABS_API_KEY as password
+    ("Authorization: Basic base64(taxii:<key>)"), plus
+    "Accept: application/taxii+json;version=2.1" and a fixed User-Agent.
+  secret_settings: [HONEYLABS_API_KEY]
+  references:
+    - "src/honeylabs_client/api_client.py:37"
+    - "src/honeylabs_client/api_client.py:40-46"
+    - "src/connector/settings.py:57-61"
+
+licensing:
+  model: freemium
+  requires_account: true
+  requires_api_key: true
+  free_tier: |
+    Free account and API key: TAXII access with 7 days of history and the
+    `exploiters` and `malware-infrastructure` collections (`attackers` then carries
+    exploiters only). The connector works fully with it, with the default
+    import_since P7D.
+  paid_offer: |
+    Paid plans: 30 days of history and the `cve-probers` collection (403 on it
+    otherwise). No price or plan names found.
+  data_terms: |
+    Free for security research, asset inventory and defensive monitoring, including
+    inside a commercial organisation; attribution "HoneyLabs (https://honeylabs.net)"
+    required; redistribution in a product or paid service, or reselling the
+    indicators, requires a licence from HoneyLabs (vendor feed page).
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; description says CVE probers are "paid plans"; subscription_link https://honeylabs.net/dashboard?src=opencti'
+      reference: "__metadata__/connector_manifest.json:4"
+    - source: readme
+      statement: '"Accounts are free ... The free plan serves 7 days of history; paid plans serve 30 days and the cve-probers collection"; 403 on cve-probers when the plan does not include it'
+      reference: "README.md:42-43, README.md:104-106"
+    - source: settings
+      statement: '"Free keys are created at https://honeylabs.net/dashboard"; "The free plan serves 7 days of history, paid plans 30"'
+      reference: "src/connector/settings.py:57-61, src/connector/settings.py:75-80"
+    - source: vendor_page
+      statement: 'Feeds free for security research and defensive monitoring incl. commercial organisations; attribution required; redistribution/resale needs a licence; no paid plan or pricing described'
+      reference: https://honeylabs.net/feed/about
+  pricing_url: null
+  terms_url: https://honeylabs.net/feed/about
+  rationale: |
+    The manifest says Free, but the manifest itself, the README and the settings
+    all describe a free plan (7 days, no cve-probers) and paid plans (30 days,
+    cve-probers). That is a free tier plus paid unlock, hence freemium; the default
+    configuration runs entirely on the free tier.
+
+settings:
+  - name: HONEYLABS_API_KEY
+    default: null (required)
+    purpose: API key, HTTP Basic password (secret)
+    reference: "src/connector/settings.py:57-61"
+  - name: HONEYLABS_API_ROOT
+    default: https://honeylabs.net/taxii2/api/
+    purpose: TAXII 2.1 API root (base URL)
+    reference: "src/connector/settings.py:62-65"
+  - name: HONEYLABS_COLLECTIONS
+    default: attackers,malware-infrastructure
+    purpose: Collection aliases to poll, one processor each (attackers, exploiters, cve-probers, malware-infrastructure)
+    reference: "src/connector/settings.py:23, src/connector/settings.py:66-74, src/main.py:13-16"
+  - name: HONEYLABS_IMPORT_SINCE
+    default: P7D
+    purpose: First-run `added_after` (absolute or relative ISO 8601)
+    reference: "src/connector/settings.py:75-80, src/connector/data_processors/indicators_processor.py:82"
+  - name: HONEYLABS_PAGE_SIZE
+    default: "500 (1-1000)"
+    purpose: TAXII `limit`
+    reference: "src/connector/settings.py:81-86"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between runs (feeds refresh every 15 minutes)
+    reference: "src/connector/settings.py:46-51"
+  - name: HONEYLABS_CREATE_OBSERVABLES / HONEYLABS_TLP_LEVEL
+    default: true / clear
+    purpose: Transform only (x_opencti_create_observables flag, TLP marking)
+    reference: "src/connector/settings.py:87-95"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: GET
+      url: "{HONEYLABS_API_ROOT}/collections/{alias}/objects/"
+      parameters:
+        - "added_after: checkpoint or HONEYLABS_IMPORT_SINCE (RFC 3339, ms, UTC)"
+        - "limit: HONEYLABS_PAGE_SIZE"
+        - "next: TAXII cursor from the previous envelope"
+      pagination: cursor_token
+      purpose: Main data - indicators added to one collection since the checkpoint
+      access_pattern: incremental_listing
+      called_from:
+        - "src/connector/data_processors/indicators_processor.py:87-89"
+        - "src/honeylabs_client/api_client.py:74-117"
+      response:
+        format: taxii_envelope
+        description: |
+          TAXII 2.1 envelope {objects, more, next}; header X-TAXII-Date-Added-Last
+          (date_added of the last object) is read as the checkpoint. Only objects of
+          type `indicator` are kept and validated (id, name, pattern, pattern_type,
+          description, indicator_types, valid_from, valid_until, created, modified,
+          confidence, labels, kill_chain_phases, external_references). Indicators
+          whose pattern is not ipv4-addr / ipv6-addr / url / domain-name are skipped.
+        schema: |
+          {"more": true, "next": "abc",
+           "objects": [{"type": "indicator", "id": "indicator--...", "name": "1.2.3.4",
+                        "pattern": "[ipv4-addr:value = '1.2.3.4']", "pattern_type": "stix",
+                        "valid_from": "...", "created": "...", "modified": "...", "confidence": 60,
+                        "labels": ["..."], "external_references": [{"source_name": "HoneyLabs", "url": "..."}]}]}
+        existing_model: "src/honeylabs_client/models.py:30 (TaxiiIndicator), src/honeylabs_client/models.py:50 (TaxiiEnvelope)"
+      data_types:
+        - type: indicator
+          condition: pattern on ipv4-addr, ipv6-addr, url or domain-name
+          built_at: ["src/connector/data_processors/indicators_processor.py:142"]
+    - id: 2
+      method: GET
+      url: "{HONEYLABS_API_ROOT}/collections/"
+      parameters: []
+      pagination: none
+      purpose: List the TAXII collections (defined, never called)
+      access_pattern: auxiliary
+      called_from: ["src/honeylabs_client/api_client.py:54-59 (no caller)"]
+      response:
+        format: taxii_envelope
+        description: "{collections: [{id, title, alias, can_read}]}"
+        schema: null
+        existing_model: "src/honeylabs_client/models.py:12"
+      data_types: []
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: ipv4-addr
+    declared: true
+    produced: false
+    endpoints: []
+  - type: url
+    declared: true
+    produced: false
+    endpoints: []
+data_types_notes: |
+  The bundle only contains indicators (connectors_sdk Indicator,
+  indicators_processor.py:142). The IPv4 / IPv6 / URL / domain observables and the
+  based-on relationships described in the README (README.md:96-97) are not built by
+  the connector: it sets x_opencti_create_observables (create_observables,
+  indicators_processor.py:169; connectors-sdk models/indicator.py:125, 166) and the
+  OpenCTI platform creates them on ingestion. ipv6-addr and domain-name patterns are
+  accepted (indicators_processor.py:35-40) though not declared. The HoneyLabs
+  organization author and the TLP marking (indicators_processor.py:66-71, 98) are
+  left out.
+
+state:
+  stored: |
+    connectors_sdk ExternalImportConnectorState with one datetime per collection:
+    attackers_added_after, exploiters_added_after, cve_probers_added_after,
+    malware_infrastructure_added_after = X-TAXII-Date-Added-Last of the last page
+    imported (server date_added, not a STIX timestamp), updated page by page.
+  references:
+    - "src/connector/state.py:9-13"
+    - "src/connector/data_processors/indicators_processor.py:28-33"
+    - "src/connector/data_processors/indicators_processor.py:74-78"
+    - "src/connector/data_processors/indicators_processor.py:119-122"
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, datetime] (collection alias -> date_added of the last object)"
+    rationale: |
+      TAXII added_after filters on the server's date_added, which is what the
+      connector already stores per collection; one datetime per collection.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: "indicator `id` (STIX id, e.g. indicator--...), with the collection alias"
+    next_cursor: |
+      Per collection, the X-TAXII-Date-Added-Last header of the last page read
+      (max with the previous value).
+  extract:
+    endpoints: []
+    description: |
+      The listing already returns full STIX indicators; extract returns the record
+      cached during poll_new_ids. A TAXII per-object read
+      (`/collections/{alias}/objects/{id}/`) could be used instead, but it is not in
+      the code.
+  native_data_model: |
+    TaxiiIndicator (src/honeylabs_client/models.py:30), plus the collection alias.
+  contract_gaps:
+    - Several collections, each with its own cursor; `attackers` is the union of `exploiters` and `cve-probers`, so the same indicator may come from two configured collections.
+    - No per-id read in the code; extract must serve the records cached by the listing.
+    - The cursor is the server's date_added from a response header, not a field of the records, so it is a property of the page rather than of an id.
+
+documentation:
+  urls:
+    - url: https://honeylabs.net
+      found_in: "README.md:20"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://honeylabs.net/dashboard
+      found_in: "README.md:42"
+      reachable: not_checked
+      access: login
+      is_api_documentation: false
+    - url: https://honeylabs.net/taxii2/
+      found_in: "README.md:110"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+    - url: https://honeylabs.net/feed/about
+      found_in: "README.md:112"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://honeylabs.net/integrations/opencti
+      found_in: "src/honeylabs_client/api_client.py:24"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+  notes: |
+    https://honeylabs.net/taxii2/ is the TAXII server root (an API route), so it was
+    not fetched. The feed page documents the flat feeds and terms but not the TAXII
+    API; the server follows TAXII 2.1, so the OASIS TAXII 2.1 specification is the
+    reference.
+
+open_questions:
+  - Do the free-plan TAXII keys really reach both default collections, and does `attackers` return 403 or just exploiters on the free plan?
+  - Is `added_after` strictly exclusive on the HoneyLabs server (no re-delivery of the last object)?
+  - Are indicators updated in place (same id, new modified/valid_until) and re-delivered with a new date_added when activity continues?
+  - Does the server support the TAXII per-object route for extract?
+  - Exact paid plans and pricing are not published on the pages consulted.

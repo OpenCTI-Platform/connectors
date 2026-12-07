@@ -1,0 +1,315 @@
+schema_version: 4
+connector:
+  name: matrix
+  path: external-import/matrix
+  data_source: Matrix homeserver (Matrix client-server API, via matrix-nio)
+  provider_class: MatrixStixDataProvider
+  summary: >-
+    Logs a bot account into a Matrix homeserver, keeps a long-lived sync open and
+    turns every message / file event of every joined room (end-to-end-encrypted or
+    not) into a media-content observable linked to a channel SDO and an author
+    identity, with related-to relationships for thread replies and edits.
+
+manifest:
+  title: Matrix
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Other]
+  solution_categories: [Other]
+  declared_data_types:
+    - type: media-content
+      as_stated: "Stream Matrix room events into OpenCTI as STIX media-content observables / messages, attachments"
+    - type: identity
+      as_stated: authors
+    - type: relationship
+      as_stated: thread relationships
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    The only data-bearing call is the Matrix /sync long-poll driven by
+    AsyncClient.sync_forever (src/main.py:806). It is filtered on the server by an
+    opaque `since` token (next_batch) that matrix-nio persists in its SQLite store
+    (store_sync_tokens=True, src/main.py:199; store path src/main.py:180-186) and
+    returns full events, delivered to the _on_event callback (src/main.py:650,
+    registered src/main.py:800). It is a push-like stream rather than a scheduled
+    poll, but the token-based server-side filtering makes it an
+    incremental_listing with cursor_token pagination. Attachment downloads
+    (src/main.py:465) only enrich an event already received (auxiliary). The
+    Matrix API offers GET /rooms/{roomId}/event/{eventId}, but nothing in the
+    code calls or wraps it.
+
+client:
+  library: matrix-nio
+  library_version: "0.26.0 (src/requirements.txt:2), with python-olm~=3.2 for E2E (src/requirements.txt:10)"
+  wrapper: null
+  retries: "matrix-nio AsyncClientConfig max_limit_exceeded=0 and max_timeouts=0 (src/main.py:197-198): no retry by the library on 429 / timeouts (to be confirmed against matrix-nio semantics); the process exits after an unhandled error (src/main.py:831-840) and relies on docker restart: always (docker-compose.yml:28)"
+  timeouts: "none set by the connector; matrix-nio defaults (sync long-poll timeout default of sync_forever)"
+  rate_limiting: "none in the connector; see retries (max_limit_exceeded=0, src/main.py:197)"
+  proxy: "none configured (AsyncClient built without proxy, src/main.py:784-789)"
+  ssl_verification: "default of matrix-nio (no setting), src/main.py:784-789"
+  references: ["src/main.py:195-201", "src/main.py:784-806", "src/main.py:465"]
+
+authentication:
+  mechanism: other
+  details: |
+    Matrix password login (m.login.password) with MATRIX_USER_ID / MATRIX_PASSWORD
+    and device name MATRIX_DEVICE_NAME through AsyncClient.login
+    (src/main.py:791-795); the returned access token is then sent by matrix-nio as
+    a bearer token. Device keys are uploaded when needed for end-to-end
+    encryption (src/main.py:797-799).
+  secret_settings: [MATRIX_PASSWORD]
+  references: ["src/main.py:145-147", "src/main.py:791-799"]
+
+licensing:
+  model: self_hosted
+  requires_account: true
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Needs a Matrix bot account on the homeserver of the user's choice (MATRIX_SERVER) with read access to the rooms."
+      reference: "README.md:48-53"
+    - source: settings
+      statement: "MATRIX_SERVER is any homeserver URL; no vendor key or plan setting."
+      reference: "src/main.py:139-147"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The source is a Matrix homeserver chosen by the user (open protocol, usually
+    self-hosted or the organization's own), reached with a bot account of that
+    server. No data vendor license is involved, consistent with the manifest
+    "Free". The terms of the imported messages depend on the rooms and are not
+    stated.
+
+settings:
+  - name: MATRIX_SERVER
+    default: null
+    purpose: Homeserver URL (required)
+    reference: "src/main.py:139-141"
+  - name: MATRIX_USER_ID
+    default: null
+    purpose: Bot account user id (required)
+    reference: "src/main.py:142-144"
+  - name: MATRIX_PASSWORD
+    default: null
+    purpose: Bot account password (required, secret)
+    reference: "src/main.py:145-147"
+  - name: MATRIX_DEVICE_NAME
+    default: octi_bot
+    purpose: Device display name used at login
+    reference: "src/main.py:148-153"
+  - name: MATRIX_TLP
+    default: AMBER
+    purpose: Marking applied to every object (no effect on the calls)
+    reference: "src/main.py:154-164"
+  - name: MATRIX_STORE_PATH
+    default: "<src>/store"
+    purpose: matrix-nio SQLite store (sync token, device and room keys)
+    reference: "src/main.py:180-186"
+  - name: MATRIX_DEBUG
+    default: "false"
+    purpose: Turn matrix-nio loggers to DEBUG
+    reference: "src/main.py:165-179"
+
+endpoints:
+  count: 5
+  list:
+    - id: 1
+      method: POST
+      url: "{MATRIX_SERVER}/_matrix/client/v3/login"
+      parameters: [type=m.login.password, identifier.user=MATRIX_USER_ID, password=MATRIX_PASSWORD, initial_device_display_name=MATRIX_DEVICE_NAME]
+      pagination: none
+      purpose: Password login, obtains the access token and device id
+      access_pattern: auxiliary
+      called_from: ["src/main.py:791"]
+      response:
+        format: json
+        description: |
+          Login response (access_token, device_id, user_id), consumed by
+          matrix-nio only.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: POST
+      url: "{MATRIX_SERVER}/_matrix/client/v3/keys/upload"
+      parameters: [device_keys, one_time_keys]
+      pagination: none
+      purpose: Upload the device E2E keys when matrix-nio says it should
+      access_pattern: auxiliary
+      called_from: ["src/main.py:799"]
+      response:
+        format: json
+        description: |
+          one_time_key_counts; consumed by matrix-nio only.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 3
+      method: GET
+      url: "{MATRIX_SERVER}/_matrix/client/v3/sync"
+      parameters: [since (next_batch token kept in the matrix-nio store), full_state=true, timeout (long-poll)]
+      pagination: cursor_token
+      purpose: Long-poll of new room events of every joined room (sync_forever)
+      access_pattern: incremental_listing
+      called_from: ["src/main.py:806"]
+      response:
+        format: json
+        description: |
+          Matrix sync response (rooms.join.<room_id>.timeline.events, to_device,
+          device_lists, next_batch). matrix-nio decrypts m.room.encrypted events
+          and dispatches typed events to _on_event (src/main.py:650). Fields read
+          per event: event_id, sender, server_timestamp, body, url (mxc),
+          source.content (m.relates_to rel_type m.thread / m.replace, event_id,
+          m.new_content, file.key.k, file.hashes.sha256, file.iv, info.mimetype);
+          per room: room_id, display_name.
+        schema: null
+        existing_model: "matrix-nio event classes (RoomMessageText, RoomEncryptedFile...), src/main.py:77-96"
+      data_types:
+        - type: media-content
+          condition: "text / notice events always; file events only when the attachment download (and decryption) succeeds"
+          built_at: ["src/main.py:594", "src/main.py:706", "src/main.py:721", "src/main.py:734"]
+        - type: channel
+          condition: once per room per connector lifetime (in-memory cache)
+          built_at: ["src/main.py:507"]
+        - type: identity
+          condition: once per sender per connector lifetime (in-memory cache)
+          built_at: ["src/main.py:540"]
+        - type: relationship
+          condition: "always media-content related-to channel; plus related-to thread root (m.thread) and related-to edited post (m.replace)"
+          built_at: ["src/main.py:605", "src/main.py:758-774"]
+    - id: 4
+      method: GET
+      url: "{MATRIX_SERVER}/_matrix/media/v3/download/{server_name}/{media_id}"
+      parameters: [mxc URI of the event (event.url)]
+      pagination: none
+      purpose: Download an attachment of an event already received (decrypted locally when encrypted)
+      access_pattern: auxiliary
+      called_from: ["src/main.py:465", "src/main.py:615", "src/main.py:640"]
+      response:
+        format: binary
+        description: |
+          Raw (or AES-CTR encrypted) file bytes; base64-encoded into
+          x_opencti_files of the media-content (src/main.py:620-636, 643-648).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: media-content
+          condition: "file events; the attachment is a property (x_opencti_files) of the media-content built from endpoint 3"
+          built_at: ["src/main.py:721", "src/main.py:734"]
+    - id: 5
+      method: POST
+      url: "{MATRIX_SERVER}/_matrix/client/v3/keys/query, /keys/claim, /sendToDevice/..."
+      parameters: []
+      pagination: none
+      purpose: "E2E key management performed implicitly by matrix-nio inside sync_forever (not visible in the connector code)"
+      access_pattern: auxiliary
+      called_from: ["src/main.py:806"]
+      response:
+        format: json
+        description: |
+          Device / one-time keys, consumed by matrix-nio's olm machine only.
+        schema: null
+        existing_model: null
+      data_types: []
+
+data_types:
+  - type: media-content
+    declared: true
+    produced: true
+    endpoints: [3, 4]
+  - type: identity
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: relationship
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: channel
+    declared: false
+    produced: true
+    endpoints: [3]
+data_types_notes: |
+  The manifest does not name the channel SDO built for every room
+  (src/main.py:507), although it says messages come "from every joined room"; the
+  README does list it (README.md:11). "Attachments" are not a separate type: they
+  are x_opencti_files on the media-content (src/main.py:592-593). The configured
+  marking-definition is prepended to every bundle (src/main.py:384) and is left
+  out here. Edits (m.replace) produce their own media-content plus a related-to
+  toward the original post (src/main.py:688-704, 765-774).
+
+state:
+  stored: |
+    No OpenCTI connector state (helper.get_state/set_state are never called,
+    src/main.py:362-368). The position is the Matrix sync token (next_batch)
+    persisted by matrix-nio in its SQLite store under MATRIX_STORE_PATH
+    (store_sync_tokens=True, src/main.py:199), together with device and room keys.
+    Channel / author ids already emitted are cached in memory only
+    (src/main.py:226-227).
+  references: ["src/main.py:180-186", "src/main.py:195-201", "src/main.py:362-368"]
+
+stix_data_provider:
+  cursor:
+    type: "str (opaque Matrix sync next_batch token)"
+    rationale: |
+      The homeserver filters /sync with the opaque since token and returns the
+      next_batch token to resume from; this is the native position of the source
+      (today kept by matrix-nio, src/main.py:199). A datetime cannot be used:
+      /sync has no time filter.
+  poll_new_ids:
+    endpoints: [3]
+    id_field: "room_id + event_id (e.g. '!room:server|$event')"
+    next_cursor: |
+      next_batch of the /sync response. On the first run (cursor None), a sync
+      without since returns only the recent, limited timeline of each joined
+      room.
+  extract:
+    endpoints: [4]
+    description: |
+      The sync response already carries the full (decrypted) event; extract would
+      return the event kept from the poll and download / decrypt its attachment
+      (endpoint 4). A true per-id fetch would need GET
+      /_matrix/client/v3/rooms/{roomId}/event/{eventId}, not used in the code, and
+      then local decryption with the olm session of the device.
+  native_data_model: |
+    MatrixEvent(room_id, room_display_name, event_id, sender, server_timestamp,
+    event_type (text / notice / file / encrypted_file), body, relates_to
+    (rel_type, event_id), is_edit, attachment: Optional[(name, mime_type,
+    bytes_b64)]).
+  contract_gaps:
+    - "Push / long-poll model: sync_forever runs continuously with an async callback (src/main.py:800-806), not a scheduled poll; poll_new_ids would have to run one bounded /sync per call."
+    - "End-to-end decryption is stateful: it needs the matrix-nio client, its olm machine and SQLite key store, plus implicit key exchange calls (endpoint 5); extract cannot be a stateless per-id fetch."
+    - "Ids are only unique per room (event_id is global in practice, but GET by id needs room_id): the id must combine room_id and event_id."
+    - "No per-event lookup in the code; extract has to reuse data returned by the sync."
+    - "Login with password at every start (src/main.py:791-795) without a stored device id."
+
+documentation:
+  urls:
+    - url: https://pypi.org/project/matrix-nio/
+      found_in: "README.md:18"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No link to the Matrix client-server specification in the connector. The
+    endpoint paths above come from the matrix-nio calls (login, keys_upload,
+    sync_forever, download), not from the connector code.
+
+open_questions:
+  - "Possible bug: login with password at every start without a device_id (src/main.py:791-795) may register a new device each restart; matrix-nio names its store per device, so the persisted sync token and room keys may not be reused (backlog gaps, old encrypted messages undecryptable). To verify with matrix-nio 0.26."
+  - "Possible bug: max_limit_exceeded=0 and max_timeouts=0 (src/main.py:197-198) may make matrix-nio give up on the first 429 or timeout, ending sync_forever and the process (src/main.py:831-840). Check the matrix-nio semantics of 0."
+  - What the first sync (no token) imports: only the limited recent timeline of each room; is backfilling history (GET /rooms/{id}/messages) expected?
+  - "Exact API version paths (r0 / v3, /_matrix/client/v1/media vs /_matrix/media/v3) used by matrix-nio 0.26 against the targeted homeservers."

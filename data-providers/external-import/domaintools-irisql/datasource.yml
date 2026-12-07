@@ -1,0 +1,250 @@
+schema_version: 4
+connector:
+  name: domaintools-irisql
+  path: external-import/domaintools-irisql
+  data_source: DomainTools Iris Investigate (IrisQL search, api.domaintools.com/v1/iris-investigate)
+  provider_class: DomaintoolsIrisqlStixDataProvider
+  summary: >-
+    Runs a user-defined IrisQL query against the DomainTools Iris Investigate API on each
+    run and imports each matching domain as a domain-name observable (risk score and
+    component labels) with its IPs, MX/NS hosts and their IPs, and WHOIS/SOA/SSL e-mail
+    addresses, linked by relationships, optionally with the raw record as a note.
+
+manifest:
+  title: DomainTools IrisQL
+  deprecated: false
+  deprecation_note: null
+  license_type: null
+  use_cases: [Infrastructure & Attack Surface Visibility, Adversary & Campaign Insights]
+  solution_categories: [Enrichment & Reputation]
+  declared_data_types: []
+  # description and short_description are both "Import DomainTools IrisQL"
+  # (__metadata__/connector_manifest.json:4-5): no data type is named.
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    A single search operation: POST {DOMAINTOOLS_API_BASE_URL} with the IrisQL query as
+    text/plain body (src/client/api_client.py:21, :36, :65), paged with the opaque
+    `position` token while `has_more_results` is true (src/client/api_client.py:64-80),
+    returning full domain records. The server-side filter is the user's query itself:
+    the time window is a relative clause inside DOMAINTOOLS_IRIS_QL (e.g. `first_seen
+    within "the last 3 hour"`, README.md:66-72); the connector injects no "since" value
+    from its state (src/connector/connector.py:85). It is therefore a search listing
+    whose window is not driven by a cursor. Iris Investigate can look a domain up, but no
+    such call or parameter exists in the code.
+
+client:
+  library: requests
+  library_version: unknown (unpinned in src/requirements.txt:3)
+  wrapper: "src/client/api_client.py:6"
+  retries: "none; RequestException logged and None returned (src/client/api_client.py:44-49); any exception in the paging loop returns [] (src/client/api_client.py:91-93)"
+  timeouts: "none (session.post without timeout, src/client/api_client.py:36)"
+  rate_limiting: none
+  proxy: "none explicit (requests honours HTTP(S)_PROXY environment variables)"
+  ssl_verification: "default (verify=True), not configurable"
+  references: ["src/client/api_client.py:22-23", "src/client/api_client.py:36"]
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    Header `x-api-key: <DOMAINTOOLS_API_KEY>` on the requests.Session, with
+    Content-Type text/plain (src/client/api_client.py:21-23). Query parameters
+    app_partner=OpenCTI, app_name=IrisQL, app_version=1.0 on every call
+    (src/client/api_client.py:31-33).
+  secret_settings: [DOMAINTOOLS_API_KEY]
+  references: ["src/client/api_client.py:21", "src/connector/settings.py:46", "src/connector/connector.py:64"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: DomainTools Iris Investigate API (commercial product; enterprise pricing on demo request)
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: "license_type is null, subscription_link is null"
+      reference: "__metadata__/connector_manifest.json:10"
+    - source: readme
+      statement: "Requires a DomainTools API credential"
+      reference: "README.md:32"
+    - source: settings
+      statement: "DOMAINTOOLS_API_KEY is mandatory (no default)"
+      reference: "src/connector/settings.py:46"
+    - source: vendor_page
+      statement: "DomainTools publishes no plans or free tier; 'Request a demo for enterprise pricing' (checked for the sibling Iris Detect connector)"
+      reference: "https://www.domaintools.com/products/iris-detect/"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest is silent. The README requires a DomainTools API credential, and Iris
+    Investigate is a commercial DomainTools product with pricing on demo request only,
+    hence subscription with medium confidence (no vendor statement read for Iris
+    Investigate itself).
+
+settings:
+  - name: DOMAINTOOLS_API_BASE_URL
+    default: https://api.domaintools.com/v1/iris-investigate/
+    purpose: Iris Investigate endpoint URL (the POST target itself)
+    reference: "src/connector/settings.py:42-45"
+  - name: DOMAINTOOLS_API_KEY
+    default: null
+    purpose: API key sent in the x-api-key header (required)
+    reference: "src/connector/settings.py:46"
+  - name: DOMAINTOOLS_IRIS_QL
+    default: null
+    purpose: IrisQL-1.0 query sent as request body (required); defines the result set and its time window
+    reference: "src/connector/settings.py:47-49"
+  - name: DOMAINTOOLS_STORE_IRIS_DATA
+    default: false
+    purpose: Attach the raw Iris record to each domain as a note
+    reference: "src/connector/settings.py:50-52"
+  - name: DOMAINTOOLS_TLP_LEVEL
+    default: clear
+    purpose: TLP marking of created objects
+    reference: "src/connector/settings.py:53-63"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between runs (should match the relative window of the query)
+    reference: "src/connector/settings.py:31-34"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: POST
+      url: "{DOMAINTOOLS_API_BASE_URL}"
+      parameters: [body = DOMAINTOOLS_IRIS_QL (text/plain), position, app_partner, app_name, app_version]
+      pagination: cursor_token
+      purpose: Run the IrisQL search and page through all matching domains
+      access_pattern: incremental_listing
+      called_from: ["src/client/api_client.py:65", "src/connector/connector.py:85"]
+      response:
+        format: json
+        description: |
+          `response.results` (list of domain records), `response.has_more_results`,
+          `response.position` (next page token) (src/client/api_client.py:73-80).
+          Per record the connector reads: `domain`, `domain_risk.risk_score`,
+          `domain_risk.components[].{name,risk_score}`, `ip[].address.value`,
+          `mx[].host.value`, `mx[].ip[].value`, `name_server[].host.value`,
+          `name_server[].ip[].value`, `{admin,billing,registrant,technical}_contact.email[].value`,
+          `soa_email[].value`, `ssl_email[].value`, `additional_whois_email[].value`,
+          `ssl_info[].email[].value` (src/connector/connector.py:90-180).
+        schema: |
+          {"response": {"results": [{"domain": "string",
+             "domain_risk": {"risk_score": 0, "components": [{"name": "string", "risk_score": 0}]},
+             "ip": [{"address": {"value": "string"}}],
+             "mx": [{"host": {"value": "string"}, "ip": [{"value": "string"}]}],
+             "name_server": [{"host": {"value": "string"}, "ip": [{"value": "string"}]}],
+             "registrant_contact": {"email": [{"value": "string"}]},
+             "soa_email": [{"value": "string"}], "ssl_info": [{"email": [{"value": "string"}]}]}],
+           "has_more_results": false, "position": "string"}}
+        existing_model: null
+      data_types:
+        - type: domain-name
+          condition: null
+          built_at: ["src/connector/connector.py:109", "src/connector/converter_to_stix.py:198"]
+        - type: ipv4-addr
+          condition: "ip[] and MX/NS ip[] entries"
+          built_at: ["src/connector/connector.py:197", "src/connector/connector.py:235", "src/connector/converter_to_stix.py:179"]
+        - type: ipv6-addr
+          condition: "ip[] and MX/NS ip[] entries"
+          built_at: ["src/connector/connector.py:197", "src/connector/connector.py:235", "src/connector/converter_to_stix.py:169"]
+        - type: email-addr
+          condition: "WHOIS contacts, SOA, SSL and additional WHOIS e-mails"
+          built_at: ["src/connector/connector.py:170", "src/connector/converter_to_stix.py:189"]
+        - type: relationship
+          condition: "resolves-to (domain -> IP, MX, NS), related-to (MX/NS host -> IP, domain -> e-mail)"
+          built_at: ["src/connector/connector.py:177-179", "src/connector/connector.py:204-206", "src/connector/connector.py:227-229", "src/connector/connector.py:243-245"]
+        - type: note
+          condition: DOMAINTOOLS_STORE_IRIS_DATA
+          built_at: ["src/connector/connector.py:123-131"]
+
+data_types:
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: ipv6-addr
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: email-addr
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: note
+    declared: false
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  The manifest declares no data type ("Import DomainTools IrisQL"). The README
+  (README.md:132-134) matches the code: domain-name, IPs, MX/NS hosts, e-mail addresses,
+  resolves-to / related-to relationships and optional note. The note dict
+  (src/connector/connector.py:123-131) has no created_by_ref nor object_marking_refs,
+  unlike the Iris Detect connector.
+
+state:
+  stored: |
+    {"last_run": "YYYY-MM-DD HH:MM:SS"} (naive local time, src/connector/connector.py:262,
+    :319-328). Written but never used to build the query: every run sends the same IrisQL.
+  references: ["src/connector/connector.py:264-276", "src/connector/connector.py:319-328"]
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      Today there is no effective cursor: the window is a relative clause of the query.
+      A datetime cursor would let the provider add (or substitute) a `first_seen` /
+      `last_updated` clause computed from the last poll, if IrisQL accepts absolute
+      dates; otherwise a list of already-seen domains (with timestamps) is needed for
+      client-side deduplication.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: domain
+    next_cursor: |
+      Start time of the poll (UTC). Within one poll, iterate `position` while
+      has_more_results is true.
+  extract:
+    endpoints: []
+    description: |
+      The search already returns full records; extract returns the record cached by
+      poll_new_ids. Iris Investigate supports a per-domain lookup, but it is not in the
+      code.
+  native_data_model: |
+    IrisInvestigateDomain: domain, domain_risk {risk_score, components[{name, risk_score}]},
+    ip[{address{value}}], mx[{host{value}, ip[{value}]}], name_server[{host{value}, ip[{value}]}],
+    contact e-mails (admin/billing/registrant/technical), soa_email, ssl_email,
+    additional_whois_email, ssl_info[{email}], raw (for the note).
+  contract_gaps:
+    - The time window lives in the user's IrisQL string, not in a cursor; overlap or gaps depend on matching it to CONNECTOR_DURATION_PERIOD.
+    - Same domains may be returned on successive runs (no client-side deduplication).
+    - No per-id lookup used; extract must serve cached search results.
+
+documentation:
+  urls: []
+  notes: |
+    No documentation URL in the README, manifest or code (only the OpenCTI connector
+    docs link, README.md:39).
+
+open_questions:
+  - "Bug: src/client/api_client.py:66 calls response.raise_for_status() before the None check at :67; on any HTTP error _request_data returns None, the AttributeError is caught at :91 and [] is returned, so the error is hidden and partial pages are discarded."
+  - "No timeout on session.post (src/client/api_client.py:36): a stalled request blocks the connector."
+  - "State last_run is stored but never used (src/connector/connector.py:319-328)."
+  - Does IrisQL accept an absolute date clause that a cursor could drive (e.g. first_seen after <timestamp>)?
+  - Page size and rate limits of Iris Investigate search are not visible in the code.
+  - Iris Investigate licensing and data terms are not stated in the connector.

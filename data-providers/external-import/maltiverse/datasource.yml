@@ -1,0 +1,277 @@
+schema_version: 4
+connector:
+  name: maltiverse
+  path: external-import/maltiverse
+  data_source: Maltiverse (TAXII 2.1 server api.maltiverse.com, now part of Lumu)
+  provider_class: MaltiverseStixDataProvider
+  summary: >-
+    Reads the objects of the Maltiverse TAXII 2.1 collections listed in
+    MALTIVERSE_FEEDS and forwards them as is to OpenCTI (IoCs as STIX objects).
+
+manifest:
+  title: Maltiverse
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Infrastructure & Attack Surface Visibility]
+  solution_categories: [Threat Intelligence Feed, Enrichment & Reputation]
+  declared_data_types:
+    - type: ipv4-addr
+      as_stated: malicious IPs
+    - type: domain-name
+      as_stated: domains
+    - type: url
+      as_stated: URLs
+    - type: file
+      as_stated: file hashes
+  # The description itself ("bring the information from Maltiverse into OpenCTI")
+  # names no type. The README entity table (README.md:132-139) also lists
+  # ipv6-addr, vulnerability and indicator, but the README is not the manifest.
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    The data comes from the TAXII 2.1 "Get Objects" endpoint of each configured
+    collection (col.get_objects(), src/connector/connector.py:63). TAXII 2.1
+    supports server-side filtering (added_after) and paging (more/next), so the
+    endpoint is an incremental listing. The connector, however, uses neither: it
+    calls get_objects() with no added_after and no pagination, so in practice each
+    run re-downloads the first page of every collection in full. TAXII 2.1 also
+    defines GET .../objects/{object_id}/ (Collection.get_object in taxii2-client),
+    but the connector never calls it.
+
+client:
+  library: taxii2-client
+  library_version: "unknown (unpinned, src/requirements.txt:2)"
+  wrapper: null
+  retries: "none on the requests; the main loop catches every exception, logs it and loops again immediately without sleeping (src/connector/connector.py:89-90); a failing collection is only logged (src/connector/connector.py:65-66)"
+  timeouts: "none set (taxii2-client defaults, no timeout)"
+  rate_limiting: none
+  proxy: "none explicit; requests (used by taxii2-client) honours HTTP(S)_PROXY environment variables"
+  ssl_verification: "default (verify=True), not configurable (src/connector/connector.py:52-56)"
+  references:
+    - "src/connector/connector.py:52-63"
+
+authentication:
+  mechanism: basic
+  details: "HTTP basic auth with the Maltiverse account user and password, passed to taxii2client.Server(user=..., password=...)."
+  secret_settings: [MALTIVERSE_PASSWD]
+  references:
+    - "src/connector/connector.py:52-56"
+    - "src/connector/settings.py:42-43"
+    - "README.md:143,152"
+
+licensing:
+  model: freemium
+  requires_account: true
+  requires_api_key: false
+  free_tier: |
+    The vendor page offers a free account ("Open Free Account"), but does not say
+    whether the free account can read TAXII feed collections. Whether the
+    connector works with a free account is unknown.
+  paid_offer: "Custom pricing (vendor page structured data: price \"Custom\"); feed subscriptions and custom feeds."
+  data_terms: unknown
+  confidence: low
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:14"
+    - source: readme
+      statement: 'Requirement "Maltiverse account with feed access"; feed ids come from the account dashboard.'
+      reference: "README.md:36"
+    - source: settings
+      statement: MALTIVERSE_USER and MALTIVERSE_PASSWD are required (account credentials, no API key).
+      reference: "src/connector/settings.py:42-43"
+    - source: vendor_page
+      statement: 'maltiverse.com/docs and maltiverse.com/plans render no content without JavaScript; nothing conclusive.'
+      reference: https://maltiverse.com/docs
+    - source: vendor_page
+      statement: 'Lumu Maltiverse page: "Open Free Account" (registration), price "Custom", "Subscribe to and integrate high-fidelity threat intelligence feeds or customize feeds"; no mention of TAXII.'
+      reference: https://lumu.io/maltiverse/
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The vendor offers a free account and paid, custom-priced feed subscriptions,
+    which is a freemium offer. The manifest says Commercial and the README asks for
+    "an account with feed access", which may mean only paid accounts can read the
+    TAXII collections; if so the model is effectively subscription. Low
+    confidence, see open questions.
+
+settings:
+  - name: MALTIVERSE_USER
+    default: null
+    purpose: Account user / email for TAXII basic auth (required)
+    reference: "src/connector/settings.py:42"
+  - name: MALTIVERSE_PASSWD
+    default: null
+    purpose: Account password for TAXII basic auth (required, secret)
+    reference: "src/connector/settings.py:43"
+  - name: MALTIVERSE_FEEDS
+    default: null
+    purpose: Comma-separated TAXII collection ids to import; collections not listed are skipped (sample value VdhZV34B4jHUXfKt_gDi)
+    reference: "src/connector/settings.py:44-46"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between two runs (sample config uses PT4H)
+    reference: "src/connector/settings.py:31-34"
+  - name: MALTIVERSE_POLL_INTERVAL
+    default: null
+    purpose: Deprecated, hours, migrated to CONNECTOR_DURATION_PERIOD
+    reference: "src/connector/settings.py:47-53"
+
+endpoints:
+  count: 3
+  list:
+    - id: 1
+      method: GET
+      url: "https://api.maltiverse.com/taxii2/"
+      parameters: []
+      pagination: none
+      purpose: TAXII discovery, to find the default API root (cli.default)
+      access_pattern: auxiliary
+      called_from: ["src/connector/connector.py:52-58"]
+      response:
+        format: json
+        description: |
+          TAXII 2.1 discovery resource (title, default, api_roots). Only the default
+          API root is used. The server URL is hard-coded, not a setting.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{default_api_root}/collections/"
+      parameters: []
+      pagination: none
+      purpose: List the collections of the default API root, filtered client side on MALTIVERSE_FEEDS
+      access_pattern: auxiliary
+      called_from: ["src/connector/connector.py:57-59"]
+      response:
+        format: json
+        description: |
+          TAXII 2.1 collections resource; the connector reads only each collection id
+          (col.id) to keep those listed in MALTIVERSE_FEEDS.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 3
+      method: GET
+      url: "{default_api_root}/collections/{collection_id}/objects/"
+      parameters: []
+      pagination: none
+      purpose: Get the STIX objects of one configured collection
+      access_pattern: incremental_listing
+      called_from: ["src/connector/connector.py:60-63"]
+      response:
+        format: taxii_envelope
+        description: |
+          TAXII 2.1 envelope {"more": bool, "next": str, "objects": [...]}. The
+          connector does not read any field: it json.dumps the whole envelope and
+          sends it as a bundle (src/connector/connector.py:62-64). The envelope has
+          no "type": "bundle" nor "id". "more"/"next" are ignored, so only the first
+          page is imported. No added_after, limit or match[] filter is sent.
+        schema: |
+          {"more": false, "next": "<token>", "objects": [{"type": "...", "id": "...", ...}]}
+        existing_model: null
+      data_types:
+        - type: unknown
+          condition: "STIX objects forwarded as is; the code does not inspect their types"
+          built_at: ["src/connector/connector.py:62-64"]
+
+data_types:
+  - type: ipv4-addr
+    declared: true
+    produced: unknown
+    endpoints: [3]
+  - type: domain-name
+    declared: true
+    produced: unknown
+    endpoints: [3]
+  - type: url
+    declared: true
+    produced: unknown
+    endpoints: [3]
+  - type: file
+    declared: true
+    produced: unknown
+    endpoints: [3]
+data_types_notes: |
+  The connector forwards the TAXII objects untouched and never inspects their
+  types, so the produced types cannot be determined from the code. The manifest
+  short_description names IPs, domains, URLs and file hashes; the README entity
+  table (README.md:132-139) adds ipv6-addr, vulnerability and indicator, and the
+  sample scope (src/config.yml.sample:9) lists ipv4-addr, ipv6-addr,
+  vulnerability, domain, url and file hashes. Maltiverse TAXII feeds are believed
+  to carry mostly indicator objects (with patterns on these observables), which
+  the manifest does not mention: to be checked against a real collection.
+
+state:
+  stored: '{"last_run": <unix timestamp int>} (e.g. {"last_run": 1733212800}); only used to schedule the next run, never passed to the TAXII request'
+  references:
+    - "src/connector/connector.py:29-42"
+    - "src/connector/connector.py:72"
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, datetime]: per collection id, the last X-TAXII-Date-Added-Last (date_added of the last object)"
+    rationale: |
+      TAXII 2.1 Get Objects accepts added_after and returns X-TAXII-Date-Added-Last,
+      which is the standard way to read a collection incrementally. One watermark
+      per configured collection is needed since collections advance independently.
+  poll_new_ids:
+    endpoints: [1, 2, 3]
+    id_field: "STIX object id (objects[].id), possibly prefixed with the collection id"
+    next_cursor: |
+      For each collection, page through get_objects(added_after=cursor[collection])
+      following "more"/"next", and keep the X-TAXII-Date-Added-Last of the last
+      page as the new cursor for that collection.
+  extract:
+    endpoints: []
+    description: |
+      The listing already returns full STIX objects: extract should return the
+      object cached by poll_new_ids. TAXII 2.1 also offers
+      GET .../collections/{id}/objects/{object_id}/ (Collection.get_object), which
+      could be used instead but is not used by the connector and doubles the calls.
+  native_data_model: |
+    The STIX 2.1 object as a dict (or a TAXII envelope page); no Pydantic model
+    exists. Since the payload is already STIX, the transform step is an identity
+    (with optional author / marking overrides).
+  contract_gaps:
+    - Payload is already STIX; per-id extract is artificial, objects arrive in pages from the listing.
+    - Relationships and their source/target objects may arrive in different pages or runs; per-object processing loses the bundle grouping.
+    - The current code imports only the first page of each collection and re-imports it every run (no added_after, no paging).
+
+documentation:
+  urls:
+    - url: https://maltiverse.com
+      found_in: "README.md:27"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://maltiverse.com/docs
+      found_in: "README.md:174"
+      reachable: true
+      access: unknown
+      is_api_documentation: false
+    - url: https://lumu.io/maltiverse/
+      found_in: "redirect of https://whatis.maltiverse.com/ (not in the connector)"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    maltiverse.com/docs is a JavaScript application: its content could not be read,
+    so whether it documents the TAXII server is unknown. The TAXII server URL
+    (https://api.maltiverse.com/taxii2/) is an endpoint and was not fetched.
+
+open_questions:
+  - Can a free Maltiverse account read TAXII collections, or is a paid feed subscription required? Which feeds are free?
+  - Terms of use of the Maltiverse feed data (redistribution, attribution).
+  - Which STIX types do Maltiverse collections contain (indicators only, or observables, vulnerabilities, relationships too)?
+  - Does the Maltiverse TAXII server support added_after and paging (more/next) as the spec requires, and what is the page size?
+  - "Bug: get_objects() pagination is ignored (only the first page is imported) and the envelope is sent as a bundle without type/id (src/connector/connector.py:62-64); does send_stix2_bundle accept it in all pycti versions?"
+  - "Bug: the outer loop has no sleep after an exception (src/connector/connector.py:89-90), so an authentication or network error makes it spin."
+  - last_run is stored even when every collection failed (src/connector/connector.py:65-72); should a failed run keep the old cursor?

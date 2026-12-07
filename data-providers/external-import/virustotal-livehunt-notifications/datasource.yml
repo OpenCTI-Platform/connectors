@@ -1,0 +1,468 @@
+schema_version: 4
+connector:
+  name: virustotal-livehunt-notifications
+  path: external-import/virustotal-livehunt-notifications
+  data_source: VirusTotal Livehunt (VirusTotal API v3 IoC stream)
+  provider_class: VirustotalLivehuntNotificationsStixDataProvider
+  summary: >-
+    Reads the user's Livehunt notifications (files matched by their hunting
+    YARA rulesets) from the VirusTotal IoC stream since the last run, and
+    creates an alert incident, a file observable, the matching YARA rule as
+    indicator, and optionally the sample as artifact and C2 observables from
+    the malware configuration.
+
+manifest:
+  title: VirusTotal Livehunt Notifications
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: ["Detection & Response Enablement"]
+  solution_categories: ["Malware Analysis & Sandbox"]
+  declared_data_types:
+    - type: incident
+      as_stated: Incident/alert creation for each notification
+    - type: file
+      as_stated: File observable ... with hash metadata
+    - type: artifact
+      as_stated: artifact creation
+    - type: indicator
+      as_stated: YARA indicator generation from matching rules
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, queue]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    The main call is the vt-py iterator over /ioc_stream filtered on the
+    server with `date:<start>+ source_type:hunting_ruleset`
+    (src/livehunt/builder.py:135-154), paginated by the iterator cursor and
+    returning full file objects with their notification context. The stored
+    `latest_run_timestamp` is the next start (src/livehunt/livehunt.py:131-148).
+    Optionally the notification is deleted on VirusTotal after being read
+    (VIRUSTOTAL_LIVEHUNT_NOTIFICATIONS_DELETE_NOTIFICATION,
+    src/livehunt/builder.py:197-198, :876-886), which is a queue-like
+    acknowledgement. The other calls (ruleset by id, file download, malware
+    configuration) enrich a notification already polled and are auxiliary.
+    No route returning one notification by id is called; the only by-id GET
+    is the hunting ruleset (src/livehunt/builder.py:795), which is auxiliary
+    data of the notification.
+
+client:
+  library: vt-py (VirusTotal official SDK, aiohttp based)
+  library_version: "vt-py==0.22.0 (src/requirements.txt:5)"
+  wrapper: null
+  retries: none
+  timeouts: "vt-py default; none set by the connector (src/livehunt/livehunt.py:65-67)"
+  rate_limiting: "none in code; the optional VIRUSTOTAL_LIVEHUNT_NOTIFICATIONS_LIMIT caps notifications per run, server side (`limit` param) and client side (itertools.islice) (src/livehunt/builder.py:145-167)"
+  proxy: none
+  ssl_verification: "vt-py default (verified), not configurable"
+  references:
+    - "src/livehunt/livehunt.py:65-67"
+    - "src/livehunt/builder.py:154"
+    - "src/livehunt/builder.py:576-578"
+    - "src/livehunt/builder.py:795"
+    - "src/livehunt/builder.py:886"
+    - "src/livehunt/builder.py:929"
+
+authentication:
+  mechanism: api_key_header
+  details: "vt.Client(apikey=...) sends the key in the `x-apikey` header (vt-py behaviour)."
+  secret_settings: [VIRUSTOTAL_LIVEHUNT_NOTIFICATIONS_API_KEY]
+  references:
+    - "src/livehunt/settings.py:51-53"
+    - "src/livehunt/livehunt.py:65-67"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "VirusTotal Premium (Enterprise / Google Threat Intelligence) account with Livehunt access and a Premium API key"
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", no subscription_link'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Requirements: VirusTotal Premium account with Livehunt access; VirusTotal API key"
+      reference: "README.md:37-38"
+    - source: readme
+      statement: "Premium API: Requires VirusTotal Premium API access; each notification fetch consumes API quota"
+      reference: "README.md:208-209"
+    - source: settings
+      statement: 'api_key described as "VirusTotal Premium API key.", mandatory'
+      reference: "src/livehunt/settings.py:51-53"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    Manifest, README and settings agree: Livehunt and the IoC stream are
+    features of the paid VirusTotal Premium offer; a free public API key does
+    not give access to them. No vendor page was fetched (web fetch quota
+    exhausted during the analysis), so price and data terms stay unknown.
+
+settings:
+  - name: VIRUSTOTAL_LIVEHUNT_NOTIFICATIONS_API_KEY
+    default: null
+    purpose: VirusTotal Premium API key
+    reference: "src/livehunt/settings.py:51-53"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT5M
+    purpose: Interval between runs
+    reference: "src/livehunt/settings.py:40-43"
+  - name: VIRUSTOTAL_LIVEHUNT_NOTIFICATIONS_INTERVAL_SEC
+    default: null
+    purpose: Deprecated alias of CONNECTOR_DURATION_PERIOD
+    reference: "src/livehunt/settings.py:181-185"
+  - name: VIRUSTOTAL_LIVEHUNT_NOTIFICATIONS_FILTER_WITH_TAG
+    default: null
+    purpose: Adds `notification_tag:<tag>` to the ioc_stream filter (endpoint 1)
+    reference: "src/livehunt/settings.py:77-80"
+  - name: VIRUSTOTAL_LIVEHUNT_NOTIFICATIONS_LIMIT
+    default: null
+    purpose: Maximum notifications per run (`limit` param + client-side cap)
+    reference: "src/livehunt/settings.py:172-180"
+  - name: VIRUSTOTAL_LIVEHUNT_NOTIFICATIONS_DELETE_NOTIFICATION
+    default: false
+    purpose: Delete each notification on VT after reading it (endpoint 5)
+    reference: "src/livehunt/settings.py:73-76"
+  - name: VIRUSTOTAL_LIVEHUNT_NOTIFICATIONS_UPLOAD_ARTIFACT
+    default: false
+    purpose: Download the sample (endpoint 3) and upload it to OpenCTI as artifact
+    reference: "src/livehunt/settings.py:105-108"
+  - name: VIRUSTOTAL_LIVEHUNT_NOTIFICATIONS_CREATE_YARA_RULE
+    default: true
+    purpose: Fetch the matching ruleset (endpoint 2) and create a YARA indicator
+    reference: "src/livehunt/settings.py:109-112"
+  - name: VIRUSTOTAL_LIVEHUNT_NOTIFICATIONS_GET_MALWARE_CONFIG
+    default: false
+    purpose: Fetch the malware configuration (endpoint 4), only when create_file is true
+    reference: "src/livehunt/settings.py:133-140"
+  - name: VIRUSTOTAL_LIVEHUNT_NOTIFICATIONS_CREATE_ALERT
+    default: true
+    purpose: Create an incident per notification
+    reference: "src/livehunt/settings.py:65-68"
+  - name: VIRUSTOTAL_LIVEHUNT_NOTIFICATIONS_CREATE_FILE
+    default: true
+    purpose: Create the file observable
+    reference: "src/livehunt/settings.py:81-84"
+  - name: VIRUSTOTAL_LIVEHUNT_NOTIFICATIONS_EXTENSIONS
+    default: "[]"
+    purpose: Client-side filter on type_extension
+    reference: "src/livehunt/settings.py:85-88"
+  - name: VIRUSTOTAL_LIVEHUNT_NOTIFICATIONS_MAX_AGE_DAYS
+    default: 3
+    purpose: Client-side filter on first_submission_date
+    reference: "src/livehunt/settings.py:89-92"
+  - name: VIRUSTOTAL_LIVEHUNT_NOTIFICATIONS_MIN_FILE_SIZE
+    default: 1000
+    purpose: Client-side filter on size
+    reference: "src/livehunt/settings.py:93-96"
+  - name: VIRUSTOTAL_LIVEHUNT_NOTIFICATIONS_MAX_FILE_SIZE
+    default: 52428800
+    purpose: Client-side filter on size
+    reference: "src/livehunt/settings.py:97-100"
+  - name: VIRUSTOTAL_LIVEHUNT_NOTIFICATIONS_MIN_POSITIVES
+    default: 1
+    purpose: Client-side filter on last_analysis_stats.malicious
+    reference: "src/livehunt/settings.py:101-104"
+  - name: VIRUSTOTAL_LIVEHUNT_NOTIFICATIONS_CREATE_FILE_INDICATORS
+    default: false
+    purpose: Transform only, SHA-256 indicator
+    reference: "src/livehunt/settings.py:141-150"
+  - name: VIRUSTOTAL_LIVEHUNT_NOTIFICATIONS_CREATE_DOMAIN_NAME_INDICATORS
+    default: false
+    purpose: Transform only
+    reference: "src/livehunt/settings.py:151-157"
+  - name: VIRUSTOTAL_LIVEHUNT_NOTIFICATIONS_CREATE_IP_INDICATORS
+    default: false
+    purpose: Transform only
+    reference: "src/livehunt/settings.py:158-164"
+  - name: VIRUSTOTAL_LIVEHUNT_NOTIFICATIONS_CREATE_URL_INDICATORS
+    default: false
+    purpose: Transform only
+    reference: "src/livehunt/settings.py:165-171"
+  - name: VIRUSTOTAL_LIVEHUNT_NOTIFICATIONS_TLP_LEVEL
+    default: clear
+    purpose: Transform only, marking
+    reference: "src/livehunt/settings.py:54-64"
+  - name: "VIRUSTOTAL_LIVEHUNT_NOTIFICATIONS_ALERT_PREFIX / AV_LIST / LIVEHUNT_TAG_PREFIX / YARA_LABEL_PREFIX / LIVEHUNT_LABEL_PREFIX / ENABLE_LABEL_ENRICHMENT"
+    default: '"VT " / [] / "" / "vt:yara:" / "vt:lh:" / true'
+    purpose: Transform only, names, description and labels
+    reference: "src/livehunt/settings.py:69-72"
+
+endpoints:
+  count: 5
+  list:
+    - id: 1
+      method: GET
+      url: "https://www.virustotal.com/api/v3/ioc_stream"
+      parameters:
+        - "filter=date:<unix timestamp>+ source_type:hunting_ruleset [notification_tag:<FILTER_WITH_TAG>]"
+        - descriptors_only=False
+        - "limit=<LIMIT> (optional)"
+      pagination: cursor_token
+      purpose: List the Livehunt notifications (matched files) since the last run
+      access_pattern: incremental_listing
+      called_from: ["src/livehunt/builder.py:154", "src/livehunt/livehunt.py:145"]
+      response:
+        format: json
+        description: |
+          vt-py yields vt.Object items (cursor handled by the iterator). Only
+          objects of type "file" are processed (src/livehunt/builder.py:189-195).
+          Fields read: id, sha256, md5, sha1, size, names, meaningful_name,
+          type_extension, type_tags, tags, last_analysis_stats,
+          last_analysis_results, first_submission_date, and the context
+          attributes notification_date, hunting_info.rule_name, tags,
+          sources[] (id, label, type) (src/livehunt/builder.py:205-268, :333-347, :420-450, :944-967).
+        schema: |
+          {"data": [{"type": "file", "id": "<sha256>",
+                     "attributes": {"sha256": "...", "md5": "...", "sha1": "...", "size": 1234,
+                                    "names": [], "meaningful_name": "...", "type_extension": "exe",
+                                    "type_tags": [], "tags": [], "last_analysis_stats": {"malicious": 10},
+                                    "last_analysis_results": {}, "first_submission_date": 0},
+                     "context_attributes": {"notification_date": 0, "tags": [],
+                                            "hunting_info": {"rule_name": "..."},
+                                            "sources": [{"type": "hunting_ruleset", "id": "...", "label": "..."}]}}],
+           "meta": {"cursor": "..."}}
+        existing_model: null
+      data_types:
+        - type: incident
+          condition: VIRUSTOTAL_LIVEHUNT_NOTIFICATIONS_CREATE_ALERT and no incident with the same id in OpenCTI
+          built_at: ["src/livehunt/builder.py:343"]
+        - type: file
+          condition: VIRUSTOTAL_LIVEHUNT_NOTIFICATIONS_CREATE_FILE
+          built_at: ["src/livehunt/builder.py:441"]
+        - type: indicator
+          condition: CREATE_FILE and CREATE_FILE_INDICATORS (SHA-256 pattern)
+          built_at: ["src/livehunt/builder.py:511"]
+        - type: relationship
+          condition: "related-to incident->file, based-on indicator->file, related-to incident->indicator"
+          built_at: ["src/livehunt/builder.py:473", "src/livehunt/builder.py:531", "src/livehunt/builder.py:545"]
+    - id: 2
+      method: GET
+      url: "https://www.virustotal.com/api/v3/intelligence/hunting_rulesets/{ruleset_id}"
+      parameters: []
+      pagination: none
+      purpose: Fetch the hunting ruleset of each notification source, to extract the matching YARA rule with plyara
+      access_pattern: auxiliary
+      called_from: ["src/livehunt/builder.py:261-268", "src/livehunt/builder.py:795"]
+      response:
+        format: json
+        description: |
+          Ruleset object; the connector reads `rules` (YARA source of the
+          whole ruleset), parses it and keeps the rule whose name matches
+          the notification source label; metadata `date` is used for
+          valid_from (src/livehunt/builder.py:797-831).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: indicator
+          condition: VIRUSTOTAL_LIVEHUNT_NOTIFICATIONS_CREATE_YARA_RULE (pattern_type yara)
+          built_at: ["src/livehunt/builder.py:823"]
+        - type: relationship
+          condition: "related-to incident->indicator and file->indicator"
+          built_at: ["src/livehunt/builder.py:845", "src/livehunt/builder.py:861"]
+    - id: 3
+      method: GET
+      url: "https://www.virustotal.com/api/v3/files/{sha256}/download"
+      parameters: []
+      pagination: none
+      purpose: Download the matched sample to upload it to OpenCTI as an artifact
+      access_pattern: auxiliary
+      called_from: ["src/livehunt/builder.py:200-202", "src/livehunt/builder.py:929"]
+      response:
+        format: binary
+        description: |
+          Raw sample bytes; MIME type detected with python-magic, uploaded
+          through helper.api.stix_cyber_observable.upload_artifact
+          (src/livehunt/builder.py:933-942), not through the bundle. Skipped
+          when an observable with the same SHA-256 already exists in OpenCTI
+          (src/livehunt/builder.py:296-314). Done before every client-side filter.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: artifact
+          condition: VIRUSTOTAL_LIVEHUNT_NOTIFICATIONS_UPLOAD_ARTIFACT
+          built_at: ["src/livehunt/builder.py:942"]
+    - id: 4
+      method: GET
+      url: "https://www.virustotal.com/api/v3/files/{sha256}/behaviour_mitre_trees"
+      parameters: []
+      pagination: none
+      purpose: Read the malware configuration to extract C2 domains, IPs and URLs
+      access_pattern: auxiliary
+      called_from: ["src/livehunt/builder.py:496-497", "src/livehunt/builder.py:576-578"]
+      response:
+        format: json
+        description: |
+          The connector reads `malware_configurations` with lists `domains`,
+          `ips`, `urls` (src/livehunt/builder.py:585-633). Failures are only
+          logged.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: domain-name
+          condition: GET_MALWARE_CONFIG and CREATE_FILE
+          built_at: ["src/livehunt/builder.py:593"]
+        - type: ipv4-addr
+          condition: GET_MALWARE_CONFIG and CREATE_FILE
+          built_at: ["src/livehunt/builder.py:617"]
+        - type: ipv6-addr
+          condition: GET_MALWARE_CONFIG and CREATE_FILE
+          built_at: ["src/livehunt/builder.py:617"]
+        - type: url
+          condition: GET_MALWARE_CONFIG and CREATE_FILE
+          built_at: ["src/livehunt/builder.py:634"]
+        - type: indicator
+          condition: CREATE_DOMAIN_NAME_INDICATORS / CREATE_IP_INDICATORS / CREATE_URL_INDICATORS
+          built_at: ["src/livehunt/builder.py:694"]
+        - type: relationship
+          condition: "related-to file->observable, incident->observable; based-on indicator->observable; related-to incident->indicator"
+          built_at: ["src/livehunt/builder.py:658", "src/livehunt/builder.py:672", "src/livehunt/builder.py:714", "src/livehunt/builder.py:728"]
+    - id: 5
+      method: DELETE
+      url: "https://www.virustotal.com/api/v3/intelligence/hunting_notifications/{vtobj.id}"
+      parameters: []
+      pagination: none
+      purpose: Delete the notification on VirusTotal once read
+      access_pattern: queue
+      called_from: ["src/livehunt/builder.py:197-198", "src/livehunt/builder.py:885-886"]
+      response:
+        format: json
+        description: Response ignored.
+        schema: null
+        existing_model: null
+      data_types: []
+
+data_types:
+  - type: incident
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: file
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: artifact
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1, 2, 4]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: ipv6-addr
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: url
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1, 2, 4]
+data_types_notes: |
+  The manifest declares incidents, file observables, artifacts and YARA
+  indicators. Built but not declared: domain-name, ipv4-addr, ipv6-addr, url
+  (malware configuration, off by default), SHA-256 file indicators and
+  observable indicators (off by default), and relationships. They are in
+  CONNECTOR_SCOPE (src/livehunt/settings.py:28-39). The artifact is not in a
+  STIX bundle: it is uploaded directly through the OpenCTI API
+  (src/livehunt/builder.py:942), so a StixDataProvider would have to carry it
+  as an artifact SCO with payload_bin or x_opencti_files. The README lists a
+  based-on relationship from the YARA indicator to the file (README.md:186);
+  the code builds related-to file->indicator (src/livehunt/builder.py:861)
+  and based-on only for the SHA-256 indicator. The author identity
+  (src/livehunt/livehunt.py:49-63) and the TLP marking are left out.
+
+state:
+  stored: |
+    {"latest_run_timestamp": <int unix seconds>}, set to the time at the END
+    of the run (src/livehunt/livehunt.py:148); on first run the start is
+    now - 3 days (src/livehunt/livehunt.py:22, :131-136).
+  references:
+    - "src/livehunt/livehunt.py:20-22"
+    - "src/livehunt/livehunt.py:131-152"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The ioc_stream is filtered server-side by `date:<t>+`; the
+      notification_date of the last notification processed (or the poll
+      start time) is a natural datetime cursor. If the limit option is kept,
+      the cursor must be the last notification_date returned, not "now", or
+      the vt-py iterator cursor token could be stored instead.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: "context_attributes.notification_id if present, else the file sha256 + notification_date"
+    next_cursor: |
+      Max notification_date of the polled notifications (or the time the
+      poll started when nothing is returned), never the end-of-run time.
+  extract:
+    endpoints: [2, 3, 4]
+    description: |
+      The stream already returns the full file object with its notification
+      context, so extract returns the cached object and adds the enrichments
+      it needs: the matching YARA rule source from the ruleset (endpoint 2),
+      the sample bytes when artifacts are wanted (endpoint 3), the malware
+      configuration (endpoint 4). The client-side filters (extension, size,
+      age, positives) belong to poll_new_ids, so that no quota is spent on
+      dropped items. Deleting the notification (endpoint 5) is an
+      acknowledgement that should happen only after the bundle is sent.
+  native_data_model: |
+    LivehuntNotification: file (sha256, md5, sha1, size, names,
+    meaningful_name, type_extension, type_tags, tags, last_analysis_stats,
+    last_analysis_results, first_submission_date), notification
+    (notification_date, rule_name, tags, sources[id, label, type]),
+    yara_rules: list[str] (matching rules), sample: bytes | None,
+    malware_config: {domains, ips, urls} | None.
+  contract_gaps:
+    - No GET of one notification by id is called; extract must return the object cached during the poll.
+    - The optional DELETE acknowledgement is a queue side effect, not covered by poll_new_ids/extract.
+    - The artifact is uploaded with a direct OpenCTI API call and a platform lookup decides whether to download it; the transform must instead emit an artifact SCO.
+    - create_alert reads OpenCTI (helper.api.incident.read) to skip existing incidents; this dedup must move out of the transform.
+    - Sample download can be up to 50 MB per item (MAX_FILE_SIZE).
+
+documentation:
+  urls:
+    - url: https://support.virustotal.com/hc/en-us/articles/360001315857-Livehunt
+      found_in: "README.md:211"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://www.virustotal.com
+      found_in: "src/livehunt/livehunt.py:59"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No link to the VirusTotal API v3 reference (IoC stream, hunting
+    notifications) in the connector. An attempt to read
+    https://docs.virustotal.com/reference/ioc-stream returned 404 and the
+    web fetch quota was then exhausted, so the filter syntax was not checked.
+
+open_questions:
+  - "Bug: min_positives=0 discards every notification, because `not self.min_positives` is true (src/livehunt/builder.py:216-222)."
+  - "Bug: the new state is the time at the end of the run (src/livehunt/livehunt.py:148), not the start `timestamp`; notifications that arrive while the run is going are skipped."
+  - "Bug: with VIRUSTOTAL_LIVEHUNT_NOTIFICATIONS_LIMIT set, notifications beyond the cap are never read, since the cursor jumps to now."
+  - "Bug: when DELETE_NOTIFICATION is on, the notification is deleted before the filters and before the bundle is sent (src/livehunt/builder.py:197-198), so a failure loses it."
+  - "Is vtobj.id (the file sha256 in the ioc_stream) the notification id expected by DELETE /intelligence/hunting_notifications/{id} (src/livehunt/builder.py:885)? The ioc_stream context probably carries a separate notification_id."
+  - "Does `date:<unix timestamp>+` work as an ioc_stream filter, or does it expect an ISO date (src/livehunt/builder.py:136)?"
+  - "Does /files/{sha256}/behaviour_mitre_trees really return `malware_configurations` (src/livehunt/builder.py:576-585)? The malware configuration may live on another relationship or attribute of the file."
+  - "The YARA indicator description is set to the rule `date` metadata instead of a description (src/livehunt/builder.py:827-830)."
+  - The artifact download and upload happen before the extension/size/positives filters (src/livehunt/builder.py:200-202), spending quota on files later rejected.
+  - Terms of use of VirusTotal Premium data inside OpenCTI (redistribution of samples and verdicts).

@@ -1,0 +1,348 @@
+schema_version: 4
+connector:
+  name: mattermost
+  path: external-import/mattermost
+  data_source: Mattermost server (REST API v4, via mattermostdriver)
+  provider_class: MattermostStixDataProvider
+  summary: >-
+    Polls the configured Mattermost channels for posts created or modified since
+    the last run and imports each post as a media-content observable (with its
+    attachments) linked to a channel SDO and an author identity, with related-to
+    relationships for thread replies.
+
+manifest:
+  title: Mattermost
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Other]
+  solution_categories: [Other]
+  declared_data_types:
+    - type: media-content
+      as_stated: "messages, attachments (Import Mattermost messages, attachments and threads)"
+    - type: identity
+      as_stated: authors
+    - type: relationship
+      as_stated: thread relationships / threads
+    - type: channel
+      as_stated: "from one or more Mattermost channels"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    Posts come from GET /channels/{channel_id}/posts filtered on the server by
+    `since` (epoch ms) computed from the last successful run (src/main.py:375-377,
+    src/main.py:603-606, src/lib/external_import.py:238-243), returning full post
+    records. The channel, team, user and file calls (src/main.py:363, 365, 293,
+    502) only bring reference data or enrich a post already listed (auxiliary).
+    Mattermost has GET /posts/{post_id} (mattermostdriver posts.get_post), but
+    the connector neither calls nor wraps it.
+
+client:
+  library: mattermostdriver
+  library_version: "7.3.2 (src/requirements.txt:2), on top of requests"
+  wrapper: null
+  retries: none
+  timeouts: "MATTERMOST_REQUEST_TIMEOUT per HTTP request (default None: no timeout), src/main.py:160-170; MATTERMOST_TIMEOUT (default 30) is passed as the driver 'timeout' option, src/main.py:151-159, 207"
+  rate_limiting: none
+  proxy: "none configured; requests honours HTTP(S)_PROXY environment variables"
+  ssl_verification: "configurable, MATTERMOST_VERIFY, src/main.py:142-150, 206"
+  references: ["src/main.py:199-215"]
+
+authentication:
+  mechanism: bearer
+  details: |
+    Personal access token MATTERMOST_TOKEN passed to mattermostdriver, which sends
+    it as "Authorization: Bearer <token>"; Driver.login() with a token checks it
+    with GET /users/me (src/main.py:215).
+  secret_settings: [MATTERMOST_TOKEN]
+  references: ["src/main.py:79-81", "src/main.py:199-215"]
+
+licensing:
+  model: self_hosted
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: null
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Needs the hostname of the user's Mattermost server and a personal access token of an account with read access to the channels."
+      reference: "README.md:42-47"
+    - source: settings
+      statement: "MATTERMOST_DOMAIN / PORT / PROTOCOL point to any Mattermost instance; no plan or edition setting."
+      reference: "src/main.py:76-121"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The source is the user's own Mattermost instance (open-source, self-hosted or
+    the organization's workspace); the connector only needs an account and a
+    personal access token on it, no data vendor license. Consistent with the
+    manifest "Free". The terms of the imported messages are not stated.
+
+settings:
+  - name: MATTERMOST_DOMAIN
+    default: null
+    purpose: Server hostname (required, no scheme / port)
+    reference: "src/main.py:76-78"
+  - name: MATTERMOST_TOKEN
+    default: null
+    purpose: Personal access token (required, secret)
+    reference: "src/main.py:79-81"
+  - name: MATTERMOST_CHANNEL_IDS
+    default: null
+    purpose: Comma-separated channel ids to poll (required)
+    reference: "src/main.py:82-93"
+  - name: MATTERMOST_PORT
+    default: "8065"
+    purpose: API port
+    reference: "src/main.py:95-103"
+  - name: MATTERMOST_PROTOCOL
+    default: https
+    purpose: Scheme
+    reference: "src/main.py:104-112"
+  - name: MATTERMOST_BASEPATH
+    default: /api/v4
+    purpose: API base path
+    reference: "src/main.py:113-121"
+  - name: MATTERMOST_START_TIMESTAMP
+    default: "0"
+    purpose: Epoch seconds of the earliest post on the first run
+    reference: "src/main.py:122-130"
+  - name: MATTERMOST_TLP
+    default: AMBER
+    purpose: Marking applied to every object (no effect on the calls)
+    reference: "src/main.py:131-141"
+  - name: MATTERMOST_VERIFY
+    default: "true"
+    purpose: TLS certificate verification
+    reference: "src/main.py:142-150"
+  - name: MATTERMOST_TIMEOUT
+    default: "30"
+    purpose: Driver 'timeout' option (README calls it the web-socket timeout)
+    reference: "src/main.py:151-159"
+  - name: MATTERMOST_REQUEST_TIMEOUT
+    default: null
+    purpose: Per-request HTTP timeout
+    reference: "src/main.py:160-170"
+  - name: MATTERMOST_KEEPALIVE
+    default: "false"
+    purpose: Driver web-socket keepalive (web-socket not used by the connector)
+    reference: "src/main.py:171-179"
+  - name: MATTERMOST_KEEPALIVE_DELAY
+    default: "5"
+    purpose: Driver web-socket reconnect delay (unused in practice)
+    reference: "src/main.py:180-188"
+  - name: MATTERMOST_DEBUG
+    default: "false"
+    purpose: Driver debug logging
+    reference: "src/main.py:189-197"
+  - name: CONNECTOR_RUN_EVERY
+    default: null
+    purpose: "Polling interval <int><d|h|m|s> (required)"
+    reference: "src/lib/external_import.py:59-74"
+  - name: CONNECTOR_UPDATE_EXISTING_DATA
+    default: "false"
+    purpose: update flag of send_stix2_bundle (no effect on the source calls)
+    reference: "src/lib/external_import.py:77-83"
+
+endpoints:
+  count: 6
+  list:
+    - id: 1
+      method: GET
+      url: "{MATTERMOST_PROTOCOL}://{MATTERMOST_DOMAIN}:{MATTERMOST_PORT}{MATTERMOST_BASEPATH}/users/me"
+      parameters: []
+      pagination: none
+      purpose: Token check done by Driver.login()
+      access_pattern: auxiliary
+      called_from: ["src/main.py:215"]
+      response:
+        format: json
+        description: |
+          Current user; not read by the connector.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{MATTERMOST_PROTOCOL}://{MATTERMOST_DOMAIN}:{MATTERMOST_PORT}{MATTERMOST_BASEPATH}/channels/{channel_id}"
+      parameters: []
+      pagination: none
+      purpose: Channel metadata (name, team_id, purpose, header), once per channel per run
+      access_pattern: auxiliary
+      called_from: ["src/main.py:363"]
+      response:
+        format: json
+        description: |
+          Channel object; fields read: name, team_id, purpose, header.
+        schema: |
+          {"id": "str", "name": "str", "team_id": "str", "purpose": "str", "header": "str"}
+        existing_model: null
+      data_types:
+        - type: channel
+          condition: only when no OpenCTI channel named <team>/<channel> exists yet (helper.api.channel.list, src/main.py:451-455)
+          built_at: ["src/main.py:457"]
+    - id: 3
+      method: GET
+      url: "{MATTERMOST_PROTOCOL}://{MATTERMOST_DOMAIN}:{MATTERMOST_PORT}{MATTERMOST_BASEPATH}/teams/{team_id}"
+      parameters: []
+      pagination: none
+      purpose: Team name, used to namespace the channel name and build post permalinks
+      access_pattern: auxiliary
+      called_from: ["src/main.py:365"]
+      response:
+        format: json
+        description: |
+          Team object; field read: name.
+        schema: |
+          {"id": "str", "name": "str"}
+        existing_model: null
+      data_types: []
+    - id: 4
+      method: GET
+      url: "{MATTERMOST_PROTOCOL}://{MATTERMOST_DOMAIN}:{MATTERMOST_PORT}{MATTERMOST_BASEPATH}/channels/{channel_id}/posts"
+      parameters: ["since=<start_time*1000> (epoch ms: last_run, or MATTERMOST_START_TIMESTAMP on the first run)"]
+      pagination: none
+      purpose: Posts created or modified in the channel since the cursor
+      access_pattern: incremental_listing
+      called_from: ["src/main.py:375-377"]
+      response:
+        format: json
+        description: |
+          PostList {order: [post_id...], posts: {post_id: post}}. Fields read per
+          post: id (key), message, create_at, user_id, delete_at (deleted posts
+          skipped, src/main.py:399), root_id (thread), metadata.files[] (id, name,
+          mime_type).
+        schema: |
+          {"order": ["str"], "posts": {"<id>": {"id": "str", "message": "str", "create_at": 0,
+           "user_id": "str", "delete_at": 0, "root_id": "str",
+           "metadata": {"files": [{"id": "str", "name": "str", "mime_type": "str"}]}}}}
+        existing_model: null
+      data_types:
+        - type: media-content
+          condition: null
+          built_at: ["src/main.py:537"]
+        - type: relationship
+          condition: "media-content related-to channel always; related-to root post when root_id is set"
+          built_at: ["src/main.py:548", "src/main.py:434"]
+    - id: 5
+      method: GET
+      url: "{MATTERMOST_PROTOCOL}://{MATTERMOST_DOMAIN}:{MATTERMOST_PORT}{MATTERMOST_BASEPATH}/users/{user_id}"
+      parameters: []
+      pagination: none
+      purpose: Author e-mail of a post, cached per run
+      access_pattern: auxiliary
+      called_from: ["src/main.py:293"]
+      response:
+        format: json
+        description: |
+          User object; field read: email.
+        schema: |
+          {"id": "str", "email": "str"}
+        existing_model: null
+      data_types:
+        - type: identity
+          condition: only when no OpenCTI identity named <email> exists yet (helper.api.identity.list, src/main.py:312-316)
+          built_at: ["src/main.py:318"]
+    - id: 6
+      method: GET
+      url: "{MATTERMOST_PROTOCOL}://{MATTERMOST_DOMAIN}:{MATTERMOST_PORT}{MATTERMOST_BASEPATH}/files/{file_id}"
+      parameters: []
+      pagination: none
+      purpose: Download an attachment of a listed post (skipped when already attached in OpenCTI)
+      access_pattern: auxiliary
+      called_from: ["src/main.py:502"]
+      response:
+        format: binary
+        description: |
+          Raw file bytes, base64-encoded into x_opencti_files of the post's
+          media-content (src/main.py:503-509).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: media-content
+          condition: "posts with attachments; the file is a property (x_opencti_files) of the media-content built from endpoint 4"
+          built_at: ["src/main.py:537"]
+
+data_types:
+  - type: media-content
+    declared: true
+    produced: true
+    endpoints: [4, 6]
+  - type: identity
+    declared: true
+    produced: true
+    endpoints: [5]
+  - type: relationship
+    declared: true
+    produced: true
+    endpoints: [4]
+  - type: channel
+    declared: true
+    produced: true
+    endpoints: [2]
+data_types_notes: |
+  The manifest matches the code. "Attachments" are not a separate STIX type but
+  x_opencti_files on the media-content (src/main.py:535-536). The channel and
+  identity SDOs are only emitted when an OpenCTI lookup does not find them
+  (src/main.py:451-455, 312-316): the transform depends on platform reads, which a
+  pure transform step cannot do. The configured marking-definition is added to
+  every bundle (src/main.py:615) and is left out here.
+
+state:
+  stored: |
+    {"last_run": <int epoch seconds of the start of the last successful cycle>},
+    e.g. {"last_run": 1764750000}; written only when collection and send succeed.
+  references: ["src/lib/external_import.py:181-182", "src/lib/external_import.py:276-278"]
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, datetime] (channel_id -> last successful poll time)"
+    rationale: |
+      The API filters on `since` (a time) per channel; one datetime per channel
+      lets a channel added to MATTERMOST_CHANNEL_IDS start from
+      MATTERMOST_START_TIMESTAMP instead of the global last_run, and lets one
+      channel fail without holding back the others. A single datetime (as today)
+      would also work.
+  poll_new_ids:
+    endpoints: [4]
+    id_field: "post id (posts.order[] / posts[].id), paired with channel_id"
+    next_cursor: |
+      The poll start time (or the max update_at / create_at of the returned
+      posts) for each channel, set only once the posts have been handed over.
+  extract:
+    endpoints: [2, 3, 5, 6]
+    description: |
+      The listing already returns the full post; extract returns it with its
+      context: channel and team names (cached), author e-mail (endpoint 5) and
+      attachment bytes (endpoint 6). A true per-id fetch would use GET
+      /posts/{post_id}, not used in the code.
+  native_data_model: |
+    MattermostPost(id, channel_id, channel_name, channel_purpose, channel_header,
+    team_name, message, create_at, root_id, author_email, permalink,
+    attachments: list[(id, name, mime_type, bytes_b64)]).
+  contract_gaps:
+    - "Dedup against OpenCTI during the transform: channel / identity lookups (src/main.py:312-316, 451-455) and existing-file checks (src/main.py:564-591) read the platform; they must move to deterministic ids or to the generic connector."
+    - "The listing returns full records; extract would only add enrichment calls (or reuse polled data)."
+    - "`since` returns posts modified since the time (edits, deletions), so already-imported posts come back; ids are not strictly new."
+
+documentation:
+  urls: []
+  notes: |
+    No documentation link in the connector. The Mattermost REST API v4 is
+    documented publicly by Mattermost (not referenced in the code, not checked).
+
+open_questions:
+  - "Pagination: get_posts_for_channel with since and no page / per_page (src/main.py:375-377). Does the server cap the number of posts returned for since (a large first import from MATTERMOST_START_TIMESTAMP=0), silently dropping older posts?"
+  - "README says WHITE is an alias of CLEAR (README.md:92) but the code maps WHITE to stix2.TLP_WHITE (src/main.py:60): documentation mismatch."
+  - "MATTERMOST_REQUEST_TIMEOUT defaults to None: HTTP calls have no timeout unless set (src/main.py:160-170); confirm what the driver 'timeout' option actually applies to."
+  - "Posts deleted after import are skipped (src/main.py:399) but never removed or flagged in OpenCTI: expected?"

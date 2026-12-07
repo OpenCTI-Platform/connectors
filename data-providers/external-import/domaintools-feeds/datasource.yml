@@ -1,0 +1,258 @@
+schema_version: 4
+connector:
+  name: domaintools-feeds
+  path: external-import/domaintools-feeds
+  data_source: DomainTools Real-time Threat Feeds (api.domaintools.com)
+  provider_class: DomaintoolsFeedsStixDataProvider
+  summary: >-
+    Reads one DomainTools real-time feed (Domain Hotlist, Domain Risk, NOD, NAD,
+    NOH or Domain Discovery) from the position the server keeps for a session id,
+    and imports risk-feed entries as domain-name indicators and observation-feed
+    entries as domain-name (or IP) observables.
+
+manifest:
+  title: DomainTools Feeds
+  deprecated: false
+  deprecation_note: null
+  license_type: null
+  use_cases: [Infrastructure & Attack Surface Visibility, Detection & Response Enablement]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types: []
+
+access_category:
+  primary: queue
+  patterns: [queue]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    One GET per run on `/v1/feed/{feed_type}/` with a fixed `sessionID`
+    (src/connector/connector.py:56-65, src/client/api_client.py:26, 71). The
+    connector sends no date or offset: the server resumes "from the last
+    point" of the session (src/connector/settings.py:64-67, README.md:108), so
+    the read position is kept by the source and what was read is not returned
+    again. The local state (`last_run`) is only informational
+    (src/connector/connector.py:153-220).
+
+client:
+  library: requests
+  library_version: "unpinned (src/requirements.txt:3)"
+  wrapper: "src/client/api_client.py:6"
+  retries: none
+  timeouts: "none: session.get without timeout, src/client/api_client.py:43"
+  rate_limiting: none
+  proxy: none
+  ssl_verification: "default (verified), no setting; src/client/api_client.py:30"
+  references: ["src/client/api_client.py:26-31", "src/client/api_client.py:33-57", "src/client/api_client.py:59-85"]
+
+authentication:
+  mechanism: api_key_header
+  details: 'Header "x-api-key" on the requests.Session (src/client/api_client.py:29-31). Every request also carries app_partner=OpenCTI, app_name=Feeds, app_version=1.0 (src/client/api_client.py:39-41).'
+  secret_settings: [DOMAINTOOLS_API_KEY]
+  references: ["src/client/api_client.py:29-31", "src/connector/settings.py:46", "src/connector/connector.py:70"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "DomainTools Real-Time Threat Feeds, enterprise pricing on request (demo / sales contact); exact product names and plans not stated."
+  data_terms: unknown
+  confidence: low
+  evidence:
+    - source: manifest
+      statement: license_type null; subscription_link null
+      reference: "__metadata__/connector_manifest.json:10"
+    - source: readme
+      statement: '"DomainTools API credential" required; no mention of price or plan'
+      reference: "README.md:31"
+    - source: settings
+      statement: DOMAINTOOLS_API_KEY is required (no default)
+      reference: "src/connector/settings.py:46"
+    - source: code
+      statement: Author identity links to https://domaintools.com and describes DomainTools as a commercial data provider
+      reference: "src/connector/converter_to_stix.py:49-61"
+    - source: vendor_page
+      statement: 'Home page lists "Real-Time Threat Feeds" and "Threat feeds and API access" under an Enterprise offer, "Request a demo for enterprise pricing"; no free tier, pricing, or terms link.'
+      reference: "https://www.domaintools.com/"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    Neither the manifest nor the README states a license. The vendor home page
+    presents the threat feeds as part of an enterprise offer priced through
+    sales, with no free tier visible; the connector needs an API key. This
+    points to `subscription`, with low confidence since no page explicitly
+    says the feeds are paid only.
+
+settings:
+  - name: DOMAINTOOLS_API_BASE_URL
+    default: https://api.domaintools.com
+    purpose: Base URL; the client appends /v1/feed/{feed_type}/
+    reference: "src/connector/settings.py:42"
+  - name: DOMAINTOOLS_API_KEY
+    default: null
+    purpose: API key sent in the x-api-key header
+    reference: "src/connector/settings.py:46"
+  - name: DOMAINTOOLS_FEED_TYPE
+    default: null
+    purpose: "Feed to read (domainhotlist, domainrisk, nod, nad, noh, domaindiscovery); selects the URL path and the conversion (indicator vs observable)"
+    reference: "src/connector/settings.py:49"
+  - name: DOMAINTOOLS_SESSION_ID
+    default: OpenCTI-DomainTools-Feeds
+    purpose: sessionID query parameter; the server resumes the feed from the last point of this session
+    reference: "src/connector/settings.py:64"
+  - name: DOMAINTOOLS_DOMAIN
+    default: null
+    purpose: domain query parameter (exact domain or *substring* filter)
+    reference: "src/connector/settings.py:68"
+  - name: DOMAINTOOLS_TOP
+    default: null
+    purpose: top query parameter (limits the number of results, for testing)
+    reference: "src/connector/settings.py:72"
+  - name: DOMAINTOOLS_TLP_LEVEL
+    default: clear
+    purpose: TLP marking of the created objects (no effect on the calls)
+    reference: "src/connector/settings.py:77"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between two runs
+    reference: "src/connector/settings.py:31"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{DOMAINTOOLS_API_BASE_URL}/v1/feed/{DOMAINTOOLS_FEED_TYPE}/"
+      parameters:
+        - "sessionID (DOMAINTOOLS_SESSION_ID)"
+        - "domain (DOMAINTOOLS_DOMAIN, optional)"
+        - "top (DOMAINTOOLS_TOP, optional)"
+        - app_partner=OpenCTI
+        - app_name=Feeds
+        - app_version=1.0
+      pagination: other
+      purpose: Read the feed entries not yet consumed by the session
+      access_pattern: queue
+      called_from: ["src/client/api_client.py:71", "src/connector/connector.py:92"]
+      response:
+        format: text
+        description: |
+          Newline-delimited JSON (one JSON object per line), split with
+          splitlines() (src/client/api_client.py:74) and parsed line by line
+          (src/connector/connector.py:99, 125). Risk feeds (domainhotlist,
+          domainrisk): `domain`, `timestamp`, `overall_risk` (used as
+          confidence, default 50), `phishing_risk`, `malware_risk`,
+          `spam_risk`, `proximity_risk` (turned into labels "<name>=<score>")
+          (src/connector/connector.py:100-113). Observation feeds (nod, nad,
+          noh, domaindiscovery): only `domain` is read
+          (src/connector/connector.py:126). The whole response is read in one
+          call; the code does not loop over several pages.
+        schema: |
+          {"timestamp": "2024-01-01T00:00:00Z", "domain": "example.com", "overall_risk": 99, "phishing_risk": 99, "malware_risk": 10, "spam_risk": 5, "proximity_risk": 80}
+          (risk fields only for domainhotlist / domainrisk)
+        existing_model: null
+      data_types:
+        - type: indicator
+          condition: "DOMAINTOOLS_FEED_TYPE in (domainhotlist, domainrisk), and `domain` is a valid domain"
+          built_at: ["src/connector/converter_to_stix.py:206-219", "src/connector/connector.py:115"]
+        - type: domain-name
+          condition: "DOMAINTOOLS_FEED_TYPE in (nod, nad, noh, domaindiscovery), and `domain` is a valid domain"
+          built_at: ["src/connector/converter_to_stix.py:179-187", "src/connector/connector.py:127"]
+        - type: ipv4-addr
+          condition: "observation feeds, when `domain` holds an IPv4 address"
+          built_at: ["src/connector/converter_to_stix.py:170-177"]
+        - type: ipv6-addr
+          condition: "observation feeds, when `domain` holds an IPv6 address"
+          built_at: ["src/connector/converter_to_stix.py:161-168"]
+
+data_types:
+  - type: indicator
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: ipv6-addr
+    declared: false
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  The manifest only says "Import DomainTools Feeds" (__metadata__/connector_manifest.json:4-5):
+  no data type is declared. The README states "Observables" (README.md:24) and
+  details indicators for risk feeds and domain-name observables for
+  observation feeds (README.md:126-127). The IPv4 / IPv6 branches of create_obs
+  are reachable only if a feed returns an IP in `domain`, which is not
+  documented. create_relationship (src/connector/converter_to_stix.py:84-103)
+  is never called: no relationship is produced, and indicators are not linked
+  to observables.
+
+state:
+  stored: |
+    {"last_run": "<local time, %Y-%m-%d %H:%M:%S>"}, informational only: it is
+    logged but never sent to the API. The real read position is the
+    server-side session (sessionID).
+  references: ["src/connector/connector.py:156-168", "src/connector/connector.py:211-220"]
+
+stix_data_provider:
+  cursor:
+    type: "str (the sessionID; the position itself is held by DomainTools)"
+    rationale: |
+      The connector never sends a date or offset; the server tracks what the
+      session already read (src/connector/settings.py:64-67). The cursor can
+      therefore be the session id (constant), or None; a datetime cursor
+      would only be useful if the feed API supports a time filter (not used
+      in the code).
+  poll_new_ids:
+    endpoints: [1]
+    id_field: "domain (one entry per line); for risk feeds, domain + timestamp to separate several scores of a domain"
+    next_cursor: |
+      Unchanged session id: reading the feed advances the server-side position.
+  extract:
+    endpoints: []
+    description: |
+      No per-domain call exists in the code: the entries returned by
+      poll_new_ids must be kept (in memory or in the provider) and extract
+      returns the cached entry for the id.
+  native_data_model: |
+    DomainToolsFeedEntry(domain: str, timestamp: datetime | None,
+    overall_risk: int | None, phishing_risk: int | None,
+    malware_risk: int | None, spam_risk: int | None,
+    proximity_risk: int | None, feed_type: str)
+  contract_gaps:
+    - "Queue semantics: reading the feed consumes it on the server; poll_new_ids must return full entries and extract cannot fetch an element again by id."
+    - "Entries are lost if the import fails after the read (no acknowledgment step visible in the code)."
+    - The feed is NDJSON with possibly many entries per call; there is no documented paging loop in the code.
+
+documentation:
+  urls:
+    - url: https://domaintools.com
+      found_in: "src/connector/converter_to_stix.py:57"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://docs.opencti.io/latest/deployment/connectors/
+      found_in: "README.md:38"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No DomainTools API documentation link in the connector (README, manifest,
+    docstrings). The feed API semantics (sessionID, paging, response limits,
+    available fields) are inferred from the code and the setting descriptions.
+
+open_questions:
+  - "What is the licensing of the DomainTools real-time feeds (manifest license_type is null)? Are some feeds available on a trial or free tier?"
+  - "How does the sessionID work exactly: is the position advanced as soon as the response is sent, how long is it kept, and does a single call return all pending entries or a limited page that must be called again until empty?"
+  - "Does the feed API offer a time filter (e.g. `after`) that could support a datetime cursor and replays?"
+  - "Can the `noh` feed return host names or IPs in `domain`? (decides whether the ipv4/ipv6 branches matter)"
+  - "Scale of overall_risk (0-100?) used as STIX confidence (src/connector/connector.py:102)."
+  - "Bug: str(HttpUrl('https://api.domaintools.com')) ends with '/', so the URL built at src/client/api_client.py:26 is 'https://api.domaintools.com//v1/feed/<type>/' (double slash); it works only if the server tolerates it."
+  - "Bug: errors are swallowed: the client returns [] on any failure (src/client/api_client.py:52-57, 83-85), and a missing `timestamp` or an unparsable line raises in the conversion (src/connector/connector.py:99, 115), which is caught at src/connector/connector.py:236-237 without closing the work; since the session already consumed the entries, they are lost."
+  - "No timeout on the request (src/client/api_client.py:43); the whole feed body is held in memory (src/client/api_client.py:74)."

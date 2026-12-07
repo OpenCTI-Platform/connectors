@@ -1,0 +1,362 @@
+schema_version: 4
+connector:
+  name: metras-feed
+  path: external-import/metras-feed
+  data_source: Metras EDR platform (api.metras.sa)
+  provider_class: MetrasFeedStixDataProvider
+  summary: >-
+    Imports Metras EDR telemetry: EDR alerts as incidents (with MITRE ATT&CK
+    attack-patterns, external URLs and the affected endpoint as a system
+    identity), banned / unsigned binaries as file observables, and the endpoint
+    inventory as system identities.
+
+manifest:
+  title: Metras Feed Connector
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Detection & Response Enablement]
+  solution_categories: [Endpoint Detection & Response]
+  declared_data_types:
+    - type: incident
+      as_stated: "Metras EDR alerts ... as STIX incidents"
+    - type: attack-pattern
+      as_stated: "with MITRE ATT&CK mapping"
+    - type: file
+      as_stated: "file binaries ... observables"
+    - type: url
+      as_stated: "observables (not named; README lists the alert url as a Url observable)"
+    - type: identity
+      as_stated: "endpoint inventory ... system identities"
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file, incremental_listing]
+  lookup_by_id: defined_not_used
+  lookup_by_id_reference: "src/metras_client/api_client.py:214"
+  refresh: |
+    EDR alerts (endpoint 2): the whole alert list is paged through every run
+    (limit/skip, up to 200 pages of METRAS_PAGE_SIZE, src/metras_client/api_client.py:162-174)
+    because the API has no time filter (src/metras_client/api_client.py:155-156);
+    new alerts are found on the client side with last_occurrence_time > cursor
+    (src/connector/connector.py:98-101). Endpoint inventory (endpoint 4) is fully
+    re-listed every run (src/connector/connector.py:151). Run every
+    CONNECTOR_DURATION_PERIOD (default PT1H). No ETag / version field is used;
+    totalCount is returned but not read. Payload size unknown.
+  rationale: |
+    The main data (alerts -> incidents) comes from a paged API listing with no
+    server-side "since" filter, re-read in full each run with client-side
+    filtering: it behaves as a flat_file split into pages
+    (src/metras_client/api_client.py:152-174, src/connector/connector.py:96-108).
+    The endpoint inventory is also re-read in full (flat_file,
+    src/connector/connector.py:149-156). Binaries use the server-side fromTime
+    window with limit/skip paging (incremental_listing,
+    src/metras_client/api_client.py:176-212, src/connector/connector.py:121-136).
+    The client defines GET /v1/edr/binary/details (one binary by md5 or name,
+    src/metras_client/api_client.py:214-221) but never calls it; there is no
+    per-id alert endpoint in the code.
+
+client:
+  library: requests
+  library_version: ">=2.32.0,<3.0.0 (src/requirements.txt:4)"
+  wrapper: "src/metras_client/api_client.py:30"
+  retries: "urllib3 Retry total=3, backoff_factor=1, on 429/500/502/503/504, honours Retry-After, src/metras_client/api_client.py:63-75"
+  timeouts: "(10, 60) connect/read, src/metras_client/api_client.py:38, 90"
+  rate_limiting: "no client-side throttling; 429 retried with Retry-After, src/metras_client/api_client.py:68-70"
+  proxy: "none configured; requests honours HTTP(S)_PROXY environment variables"
+  ssl_verification: "configurable, METRAS_VERIFY_SSL, src/connector/settings.py:48; src/metras_client/api_client.py:53"
+  references: ["src/metras_client/api_client.py:80-123", "src/connector/connector.py:28-33"]
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    Header X-API-KEY: <METRAS_API_KEY> set on the session
+    (src/metras_client/api_client.py:54-60). 401/403 raise MetrasAPIError
+    (src/metras_client/api_client.py:100-105).
+  secret_settings: [METRAS_API_KEY]
+  references: ["src/connector/settings.py:44-47", "src/metras_client/api_client.py:54-60"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "Metras EDR platform (commercial product); plan names not stated"
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:10"
+    - source: readme
+      statement: "Imports telemetry from the Metras security platform; requires a Metras API key (X-API-KEY)."
+      reference: "README.md:3-5, README.md:33-35"
+    - source: settings
+      statement: "METRAS_API_KEY is mandatory (no default)."
+      reference: "src/connector/settings.py:44-47"
+    - source: vendor_page
+      statement: "https://dashboard.metras.sa/ did not answer (timeout); no pricing or terms page found."
+      reference: https://dashboard.metras.sa/
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The data is the customer's own EDR telemetry held by the commercial Metras
+    platform, reachable only with a Metras API key; the manifest states
+    "Commercial". No free tier is mentioned anywhere. The vendor page could not be
+    checked, but manifest, README and settings agree.
+
+settings:
+  - name: METRAS_API_BASE_URL
+    default: https://api.metras.sa/api
+    purpose: API base URL
+    reference: "src/connector/settings.py:39-43"
+  - name: METRAS_API_KEY
+    default: null
+    purpose: API key, X-API-KEY header (required, secret)
+    reference: "src/connector/settings.py:44-47"
+  - name: METRAS_VERIFY_SSL
+    default: "true"
+    purpose: TLS verification
+    reference: "src/connector/settings.py:48-50"
+  - name: METRAS_IMPORT_ALERTS
+    default: "true"
+    purpose: Enable the EDR alerts listing (endpoint 2)
+    reference: "src/connector/settings.py:52-54"
+  - name: METRAS_IMPORT_BINARIES
+    default: "true"
+    purpose: Enable the binaries listing (endpoint 3)
+    reference: "src/connector/settings.py:55-57"
+  - name: METRAS_IMPORT_ENDPOINTS
+    default: "true"
+    purpose: Enable the endpoint inventory (endpoint 4)
+    reference: "src/connector/settings.py:58-62"
+  - name: METRAS_BINARY_MALICIOUS_ONLY
+    default: "true"
+    purpose: Client-side filter, keep only banned / unsigned binaries
+    reference: "src/connector/settings.py:63-67"
+  - name: METRAS_PAGE_SIZE
+    default: "50"
+    purpose: "limit of each page (1-500)"
+    reference: "src/connector/settings.py:68-70"
+  - name: METRAS_TLP_LEVEL
+    default: amber
+    purpose: Marking applied to every object (no effect on the calls)
+    reference: "src/connector/settings.py:71-75"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Period between two runs
+    reference: "src/connector/settings.py:31-35"
+
+endpoints:
+  count: 4
+  list:
+    - id: 1
+      method: GET
+      url: "{METRAS_API_BASE_URL}/v1/endpoints"
+      parameters: [status=activated]
+      pagination: none
+      purpose: Connectivity / auth check (ping) at the start of every run
+      access_pattern: auxiliary
+      called_from: ["src/metras_client/api_client.py:146", "src/connector/connector.py:48"]
+      response:
+        format: json
+        description: |
+          Endpoint inventory filtered on activated endpoints; the body is ignored.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{METRAS_API_BASE_URL}/v1/edr/alerts"
+      parameters: ["limit=METRAS_PAGE_SIZE", "skip=<offset>"]
+      pagination: offset_limit
+      purpose: EDR alerts, all pages until more=false (max 200 pages), filtered client-side on last_occurrence_time
+      access_pattern: flat_file
+      called_from: ["src/metras_client/api_client.py:160", "src/metras_client/api_client.py:168", "src/connector/connector.py:98"]
+      response:
+        format: json
+        description: |
+          {totalCount, more, data[]}. Fields read per alert: id, alert_name,
+          alert_source_name, type, severity (string or 1-5), last_occurrence_time,
+          endpoint_name, endpoint_id, agent_ip, occurrence_count, risk_score,
+          process.name, process.guid, mitre_ids[], tags[], url.
+        schema: |
+          {"totalCount": 0, "more": false, "data": [{"id": "str|int", "alert_name": "str",
+           "alert_source_name": "str", "type": "str", "severity": "str|int",
+           "last_occurrence_time": "ISO-8601", "endpoint_name": "str", "endpoint_id": "str",
+           "agent_ip": "str", "occurrence_count": 0, "risk_score": 0,
+           "process": {"name": "str", "guid": "str"}, "mitre_ids": ["T1059"],
+           "tags": ["str"], "url": "str"}]}
+        existing_model: null
+      data_types:
+        - type: incident
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:219", "src/connector/converter_to_stix.py:278"]
+        - type: attack-pattern
+          condition: "for each mitre_ids entry matching T####(.###)"
+          built_at: ["src/connector/converter_to_stix.py:151", "src/connector/converter_to_stix.py:292"]
+        - type: url
+          condition: "alert url starting with http:// or https://"
+          built_at: ["src/connector/converter_to_stix.py:105", "src/connector/converter_to_stix.py:303"]
+        - type: identity
+          condition: "endpoint_name present (identity_class system)"
+          built_at: ["src/connector/converter_to_stix.py:175", "src/connector/converter_to_stix.py:318"]
+        - type: relationship
+          condition: "incident uses attack-pattern; incident related-to url / system"
+          built_at: ["src/connector/converter_to_stix.py:81", "src/connector/converter_to_stix.py:296", "src/connector/converter_to_stix.py:307", "src/connector/converter_to_stix.py:322"]
+    - id: 3
+      method: GET
+      url: "{METRAS_API_BASE_URL}/v1/edr/binary/list"
+      parameters: ["limit=METRAS_PAGE_SIZE", "skip=<offset>", "full=true", "fromTime=<binaries_last_seen> (omitted on the first run)"]
+      pagination: offset_limit
+      purpose: Binary inventory since the last seen time, until a short page (max 200 pages)
+      access_pattern: incremental_listing
+      called_from: ["src/metras_client/api_client.py:192", "src/metras_client/api_client.py:204", "src/connector/connector.py:123"]
+      response:
+        format: json
+        description: |
+          {totalCount, data[]}. Fields read per binary: md5, sha1, sha256, name,
+          file_size_bytes, runnability_status, signature_status, last_seen,
+          first_endpoint_name.
+        schema: |
+          {"totalCount": 0, "data": [{"md5": "str", "sha1": "str", "sha256": "str", "name": "str",
+           "file_size_bytes": 0, "runnability_status": "banned|...", "signature_status": "unsigned|...",
+           "last_seen": "str", "first_endpoint_name": "str"}]}
+        existing_model: null
+      data_types:
+        - type: file
+          condition: "METRAS_BINARY_MALICIOUS_ONLY (default true) keeps only banned / unsigned binaries"
+          built_at: ["src/connector/converter_to_stix.py:141", "src/connector/converter_to_stix.py:339"]
+        - type: identity
+          condition: "first_endpoint_name present (identity_class system)"
+          built_at: ["src/connector/converter_to_stix.py:175", "src/connector/converter_to_stix.py:353"]
+        - type: relationship
+          condition: "file related-to system"
+          built_at: ["src/connector/converter_to_stix.py:81", "src/connector/converter_to_stix.py:359"]
+    - id: 4
+      method: GET
+      url: "{METRAS_API_BASE_URL}/v1/endpoints"
+      parameters: []
+      pagination: none
+      purpose: Full endpoint inventory, re-listed every run
+      access_pattern: flat_file
+      called_from: ["src/metras_client/api_client.py:226", "src/connector/connector.py:151"]
+      response:
+        format: json
+        description: |
+          {endpoints[]}. Fields read per endpoint: name, id, os, serial,
+          sc_connection_info.tunnel_ip, nw_info.interfaces[].ips[].
+        schema: |
+          {"endpoints": [{"id": "str", "name": "str", "os": "str", "serial": "str",
+           "sc_connection_info": {"tunnel_ip": "str"},
+           "nw_info": {"interfaces": [{"ips": ["str"]}]}}]}
+        existing_model: null
+      data_types:
+        - type: identity
+          condition: "identity_class system"
+          built_at: ["src/connector/converter_to_stix.py:175", "src/connector/converter_to_stix.py:384"]
+
+data_types:
+  - type: incident
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: attack-pattern
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: url
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: file
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: identity
+    declared: true
+    produced: true
+    endpoints: [2, 3, 4]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+data_types_notes: |
+  The manifest says "observables" without naming them; the code builds url
+  (from alerts) and file (from binaries). Relationships (uses, related-to) are
+  built but not declared. The author identity "Metras" (src/connector/converter_to_stix.py:62-73)
+  and the TLP marking (src/connector/converter_to_stix.py:396-400) are added to
+  every bundle and left out here. No indicator and no ipv4-addr are built, on
+  purpose (README.md:18-23). Defined but unused client methods: threat_details
+  (/v4/threats/detail), binary_details, binary_by_hash, alerts_by_agent_ip and
+  the custom-blocklist CRUD (src/metras_client/api_client.py:214-268) belong to
+  the sibling enrichment / stream connectors.
+
+state:
+  stored: |
+    {"alerts_last_occurrence": "<ISO-8601 Z, max last_occurrence_time seen>",
+     "binaries_last_seen": "<raw last_seen string of the API, max seen>",
+     "last_run": "<ISO-8601 Z of the run>"}; a category's cursor is not advanced
+    when it failed.
+  references: ["src/connector/connector.py:77-79", "src/connector/connector.py:201-207"]
+
+stix_data_provider:
+  cursor:
+    type: "dict {alerts: datetime | None, binaries: str | None}"
+    rationale: |
+      Two independent streams with different positions: alerts are filtered on
+      the client side on last_occurrence_time (datetime), binaries on the server
+      with fromTime whose format is the raw last_seen value of the API. The
+      endpoint inventory needs no cursor (full re-list).
+  poll_new_ids:
+    endpoints: [2, 3, 4]
+    id_field: "alert id; binary sha256 (or md5 / name); endpoint id or name — prefixed by kind (alert:, binary:, endpoint:)"
+    next_cursor: |
+      alerts: max last_occurrence_time among the alerts returned; binaries: max
+      last_seen among the binaries returned; each advanced only when its listing
+      succeeded.
+  extract:
+    endpoints: []
+    description: |
+      The listings return full records; extract returns the record kept from the
+      poll. For binaries, GET /v1/edr/binary/details?md5= (defined, unused,
+      src/metras_client/api_client.py:214) could serve a real per-id fetch. No
+      per-id endpoint exists in the code for alerts or endpoints.
+  native_data_model: |
+    MetrasAlert(id, alert_name, alert_source_name, type, severity,
+    last_occurrence_time, endpoint_name, endpoint_id, agent_ip, occurrence_count,
+    risk_score, process{name, guid}, mitre_ids[], tags[], url);
+    MetrasBinary(md5, sha1, sha256, name, file_size_bytes, runnability_status,
+    signature_status, last_seen, first_endpoint_name);
+    MetrasEndpoint(id, name, os, serial, tunnel_ip, interface_ips[]).
+  contract_gaps:
+    - "Alerts have no server-side time filter: every poll pages through the whole alert list (up to 200 pages) to find new ones."
+    - "Endpoint inventory is a full snapshot re-imported every run, with no change detection."
+    - "Three record kinds in one provider: ids must carry their kind, and the native model is a union."
+    - "Recurring alerts change last_occurrence_time and are re-emitted on the same deterministic incident id (src/connector/converter_to_stix.py:211-214): an id is not 'new' but updated."
+
+documentation:
+  urls:
+    - url: https://dashboard.metras.sa/
+      found_in: "README.md:3"
+      reachable: false
+      access: unknown
+      is_api_documentation: false
+    - url: https://api.metras.sa/api
+      found_in: "src/metras_client/api_client.py:5"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+  notes: |
+    No public API documentation link in the connector. dashboard.metras.sa did
+    not answer within 30 s. api.metras.sa/api is the API base (an endpoint), not
+    fetched.
+
+open_questions:
+  - "Notable bug: process() calls sys.exit(1) when the ping fails (src/connector/connector.py:52-57), at every scheduled run, not only at startup: one transient outage after the 3 retries kills the connector."
+  - "Sort order of /v1/edr/alerts and /v1/edr/binary/list is unknown: with the 200-page cap (src/metras_client/api_client.py:163, 197), anything beyond max_pages*page_size is silently skipped while the cursor advances to the max seen, possibly losing data."
+  - "binaries_last_seen is compared as a raw string (src/connector/connector.py:133-136) and sent back as fromTime: what format does last_seen have, is it lexically ordered, and is fromTime inclusive (boundary re-imports)? What field does fromTime filter on?"
+  - "Alerts with an unparseable last_occurrence_time are always treated as new (src/connector/utils.py:93-95) and re-imported every run."
+  - "The ping uses /v1/endpoints?status=activated (full inventory) as a health check, a potentially heavy call every run."
+  - "Is there a stable unique id for binaries (sha256 may be missing) and endpoints (id vs name)?"
+  - "Licensing: plans, quotas and terms of use of the Metras API are not documented in the connector."

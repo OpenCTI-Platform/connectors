@@ -1,0 +1,258 @@
+schema_version: 4
+connector:
+  name: mokn
+  path: external-import/mokn
+  data_source: MokN Bait (MokN console API)
+  provider_class: MoknStixDataProvider
+  summary: >-
+    Imports login attempts captured by MokN Bait deception portals (MEDIUM and
+    HIGH threat levels) as IPv4 and user-account observables, IP indicators with
+    sightings, and incidents when valid credentials were used.
+
+manifest:
+  title: MokN
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Brand, Digital Risk & Underground Exposure]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: ipv4-addr
+      as_stated: observables (attacker infrastructure / source IP address)
+    - type: user-account
+      as_stated: observables (targeted accounts / username)
+    - type: indicator
+      as_stated: indicators
+    - type: sighting
+      as_stated: sightings
+    - type: incident
+      as_stated: incidents
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    A single POST listing (/api/v1/baits/logins) filtered on the server by a
+    datetime_from / datetime_to window and by threat type, paged by following the
+    "next" absolute URL (src/mokn/api_client.py:134-165, 225-261). Each record is
+    a full login attempt; no per-record detail call exists in the code.
+
+client:
+  library: requests
+  library_version: "~=2.33.0"
+  wrapper: "src/mokn/api_client.py:26"
+  retries: "tenacity, 3 attempts, exponential jitter backoff initial=1s max=60s, reraise (src/mokn/api_client.py:41-45)"
+  timeouts: "30 seconds per request, constant API_TIMEOUT (src/mokn/api_client.py:14, 58-60)"
+  rate_limiting: none
+  proxy: none (requests honors environment proxy variables only)
+  ssl_verification: "default (verify=True), not configurable (src/mokn/api_client.py:58)"
+  references: ["src/mokn/api_client.py:46-74", "src/mokn/api_client.py:202-277"]
+
+authentication:
+  mechanism: api_key_header
+  details: "Header X-MOKN-API-KEY with the API key, plus Content-Type application/json and User-Agent OpenCTI-MokN-Connector/1.0 (src/mokn/api_client.py:15-18, 55)"
+  secret_settings: [MOKN_API_KEY]
+  references: ["src/mokn/api_client.py:38", "src/mokn/api_client.py:55", "src/connector/settings.py:34"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: MokN Bait deception platform (commercial product, demo-led sales; no public price)
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link "https://mokn.io"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: Requires your own MokN console URL and an API key for the MokN platform
+      reference: "README.md:61-62"
+    - source: settings
+      statement: MOKN_CONSOLE_URL and MOKN_API_KEY are mandatory (no default)
+      reference: "src/connector/settings.py:33-34"
+    - source: vendor_page
+      statement: Product site with "Book a demo" calls to action, no price, no free tier mentioned; links to /terms-of-service
+      reference: https://mokn.io
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest declares a Commercial license and the data comes from the
+    customer's own MokN Bait deployment (per-tenant console URL + API key). The
+    vendor page is demo/sales-led without a free offer. No explicit pricing was
+    found, hence medium confidence.
+
+settings:
+  - name: MOKN_CONSOLE_URL
+    default: null
+    purpose: Base URL of the customer's MokN console, prefix of the API route
+    reference: "src/connector/settings.py:33"
+  - name: MOKN_API_KEY
+    default: null
+    purpose: API key sent in the X-MOKN-API-KEY header
+    reference: "src/connector/settings.py:34"
+  - name: MOKN_FIRST_RUN_DAYS_BACK
+    default: 30
+    purpose: Size of the datetime_from window on the first run (no state)
+    reference: "src/connector/settings.py:41"
+  - name: MOKN_TLP_LEVEL
+    default: amber
+    purpose: TLP marking applied to produced objects (no effect on calls)
+    reference: "src/connector/settings.py:35"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between runs
+    reference: "src/connector/settings.py:24"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: POST
+      url: "{MOKN_CONSOLE_URL}/api/v1/baits/logins"
+      parameters:
+        - "body filters.global_operator = and"
+        - "body filters.filters[type] values [MEDIUM, HIGH], operator equals"
+        - "body filters.filters[datetime_from] = ISO datetime (state last_timestamp or now - MOKN_FIRST_RUN_DAYS_BACK)"
+        - "body filters.filters[datetime_to] = now (ISO)"
+        - "body pending = true (meaning unknown)"
+        - "query page=X carried by the next URL returned by the API"
+      pagination: next_link
+      purpose: List login attempts on bait portals within a time window
+      access_pattern: incremental_listing
+      called_from: ["src/mokn/api_client.py:232", "src/connector/connector.py:37"]
+      response:
+        format: json
+        description: |
+          Paginated envelope with "count", "next" (absolute URL with ?page=X or
+          null) and the records, read from "data" (list, or the first list value
+          of a dict), or else "results" / "items", or the top-level list
+          (src/mokn/api_client.py:167-200). Fields read per login attempt: ip,
+          date (ISO), threat_level (HIGH / MEDIUM), status (0 invalid, 1 valid,
+          2 could lock, 8 locked account; src/mokn/utils.py:6-12), username.
+        schema: |
+          {
+            "count": 123,
+            "next": "https://<console>/api/v1/baits/logins?page=2",
+            "data": [
+              {"ip": "1.2.3.4", "date": "2025-01-01T00:00:00Z",
+               "threat_level": "HIGH", "status": 1, "username": "jdoe"}
+            ]
+          }
+        existing_model: null
+      data_types:
+        - type: ipv4-addr
+          condition: threat_level HIGH or MEDIUM
+          built_at: ["src/connector/converter_to_stix.py:72-83", "src/connector/converter_to_stix.py:252", "src/connector/converter_to_stix.py:273"]
+        - type: indicator
+          condition: threat_level HIGH
+          built_at: ["src/connector/converter_to_stix.py:100-116"]
+        - type: sighting
+          condition: threat_level HIGH (sighting of the indicator, where_sighted = MokN author)
+          built_at: ["src/connector/converter_to_stix.py:129-142"]
+        - type: user-account
+          condition: threat_level HIGH or MEDIUM and status in (0, 1, 2, 8) and username present
+          built_at: ["src/connector/converter_to_stix.py:471-477"]
+        - type: incident
+          condition: status == 1 (valid credentials)
+          built_at: ["src/connector/converter_to_stix.py:443-457"]
+        - type: relationship
+          condition: "based-on indicator to ipv4-addr / user-account (HIGH); related-to incident to observables (valid credentials)"
+          built_at: ["src/connector/converter_to_stix.py:153-164", "src/connector/converter_to_stix.py:175-186"]
+
+data_types:
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: user-account
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: sighting
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: incident
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  The manifest types match the code. Relationships (based-on, related-to) are
+  built between objects of the same login attempt but are not named in the
+  manifest (the README lists them, README.md:166). The author identity
+  (OrganizationAuthor "MokN") and TLP marking are added to every bundle
+  (src/connector/converter_to_stix.py:48-51, src/connector/connector.py:48-49).
+  Possible bug: when status == 1 and the threat level is neither HIGH nor MEDIUM,
+  ip_observable is None and create_incident_observable_relationship(incident, None)
+  raises an AttributeError that is not caught (src/connector/converter_to_stix.py:306-330);
+  the server-side type filter (MEDIUM, HIGH) should prevent this case.
+
+state:
+  stored: |
+    {"last_run": "YYYY-MM-DD HH:MM:SS" (UTC string), "last_timestamp": int unix seconds}
+    set to the END of the run; last_timestamp is used as datetime_from on the next
+    run, last_run is a legacy fallback.
+  references: ["src/connector/connector.py:53-84", "src/connector/connector.py:141-146"]
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The API filters on datetime_from / datetime_to, so a datetime cursor maps
+      directly. It should be the datetime_to sent in the request (not the end of
+      the run as today) to avoid losing attempts dated between the request and
+      the state save (src/mokn/api_client.py:103-104 vs src/connector/connector.py:141-146).
+  poll_new_ids:
+    endpoints: [1]
+    id_field: null
+    next_cursor: |
+      datetime_to of the window just listed (or the max "date" of the records),
+      after all "next" pages are consumed.
+  extract:
+    endpoints: []
+    description: |
+      No per-record endpoint: the listing returns full login attempts. extract
+      must return the record cached by poll_new_ids, keyed by a synthetic id.
+  native_data_model: |
+    MoknLoginAttempt(ip: str, date: datetime, threat_level: Literal["HIGH","MEDIUM"],
+    status: int (LoginAttemptStatus), username: str | None), plus unknown extra fields.
+  contract_gaps:
+    - No id field is read by the code; a record id in the API response is unknown, so a synthetic id (e.g. hash of ip + date + username) may be needed.
+    - No lookup by id; extract must serve records cached from the listing.
+    - The cursor stored today is the end-of-run time, not the requested datetime_to, leaving a gap window between runs.
+
+documentation:
+  urls:
+    - url: https://mokn.io
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: SCHEMA.md
+      found_in: "README.md:187"
+      reachable: false
+      access: unknown
+      is_api_documentation: false
+  notes: |
+    No public API documentation found. README.md:187 refers to SCHEMA.md, which
+    is not present in the connector directory.
+
+open_questions:
+  - Is there a unique id per login attempt in the API response, and an endpoint to fetch one attempt by id?
+  - What does the "pending" body flag do (src/mokn/api_client.py:164)?
+  - Is the datetime filter applied to the attempt date or to an ingestion date (late-arriving events)?
+  - Which response envelope does the API really return ("data", "results", "items" are all handled)?
+  - Where is the API documentation and SCHEMA.md referenced by the README?

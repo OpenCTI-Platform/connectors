@@ -1,0 +1,227 @@
+schema_version: 4
+connector:
+  name: restore-files
+  path: external-import/restore-files
+  data_source: Local OpenCTI backup tree written by the backup-files stream connector
+  provider_class: RestoreFilesStixDataProvider
+  summary: >-
+    Replays an OpenCTI backup stored on the local filesystem
+    ({BACKUP_PATH}/opencti_data/<YYYYMMDDTHHMMSSZ>/<stix-id>.json), one run directory
+    after the other in chronological order, completing each bundle with the referenced
+    objects found in later snapshots.
+
+manifest:
+  title: Restore Files
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Other]
+  solution_categories: ["Import, Export & Sharing"]
+  declared_data_types: []
+
+access_category:
+  primary: partitioned_files
+  patterns: [partitioned_files, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/restore-files.py:69"
+  refresh: |
+    Each run directory (one per backup period, named %Y%m%dT%H%M%SZ) is read once, in
+    date order; directories at or before the saved "current" name are skipped
+    (src/restore-files.py:244-249). There is no scheduler: the process walks the tree
+    once and exits (src/restore-files.py:368-389), and the docker-compose restart policy
+    "always" starts it again. Directories are local, so change detection is by directory
+    name only; a directory still being written when it is read would be imported
+    partially. Payload size is that of the backup (unknown).
+  rationale: |
+    The backup tree is a series of directories, one per period, each holding one
+    <stix-id>.json file per entity (src/restore-files.py:150-165, 265-289). The connector
+    processes each directory once and stores its name as the cursor
+    (src/restore-files.py:354, 365): partitioned_files. Missing references are fetched
+    one by one by id from {BACKUP_PATH}/opencti_data/<dir>/<id>.json through a
+    file-name index (src/restore-files.py:69-110, 214-230): lookup_by_id.
+
+client:
+  library: other
+  library_version: unknown
+  wrapper: null
+  retries: none
+  timeouts: none
+  rate_limiting: none
+  proxy: none
+  ssl_verification: "not applicable (local filesystem)"
+  references:
+    - "src/restore-files.py:37"
+    - "src/restore-files.py:156"
+    - "src/restore-files.py:217"
+    - "src/restore-files.py:265"
+
+authentication:
+  mechanism: none
+  details: |
+    Local filesystem access only. BACKUP_PROTOCOL is read but never used
+    (src/restore-files.py:62-64); BACKUP_LOGIN and BACKUP_PASSWORD are documented
+    (README.md:28-29) but never read by the code.
+  secret_settings: []
+  references: []
+
+licensing:
+  model: self_hosted
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; "restore their OpenCTI data from a specific folder"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "This connector allows organizations to restore their OpenCTI data from a specific folder."
+      reference: "README.md:7"
+    - source: code
+      statement: "Reads JSON files from the local BACKUP_PATH; no network call to any vendor"
+      reference: "src/restore-files.py:37"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The source is the user's own OpenCTI backup on a local folder; no vendor is
+    involved. The terms of the restored data are those of the original data.
+
+settings:
+  - name: BACKUP_PATH
+    default: null
+    purpose: Root of the backup tree; data is read under {BACKUP_PATH}/opencti_data
+    reference: "src/restore-files.py:65"
+  - name: BACKUP_PROTOCOL
+    default: null
+    purpose: Documented as "only local is supported"; read but unused
+    reference: "src/restore-files.py:62"
+  - name: DIRECT_CREATION
+    default: false
+    purpose: Import split bundles directly through the API instead of the worker queue (no network effect on the source)
+    reference: "src/restore-files.py:56"
+
+endpoints:
+  count: 3
+  list:
+    - id: 1
+      method: LIST
+      url: "{BACKUP_PATH}/opencti_data/"
+      parameters: []
+      pagination: none
+      purpose: List the run directories whose name parses as %Y%m%dT%H%M%SZ, sorted by date
+      access_pattern: partitioned_files
+      called_from: ["src/restore-files.py:156"]
+      response:
+        format: other
+        description: |
+          Directory entries; non-directories and names that are not valid dates are skipped
+          (src/restore-files.py:155-165).
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: READ
+      url: "{BACKUP_PATH}/opencti_data/{run_dir}/*.json"
+      parameters: []
+      pagination: none
+      purpose: Read every entity file of one run directory to build its bundle
+      access_pattern: partitioned_files
+      called_from: ["src/restore-files.py:265", "src/restore-files.py:285"]
+      response:
+        format: stix_bundle
+        description: |
+          Each file is a JSON STIX bundle; only its "objects" list is read
+          (src/restore-files.py:37-39). The ids and the *_ref / *_refs values (excluding
+          x_* keys) of the objects are collected to find missing references
+          (src/restore-files.py:14-23, 286-289). Objects are forwarded as is.
+        schema: |
+          {"type": "bundle", "objects": [{"id": "<type>--<uuid>", "...": "...", "created_by_ref": "...", "object_marking_refs": []}]}
+        existing_model: null
+      data_types:
+        - type: unknown
+          condition: "any STIX type present in the backup; the code never looks at the type"
+          built_at: ["src/restore-files.py:316", "src/restore-files.py:335-338"]
+    - id: 3
+      method: READ
+      url: "{BACKUP_PATH}/opencti_data/{later_run_dir}/{stix_id}.json"
+      parameters: []
+      pagination: none
+      purpose: Fetch a referenced object missing from the current bundle, from the first snapshot strictly after the current directory, recursively
+      access_pattern: lookup_by_id
+      called_from:
+        - "src/restore-files.py:107"
+        - "src/restore-files.py:132"
+        - "src/restore-files.py:299"
+      response:
+        format: stix_bundle
+        description: |
+          Same file format as endpoint 2; only objects[0] is kept (src/restore-files.py:107-109).
+          The lookup goes through an in-memory index file name -> run directories built from
+          the directories after the resume cursor (src/restore-files.py:193-230).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: unknown
+          condition: "referenced objects (identities, markings, related entities...)"
+          built_at: ["src/restore-files.py:301", "src/restore-files.py:134"]
+
+data_types:
+  - type: unknown
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+data_types_notes: |
+  The manifest declares no data types ("restore their OpenCTI data"). The connector
+  forwards the STIX objects of the backup unchanged and never inspects their type:
+  any type OpenCTI can export may be produced. No object is built by the connector
+  itself.
+
+state:
+  stored: |
+    {"current": "<run directory name>"}, e.g. {"current": "20240101T120000Z"}: the last
+    run directory successfully sent. Saved only for directories that produced objects.
+  references:
+    - "src/restore-files.py:142-148"
+    - "src/restore-files.py:354"
+    - "src/restore-files.py:365"
+
+stix_data_provider:
+  cursor:
+    type: "str (run directory name, %Y%m%dT%H%M%SZ), or the equivalent datetime"
+    rationale: |
+      Directories are processed in date order and each only once; the last processed
+      directory name is the existing cursor and is directly convertible to a datetime.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: run directory name
+    next_cursor: |
+      The name of the latest directory returned. Ids are the directories strictly after the
+      cursor, in date order.
+  extract:
+    endpoints: [2, 3]
+    description: |
+      For one run directory: read all its *.json files, collect their objects, then resolve
+      every *_ref / *_refs absent from the directory by reading <id>.json in the first later
+      snapshot, recursively.
+  native_data_model: |
+    RestoreRunDirectory {name: str, date: datetime, objects: list[dict] (raw STIX from the
+    directory), resolved_refs: list[dict] (raw STIX from later snapshots)}. The transform
+    step is the identity (objects forwarded as is).
+  contract_gaps:
+    - "The payload is already STIX: transform is a pass-through, and the author identity / markings must not be added by the generic connector."
+    - "Reference resolution needs an index of every later snapshot (file name -> directories), built once per run, which is cross-id state."
+    - "No network source: the client is the local filesystem."
+    - "Direct-creation mode (DIRECT_CREATION) bypasses the worker queue and imports through the API; the generic connector would only offer the bundle path."
+
+documentation:
+  urls: []
+  notes: No documentation URL in the connector; the format of the backup tree is the one written by the backup-files stream connector.
+
+open_questions:
+  - "In DIRECT_CREATION mode a work is initiated (src/restore-files.py:331) but never marked processed (src/restore-files.py:339-354): the work stays in progress in OpenCTI. Bug to confirm."
+  - "find_element only accepts snapshots strictly after the current directory (src/restore-files.py:102-103): a reference to an object present only in an earlier or the same snapshot (outside the current directory) is never resolved. Intended?"
+  - "BACKUP_PROTOCOL is unused and BACKUP_LOGIN / BACKUP_PASSWORD are documented but never read: remove them or implement remote protocols?"
+  - "The process exits after one pass (src/restore-files.py:382) and set_state is never followed by a forced ping: is the last state reliably persisted before exit?"
+  - "config.yml.sample:8 has a stray quote (name: RestoreFiles')."

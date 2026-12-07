@@ -1,0 +1,289 @@
+schema_version: 4
+connector:
+  name: dogesec-siemrules
+  path: external-import/dogesec-siemrules
+  data_source: SIEM Rules by dogesec (api.siemrules.com)
+  provider_class: DogesecSiemrulesStixDataProvider
+  summary: >-
+    Lists the configured SIEM Rules Detection Packs, then the rules of each pack
+    modified since the last run, and for each rule downloads its STIX objects
+    (base or correlation rule) and forwards them as one bundle.
+
+manifest:
+  title: SIEM Rules by dogesec
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Detection & Response Enablement]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: "Syncs detection rules from SIEM Rules Detection Packs"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/connector.py:76-81"
+  refresh: null
+  rationale: |
+    GET v1/detection-packs/{pack_id}/rules/ (src/connector.py:59-63) lists the
+    rules of a pack filtered on the server by `modified_at_after`
+    (src/connector.py:56-57), paged by page number: an incremental_listing
+    giving rule ids. The STIX objects of each rule are then fetched by rule id
+    from v1/base-rules/{id}/objects/ or v1/correlation-rules/{id}/objects/
+    depending on `rule_type` (src/connector.py:76-81): lookup_by_id. The packs
+    listing (src/connector.py:43) only gives the packs to poll: auxiliary.
+
+client:
+  library: requests
+  library_version: "<=2.33.0 (requirements.txt:2)"
+  wrapper: null
+  retries: "none; a failed rule is logged and skipped (src/connector.py:91-92), a failed listing fails the pack's work (src/connector.py:128-142)"
+  timeouts: "none, session.get without timeout (src/connector.py:100)"
+  rate_limiting: none
+  proxy: "none in code (requests honours the HTTP(S)_PROXY environment variables)"
+  ssl_verification: "default (verified), not configurable"
+  references:
+    - "src/connector.py:36-39"
+    - "src/connector.py:94-106"
+
+authentication:
+  mechanism: api_key_header
+  details: "Header `API-KEY: <key>` set on the requests session (src/connector.py:36-39). Team key created in the SIEM Rules account settings (README.md:24-29)."
+  secret_settings: [SIEMRULES_API_KEY]
+  references:
+    - "src/settings.py:43-45"
+    - "src/connector.py:27"
+    - "src/connector.py:36-39"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: "None usable: the pricing page lists no free plan, only a 7-day trial; the README requires a team plan with API access (README.md:21)."
+  paid_offer: "Analyst plan ($39/month, 1 member, 250 uploads/month) and Enterprise plan ($49/month, 10 members, 1,000 uploads/month), both with REST and TAXII API; fair use of 1,000 API requests per day per team member (vendor pricing page)."
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "You can read more and sign up for SIEM Rules for free here"
+      reference: "README.md:11"
+    - source: readme
+      statement: "Prerequisites: An SIEM Rules team subscribed to a plan with API access enabled"
+      reference: "README.md:21"
+    - source: settings
+      statement: "SIEMRULES_API_KEY is required (no default)"
+      reference: "src/settings.py:43-45"
+    - source: vendor_page
+      statement: "Analyst $39/month and Enterprise $49/month (12-month subscription), both including REST and TAXII API; 7-day trial, no free plan listed; fair use 1,000 requests/day per member."
+      reference: "https://www.siemrules.com/pricing"
+  pricing_url: https://www.siemrules.com/pricing
+  terms_url: null
+  rationale: |
+    The manifest says Free and the README invites a free sign-up, but the
+    README requires a team plan with API access and the vendor pricing page
+    lists only paid plans (after a 7-day trial) that include the API. The
+    vendor page is the strongest evidence: subscription.
+
+settings:
+  - name: SIEMRULES_BASE_URL
+    default: https://api.siemrules.com/
+    purpose: Base URL of the SIEM Rules API
+    reference: "src/settings.py:39-42"
+  - name: SIEMRULES_API_KEY
+    default: null
+    purpose: Team API key sent in the API-KEY header (required)
+    reference: "src/settings.py:43-45"
+  - name: SIEMRULES_DETECTION_PACKS
+    default: "[]"
+    purpose: Comma-separated Detection Pack ids to import; at least one required, the connector exits at startup otherwise (src/connector.py:31-34)
+    reference: "src/settings.py:46-52"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between two runs
+    reference: "src/settings.py:30-33"
+  - name: SIEMRULES_INTERVAL_HOURS
+    default: null
+    purpose: Deprecated, converted to CONNECTOR_DURATION_PERIOD
+    reference: "src/settings.py:53-58"
+
+endpoints:
+  count: 4
+  list:
+    - id: 1
+      method: GET
+      url: "{SIEMRULES_BASE_URL}v1/detection-packs/"
+      parameters: ["page", "page_size=200"]
+      pagination: page_number
+      purpose: List the Detection Packs visible to the team
+      access_pattern: auxiliary
+      called_from: ["src/connector.py:43", "src/connector.py:111"]
+      response:
+        format: json
+        description: |
+          Paged object with `results` (list) and `total_results_count`. Each
+          pack has `id` and `name`; packs not in SIEMRULES_DETECTION_PACKS are
+          skipped (src/connector.py:111-119).
+        schema: |
+          {"total_results_count": 1, "results": [{"id": "...", "name": "..."}]}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{SIEMRULES_BASE_URL}v1/detection-packs/{pack_id}/rules/"
+      parameters: ["modified_at_after (state latest_update, absent on the first run)", "page", "page_size=200"]
+      pagination: page_number
+      purpose: List the rules of a pack modified since the last processed rule
+      access_pattern: incremental_listing
+      called_from: ["src/connector.py:59-63", "src/connector.py:124"]
+      response:
+        format: json
+        description: |
+          Paged object with `results` (list) and `total_results_count`. The
+          connector reads `metadata.id`, `metadata.name`, `metadata.modified`
+          and `rule_type` (`base` or another value, handled as correlation)
+          (src/connector.py:64, 70-78). All pages are loaded in memory and
+          sorted by metadata.modified on the client (src/connector.py:64).
+        schema: |
+          {"total_results_count": 2,
+           "results": [{"metadata": {"id": "indicator--...", "name": "...",
+                                      "modified": "ISO-8601"},
+                        "rule_type": "base | correlation"}]}
+        existing_model: null
+      data_types: []
+    - id: 3
+      method: GET
+      url: "{SIEMRULES_BASE_URL}v1/base-rules/{rule_id}/objects/"
+      parameters: ["page", "page_size=200"]
+      pagination: page_number
+      purpose: Download the STIX objects of one base rule
+      access_pattern: lookup_by_id
+      called_from: ["src/connector.py:77-81"]
+      response:
+        format: json
+        description: |
+          Paged object with `objects` (list of STIX 2.1 objects) and
+          `total_results_count`. All pages are concatenated, wrapped in a
+          bundle `bundle--{rule_id}` and sent unchanged (src/connector.py:82-90).
+        schema: |
+          {"total_results_count": 1, "objects": [{"type": "indicator", "id": "indicator--...", ...}]}
+        existing_model: null
+      data_types:
+        - type: unknown
+          condition: "STIX objects forwarded as is; the code does not look at their types (the rule id is used as an indicator id, src/connector.py:70)"
+          built_at: ["src/connector.py:82-90"]
+    - id: 4
+      method: GET
+      url: "{SIEMRULES_BASE_URL}v1/correlation-rules/{rule_id}/objects/"
+      parameters: ["page", "page_size=200"]
+      pagination: page_number
+      purpose: Download the STIX objects of one correlation rule (any rule_type other than base)
+      access_pattern: lookup_by_id
+      called_from: ["src/connector.py:76", "src/connector.py:81"]
+      response:
+        format: json
+        description: |
+          Same structure as endpoint 3; forwarded unchanged as a bundle
+          `bundle--{rule_id}` (src/connector.py:82-90).
+        schema: |
+          {"total_results_count": 1, "objects": [{"type": "indicator", "id": "indicator--...", ...}]}
+        existing_model: null
+      data_types:
+        - type: unknown
+          condition: "STIX objects forwarded as is; the code does not look at their types"
+          built_at: ["src/connector.py:82-90"]
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: unknown
+    endpoints: [3, 4]
+  - type: unknown
+    declared: false
+    produced: true
+    endpoints: [3, 4]
+data_types_notes: |
+  The manifest declares "detection rules", mapped here to indicator (the STIX
+  representation of a detection rule); the code names the rule id
+  `indicator_id` (src/connector.py:70) and the tests use indicator objects,
+  but it never inspects the forwarded objects (src/connector.py:82-90), so the
+  produced types are unknown from the code. The manifest also speaks of
+  linking rules to threat actors, techniques and campaigns, which suggests
+  relationship objects and referenced SDOs in the bundles; the README lists no
+  types.
+
+state:
+  stored: |
+    {"detection-packs": {"<pack_id>": {"name": "...", "latest_update": "<rule metadata.modified>",
+                                        "last_run": "<ISO-8601>"}},
+     "last_run_start": "<ISO-8601>", "last_run_completed": "<ISO-8601>"}
+    latest_update is the metadata.modified of the last rule processed, saved
+    after each rule (src/connector.py:67); it drives modified_at_after.
+  references:
+    - "src/connector.py:54-57"
+    - "src/connector.py:67"
+    - "src/connector.py:110"
+    - "src/connector.py:121-126"
+    - "src/connector.py:148-164"
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, datetime] (pack id -> modified_at_after)"
+    rationale: |
+      The rules listing is filtered on `modified_at_after` per pack and the
+      state already keeps the last rule modification time per pack: a server
+      value, so no clock skew.
+  poll_new_ids:
+    endpoints: [1, 2]
+    id_field: "rule `metadata.id` (with `rule_type`, which chooses endpoint 3 or 4)"
+    next_cursor: |
+      Per pack, the max `metadata.modified` of the rules returned; packs
+      without new rules keep their cursor.
+  extract:
+    endpoints: [3, 4]
+    description: |
+      GET v1/base-rules/{id}/objects/ when rule_type is base, else
+      v1/correlation-rules/{id}/objects/, all pages concatenated.
+  native_data_model: |
+    SiemRule {rule_id: str, name: str, rule_type: str, modified: datetime,
+    pack_id: str, objects: list[dict]} (raw STIX 2.1 objects, forwarded as is).
+  contract_gaps:
+    - "extract needs the rule_type to choose the endpoint: encode it in the id (e.g. `base:{id}`) or try both endpoints."
+    - Objects are forwarded as is; the transform step is a pass-through.
+    - "Bug: a rule whose objects fail to download is only logged (src/connector.py:91-92), and the pack cursor still moves past it (src/connector.py:67): it is never retried unless modified again."
+
+documentation:
+  urls:
+    - url: https://www.siemrules.com/
+      found_in: "README.md:11"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://www.siemrules.com/pricing
+      found_in: "vendor site (derived from README.md:11)"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://community.dogesec.com/
+      found_in: "README.md:56"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+    - url: https://support.dogesec.com/
+      found_in: "README.md:57"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+  notes: No API reference link in the connector.
+
+open_questions:
+  - "Manifest license_type Free conflicts with the README (plan with API access) and the pricing page (paid plans only, 7-day trial): fix the manifest?"
+  - "Where is the API reference? Is `modified_at_after` inclusive (the last rule would then be re-imported each run)?"
+  - "Which STIX types does a rule's objects endpoint return (indicator only, or also relationships, attack-patterns, reports)?"
+  - "Are rule_type values other than base and correlation possible? The code sends anything else to correlation-rules (src/connector.py:76-78)."
+  - "retrieve() has no timeout and no raise_for_status (src/connector.py:99-105): an HTTP error surfaces as a KeyError, and an empty page before reaching total_results_count loops forever."
+  - "The connector exits with code 0 when SIEMRULES_DETECTION_PACKS is empty (src/connector.py:34), unlike the cyberthreatexchange connector (exit 1): intended?"

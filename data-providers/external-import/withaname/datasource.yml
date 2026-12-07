@@ -1,0 +1,259 @@
+schema_version: 4
+connector:
+  name: withaname
+  path: external-import/withaname
+  data_source: witha.name (DDoSia C2 configuration tracker)
+  provider_class: WithanameStixDataProvider
+  summary: >-
+    Imports the DDoS target lists of the DDoSia (NoName057(16)) campaign published
+    by witha.name, one snapshot (configuration) at a time, as domain names, IPv4
+    addresses, resolves-to relationships and per-host notes.
+
+manifest:
+  title: Witha.name Connector
+  deprecated: false
+  deprecation_note: null
+  license_type: null
+  use_cases: [Infrastructure & Attack Surface Visibility]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types: []
+  # The manifest only says "import DDoS targets" / "Import DDoSIA targets"
+  # (__metadata__/connector_manifest.json:4-5), without naming any STIX type.
+  # The README names domain-name, ipv4-addr, resolves-to relationships and notes (README.md:8-11).
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/withaname_client/api_client.py:79"
+  refresh: null
+  rationale: |
+    GET /api/configs (src/withaname_client/api_client.py:67-77) is a listing of
+    snapshot metadata (id, ts), paged by page number, newest first
+    (src/connector/connector.py:173-200, comment at 185-186). It has no
+    server-side "since" filter: the new snapshots are selected on the client side
+    by comparing "ts" with the stored last_cfg_ts (src/connector/connector.py:67-70).
+    Each new snapshot is then fetched by id with GET /api/config/{cfg_id}
+    (src/withaname_client/api_client.py:79-89, called at src/connector/connector.py:112).
+    The listing + lookup pair maps directly onto poll_new_ids + extract. The
+    snapshots behave like versioned, immutable partitions (each fetched once),
+    but their ids are listed by the API, not computed, hence incremental_listing.
+
+client:
+  library: requests
+  library_version: "~=2.33.0 (src/requirements.txt:2)"
+  wrapper: "src/withaname_client/api_client.py:8"
+  retries: "urllib3 Retry(total=3, backoff_factor=1, status_forcelist=[429, 500, 502, 503, 504], raise_on_status=False) mounted on the session, src/withaname_client/api_client.py:26-33"
+  timeouts: "30 s on every GET, src/withaname_client/api_client.py:56"
+  rate_limiting: "none besides the 429 retry with backoff, src/withaname_client/api_client.py:29"
+  proxy: "none configured; requests honours the HTTP(S)_PROXY environment variables by default"
+  ssl_verification: "default (verify=True), not configurable, src/withaname_client/api_client.py:56"
+  references:
+    - "src/withaname_client/api_client.py:25"
+    - "src/withaname_client/api_client.py:56"
+
+authentication:
+  mechanism: none
+  details: null
+  secret_settings: []
+  references: ["src/withaname_client/api_client.py:13-33"]
+
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: |
+    unknown. The site labels its content "TLP:UNCLEAR" and says "Because sharing
+    is caring", with no stated license; IP data is credited to ONYPHE.
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: "license_type null, subscription_link null"
+      reference: "__metadata__/connector_manifest.json:10"
+    - source: readme
+      statement: "Only OPENCTI_URL and OPENCTI_TOKEN are required; no credential for witha.name is mentioned"
+      reference: "README.md:45"
+    - source: settings
+      statement: "No API key or credential setting; only api_base_url, tlp_level, import_start_timestamp, create_notes"
+      reference: "src/connector/settings.py:37-64"
+    - source: code
+      statement: "Unauthenticated GET requests"
+      reference: "src/withaname_client/api_client.py:56"
+    - source: vendor_page
+      statement: 'Home page says "This is free — when a new configuration is detected we add it in near real-time"; some resources (C2 IPs, CSV export) are marked "(protected)" but the connector does not use them'
+      reference: "https://witha.name"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    No credential is needed by the code or the settings, and the vendor's home
+    page states the feed is free. The manifest gives no license_type. No terms of
+    use or data license were found, hence medium confidence.
+
+settings:
+  - name: WITHANAME_API_BASE_URL
+    default: https://witha.name
+    purpose: Base URL of the witha.name API (paths /api/configs and /api/config/{id} are appended)
+    reference: "src/connector/settings.py:42"
+  - name: WITHANAME_IMPORT_START_TIMESTAMP
+    default: null
+    purpose: "First run only: null imports only the latest snapshot, 0 all history, a Unix timestamp every snapshot since it. Also drives how many listing pages are read on every run."
+    reference: "src/connector/settings.py:57"
+  - name: WITHANAME_CREATE_NOTES
+    default: true
+    purpose: Create one Note per host with the raw targets
+    reference: "src/connector/settings.py:61"
+  - name: WITHANAME_TLP_LEVEL
+    default: green
+    purpose: TLP marking applied to all objects
+    reference: "src/connector/settings.py:46"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between two runs
+    reference: "src/connector/settings.py:31"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: GET
+      url: "{WITHANAME_API_BASE_URL}/api/configs"
+      parameters: ["page (int, starting at 1)"]
+      pagination: page_number
+      purpose: List the available DDoSia configuration snapshots (id and timestamp), newest first
+      access_pattern: incremental_listing
+      called_from: ["src/connector/connector.py:177"]
+      response:
+        format: json
+        description: |
+          Object with "items" (list of snapshot metadata) and "total". The
+          connector reads items[].id and items[].ts (Unix timestamp, possibly a
+          string, converted with float()). Paging stops on an empty "items", after
+          page 1 when WITHANAME_IMPORT_START_TIMESTAMP is null, or when the last
+          item of a page is older than the start timestamp
+          (src/connector/connector.py:178-200).
+        schema: |
+          {"items": [{"id": "string", "ts": "number|string"}], "total": "integer"}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{WITHANAME_API_BASE_URL}/api/config/{cfg_id}"
+      parameters: []
+      pagination: none
+      purpose: Fetch the target list of one snapshot
+      access_pattern: lookup_by_id
+      called_from: ["src/connector/connector.py:112"]
+      response:
+        format: json
+        description: |
+          Object with "targets", a list of target dicts. The connector reads
+          targets[].host (normalized, URL/port stripped, src/connector/utils.py:25-55),
+          targets[].ip (kept when a valid IPv4, src/connector/utils.py:100-102) and
+          targets[].type (attack type counted in the note,
+          src/connector/converter_to_stix.py:153-156). Raw targets are dumped
+          verbatim into the note.
+        schema: |
+          {"targets": [{"host": "string", "ip": "string", "type": "string", "...": "other fields kept raw"}]}
+        existing_model: null
+      data_types:
+        - type: domain-name
+          condition: null
+          built_at: ["src/connector/connector.py:129", "src/connector/converter_to_stix.py:87"]
+        - type: ipv4-addr
+          condition: "target has a valid IPv4 in 'ip'"
+          built_at: ["src/connector/connector.py:134", "src/connector/converter_to_stix.py:104"]
+        - type: relationship
+          condition: "resolves-to, domain-name -> ipv4-addr, for each IPv4 of a host"
+          built_at: ["src/connector/connector.py:137", "src/connector/converter_to_stix.py:123"]
+        - type: note
+          condition: WITHANAME_CREATE_NOTES
+          built_at: ["src/connector/connector.py:144", "src/connector/converter_to_stix.py:189"]
+
+data_types:
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: note
+    declared: false
+    produced: true
+    endpoints: [2]
+data_types_notes: |
+  The manifest declares no STIX type, only "DDoS targets"
+  (__metadata__/connector_manifest.json:4-5), so every produced type is
+  "built but not declared". The README lists them all (README.md:8-11).
+  Each domain-name carries an external reference to
+  https://witha.name/config/{cfg_id} (src/connector/converter_to_stix.py:76-85).
+  The author identity and TLP marking are appended to the bundle
+  (src/connector/connector.py:245-252) and are left out here.
+
+state:
+  stored: |
+    {"last_run": ISO-8601 datetime of the import, "last_cfg_id": id of the last
+    imported snapshot, "last_cfg_ts": float Unix timestamp of that snapshot};
+    rewritten after each successfully imported snapshot. Only last_cfg_ts is
+    read back (src/connector/connector.py:67-70).
+  references:
+    - "src/connector/connector.py:166"
+    - "src/connector/connector.py:274-280"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      Snapshots carry a Unix timestamp "ts" and the connector already resumes
+      from the timestamp of the last imported snapshot (last_cfg_ts). A datetime
+      built from that float (or the float itself) is a natural cursor.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: id
+    next_cursor: |
+      Page through /api/configs (newest first) until an item has ts <= cursor
+      (or < WITHANAME_IMPORT_START_TIMESTAMP on the first run; only the newest
+      snapshot when the start is null), return the ids sorted by ts ascending,
+      and the max ts seen as the next cursor.
+  extract:
+    endpoints: [2]
+    description: |
+      GET /api/config/{id} returns the full target list of the snapshot.
+  native_data_model: |
+    WithanameSnapshot(id: str, ts: datetime, targets: list[WithanameTarget]),
+    WithanameTarget(host: str, ip: str | None, type: str | None, extra fields kept raw).
+    The ts comes from the listing (endpoint 1), not from endpoint 2.
+  contract_gaps:
+    - "The snapshot timestamp used in the note (and as the cursor) is only in the listing response; extract(id) must get it from poll_new_ids (e.g. an id carrying the ts, or provider-side cache) since /api/config/{id} returns only targets."
+    - "No server-side since filter: poll_new_ids must page newest-first and stop on the client side when ts <= cursor."
+    - "Grouping targets by host (src/connector/utils.py:58-108) is a transform step; it stays pure but one snapshot yields many objects per host."
+
+documentation:
+  urls:
+    - url: https://witha.name
+      found_in: "src/connector/settings.py:44"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: "https://witha.name/api/"
+      found_in: "linked as \"API\" from the https://witha.name home page"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+  notes: |
+    No API documentation is referenced in the connector. The home page links an
+    "API" section (/api/) that was not fetched since it sits on the API path.
+
+open_questions:
+  - "Bug: when a snapshot fails, the state is not updated but the loop continues; the next successful snapshot writes a higher last_cfg_ts (src/connector/connector.py:274-291), so the failed snapshot is never retried, contrary to the comment at line 291."
+  - "Bug: with WITHANAME_IMPORT_START_TIMESTAMP null (default), only page 1 of /api/configs is ever read (src/connector/connector.py:197-198), even on incremental runs; more new snapshots than one page between two runs are silently lost. With the setting set (0 or a timestamp), every run walks all pages back to that timestamp, ignoring last_cfg_ts (src/connector/connector.py:187-194)."
+  - "Page size of /api/configs, its exact ordering guarantee (newest first is assumed by a comment at src/connector/connector.py:186) and the full list of target fields are not documented in the code."
+  - "Errors of a run are logged and swallowed (src/connector/connector.py:296-300); the run is not reported as failed."
+  - "No terms of use or data license were found for witha.name data; some site resources are marked protected."
