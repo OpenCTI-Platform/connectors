@@ -1,0 +1,261 @@
+schema_version: 4
+connector:
+  name: comlaude
+  path: external-import/comlaude
+  data_source: Com Laude domain management API (api.comlaude.com)
+  provider_class: ComlaudeStixDataProvider
+  summary: >-
+    Searches the domains of one Com Laude group updated in a time window and imports
+    each as a domain-name observable plus an indicator (allowlist / known-good
+    infrastructure, low score) linked by a based-on relationship.
+
+manifest:
+  title: Comlaude
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Brand, Digital Risk & Underground Exposure, Third-Party & Supply Chain Oversight]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: domain-name
+      as_stated: all domains within a specified group along with detailed information for each domain / domain portfolio information
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    POST groups/{group_id}/domains/search (src/comlaude/__init__.py:188-207) is filtered
+    on the server by filter[updated_after] / filter[updated_before] and paged by
+    page/limit (src/comlaude/__init__.py:174-179, 223-230); it returns full domain
+    records. POST /api_login (src/comlaude/__init__.py:103-125) is auxiliary
+    (authentication). No single-domain endpoint is defined.
+
+client:
+  library: requests
+  library_version: "<=2.33.0"
+  wrapper: "src/comlaude/__init__.py:19 (ComLaudeAuth), src/comlaude/__init__.py:144 (ComLaudeSearch)"
+  retries: none
+  timeouts: "30 s per request (DEFAULT_TIMEOUT), src/comlaude/__init__.py:12, 116, 201"
+  rate_limiting: none
+  proxy: "requests default (HTTP_PROXY/HTTPS_PROXY environment variables), no setting"
+  ssl_verification: "default (verified), not configurable; README.md:213 claims it is disabled, the code does not disable it"
+  references:
+    - "src/comlaude/__init__.py:111-117"
+    - "src/comlaude/__init__.py:196-202"
+
+authentication:
+  mechanism: bearer
+  details: |
+    POST {API_BASE_URL}/api_login with JSON {username, password, api_key}; the `data`
+    of the response holds `access_token` (a JWT, decoded without signature check to
+    read `exp`). Requests then send `authorization: Bearer <access_token>`. The token
+    is refreshed at start-up when it expires within 12 hours; it is fetched anew at
+    each run because ComLaudeAuth is created in every run (src/connector/connector.py:180-184).
+  secret_settings: [COMLAUDE_PASSWORD, COMLAUDE_API_KEY]
+  references:
+    - "src/comlaude/__init__.py:80-101"
+    - "src/comlaude/__init__.py:103-125"
+    - "src/comlaude/__init__.py:127-141"
+    - "src/connector/settings.py:36-44"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "Com Laude domain management service (the customer's own domain portfolio); plan names not stated"
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:14"
+    - source: readme
+      statement: "Requires Comlaude API credentials (Username, Password, and API Key) and a group ID"
+      reference: "README.md:45"
+    - source: settings
+      statement: "Mandatory COMLAUDE_USERNAME, COMLAUDE_PASSWORD, COMLAUDE_API_KEY, COMLAUDE_GROUP_ID, no default"
+      reference: "src/connector/settings.py:36-47"
+    - source: vendor_page
+      statement: "API documentation page reachable but rendered client-side; no pricing or terms visible"
+      reference: "https://api.comlaude.com/docs"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The data is the customer's own domain portfolio held by Com Laude, a commercial
+    domain management provider; API access needs an account with API credentials, and
+    the manifest says Commercial. No free tier is mentioned anywhere. Confidence is
+    medium because no vendor pricing page was found.
+
+settings:
+  - name: COMLAUDE_USERNAME
+    default: null
+    purpose: Login sent to /api_login
+    reference: "src/connector/settings.py:36-38"
+  - name: COMLAUDE_PASSWORD
+    default: null
+    purpose: Password sent to /api_login
+    reference: "src/connector/settings.py:39-41"
+  - name: COMLAUDE_API_KEY
+    default: null
+    purpose: API key sent to /api_login
+    reference: "src/connector/settings.py:42-44"
+  - name: COMLAUDE_GROUP_ID
+    default: null
+    purpose: Group whose domains are searched (URL path)
+    reference: "src/connector/settings.py:45-47"
+  - name: COMLAUDE_START_TIME
+    default: "1970-01-01T00:00:00Z"
+    purpose: "filter[updated_after] of every search (the stored state is never used instead)"
+    reference: "src/connector/settings.py:52-55"
+  - name: COMLAUDE_SCORE
+    default: "0"
+    purpose: x_opencti_score of the objects (transform only)
+    reference: "src/connector/settings.py:48-51"
+  - name: COMLAUDE_LABELS
+    default: "[]"
+    purpose: Labels of the objects (transform only)
+    reference: "src/connector/settings.py:56-59"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT2H
+    purpose: Interval between runs
+    reference: "src/connector/settings.py:27-30"
+  - name: API_BASE_URL (constant, not a setting)
+    default: https://api.comlaude.com
+    purpose: API base URL, hard-coded
+    reference: "src/comlaude/__init__.py:9"
+  - name: DEFAULT_PAGE_LIMIT (constant, not a setting)
+    default: "500"
+    purpose: Page size of the search
+    reference: "src/comlaude/__init__.py:11"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: POST
+      url: "https://api.comlaude.com/api_login"
+      parameters:
+        - "JSON body: username, password, api_key"
+      pagination: none
+      purpose: Obtain the JWT access token
+      access_pattern: auxiliary
+      called_from: ["src/comlaude/__init__.py:76-78", "src/comlaude/__init__.py:61-62", "src/connector/connector.py:180-184"]
+      response:
+        format: json
+        description: |
+          {"data": {"access_token": "<JWT>", ...}}; only data.access_token is read.
+        schema: |
+          {"data": {"access_token": "string"}}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: POST
+      url: "https://api.comlaude.com/groups/{COMLAUDE_GROUP_ID}/domains/search"
+      parameters:
+        - "limit (query, 500)"
+        - "page (query, from 1)"
+        - "filter[updated_after] (query, COMLAUDE_START_TIME)"
+        - "filter[updated_before] (query, now - 5 minutes, src/connector/connector.py:176-178)"
+      pagination: page_number
+      purpose: List the group's domains updated in the time window
+      access_pattern: incremental_listing
+      called_from: ["src/comlaude/__init__.py:186", "src/comlaude/__init__.py:230", "src/connector/connector.py:270-277"]
+      response:
+        format: json
+        description: |
+          {"data": [domain, ...], "pagination": {"next": ... | null}}. The connector loops
+          while pagination.next is not null (src/comlaude/__init__.py:218-221). For each
+          domain it JSON-decodes string values, requires name, created_at, updated_at and
+          expires_at (src/connector/connector.py:210-222), and copies id, name,
+          created_at, updated_at into x_opencti_* properties
+          (src/connector/connector.py:74-92). Dates are "%Y-%m-%dT%H:%M:%SZ".
+        schema: |
+          {"data": [{"id": "...", "name": "example.com", "created_at": "2020-01-01T00:00:00Z",
+                     "updated_at": "...", "expires_at": "...", "...": "..."}],
+           "pagination": {"next": "..."}}
+        existing_model: null
+      data_types:
+        - type: domain-name
+          condition: null
+          built_at: ["src/connector/connector.py:105-111"]
+        - type: indicator
+          condition: null
+          built_at: ["src/connector/connector.py:125-139"]
+        - type: relationship
+          condition: "based-on, indicator to domain-name"
+          built_at: ["src/connector/connector.py:141-150"]
+
+data_types:
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: indicator
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2]
+data_types_notes: |
+  - indicator (pattern [domain-name:value = '...'], valid_until = expires_at) and the
+    based-on relationship are built for every domain but not declared in the manifest
+    nor in the README mapping (README.md:173-176 only lists Domain-Name).
+  - The author identity (src/connector/connector.py:167-171) is built from the connector
+    name, not from an endpoint.
+
+state:
+  stored: |
+    {"last_run": "2024-01-01T00:00:00Z"} (now at the end of a run that processed at least
+    one domain). Written but never read: the search always starts from COMLAUDE_START_TIME.
+  references: ["src/connector/connector.py:244-256"]
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The search is filtered on updated_after / updated_before; the cursor is the upper
+      bound of the previous window (now - 5 minutes), seeded with COMLAUDE_START_TIME.
+  poll_new_ids:
+    endpoints: [1, 2]
+    id_field: id
+    next_cursor: |
+      The filter[updated_before] value of the window just read (now - 5 minutes), or the
+      max updated_at of the records returned.
+  extract:
+    endpoints: []
+    description: |
+      No per-domain endpoint: the search already returns full records. extract must return
+      the record kept from the listing (cache in poll_new_ids keyed by id).
+  native_data_model: |
+    ComlaudeDomain (pydantic): id, name, created_at, updated_at, expires_at, plus the
+    other fields of the search record (extra allowed); some values arrive as JSON strings.
+  contract_gaps:
+    - "No lookup by id: extract has to serve records cached during poll_new_ids."
+    - "Domains without expires_at (or any required field) are silently skipped (src/connector/connector.py:221-222)."
+
+documentation:
+  urls:
+    - url: https://api.comlaude.com/docs
+      found_in: "README.md:30, README.md:209"
+      reachable: true
+      access: public
+      is_api_documentation: true
+  notes: |
+    The page answers but renders its content client-side (only the title "API Documentation"
+    is visible), so the endpoint details could not be checked. A comment in
+    src/comlaude/__init__.py:16 points to https://api.comlaude.com.
+
+open_questions:
+  - "Bug: the state `last_run` is written (src/connector/connector.py:249) but never read; every run searches from COMLAUDE_START_TIME (default 1970), so the whole group is re-imported each run."
+  - "Bug (security): debug logging prints the credentials sent to /api_login, including password and API key, and the token response (src/comlaude/__init__.py:119-120)."
+  - "README.md:213 states SSL verification is disabled, but the code uses requests defaults (verified)."
+  - "One bundle is sent per domain (src/connector/connector.py:229-236); the relationship has no marking."
+  - "Is there a single-domain endpoint (e.g. GET groups/{group}/domains/{id}) and which field is the stable id?"
+  - "Does the search return deleted / transferred-out domains, and how should they be handled?"
+  - "No retry on 429 / 5xx; API rate limits are unknown."

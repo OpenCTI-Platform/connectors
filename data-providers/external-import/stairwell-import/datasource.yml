@@ -1,0 +1,336 @@
+schema_version: 4
+connector:
+  name: stairwell-import
+  path: external-import/stairwell-import
+  data_source: Stairwell (app.stairwell.com) - MalEval verdicts on the global file corpus
+  provider_class: StairwellImportStixDataProvider
+  summary: >-
+    Lists, per time window, the files Stairwell's MalEval marks malicious (CEL filter on
+    first-seen time), keeps those at or above a probability bucket, and imports each as a
+    file observable and a SHA-256 indicator, with the IPs, domains and URLs extracted from
+    the file as related observables, wrapped in a per-run grouping or report.
+
+manifest:
+  title: Stairwell Import
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Detection & Response Enablement, Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: a STIX Indicator for each file hash
+    - type: ipv4-addr
+      as_stated: the IP addresses ... extracted from the file as related observables
+    - type: ipv6-addr
+      as_stated: the IP addresses ... extracted from the file as related observables
+    - type: domain-name
+      as_stated: domain names ... extracted from the file as related observables
+    - type: url
+      as_stated: URLs extracted from the file as related observables
+    - type: grouping
+      as_stated: wrapped in a Grouping or Report so every run is auditable
+    - type: report
+      as_stated: wrapped in a Grouping or Report so every run is auditable
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: defined_not_used
+  lookup_by_id_reference: "src/connector/stairwell/client.py:123"
+  refresh: null
+  rationale: |
+    The only call is GET /v1/objects/metadata with a server-side CEL filter
+    `mal_eval.malicious==true && object.global_first_seen_time >= cutoff && < window_end`
+    (src/connector/import_filter.py:30-50), paged with pageSize / pageToken
+    (src/connector/stairwell/client.py:132-145, src/connector/data_processors/maleval_processor.py:187-284),
+    returning full object metadata records (hashes, MalEval verdict, network
+    indicators). The client also defines a per-hash lookup
+    GET /v1/objects/{hash}/metadata (client.py:123-124) and other per-entity
+    routes (summarize, variants, sightings, hostnames, IPs, ASN whois,
+    client.py:126-217) that this connector never calls (only
+    list_objects_metadata is used, maleval_processor.py:190).
+
+client:
+  library: requests
+  library_version: "~=2.33.0 (src/requirements.txt:3)"
+  wrapper: "src/connector/stairwell/client.py:28"
+  retries: "urllib3 Retry: total=3, backoff_factor=1, on 429/500/502/503/504, GET only, honours Retry-After (src/connector/stairwell/client.py:47-58); a rejected saved page token (4xx except 429) restarts the first half of the window (src/connector/data_processors/maleval_processor.py:193-228)"
+  timeouts: "30 s default, 120 s for :summarize (src/connector/stairwell/client.py:12-13, 84)"
+  rate_limiting: "none client-side; optional Organization-Id / User-Id headers described as rate-limit headers (src/connector/stairwell/client.py:65-68, src/connector/settings.py:45-52); MAX_INDICATORS caps a run (maleval_processor.py:273)"
+  proxy: "none explicit; requests honours the http(s)_proxy environment variables"
+  ssl_verification: "default requests verification, not configurable"
+  references: ["src/connector/stairwell/client.py:43-88", "src/connector/data_processors/maleval_processor.py:190"]
+
+authentication:
+  mechanism: bearer
+  details: |
+    The token is sent twice on every request: `Authorization: Bearer <token>` and
+    `X-Apikey: <token>` (src/connector/stairwell/client.py:59-64). Optional
+    `Organization-Id` and `User-Id` headers (client.py:65-68).
+  secret_settings: [STAIRWELL_IMPORT_API_TOKEN]
+  references: ["src/connector/stairwell/client.py:59-69", "src/connector/settings.py:40"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: unknown
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"; subscription_link "https://stairwell.com"; contact support@stairwell.com'
+      reference: "__metadata__/connector_manifest.json:14"
+    - source: readme
+      statement: '"A Stairwell API token (Bearer auth)" is required; no mention of plans'
+      reference: "README.md:11"
+    - source: settings
+      statement: STAIRWELL_IMPORT_API_TOKEN required (no default)
+      reference: "src/connector/settings.py:40"
+    - source: vendor_page
+      statement: Documentation index, no pricing or free tier mentioned
+      reference: "https://docs.stairwell.com/"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest says Commercial and the API requires a Stairwell account
+    token. No free tier is mentioned in the connector or the docs index; no
+    pricing page was consulted, hence medium confidence.
+
+settings:
+  - name: STAIRWELL_IMPORT_API_TOKEN
+    default: null
+    purpose: API token (Bearer and X-Apikey headers)
+    reference: "src/connector/settings.py:40"
+  - name: STAIRWELL_IMPORT_API_BASE_URL
+    default: https://app.stairwell.com
+    purpose: API base URL, also used to build UI search links in external references
+    reference: "src/connector/settings.py:41-44"
+  - name: STAIRWELL_IMPORT_ORGANIZATION_ID
+    default: ""
+    purpose: Optional Organization-Id header
+    reference: "src/connector/settings.py:45-48"
+  - name: STAIRWELL_IMPORT_USER_ID
+    default: ""
+    purpose: Optional User-Id header
+    reference: "src/connector/settings.py:49-52"
+  - name: STAIRWELL_IMPORT_FIRST_RUN_WINDOW
+    default: P1D
+    purpose: Backfill duration of the first window (cutoff = now - window)
+    reference: "src/connector/settings.py:57-61"
+  - name: STAIRWELL_IMPORT_MAX_INDICATORS
+    default: 1000
+    purpose: Soft cap of objects collected per run, checked between pages
+    reference: "src/connector/settings.py:62-66"
+  - name: STAIRWELL_IMPORT_PAGE_SIZE
+    default: 100
+    purpose: pageSize of the listing
+    reference: "src/connector/settings.py:67-71"
+  - name: STAIRWELL_IMPORT_MIN_BUCKET
+    default: HIGH
+    purpose: Minimum MalEval probability bucket, filtered client-side
+    reference: "src/connector/settings.py:77-80"
+  - name: STAIRWELL_IMPORT_INDICATOR_VALIDITY_DAYS
+    default: 90
+    purpose: valid_until offset of indicators (no effect on calls)
+    reference: "src/connector/settings.py:72-76"
+  - name: STAIRWELL_IMPORT_WRAPPER
+    default: grouping
+    purpose: Per-run wrapper SDO, grouping or report (no effect on calls)
+    reference: "src/connector/settings.py:81-84"
+  - name: STAIRWELL_IMPORT_TLP
+    default: green
+    purpose: TLP marking (no effect on calls)
+    reference: "src/connector/settings.py:53-56"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: P1D
+    purpose: Interval between runs
+    reference: "src/connector/settings.py:31-34"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{STAIRWELL_IMPORT_API_BASE_URL}/v1/objects/metadata"
+      parameters:
+        - "filter: CEL expression `mal_eval.malicious==true && object.global_first_seen_time >= \"<cutoff>\" && object.global_first_seen_time < \"<window_end>\"` (src/connector/import_filter.py:45-50)"
+        - "pageSize: STAIRWELL_IMPORT_PAGE_SIZE"
+        - "pageToken: token of the next page (optional)"
+      pagination: cursor_token
+      purpose: List the MalEval-malicious files first seen in the import window, with their metadata
+      access_pattern: incremental_listing
+      called_from: ["src/connector/stairwell/client.py:132-145", "src/connector/data_processors/maleval_processor.py:190"]
+      response:
+        format: json
+        description: |
+          JSON object with the page under the first present key of
+          `objectMetadatas` / `object_metadatas` / `objects`
+          (maleval_processor.py:235-247) and `nextPageToken` / `next_page_token`
+          (maleval_processor.py:259). Per object the connector reads: sha256 / SHA256,
+          sha1 / SHA1, md5 / MD5, malEval|mal_eval.probabilityBucket|probability_bucket,
+          stairwellFirstSeenTime | globalFirstSeenTime | uploadTime, and
+          networkIndicators|network_indicators.{ipAddresses|ip_addresses, hostnames, urls}
+          (maleval_processor.py:52-54, 423-485). Objects whose bucket is below
+          STAIRWELL_IMPORT_MIN_BUCKET are dropped client-side (maleval_processor.py:254).
+          A 404 is an error for this listing (client.py:144-145).
+        schema: |
+          {"objectMetadatas": [
+             {"sha256": "...", "sha1": "...", "md5": "...",
+              "malEval": {"probabilityBucket": "PROBABILITY_HIGH"},
+              "stairwellFirstSeenTime": "2026-01-01T00:00:00Z",
+              "globalFirstSeenTime": "...", "uploadTime": "...",
+              "networkIndicators": {"ipAddresses": ["..."], "hostnames": ["..."], "urls": ["..."]}}],
+           "nextPageToken": "..."}
+        existing_model: "src/connector/data_processors/maleval_processor.py:62 (Batch dataclass holding the raw dict entries; no model of one object)"
+      data_types:
+        - type: file
+          condition: valid SHA-256
+          built_at: ["src/connector/data_processors/maleval_processor.py:437", "src/connector/stix_builder.py:319-351"]
+        - type: indicator
+          condition: valid SHA-256
+          built_at: ["src/connector/data_processors/maleval_processor.py:443", "src/connector/stix_builder.py:420-446"]
+        - type: ipv4-addr
+          condition: networkIndicators.ipAddresses holds a public unicast IPv4
+          built_at: ["src/connector/data_processors/maleval_processor.py:483", "src/connector/stix_builder.py:172-173"]
+        - type: ipv6-addr
+          condition: networkIndicators.ipAddresses holds a global unicast IPv6
+          built_at: ["src/connector/data_processors/maleval_processor.py:483", "src/connector/stix_builder.py:176-177"]
+        - type: domain-name
+          condition: networkIndicators.hostnames holds a valid host name
+          built_at: ["src/connector/data_processors/maleval_processor.py:483", "src/connector/stix_builder.py:292-297"]
+        - type: url
+          condition: networkIndicators.urls holds an http(s)/ftp(s) URL
+          built_at: ["src/connector/data_processors/maleval_processor.py:483", "src/connector/stix_builder.py:358-380"]
+        - type: relationship
+          condition: "based-on (indicator -> file) always; related-to (file -> network observable) per extracted value"
+          built_at: ["src/connector/data_processors/maleval_processor.py:464", "src/connector/data_processors/maleval_processor.py:515"]
+
+data_types:
+  - type: file
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: ipv6-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: url
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: grouping
+    declared: true
+    produced: true
+    endpoints: []
+  - type: report
+    declared: true
+    produced: true
+    endpoints: []
+  - type: note
+    declared: false
+    produced: true
+    endpoints: []
+data_types_notes: |
+  The file observable carrying the hashes is built (maleval_processor.py:437)
+  but the manifest only mentions "a STIX Indicator for each file hash".
+  relationship objects (based-on, related-to) are not declared.
+  grouping (default) or report (STAIRWELL_IMPORT_WRAPPER=report) is a per-run
+  wrapper built from the run metadata, not from an endpoint
+  (maleval_processor.py:344-385). A note "Stairwell Import Truncation" is added
+  when the run stops at the cap (maleval_processor.py:386-401); not declared.
+  Both are run artefacts that a per-id provider would not naturally produce.
+
+state:
+  stored: |
+    ConnectorState (src/connector/state.py:8-23): watermark (datetime, committed
+    lower bound of the next window), pending_cutoff, pending_window_end
+    (datetimes of a window being drained), pending_page_token (str, Stairwell
+    page token to resume from), plus the SDK's last_run. Legacy format
+    {last_run, pending: {cutoff, window_end, page_token}} is migrated
+    (state.py:25-42). Saved by the SDK only after a successful run.
+  references: ["src/connector/state.py:20-23", "src/connector/data_processors/maleval_processor.py:154-169", "src/connector/data_processors/maleval_processor.py:307-316"]
+
+stix_data_provider:
+  cursor:
+    type: "StairwellCursor {watermark: datetime | None, pending_cutoff: datetime | None, pending_window_end: datetime | None, pending_page_token: str | None}"
+    rationale: |
+      The listing is filtered server-side on a half-open first-seen time window
+      and paged by an opaque token; the existing lossless watermark + pending
+      page-token logic (maleval_processor.py:150-284, 307-316) maps directly onto
+      a serializable composite cursor. A plain datetime would lose the ability to
+      resume a capped window.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: sha256
+    next_cursor: |
+      Window = [watermark (or now - FIRST_RUN_WINDOW), now). When the window is
+      drained (no nextPageToken), watermark = window_end and pending fields are
+      cleared; when MAX_INDICATORS is reached, the pending fields hold the window
+      and the next page token. On a rejected token, the window end is halved.
+  extract:
+    endpoints: []
+    description: |
+      The listing already returns the full metadata of each object; extract can
+      return the record cached by poll_new_ids. Alternatively,
+      GET /v1/objects/{sha256}/metadata (client.py:123-124, defined but unused)
+      can fetch one object by hash, at the cost of one call per id.
+  native_data_model: |
+    StairwellObjectMetadata: sha256, sha1, md5, mal_eval.probability_bucket,
+    stairwell_first_seen_time, global_first_seen_time, upload_time,
+    network_indicators {ip_addresses[], hostnames[], urls[]} (accepting both
+    camelCase and snake_case keys as the current code does).
+  contract_gaps:
+    - The per-run grouping/report wrapper and the truncation note depend on the whole batch and run metadata (window, counts), not on one id.
+    - The minimum-bucket filter is client-side (server rejects `in` on probability_bucket, import_filter.py:40-44), so poll_new_ids must fetch full records to decide which ids are new.
+    - Files whose MalEval verdict reaches the minimum bucket after their window was read are never imported (no verdict-update time to query, README.md:94-97).
+    - Using the per-hash lookup in extract would double the calls compared with the listing, which already returns everything.
+
+documentation:
+  urls:
+    - url: https://stairwell.com
+      found_in: "__metadata__/connector_manifest.json:21"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://docs.stairwell.com/
+      found_in: "not in the connector; vendor documentation root"
+      reachable: true
+      access: public
+      is_api_documentation: true
+  notes: |
+    The connector links no API documentation. https://docs.stairwell.com/ is an
+    index with an API Reference (V1 HTTP APIs, Long Term Support APIs, Network
+    Intelligence); the CEL filter syntax and page token semantics were not
+    verified there. The client comment (client.py:148-150) cites the XSOAR pack
+    for /v202112/variants.
+    Points to check: the window filter is on object.global_first_seen_time
+    (import_filter.py:47-49) while the indicator valid_from prefers
+    stairwellFirstSeenTime (maleval_processor.py:429-436), so valid_from can lie
+    outside the window; the token is sent both as Bearer and as X-Apikey
+    (client.py:60-61).
+
+open_questions:
+  - Which response key is authoritative for the listing page (objectMetadatas, object_metadatas or objects) and for the next page token? The code accepts all.
+  - How long are Stairwell page tokens valid (the code handles their expiry by halving the window)?
+  - Which of Authorization Bearer and X-Apikey does the API actually require?
+  - Does Stairwell offer any free or trial access to MalEval data, and what are the redistribution terms of the data?
+  - Does the API expose a verdict-update time that would allow re-importing files whose MalEval bucket rises later?

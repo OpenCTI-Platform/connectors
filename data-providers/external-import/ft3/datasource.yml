@@ -1,0 +1,240 @@
+schema_version: 4
+connector:
+  name: ft3
+  path: external-import/ft3
+  data_source: Stripe FT3 framework (GitHub repository stripe/ft3)
+  provider_class: Ft3StixDataProvider
+  summary: >-
+    Downloads the two JSON files of Stripe's FT3 (Fraud Tools, Tactics and
+    Techniques) framework from GitHub and imports the tactics as
+    x-mitre-tactic objects and the techniques as attack patterns, with
+    subtechnique-of relationships.
+
+manifest:
+  title: FT3 Framework
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: ["Fraud, Financial Crime & Cryptocurrency Monitoring"]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: x-mitre-tactic
+      as_stated: structured taxonomy of fraud tactics
+    - type: attack-pattern
+      as_stated: fraud techniques (ATT&CK-style framework)
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    Both files are re-downloaded in full every FT3_INTERVAL days (default 5,
+    src/models/configs/ft3_configs.py:19-25), checked every 60 s against
+    last_run (src/__main__.py:301, src/__main__.py:407). The code does not use
+    ETag / Last-Modified (plain urlopen, src/__main__.py:130); GitHub raw
+    content does serve an ETag, and each record carries a last_modified date
+    (MM/DD/YYYY). Payload size unknown (a few hundred records, small).
+  rationale: |
+    Two static JSON files hosted on raw.githubusercontent.com, each holding
+    the whole dataset, fetched with GET and no filter (src/__main__.py:114-143,
+    src/__main__.py:316, src/__main__.py:325). New or changed records can only
+    be found on the client side.
+
+client:
+  library: urllib
+  library_version: "stdlib (urllib3==2.8.0 is listed in src/requirements.txt:2 but not used by the connector)"
+  wrapper: null
+  retries: "none; on URLError the run is abandoned and retried by the 60 s loop (src/__main__.py:136-143, src/__main__.py:318-320)"
+  timeouts: "none (urlopen without timeout, src/__main__.py:130-133)"
+  rate_limiting: none
+  proxy: none (only the urllib environment variables)
+  ssl_verification: "always on, ssl.create_default_context() (src/__main__.py:132)"
+  references: ["src/__main__.py:130"]
+
+authentication:
+  mechanism: none
+  details: null
+  secret_settings: []
+  references: []
+
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: "MIT license (LICENSE.md of github.com/stripe/ft3), Copyright Stripe Inc."
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free", subscription_link https://github.com/stripe/ft3'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Only network access to GitHub is required"
+      reference: "README.md:34-37"
+    - source: settings
+      statement: "No credential setting, only the interval and the two file URLs"
+      reference: "src/models/configs/ft3_configs.py:19-39"
+    - source: vendor_page
+      statement: "Repository under the MIT license (LICENSE.md); dates in MM/DD/YYYY"
+      reference: https://github.com/stripe/ft3
+  pricing_url: null
+  terms_url: https://github.com/stripe/ft3
+  rationale: |
+    Public open-source GitHub repository under MIT, no credential in the code,
+    manifest says Free: all sources agree.
+
+settings:
+  - name: FT3_INTERVAL
+    default: 5
+    purpose: Days between two downloads (README says 7)
+    reference: "src/models/configs/ft3_configs.py:19-25"
+  - name: FT3_TACTICS_URL
+    default: https://raw.githubusercontent.com/stripe/ft3/refs/heads/master/FT3_Tactics.json
+    purpose: URL of the tactics file
+    reference: "src/models/configs/ft3_configs.py:26-32"
+  - name: FT3_TECHNIQUES_URL
+    default: https://raw.githubusercontent.com/stripe/ft3/refs/heads/master/FT3_Techniques.json
+    purpose: URL of the techniques file
+    reference: "src/models/configs/ft3_configs.py:33-39"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: GET
+      url: "{FT3_TACTICS_URL}"
+      parameters: []
+      pagination: none
+      purpose: Download the whole list of FT3 tactics
+      access_pattern: flat_file
+      called_from: ["src/__main__.py:316", "src/__main__.py:130"]
+      response:
+        format: json
+        description: |
+          JSON array of tactics. Fields read: ID, name, description, created,
+          last_modified (MM/DD/YYYY or M/D/YY), url
+          (src/__main__.py:149-173).
+        schema: |
+          [{"ID": "FT3-TA0001", "name": "Reconnaissance", "description": "...",
+            "created": "01/30/2024", "last_modified": "01/30/2024", "url": "..."}]
+        existing_model: null
+      data_types:
+        - type: x-mitre-tactic
+          condition: null
+          built_at: ["src/__main__.py:154"]
+    - id: 2
+      method: GET
+      url: "{FT3_TECHNIQUES_URL}"
+      parameters: []
+      pagination: none
+      purpose: Download the whole list of FT3 techniques and sub-techniques
+      access_pattern: flat_file
+      called_from: ["src/__main__.py:325", "src/__main__.py:130"]
+      response:
+        format: json
+        description: |
+          JSON array of techniques. Fields read: id, name, description,
+          created, last_modified, tactics (comma-separated tactic names),
+          detection, "is_sub-technique" ("TRUE"/"FALSE"), "sub-technique of"
+          (parent id) (src/__main__.py:185-240, src/__main__.py:250-258).
+        schema: |
+          [{"id": "FT3-T0001.001", "name": "...", "description": "...",
+            "created": "01/30/2024", "last_modified": "01/30/2024",
+            "tactics": "Reconnaissance, Initial Access", "detection": "...",
+            "is_sub-technique": "TRUE", "sub-technique of": "FT3-T0001"}]
+        existing_model: null
+      data_types:
+        - type: attack-pattern
+          condition: null
+          built_at: ["src/__main__.py:194"]
+        - type: relationship
+          condition: "subtechnique-of, for each sub-technique whose parent is in the file"
+          built_at: ["src/__main__.py:267"]
+
+data_types:
+  - type: x-mitre-tactic
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: attack-pattern
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: x-opencti-kill-chain
+    declared: false
+    produced: true
+    endpoints: []
+data_types_notes: |
+  Tactics and techniques are declared and produced. relationship
+  (subtechnique-of) is built from the techniques file but not declared in the
+  manifest (the README lists it, README.md:159). A fixed custom object of type
+  "x-opencti-kill-chain" named "fraud-attack" is built without any endpoint
+  (src/__main__.py:84-96) and added to every bundle (src/__main__.py:341);
+  this is not a known OpenCTI STIX type and is probably ignored or rejected by
+  the platform. The Stripe identity (src/__main__.py:71-82) and the hard-coded
+  TLP:WHITE marking reference (src/__main__.py:167-169) are left out.
+  README says tactics become kill chain phases with kill_chain_name "ft3"
+  (README.md:181), while the code uses "fraud-attack" (src/__main__.py:228).
+
+state:
+  stored: |
+    {"last_run": <unix timestamp int>} written after a successful send
+    (src/__main__.py:380); only used to skip runs before FT3_INTERVAL days.
+  references:
+    - "src/__main__.py:297-303"
+    - "src/__main__.py:380"
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, str] (FT3 id -> last_modified date), or datetime"
+    rationale: |
+      The files have no server-side filter. A datetime of the last run only
+      tells when to re-download; to emit only new or changed records, keep the
+      last_modified per FT3 id (tactic ID / technique id) seen at the previous
+      poll. As the framework is small, a datetime cursor plus re-emitting all
+      ids every FT3_INTERVAL days is also acceptable.
+  poll_new_ids:
+    endpoints: [1, 2]
+    id_field: "ID (tactics), id (techniques)"
+    next_cursor: |
+      Map of id -> last_modified of every record of both files (or the
+      download time when a datetime cursor is kept).
+  extract:
+    endpoints: []
+    description: |
+      No per-record endpoint: extract returns the record cached by
+      poll_new_ids. The techniques extract also needs the parent technique
+      (name) to build the subtechnique-of relationship id
+      (src/__main__.py:256-283).
+  native_data_model: |
+    Ft3Tactic (ID, name, description, created, last_modified, url) and
+    Ft3Technique (id, name, description, created, last_modified, tactics,
+    detection, is_sub_technique, sub_technique_of), returned as a tagged union;
+    a technique record may embed its parent's name.
+  contract_gaps:
+    - Two bulk files re-downloaded every run; no id lookup, extract serves cached records.
+    - The subtechnique-of relationship needs data of another record (the parent technique name).
+    - The fixed kill chain object does not come from any id.
+
+documentation:
+  urls:
+    - url: https://github.com/stripe/ft3
+      found_in: "README.md:30"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    The repository page states the MIT license and the MM/DD/YYYY date format
+    but does not document the JSON fields.
+
+open_questions:
+  - Is the custom "x-opencti-kill-chain" object accepted by the OpenCTI platform, or should the kill chain be expressed only through kill_chain_phases?
+  - "Bug: src/__main__.py:5 imports only 'urllib' and uses urllib.request / urllib.error; it works only if another module imported those submodules first."
+  - "Bug: when a download fails, process_data returns (src/__main__.py:318-320, src/__main__.py:327-329) without closing the work initiated at src/__main__.py:310, which stays in progress."
+  - FT3_INTERVAL default is 5 in the code and 7 in the README; which is intended?

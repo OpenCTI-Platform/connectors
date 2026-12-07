@@ -1,0 +1,511 @@
+schema_version: 4
+connector:
+  name: email-cases-importer
+  path: external-import/email-cases-importer
+  data_source: "User's own mailbox (IMAP, Microsoft Graph / Exchange Online, Gmail API, on-premise Exchange EWS)"
+  provider_class: EmailCasesImporterStixDataProvider
+  summary: >-
+    Polls one mailbox for emails from a configured sender whose subject matches
+    configured filters, and turns each email thread into an OpenCTI
+    Case-Incident (email rendered as HTML in the case content, attachments and
+    their decrypted/extracted content uploaded as case files). It writes
+    directly through the pycti API instead of sending STIX bundles.
+
+manifest:
+  title: Email Cases Importer
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Detection & Response Enablement, Adversary & Campaign Insights]
+  solution_categories: [Incident Response & Case Management, Email Security]
+  declared_data_types:
+    - type: case-incident
+      as_stated: "Creates Incident Response Cases in OpenCTI, grouping email thread replies into the same case"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/email_client/gmail_client.py:112"
+  refresh: null
+  rationale: |
+    Every protocol lists messages filtered on the server by sender and by a
+    "since" date (IMAP SEARCH FROM ... SINCE src/email_client/imap_client.py:65-71,
+    Graph $filter receivedDateTime ge src/email_client/graph_client.py:66-84,
+    Gmail q="from: after:" src/email_client/gmail_client.py:71-92,
+    EWS datetime_received__gte src/email_client/ews_client.py:95-102): this is
+    an incremental listing. Two protocols then fetch each message by its id:
+    IMAP FETCH <seq> (RFC822) at src/email_client/imap_client.py:82 and Gmail
+    users.messages.get at src/email_client/gmail_client.py:111-118. Graph and
+    EWS return full messages in the listing itself; Graph attachments and Gmail
+    attachment bodies are auxiliary per-message fetches.
+
+client:
+  library: other
+  library_version: "requests>=2.32.0 (Graph, Gmail), google-auth>=2.29.0 (Gmail token), exchangelib>=5.4.0 (EWS), imaplib stdlib (IMAP); src/requirements.txt:3,7,8"
+  wrapper: "src/email_client/base.py:36 (BaseEmailClient, one subclass per protocol, chosen by src/email_client/factory.py:4)"
+  retries: "Graph and Gmail GET retry up to 3 times on HTTP 429 honouring Retry-After capped at 60s (src/email_client/_http.py:50-67); Graph re-authenticates once on 401 (src/email_client/graph_client.py:89-91). No retry for IMAP or EWS."
+  timeouts: "No per-request timeout. The whole connection test and the whole fetch run in a thread joined with EMAIL_CASES_EMAIL_FETCH_TIMEOUT seconds (default 120), src/connector/connector.py:891-952; the thread is not killed on timeout (daemon thread left running)."
+  rate_limiting: "Only the 429 handling of src/email_client/_http.py:59-66; EMAIL_CASES_MAX_EMAILS_PER_CYCLE caps the volume (src/connector/settings.py:187)."
+  proxy: none
+  ssl_verification: "configurable with EMAIL_CASES_TLS_VERIFY, src/connector/settings.py:190; applied at imap_client.py:35-38, graph_client.py:32, gmail_client.py:47, ews_client.py:41-46"
+  references:
+    - "src/email_client/imap_client.py:33"
+    - "src/email_client/graph_client.py:30"
+    - "src/email_client/gmail_client.py:39"
+    - "src/email_client/ews_client.py:25"
+    - "src/email_client/_http.py:50"
+
+authentication:
+  mechanism: other
+  details: |
+    Depends on EMAIL_CASES_PROTOCOL (src/email_client/factory.py:6):
+    - imap: IMAP LOGIN with username/password (src/email_client/imap_client.py:44).
+    - microsoft_graph: OAuth2 client credentials against
+      https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token, scope
+      https://graph.microsoft.com/.default, then Bearer header
+      (src/email_client/graph_client.py:40-53). Needs Mail.Read application
+      permission (README.md:93).
+    - gmail: Google service account JSON file, optional domain-wide delegation
+      via with_subject(user_id), scope gmail.readonly, Bearer header
+      (src/email_client/gmail_client.py:39-48); token refreshed when expired
+      (gmail_client.py:55-58).
+    - ews: NTLM username/password through exchangelib; OAuth2 raises
+      NotImplementedError (src/email_client/ews_client.py:26-31,48).
+  secret_settings:
+    - EMAIL_CASES_IMAP_PASSWORD
+    - EMAIL_CASES_GRAPH_CLIENT_SECRET
+    - EMAIL_CASES_GMAIL_CREDENTIALS_FILE
+    - EMAIL_CASES_EWS_PASSWORD
+  references:
+    - "src/email_client/imap_client.py:44"
+    - "src/email_client/graph_client.py:40"
+    - "src/email_client/gmail_client.py:40"
+    - "src/email_client/ews_client.py:48"
+
+licensing:
+  model: self_hosted
+  requires_account: true
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"'
+      reference: "__metadata__/connector_manifest.json:15"
+    - source: readme
+      statement: "Polls the user's own email inbox over IMAP, Microsoft Graph, Gmail API or EWS; no data vendor involved."
+      reference: "README.md:3"
+    - source: settings
+      statement: "Only mailbox credentials (IMAP/EWS password, Azure AD app, Google service account); no vendor API key or plan option."
+      reference: "src/connector/settings.py:43-78"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The source is the organisation's own mailbox; the connector needs no
+    license from a threat-intelligence vendor (the mail service itself is the
+    user's own infrastructure or subscription). The manifest "Free" refers to
+    the connector and is consistent with this. The content of the emails is
+    whatever the monitored sender sends, under that sender's terms.
+
+settings:
+  - name: EMAIL_CASES_PROTOCOL
+    default: imap
+    purpose: "Selects the client: imap | microsoft_graph | gmail | ews"
+    reference: "src/connector/settings.py:38"
+  - name: EMAIL_CASES_IMAP_HOST
+    default: null
+    purpose: IMAP server hostname
+    reference: "src/connector/settings.py:44"
+  - name: EMAIL_CASES_IMAP_PORT
+    default: 993
+    purpose: IMAP server port
+    reference: "src/connector/settings.py:45"
+  - name: EMAIL_CASES_IMAP_USERNAME
+    default: null
+    purpose: IMAP login
+    reference: "src/connector/settings.py:46"
+  - name: EMAIL_CASES_IMAP_PASSWORD
+    default: null
+    purpose: IMAP password (secret)
+    reference: "src/connector/settings.py:47"
+  - name: EMAIL_CASES_IMAP_FOLDER
+    default: INBOX
+    purpose: IMAP folder selected before SEARCH
+    reference: "src/connector/settings.py:48"
+  - name: EMAIL_CASES_IMAP_USE_SSL
+    default: true
+    purpose: IMAP4_SSL vs plain IMAP4
+    reference: "src/connector/settings.py:49"
+  - name: EMAIL_CASES_GRAPH_TENANT_ID
+    default: null
+    purpose: Azure AD tenant used in the token URL
+    reference: "src/connector/settings.py:52"
+  - name: EMAIL_CASES_GRAPH_CLIENT_ID
+    default: null
+    purpose: Azure AD application id
+    reference: "src/connector/settings.py:53"
+  - name: EMAIL_CASES_GRAPH_CLIENT_SECRET
+    default: null
+    purpose: Azure AD client secret (secret)
+    reference: "src/connector/settings.py:54"
+  - name: EMAIL_CASES_GRAPH_USER_ID
+    default: null
+    purpose: Mailbox user id or UPN in the Graph URL
+    reference: "src/connector/settings.py:57"
+  - name: EMAIL_CASES_GMAIL_CREDENTIALS_FILE
+    default: null
+    purpose: Path to the Google service account JSON (secret)
+    reference: "src/connector/settings.py:62"
+  - name: EMAIL_CASES_GMAIL_USER_ID
+    default: me
+    purpose: Gmail user id in the URL; also the delegated subject when not "me"
+    reference: "src/connector/settings.py:65"
+  - name: EMAIL_CASES_EWS_SERVER
+    default: null
+    purpose: Exchange server; empty means Autodiscover
+    reference: "src/connector/settings.py:70"
+  - name: EMAIL_CASES_EWS_USERNAME
+    default: null
+    purpose: Exchange username, also used as primary SMTP address
+    reference: "src/connector/settings.py:74"
+  - name: EMAIL_CASES_EWS_PASSWORD
+    default: null
+    purpose: Exchange password (secret)
+    reference: "src/connector/settings.py:75"
+  - name: EMAIL_CASES_EWS_AUTH_TYPE
+    default: NTLM
+    purpose: NTLM or OAuth2 (OAuth2 not implemented)
+    reference: "src/connector/settings.py:76"
+  - name: EMAIL_CASES_SENDER_ADDRESS
+    default: null
+    purpose: "Server-side sender filter of every listing, re-checked exactly on the client side (connector.py:152-157)"
+    reference: "src/connector/settings.py:81"
+  - name: EMAIL_CASES_SUBJECT_FILTERS
+    default: null
+    purpose: "Client-side subject filter (exact / contains / regex); [] accepts all"
+    reference: "src/connector/settings.py:82"
+  - name: EMAIL_CASES_START_DATE
+    default: null
+    purpose: "First-run 'since' floor (ISO date or duration); unset means the server's most recent N emails"
+    reference: "src/connector/settings.py:100"
+  - name: EMAIL_CASES_MAX_EMAILS_PER_CYCLE
+    default: 50
+    purpose: Maximum messages listed per cycle (newest kept)
+    reference: "src/connector/settings.py:187"
+  - name: EMAIL_CASES_EMAIL_FETCH_TIMEOUT
+    default: 120
+    purpose: Timeout in seconds of the connection test and of the whole fetch
+    reference: "src/connector/settings.py:140"
+  - name: EMAIL_CASES_TLS_VERIFY
+    default: true
+    purpose: TLS certificate verification for all protocols
+    reference: "src/connector/settings.py:190"
+  - name: EMAIL_CASES_MAX_ATTACHMENT_SIZE_MB
+    default: 25
+    purpose: Size limit for attachment extraction/decryption
+    reference: "src/connector/settings.py:193"
+  - name: EMAIL_CASES_THREAD_TRACKING_STRATEGY
+    default: provider_thread_id
+    purpose: How emails are grouped into one case (provider thread id, headers or subject)
+    reference: "src/connector/settings.py:92"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT5M
+    purpose: Polling period of the scheduler
+    reference: "src/connector/settings.py:30"
+
+endpoints:
+  count: 11
+  list:
+    - id: 1
+      method: "IMAP LOGIN + SELECT"
+      url: "imap(s)://{EMAIL_CASES_IMAP_HOST}:{EMAIL_CASES_IMAP_PORT}/{EMAIL_CASES_IMAP_FOLDER}"
+      parameters: [username, password, folder]
+      pagination: none
+      purpose: Open the IMAP session and select the folder (also run as the connection test each cycle)
+      access_pattern: auxiliary
+      called_from: ["src/email_client/imap_client.py:39-45", "src/connector/connector.py:897"]
+      response:
+        format: other
+        description: |
+          IMAP status responses; nothing is read.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: "IMAP SEARCH"
+      url: "imap(s)://{EMAIL_CASES_IMAP_HOST}:{EMAIL_CASES_IMAP_PORT}/{EMAIL_CASES_IMAP_FOLDER}"
+      parameters: ['FROM "{EMAIL_CASES_SENDER_ADDRESS}"', "SINCE dd-Mon-yyyy (day granularity)"]
+      pagination: none
+      purpose: List message sequence numbers from the sender since the cursor date; the last max_results are kept
+      access_pattern: incremental_listing
+      called_from: ["src/email_client/imap_client.py:71"]
+      response:
+        format: text
+        description: |
+          Space-separated message sequence numbers (not UIDs), split and
+          truncated to the last EMAIL_CASES_MAX_EMAILS_PER_CYCLE
+          (imap_client.py:76-78).
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 3
+      method: "IMAP FETCH (RFC822)"
+      url: "imap(s)://{EMAIL_CASES_IMAP_HOST}:{EMAIL_CASES_IMAP_PORT}/{EMAIL_CASES_IMAP_FOLDER}"
+      parameters: ["<sequence number>", "(RFC822)"]
+      pagination: none
+      purpose: Fetch one full raw message
+      access_pattern: lookup_by_id
+      called_from: ["src/email_client/imap_client.py:82"]
+      response:
+        format: other
+        description: |
+          Raw RFC 822 message parsed with the email stdlib
+          (imap_client.py:100-188): Message-ID, Subject, From, To, Cc, Date,
+          In-Reply-To, References, text/plain and text/html bodies, and
+          attachments (parts with Content-Disposition attachment).
+        schema: null
+        existing_model: "src/email_client/base.py:17"
+      data_types:
+        - type: case-incident
+          condition: "sender exact match, subject filter, not already processed; created or appended per thread"
+          built_at: ["src/connector/connector.py:750", "src/connector/connector.py:770"]
+    - id: 4
+      method: POST
+      url: "https://login.microsoftonline.com/{EMAIL_CASES_GRAPH_TENANT_ID}/oauth2/v2.0/token"
+      parameters: [client_id, client_secret, "scope=https://graph.microsoft.com/.default", grant_type=client_credentials]
+      pagination: none
+      purpose: OAuth2 client-credentials token for Microsoft Graph
+      access_pattern: auxiliary
+      called_from: ["src/email_client/graph_client.py:50"]
+      response:
+        format: json
+        description: |
+          Reads access_token only.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 5
+      method: GET
+      url: "https://graph.microsoft.com/v1.0/users/{EMAIL_CASES_GRAPH_USER_ID}/mailFolders/inbox/messages"
+      parameters:
+        - "$filter=from/emailAddress/address eq '{sender}' [and receivedDateTime ge {since}]"
+        - "$select=id,subject,from,toRecipients,body,receivedDateTime,conversationId,internetMessageHeaders,internetMessageId,hasAttachments"
+        - "$orderby=receivedDateTime desc"
+        - "$top=min(max_results,50)"
+      pagination: next_link
+      purpose: List full messages from the sender since the cursor, newest first, until max_results
+      access_pattern: incremental_listing
+      called_from: ["src/email_client/graph_client.py:88"]
+      response:
+        format: json
+        description: |
+          {"value": [message], "@odata.nextLink": url}. Reads internetMessageId
+          (fallback id), subject, from.emailAddress, toRecipients,
+          ccRecipients (not in $select), receivedDateTime, body.content /
+          contentType, internetMessageHeaders (In-Reply-To, References),
+          conversationId, hasAttachments (graph_client.py:105-172).
+        schema: |
+          {"value": [{"id": "str", "internetMessageId": "str", "subject": "str",
+            "from": {"emailAddress": {"address": "str", "name": "str"}},
+            "toRecipients": [{"emailAddress": {...}}], "receivedDateTime": "iso",
+            "body": {"contentType": "text|html", "content": "str"},
+            "internetMessageHeaders": [{"name": "str", "value": "str"}],
+            "conversationId": "str", "hasAttachments": true}],
+           "@odata.nextLink": "url"}
+        existing_model: "src/email_client/base.py:17"
+      data_types:
+        - type: case-incident
+          condition: "sender exact match, subject filter, not already processed"
+          built_at: ["src/connector/connector.py:750", "src/connector/connector.py:770"]
+    - id: 6
+      method: GET
+      url: "https://graph.microsoft.com/v1.0/users/{EMAIL_CASES_GRAPH_USER_ID}/messages/{id}/attachments"
+      parameters: []
+      pagination: none
+      purpose: Download the file attachments of one message (when hasAttachments)
+      access_pattern: auxiliary
+      called_from: ["src/email_client/graph_client.py:179"]
+      response:
+        format: json
+        description: |
+          {"value": [attachment]}; only #microsoft.graph.fileAttachment kept;
+          reads name, contentType, contentBytes (base64). No paging of the
+          attachment list.
+        schema: null
+        existing_model: "src/email_client/base.py:7"
+      data_types: []
+    - id: 7
+      method: POST
+      url: "Google OAuth2 token endpoint (google-auth service account refresh)"
+      parameters: ["scope=https://www.googleapis.com/auth/gmail.readonly", "subject={EMAIL_CASES_GMAIL_USER_ID} when not me"]
+      pagination: none
+      purpose: Service-account access token for the Gmail API
+      access_pattern: auxiliary
+      called_from: ["src/email_client/gmail_client.py:45", "src/email_client/gmail_client.py:57"]
+      response:
+        format: json
+        description: |
+          Handled by google-auth; only the token is used.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 8
+      method: GET
+      url: "https://gmail.googleapis.com/gmail/v1/users/{EMAIL_CASES_GMAIL_USER_ID}/messages"
+      parameters: ['q="from:{sender} [after:{epoch}]"', "maxResults<=100", pageToken]
+      pagination: cursor_token
+      purpose: List the ids of messages from the sender since the cursor
+      access_pattern: incremental_listing
+      called_from: ["src/email_client/gmail_client.py:92"]
+      response:
+        format: json
+        description: |
+          {"messages": [{"id", "threadId"}], "nextPageToken"}; only id is read.
+        schema: |
+          {"messages": [{"id": "str", "threadId": "str"}], "nextPageToken": "str"}
+        existing_model: null
+      data_types: []
+    - id: 9
+      method: GET
+      url: "https://gmail.googleapis.com/gmail/v1/users/{EMAIL_CASES_GMAIL_USER_ID}/messages/{id}?format=full"
+      parameters: [format=full]
+      pagination: none
+      purpose: Fetch one full message by id
+      access_pattern: lookup_by_id
+      called_from: ["src/email_client/gmail_client.py:116"]
+      response:
+        format: json
+        description: |
+          payload.headers (Subject, From, To, Cc, Date, In-Reply-To,
+          References, Message-ID), internalDate, threadId, payload parts with
+          base64url bodies and attachmentId (gmail_client.py:111-227).
+        schema: null
+        existing_model: "src/email_client/base.py:17"
+      data_types:
+        - type: case-incident
+          condition: "sender exact match, subject filter, not already processed"
+          built_at: ["src/connector/connector.py:750", "src/connector/connector.py:770"]
+    - id: 10
+      method: GET
+      url: "https://gmail.googleapis.com/gmail/v1/users/{EMAIL_CASES_GMAIL_USER_ID}/messages/{id}/attachments/{attachmentId}"
+      parameters: []
+      pagination: none
+      purpose: Download one attachment body
+      access_pattern: auxiliary
+      called_from: ["src/email_client/gmail_client.py:234"]
+      response:
+        format: json
+        description: |
+          {"data": base64url}.
+        schema: null
+        existing_model: "src/email_client/base.py:7"
+      data_types: []
+    - id: 11
+      method: "EWS FindItem/GetItem (exchangelib queryset)"
+      url: "{EMAIL_CASES_EWS_SERVER} or Autodiscover of {EMAIL_CASES_EWS_USERNAME}"
+      parameters: ["inbox.filter(sender=Mailbox(sender))", "datetime_received__gte=since", "order_by(-datetime_received)[:max_results]"]
+      pagination: other
+      purpose: List full inbox items from the sender since the cursor, newest first (exchangelib pages internally and loads attachments)
+      access_pattern: incremental_listing
+      called_from: ["src/email_client/ews_client.py:95-105"]
+      response:
+        format: xml
+        description: |
+          exchangelib Message objects: message_id, subject, sender, to/cc
+          recipients, datetime_received, body, in_reply_to, conversation_id,
+          has_attachments, FileAttachment content (ews_client.py:112-184).
+        schema: null
+        existing_model: "src/email_client/base.py:17"
+      data_types:
+        - type: case-incident
+          condition: "sender exact match, subject filter, not already processed"
+          built_at: ["src/connector/connector.py:750", "src/connector/connector.py:770"]
+
+data_types:
+  - type: case-incident
+    declared: true
+    produced: true
+    endpoints: [3, 5, 9, 11]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: []
+data_types_notes: |
+  No STIX bundle is ever sent: the connector writes through pycti
+  (README.md:497-514). Case-Incidents are created with
+  helper.api.case_incident.create (src/connector/connector.py:750) with a
+  deterministic id (connector.py:725), or the content of an existing case is
+  read and appended (connector.py:754-773). Attachments and their extracted
+  content are uploaded as files of the case (connector.py:459), not as
+  artifact SCOs. Organization identities are created from the
+  EMAIL_CASES_SENDER_RULES "author" values and as the connector author
+  (connector.py:503, 62), from configuration, not from an endpoint. Labels and
+  vocabulary entries are also created through the API (connector.py:486,
+  875). The stix2.Identity built in src/connector/converter_to_stix.py:30 is
+  only used for its id. The declared type matches what is produced.
+
+state:
+  stored: |
+    {"last_run": "2026-12-03T10:00:00Z" (wall-clock time at the end of the
+     cycle, not a message date),
+     "thread_map": {"<thread id>": "<OpenCTI case internal id>"},
+     "processed_message_ids": ["<Message-ID>", ...] (grows without bound)}
+  references:
+    - "src/connector/connector.py:94-97"
+    - "src/connector/connector.py:203-211"
+    - "src/connector/connector.py:276-284"
+
+stix_data_provider:
+  cursor:
+    type: "dict {since: datetime, seen_ids: list[str]}"
+    rationale: |
+      The listings filter on a received date ("since"); IMAP SINCE has day
+      granularity and the boundary is inclusive, so ids already seen at the
+      boundary must be remembered to avoid duplicates. The cursor should be
+      the largest received date among the polled messages (not the wall clock
+      as today), plus the ids received at or after that date.
+  poll_new_ids:
+    endpoints: [2, 5, 8, 11]
+    id_field: "protocol message id (IMAP UID recommended instead of sequence number, Graph id, Gmail id, EWS item id); Message-ID header for de-duplication"
+    next_cursor: |
+      max(received date) of the listed messages, with the ids at that date;
+      when the listing is truncated at max_results, page from oldest to newest
+      instead so the cursor does not jump past unread messages.
+  extract:
+    endpoints: [3, 6, 9, 10]
+    description: |
+      IMAP: FETCH (RFC822) by UID. Gmail: messages.get?format=full then each
+      attachment. Graph: GET /messages/{id} (not called today, the listing
+      returns the message) then /attachments. EWS: account.inbox.get(id=...)
+      (not called today).
+  native_data_model: |
+    EmailMessage dataclass (src/email_client/base.py:17) with its
+    EmailAttachment list (base.py:7): message_id, subject, sender, recipients,
+    date, body_plain, body_html, thread_id, in_reply_to, references,
+    attachments (bytes).
+  contract_gaps:
+    - "The output is not STIX: cases are created, then their content is read and appended (read-modify-write) and files uploaded through the OpenCTI API; a pure transform producing a bundle cannot append to an existing case or attach files."
+    - "Thread grouping needs state (thread_map thread id -> case id) and a lookup of existing cases by name in OpenCTI (connector.py:775-795)."
+    - "Attachment decryption/extraction (passwords parsed from the body) is a heavy processing step that sits between extract and transform."
+    - "Four protocols with different ids: IMAP sequence numbers are not stable ids (UID needed); Graph and EWS listings already return full messages, so extract would re-fetch."
+    - "Sender and subject filters are partly client-side (connector.py:152-171)."
+
+documentation:
+  urls: []
+  notes: |
+    No API documentation link in the README, manifest or code. The protocols
+    are standard (IMAP RFC 3501, Microsoft Graph mail API v1.0, Gmail API v1,
+    EWS via exchangelib); their documentation is not referenced by the connector.
+
+open_questions:
+  - "Possible data loss: every client keeps only the newest EMAIL_CASES_MAX_EMAILS_PER_CYCLE messages (imap_client.py:78, graph_client.py:80/87, gmail newest-first listing, ews_client.py:102) and last_run is then set to now (connector.py:276-284), so older matching messages beyond the cap in the window are never imported."
+  - "last_run is the wall-clock end time, not the latest received date: a message delivered late with an earlier received date can be missed (Graph/Gmail/EWS have second precision)."
+  - "EMAIL_CASES_ATTACHMENT_STORE_IN_OPENCTI (settings.py:196) is defined and documented but never read; attachments are always uploaded (connector.py:457-474)."
+  - "Graph $select (graph_client.py:75-79) omits ccRecipients although _parse_message reads it (graph_client.py:125): CC recipients are always empty with Graph."
+  - "Graph lists only the inbox folder (graph_client.py:84) and EWS only account.inbox, while IMAP has a configurable folder; is that intended?"
+  - "Can Microsoft Graph serve $filter on from/emailAddress/address combined with $orderby receivedDateTime (it sometimes rejects such queries as InefficientFilter)? To check against the Graph API."
+  - "processed_message_ids grows without bound in the connector state."
+  - "The fetch timeout leaves the worker thread running (connector.py:936-947); a slow fetch can overlap the next cycle."

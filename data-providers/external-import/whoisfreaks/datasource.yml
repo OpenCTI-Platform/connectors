@@ -1,0 +1,364 @@
+schema_version: 4
+connector:
+  name: whoisfreaks
+  path: external-import/whoisfreaks
+  data_source: WhoisFreaks (files.whoisfreaks.com stream API, threat feeds and newly registered domains)
+  provider_class: WhoisfreaksStixDataProvider
+  summary: >-
+    Reads the WhoisFreaks status endpoint, then for each enabled feed streams the
+    latest available daily snapshot (malware, phishing, spam threat feeds; gTLD /
+    ccTLD newly registered domains with or without WHOIS) as paginated CSV, and
+    imports domains as domain-name observables with indicators and notes.
+
+manifest:
+  title: WhoisFreaks
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Infrastructure & Attack Surface Visibility, "Brand, Digital Risk & Underground Exposure"]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: domain-name
+      as_stated: commercial domain threat intelligence (malware, phishing, spam) and newly registered domain (NRD) feeds
+
+access_category:
+  primary: partitioned_files
+  patterns: [partitioned_files]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    One snapshot per feed and per day. The connector asks GET /v3.4/status for
+    each feed's last_update date (main.py:74, status.py:89-122) and fetches only
+    that date (threat_feed.py:88-141, nrd.py:205-260); no historical backfill,
+    WHOISFREAKS_IMPORT_SINCE is only a floor. A day already completed is skipped
+    (threat_feed.py:112-120, nrd.py:227-238). The status last_update is the
+    change signal; no ETag / hash. Size: the code and README speak of
+    multi-million to 100M+ rows per day (api_client.py:45-48, README.md:143),
+    paged with offset/limit (WHOISFREAKS_PAGE_LIMIT, default 5000). Default run
+    interval 24 h.
+  rationale: |
+    Each feed is a daily file addressed by feed type and date computed by the
+    connector from the status endpoint (?date=YYYY-MM-DD, api_client.py:128-133,
+    nrd_client.py:131-137), fetched once and then marked done in state
+    (state.py:30-34, 66-70). Offset/limit only pages inside one day's file; there
+    is no "since" filter on records, and no per-record lookup.
+
+client:
+  library: requests
+  library_version: "requests~=2.33.0 (pyproject.toml:13)"
+  wrapper: "src/whoisfreaks_client/api_client.py:42 (WhoisFreaksClient), src/whoisfreaks_client/nrd_client.py:46 (WhoisFreaksNRDClient), src/whoisfreaks_client/status.py:67 (WhoisFreaksStatusClient)"
+  retries: |
+    Feed clients: up to WHOISFREAKS_MAX_RETRIES (default 5) retries with
+    exponential backoff WHOISFREAKS_RETRY_BACKOFF_SECONDS * 2^attempt on 429, 5xx
+    and connection errors (api_client.py:137-214, nrd_client.py:141-217); 401/403
+    raise a subscription error that skips the feed; other 4xx raise at once.
+    Status client: no retry (status.py:92-111).
+  timeouts: "WHOISFREAKS_THREAT_TIMEOUT / WHOISFREAKS_NRD_TIMEOUT (default 180 s); status call 120 s hard-coded (status.py:76)"
+  rate_limiting: none (429 handled by retries)
+  proxy: none (requests environment variables only)
+  ssl_verification: always on (requests default, not configurable)
+  references:
+    - "src/whoisfreaks_client/api_client.py:139"
+    - "src/whoisfreaks_client/nrd_client.py:143"
+    - "src/whoisfreaks_client/status.py:93"
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    X-API-KEY header on every session (api_client.py:72-80, nrd_client.py:73-81,
+    status.py:80-86); deliberately not sent as a query parameter.
+  secret_settings: [WHOISFREAKS_API_KEY]
+  references:
+    - "src/connector/settings.py:73"
+    - "src/whoisfreaks_client/api_client.py:74"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: WhoisFreaks plans covering the threat feeds (malware, phishing, spam) and NRD feeds (gTLD / ccTLD, with or without WHOIS); feeds are enabled per subscription tier
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"; description "commercial domain threat intelligence", "per-feed enable/disable aligned with subscription tiers"; subscription_link https://whoisfreaks.com/pricing'
+      reference: "__metadata__/connector_manifest.json:4"
+    - source: readme
+      statement: '"WhoisFreaks commercial domain threat intelligence"; "Only list feeds included in your WhoisFreaks plan"; API key with access to the feeds you enable required'
+      reference: "README.md:7"
+    - source: settings
+      statement: WHOISFREAKS_API_KEY mandatory (no default); feed toggles described as subscription-aligned
+      reference: "src/connector/settings.py:64-75"
+    - source: code
+      statement: 401/403 interpreted as "feed is not included in the current subscription ... upgrade the WhoisFreaks plan"
+      reference: "src/whoisfreaks_client/api_client.py:146-155"
+    - source: vendor_page
+      statement: Pricing page not consulted (fetch quota exhausted during the analysis)
+      reference: https://whoisfreaks.com/pricing
+  pricing_url: https://whoisfreaks.com/pricing
+  terms_url: null
+  rationale: |
+    Manifest (Commercial), README and code all describe the feeds as commercial
+    and tied to plan tiers; nothing mentions a free tier giving access to these
+    stream feeds. WhoisFreaks may offer free API credits for its lookup APIs, but
+    that was not checked and would not obviously cover the daily stream feeds;
+    hence subscription with medium confidence.
+
+settings:
+  - name: WHOISFREAKS_API_KEY
+    default: none (required)
+    purpose: API key (secret), X-API-KEY header
+    reference: "src/connector/settings.py:73"
+  - name: WHOISFREAKS_API_BASE_URL
+    default: https://files.whoisfreaks.com/v3.4/stream
+    purpose: Base URL of the threat-feed stream API
+    reference: "src/connector/settings.py:76"
+  - name: WHOISFREAKS_STATUS_API_BASE_URL
+    default: https://files.whoisfreaks.com
+    purpose: Base URL of the status endpoint
+    reference: "src/connector/settings.py:80"
+  - name: WHOISFREAKS_NRD_BASE_URL
+    default: https://files.whoisfreaks.com/v3.3/stream/domainer
+    purpose: Base URL of the NRD stream API
+    reference: "src/connector/settings.py:109"
+  - name: WHOISFREAKS_FEED_TYPES
+    default: malware,phishing,spam
+    purpose: Threat feeds to import (one processor each)
+    reference: "src/connector/settings.py:84"
+  - name: WHOISFREAKS_NRD_FEED_TYPES
+    default: nrd_gtld_with_whois,nrd_cctld_with_whois,nrd_gtld_without_whois,nrd_cctld_without_whois
+    purpose: NRD feeds to import (feed type gtld/cctld x whois true/false)
+    reference: "src/connector/settings.py:95"
+  - name: WHOISFREAKS_PAGE_LIMIT
+    default: 5000
+    purpose: limit query parameter (rows per page, 1-100000)
+    reference: "src/connector/settings.py:113"
+  - name: WHOISFREAKS_THREAT_TIMEOUT
+    default: 180
+    purpose: HTTP timeout of threat-feed requests (s)
+    reference: "src/connector/settings.py:128"
+  - name: WHOISFREAKS_NRD_TIMEOUT
+    default: 180
+    purpose: HTTP timeout of NRD requests (s)
+    reference: "src/connector/settings.py:123"
+  - name: WHOISFREAKS_MAX_RETRIES
+    default: 5
+    purpose: Retries on 429/5xx/connection errors
+    reference: "src/connector/settings.py:133"
+  - name: WHOISFREAKS_RETRY_BACKOFF_SECONDS
+    default: 2.0
+    purpose: Base of the exponential backoff
+    reference: "src/connector/settings.py:139"
+  - name: WHOISFREAKS_CHECKPOINT_EVERY_PAGES
+    default: 10
+    purpose: Update the in-memory offset checkpoint every N pages
+    reference: "src/connector/settings.py:144"
+  - name: WHOISFREAKS_IMPORT_SINCE
+    default: P1D
+    purpose: Floor date; the latest snapshot is skipped if its last_update is older
+    reference: "src/connector/settings.py:152"
+  - name: WHOISFREAKS_CREATE_INDICATORS_FOR_NRD
+    default: false
+    purpose: Also build indicator + based-on for NRD domains
+    reference: "src/connector/settings.py:165"
+  - name: WHOISFREAKS_TLP_LEVEL
+    default: clear
+    purpose: TLP marking of created objects (no impact on calls)
+    reference: "src/connector/settings.py:161"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT24H
+    purpose: Scheduling interval
+    reference: "src/connector/settings.py:58"
+
+endpoints:
+  count: 3
+  list:
+    - id: 1
+      method: GET
+      url: "{WHOISFREAKS_STATUS_API_BASE_URL}/v3.4/status"
+      parameters: []
+      pagination: none
+      purpose: Get the last_update date (and available_from) of every feed, once per run, shared by all processors
+      access_pattern: auxiliary
+      called_from: ["src/whoisfreaks_client/status.py:93", "src/main.py:74"]
+      response:
+        format: json
+        description: |
+          {"threat_feed": {"malware"|"phishing"|"spam": {"last_update": "YYYY-MM-DD",
+          "available_from": "..."}}, "newly": {"gtld"|"cctld": {...}}}. last_update
+          selects the daily partition; values like "not available" / "n/a" mean
+          no data (status.py:23-32). A missing feed key makes the whole run fail
+          (status.py:140-144).
+        schema: |
+          {"threat_feed": {"malware": {"last_update": "2026-12-02", "available_from": "2024-01-01"},
+                           "phishing": {...}, "spam": {...}},
+           "newly": {"gtld": {...}, "cctld": {...}}}
+        existing_model: "src/whoisfreaks_client/status.py:16 (FeedStatus), src/whoisfreaks_client/status.py:35 (WhoisFreaksStatus)"
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{WHOISFREAKS_API_BASE_URL}/threat-feed/{feed_type}"
+      parameters:
+        - "feed_type in path: malware | phishing | spam"
+        - "date=YYYY-MM-DD (status last_update)"
+        - "offset=<row offset, resumed from state>"
+        - "limit=WHOISFREAKS_PAGE_LIMIT"
+      pagination: offset_limit
+      purpose: Stream one page of the daily threat-feed snapshot
+      access_pattern: partitioned_files
+      called_from: ["src/whoisfreaks_client/api_client.py:139", "src/connector/data_processors/threat_feed.py:163"]
+      response:
+        format: csv
+        description: |
+          Streamed CSV with header; columns domain, threat_type, confidence (0-1),
+          first_seen, last_seen, No_of_threat_matched_pivots (all columns kept in
+          source_fields for the note). Paging stops on an empty page or a page
+          shorter than limit (api_client.py:111-117).
+        schema: null
+        existing_model: "src/whoisfreaks_client/models.py:8 (ThreatFeedRecord)"
+      data_types:
+        - type: domain-name
+          condition: null
+          built_at: ["src/connector/data_processors/threat_feed.py:323"]
+        - type: indicator
+          condition: null
+          built_at: ["src/connector/data_processors/threat_feed.py:336"]
+        - type: relationship
+          condition: "based-on indicator -> domain-name"
+          built_at: ["src/connector/data_processors/threat_feed.py:357"]
+        - type: note
+          condition: null
+          built_at: ["src/connector/data_processors/threat_feed.py:387"]
+    - id: 3
+      method: GET
+      url: "{WHOISFREAKS_NRD_BASE_URL}/{feed_type}"
+      parameters:
+        - "feed_type in path: gtld | cctld"
+        - "whois=true|false"
+        - "date=YYYY-MM-DD (status last_update)"
+        - "offset=<row offset, resumed from state>"
+        - "limit=WHOISFREAKS_PAGE_LIMIT"
+      pagination: offset_limit
+      purpose: Stream one page of the daily newly-registered-domains file, with or without WHOIS columns
+      access_pattern: partitioned_files
+      called_from: ["src/whoisfreaks_client/nrd_client.py:143", "src/connector/data_processors/nrd.py:282"]
+      response:
+        format: csv
+        description: |
+          whois=true: CSV with header, domain_name plus registrar, registrant,
+          administrative, technical, billing contacts, name servers, statuses,
+          dates (nrd.py:53-137); every non-empty column is kept.
+          whois=false: one domain per line, no header (nrd_client.py:277-300).
+        schema: null
+        existing_model: "src/whoisfreaks_client/nrd_client.py:27 (NRDRecord)"
+      data_types:
+        - type: domain-name
+          condition: null
+          built_at: ["src/connector/data_processors/nrd.py:575"]
+        - type: note
+          condition: "whois=true feeds (nrd_*_with_whois) with at least one non-empty column"
+          built_at: ["src/connector/data_processors/nrd.py:524"]
+        - type: indicator
+          condition: WHOISFREAKS_CREATE_INDICATORS_FOR_NRD
+          built_at: ["src/connector/data_processors/nrd.py:597"]
+        - type: relationship
+          condition: "WHOISFREAKS_CREATE_INDICATORS_FOR_NRD (based-on indicator -> domain-name)"
+          built_at: ["src/connector/data_processors/nrd.py:615"]
+
+data_types:
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [2, 3]
+  - type: indicator
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+  - type: note
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+data_types_notes: |
+  The manifest only speaks of domain threat intelligence and newly registered
+  domain feeds, i.e. domains. The README (README.md:7, 26-36) and the default
+  scope (settings.py:51-57: indicator, domain-name) add indicators; notes holding
+  every CSV column and based-on relationships are built but declared neither in
+  the manifest nor in the scope. The WhoisFreaks author organization
+  (connector/author.py) and the TLP marking are prepended to every bundle and are
+  left out. Indicators of the threat feeds use first_seen as valid_from and no
+  valid_until; NRD indicators use now as valid_from (nrd.py:604).
+
+state:
+  stored: |
+    {"last_run": datetime,
+     "threat_feed_dates": {"malware": "YYYY-MM-DD" (last completed snapshot), ...},
+     "nrd_dates": {"nrd_gtld_with_whois": "YYYY-MM-DD" (next day to process), ...},
+     "threat_feed_offsets" / "nrd_offsets": {feed_key: next row offset},
+     "threat_feed_offset_dates" / "nrd_offset_dates": {feed_key: snapshot date of that offset}}.
+    Offsets are updated in memory every CHECKPOINT_EVERY_PAGES pages and frozen
+    after a conversion failure; the whole state is saved only at the end of a
+    successful callback (main.py:87-88).
+  references:
+    - "src/connector/state.py:9-96"
+    - "src/connector/data_processors/threat_feed.py:94-96"
+    - "src/connector/data_processors/threat_feed.py:186-217"
+    - "src/connector/data_processors/nrd.py:210-212"
+    - "src/connector/data_processors/nrd.py:306-336"
+    - "src/main.py:87"
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, PartitionCursor] (per feed key: last completed date + row offset within the current date)"
+    rationale: |
+      Each feed (3 threat feeds, 4 NRD variants) advances independently by day,
+      and a day can hold millions of rows, so a resumable row offset within the
+      day is needed. A single datetime cannot express this.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: "synthetic partition id \"{feed_key}/{date}\" (or page id \"{feed_key}/{date}/{offset}\")"
+    next_cursor: |
+      For each enabled feed, read last_update from the status endpoint; if it is
+      not older than WHOISFREAKS_IMPORT_SINCE and differs from the stored
+      completed date (or an offset is pending for it), emit the partition id. The
+      next cursor stores that date once the partition is fully extracted. Only
+      the latest date is ever emitted (no backfill of missed days).
+  extract:
+    endpoints: [2, 3]
+    description: |
+      Stream the partition page by page with offset/limit from the stored offset,
+      parsing CSV rows into ThreatFeedRecord or NRDRecord. With page ids, extract
+      fetches one page (offset, limit).
+  native_data_model: |
+    ThreatFeedPage(list[ThreatFeedRecord(domain, threat_type, confidence_score,
+    first_seen, last_seen, no_of_threat_matched_pivots, source_fields)]) and
+    NRDPage(list[NRDRecord(domain_name, fields)]), each with source_record_count
+    and the feed key / date / offset.
+  contract_gaps:
+    - Records are domains with no id in the source; the natural unit is a daily partition (or a page of it), not a record, and partitions can hold millions of rows, so extract must stream or work per page.
+    - The number of pages of a partition is unknown before reading it (paging stops on a short page), so poll_new_ids cannot list page ids up front without a mid-partition offset cursor.
+    - Only the latest day from the status endpoint is fetched; missed days (connector down more than a day) are silently skipped by design.
+    - A record that fails conversion freezes the offset and leaves the day incomplete, so the whole remaining partition is re-downloaded on every run until the day rolls over.
+
+documentation:
+  urls:
+    - url: https://whoisfreaks.com/pricing
+      found_in: "__metadata__/connector_manifest.json:21"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No API documentation link in the connector (README.md:180-183 only names the
+    stream paths). Fetching the pricing page failed (tool quota), so it was not checked.
+
+open_questions:
+  - Is confidence in the threat-feed CSV on a 0-1 scale? ThreatFeedRecord enforces le=1 (models.py:13); a 0-100 value would make every record fail validation and be skipped.
+  - Does WhoisFreaks offer any free tier or trial covering the stream feeds? Pricing page not checked.
+  - Data terms (redistribution of WhoisFreaks data, WHOIS personal data in NRD notes) are not stated in the connector.
+  - "Potential bug: WhoisFreaksExternalImportConnector.callback re-raises any exception (main.py:105-110) inside the scheduler callback, unlike the SDK base which logs and continues; check whether this stops the scheduler."
+  - "Potential bug: a failure of one processor (non-401/403 error, status JSON missing a feed key) aborts the callback, so offset checkpoints of the processors already run are not saved (main.py:84-88)."
+  - Can the status last_update skip a day (e.g. two days published between runs)? Only the latest is fetched; no backfill.

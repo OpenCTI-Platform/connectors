@@ -1,0 +1,311 @@
+schema_version: 4
+connector:
+  name: dogesec-stixify
+  path: external-import/dogesec-stixify
+  data_source: Stixify by dogesec (api.stixify.com)
+  provider_class: DogesecStixifyStixDataProvider
+  summary: >-
+    Imports, for each configured Stixify Dossier, the reports added since the last
+    run, and for each report the STIX objects Stixify extracted from it, forwarded
+    as is in one STIX bundle per report.
+
+manifest:
+  title: Stixify by dogesec
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: indicators
+    - type: attack-pattern
+      as_stated: attack patterns
+    - type: campaign
+      as_stated: campaigns
+    - type: malware
+      as_stated: malware
+    - type: vulnerability
+      as_stated: vulnerabilities
+    - type: relationship
+      as_stated: relationships
+    - type: report
+      as_stated: '"intelligence derived from threat reports" / "structured STIX data extracted from reports" (implicit)'
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/connector.py:75"
+  refresh: null
+  rationale: |
+    The reports of a dossier are listed with a server-side date filter
+    (`added_after`, src/connector.py:58-64), paged by page number
+    (src/connector.py:90-101). Each listed report is then fetched by its id
+    (`v1/reports/{report_id}/objects/`, src/connector.py:75-77), which returns
+    the STIX objects of that one report. The listing + per-id fetch pair maps
+    directly onto poll_new_ids + extract. The dossier list
+    (`v1/dossiers/`, src/connector.py:43) only serves to iterate and filter
+    dossiers (src/connector.py:105-113): auxiliary.
+
+client:
+  library: requests
+  library_version: "<=2.33.0 (requirements.txt:2)"
+  wrapper: null
+  retries: none
+  timeouts: "none: session.get without timeout, src/connector.py:96"
+  rate_limiting: none
+  proxy: none
+  ssl_verification: "default (verified), no setting; src/connector.py:36"
+  references: ["src/connector.py:36-39", "src/connector.py:90-101"]
+
+authentication:
+  mechanism: api_key_header
+  details: 'Header "API-KEY" set on the requests.Session (src/connector.py:37-39). The key is tied to a Stixify team (README.md:61-67).'
+  secret_settings: [STIXIFY_API_KEY]
+  references: ["src/connector.py:28", "src/connector.py:36-39", "src/settings.py:46"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: 'Stixify Analyst ($39/month, 1 member) or Enterprise ($49/month, 10 members), 12-month pricing, month-to-month available, 7-day trial; both include the REST API (vendor pricing page).'
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; subscription_link https://www.stixify.com/'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: '"Stixify team subscribed to a plan with API access enabled"; "If you don''t see a team listed, you do not belong to a team on a plan with API access. Please upgrade the teams account to continue."'
+      reference: "README.md:52"
+    - source: readme
+      statement: '"Sign up: Free tier available"'
+      reference: "README.md:262"
+    - source: settings
+      statement: STIXIFY_API_KEY is required (no default)
+      reference: "src/settings.py:46"
+    - source: vendor_page
+      statement: 'Home page: "Try for free" button, links to /pricing; no plan details, no terms of use link.'
+      reference: "https://www.stixify.com/"
+    - source: vendor_page
+      statement: 'Two paid plans (Analyst $39/month, Enterprise $49/month), both with REST and TAXII API, 7-day trial; no free plan listed; no terms or data license link.'
+      reference: "https://www.stixify.com/pricing"
+  pricing_url: https://www.stixify.com/pricing
+  terms_url: null
+  rationale: |
+    The manifest says "Free" and the README mentions a free tier, but the README
+    also requires a team on a plan with API access, and the vendor pricing page
+    lists only paid plans (with a 7-day trial), both including the API. The
+    connector needs the API, so the vendor page and the README requirement
+    (stronger, more specific evidence) point to `subscription`. Confidence is
+    medium because the manifest disagrees and the trial / free sign-up could
+    give temporary access.
+
+settings:
+  - name: STIXIFY_BASE_URL
+    default: https://api.stixify.com/
+    purpose: Base URL of the Stixify API
+    reference: "src/settings.py:42"
+  - name: STIXIFY_API_KEY
+    default: null
+    purpose: API key sent in the API-KEY header
+    reference: "src/settings.py:46"
+  - name: STIXIFY_DOSSIER_IDS
+    default: "[]"
+    purpose: Comma-separated ids of the dossiers to import; the connector exits at startup when empty (src/connector.py:31-34)
+    reference: "src/settings.py:49"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between two runs
+    reference: "src/settings.py:30"
+  - name: STIXIFY_INTERVAL_HOURS
+    default: null
+    purpose: Deprecated, migrated to CONNECTOR_DURATION_PERIOD
+    reference: "src/settings.py:59"
+
+endpoints:
+  count: 3
+  list:
+    - id: 1
+      method: GET
+      url: "{STIXIFY_BASE_URL}/v1/dossiers/"
+      parameters: [page, page_size=200]
+      pagination: page_number
+      purpose: List every dossier visible to the API key, to iterate over them and keep only the configured ones
+      access_pattern: auxiliary
+      called_from: ["src/connector.py:43", "src/connector.py:105"]
+      response:
+        format: json
+        description: |
+          Paged JSON object; the connector reads `total_results_count` and the
+          `results` list. For each dossier it reads `id` and `name`
+          (src/connector.py:106-118).
+        schema: |
+          {"total_results_count": int, "results": [{"id": str, "name": str, ...}]}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{STIXIFY_BASE_URL}/v1/dossiers/{dossier_id}/reports/"
+      parameters: ["added_after (ISO datetime, last_run_at of the dossier, omitted on first run)", page, page_size=200]
+      pagination: page_number
+      purpose: List the reports added to one dossier since the last run
+      access_pattern: incremental_listing
+      called_from: ["src/connector.py:60-64"]
+      response:
+        format: json
+        description: |
+          Paged JSON object; the connector reads `total_results_count` and the
+          `objects` list. For each report it reads `id`, and `name` either from
+          `stixify_report_metadata` or from the object itself
+          (src/connector.py:69-71). The items look like STIX report objects
+          (list key `objects`), possibly with a `stixify_report_metadata`
+          extension; the exact shape is not visible in the code.
+        schema: |
+          {"total_results_count": int, "objects": [{"id": str, "name": str, "stixify_report_metadata": {"name": str, ...}?, ...}]}
+        existing_model: null
+      data_types: []
+    - id: 3
+      method: GET
+      url: "{STIXIFY_BASE_URL}/v1/reports/{report_id}/objects/"
+      parameters: [page, page_size=200]
+      pagination: page_number
+      purpose: Fetch all the STIX objects extracted from one report
+      access_pattern: lookup_by_id
+      called_from: ["src/connector.py:75-77"]
+      response:
+        format: json
+        description: |
+          Paged JSON object; `total_results_count` and the `objects` list of
+          STIX 2.1 objects. They are wrapped in a bundle `bundle--{report_id}`
+          and forwarded as is (src/connector.py:78-86), without inspection. The
+          types below are those the README lists (README.md:146-181,
+          README.md:192-226); the code does not look at them. The README warns
+          that custom types (attack-action, attack-flow, exploit, weakness,
+          x-mitre-asset, x-mitre-analytic, x-mitre-detection-strategy,
+          cryptocurrency-transaction, data-source) are also present and fail
+          on import.
+        schema: |
+          {"total_results_count": int, "objects": [<STIX 2.1 object>, ...]}
+        existing_model: null
+      data_types:
+        - type: unknown
+          condition: "STIX objects forwarded as is; the code does not look at their types. README lists: report, attack-pattern, campaign, course-of-action, identity, indicator, infrastructure, intrusion-set, location, malware, threat-actor, tool, vulnerability, x-mitre-tactic, x-mitre-data-source, x-mitre-data-component, relationship and the SCOs autonomous-system, bank-account, cryptocurrency-wallet, directory, domain-name, email-addr, file, ipv4-addr, ipv6-addr, network-traffic, mac-addr, payment-card, phone-number, software, url, user-agent, windows-registry-key"
+          built_at: ["src/connector.py:78-82"]
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: unknown
+    endpoints: [3]
+  - type: attack-pattern
+    declared: true
+    produced: unknown
+    endpoints: [3]
+  - type: campaign
+    declared: true
+    produced: unknown
+    endpoints: [3]
+  - type: malware
+    declared: true
+    produced: unknown
+    endpoints: [3]
+  - type: vulnerability
+    declared: true
+    produced: unknown
+    endpoints: [3]
+  - type: relationship
+    declared: true
+    produced: unknown
+    endpoints: [3]
+  - type: report
+    declared: true
+    produced: unknown
+    endpoints: [3]
+data_types_notes: |
+  The connector forwards the STIX objects of endpoint 3 as is
+  (src/connector.py:78-86) and never inspects their types, so no type can be
+  confirmed as produced from the code; `produced: unknown` everywhere. The
+  README (README.md:146-226) lists many more types than the manifest
+  (course-of-action, identity, infrastructure, intrusion-set, location,
+  threat-actor, tool, x-mitre-* objects and 17 SCO types), plus custom types
+  that OpenCTI rejects. The report object itself is assumed to be part of the
+  objects of endpoint 3 (README.md:194 "Original report as a STIX report");
+  the report listed by endpoint 2 is not sent.
+
+state:
+  stored: |
+    {"dossiers": {"<dossier_id>": {"last_run_at": "<ISO datetime, client clock at the start of the dossier run>"}}}
+    Example: {"dossiers": {"f0895eb3-...": {"last_run_at": "2026-02-18T15:24:00+00:00"}}}
+  references: ["src/connector.py:53-59", "src/connector.py:119-120", "src/connector.py:142-157"]
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, datetime] (dossier_id -> last added_after)"
+    rationale: |
+      The listing is filtered per dossier by `added_after`
+      (src/connector.py:58-59) and the current state already keeps one
+      timestamp per dossier (src/connector.py:142-151). A mapping keeps that
+      behaviour while letting dossiers be added later without re-importing the
+      others.
+  poll_new_ids:
+    endpoints: [2]
+    id_field: "id of the report (objects[].id), possibly qualified by the dossier id"
+    next_cursor: |
+      For each configured dossier, the time taken just before the listing
+      (today `datetime.now(UTC)`, src/connector.py:57). Better: the max of a
+      server-side `added`/`created` field of the listed reports, if the API
+      returns one (not read by the code today). Endpoint 1 is not needed: the
+      dossier ids come from STIXIFY_DOSSIER_IDS.
+  extract:
+    endpoints: [3]
+    description: |
+      GET v1/reports/{report_id}/objects/ with page/page_size until
+      `total_results_count` objects are collected (src/connector.py:75-77,
+      90-101).
+  native_data_model: |
+    StixifyReportObjects(report_id: str, dossier_id: str, objects: list[dict])
+    where objects are raw STIX 2.1 dicts; the transform step wraps them in a
+    bundle (optionally filtering the custom types OpenCTI rejects).
+  contract_gaps:
+    - The data is already STIX: the transform step is a pass-through (or a type filter).
+    - The cursor is per dossier, not a single datetime.
+    - "The `added_after` value is the connector clock (src/connector.py:57), not a server timestamp: clock skew can lose or duplicate reports."
+
+documentation:
+  urls:
+    - url: https://www.stixify.com/
+      found_in: "README.md:31"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://www.stixify.com/pricing
+      found_in: "linked from https://www.stixify.com/"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://community.dogesec.com/
+      found_in: "README.md:268"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+    - url: https://support.dogesec.com/
+      found_in: "README.md:269"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+  notes: |
+    No API documentation link in the connector. The vendor home page mentions a
+    REST API but does not link its documentation.
+
+open_questions:
+  - "Manifest license_type is Free and the README says a free tier exists, but the README requires a plan with API access and the pricing page lists only paid plans: is the API usable without a paid plan?"
+  - "What is the exact shape of the items of v1/dossiers/{id}/reports/ (STIX report? `stixify_report_metadata`?) and do they carry a server-side added/modified timestamp usable as cursor?"
+  - "Does `added_after` filter on the time the report was added to the dossier or on its creation, and is it inclusive?"
+  - "Is the report object itself included in v1/reports/{id}/objects/?"
+  - "Are reports whose objects change after import (re-processing) ever re-listed? The connector only fetches reports added after the cursor."
+  - "Rate limits of the Stixify API (the Vulmatch pricing page states 1,000 requests/day/member; same for Stixify?)."
+  - "Bug: process_report swallows any exception (src/connector.py:87-88) while the dossier cursor still advances (src/connector.py:119), so a failed report is never retried."
+  - "Bug: retrieve() does not check the HTTP status and has no timeout (src/connector.py:96-98); if a page returns an empty list while total_results_count is greater than what was collected, the while loop (src/connector.py:95) never ends."

@@ -1,0 +1,147 @@
+schema_version: 4
+connector:
+  name: threat-actor-enrichment
+  path: external-import/threat-actor-enrichment
+  data_source: OpenCTI platform itself (no external data source)
+  provider_class: ThreatActorEnrichmentStixDataProvider
+  summary: >-
+    Housekeeping job, not an import: it reads every threat-actor-group of the
+    OpenCTI platform, computes the most recent valid_from / published date of the
+    indicators and reports linked to the malware the actor uses, and writes it back
+    as last_seen through the GraphQL API. It calls no external source and sends no
+    STIX bundle.
+
+manifest:
+  title: Threat Actor Enrichment
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Enrichment & Reputation]
+  declared_data_types:
+    - type: threat-actor
+      as_stated: "threat actor group entities (enriched with computed last_seen dates, not created)"
+
+access_category:
+  primary: other
+  patterns: [other]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    There is no external data source. Every call goes to the OpenCTI platform
+    through pycti (helper.api): threat_actor_group.list (src/threat_actor_enrichment.py:192),
+    stix_core_relationship.list (src/threat_actor_enrichment.py:202),
+    indicator.list (src/threat_actor_enrichment.py:298), report.list
+    (src/threat_actor_enrichment.py:336) and stix_domain_object.update_field
+    (src/threat_actor_enrichment.py:416). The method excludes platform calls, so the
+    endpoint list is empty and the category is "other": a full scan of the
+    platform's own data on each run (src/threat_actor_enrichment.py:355-441).
+
+client:
+  library: other
+  library_version: "pycti==7.261127.0 (src/requirements.txt:1), platform client only"
+  wrapper: null
+  retries: none (errors per actor are logged and counted, src/threat_actor_enrichment.py:427-436)
+  timeouts: none
+  rate_limiting: none
+  proxy: none
+  ssl_verification: none
+  references: ["src/threat_actor_enrichment.py:192", "src/threat_actor_enrichment.py:416"]
+
+authentication:
+  mechanism: none
+  details: >-
+    No external source. Only the standard OPENCTI_TOKEN used by pycti to reach the
+    platform (README.md:27).
+  secret_settings: []
+  references: ["README.md:27"]
+
+licensing:
+  model: self_hosted
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "talks to OpenCTI exclusively through pycti's API client (helper.api.*)"
+      reference: "README.md:11"
+    - source: code
+      statement: "All reads and writes go through helper.api (pycti), no direct Elasticsearch access"
+      reference: "src/threat_actor_enrichment.py:48-52"
+    - source: settings
+      statement: "Only THREAT_ACTOR_ENRICHMENT_INTERVAL; no URL nor API key of a vendor"
+      reference: "src/threat_actor_enrichment.py:81-86"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The data read is the user's own OpenCTI platform content; no data vendor is
+    involved, hence self_hosted. The manifest's "Free" agrees.
+
+settings:
+  - name: THREAT_ACTOR_ENRICHMENT_INTERVAL
+    default: "24"
+    purpose: Hours between two runs (float accepted, <= 0 falls back to 24)
+    reference: "src/threat_actor_enrichment.py:81"
+
+endpoints:
+  count: 0
+  list: []
+
+data_types:
+  - type: threat-actor
+    declared: true
+    produced: false
+    endpoints: []
+data_types_notes: |
+  No STIX object is built and no bundle is sent. The connector updates the
+  last_seen field of existing threat-actor-group entities in place with
+  helper.api.stix_domain_object.update_field (src/threat_actor_enrichment.py:416-419).
+  The declared "threat actor group" type is modified, not produced. In OpenCTI the
+  entity type is Threat-Actor-Group, which maps to STIX threat-actor.
+
+state:
+  stored: '{"last_run": <unix timestamp int>}, used only for scheduling, set even on failure'
+  references: ["src/threat_actor_enrichment.py:453-455", "src/threat_actor_enrichment.py:552-555"]
+
+stix_data_provider:
+  cursor:
+    type: none
+    rationale: |
+      No external source, nothing incremental: every run rescans all
+      threat-actor-groups and recomputes last_seen. The StixDataProvider contract
+      (poll an external source, extract native data, pure transform to STIX) does
+      not fit; the logic is a platform-side enrichment job.
+  poll_new_ids:
+    endpoints: []
+    id_field: id (OpenCTI internal id of the threat-actor-group)
+    next_cursor: |
+      Not applicable. If forced into the contract, poll_new_ids would list every
+      threat-actor-group from the platform and return a null cursor.
+  extract:
+    endpoints: []
+    description: |
+      Would compute, for one threat-actor-group id, the malware ids it uses and the
+      latest indicator valid_from / report published, all through pycti.
+  native_data_model: |
+    ThreatActorActivity(id: str, name: str, current_last_seen: str | None,
+    latest_indicator_date: datetime | None, latest_report_date: datetime | None)
+  contract_gaps:
+    - No external data source; all reads go to the OpenCTI platform, which the generic connector does not treat as a source.
+    - Output is an in-place field update (update_field), not a STIX bundle; re-emitting a threat-actor in a bundle would need the full object and could overwrite other fields.
+    - Full rescan of all threat-actor-groups on every run; no cursor.
+    - extract needs helper.api access, which a pure StixDataProvider does not have.
+
+documentation:
+  urls: []
+  notes: No external API documentation; the README describes the pycti calls.
+
+open_questions:
+  - Should this connector be in scope of the StixDataProvider rewrite at all, given it imports nothing and only updates platform data?
+  - The manifest classifies it as EXTERNAL_IMPORT with category "Enrichment & Reputation"; would it be better modelled as an internal job or playbook?

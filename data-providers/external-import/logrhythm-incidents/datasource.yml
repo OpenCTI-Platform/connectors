@@ -1,0 +1,257 @@
+schema_version: 4
+connector:
+  name: logrhythm-incidents
+  path: external-import/logrhythm-incidents
+  data_source: LogRhythm SIEM (LogRhythm Case API)
+  provider_class: LogrhythmIncidentsStixDataProvider
+  summary: >-
+    Pulls cases from the user's LogRhythm SIEM through the Case API and, for each case, its
+    alarm evidence; alarms become STIX Incidents and the case becomes an OpenCTI Case-Incident
+    referencing them.
+
+manifest:
+  title: LogRhythm Incidents
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Detection & Response Enablement]
+  solution_categories: [SIEM & Security Analytics]
+  declared_data_types:
+    - type: x-opencti-case-incident
+      as_stated: converts the case (a case-management artifact) to a STIX 2.1 Case-Incident
+    - type: incident
+      as_stated: converts each attached alarm (a detection) to a STIX 2.1 Incident
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    The case list is re-fetched on every run (CONNECTOR_DURATION_PERIOD, default 15
+    minutes, src/connector/settings.py:27-30), capped at
+    LOGRHYTHM_INCIDENTS_MAX_CASES (default 200) via a "count" query parameter
+    (src/logrhythm_client/api_client.py:50-52), with no date filter, offset or
+    sort order. Then one alarm-evidence request per case, every run
+    (src/connector/connector.py:33). No ETag / Last-Modified is read; change
+    detection relies on OpenCTI deduplication of deterministic ids (README.md:111-113).
+    Each case carries dateUpdated / modifiedDate (src/connector/converter_to_stix.py:185-187)
+    that could be compared client-side.
+  rationale: |
+    The only data listing, GET /lr-case-api/cases (src/logrhythm_client/api_client.py:48-63),
+    is sent without any server-side "since" filter or pagination: the same capped
+    window of cases is re-downloaded in full every run, and what is new is not even
+    filtered client-side (state "last_run" is written but never read,
+    src/connector/connector.py:61,75-76). This matches flat_file (rolling window)
+    rather than incremental_listing, although it is an API listing. The per-case
+    alarm endpoint (src/logrhythm_client/api_client.py:65-76) enriches an element
+    already polled, hence auxiliary. No "get one case by id" endpoint is defined.
+
+client:
+  library: requests
+  library_version: "~=2.33.0"
+  wrapper: "src/logrhythm_client/api_client.py:18"
+  retries: "3 attempts, exponential backoff 5*2^attempt s on connection errors, 429 and 5xx; other 4xx fail fast (src/logrhythm_client/api_client.py:21-22, 99-138)"
+  timeouts: "60 s per request (src/logrhythm_client/api_client.py:23, 103)"
+  rate_limiting: "429 retried with backoff only (src/logrhythm_client/api_client.py:115-123)"
+  proxy: none
+  ssl_verification: "configurable, LOGRHYTHM_INCIDENTS_SSL_VERIFY (src/connector/settings.py:59-62, src/logrhythm_client/api_client.py:40)"
+  references: ["src/logrhythm_client/api_client.py:39-46", "src/logrhythm_client/api_client.py:89-138"]
+
+authentication:
+  mechanism: bearer
+  details: '"Authorization: Bearer <api_token>" set on the session, plus "Accept: application/json" (src/logrhythm_client/api_client.py:41-46).'
+  secret_settings: [LOGRHYTHM_INCIDENTS_API_TOKEN]
+  references: ["src/connector/settings.py:43-47", "src/logrhythm_client/api_client.py:43"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: LogRhythm SIEM product license (customer-deployed instance with the Case API enabled).
+  data_terms: "not applicable: the data is the user's own SIEM cases and alarms"
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link https://logrhythm.com'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: Requires a reachable LogRhythm API gateway (Case API enabled) and a LogRhythm API token.
+      reference: "README.md:40-44"
+    - source: settings
+      statement: LOGRHYTHM_INCIDENTS_API_BASE_URL points at the user's own gateway (e.g. https://logrhythm.example.com:8501); token mandatory
+      reference: "src/connector/settings.py:38-47"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    LogRhythm is a commercial SIEM; the manifest says Commercial. The data source is
+    the user's own LogRhythm instance (URL configured per deployment), so it is
+    close to self_hosted, but the product itself is paid and proprietary (unlike
+    MISP/OpenCTI). Classified subscription, consistent with other commercial
+    SIEM/EDR connectors in this analysis set (datadog, crowdstrike-incidents).
+
+settings:
+  - name: LOGRHYTHM_INCIDENTS_API_BASE_URL
+    default: null
+    purpose: Base URL of the LogRhythm API gateway (alias "url")
+    reference: "src/connector/settings.py:38-42"
+  - name: LOGRHYTHM_INCIDENTS_API_TOKEN
+    default: null
+    purpose: Bearer token (alias "token")
+    reference: "src/connector/settings.py:43-47"
+  - name: LOGRHYTHM_INCIDENTS_MAX_CASES
+    default: 200
+    purpose: Value of the "count" query parameter of the case listing
+    reference: "src/connector/settings.py:48-52"
+  - name: LOGRHYTHM_INCIDENTS_TLP_LEVEL
+    default: amber
+    purpose: TLP marking applied to the imported objects (no effect on calls)
+    reference: "src/connector/settings.py:53-58"
+  - name: LOGRHYTHM_INCIDENTS_SSL_VERIFY
+    default: true
+    purpose: TLS certificate verification of the gateway
+    reference: "src/connector/settings.py:59-62"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT15M
+    purpose: Interval between runs (schedule_process)
+    reference: "src/connector/settings.py:27-30"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: GET
+      url: "{LOGRHYTHM_INCIDENTS_API_BASE_URL}/lr-case-api/cases"
+      parameters: ["count={LOGRHYTHM_INCIDENTS_MAX_CASES} (query)"]
+      pagination: none
+      purpose: List cases (capped window, no filter)
+      access_pattern: flat_file
+      called_from: ["src/logrhythm_client/api_client.py:50-52", "src/connector/connector.py:26"]
+      response:
+        format: json
+        description: |
+          Either a JSON array of cases or an object holding the array under
+          "cases", "items", "data" or "results" (src/logrhythm_client/api_client.py:56-58, 79-87).
+          Fields read per case: id or number (identifier, src/connector/connector.py:27;
+          src/connector/converter_to_stix.py:180), name, dateCreated / createdDate,
+          dateUpdated / modifiedDate, priority (1-5), summary
+          (src/connector/converter_to_stix.py:180-189).
+        schema: |
+          [
+            {
+              "id": "string",
+              "number": "integer",
+              "name": "string",
+              "dateCreated": "date-time string or epoch",
+              "dateUpdated": "date-time string or epoch",
+              "priority": "integer 1-5",
+              "summary": "string"
+            }
+          ]
+        existing_model: null
+      data_types:
+        - type: x-opencti-case-incident
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:195"]
+    - id: 2
+      method: GET
+      url: "{LOGRHYTHM_INCIDENTS_API_BASE_URL}/lr-case-api/cases/{case_id}/evidence/alarms"
+      parameters: ["case_id (path, case id or number)"]
+      pagination: none
+      purpose: Alarm evidence attached to one case
+      access_pattern: auxiliary
+      called_from: ["src/logrhythm_client/api_client.py:65-76", "src/connector/connector.py:33"]
+      response:
+        format: json
+        description: |
+          Either a JSON array of alarms or an object holding it under "alarms",
+          "items", "data" or "results" (src/logrhythm_client/api_client.py:72-74).
+          Fields read per alarm: alarmId / id, alarmRuleName / name, alarmDate /
+          dateInserted / dateCreated, riskScore (0-100), text
+          (src/connector/converter_to_stix.py:135-147).
+        schema: |
+          [
+            {
+              "alarmId": "integer",
+              "alarmRuleName": "string",
+              "alarmDate": "date-time string",
+              "riskScore": "integer 0-100",
+              "text": "string"
+            }
+          ]
+        existing_model: null
+      data_types:
+        - type: incident
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:155"]
+
+data_types:
+  - type: x-opencti-case-incident
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: incident
+    declared: true
+    produced: true
+    endpoints: [2]
+data_types_notes: |
+  No mismatch. The Case-Incident references the Incidents built from its alarms
+  through object_refs (src/connector/connector.py:42-44); no relationship object is
+  built. The LogRhythm author identity (src/connector/converter_to_stix.py:66-72) and
+  the TLP marking (src/connector/converter_to_stix.py:58-63) are added to every
+  bundle (src/connector/connector.py:48-50) and left out here.
+
+state:
+  stored: '{"last_run": "<ISO 8601 datetime>"} written at src/connector/connector.py:75-76; never read to filter the requests'
+  references: ["src/connector/connector.py:61", "src/connector/connector.py:75-76"]
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      Cases carry dateUpdated / modifiedDate; a cursor on the max update date seen
+      would let poll_new_ids return only cases created or updated since the last
+      poll (client-side today, server-side if the Case API supports an
+      updated-after filter, to be checked). Updated cases must be re-emitted since
+      new alarms may have been attached.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: id (fallback number)
+    next_cursor: |
+      Max of dateUpdated (or dateCreated) over the returned cases, or the previous
+      cursor when none is newer.
+  extract:
+    endpoints: [2]
+    description: |
+      The case record is taken from the listing cache of poll_new_ids (no
+      get-case-by-id endpoint in the code), then GET .../cases/{id}/evidence/alarms
+      fetches its alarms.
+  native_data_model: |
+    LogRhythmCase(id: str, number: int | None, name: str | None,
+    date_created: datetime | None, date_updated: datetime | None,
+    priority: int | None, summary: str | None, alarms: list[LogRhythmAlarm]);
+    LogRhythmAlarm(alarm_id: str, alarm_rule_name: str | None,
+    alarm_date: datetime | None, risk_score: int | None, text: str | None)
+  contract_gaps:
+    - No get-case-by-id endpoint in the code; extract must reuse the case from the poll listing (or a GET /lr-case-api/cases/{id} route must be added).
+    - Listing capped at max_cases without sort, offset or date filter; cases outside the returned window are never seen.
+    - Updated cases (new alarms) must be detected and re-polled, which the current code does only by re-fetching everything.
+
+documentation:
+  urls:
+    - url: https://logrhythm.com
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No link to the LogRhythm Case API documentation in the connector; the API is
+    documented on the LogRhythm/Exabeam customer portals (not referenced in code).
+
+open_questions:
+  - Does the Case API read "count" as a query parameter (src/logrhythm_client/api_client.py:51)? Some LogRhythm API versions take count/offset/orderBy/direction as request headers; if so the cap is ignored and the default page size applies.
+  - Which cases come first in the listing (sort order), and does the Case API support an updated-after / created-after filter and offset paging to make the listing incremental?
+  - Is there a GET /lr-case-api/cases/{id} route usable for extract?
+  - Incident ids derive from (alarm name, created) (src/connector/converter_to_stix.py:156); two alarms of the same rule at the same timestamp, or alarms with no date (fallback 1970-01-01), collide. Same for cases with name + created (src/connector/converter_to_stix.py:196).
+  - Is the alarm evidence list paged for cases with many alarms?

@@ -1,0 +1,328 @@
+schema_version: 4
+connector:
+  name: nti
+  path: external-import/nti
+  data_source: NSFOCUS Threat Intelligence (NTI) feed packages (nti.nsfocusglobal.com)
+  provider_class: NtiStixDataProvider
+  summary: >-
+    Downloads the latest NSFOCUS NTI feed package (a ZIP of JSON-lines files, one
+    per data kind) and imports, depending on the enabled tasks, indicators with
+    their observables, IP observables with locations and autonomous systems,
+    domains with their resolutions, URLs and files.
+
+manifest:
+  title: NSFOCUS Threat Intelligence
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: "indicators and threat data"
+    - type: ipv4-addr
+      as_stated: "malicious IPs"
+    - type: domain-name
+      as_stated: "domains"
+    - type: url
+      as_stated: "URLs"
+    - type: file
+      as_stated: "file hashes"
+    - type: campaign
+      as_stated: "linked to campaigns"
+    - type: infrastructure
+      as_stated: "adversary infrastructure"
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    One fixed URL `{NTI_BASE_URL}download/feed/?type={NTI_PACKAGE_TYPE}`
+    (src/nti/client_api.py:32) returns the latest package; with the default
+    `updated` type it is a daily delta (README.md:112, file name example
+    `data.NTI.API.V2.0.ioc-updated.20250425.0001.json`, src/nti/client_api.py:44).
+    It is downloaded in full every CONNECTOR_DURATION_PERIOD (default P1D,
+    src/nti/config_loader.py:45-50). The connector does not check whether the
+    package changed: no ETag / Last-Modified handling; the date and sequence in the
+    inner file names (src/nti/client_api.py:44-47) could serve as a version
+    marker but are not stored. Payload size unknown (gzip + ZIP archive).
+  rationale: |
+    A single GET (src/nti/client_api.py:34-35) downloads a ZIP archive holding the
+    whole latest package; the URL is not computed per period (no date in it), and
+    there is no server-side "since" filter, so it is a flat_file holding a
+    rolling window (the latest daily update). Each JSON-lines file of the archive
+    is one data kind (src/nti/client_api.py:45-59). No per-element endpoint exists
+    in the code.
+
+client:
+  library: urllib
+  library_version: "standard library"
+  wrapper: "src/nti/client_api.py:9"
+  retries: none
+  timeouts: "none (urlopen without timeout, src/nti/client_api.py:35)"
+  rate_limiting: none
+  proxy: "none explicit (urllib honours the *_proxy environment variables by default)"
+  ssl_verification: "default urllib verification, not configurable"
+  references: ["src/nti/client_api.py:26-65"]
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    Header `X-Ns-Nti-Key: <NTI_API_KEY>`, with `Accept-encoding: gzip` and
+    `Accept: application/json` (src/nti/client_api.py:17-21).
+  secret_settings: [NTI_API_KEY]
+  references: ["src/nti/client_api.py:17-21", "src/nti/config_loader.py:84-86"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "NSFOCUS NTI account / intelligence subscription (feed packages)"
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "To use NTI-Connector, you need to apply for a NTI account; contact nti-services@nsfocus.com"
+      reference: "README.md:40-42"
+    - source: settings
+      statement: "NTI_API_KEY is required"
+      reference: "src/nti/config_loader.py:84-86"
+    - source: code
+      statement: "Author description lists 'intelligence subscriptions' among NTI enterprise-level services"
+      reference: "src/nti/converter_to_stix.py:36"
+    - source: vendor_page
+      statement: "Home page lists a Threat Intelligence Service under Cloud-Delivered Services; no pricing or free tier shown"
+      reference: https://nsfocusglobal.com
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest says Commercial, the README requires applying for an NTI account
+    through the vendor, and the feed packages are described as an enterprise
+    intelligence subscription. No free tier is mentioned anywhere. The price is
+    not public, hence medium confidence.
+
+settings:
+  - name: NTI_BASE_URL
+    default: "https://nti.nsfocusglobal.com/api/v2/"
+    purpose: Base URL of the NTI API (must end with /)
+    reference: "src/nti/config_loader.py:51"
+  - name: NTI_API_KEY
+    default: null
+    purpose: API key sent in X-Ns-Nti-Key (secret, required)
+    reference: "src/nti/config_loader.py:84"
+  - name: NTI_PACKAGE_TYPE
+    default: updated
+    purpose: "Package type in the `type` query parameter; also selects the inner file name suffix (-updated or none). Only `updated` supported per README.md:87"
+    reference: "src/nti/config_loader.py:57"
+  - name: NTI_CREATE_IOC
+    default: null (falsy)
+    purpose: Import the ioc file (indicators + observables + based-on)
+    reference: "src/nti/config_loader.py:67"
+  - name: NTI_CREATE_IP
+    default: null (falsy)
+    purpose: Import the ip-basic file (IPs, locations, autonomous systems)
+    reference: "src/nti/config_loader.py:69"
+  - name: NTI_CREATE_DOMAIN
+    default: null (falsy)
+    purpose: Import the domain-basic file (domains + resolved IPs)
+    reference: "src/nti/config_loader.py:71"
+  - name: NTI_CREATE_URL
+    default: null (falsy)
+    purpose: Import the url-basic file
+    reference: "src/nti/config_loader.py:77"
+  - name: NTI_CREATE_FILE
+    default: null (falsy)
+    purpose: Import the sample file
+    reference: "src/nti/config_loader.py:79"
+  - name: NTI_TLP
+    default: white
+    purpose: TLP marking of the imported objects
+    reference: "src/nti/config_loader.py:87"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: P1D
+    purpose: Time between two runs
+    reference: "src/nti/config_loader.py:45"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{NTI_BASE_URL}download/feed/"
+      parameters: ["type={NTI_PACKAGE_TYPE}"]
+      pagination: none
+      purpose: Download the latest feed package (ZIP archive of JSON-lines files)
+      access_pattern: flat_file
+      called_from: ["src/nti/client_api.py:34-35"]
+      response:
+        format: compressed
+        description: |
+          Optionally gzip-encoded body (Content-Encoding checked,
+          src/nti/client_api.py:36-41) containing a ZIP archive. Each member is
+          named `data.NTI.API.V2.0.<kind>[-updated].<YYYYMMDD>.<seq>.json`; only
+          members whose prefix is in the enabled tasks are read
+          (src/nti/client_api.py:45-49). Each member is JSON-lines with a header
+          line that is skipped (src/nti/client_api.py:55-58). Kinds: ioc,
+          ip-basic, domain-basic, url-basic, sample (src/nti/connector.py:36-42).
+          Fields read: ioc records `pattern`, `modified`, `valid_until`,
+          `confidence`, `revoked`, `tags[{tag_type, tag_values}]`, `threat_types`,
+          `threat_level`, `observables[0]` (`address{type,value}`, `type`,
+          `value`, `hashes`) (src/nti/converter_to_stix.py:381-425); ip-basic
+          `object{type,value}`, `locations[]`, `ases[{number,name,rir,
+          country_code,registered,first_seen,last_seen}]`, `modified`;
+          domain-basic `object`, `ips[{ips[0],first_seen,last_seen}]`; url-basic
+          `object`, `contents`, `industries`, `businesses`; sample `type`,
+          `metadata{hashes,size,mime_type}`, `names`, `modified`.
+        schema: |
+          # one JSON object per line, e.g. ioc
+          {"pattern": "[ipv4-addr:value = '1.2.3.4']", "modified": "...",
+           "valid_until": "...", "confidence": 80, "threat_level": 4,
+           "threat_types": [104], "tags": [{"tag_type": "...", "tag_values": ["..."]}],
+           "observables": [{"address": {"type": "ipv4-addr", "value": "1.2.3.4"}}]}
+        existing_model: null
+      data_types:
+        - type: indicator
+          condition: NTI_CREATE_IOC
+          built_at: ["src/nti/converter_to_stix.py:401"]
+        - type: ipv4-addr
+          condition: "NTI_CREATE_IOC, NTI_CREATE_IP, or NTI_CREATE_DOMAIN (resolved IPs)"
+          built_at: ["src/nti/converter_to_stix.py:122"]
+        - type: ipv6-addr
+          condition: "NTI_CREATE_IOC, NTI_CREATE_IP, or NTI_CREATE_DOMAIN (resolved IPs)"
+          built_at: ["src/nti/converter_to_stix.py:113"]
+        - type: domain-name
+          condition: "NTI_CREATE_DOMAIN or NTI_CREATE_IOC"
+          built_at: ["src/nti/converter_to_stix.py:131"]
+        - type: url
+          condition: "NTI_CREATE_URL or NTI_CREATE_IOC"
+          built_at: ["src/nti/converter_to_stix.py:140"]
+        - type: file
+          condition: "NTI_CREATE_FILE or NTI_CREATE_IOC"
+          built_at: ["src/nti/converter_to_stix.py:164"]
+        - type: location
+          condition: NTI_CREATE_IP
+          built_at: ["src/nti/converter_to_stix.py:233"]
+        - type: autonomous-system
+          condition: NTI_CREATE_IP
+          built_at: ["src/nti/converter_to_stix.py:300"]
+        - type: relationship
+          condition: "based-on (NTI_CREATE_IOC), resolves-to (NTI_CREATE_DOMAIN), located-at and belongs-to (NTI_CREATE_IP)"
+          built_at: ["src/nti/connector.py:282", "src/nti/connector.py:196", "src/nti/connector.py:231", "src/nti/connector.py:244", "src/nti/converter_to_stix.py:89"]
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: ipv6-addr
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: url
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: file
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: campaign
+    declared: true
+    produced: false
+    endpoints: []
+  - type: infrastructure
+    declared: true
+    produced: false
+    endpoints: []
+  - type: location
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: autonomous-system
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  The manifest says the indicators are "linked to campaigns and adversary
+  infrastructure", but no campaign or infrastructure object is ever built.
+  ipv6-addr, location, autonomous-system and relationships are built but not
+  declared. IOC records whose observable is an email address are typed
+  "Email-Addr" (src/nti/mapping.py:6) but create_obs has no branch for it and
+  returns None (src/nti/converter_to_stix.py:176-180). The NTI author identity
+  and the TLP marking are added to every bundle (src/nti/connector.py:103-105).
+
+state:
+  stored: |
+    {"last_run": "YYYY-MM-DD HH:MM:SS"} (UTC) written at the end of each task's
+    work (src/nti/connector.py:83-92). Only logged at start
+    (src/nti/connector.py:350-356), never used to select data.
+  references: ["src/nti/connector.py:72-99", "src/nti/connector.py:350-360"]
+
+stix_data_provider:
+  cursor:
+    type: "str: the package version, i.e. the <YYYYMMDD>.<seq> suffix of the inner file names"
+    rationale: |
+      The source is a single "latest package" URL with no since filter. The only
+      version marker is the date and sequence in the archive member names
+      (src/nti/client_api.py:44). Storing it lets poll_new_ids skip a package
+      already imported; it cannot recover missed days.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: "none in the payload as a stable id; synthesize from the observable value (get_obs_value, src/nti/utils.py:1-23) or the indicator pattern, per kind"
+    next_cursor: |
+      The package version read from the member names of the downloaded archive.
+  extract:
+    endpoints: []
+    description: |
+      No per-element endpoint: the records come from the archive downloaded in
+      poll_new_ids, which must be cached (in memory or on disk) for extract to
+      return one record by id.
+  native_data_model: |
+    One model per kind: NtiIoc (pattern, modified, valid_until, confidence,
+    revoked, tags, threat_types, threat_level, observables), NtiIpBasic (object,
+    locations, ases, modified), NtiDomainBasic (object, ips), NtiUrlBasic (object,
+    contents, industries, businesses), NtiSample (metadata, names, modified).
+    Duplicate IOC records for the same value are merged before conversion
+    (src/nti/connector.py:296-324).
+  contract_gaps:
+    - Whole archive downloaded in one call; extract has no endpoint and must read from a cache filled by poll_new_ids.
+    - No stable record id in the payload; ids must be synthesized, and IOC duplicates merged across records.
+    - The URL only serves the latest package; days missed between runs are lost (no way to request an older package in the code).
+    - The enabled kinds (NTI_CREATE_*) select archive members, not API calls.
+
+documentation:
+  urls:
+    - url: https://nsfocusglobal.com
+      found_in: "README.md:42"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: No link to the NTI API documentation in the connector.
+
+open_questions:
+  - Does the NTI API allow downloading a past package (by date) so that missed days can be recovered? Is there a per-IOC lookup endpoint?
+  - Is the `full` package type supported, and how large is it? The README says only `updated` is supported (README.md:87).
+  - What are the terms of use / redistribution rights of the NTI data?
+  - "Bug: send_stix2_bundle raises ValueError on an empty list (src/nti/connector.py:112-113); a domain-basic package with no resolutions, or an ip-basic package with no locations/ASes, makes the relationship bundle empty and aborts the run (src/nti/connector.py:205, 253)."
+  - "Bug: an IOC whose observable type is not handled by create_obs (e.g. email-addr) gives observable None and crashes on observable.id (src/nti/connector.py:280-285)."
+  - "Bug: indicator_types are free-text NTI threat type names (not the STIX vocabulary), and None for unknown codes, which makes stix2.Indicator fail silently and the IOC is skipped (src/nti/converter_to_stix.py:412-425)."
+  - "Bug: the belongs-to start_time reads asn.get('first_seen') on the STIX AutonomousSystem object, where it is not set, so it is always None (src/nti/connector.py:248)."
+  - "No timeout on urlopen (src/nti/client_api.py:35): a stalled download blocks the connector."

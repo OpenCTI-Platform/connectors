@@ -1,0 +1,374 @@
+schema_version: 4
+connector:
+  name: microsoft-sentinel-incidents
+  path: external-import/microsoft-sentinel-incidents
+  data_source: Microsoft Sentinel (Azure Log Analytics query API, SecurityIncident / SecurityAlert tables)
+  provider_class: MicrosoftSentinelIncidentsStixDataProvider
+  summary: >-
+    Runs KQL queries against the Sentinel Log Analytics workspace to list the incidents modified
+    since the last run, then their alerts, and turns each incident into a Case-Incident holding one
+    STIX Incident per alert, the alert entities as observables, malware and MITRE attack patterns.
+
+manifest:
+  title: Microsoft Sentinel Incidents
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Detection & Response Enablement]
+  solution_categories: [SIEM & Security Analytics]
+  declared_data_types:
+    - type: incident
+      as_stated: security incidents, alerts ... as STIX Incidents
+    - type: indicator
+      as_stated: indicators
+    - type: unknown
+      as_stated: observables / associated entities and IOCs (no type named)
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    Endpoint 2 posts a KQL query `SecurityIncident | sort by LastModifiedTime asc | where
+    LastModifiedTime > todatetime(<state>)` (optionally filtered on labels) to the Log Analytics
+    query API (src/microsoft_sentinel_incidents_connector/client_api.py:107-118), i.e. a
+    server-side date filter returning full incident rows: incremental_listing. Endpoint 3 is the
+    same API with a `SecurityAlert ... SystemAlertId in (...)` query for the alert ids of one
+    incident (client_api.py:206-213, connector.py:119-121); it is an id-filtered query, not a
+    dedicated lookup endpoint, and it is also date-filtered. No call reads one incident by its id.
+    The KQL API could do so (`where IncidentNumber == ...`) but the code does not.
+
+client:
+  library: requests
+  library_version: unknown (transitive via pycti==7.261127.0, not pinned in src/requirements.txt)
+  wrapper: "src/microsoft_sentinel_incidents_connector/client_api.py:20"
+  retries: "urllib3 Retry(total=5, backoff_factor=2, status_forcelist=[429]) mounted on https:// (client_api.py:79-93); none on the token request (client_api.py:52)"
+  timeouts: none (client_api.py:52, 121, 216)
+  rate_limiting: "only the 429 retry with backoff, client_api.py:89-91"
+  proxy: none (requests environment variables only)
+  ssl_verification: default (verify=True), not configurable
+  references:
+    - "src/microsoft_sentinel_incidents_connector/client_api.py:52"
+    - "src/microsoft_sentinel_incidents_connector/client_api.py:121"
+    - "src/microsoft_sentinel_incidents_connector/client_api.py:216"
+
+authentication:
+  mechanism: oauth2_client_credentials
+  details: |
+    POST https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token with client_id,
+    client_secret, grant_type=client_credentials, scope https://api.loganalytics.io/.default; the
+    token is set as `Authorization: Bearer <token>` on the session, once per run
+    (connector.py:392). HTTP errors are surfaced with the AADSTS message (client_api.py:61-73).
+    The application needs the Log Analytics API Data.Read permission (README.md:36-43).
+  secret_settings:
+    - MICROSOFT_SENTINEL_INCIDENTS_CLIENT_SECRET
+    - MICROSOFT_SENTINEL_INCIDENTS_CLIENT_ID
+    - MICROSOFT_SENTINEL_INCIDENTS_TENANT_ID
+  references:
+    - "src/microsoft_sentinel_incidents_connector/client_api.py:43-77"
+    - "src/microsoft_sentinel_incidents_connector/settings.py:42-50"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: Microsoft Sentinel on an Azure subscription (Log Analytics workspace); plan not stated in the connector
+  data_terms: unknown (the data is the customer's own SIEM data, under the Azure terms)
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: Requires an Entra application with Log Analytics API Data.Read permissions on the Sentinel workspace.
+      reference: "README.md:30-45"
+    - source: settings
+      statement: tenant_id, client_id, client_secret, subscription_id and workspace_id are required.
+      reference: "src/microsoft_sentinel_incidents_connector/settings.py:42-56"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The source is the user's Microsoft Sentinel workspace, a paid Azure service (manifest
+    license_type Commercial). No free tier is mentioned in the connector. Classified as
+    subscription like the other vendor-hosted SIEM/EDR incident connectors, although the data
+    belongs to the customer.
+
+settings:
+  - name: MICROSOFT_SENTINEL_INCIDENTS_TENANT_ID
+    default: null (required)
+    purpose: Azure tenant id, used in the token URL
+    reference: "src/microsoft_sentinel_incidents_connector/settings.py:42"
+  - name: MICROSOFT_SENTINEL_INCIDENTS_CLIENT_ID
+    default: null (required)
+    purpose: Entra application client id
+    reference: "src/microsoft_sentinel_incidents_connector/settings.py:45"
+  - name: MICROSOFT_SENTINEL_INCIDENTS_CLIENT_SECRET
+    default: null (required, secret)
+    purpose: Entra application client secret
+    reference: "src/microsoft_sentinel_incidents_connector/settings.py:48"
+  - name: MICROSOFT_SENTINEL_INCIDENTS_SUBSCRIPTION_ID
+    default: null (required)
+    purpose: Azure subscription id; required but never used by the code
+    reference: "src/microsoft_sentinel_incidents_connector/settings.py:51"
+  - name: MICROSOFT_SENTINEL_INCIDENTS_WORKSPACE_ID
+    default: null (required)
+    purpose: Log Analytics workspace id in the query URL
+    reference: "src/microsoft_sentinel_incidents_connector/settings.py:54"
+  - name: MICROSOFT_SENTINEL_INCIDENTS_IMPORT_START_DATE
+    default: P30D
+    purpose: Lower bound of LastModifiedTime when no state exists
+    reference: "src/microsoft_sentinel_incidents_connector/settings.py:57"
+  - name: MICROSOFT_SENTINEL_INCIDENTS_FILTER_LABELS
+    default: "[]"
+    purpose: Only incidents having one of these labels (KQL mv-apply ... has_any)
+    reference: "src/microsoft_sentinel_incidents_connector/settings.py:61"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between runs
+    reference: "src/microsoft_sentinel_incidents_connector/settings.py:31"
+
+endpoints:
+  count: 3
+  list:
+    - id: 1
+      method: POST
+      url: "https://login.microsoftonline.com/{MICROSOFT_SENTINEL_INCIDENTS_TENANT_ID}/oauth2/v2.0/token"
+      parameters: [client_id, client_secret, "grant_type=client_credentials", "scope=https://api.loganalytics.io/.default"]
+      pagination: none
+      purpose: Get an OAuth2 access token (once per run)
+      access_pattern: auxiliary
+      called_from: ["src/microsoft_sentinel_incidents_connector/client_api.py:52", "src/microsoft_sentinel_incidents_connector/connector.py:392"]
+      response:
+        format: json
+        description: |
+          OAuth2 token response; `access_token` is read, `error` / `error_description` on failure.
+        schema: |
+          {"token_type": "Bearer", "expires_in": 3599, "access_token": "..."}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: POST
+      url: "https://api.loganalytics.azure.com/v1/workspaces/{MICROSOFT_SENTINEL_INCIDENTS_WORKSPACE_ID}/query"
+      parameters:
+        - "body.query: SecurityIncident | sort by LastModifiedTime asc | where LastModifiedTime > todatetime('<state ISO>') [| mv-apply labelsFiltered=Labels on (where labelsFiltered.labelName has_any (<labels>) | take 1)]"
+      pagination: next_link
+      purpose: List the Sentinel incident rows modified since the state
+      access_pattern: incremental_listing
+      called_from: ["src/microsoft_sentinel_incidents_connector/client_api.py:107-121", "src/microsoft_sentinel_incidents_connector/connector.py:394"]
+      response:
+        format: json
+        description: |
+          Log Analytics query result `{"tables": [{"columns": [{"name", "type"}], "rows": [[...]]}],
+          "nextLink"?}`; rows are zipped with column names into dicts (client_api.py:126-132).
+          Columns read: IncidentName, IncidentNumber, Title, Description, Status, Severity,
+          Classification, FirstActivityTime, LastActivityTime, CreatedTime, LastModifiedTime,
+          AlertIds (JSON string list), Labels (JSON string), SourceSystem, AdditionalData (JSON
+          string, alertsCount), IncidentUrl. SecurityIncident holds one row per incident
+          modification; the query does not deduplicate them (handled partly by
+          _merge_case_incidents, connector.py:338-366).
+        schema: |
+          {"tables": [{"name": "PrimaryResult",
+                       "columns": [{"name": "IncidentName", "type": "string"}, ...],
+                       "rows": [["...", ...]]}]}
+        existing_model: null
+      data_types:
+        - type: x-opencti-case-incident
+          condition: null
+          built_at: ["src/microsoft_sentinel_incidents_connector/converter_to_stix.py:178", "src/microsoft_sentinel_incidents_connector/connector.py:332"]
+    - id: 3
+      method: POST
+      url: "https://api.loganalytics.azure.com/v1/workspaces/{MICROSOFT_SENTINEL_INCIDENTS_WORKSPACE_ID}/query"
+      parameters:
+        - "body.query: SecurityAlert | summarize arg_max(TimeGenerated, *) by SystemAlertId | where TimeGenerated > todatetime('<state ISO>') and SystemAlertId in(<incident AlertIds>)"
+      pagination: next_link
+      purpose: Get the latest row of each alert of one incident (one call per incident)
+      access_pattern: auxiliary
+      called_from: ["src/microsoft_sentinel_incidents_connector/client_api.py:206-216", "src/microsoft_sentinel_incidents_connector/connector.py:119"]
+      response:
+        format: json
+        description: |
+          Same table format as endpoint 2. Columns read: SystemAlertId, DisplayName, Description,
+          Status, AlertSeverity, AlertType, StartTime, EndTime, TimeGenerated, Tactics,
+          RemediationSteps (JSON string), AlertLink, ProductName, ProviderName, Techniques and
+          SubTechniques (JSON strings), Entities (JSON string list of entities typed account, ip,
+          url, host, process, file, filehash, malware; or "ParseError_LengthExceedsLimit").
+        schema: null
+        existing_model: null
+      data_types:
+        - type: incident
+          condition: one per alert
+          built_at: ["src/microsoft_sentinel_incidents_connector/converter_to_stix.py:110"]
+        - type: attack-pattern
+          condition: alert Techniques / SubTechniques
+          built_at: ["src/microsoft_sentinel_incidents_connector/converter_to_stix.py:377"]
+        - type: user-account
+          condition: account entity with Name
+          built_at: ["src/microsoft_sentinel_incidents_connector/converter_to_stix.py:208"]
+        - type: ipv4-addr
+          condition: ip entity, IPv4 Address
+          built_at: ["src/microsoft_sentinel_incidents_connector/converter_to_stix.py:224"]
+        - type: ipv6-addr
+          condition: ip entity, non IPv4 Address
+          built_at: ["src/microsoft_sentinel_incidents_connector/converter_to_stix.py:240"]
+        - type: url
+          condition: url entity
+          built_at: ["src/microsoft_sentinel_incidents_connector/converter_to_stix.py:256"]
+        - type: identity
+          condition: host entity with HostName (identity_class system)
+          built_at: ["src/microsoft_sentinel_incidents_connector/converter_to_stix.py:343"]
+        - type: hostname
+          condition: host entity with HostName (pycti CustomObservableHostname)
+          built_at: ["src/microsoft_sentinel_incidents_connector/converter_to_stix.py:361"]
+        - type: file
+          condition: process / file / filehash entity with hashes
+          built_at: ["src/microsoft_sentinel_incidents_connector/converter_to_stix.py:322"]
+        - type: directory
+          condition: process / file entity with Directory
+          built_at: ["src/microsoft_sentinel_incidents_connector/converter_to_stix.py:432"]
+        - type: malware
+          condition: malware entity
+          built_at: ["src/microsoft_sentinel_incidents_connector/converter_to_stix.py:404"]
+        - type: relationship
+          condition: uses (incident to attack-pattern), related-to (observables / malware to incident), targets (incident to system identity)
+          built_at: ["src/microsoft_sentinel_incidents_connector/converter_to_stix.py:452"]
+
+data_types:
+  - type: x-opencti-case-incident
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: incident
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: indicator
+    declared: true
+    produced: false
+    endpoints: []
+  - type: attack-pattern
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: user-account
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: ipv6-addr
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: url
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: hostname
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: file
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: directory
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: malware
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [3]
+data_types_notes: |
+  The manifest declares "indicators", but none is built: only observables (user-account,
+  ipv4-addr, ipv6-addr, url, hostname, file, directory). "Observables / entities / IOCs" are
+  declared without types. The Case-Incident (pycti CustomObjectCaseIncident) is the main object and
+  is not named in the manifest. Endpoint 3 is classified auxiliary because it enriches an incident
+  already listed, but it produces most of the STIX objects. The author identity and TLP:RED marking
+  (connector.py:77, 409-411) are added to every bundle.
+
+state:
+  stored: |
+    {"last_incident_timestamp": <int, Unix seconds, rounded>}, the LastModifiedTime of the last
+    incident row processed (rows sorted ascending), set even when no incident is returned
+    (connector.py:395-405, 417). Example: {"last_incident_timestamp": 1717000000}
+  references:
+    - "src/microsoft_sentinel_incidents_connector/connector.py:82-108"
+    - "src/microsoft_sentinel_incidents_connector/utils.py:44-46"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The incident listing is filtered on `LastModifiedTime > <cursor>`; the state already is the
+      last LastModifiedTime processed. A datetime keeping sub-second precision would avoid the
+      rounding issue of format_date.
+  poll_new_ids:
+    endpoints: [1, 2]
+    id_field: IncidentName (incident GUID; IncidentNumber is the human number)
+    next_cursor: |
+      Maximum LastModifiedTime of the rows returned (they are sorted ascending); unchanged when
+      nothing is returned. Rows of the same incident should be deduplicated (latest row wins,
+      e.g. `summarize arg_max(LastModifiedTime, *) by IncidentName` in the query).
+  extract:
+    endpoints: [1, 3]
+    description: |
+      The incident row comes from the listing (it could also be re-read with a KQL
+      `SecurityIncident | where IncidentName == '<id>' | summarize arg_max(LastModifiedTime, *)`,
+      not in the code); its alerts are fetched with endpoint 3 from its AlertIds. The alert query
+      should not be filtered on the cursor date (see open questions).
+  native_data_model: |
+    SentinelIncident {IncidentName, IncidentNumber, Title, Description, Status, Severity,
+    Classification, FirstActivityTime, LastActivityTime, CreatedTime, LastModifiedTime,
+    AlertIds: list[str], Labels: list[{labelName, labelType}], SourceSystem, AdditionalData,
+    IncidentUrl, alerts: list[SentinelAlert]}; SentinelAlert {SystemAlertId, DisplayName,
+    Description, Status, AlertSeverity, AlertType, StartTime, EndTime, TimeGenerated, Tactics,
+    RemediationSteps, AlertLink, ProductName, ProviderName, Techniques, SubTechniques,
+    Entities: list[Entity discriminated on Type]}. JSON-encoded string columns must be decoded.
+  contract_gaps:
+    - "No lookup by id endpoint: extract must either keep the listing row or issue a KQL query filtered on the id."
+    - "The alerts query depends on the cursor date (TimeGenerated > state), so extract(id) is not independent of the poll cursor today."
+    - "SecurityIncident returns one row per modification: several rows per id in one poll, merged today by _merge_case_incidents (connector.py:338-366)."
+    - "Result columns are dynamic (column/row tables) and several columns are JSON strings: the native model needs a decoding layer."
+
+documentation:
+  urls:
+    - url: https://learn.microsoft.com/en-us/graph/security-authorization
+      found_in: "README.md:49"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://learn.microsoft.com/en-us/azure/architecture/example-scenario/data/sentinel-threat-intelligence#import-threat-indicators-with-the-platforms-data-connector
+      found_in: "README.md:53"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    Neither link documents the API actually called (Log Analytics query API, api.loganalytics.azure.com/v1)
+    nor the SecurityIncident / SecurityAlert table schemas. The Graph security-authorization page is about
+    Microsoft Graph, which this connector does not call.
+
+open_questions:
+  - "Which Microsoft Sentinel / Log Analytics plan is required? Not stated in the connector."
+  - "Bug: case_incident_labels = (...).extend(...) (src/microsoft_sentinel_incidents_connector/converter_to_stix.py:173-177) is always None since list.extend returns None: incident labels and SourceSystem are never sent."
+  - "Bug: alerts are queried with TimeGenerated > state (client_api.py:209-211): when an incident is updated, its alerts generated before the previous run are not fetched, so the Case-Incident is re-sent with fewer or no alerts."
+  - "Bug: format_date rounds instead of flooring (utils.py:44-46), so with the strict `>` filter, incidents modified later in the same second can be skipped."
+  - "Bug: get_incidents returns None on an unexpected error (client_api.py:189-193), making `for incident in incidents` fail; a failed page is only logged and the state still advances to the last row fetched (client_api.py:138-167)."
+  - "Bug: CASE_INCIDENT_PRIORITIES[incident.get('Severity')] (converter_to_stix.py:184) raises KeyError on an unexpected severity, aborting the run."
+  - "MICROSOFT_SENTINEL_INCIDENTS_SUBSCRIPTION_ID is required (settings.py:51) but never used."
+  - "Does the Log Analytics query API return a `nextLink` at all? It is not documented for this API; the result is otherwise capped by the service limits (row count / size). Large windows may be silently truncated."
+  - "FILTER_LABELS values are interpolated in KQL without escaping (client_api.py:113)."
+  - "The manifest declares indicators, none are built: fix the manifest or the code?"

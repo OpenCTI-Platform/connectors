@@ -1,0 +1,419 @@
+schema_version: 4
+connector:
+  name: microsoft-defender-incidents
+  path: external-import/microsoft-defender-incidents
+  data_source: Microsoft Defender XDR incidents (Microsoft Graph Security API)
+  provider_class: MicrosoftDefenderIncidentsStixDataProvider
+  summary: >-
+    Lists the Microsoft Defender XDR incidents (with their alerts expanded) updated since the last
+    run through Microsoft Graph, and turns each incident into a Case-Incident holding one STIX
+    Incident per alert, the alert evidences as observables, malware and MITRE attack patterns.
+
+manifest:
+  title: Microsoft Defender Incidents
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Detection & Response Enablement]
+  solution_categories: [Endpoint Detection & Response]
+  declared_data_types:
+    - type: incident
+      as_stated: incidents / alerts ... as STIX Incidents
+    - type: indicator
+      as_stated: indicators
+    - type: unknown
+      as_stated: observables / associated IOCs and entities (no type named)
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/connector/client_api.py:148"
+  refresh: null
+  rationale: |
+    The main fetch is GET {api_base_url}{incident_path} filtered on the server with
+    `$filter=lastUpdateDateTime gt <state>` and `$expand=alerts`, paged through
+    `@odata.nextLink` (src/connector/client_api.py:69-86, 104-114), returning full incidents with
+    their alerts: an incremental_listing. A second call reads one incident by its id
+    (GET .../incidents/{id}?$expand=alerts, src/connector/client_api.py:148-166), used by the
+    reconcile pass to re-read incidents whose Case-Incident is still open in OpenCTI
+    (src/connector/connector.py:361-410).
+
+client:
+  library: requests
+  library_version: unknown (transitive via pycti==7.261127.0, not pinned in src/requirements.txt)
+  wrapper: "src/connector/client_api.py:23"
+  retries: "urllib3 Retry(total=5, backoff_factor=2, status_forcelist=[429]) mounted on https:// for the session, src/connector/client_api.py:53-67; none on the token request (src/connector/client_api.py:44, plain requests.post)"
+  timeouts: none (no timeout on requests.post at src/connector/client_api.py:44 nor on session.get at src/connector/client_api.py:106,162)
+  rate_limiting: "only the 429 retry with backoff, src/connector/client_api.py:63-65"
+  proxy: none (requests environment variables only)
+  ssl_verification: default (verify=True), not configurable
+  references:
+    - "src/connector/client_api.py:44"
+    - "src/connector/client_api.py:106"
+    - "src/connector/client_api.py:162"
+
+authentication:
+  mechanism: oauth2_client_credentials
+  details: |
+    POST https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token with client_id,
+    client_secret, grant_type=client_credentials and scope https://graph.microsoft.com/.default;
+    the access_token is set as `Authorization: Bearer <token>` on the session. A new token is
+    requested at the start of every run (token valid 1 hour), src/connector/connector.py:464-465.
+    The Entra application needs SecurityIncident.Read.All, SecurityAlert.Read.All and
+    SecurityEvent.Read.All (README.md:35-41).
+  secret_settings:
+    - MICROSOFT_DEFENDER_INCIDENTS_CLIENT_SECRET
+    - MICROSOFT_DEFENDER_INCIDENTS_CLIENT_ID
+    - MICROSOFT_DEFENDER_INCIDENTS_TENANT_ID
+  references:
+    - "src/connector/client_api.py:34-51"
+    - "src/connector/settings.py:73-81"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: Microsoft Defender XDR (Microsoft 365 Defender) license on the user's tenant; the exact plan is not stated in the connector
+  data_terms: unknown (the data is the customer's own security telemetry, under the Microsoft product terms)
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: Requires an Entra application registration on the tenant with SecurityIncident.Read.All, SecurityAlert.Read.All and SecurityEvent.Read.All permissions.
+      reference: "README.md:29-43"
+    - source: settings
+      statement: tenant_id, client_id and client_secret are required (no default).
+      reference: "src/connector/settings.py:73-81"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The source is the incidents of the user's Microsoft Defender XDR tenant, a commercial Microsoft
+    product (manifest license_type Commercial). No free tier is mentioned anywhere. Classified as
+    subscription like the other vendor-hosted EDR incident connectors (e.g. crowdstrike-incidents),
+    although the data itself belongs to the customer.
+
+settings:
+  - name: MICROSOFT_DEFENDER_INCIDENTS_TENANT_ID
+    default: null (required)
+    purpose: Azure tenant id, used in the token URL
+    reference: "src/connector/settings.py:73"
+  - name: MICROSOFT_DEFENDER_INCIDENTS_CLIENT_ID
+    default: null (required)
+    purpose: Entra application client id for the client credentials flow
+    reference: "src/connector/settings.py:76"
+  - name: MICROSOFT_DEFENDER_INCIDENTS_CLIENT_SECRET
+    default: null (required, secret)
+    purpose: Entra application client secret
+    reference: "src/connector/settings.py:79"
+  - name: MICROSOFT_DEFENDER_INCIDENTS_IMPORT_START_DATE
+    default: P30D
+    purpose: Lower bound of lastUpdateDateTime on the first run (ISO datetime or duration relative to now)
+    reference: "src/connector/settings.py:82"
+  - name: MICROSOFT_DEFENDER_INCIDENTS_API_BASE_URL
+    default: https://graph.microsoft.com/v1.0
+    purpose: Microsoft Graph base URL
+    reference: "src/connector/settings.py:91"
+  - name: MICROSOFT_DEFENDER_INCIDENTS_INCIDENT_PATH
+    default: /security/incidents
+    purpose: Path of the incidents collection
+    reference: "src/connector/settings.py:95"
+  - name: MICROSOFT_DEFENDER_INCIDENTS_STATUS_MAPPING
+    default: '""'
+    purpose: Defender status to Case-Incident workflow status mapping; enables the reconcile pass when resolved or redirected is mapped
+    reference: "src/connector/settings.py:99"
+  - name: MICROSOFT_DEFENDER_INCIDENTS_RECONCILE
+    default: "true"
+    purpose: Re-read open cases' incidents by id each run (endpoint 3)
+    reference: "src/connector/settings.py:114"
+  - name: MICROSOFT_DEFENDER_INCIDENTS_RECONCILE_MAX_INCIDENTS
+    default: "100"
+    purpose: Maximum number of incidents read by id per run
+    reference: "src/connector/settings.py:124"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between runs
+    reference: "src/connector/settings.py:62"
+
+endpoints:
+  count: 3
+  list:
+    - id: 1
+      method: POST
+      url: "https://login.microsoftonline.com/{MICROSOFT_DEFENDER_INCIDENTS_TENANT_ID}/oauth2/v2.0/token"
+      parameters: [client_id, client_secret, "grant_type=client_credentials", "scope=https://graph.microsoft.com/.default"]
+      pagination: none
+      purpose: Get an OAuth2 access token (once per run)
+      access_pattern: auxiliary
+      called_from: ["src/connector/client_api.py:44", "src/connector/connector.py:465"]
+      response:
+        format: json
+        description: |
+          OAuth2 token response; only `access_token` is read. The status code is not checked: a
+          failure surfaces as a KeyError wrapped in ValueError (src/connector/client_api.py:45-51).
+        schema: |
+          {"token_type": "Bearer", "expires_in": 3599, "access_token": "..."}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{MICROSOFT_DEFENDER_INCIDENTS_API_BASE_URL}{MICROSOFT_DEFENDER_INCIDENTS_INCIDENT_PATH}"
+      parameters: ["$expand=alerts", "$filter=lastUpdateDateTime gt <ISO datetime of the state>"]
+      pagination: next_link
+      purpose: List the incidents (with alerts) updated since the state
+      access_pattern: incremental_listing
+      called_from: ["src/connector/client_api.py:83-86", "src/connector/client_api.py:106", "src/connector/connector.py:477"]
+      response:
+        format: json
+        description: |
+          OData collection `{"value": [incident...], "@odata.nextLink": "..."}`. Per incident the
+          connector reads id, displayName, createdDateTime, lastUpdateDateTime, severity, status,
+          classification, determination, assignedTo, incidentWebUrl and alerts[]. Per alert: id,
+          title, description, recommendedActions, category, severity, createdDateTime,
+          lastUpdateDateTime, alertWebUrl, mitreTechniques[] and evidence[] (by @odata.type:
+          userEvidence.userAccount{accountName,displayName}, ipEvidence.ipAddress, urlEvidence.url,
+          deviceEvidence.deviceDnsName, processEvidence.imageFile / fileEvidence.fileDetails
+          {md5,sha1,sha256,fileName,fileSize,filePath} / fileHashEvidence{value,algorithm},
+          malwareEvidence{name,category,createdDateTime,files[].fileDetails.fileName}).
+          Incidents are sorted client side by lastUpdateDateTime (src/connector/connector.py:492-494).
+        schema: |
+          {"value": [{"id": "str", "displayName": "str", "createdDateTime": "iso",
+                      "lastUpdateDateTime": "iso", "severity": "str", "status": "str",
+                      "classification": "str", "determination": "str", "assignedTo": "str",
+                      "incidentWebUrl": "str",
+                      "alerts": [{"id": "str", "title": "str", "category": "str",
+                                  "mitreTechniques": ["T1059"], "evidence": [{"@odata.type": "str"}]}]}],
+           "@odata.nextLink": "str|absent"}
+        existing_model: null
+      data_types:
+        - type: x-opencti-case-incident
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:271", "src/connector/connector.py:328"]
+        - type: incident
+          condition: one per alert
+          built_at: ["src/connector/converter_to_stix.py:204", "src/connector/connector.py:98"]
+        - type: attack-pattern
+          condition: alert.mitreTechniques
+          built_at: ["src/connector/converter_to_stix.py:487", "src/connector/connector.py:104"]
+        - type: user-account
+          condition: userEvidence
+          built_at: ["src/connector/converter_to_stix.py:313"]
+        - type: ipv4-addr
+          condition: ipEvidence with an IPv4 address
+          built_at: ["src/connector/converter_to_stix.py:330"]
+        - type: ipv6-addr
+          condition: ipEvidence with a non IPv4 address
+          built_at: ["src/connector/converter_to_stix.py:346"]
+        - type: url
+          condition: urlEvidence
+          built_at: ["src/connector/converter_to_stix.py:362"]
+        - type: identity
+          condition: deviceEvidence with deviceDnsName (identity_class system)
+          built_at: ["src/connector/converter_to_stix.py:438"]
+        - type: hostname
+          condition: deviceEvidence with deviceDnsName (pycti CustomObservableHostname)
+          built_at: ["src/connector/converter_to_stix.py:465"]
+        - type: file
+          condition: processEvidence / fileEvidence / fileHashEvidence with hashes
+          built_at: ["src/connector/converter_to_stix.py:416"]
+        - type: directory
+          condition: file evidence with a non-empty filePath and a file built
+          built_at: ["src/connector/converter_to_stix.py:540"]
+        - type: malware
+          condition: malwareEvidence
+          built_at: ["src/connector/converter_to_stix.py:512"]
+        - type: relationship
+          condition: uses (incident to attack-pattern), related-to (observables / malware to incident), targets (incident to system identity)
+          built_at: ["src/connector/converter_to_stix.py:560"]
+    - id: 3
+      method: GET
+      url: "{MICROSOFT_DEFENDER_INCIDENTS_API_BASE_URL}{MICROSOFT_DEFENDER_INCIDENTS_INCIDENT_PATH}/{incident_id}"
+      parameters: ["$expand=alerts"]
+      pagination: none
+      purpose: Read one incident by id (reconcile pass for Case-Incidents still open in OpenCTI; 404 means gone)
+      access_pattern: lookup_by_id
+      called_from: ["src/connector/client_api.py:162", "src/connector/connector.py:391"]
+      response:
+        format: json
+        description: |
+          A single incident object with the same structure as one item of endpoint 2's `value`,
+          processed by the same _extract_intelligence (src/connector/connector.py:516-517).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: x-opencti-case-incident
+          condition: "reconcile enabled and status mapping maps resolved or redirected"
+          built_at: ["src/connector/converter_to_stix.py:271"]
+        - type: incident
+          condition: same as endpoint 2
+          built_at: ["src/connector/converter_to_stix.py:204"]
+        - type: attack-pattern
+          condition: same as endpoint 2
+          built_at: ["src/connector/converter_to_stix.py:487"]
+        - type: user-account
+          condition: same as endpoint 2
+          built_at: ["src/connector/converter_to_stix.py:313"]
+        - type: ipv4-addr
+          condition: same as endpoint 2
+          built_at: ["src/connector/converter_to_stix.py:330"]
+        - type: ipv6-addr
+          condition: same as endpoint 2
+          built_at: ["src/connector/converter_to_stix.py:346"]
+        - type: url
+          condition: same as endpoint 2
+          built_at: ["src/connector/converter_to_stix.py:362"]
+        - type: identity
+          condition: same as endpoint 2
+          built_at: ["src/connector/converter_to_stix.py:438"]
+        - type: hostname
+          condition: same as endpoint 2
+          built_at: ["src/connector/converter_to_stix.py:465"]
+        - type: file
+          condition: same as endpoint 2
+          built_at: ["src/connector/converter_to_stix.py:416"]
+        - type: directory
+          condition: same as endpoint 2
+          built_at: ["src/connector/converter_to_stix.py:540"]
+        - type: malware
+          condition: same as endpoint 2
+          built_at: ["src/connector/converter_to_stix.py:512"]
+        - type: relationship
+          condition: same as endpoint 2
+          built_at: ["src/connector/converter_to_stix.py:560"]
+
+data_types:
+  - type: x-opencti-case-incident
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+  - type: incident
+    declared: true
+    produced: true
+    endpoints: [2, 3]
+  - type: indicator
+    declared: true
+    produced: false
+    endpoints: []
+  - type: attack-pattern
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+  - type: user-account
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+  - type: ipv6-addr
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+  - type: url
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+  - type: hostname
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+  - type: file
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+  - type: directory
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+  - type: malware
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+data_types_notes: |
+  The manifest declares "indicators", but no indicator is ever built: only observables
+  (user-account, ipv4-addr, ipv6-addr, url, hostname, file, directory) are. "Observables / IOCs and
+  entities" are declared without types; the concrete types are listed as produced but not declared.
+  The Case-Incident (x-opencti-case-incident, pycti CustomObjectCaseIncident) is the main object and
+  is not named in the manifest, which speaks of "STIX Incidents" (built one per alert). The hostname
+  observable is the OpenCTI custom SCO (pycti CustomObservableHostname). Every object is produced from
+  incident data; no object is built without an endpoint apart from the author identity and TLP:RED
+  marking (src/connector/connector.py:53, 532-535).
+
+state:
+  stored: |
+    {"last_incident_timestamp": <int, Unix seconds, floored>}, the maximum lastUpdateDateTime of the
+    batch, written only when the whole listing succeeded (src/connector/connector.py:546-548); on the
+    first run, MICROSOFT_DEFENDER_INCIDENTS_IMPORT_START_DATE is used.
+    Example: {"last_incident_timestamp": 1717000000}
+  references:
+    - "src/connector/connector.py:60-86"
+    - "src/connector/utils.py:52-63"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The listing is filtered by `lastUpdateDateTime gt <cursor>`; the current state already is
+      the maximum lastUpdateDateTime of the batch (as an epoch). Keeping a datetime (with its
+      sub-second part, or floored as today) maps directly onto the existing state.
+  poll_new_ids:
+    endpoints: [1, 2]
+    id_field: id (Defender incident id)
+    next_cursor: |
+      Maximum lastUpdateDateTime of the incidents returned (floored to the second today, so the
+      `gt` filter re-returns incidents of the same second rather than skipping them); unchanged when
+      a page fails or nothing is returned.
+  extract:
+    endpoints: [1, 3]
+    description: |
+      Either keep the incidents returned by the listing (they already carry their alerts and
+      evidences thanks to $expand=alerts) or call GET {incident_path}/{id}?$expand=alerts, which
+      the connector already implements for the reconcile pass. Using the listing payload avoids
+      one call per incident.
+  native_data_model: |
+    DefenderIncident {id, displayName, createdDateTime, lastUpdateDateTime, severity, status,
+    classification, determination, assignedTo, incidentWebUrl, alerts: list[DefenderAlert]};
+    DefenderAlert {id, title, description, recommendedActions, category, severity,
+    createdDateTime, lastUpdateDateTime, alertWebUrl, mitreTechniques: list[str],
+    evidence: list[Evidence discriminated on @odata.type]}.
+  contract_gaps:
+    - The reconcile pass re-reads ids that come from OpenCTI (Case-Incidents still open, src/connector/case_index.py:89) rather than from the source; it does not fit poll_new_ids and needs the platform at poll time.
+    - The transform also depends on OpenCTI state (existing Case-Incident ids by Defender incident id, workflow status ids, stale label removal through helper.api, src/connector/connector.py:321-331, 412-432), so it is not pure.
+    - The listing already returns the full record, so extract by id is redundant unless the listing is reduced to ids.
+    - The state only moves when every page succeeded; a partial listing is still sent (src/connector/connector.py:475-488).
+
+documentation:
+  urls:
+    - url: https://learn.microsoft.com/en-us/graph/security-authorization
+      found_in: "README.md:47"
+      reachable: not_checked
+      access: public
+      is_api_documentation: true
+    - url: https://learn.microsoft.com/en-us/azure/architecture/example-scenario/data/defender-threat-intelligence#import-threat-indicators-with-the-platforms-data-connector
+      found_in: "README.md:51"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    The incidents API itself (Microsoft Graph security/incidents, v1.0) is not linked from the
+    connector; only the authorization page is.
+
+open_questions:
+  - "Which Microsoft license / plan is required to call GET /security/incidents (Defender XDR, E5, Defender for Endpoint P2...)? Not stated in the connector."
+  - "Bug: no timeout on any request (src/connector/client_api.py:44,106,162) and the token response status is never checked (src/connector/client_api.py:44-47)."
+  - "Bug: in malwareEvidence handling, stix_files_objects is overwritten for each file (src/connector/connector.py:302), so sample_refs only keeps the matches of the last file; list_files_names is unused."
+  - "Bug: CASE_INCIDENT_PRIORITIES[incident.get('severity')] (src/connector/converter_to_stix.py:278) raises KeyError (not caught by handle_stix2_error) on a missing or unexpected severity, aborting the whole run."
+  - "The manifest declares indicators but none are built: should the manifest be corrected or indicators created?"
+  - "Does the Graph incidents endpoint guarantee ordering / consistent nextLink pagination when incidents are updated during the listing?"

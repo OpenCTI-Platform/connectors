@@ -1,0 +1,420 @@
+schema_version: 4
+connector:
+  name: accenture-acti
+  path: external-import/accenture-acti
+  data_source: Accenture Cyber Threat Intelligence (ACTI) STIX Report Feed (api.intel.accenture.com)
+  provider_class: AccentureActiStixDataProvider
+  summary: >-
+    Pulls STIX 2.1 bundles of Accenture ACTI reports (with their indicators, threat
+    actors and relationships) over 30-minute date windows, reworks them (labels
+    mapped to locations, sectors and attack patterns through a bundled taxonomy,
+    report images fetched from an S3 bucket and attached, HTML converted to
+    Markdown, threat actors optionally turned into intrusion sets) and sends them to OpenCTI.
+
+manifest:
+  title: Accenture ACTI
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: report
+      as_stated: "retrieves STIX-formatted reports"
+    - type: threat-actor
+      as_stated: "their associated entities (threat actors, ...)"
+    - type: indicator
+      as_stated: "their associated entities (... indicators ...)"
+    - type: vulnerability
+      as_stated: "their associated entities (... vulnerabilities ...)"
+    - type: tool
+      as_stated: "their associated entities (... tools ...)"
+    - type: relationship
+      as_stated: "their associated entities (... and relationships)"
+    - type: campaign
+      as_stated: "analyst-vetted reports on threat actors, campaigns, ..."
+    - type: malware
+      as_stated: "malware families"
+    - type: attack-pattern
+      as_stated: "emerging attack techniques"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    The main data comes from GET {base}/collections/acti/collections with
+    start_date / end_date query parameters (src/accenture_connector/client_api.py:94-96):
+    a server-side date filter returning full STIX records, called over
+    successive 30-minute windows from the stored last_run to now
+    (src/accenture_connector/connector.py:563-592). No pagination parameter is
+    sent. No endpoint returning one report by its id appears in the code. The S3
+    GetObject calls (src/accenture_connector/connector.py:163-165) fetch one image
+    by its sha256 key, but only to enrich a report already polled: they are
+    auxiliary, not a lookup of the main data. The Cognito authentication is auxiliary too.
+
+client:
+  library: requests
+  library_version: "requests~=2.33.0 (src/requirements.txt:3); also pycognito (unpinned, src/requirements.txt:5) for authentication and boto3 (unpinned, src/requirements.txt:6) for S3"
+  wrapper: "src/accenture_connector/client_api.py:48 (ConnectorClient, requests.Session)"
+  retries: "none in code for the API; boto3 default retry policy applies to S3 GetObject. HTTP errors are mapped to connectors_sdk ProviderApi* errors and re-raised (src/accenture_connector/client_api.py:19-45, 100-103)"
+  timeouts: "none; session.get called without timeout (src/accenture_connector/client_api.py:96); boto3 defaults for S3"
+  rate_limiting: "none; HTTP 429 mapped to ProviderApiRateLimitError (src/accenture_connector/client_api.py:23). The 30-minute windows are described in README.md:221 as avoiding API overload"
+  proxy: "none configured in code; requests and boto3 honour the standard HTTP(S)_PROXY environment variables"
+  ssl_verification: "default (verified), not configurable"
+  references:
+    - "src/accenture_connector/client_api.py:55"
+    - "src/accenture_connector/client_api.py:63-76"
+    - "src/accenture_connector/client_api.py:96"
+    - "src/accenture_connector/connector.py:92-97"
+    - "src/accenture_connector/connector.py:163"
+
+authentication:
+  mechanism: other
+  details: |
+    API: AWS Cognito user/password authentication through pycognito
+    (Cognito(user_pool_id, client_id, username).authenticate(password),
+    src/accenture_connector/client_api.py:63-69); the resulting id_token is sent as
+    "Authorization: Bearer <id_token>" on the requests session
+    (src/accenture_connector/client_api.py:71-76). A new token is requested before
+    every API call, i.e. once per 30-minute window
+    (src/accenture_connector/client_api.py:91).
+    S3 images: static AWS access key / secret key and region passed to
+    boto3.client("s3") (src/accenture_connector/connector.py:92-97).
+  secret_settings:
+    - ACCENTURE_ACTI_USERNAME
+    - ACCENTURE_ACTI_PASSWORD
+    - ACCENTURE_ACTI_USER_POOL_ID
+    - ACCENTURE_ACTI_CLIENT_ID
+    - ACCENTURE_ACTI_S3_BUCKET_ACCESS_KEY
+    - ACCENTURE_ACTI_S3_BUCKET_SECRET_KEY
+  references:
+    - "src/accenture_connector/client_api.py:58-82"
+    - "src/accenture_connector/connector.py:88-98"
+    - "src/accenture_connector/settings.py:60-83"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "Accenture ACTI subscription with API access (product name and plans not stated)"
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: manifest
+      statement: 'subscription_link "https://www.accenture.com/us-en/services/cybersecurity"'
+      reference: "__metadata__/connector_manifest.json:20"
+    - source: readme
+      statement: '"Accenture ACTI subscription with API access" listed in requirements'
+      reference: "README.md:37"
+    - source: readme
+      statement: '"Subscription Required: Active Accenture ACTI subscription is required"'
+      reference: "README.md:264"
+    - source: settings
+      statement: "Account username/password, Cognito user pool and client ids, and S3 access keys provided by Accenture ACTI are all mandatory (no default)"
+      reference: "src/accenture_connector/settings.py:60-83"
+    - source: code
+      statement: "Default TLP marking amber+strict for the imported data"
+      reference: "src/accenture_connector/settings.py:91-96"
+    - source: vendor_page
+      statement: "Generic Accenture cybersecurity services page; no mention of ACTI, pricing, API or data terms (only generic site Terms & Conditions)"
+      reference: "https://www.accenture.com/us-en/services/cybersecurity"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest says Commercial and the README twice requires an active ACTI
+    subscription; credentials issued by Accenture are mandatory settings. All
+    sources agree. No dataset terms are stated; the default TLP:AMBER+STRICT marking
+    suggests restricted sharing, but that is not a stated license.
+
+settings:
+  - name: ACCENTURE_ACTI_USERNAME
+    default: null
+    purpose: Accenture ACTI account username for Cognito authentication
+    reference: "src/accenture_connector/settings.py:60-62"
+  - name: ACCENTURE_ACTI_PASSWORD
+    default: null
+    purpose: Accenture ACTI account password (secret)
+    reference: "src/accenture_connector/settings.py:63-65"
+  - name: ACCENTURE_ACTI_USER_POOL_ID
+    default: null
+    purpose: AWS Cognito user pool id (also determines the Cognito region)
+    reference: "src/accenture_connector/settings.py:66-68"
+  - name: ACCENTURE_ACTI_CLIENT_ID
+    default: null
+    purpose: AWS Cognito app client id
+    reference: "src/accenture_connector/settings.py:69-71"
+  - name: ACCENTURE_ACTI_S3_BUCKET_NAME
+    default: null
+    purpose: S3 bucket holding the report images
+    reference: "src/accenture_connector/settings.py:72-74"
+  - name: ACCENTURE_ACTI_S3_BUCKET_REGION
+    default: null
+    purpose: AWS region of the S3 bucket
+    reference: "src/accenture_connector/settings.py:75-77"
+  - name: ACCENTURE_ACTI_S3_BUCKET_ACCESS_KEY
+    default: null
+    purpose: AWS access key for the S3 bucket (secret)
+    reference: "src/accenture_connector/settings.py:78-80"
+  - name: ACCENTURE_ACTI_S3_BUCKET_SECRET_KEY
+    default: null
+    purpose: AWS secret key for the S3 bucket (secret)
+    reference: "src/accenture_connector/settings.py:81-83"
+  - name: ACCENTURE_ACTI_TLP_LEVEL
+    default: amber+strict
+    purpose: TLP marking applied to every object (overrides the source markings)
+    reference: "src/accenture_connector/settings.py:91-96"
+  - name: ACCENTURE_ACTI_CLIENT_TLP_LEVEL
+    default: null
+    purpose: Deprecated alias of ACCENTURE_ACTI_TLP_LEVEL (removal 2027-06-30)
+    reference: "src/accenture_connector/settings.py:84-90"
+  - name: ACCENTURE_ACTI_RELATIVE_IMPORT_START_DATE
+    default: P30D
+    purpose: Look-back period for the first run (start_date of the first window)
+    reference: "src/accenture_connector/settings.py:97-100"
+  - name: ACCENTURE_ACTI_THREAT_ACTOR_AS_INTRUSION_SET
+    default: "true"
+    purpose: Convert threat-actor objects of the bundle into intrusion-set
+    reference: "src/accenture_connector/settings.py:101-104"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Period between two runs
+    reference: "src/accenture_connector/settings.py:49-52"
+
+endpoints:
+  count: 3
+  list:
+    - id: 1
+      method: POST
+      url: "AWS Cognito Identity Provider (cognito-idp.<region of ACCENTURE_ACTI_USER_POOL_ID>.amazonaws.com), via pycognito"
+      parameters: [user_pool_id, client_id, username, password]
+      pagination: none
+      purpose: Authenticate the account and get an id_token used as Bearer token
+      access_pattern: auxiliary
+      called_from: ["src/accenture_connector/client_api.py:63-69"]
+      response:
+        format: json
+        description: |
+          Cognito authentication result handled by pycognito; the connector only
+          reads u.id_token (src/accenture_connector/client_api.py:69).
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "https://api.intel.accenture.com/collections/acti/collections"
+      parameters:
+        - "start_date: window start, %Y-%m-%dT%H:%M:%SZ"
+        - "end_date: window end, %Y-%m-%dT%H:%M:%SZ"
+      pagination: date_window
+      purpose: List the STIX objects (reports and related entities) published in a 30-minute window
+      access_pattern: incremental_listing
+      called_from:
+        - "src/accenture_connector/client_api.py:96"
+        - "src/accenture_connector/connector.py:580"
+      response:
+        format: stix_bundle
+        description: |
+          A STIX 2.1 bundle; the connector reads bundle["objects"]
+          (src/accenture_connector/connector.py:360, 582). Per object it reads
+          "type" and acts on: indicator (sets x_opencti_create_observables,
+          connector.py:376-377); report (labels, object_refs, description HTML with
+          image references /api/v1/axon/files/by/sha256/<hash> or base64 <img>,
+          custom x_severity and x_threat_type, connector.py:379-430); relationship
+          related-to whose source_ref is a report (folded into object_refs and
+          removed, connector.py:435-446); threat-actor (converted to intrusion-set,
+          connector.py:329-356). created_by_ref and object_marking_refs of every
+          object are overwritten (connector.py:371-374). No paging or "next" field is read.
+        schema: |
+          {"type": "bundle", "id": "...", "objects": [
+            {"type": "report", "id": "report--...", "labels": [...], "object_refs": [...],
+             "description": "<html>", "x_severity": "...", "x_threat_type": [...]},
+            {"type": "indicator", ...}, {"type": "threat-actor", ...},
+            {"type": "relationship", "relationship_type": "related-to", "source_ref": "...", "target_ref": "..."}]}
+        existing_model: null
+      data_types:
+        - type: report
+          condition: null
+          built_at: ["src/accenture_connector/connector.py:379-430"]
+        - type: indicator
+          condition: null
+          built_at: ["src/accenture_connector/connector.py:376-377"]
+        - type: threat-actor
+          condition: "ACCENTURE_ACTI_THREAT_ACTOR_AS_INTRUSION_SET false (forwarded as is)"
+          built_at: ["src/accenture_connector/connector.py:449-453"]
+        - type: intrusion-set
+          condition: "ACCENTURE_ACTI_THREAT_ACTOR_AS_INTRUSION_SET true (default), from threat-actor objects"
+          built_at: ["src/accenture_connector/connector.py:332-336"]
+        - type: relationship
+          condition: "forwarded as is, except report related-to relationships which are removed"
+          built_at: ["src/accenture_connector/connector.py:338-350", "src/accenture_connector/connector.py:435-446"]
+        - type: location
+          condition: "report label found in the taxonomy with a country or region"
+          built_at: ["src/accenture_connector/converter_to_stix.py:63", "src/accenture_connector/converter_to_stix.py:83"]
+        - type: identity
+          condition: "report label found in the taxonomy with an industry (sector, identity_class class)"
+          built_at: ["src/accenture_connector/converter_to_stix.py:107"]
+        - type: attack-pattern
+          condition: "report label found in the taxonomy with an attack pattern"
+          built_at: ["src/accenture_connector/converter_to_stix.py:123"]
+    - id: 3
+      method: GET
+      url: "S3 GetObject s3://{ACCENTURE_ACTI_S3_BUCKET_NAME}/document-images/{sha256}{ext}"
+      parameters:
+        - "Key: document-images/<sha256><ext>, ext tried in order .jpg .jpeg .png .gif .bmp .webp .svg"
+      pagination: none
+      purpose: Download one image referenced by sha256 in a report description, attached to the report as x_opencti_files
+      access_pattern: auxiliary
+      called_from:
+        - "src/accenture_connector/connector.py:163-165"
+        - "src/accenture_connector/connector.py:229"
+      response:
+        format: binary
+        description: |
+          Image bytes (Body) and ContentType; base64-encoded into an
+          x_opencti_files entry {name, mime_type, data, embedded}
+          (src/accenture_connector/connector.py:166-176). NoSuchKey/AccessDenied
+          move to the next extension (connector.py:177-181).
+        schema: null
+        existing_model: null
+      data_types: []
+
+data_types:
+  - type: report
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: threat-actor
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: intrusion-set
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: relationship
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: location
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: attack-pattern
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: vulnerability
+    declared: true
+    produced: unknown
+    endpoints: [2]
+  - type: tool
+    declared: true
+    produced: unknown
+    endpoints: [2]
+  - type: campaign
+    declared: true
+    produced: unknown
+    endpoints: [2]
+  - type: malware
+    declared: true
+    produced: unknown
+    endpoints: [2]
+data_types_notes: |
+  The payload is a STIX bundle forwarded mostly as is; the code only looks at
+  report, indicator, relationship and threat-actor objects
+  (src/accenture_connector/connector.py:329-446). Vulnerability, tool, campaign and
+  malware are declared in the manifest but the code never references them: they
+  are forwarded if the feed contains them (produced: unknown). The README entity
+  mapping (README.md:158-172) only lists report and indicator from the API.
+  Built but not declared: intrusion-set (threat-actor conversion, default on),
+  location and sector identity (from report labels and the taxonomy
+  resources/taxonomy.json, src/accenture_connector/converter_to_stix.py:51-143).
+  Attack patterns are built from labels, with name and id generated from the MITRE
+  id only (converter_to_stix.py:123-131). Threat-actor is produced only when the
+  conversion setting is false.
+  Images become x_opencti_files on the report, not separate STIX objects
+  (connector.py:403-404); the README calls them artifact but no artifact object is built.
+  The Accenture author identity and the TLP marking (connector.py:361-366) are
+  left out, as added by the generic connector; note the connector overwrites
+  every object's markings with the configured TLP.
+
+state:
+  stored: |
+    {"last_run": "<%Y-%m-%dT%H:%M:%SZ>"}: end of the last processed 30-minute
+    window, then "now" at the end of a successful run. Example: {"last_run": "2026-12-03T10:00:00Z"}.
+  references:
+    - "src/accenture_connector/connector.py:529-544"
+    - "src/accenture_connector/connector.py:587-589"
+    - "src/accenture_connector/connector.py:600-603"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The API is filtered by start_date / end_date
+      (src/accenture_connector/client_api.py:95) and the connector already stores
+      the end of the last window as last_run. A datetime (end of the last fully
+      processed window) maps directly.
+  poll_new_ids:
+    endpoints: [1, 2]
+    id_field: "report id (report--<uuid>) of each report object in the window's bundle"
+    next_cursor: |
+      Walk 30-minute windows from the cursor (or now - RELATIVE_IMPORT_START_DATE)
+      to now; the next cursor is the end of the last window fetched (now).
+  extract:
+    endpoints: [3]
+    description: |
+      No per-report endpoint exists in the code: extract must return the report
+      and the objects of its window's bundle that it references (plus, by
+      convention, the related-to relationships whose source is the report), kept
+      from poll_new_ids in a cache. Images referenced by sha256 in the description
+      are downloaded from S3 here (endpoint 3), so that the transform stays pure.
+  native_data_model: |
+    AccentureActiReport(BaseModel): report: dict (STIX report object),
+    related_objects: list[dict] (indicators, threat actors, relationships... of the
+    bundle referenced by the report), images: list[ReportImage(name, mime_type, data_b64)].
+    Alternatively AccentureActiWindow(start, end, bundle: dict) if the bundle is
+    kept whole.
+  contract_gaps:
+    - No endpoint returns one report by id; poll_new_ids must fetch whole bundles and extract can only serve them from a cache.
+    - The bundle mixes reports and loose objects (indicators, threat actors, relationships) that may not be referenced by any report; splitting per id may drop them.
+    - A Cognito token is requested before every window call (src/accenture_connector/client_api.py:91); the provider should cache it.
+    - S3 image download is an enrichment step that must move to extract to keep the transform pure.
+    - Behaviour of the API when a window holds many objects (paging, truncation) is unknown.
+
+documentation:
+  urls:
+    - url: https://www.accenture.com/us-en/services/cybersecurity
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    No API documentation link is referenced in the code, README or metadata. The
+    vendor page is a generic cybersecurity services page with no ACTI, pricing or
+    data terms. The API base URL https://api.intel.accenture.com
+    (src/accenture_connector/client_api.py:55) was not fetched, per the rules.
+
+open_questions:
+  - Does /collections/acti/collections paginate or cap its results for a window? The code reads only one response per window.
+  - Is there an API route to fetch one report (and its related objects) by id?
+  - Which STIX types can the bundle contain beyond report, indicator, threat-actor and relationship (vulnerability, tool, campaign, malware are declared but never handled)?
+  - Are start_date / end_date matched against created, modified or publication date, and are updated reports returned again?
+  - Terms of use and redistribution limits of the ACTI data are not stated.
+  - "Possible issue: the Cognito authentication runs before every 30-minute window (client_api.py:91), i.e. ~1440 times for the default 30-day first run."
+  - "Minor: the README says region locations carry the original label as alias (README.md:208) but the code only adds mapping['region'] (converter_to_stix.py:79-81)."

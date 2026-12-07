@@ -1,0 +1,292 @@
+schema_version: 4
+connector:
+  name: sentinelone-threats
+  path: external-import/sentinelone-threats
+  data_source: SentinelOne Singularity management console API v2.1 (customer tenant) with BinaryVault
+  provider_class: SentineloneThreatsStixDataProvider
+  summary: >-
+    Lists the SentinelOne threats created after the last processed one and, for each
+    threat kept by the filters, downloads the detected file from BinaryVault and uploads
+    it to OpenCTI as an Artifact observable with labels.
+
+manifest:
+  title: SentinelOne Threats
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Detection & Response Enablement]
+  solution_categories: [Malware Analysis & Sandbox]
+  declared_data_types:
+    - type: artifact
+      as_stated: "malware artifacts ... malicious file samples detected by SentinelOne's EDR platform"
+    - type: unknown
+      as_stated: "creates corresponding STIX observables (type not stated beyond artifacts)"
+    - type: indicator
+      as_stated: "STIX observables and indicators"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/s1api.py:67"
+  refresh: null
+  rationale: |
+    GET /web/api/v2.1/threats is filtered on the server by createdAt__gt (the stored
+    last_created_at) and paged with the opaque pagination.nextCursor token
+    (src/s1api.py:31-49): an incremental listing returning full threat records. For each
+    threat kept, GET /web/api/v2.1/threats/{threat_id}/download-from-cloud returns a
+    download URL for that one threat's file, then the presigned URL is downloaded
+    (src/s1api.py:67-78): a lookup by id that brings the main imported data (the sample).
+    The listing + lookup pair maps directly onto poll_new_ids + extract.
+
+client:
+  library: urllib
+  library_version: "standard library"
+  wrapper: "src/s1api.py:8"
+  retries: "none; but get_threats catches every exception, prints it and loops again with the same parameters, with no sleep and no exit (src/s1api.py:37-56): a persistent error (401, network down, missing `pagination`) becomes an infinite busy loop"
+  timeouts: "none (urlopen without timeout, src/s1api.py:47, 72, 78)"
+  rate_limiting: "none; the loop sleeps SENTINELONE_THREATS_COOLDOWN_SECONDS between runs (src/sentinelone_threats.py:253)"
+  proxy: "none explicit (urllib honours HTTP(S)_PROXY environment variables)"
+  ssl_verification: "urllib default (verified), not configurable"
+  references:
+    - "src/s1api.py:46-47"
+    - "src/s1api.py:71-72"
+    - "src/s1api.py:75-78"
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    Header "Authorization: ApiToken <token>" on the console API calls (src/s1api.py:20).
+    The presigned download URL is fetched without the header (src/s1api.py:75). The
+    BinaryVault zip is opened with the fixed SentinelOne archive password (constant in
+    src/s1api.py:81, a vendor convention, not a user secret). Tokens expire every 6
+    months (src/s1api.py:19, README.md:11-13). Token needs Threats View and Download
+    Threat permissions (src/config.yml.sample:19).
+  secret_settings: [SENTINELONE_THREATS_API_TOKEN]
+  references: ["src/s1api.py:20", "src/sentinelone_threats.py:43-47"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "SentinelOne Singularity EDR with BinaryVault enabled (commercial; plan not stated)"
+  data_terms: "The data is the customer's own detected files, governed by the SentinelOne customer agreement (not stated in the connector)"
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"; subscription_link null'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Imports Artifacts from BinaryVault, which must be set up; API tokens expire every 6 months."
+      reference: "README.md:7-13"
+    - source: settings
+      statement: "SENTINELONE_THREATS_BASE_URL is a customer tenant (https://changeme.sentinelone.net) and SENTINELONE_THREATS_API_TOKEN needs Threats View and Download Threat permissions."
+      reference: "src/config.yml.sample:15-20"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The source is the customer's SentinelOne tenant (commercial EDR product) with the
+    BinaryVault feature; the manifest says Commercial. No free tier exists for this data.
+
+settings:
+  - name: SENTINELONE_THREATS_BASE_URL
+    default: null
+    purpose: Tenant console base URL (sample https://changeme.sentinelone.net)
+    reference: "src/sentinelone_threats.py:39-41"
+  - name: SENTINELONE_THREATS_API_TOKEN
+    default: null
+    purpose: Console API token
+    reference: "src/sentinelone_threats.py:43-47"
+  - name: SENTINELONE_THREATS_COOLDOWN_SECONDS
+    default: null
+    purpose: "Sleep between runs (sample 300; no default in code, int() of a missing value would crash, time.sleep(None) raises)"
+    reference: "src/sentinelone_threats.py:51-58"
+  - name: SENTINELONE_THREATS_SKIP_FALSE_POSITIVES
+    default: null
+    purpose: "Client-side skip when threatInfo.analystVerdict == false_positive (sample True)"
+    reference: "src/sentinelone_threats.py:60-64"
+  - name: SENTINELONE_THREATS_SKIP_SUSPICIOUS
+    default: null
+    purpose: "Client-side skip when threatInfo.confidenceLevel == suspicious"
+    reference: "src/sentinelone_threats.py:66-70"
+  - name: SENTINELONE_THREATS_SKIP_PUA
+    default: null
+    purpose: "Client-side skip when threatInfo.classification == PUA"
+    reference: "src/sentinelone_threats.py:72-74"
+  - name: SENTINELONE_THREATS_INCLUDE_FILE_EXTENSIONS
+    default: null
+    purpose: Comma-separated allow-list on threatInfo.fileExtension (client side)
+    reference: "src/sentinelone_threats.py:76-83"
+  - name: SENTINELONE_THREATS_FILE_EXTENSION_LABEL
+    default: null
+    purpose: Label the artifact with the file extension (no effect on calls)
+    reference: "src/sentinelone_threats.py:85-95"
+  - name: SENTINELONE_THREATS_CLASSIFICATION_LABEL
+    default: null
+    purpose: Label the artifact with the classification (no effect on calls)
+    reference: "src/sentinelone_threats.py:97-107"
+  - name: SENTINELONE_THREATS_LABELS
+    default: null
+    purpose: Fixed labels added to every artifact (no effect on calls)
+    reference: "src/sentinelone_threats.py:109-126"
+
+endpoints:
+  count: 3
+  list:
+    - id: 1
+      method: GET
+      url: "{SENTINELONE_THREATS_BASE_URL}/web/api/v2.1/threats"
+      parameters:
+        - "createdAt__gt=<last_created_at> (first page only; omitted on the first run)"
+        - "cursor=<pagination.nextCursor> (following pages; createdAt__gt removed)"
+      pagination: cursor_token
+      purpose: List the threats created after the stored cursor
+      access_pattern: incremental_listing
+      called_from: ["src/s1api.py:31-48", "src/sentinelone_threats.py:144"]
+      response:
+        format: json
+        description: |
+          {"data": [threat...], "pagination": {"nextCursor": "..."}}. Fields read per
+          threat: threatInfo.threatId, threatName, sha1, classification,
+          classificationSource, fileExtension, analystVerdict, filePath (fallback
+          threatName), confidenceLevel, createdAt
+          (src/sentinelone_threats.py:146-158). No limit, sortBy or sortOrder is sent,
+          so the page size and order are the API defaults.
+        schema: |
+          {"data": [{"threatInfo": {"threatId": "str", "threatName": "str", "sha1": "str",
+            "classification": "Malware|PUA|...", "classificationSource": "str",
+            "fileExtension": "EXE", "analystVerdict": "true_positive|false_positive|...",
+            "filePath": "str", "confidenceLevel": "malicious|suspicious",
+            "createdAt": "2018-02-27T04:49:26.257525Z"}}],
+           "pagination": {"nextCursor": "str|null", "totalItems": 0}}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{SENTINELONE_THREATS_BASE_URL}/web/api/v2.1/threats/{threat_id}/download-from-cloud"
+      parameters: ["threat_id (path, threatInfo.threatId)"]
+      pagination: none
+      purpose: Get a download URL for the file of one threat stored in BinaryVault
+      access_pattern: lookup_by_id
+      called_from: ["src/s1api.py:67-74", "src/sentinelone_threats.py:197"]
+      response:
+        format: json
+        description: |
+          {"data": {"downloadUrl": "..."}}; only data.downloadUrl is read (src/s1api.py:74).
+        schema: |
+          {"data": {"downloadUrl": "https://..."}}
+        existing_model: null
+      data_types: []
+    - id: 3
+      method: GET
+      url: "{data.downloadUrl} (presigned URL returned by endpoint 2)"
+      parameters: []
+      pagination: none
+      purpose: Download the password-protected zip holding the threat file
+      access_pattern: lookup_by_id
+      called_from: ["src/s1api.py:75-78"]
+      response:
+        format: compressed
+        description: |
+          Zip archive protected by the SentinelOne fixed password; the first member whose
+          name contains "C/ProgramData/Sentinel/AFUCache/" is read as the file content
+          (src/s1api.py:79-88). An empty result means "download failed" and the threat is
+          skipped (src/sentinelone_threats.py:198-200).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: artifact
+          condition: "threat kept by the skip filters, sha1 not already in OpenCTI, download succeeded"
+          built_at: ["src/sentinelone_threats.py:203-207", "src/sentinelone_threats.py:295"]
+
+data_types:
+  - type: artifact
+    declared: true
+    produced: true
+    endpoints: [1, 2, 3]
+  - type: indicator
+    declared: true
+    produced: false
+    endpoints: []
+data_types_notes: |
+  The connector builds no STIX object: it calls the OpenCTI API directly
+  (helper.api.stix_cyber_observable.upload_artifact, src/sentinelone_threats.py:295) to
+  create an Artifact with the file content, MIME type from python-magic and a
+  description from endpoint 1 (classificationSource, analystVerdict), then adds labels
+  through helper.api (src/sentinelone_threats.py:210-234). The "SentinelOne" author
+  identity is created through helper.api at start-up but never attached
+  (src/sentinelone_threats.py:26-30). Indicators are declared by the manifest but never
+  built (the create_indicator key of config.yml.sample:10 is never read). The file
+  hashes (sha1) are only used to check whether the artifact already exists
+  (src/sentinelone_threats.py:190, 255-273), which is an OpenCTI call.
+
+state:
+  stored: 'last_created_at: threatInfo.createdAt of the last threat handled, written before the filters and the download, e.g. {"last_created_at": "2018-02-27T04:49:26.257525Z"}'
+  references: ["src/sentinelone_threats.py:132-135", "src/sentinelone_threats.py:163"]
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The listing filters with createdAt__gt on the server, so the max threatInfo.createdAt
+      seen is the natural cursor (kept as the exact API string to preserve microseconds).
+  poll_new_ids:
+    endpoints: [1]
+    id_field: threatInfo.threatId
+    next_cursor: |
+      max(threatInfo.createdAt) over all pages read (today the last record's createdAt,
+      which is only the max if the default order is ascending). The filters on verdict,
+      confidence, classification and extension can be applied here on the listing fields.
+  extract:
+    endpoints: [2, 3]
+    description: |
+      For one threat id: GET /threats/{id}/download-from-cloud, then GET the presigned
+      downloadUrl, unzip with the vendor password and keep the AFUCache member. The
+      threat metadata (name, path, classification, verdict) comes from the listing and
+      must be carried along (or re-fetched with GET /threats?ids={id}, not in the code).
+  native_data_model: |
+    SentinelOneThreatSample(threat_id, threat_name, file_path, sha1, classification,
+    classification_source, file_extension, analyst_verdict, confidence_level,
+    created_at, content: bytes, mime_type).
+  contract_gaps:
+    - "The output is an Artifact with binary content uploaded through the OpenCTI API, not a STIX bundle: the transform must build an artifact SCO with payload_bin (base64) or the generic connector must support file uploads."
+    - "Skip-if-exists relies on an OpenCTI lookup by SHA-1 (src/sentinelone_threats.py:190), which is not a data-source call and does not fit the pure transform."
+    - "The threat metadata is only in the listing: extract needs it from poll_new_ids or an extra per-id call."
+    - "Fixed zip password and AFUCache member path are vendor conventions hard-coded in src/s1api.py:81-85."
+
+documentation:
+  urls:
+    - url: https://success.alienvault.com/s/article/UUID-9bf40076-0ba9-2f93-93bd-b4878bd6c220
+      found_in: "README.md:9"
+      reachable: true
+      access: unknown
+      is_api_documentation: false
+    - url: "{api_url}/api-doc/api-details?category=threats&api=get-threats"
+      found_in: "src/s1api.py:24"
+      reachable: not_checked
+      access: login
+      is_api_documentation: true
+    - url: "{api_url}/api-doc/api-details?category=threats&api=download-from-cloud"
+      found_in: "src/s1api.py:61"
+      reachable: not_checked
+      access: login
+      is_api_documentation: true
+    - url: https://sentinelone.net/
+      found_in: "src/sentinelone_threats.py:29"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    The BinaryVault setup article is on an AlienVault (AT&T) support site; the fetch
+    returned an empty page (JavaScript-rendered), so its content could not be checked.
+    The SentinelOne API documentation is served inside each tenant console (login).
+
+open_questions:
+  - "Bug: get_threats never yields the last page (it breaks when nextCursor is empty before yielding, src/s1api.py:49-53), so a run whose new threats fit in one page imports nothing. Confirm and fix in the rewrite."
+  - "Bug: any exception in get_threats is printed and the same request is retried immediately in an endless loop (src/s1api.py:37-56)."
+  - "What is the default sort order of /threats when no sortBy is sent? The cursor is the createdAt of the last record handled (src/sentinelone_threats.py:163); with a descending order it would go backwards."
+  - "The cursor is advanced before the filters and the download (src/sentinelone_threats.py:163): a failed download is never retried. Intended?"
+  - "Should indicators (file hash) and file observables be built as the manifest claims?"
+  - "Is the BinaryVault download URL always presigned (no Authorization needed), and does it expire?"
+  - "Which page size does the listing use by default (no limit parameter is sent)?"

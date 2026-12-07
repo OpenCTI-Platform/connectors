@@ -1,0 +1,329 @@
+schema_version: 4
+connector:
+  name: cyfirma
+  path: external-import/cyfirma
+  data_source: CYFIRMA DeCYFIR API (api.cyfirma.com)
+  provider_class: CyfirmaStixDataProvider
+  summary: >-
+    Pulls the CYFIRMA indicator feed and vulnerability feed (tailored or generic),
+    already in STIX 2.1, page by page, enriches them with the threat actors named in
+    the indicators through a search endpoint, and forwards the STIX objects as is
+    (after rewriting the vulnerability CVSS extension and adding a TLP marking).
+
+manifest:
+  title: CYFIRMA
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases:
+    - Vulnerability & Exploit Awareness
+    - Adversary & Campaign Insights
+    - Detection & Response Enablement
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types: []
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    The indicator and vulnerability feeds are paged listings (page number
+    incremented until an empty `objects` array, src/cyfirma_client/api_client.py:127-141)
+    filtered on the server: on the first run by `lookBackDays` (src/connector/utils.py:59-61),
+    on later runs by `delta=true` (src/connector/utils.py:62-63). They return full
+    STIX records, so the pattern is incremental_listing. Caveat: the `delta=true`
+    filter carries no reference date (the stored last_run is set on the client,
+    src/connector/connector.py:90, but never put in the request,
+    src/connector/utils.py:46-65), so the server either keeps the read position per
+    API key (queue semantics) or applies its own window; the code does not tell.
+    The threat-actor search (src/cyfirma_client/api_client.py:190-197) enriches the
+    indicators already polled: auxiliary. No endpoint returns one indicator or
+    vulnerability by id.
+
+client:
+  library: requests
+  library_version: "requests~=2.33.0 (src/requirements.txt:3)"
+  wrapper: "src/cyfirma_client/api_client.py:29 (CyfirmaClient)"
+  retries: "up to 5 attempts on 429/500/502/503/504, Timeout and ConnectionError, exponential backoff 5s doubling capped at 120s plus jitter, honours a numeric Retry-After; other 4xx fail immediately (src/cyfirma_client/api_client.py:21-24,63-125)"
+  timeouts: "(10s connect, 120s read) (src/cyfirma_client/api_client.py:25,70-72)"
+  rate_limiting: "fixed 1s pause between pages and after both feeds (src/cyfirma_client/api_client.py:26,141,335); Retry-After honoured on 429"
+  proxy: none
+  ssl_verification: "default (enabled), not configurable"
+  references:
+    - "src/cyfirma_client/api_client.py:60"
+    - "src/cyfirma_client/api_client.py:70"
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    Headers X-Api-Key (the API key), X-App-Name: OPEN_CTI_CONNECTOR_V1 and a random
+    X-Request-Id, set on the session before each feed
+    (src/connector/utils.py:29-43, src/cyfirma_client/api_client.py:145-146,212-213).
+    The X-Request-Id is generated once per feed, not per request.
+  secret_settings: [CYFIRMA_API_KEY]
+  references:
+    - "src/connector/settings.py:34"
+    - "src/connector/utils.py:39-43"
+    - "src/connector/connector.py:34"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "CYFIRMA threat intelligence feeds (DeCYFIR platform); plan names and prices not stated"
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"; subscription_link https://www.cyfirma.com/start-now'
+      reference: "__metadata__/connector_manifest.json:15,22"
+    - source: readme
+      statement: "An API key is mandatory; nothing about plans or pricing"
+      reference: "README.md:66-67"
+    - source: settings
+      statement: "CYFIRMA_API_KEY is required (no default); tailored feeds (CYFIRMA_TAILORED_IOCS, CYFIRMA_TAILORED_VULNERABILITIES) imply a customer profile"
+      reference: "src/connector/settings.py:33-59"
+    - source: vendor_page
+      statement: 'Enquiry form titled "Enquiries | Subscribe | Start Now"; no free tier, trial or pricing mentioned'
+      reference: https://www.cyfirma.com/start-now
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest declares a Commercial license and points to a "Subscribe" enquiry
+    form; the API key is mandatory and "tailored" feeds are tied to a customer
+    profile. No free tier is mentioned anywhere. Confidence is medium because no
+    public page states the plans.
+
+settings:
+  - name: CYFIRMA_API_BASE_URL
+    default: "none in code (required); https://api.cyfirma.com in docker-compose.yml:16"
+    purpose: Base URL of the API, prefixed to every path
+    reference: "src/connector/settings.py:33"
+  - name: CYFIRMA_API_KEY
+    default: null
+    purpose: API key sent in X-Api-Key
+    reference: "src/connector/settings.py:34"
+  - name: CYFIRMA_TAILORED_IOCS
+    default: "true"
+    purpose: Selects indicators/tailored (true) or indicators/all (false)
+    reference: "src/connector/settings.py:35-38, src/cyfirma_client/api_client.py:148-150"
+  - name: CYFIRMA_TAILORED_VULNERABILITIES
+    default: "true"
+    purpose: Selects vulnerabilities/tailored (true) or vulnerabilities/all (false)
+    reference: "src/connector/settings.py:56-59, src/cyfirma_client/api_client.py:215-219"
+  - name: CYFIRMA_LOOK_BACK_DAYS
+    default: "7 (1 to 7); 3 in config.yml.sample and docker-compose.yml"
+    purpose: lookBackDays query parameter, sent only on the first run (no last_run in state)
+    reference: "src/connector/settings.py:39-44, src/connector/utils.py:59-61"
+  - name: CYFIRMA_TLP_LEVEL
+    default: clear
+    purpose: TLP marking added to every object (transform only)
+    reference: "src/connector/settings.py:45-55, src/connector/connector.py:59-68"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between two runs
+    reference: "src/connector/settings.py:22-25, src/connector/connector.py:176-179"
+
+endpoints:
+  count: 3
+  list:
+    - id: 1
+      method: GET
+      url: "{CYFIRMA_API_BASE_URL}/api/ex/v3/da/stix/2.1/indicators/tailored (or /indicators/all when CYFIRMA_TAILORED_IOCS is false)"
+      parameters:
+        - "withRelationships=true"
+        - "page (starts at 0)"
+        - "lookBackDays={CYFIRMA_LOOK_BACK_DAYS} (first run only)"
+        - "delta=false (first run) | delta=true (later runs)"
+      pagination: page_number
+      purpose: Indicator feed with related objects and relationships
+      access_pattern: incremental_listing
+      called_from:
+        - "src/cyfirma_client/api_client.py:148-163"
+        - "src/connector/utils.py:7-8,46-65"
+      response:
+        format: stix_bundle
+        description: |
+          JSON object with an `objects` array of STIX 2.1 objects. The connector reads
+          `objects` (src/cyfirma_client/api_client.py:131), stops when it is empty, and
+          for objects of type "indicator" reads
+          extensions[extension-definition--4e9c7b2d-...].threat_actors, a
+          comma-separated string of names (src/cyfirma_client/api_client.py:169-180).
+          Objects are forwarded as is.
+        schema: |
+          {"objects": [{"type": "indicator", "id": "indicator--...", "pattern": "...",
+            "extensions": {"extension-definition--4e9c7b2d-8a3f-4c1e-9d6b-5f2a8e7c1b40":
+              {"threat_actors": "APT28, Lazarus"}}}, {"type": "relationship", "...": "..."}]}
+        existing_model: null
+      data_types:
+        - type: indicator
+          condition: null
+          built_at: ["src/cyfirma_client/api_client.py:161-163 (forwarded as is)", "src/connector/connector.py:52-57"]
+        - type: unknown
+          condition: "withRelationships=true; README.md:137 says related observables and relationships"
+          built_at: ["src/connector/connector.py:52-57 (forwarded as is, not inspected)"]
+    - id: 2
+      method: GET
+      url: "{CYFIRMA_API_BASE_URL}/api/ex/v3/da/stix/2.1/vulnerabilities/tailored (or /vulnerabilities/all when CYFIRMA_TAILORED_VULNERABILITIES is false)"
+      parameters:
+        - "withRelationships=true"
+        - "page (starts at 0)"
+        - "lookBackDays={CYFIRMA_LOOK_BACK_DAYS} (first run only)"
+        - "delta=false (first run) | delta=true (later runs)"
+      pagination: page_number
+      purpose: Vulnerability feed with related objects and relationships
+      access_pattern: incremental_listing
+      called_from:
+        - "src/cyfirma_client/api_client.py:215-231"
+        - "src/connector/utils.py:12-13,46-65"
+      response:
+        format: stix_bundle
+        description: |
+          JSON object with an `objects` array of STIX 2.1 objects. For objects of type
+          "vulnerability" the CYFIRMA extension
+          (extension-definition--1f9c5b3e-...: cvss_version, cvss_base_score, severity,
+          attack_vector, cvss_vector, ... ) is replaced by the OpenCTI property
+          extension with x_opencti cvss_* / cvss_v2_* fields
+          (src/cyfirma_client/api_client.py:237-318). Other objects are forwarded as is.
+        schema: |
+          {"objects": [{"type": "vulnerability", "id": "vulnerability--...", "name": "CVE-...",
+            "extensions": {"extension-definition--1f9c5b3e-8a2d-4e7b-9c6a-d1f5e3b2a470":
+              {"cvss_version": "3.1", "cvss_base_score": "9.8", "severity": "CRITICAL",
+               "cvss_vector": "CVSS:3.1/...", "attack_vector": "NETWORK"}}}]}
+        existing_model: null
+      data_types:
+        - type: vulnerability
+          condition: null
+          built_at: ["src/cyfirma_client/api_client.py:237-239,246-318 (forwarded, extension rewritten)"]
+        - type: unknown
+          condition: "withRelationships=true; README.md:138 says related software or identities"
+          built_at: ["src/connector/connector.py:52-57 (forwarded as is, not inspected)"]
+    - id: 3
+      method: GET
+      url: "{CYFIRMA_API_BASE_URL}/api/ex/v3/da/stix/2.1/threat-actors/search"
+      parameters:
+        - "values (repeated, one per distinct threat actor name found in the indicators)"
+      pagination: none
+      purpose: Fetch the threat actors named in the indicators of endpoint 1
+      access_pattern: auxiliary
+      called_from: ["src/cyfirma_client/api_client.py:155,190-202"]
+      response:
+        format: stix_bundle
+        description: |
+          JSON object with an `objects` array; appended as is to the result
+          (src/cyfirma_client/api_client.py:197). A failure aborts the whole run
+          (src/cyfirma_client/api_client.py:198-202).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: threat-actor
+          condition: "only when indicators carry threat_actors names"
+          built_at: ["src/cyfirma_client/api_client.py:197 (forwarded as is; type assumed from the path, not checked by the code)"]
+
+data_types:
+  - type: indicator
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: vulnerability
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: threat-actor
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: relationship
+    declared: false
+    produced: unknown
+    endpoints: [1, 2]
+data_types_notes: |
+  The manifest declares no data type: its description is "CYFIRMA connector for
+  OpenCTI" and the short description speaks of "Threat intelligence feeds"
+  (__metadata__/connector_manifest.json:4-5); only the use cases hint at
+  vulnerabilities and adversaries. The code builds no STIX object of its own: the
+  API payload is already STIX and is forwarded as is; the code only looks at the
+  types "indicator" (src/cyfirma_client/api_client.py:172), "vulnerability"
+  (src/cyfirma_client/api_client.py:238) and "marking-definition"
+  (src/connector/connector.py:63). The README adds observables, relationships,
+  software and identities (README.md:135-138) which the code never inspects
+  (withRelationships=true, src/connector/utils.py:55). The threat-actor type of
+  endpoint 3 is inferred from its path. ConverterToStix.create_obs and
+  create_relationship (src/connector/converter_to_stix.py:89-190) are never called
+  outside the tests, and the author identity is not added to the bundle
+  (src/connector/connector.py:61 commented out).
+
+state:
+  stored: |
+    {"last_run": "<YYYY-MM-DD HH:MM:SS>"} e.g. {"last_run": "2026-12-03 10:00:00"},
+    local naive time from datetime.now() (src/connector/connector.py:84,138-149).
+    Only its presence matters: it switches the request from lookBackDays/delta=false
+    to delta=true; the value itself is never sent to the API.
+  references:
+    - "src/connector/connector.py:86-96"
+    - "src/connector/connector.py:136-149"
+    - "src/connector/utils.py:59-63"
+
+stix_data_provider:
+  cursor:
+    type: "datetime (last successful run, UTC)"
+    rationale: |
+      Today only "has run before" is needed, since delta=true carries no date. Keeping
+      a UTC datetime is cheap and lets the provider compute lookBackDays (1..7) from
+      the elapsed time, or pass a date if the API accepts one. If the server keeps the
+      delta position per API key, the cursor is informational only.
+  poll_new_ids:
+    endpoints: [1, 2]
+    id_field: "STIX `id` of the indicator / vulnerability objects in `objects`"
+    next_cursor: |
+      Time of the poll start (UTC) once every page of both feeds was read.
+  extract:
+    endpoints: [3]
+    description: |
+      No per-id endpoint exists: the listing already returns the full STIX objects
+      plus related objects and relationships. extract returns the object cached during
+      poll_new_ids together with the related objects of the same page (the link
+      between an item and its related objects is not explicit in the code). Threat
+      actors come from one batched search (endpoint 3) over all the names of the
+      polled indicators, better done once at the end of poll_new_ids than per id.
+  native_data_model: |
+    CyfirmaStixItem(main: dict (STIX indicator or vulnerability),
+    related: list[dict] (relationships and related STIX objects),
+    threat_actors: list[dict]); a Pydantic model for the CYFIRMA extensions
+    (indicator threat_actors, vulnerability CVSS fields) would make the
+    transform (CVSS extension rewrite) pure.
+  contract_gaps:
+    - "No lookup by id: extract must serve objects already returned by the listing."
+    - "Payload is a STIX object list mixing main items, related objects and relationships; grouping them per id is not done by the code."
+    - "delta=true has no client-side reference point: if the server keeps the read position, a failed run loses data and replays are impossible (README.md:152 claims the window is retried, which the code does not do)."
+    - "Threat-actor enrichment is a single batch call over all indicators of the run, and its failure aborts the run (src/cyfirma_client/api_client.py:198-202)."
+    - "The vulnerability CVSS rewrite happens in the client (src/cyfirma_client/api_client.py:237-318) and must move to the transform step."
+
+documentation:
+  urls:
+    - url: https://www.cyfirma.com/start-now
+      found_in: "__metadata__/connector_manifest.json:22"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://www.cyfirma.com/contact-us
+      found_in: "src/connector/converter_to_stix.py:57"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No link to the CYFIRMA API documentation in the connector; the endpoint paths
+    come from src/connector/utils.py:5-15 only.
+
+open_questions:
+  - "What does delta=true return without a date: changes since the last call by this API key (server-kept position) or a fixed server window? Does the API accept a since/from date parameter?"
+  - "Where is the API documentation of /api/ex/v3/da/stix/2.1 (parameters, page size, max page, rate limits)?"
+  - "How are related objects and relationships (withRelationships=true) attached to their main item in the payload?"
+  - "Are tailored feeds available to every subscriber, and is there any free or trial access?"
+  - "Bug: last_run is stored from datetime.now() as naive local time (src/connector/connector.py:84,138) while the log message uses UTC; harmless today since the value is not sent."
+  - "Bug: `\"3\" in cvss_version` raises TypeError when cvss_version is present but null (src/cyfirma_client/api_client.py:256-258), which aborts the run."
+  - "Default mismatch: CYFIRMA_LOOK_BACK_DAYS is 7 in code (src/connector/settings.py:39-44) but documented as 3 in config.yml.sample:18; README.md:156 mentions a start date setting that does not exist."
+  - "Is threat-actors/search limited in the number of `values` per call (all names are sent in one request)?"

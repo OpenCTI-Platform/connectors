@@ -1,0 +1,306 @@
+schema_version: 4
+connector:
+  name: phishunt
+  path: external-import/phishunt
+  data_source: phishunt.io public phishing feed
+  provider_class: PhishuntStixDataProvider
+  summary: >-
+    Downloads the public phishunt.io JSON feed of active suspected phishing sites
+    and imports each URL, and (when indicators are enabled) its indicator, domain,
+    targeted company, hosting IPv4 address and country, with their relationships.
+
+manifest:
+  title: Phishunt
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: unknown
+      as_stated: "phishing-related threat intelligence ... up-to-date data on phishing campaigns and tactics (no STIX type named)"
+    - type: campaign
+      as_stated: phishing campaign intelligence (short_description)
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    The whole feed (a flat JSON array of all currently active entries) is
+    re-downloaded at every run, every CONNECTOR_DURATION_PERIOD (default 3 days,
+    src/connector/settings.py:31-34; P3D in docker-compose.yml:15). No conditional
+    request (ETag / If-Modified-Since) is sent (src/connector/connector.py:48);
+    whether the server supports them is unknown. Change detection needs a hash of
+    the body or a diff of the entries (each entry has a uuid and first_seen
+    according to the vendor API page). The vendor home page reported about 750
+    active sites, so the payload is small (hundreds of KB at most).
+  rationale: |
+    A single GET of https://phishunt.io/feed.json (hard-coded,
+    src/connector/connector.py:46-50) returns the whole active list with no
+    server-side "since" filter; the connector rebuilds every object from it
+    (src/connector/connector.py:52-193). The vendor API documents
+    GET /api/v1/campaigns/{key} (one campaign by key) and GET /api/v1/domains, but
+    the connector neither defines nor calls them.
+
+client:
+  library: requests
+  library_version: "2.33.0 (src/requirements.txt:3)"
+  wrapper: null
+  retries: none
+  timeouts: "none; requests.get is called without timeout (src/connector/connector.py:48)"
+  rate_limiting: none
+  proxy: "none explicit; requests honours HTTP(S)_PROXY environment variables"
+  ssl_verification: "default (verify=True), not configurable"
+  references: ["src/connector/connector.py:46-50"]
+
+authentication:
+  mechanism: none
+  details: "No credential. PHISHUNT_API_KEY is deprecated and ignored: 'The phishunt.io feed is now fully public and requires no authentication' (src/connector/settings.py:99-103)."
+  secret_settings: []
+  references: ["src/connector/settings.py:99-103"]
+
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: "none stated; only the deep URL analysis API (not used by the connector) needs a token, with a 50 analyses/day budget"
+  data_terms: |
+    Feeds (JSON, CSV, TXT, API responses) are released into the public domain under
+    CC0 1.0; attribution appreciated but not required. Restriction: do not publicly
+    assert that a listed domain is confirmed phishing solely because it is in the
+    feed. Rate limit 10 requests/s per IP (burst 20). Service may change or stop
+    without notice.
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: Describes the Phishunt feed; nothing on licensing or credentials.
+      reference: "README.md:7-11"
+    - source: settings
+      statement: PHISHUNT_API_KEY deprecated, feed fully public without authentication.
+      reference: "src/connector/settings.py:99-103"
+    - source: vendor_page
+      statement: 'Home page title "Free phishing websites & domains feed (TXT/JSON/CSV)".'
+      reference: "https://phishunt.io/"
+    - source: vendor_page
+      statement: "Feeds released under CC0 1.0, free of charge, no authentication; 10 req/s per IP."
+      reference: "https://phishunt.io/tos/"
+    - source: vendor_page
+      statement: '"Open, free, no auth required" except deep analysis (token, 50/day).'
+      reference: "https://phishunt.io/api/"
+  pricing_url: null
+  terms_url: https://phishunt.io/tos/
+  rationale: |
+    The manifest, the code (API key removed) and the vendor's terms all say the
+    feed is free and public, under CC0.
+
+settings:
+  - name: CONNECTOR_DURATION_PERIOD
+    default: P3D (timedelta(days=3))
+    purpose: Interval between two downloads of the feed
+    reference: "src/connector/settings.py:31-34"
+  - name: PHISHUNT_INTERVAL (deprecated)
+    default: null
+    purpose: Old interval in days, mapped to CONNECTOR_DURATION_PERIOD when the latter is unset
+    reference: "src/connector/settings.py:87-97"
+  - name: PHISHUNT_API_KEY (deprecated)
+    default: null
+    purpose: Ignored, only triggers a warning
+    reference: "src/connector/settings.py:99-103"
+  - name: PHISHUNT_CREATE_INDICATORS
+    default: "true"
+    purpose: "Create indicators and, as a side effect of the code nesting, also the domain, IP, organization, location and their relationships"
+    reference: "src/connector/settings.py:42-45"
+  - name: PHISHUNT_DEFAULT_X_OPENCTI_SCORE
+    default: "40"
+    purpose: Fallback x_opencti_score of the observables
+    reference: "src/connector/settings.py:46-50"
+  - name: PHISHUNT_X_OPENCTI_SCORE_DOMAIN
+    default: null
+    purpose: x_opencti_score of domain-name observables
+    reference: "src/connector/settings.py:51-55"
+  - name: PHISHUNT_X_OPENCTI_SCORE_IP
+    default: null
+    purpose: x_opencti_score of ipv4-addr observables
+    reference: "src/connector/settings.py:56-60"
+  - name: PHISHUNT_X_OPENCTI_SCORE_URL
+    default: null
+    purpose: x_opencti_score of url observables
+    reference: "src/connector/settings.py:61-65"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: https://phishunt.io/feed.json
+      parameters: []
+      pagination: none
+      purpose: Download the whole list of active suspected phishing sites
+      access_pattern: flat_file
+      called_from: ["src/connector/connector.py:48"]
+      response:
+        format: json
+        description: |
+          Flat JSON array, one object per active suspicious site. Fields read:
+          url (skipped when empty, src/connector/connector.py:53-55), domain
+          (:94, KeyError if missing), company (:118-120, KeyError if missing),
+          ip (:137, IPv4 only, invalid values skipped), country (:171, '-' means
+          none). Per the vendor API page the entries also carry uuid, first_seen,
+          date, asn, org, cert, score, verdict, top_signals and malicious_* flags,
+          which the connector ignores.
+        schema: |
+          [
+            {"url": "https://...", "domain": "example.com", "company": "paypal",
+             "ip": "1.2.3.4", "country": "US", "uuid": "...", "first_seen": "...", ...}
+          ]
+        existing_model: null
+      data_types:
+        - type: url
+          condition: null
+          built_at: ["src/connector/connector.py:56-67"]
+        - type: indicator
+          condition: PHISHUNT_CREATE_INDICATORS
+          built_at: ["src/connector/connector.py:71-82"]
+        - type: domain-name
+          condition: PHISHUNT_CREATE_INDICATORS
+          built_at: ["src/connector/connector.py:93-104"]
+        - type: identity
+          condition: "PHISHUNT_CREATE_INDICATORS; organization of the targeted company"
+          built_at: ["src/connector/connector.py:116-125"]
+        - type: ipv4-addr
+          condition: "PHISHUNT_CREATE_INDICATORS and a valid IPv4 in ip"
+          built_at: ["src/connector/connector.py:148-159"]
+        - type: location
+          condition: "PHISHUNT_CREATE_INDICATORS, valid IPv4, country present and not '-'"
+          built_at: ["src/connector/connector.py:172-182"]
+        - type: relationship
+          condition: "PHISHUNT_CREATE_INDICATORS; based-on (indicator->url), related-to (url->domain, url->organization), resolves-to (domain->ip), located-at (ip->location)"
+          built_at:
+            - "src/connector/connector.py:83-92"
+            - "src/connector/connector.py:105-115"
+            - "src/connector/connector.py:126-136"
+            - "src/connector/connector.py:160-170"
+            - "src/connector/connector.py:183-193"
+
+data_types:
+  - type: url
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: indicator
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: location
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: campaign
+    declared: true
+    produced: false
+    endpoints: []
+data_types_notes: |
+  The manifest only speaks loosely of "phishing campaign intelligence" and names no
+  STIX type; no campaign object is built. Everything the code builds (url,
+  indicator, domain-name, identity of the targeted organization, ipv4-addr,
+  location, relationships) is undeclared. The README is more accurate ("imports
+  URLs of active websites suspected of being phishing"). The author identity
+  (src/connector/connector.py:32-38) and the TLP:CLEAR marking (:39-43) are left
+  out. Note that the domain, IP, organization, location and every relationship
+  except based-on are nested inside `if self.create_indicators`
+  (src/connector/connector.py:68), so disabling indicators also drops them.
+
+state:
+  stored: |
+    last_run (ISO-8601 UTC string, run start time) and
+    last_run_datetime_with_ingested_data (ISO-8601 UTC string, set when a bundle
+    was sent). Both are only logged, never used to filter the feed.
+  references:
+    - "src/connector/connector.py:218-231"
+    - "src/connector/connector.py:259-264"
+
+stix_data_provider:
+  cursor:
+    type: "set[str] of entry ids already imported (uuid from the feed, or the url), optionally with a body hash"
+    rationale: |
+      The feed has no server-side filter and holds only currently active entries.
+      A datetime cursor on first_seen could work if that field is reliable and
+      monotonic, but the code never reads it; the safest cursor is the set of
+      entry ids already imported (bounded by the ~hundreds of active entries).
+  poll_new_ids:
+    endpoints: [1]
+    id_field: "uuid (per vendor docs; not read by the current code) or url"
+    next_cursor: |
+      Download feed.json, return the ids not in the cursor; the next cursor is the
+      set of ids present in the current feed (entries that left the feed are
+      forgotten, keeping the cursor bounded).
+  extract:
+    endpoints: [1]
+    description: |
+      No per-entry endpoint is used. extract(id) returns the entry from the feed
+      downloaded (and cached) during poll_new_ids. The vendor API also offers
+      GET /api/v1/domains (filterable) and GET /api/v1/campaigns/{key}, which could
+      be evaluated but are not in the code.
+  native_data_model: |
+    PhishuntEntry(url: str, domain: str, company: str, ip: str | None,
+                  country: str | None, uuid: str | None, first_seen: str | None)
+  contract_gaps:
+    - Whole feed re-downloaded every run; no server-side filter and no per-entry endpoint used.
+    - extract depends on the feed cached by poll_new_ids.
+    - Entries removed from the feed (no longer active) are never expired or revoked.
+
+documentation:
+  urls:
+    - url: https://phishunt.io/
+      found_in: "src/connector/connector.py:46 (host of the feed URL)"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://phishunt.io/api/
+      found_in: "linked from https://phishunt.io/"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://phishunt.io/tos/
+      found_in: "linked from https://phishunt.io/"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://docs.opencti.io/latest/deployment/connectors/
+      found_in: "README.md:24"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    The vendor API page documents the JSON feed as a flat array of all active
+    entries and lists the response fields; it also lists a STIX 2.1 feed, CSV/TXT
+    feeds and the /api/v1/ endpoints.
+
+open_questions:
+  - Is first_seen reliable enough to be used as a datetime cursor instead of a set of ids?
+  - Does feed.json support ETag / Last-Modified?
+  - Should the rewrite use the vendor STIX 2.1 feed or /api/v1/domains instead of feed.json?
+  - "Should domain-name, ipv4-addr, identity and location still depend on PHISHUNT_CREATE_INDICATORS (src/connector/connector.py:68)? It looks like an indentation bug."
+  - "Known bugs: no timeout on requests.get (src/connector/connector.py:48); a missing domain or company key raises KeyError and aborts the whole run, and any non-HTTPError exception (connection error, invalid JSON) escapes the handler at :204, so the work is never marked processed and the state is not updated (:275-278); a score of 0 is replaced by the default because of `or` (:61-62, :98-99, :153-154); the PHISHUNT_CREATE_INDICATORS description mentions 'Pulse indicators' and a report, copied from another connector (src/connector/settings.py:43)."

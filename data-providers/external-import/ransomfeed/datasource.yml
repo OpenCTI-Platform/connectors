@@ -1,0 +1,284 @@
+schema_version: 4
+connector:
+  name: ransomfeed
+  path: external-import/ransomfeed
+  data_source: RansomFeed (ransomfeed.it)
+  provider_class: RansomfeedStixDataProvider
+  summary: >-
+    Fetches the recent ransomware claims published by the RansomFeed API and
+    turns each claim into a report grouping the victim identity, the
+    ransomware group (intrusion set), the country, the victim domain and an
+    optional SHA-256 indicator, with their relationships.
+
+manifest:
+  title: RansomFeed
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: identity
+      as_stated: the victim (Identity)
+    - type: intrusion-set
+      as_stated: the ransomware group (IntrusionSet)
+    - type: location
+      as_stated: the targeted country (Location)
+    - type: domain-name
+      as_stated: the leak-site domain (Domain-Name)
+    - type: indicator
+      as_stated: an optional file-hash Indicator
+    - type: report
+      as_stated: all grouped under a Report / Imports ransomware claims ... as STIX 2.1 Reports
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    The connector calls the API root every run (default PT1H,
+    src/ransomfeed/config_loader.py:46-51, src/config.yml.sample:12). Per the
+    code comments the root always returns the last ~24 hours of claims
+    (src/ransomfeed/connector.py:50-53, src/ransomfeed/api_client.py:36-42);
+    the vendor documents a default limit of 100 rows (max 1000). No ETag /
+    Last-Modified handling and no version field; new claims are found
+    client-side by comparing the claim date with the last run
+    (src/ransomfeed/connector.py:104). Payload size unknown (at most ~100
+    claims by default per the vendor docs).
+  rationale: |
+    A single GET on RANSOMFEED_API_URL (src/ransomfeed/api_client.py:61)
+    returns a JSON list of recent claims, a rolling window. A `since` query
+    parameter is sent (api_client.py:54-55) but the code itself says it is
+    undocumented and probably ignored (api_client.py:36-42,
+    connector.py:100-103), and the vendor docs do not list it; filtering is
+    done client-side (connector.py:104-113). No paging. That is a flat file
+    (rolling window) rather than an incremental listing. No claim-by-id call
+    exists in the code, and none is listed in the vendor docs.
+
+client:
+  library: requests
+  library_version: "~=2.32 (src/requirements.txt:3)"
+  wrapper: "src/ransomfeed/api_client.py:15"
+  retries: none (errors wrapped in RansomFeedAPIError and re-raised, src/ransomfeed/api_client.py:73-80)
+  timeouts: "30 s (src/ransomfeed/api_client.py:61)"
+  rate_limiting: none
+  proxy: none (requests environment variables only)
+  ssl_verification: default (requests default, not configurable)
+  references: ["src/ransomfeed/api_client.py:61"]
+
+authentication:
+  mechanism: none
+  details: null
+  secret_settings: []
+  references: ["src/ransomfeed/api_client.py:61"]
+
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: "CC BY 4.0 (stated in the ransomfeed.it footer for the site); attribution required. Whether it covers the API data is not explicit."
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; subscription_link https://ransomfeed.it'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: No API key or subscription mentioned; only RANSOMFEED_API_URL is required.
+      reference: "README.md:53"
+    - source: code
+      statement: Plain GET without any credential header or parameter.
+      reference: "src/ransomfeed/api_client.py:61"
+    - source: settings
+      statement: No secret setting (api_url, tlp_level, create_indicators only).
+      reference: "src/ransomfeed/config_loader.py:54-73"
+    - source: vendor_page
+      statement: Site footer states the site is licensed under CC BY 4.0; no pricing or plan mentioned.
+      reference: https://ransomfeed.it
+    - source: vendor_page
+      statement: API docs list base URL, filters and limits (default 100, max 1000); no authentication, tier or rate limit mentioned.
+      reference: https://ransomfeed.it/docs/
+  pricing_url: null
+  terms_url: https://creativecommons.org/licenses/by/4.0/
+  rationale: |
+    Manifest, README, code and vendor pages agree: the public API is called
+    without credentials and no paid plan is mentioned. Confidence is medium
+    because the vendor pages do not explicitly say the API is free or state
+    its license separately from the site.
+
+settings:
+  - name: RANSOMFEED_API_URL
+    default: "none (required); sample https://api.ransomfeed.it"
+    purpose: URL called as is to get the recent claims
+    reference: "src/ransomfeed/config_loader.py:54"
+  - name: RANSOMFEED_CREATE_INDICATORS
+    default: true
+    purpose: Build a SHA-256 indicator from the claim hash
+    reference: "src/ransomfeed/config_loader.py:68"
+  - name: RANSOMFEED_TLP_LEVEL
+    default: white
+    purpose: TLP marking applied to the objects (not a call parameter)
+    reference: "src/ransomfeed/config_loader.py:61"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between runs
+    reference: "src/ransomfeed/config_loader.py:46"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{RANSOMFEED_API_URL}"
+      parameters:
+        - "since = last_run formatted '%Y-%m-%d %H:%M:%S' UTC (only after the first run; undocumented, probably ignored)"
+      pagination: none
+      purpose: Get the recent ransomware claims (rolling window, ~24 h per code comments)
+      access_pattern: flat_file
+      called_from: ["src/ransomfeed/api_client.py:61", "src/ransomfeed/connector.py:312"]
+      response:
+        format: json
+        description: |
+          A JSON list of claims (anything else is treated as empty,
+          api_client.py:71). Fields read per claim: id (logging only), victim,
+          gang, date ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S" or "%Y-%m-%d"),
+          country, website, hash (connector.py:59-65). Claims without victim,
+          gang or a parseable date are skipped.
+        schema: |
+          [{"id": 123, "victim": "str", "gang": "str", "date": "YYYY-MM-DD HH:MM:SS",
+            "country": "str|null", "website": "str|null", "hash": "str|null"}]
+        existing_model: null
+      data_types:
+        - type: identity
+          condition: null (victim organization)
+          built_at: ["src/ransomfeed/converter_to_stix.py:105", "src/ransomfeed/connector.py:116"]
+        - type: intrusion-set
+          condition: null
+          built_at: ["src/ransomfeed/converter_to_stix.py:129", "src/ransomfeed/connector.py:122"]
+        - type: relationship
+          condition: "null for intrusion-set targets victim; located-at and targets country when country is set; belongs-to domain -> victim when website is set"
+          built_at: ["src/ransomfeed/converter_to_stix.py:180", "src/ransomfeed/connector.py:128", "src/ransomfeed/connector.py:150", "src/ransomfeed/connector.py:158", "src/ransomfeed/connector.py:191"]
+        - type: location
+          condition: country present
+          built_at: ["src/ransomfeed/converter_to_stix.py:149", "src/ransomfeed/connector.py:146"]
+        - type: domain-name
+          condition: website present
+          built_at: ["src/ransomfeed/converter_to_stix.py:238", "src/ransomfeed/connector.py:187"]
+        - type: indicator
+          condition: hash present and RANSOMFEED_CREATE_INDICATORS
+          built_at: ["src/ransomfeed/converter_to_stix.py:262", "src/ransomfeed/connector.py:208"]
+        - type: report
+          condition: null
+          built_at: ["src/ransomfeed/converter_to_stix.py:215", "src/ransomfeed/connector.py:240"]
+
+data_types:
+  - type: identity
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: intrusion-set
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: location
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: report
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  Relationships (targets, located-at, belongs-to) are built
+  (connector.py:128-196) but not listed in the manifest description (the
+  README lists them, README.md:125). Semantic mismatch: the manifest speaks of
+  the "leak-site domain", while the code builds the domain from the victim
+  `website` field and links it to the victim with belongs-to
+  (connector.py:176-196). The indicator is a file SHA-256 pattern built from
+  the claim `hash` field (connector.py:209); whether that field is really a
+  ransomware sample hash is not documented. The RansomFeed author identity
+  (converter_to_stix.py:82) and the TLP marking (converter_to_stix.py:39) are
+  added to the bundle (connector.py:332-334) and are left out.
+
+state:
+  stored: |
+    {"last_run": "YYYY-MM-DDTHH:MM:SSZ"}, the UTC start time of the last
+    successful run; used as the client-side filter (claim date >= last_run)
+    and sent as the `since` parameter.
+  references: ["src/ransomfeed/connector.py:356-360", "src/ransomfeed/connector.py:408-416", "src/ransomfeed/connector.py:263-284"]
+
+stix_data_provider:
+  cursor:
+    type: "list[str] (claim ids seen in the current window), or datetime"
+    rationale: |
+      The source is a rolling window with no working server-side filter.
+      Today the cursor is the run start time compared with the claim date,
+      which drops claims whose date is older than the previous run but that
+      appear in the feed later (publication delay). Keeping the ids of the
+      claims already seen in the window (bounded to the last ~24 h or a few
+      thousand ids) is more robust; a datetime of the newest claim date is the
+      simpler fallback.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: id
+    next_cursor: |
+      Ids of the claims returned by this call (or the max claim date seen,
+      if a datetime cursor is kept).
+  extract:
+    endpoints: []
+    description: |
+      No per-claim endpoint: extract returns the claim kept from the listing
+      in poll_new_ids (per-run cache).
+  native_data_model: |
+    RansomFeedClaim (Pydantic): id, victim, gang, date (datetime UTC),
+    country (optional), website (optional), hash (optional).
+  contract_gaps:
+    - Whole rolling window re-downloaded every run; no per-claim fetch.
+    - "`since` parameter is undocumented and probably ignored; filtering is client-side."
+    - "Gap: if the connector is stopped longer than the window (~24 h per code comments, or 100 rows by default), claims are lost; the vendor docs show /offset and /date/{year} filters that could serve a backfill."
+    - "Late claims: last_run is the run start time (connector.py:355,409), so claims published after a run with an older `date` are dropped by connector.py:104."
+
+documentation:
+  urls:
+    - url: https://ransomfeed.it
+      found_in: "__metadata__/connector_manifest.json:4"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://ransomfeed.it/docs/
+      found_in: "linked (API menu) from https://ransomfeed.it"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://github.com/ransomfeed/Ransomfeed_OpenCTI_connector
+      found_in: "README.md:141"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    The vendor docs describe the API (base https://api.ransomfeed.it, default
+    limit 100, max 1000, path filters /country, /gang, /date/{year}, /search,
+    /offset, stats and lists) but not the response fields, authentication,
+    rate limits, a `since` parameter or a claim-by-id endpoint.
+
+open_questions:
+  - "What exactly does GET https://api.ransomfeed.it return: the last 24 h, or the last 100 rows (vendor default limit)?"
+  - "Is the `since` parameter honoured at all?"
+  - "What is the `hash` field of a claim: a ransomware sample SHA-256 or a hash of the claim record? The connector builds a file:hashes.'SHA-256' indicator from it (connector.py:209)."
+  - "Is the `website` field the victim site (as coded) or the leak-site URL (as the manifest says)?"
+  - "Does the CC BY 4.0 license of the site apply to the API data?"
+  - "Are claim ids stable across calls (needed for an id-based cursor)?"

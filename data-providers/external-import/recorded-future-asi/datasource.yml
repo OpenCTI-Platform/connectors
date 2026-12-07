@@ -1,0 +1,353 @@
+schema_version: 4
+connector:
+  name: recorded-future-asi
+  path: external-import/recorded-future-asi
+  data_source: Recorded Future Attack Surface Intelligence (ASI API, api.securitytrails.com)
+  provider_class: RecordedFutureAsiStixDataProvider
+  summary: >-
+    Imports the exposure findings of one Recorded Future ASI project as Incidents
+    linked to the affected IPv4/IPv6/domain observables and CVE vulnerabilities; an
+    initial full listing (v2) is followed by incremental added/removed rule history (v1).
+
+manifest:
+  title: Recorded Future ASI
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Infrastructure & Attack Surface Visibility]
+  solution_categories: [Attack Surface Management]
+  declared_data_types:
+    - type: incident
+      as_stated: incidents
+    - type: ipv4-addr
+      as_stated: "linked observables (IPv4/IPv6 addresses, domain names)"
+    - type: ipv6-addr
+      as_stated: "linked observables (IPv4/IPv6 addresses, domain names)"
+    - type: domain-name
+      as_stated: "linked observables (IPv4/IPv6 addresses, domain names)"
+    - type: vulnerability
+      as_stated: vulnerabilities (CVEs)
+    - type: relationship
+      as_stated: relationships
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/recorded_future_asi_client/api_client.py:378"
+  refresh: null
+  rationale: |
+    Initial sync pages the whole v2 exposure list with an opaque next_cursor
+    (src/recorded_future_asi_client/api_client.py:252-258, 281-300), then each
+    exposure is fetched by its signature id from
+    /projects/{project_id}/exposures/{signature_id}
+    (src/recorded_future_asi_client/api_client.py:378-384, called from
+    src/connector/connector.py:156). Incremental runs list the added/removed rules
+    since a Unix timestamp from the v1 history activity endpoint
+    (src/recorded_future_asi_client/api_client.py:227-233, src/connector/connector.py:197-200),
+    then fetch each added rule by id from the same detail endpoint
+    (src/connector/connector.py:250). Both listings are incremental listings of ids
+    followed by a lookup_by_id.
+
+client:
+  library: requests
+  library_version: "~=2.33.0"
+  wrapper: "src/recorded_future_asi_client/api_client.py:55"
+  retries: "tenacity, up to RECORDED_FUTURE_ASI_RETRY_MAX_ATTEMPTS on connection errors, timeouts, 429 and 5xx, exponential jitter backoff, honors Retry-After on 429 (src/recorded_future_asi_client/api_client.py:34-52, 85-92, 135-149)"
+  timeouts: "30 s per request (src/recorded_future_asi_client/api_client.py:97)"
+  rate_limiting: "no client-side throttling; 429 handled by the retry with Retry-After (src/recorded_future_asi_client/api_client.py:43-47)"
+  proxy: none
+  ssl_verification: "requests default (verified), not configurable"
+  references:
+    - "src/recorded_future_asi_client/api_client.py:81"
+    - "src/recorded_future_asi_client/api_client.py:97"
+
+authentication:
+  mechanism: api_key_header
+  details: "Header 'apikey: <RECORDED_FUTURE_ASI_API_KEY>' on the shared session, for both v1 and v2 base URLs (src/recorded_future_asi_client/api_client.py:77-82)."
+  secret_settings: [RECORDED_FUTURE_ASI_API_KEY]
+  references:
+    - "src/recorded_future_asi_client/api_client.py:79"
+    - "src/connector/settings.py:54"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: Recorded Future Attack Surface Intelligence subscription with API access
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"; description "Requires a Recorded Future ASI API key and project ID"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "An active Recorded Future ASI subscription with API access; an ASI API key and the project ID"
+      reference: "README.md:35"
+    - source: settings
+      statement: "RECORDED_FUTURE_ASI_API_KEY and RECORDED_FUTURE_ASI_PROJECT_ID are mandatory (no default)"
+      reference: "src/connector/settings.py:54"
+    - source: vendor_page
+      statement: "Get-started page is a demo request / contact page; no free trial or pricing for ASI"
+      reference: "https://www.recordedfuture.com/get-started"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest, the README and the mandatory API key and project settings all point
+    to a paid Recorded Future ASI subscription; the vendor page only offers demos.
+    The data is the customer's own attack surface findings, so there is no public tier.
+
+settings:
+  - name: RECORDED_FUTURE_ASI_API_BASE_URL
+    default: https://api.securitytrails.com/v2
+    purpose: v2 base URL (exposure list and exposure assets)
+    reference: "src/connector/settings.py:46"
+  - name: RECORDED_FUTURE_ASI_API_V1_BASE_URL
+    default: https://api.securitytrails.com/v1
+    purpose: v1 base URL (exposure history activity)
+    reference: "src/connector/settings.py:50"
+  - name: RECORDED_FUTURE_ASI_API_KEY
+    default: null
+    purpose: API key (apikey header), mandatory
+    reference: "src/connector/settings.py:54"
+  - name: RECORDED_FUTURE_ASI_PROJECT_ID
+    default: null
+    purpose: ASI project whose exposures are imported, mandatory
+    reference: "src/connector/settings.py:55"
+  - name: RECORDED_FUTURE_ASI_PAGE_LIMIT
+    default: 100
+    purpose: limit query parameter of the list and asset pages (1-1000)
+    reference: "src/connector/settings.py:71"
+  - name: RECORDED_FUTURE_ASI_RUN_LIMIT
+    default: null
+    purpose: Max exposures per run during initial sync; enables resuming from exposures_cursor
+    reference: "src/connector/settings.py:77"
+  - name: RECORDED_FUTURE_ASI_RETRY_MAX_ATTEMPTS
+    default: 3
+    purpose: HTTP attempts per request
+    reference: "src/connector/settings.py:82"
+  - name: RECORDED_FUTURE_ASI_RETRY_INITIAL_SECONDS
+    default: 1
+    purpose: Initial backoff
+    reference: "src/connector/settings.py:88"
+  - name: RECORDED_FUTURE_ASI_RETRY_MAX_SECONDS
+    default: 60
+    purpose: Max backoff and max honored Retry-After
+    reference: "src/connector/settings.py:94"
+  - name: RECORDED_FUTURE_ASI_FILTER_SEVERITY_MIN
+    default: null
+    purpose: Server-side filter_severity_min on the list; client-side filter on history
+    reference: "src/connector/settings.py:100"
+  - name: RECORDED_FUTURE_ASI_FILTER_SEVERITY_EXACT
+    default: null
+    purpose: Server-side filter_severity_exact on the list; client-side filter on history
+    reference: "src/connector/settings.py:104"
+  - name: RECORDED_FUTURE_ASI_PORTAL_BASE_URL
+    default: null
+    purpose: Deep link in external references (no API call)
+    reference: "src/connector/settings.py:67"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between runs
+    reference: "src/connector/settings.py:35"
+
+endpoints:
+  count: 3
+  list:
+    - id: 1
+      method: GET
+      url: "{RECORDED_FUTURE_ASI_API_BASE_URL}/projects/{RECORDED_FUTURE_ASI_PROJECT_ID}/exposures"
+      parameters: [limit, cursor, filter_severity_min, filter_severity_exact]
+      pagination: cursor_token
+      purpose: List every exposure (signature summary) of the project during initial sync
+      access_pattern: incremental_listing
+      called_from:
+        - "src/recorded_future_asi_client/api_client.py:257"
+        - "src/connector/connector.py:125"
+        - "src/connector/connector.py:131"
+      response:
+        format: json
+        description: |
+          {data: [{signature: {id, name, description, severity, references, ...},
+          asset_count}], meta: {pagination: {next_cursor}}}
+          (src/recorded_future_asi_client/api_client.py:159-164). signature.id is the id
+          used for the detail call (src/connector/connector.py:153-154).
+        schema: |
+          {"data": [{"signature": {"id": "str", "name": "str", "description": "str",
+                                   "severity": "critical|high|moderate|informational|unknown",
+                                   "references": ["url"]},
+                     "asset_count": 0}],
+           "meta": {"pagination": {"next_cursor": "str|null"}}}
+        existing_model: null
+      data_types:
+        - type: incident
+          condition: initial sync
+          built_at: ["src/connector/converter_to_stix.py:252", "src/connector/converter_to_stix.py:65"]
+    - id: 2
+      method: GET
+      url: "{RECORDED_FUTURE_ASI_API_BASE_URL}/projects/{RECORDED_FUTURE_ASI_PROJECT_ID}/exposures/{signature_id}"
+      parameters: [limit, cursor]
+      pagination: cursor_token
+      purpose: Signature detail (vulnerabilities, references) and the affected assets of one exposure
+      access_pattern: lookup_by_id
+      called_from:
+        - "src/recorded_future_asi_client/api_client.py:383"
+        - "src/connector/connector.py:156"
+        - "src/connector/connector.py:250"
+      response:
+        format: json
+        description: |
+          {data: {signature: {id, references, vulnerabilities: [{cve_id|name, cvss_score,
+          cvss_metrics, epss_score, cwe_ids, references}]}, asset_exposures: [{asset_id, ...}]},
+          meta: {pagination: {next_cursor}}}; all asset pages are accumulated
+          (src/recorded_future_asi_client/api_client.py:174-181, 408-435). asset_id is typed
+          as IPv4, IPv6 or domain by src/connector/utils.py (detect_observable_type).
+        schema: |
+          {"data": {"signature": {"id": "str", "vulnerabilities": [{"cve_id": "CVE-...", "cvss_score": 0.0,
+                    "cvss_metrics": "str", "epss_score": 0.0, "cwe_ids": ["str"], "references": ["url"]}]},
+                    "asset_exposures": [{"asset_id": "str"}]},
+           "meta": {"pagination": {"next_cursor": "str|null"}}}
+        existing_model: null
+      data_types:
+        - type: vulnerability
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:329"]
+        - type: ipv4-addr
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:355"]
+        - type: ipv6-addr
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:357"]
+        - type: domain-name
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:358"]
+        - type: relationship
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:446", "src/connector/converter_to_stix.py:471", "src/connector/converter_to_stix.py:480"]
+    - id: 3
+      method: GET
+      url: "{RECORDED_FUTURE_ASI_API_V1_BASE_URL}/asi/rules/history/{RECORDED_FUTURE_ASI_PROJECT_ID}/activity"
+      parameters: ["start (Unix timestamp, last_fetch_time)"]
+      pagination: date_window
+      purpose: Exposure rules added and removed since the last run (incremental sync)
+      access_pattern: incremental_listing
+      called_from:
+        - "src/recorded_future_asi_client/api_client.py:232"
+        - "src/connector/connector.py:197"
+      response:
+        format: json
+        description: |
+          {data: [{added_rules: [{id, name, description, classification,
+          rule_metadata: {entity_counts: {domains, ips}}}], removed_rules: [...]}]};
+          rules are deduplicated by id across snapshots
+          (src/recorded_future_asi_client/api_client.py:184-211) and mapped to a v2-like
+          summary (src/connector/converter_to_stix.py:227-241). No pagination is read.
+        schema: |
+          {"data": [{"added_rules": [{"id": "str", "name": "str", "classification": "str",
+                                      "rule_metadata": {"entity_counts": {"domains": 0, "ips": 0}}}],
+                     "removed_rules": [{"id": "str", "name": "str", "classification": "str"}]}]}
+        existing_model: null
+      data_types:
+        - type: incident
+          condition: "added rules (label recorded-future-asi:added) and removed rules (cleared update, label recorded-future-asi:cleared)"
+          built_at: ["src/connector/converter_to_stix.py:252", "src/connector/converter_to_stix.py:276"]
+
+data_types:
+  - type: incident
+    declared: true
+    produced: true
+    endpoints: [1, 3]
+  - type: vulnerability
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: ipv6-addr
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: relationship
+    declared: true
+    produced: true
+    endpoints: [2]
+data_types_notes: |
+  Declared and produced types match. The Incident STIX id is derived from the
+  exposure (signature) id with PyctiIncident.generate_id(exposure_id, anchor)
+  (src/connector/converter_to_stix.py:63-69) so added and cleared updates hit the
+  same object. Relationships are related-to incident->vulnerability,
+  incident->observable and observable->vulnerability. The author
+  (OrganizationAuthor "Recorded Future ASI") and TLP marking are left out.
+
+state:
+  stored: |
+    last_fetch_time: int Unix timestamp (start of the last successful run, set once the
+    initial listing is complete, then after each incremental run);
+    exposures_cursor: opaque v2 next_cursor while the initial sync is batched by
+    RECORDED_FUTURE_ASI_RUN_LIMIT; last_run: "YYYY-MM-DD HH:MM:SS" (display only).
+    The legacy key known_exposures is removed (src/connector/connector.py:316).
+  references:
+    - "src/connector/connector.py:297-328"
+    - "src/connector/connector.py:383-422"
+
+stix_data_provider:
+  cursor:
+    type: "union: {phase: initial, page_cursor: str | None, started_at: datetime} | {phase: incremental, since: datetime}"
+    rationale: |
+      Two phases: an opaque page token over the v2 list until it is exhausted, then a
+      timestamp for the v1 history. Recording the start time of the initial sync in the
+      cursor lets the incremental phase start from it instead of from the end of the
+      last batch.
+  poll_new_ids:
+    endpoints: [1, 3]
+    id_field: "signature.id (v2) / rule id (v1); removed rules need a distinct id kind (e.g. 'cleared:<id>')"
+    next_cursor: |
+      Initial phase: meta.pagination.next_cursor of the last page read; when null, switch
+      to the incremental phase with since = started_at. Incremental phase: since = poll
+      start time.
+  extract:
+    endpoints: [2]
+    description: |
+      For an added exposure: GET /projects/{project}/exposures/{signature_id}, following
+      next_cursor over all asset pages, merged with the summary returned by the listing.
+      For a removed rule: no call; the rule payload from the history listing is enough to
+      build the cleared incident update.
+  native_data_model: |
+    AsiExposure {summary: {signature: {id, name, description, severity, references}, asset_count},
+    signature_detail: {vulnerabilities: [AsiVulnerability]}, asset_exposures: [{asset_id, ...}],
+    status: added | cleared}.
+  contract_gaps:
+    - "The listing summary (name, description, severity, asset_count) is not returned by the detail call alone; poll_new_ids must pass it along or extract must merge it."
+    - "Removed rules are not fetchable by id (cleared update built from the history payload); they need to be carried by the poll result."
+    - "Two listing endpoints and two cursor kinds (page token, then timestamp)."
+    - "Severity filter is applied server-side on v2 but client-side on v1 history (src/connector/connector.py:219-230)."
+
+documentation:
+  urls:
+    - url: https://www.recordedfuture.com/platform/attack-surface-intelligence
+      found_in: "README.md:3"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://www.recordedfuture.com/get-started
+      found_in: "README.md:38"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    No API documentation link in the connector. The endpoints are only described in
+    README.md:229-239.
+
+open_questions:
+  - "Is the v1 history activity endpoint paginated? The client reads a single response (src/recorded_future_asi_client/api_client.py:227-233); changes beyond the first page would be lost."
+  - "With RECORDED_FUTURE_ASI_RUN_LIMIT, last_fetch_time is set to the time of the run that finishes the initial listing (src/connector/connector.py:418-421), so changes made during earlier batches of the initial sync are never seen by the incremental history. Should the watermark be the start of the initial sync?"
+  - "process_message catches every exception and only logs it (src/connector/connector.py:445-448): the scheduler never sees a failure."
+  - "The cleared incident sets created=now (src/connector/converter_to_stix.py:279), which differs from the created of the added incident with the same id."
+  - "Where is the ASI API documentation (v1 history and v2 exposures) and are there rate limits per key?"

@@ -1,0 +1,289 @@
+schema_version: 4
+connector:
+  name: wiz
+  path: external-import/wiz
+  data_source: Wiz Research - Cloud Threat Landscape (threats.wiz.io)
+  provider_class: WizStixDataProvider
+  summary: >-
+    Downloads the public Wiz Cloud Threat Landscape STIX 2.1 bundle (cloud
+    incidents, actors, techniques, tools, targeted technologies, defenses and
+    their relationships) and forwards its objects to OpenCTI, keeping on later
+    runs only those modified since the previous run.
+
+manifest:
+  title: Wiz Public Threat Landscape
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Adversary & Campaign Insights, "Cloud, SaaS & Platform Security"]
+  solution_categories: [Threat Intelligence Feed, Cloud Security]
+  declared_data_types:
+    - type: incident
+      as_stated: "Incidents : A historical collection of past cloud security incidents and campaigns"
+    - type: threat-actor
+      as_stated: "Actors : Profiles of threat actors ... can be modeled as either Threat Actor or Intrusion Set objects"
+    - type: intrusion-set
+      as_stated: "Actors ... modeled as ... Intrusion Set objects, depending on the configuration variable (threat_actor_as_intrusion_set)"
+    - type: attack-pattern
+      as_stated: "Techniques : An overview of attack techniques ... aligned with the MITRE ATT&CK matrix"
+    - type: tool
+      as_stated: "Tools : Details on software utilized by threat actors ... from penetration testing utilities"
+    - type: malware
+      as_stated: "Tools : ... to bespoke malware"
+    - type: software
+      as_stated: "Targeted Technologies : Analysis of frequently targeted software found in cloud environments"
+    - type: course-of-action
+      as_stated: "Defenses : A corpus of cloud security measures ... mapped to the MITRE D3FEND matrix"
+    - type: relationship
+      as_stated: "The list of imported entities (with their relationships)"
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    The whole STIX bundle is re-downloaded on every run (CONNECTOR_DURATION_PERIOD,
+    default 1 hour, src/external_import_connector/settings.py:30-33; the README
+    example uses P1D). No conditional request (ETag / If-Modified-Since) is made
+    (src/external_import_connector/client_api.py:25). Change detection is done on
+    the client side with the "modified" property of each STIX object compared to
+    the previous run time (src/external_import_connector/connector.py:32-43).
+    Payload size is unknown.
+  rationale: |
+    A single fixed URL (WIZ_STIX_URL, src/external_import_connector/client_api.py:3)
+    returns the whole dataset as one STIX bundle, without any server-side filter
+    or pagination (src/external_import_connector/client_api.py:53). New or changed
+    objects are found on the client side (src/external_import_connector/connector.py:32-43).
+
+client:
+  library: requests
+  library_version: "unknown (not pinned; pulled transitively by pycti==7.261127.0, src/requirements.txt:1)"
+  wrapper: "src/external_import_connector/client_api.py:6"
+  retries: none
+  timeouts: "none (session.get without timeout, src/external_import_connector/client_api.py:25)"
+  rate_limiting: none
+  proxy: "none configured; requests honours the HTTP(S)_PROXY environment variables by default"
+  ssl_verification: "default (verify=True), not configurable, src/external_import_connector/client_api.py:25"
+  references:
+    - "src/external_import_connector/client_api.py:15-17"
+    - "src/external_import_connector/client_api.py:25"
+    - "src/external_import_connector/client_api.py:53"
+
+authentication:
+  mechanism: none
+  details: "Only a fixed User-Agent header \"opencti-importer\" is sent (src/external_import_connector/client_api.py:15)."
+  secret_settings: []
+  references: ["src/external_import_connector/client_api.py:15-17"]
+
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; description says "data made publicly available by Wiz"'
+      reference: "__metadata__/connector_manifest.json:15"
+    - source: readme
+      statement: '"Public Feed: No authentication required; data is publicly available"'
+      reference: "README.md:218"
+    - source: settings
+      statement: "No credential setting; only threat_actor_as_intrusion_set and tlp_level"
+      reference: "src/external_import_connector/settings.py:36-48"
+    - source: code
+      statement: "Unauthenticated GET of a fixed public URL"
+      reference: "src/external_import_connector/client_api.py:3"
+    - source: vendor_page
+      statement: "Cloud Threat Landscape public site links the STIX feed; no terms of use, data license or pricing stated"
+      reference: "https://threats.wiz.io/"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest, the README and the code agree: the feed is public and needs no
+    credential. Wiz's public site does not state a license for the data, so the
+    data terms stay unknown.
+
+settings:
+  - name: WIZ_THREAT_ACTOR_AS_INTRUSION_SET
+    default: false
+    purpose: Rewrite threat-actor objects (and relationship refs) as intrusion-set
+    reference: "src/external_import_connector/settings.py:41"
+  - name: WIZ_TLP_LEVEL
+    default: clear
+    purpose: TLP marking added to objects that have no object_marking_refs
+    reference: "src/external_import_connector/settings.py:45"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between two runs (full re-download each time)
+    reference: "src/external_import_connector/settings.py:30"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "https://www.wiz.io/api/feed/cloud-threat-landscape/stix.json"
+      parameters: []
+      pagination: none
+      purpose: Download the whole Cloud Threat Landscape STIX bundle (URL hard-coded, not configurable)
+      access_pattern: flat_file
+      called_from:
+        - "src/external_import_connector/client_api.py:53"
+        - "src/external_import_connector/connector.py:28"
+      response:
+        format: stix_bundle
+        description: |
+          A STIX 2.1 bundle; the connector reads "objects" and, per object,
+          "modified" (incremental filter), "type", "id", "malware_types" (an
+          empty-string single value is removed), "source_ref"/"target_ref" of
+          relationships (rewritten when threat actors become intrusion sets),
+          "created_by_ref", "object_marking_refs" and "external_references"
+          (filled in when missing). Objects are otherwise forwarded as is
+          (src/external_import_connector/connector.py:31-77).
+        schema: |
+          {"type": "bundle", "id": "bundle--...", "objects": [{"type": "...", "id": "...", "modified": "ISO-8601", "...": "..."}]}
+        existing_model: null
+      data_types:
+        - type: incident
+          condition: "forwarded as is; type not inspected by the code (README.md:171)"
+          built_at: ["src/external_import_connector/connector.py:77"]
+        - type: threat-actor
+          condition: "WIZ_THREAT_ACTOR_AS_INTRUSION_SET false"
+          built_at: ["src/external_import_connector/connector.py:51-56", "src/external_import_connector/connector.py:77"]
+        - type: intrusion-set
+          condition: "WIZ_THREAT_ACTOR_AS_INTRUSION_SET true (threat-actor rewritten)"
+          built_at: ["src/external_import_connector/connector.py:55-56"]
+        - type: attack-pattern
+          condition: "forwarded as is; type not inspected by the code (README.md:173)"
+          built_at: ["src/external_import_connector/connector.py:77"]
+        - type: tool
+          condition: "forwarded as is; type not inspected by the code (README.md:174)"
+          built_at: ["src/external_import_connector/connector.py:77"]
+        - type: malware
+          condition: null
+          built_at: ["src/external_import_connector/connector.py:44-50", "src/external_import_connector/connector.py:77"]
+        - type: software
+          condition: "forwarded as is; type not inspected by the code (README.md:176)"
+          built_at: ["src/external_import_connector/connector.py:77"]
+        - type: course-of-action
+          condition: "forwarded as is; type not inspected by the code (README.md:177)"
+          built_at: ["src/external_import_connector/connector.py:77"]
+        - type: relationship
+          condition: null
+          built_at: ["src/external_import_connector/connector.py:57-66", "src/external_import_connector/connector.py:77"]
+
+data_types:
+  - type: incident
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: threat-actor
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: intrusion-set
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: attack-pattern
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: tool
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: malware
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: software
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: course-of-action
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: true
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  The payload is a STIX bundle forwarded as is: the code only inspects
+  malware, threat-actor and relationship objects
+  (src/external_import_connector/connector.py:44-66). The other types are taken
+  from the manifest and the README entity mapping (README.md:169-177), not
+  verified in the code; whatever else the bundle contains (e.g. identity,
+  marking-definition, location) is forwarded too. "software" is the STIX 2.1
+  SCO the README maps "Targeted Technologies" to. The author identity
+  (named after CONNECTOR_NAME) and the TLP marking are appended
+  (src/external_import_connector/connector.py:78-80) and left out here.
+  No mismatch between the manifest and the code can be detected.
+
+state:
+  stored: |
+    {"last_run": "YYYY-MM-DD HH:MM:SS+00:00"} (start time of the last run,
+    isoformat with sep=" ", timespec="seconds"), written at the end of each
+    run even when the download failed silently.
+  references:
+    - "src/external_import_connector/connector.py:29-34"
+    - "src/external_import_connector/connector.py:128-133"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The connector already filters objects on their STIX "modified" property
+      against the last run time; the max "modified" seen in the bundle is a
+      more robust cursor than the wall-clock run time.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: id
+    next_cursor: |
+      Download the bundle, keep the objects whose "modified" is after the
+      cursor (objects without "modified" every time, or on first run all), return
+      their STIX ids, and the max "modified" as the next cursor.
+  extract:
+    endpoints: []
+    description: |
+      No per-object endpoint: extract(id) must return the object from the bundle
+      downloaded in poll_new_ids (cached by the provider).
+  native_data_model: |
+    The raw STIX 2.1 object dict (or a light Pydantic model with type, id,
+    modified and extra fields allowed), one per id.
+  contract_gaps:
+    - "Bulk STIX bundle re-downloaded in full every run; extract(id) has no endpoint and must read from a cache filled by poll_new_ids."
+    - "Relationships are filtered on their own 'modified' only; on incremental runs their source/target objects may be absent from the bundle, and cleanup_inconsistent_bundle=True (src/external_import_connector/connector.py:118) may drop them."
+    - "Type rewriting (threat-actor -> intrusion-set, including relationship refs) is a transform concern but changes ids across objects."
+
+documentation:
+  urls:
+    - url: https://threats.wiz.io/
+      found_in: "README.md:30"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://www.wiz.io/api/feed/cloud-threat-landscape/stix.json
+      found_in: "src/external_import_connector/client_api.py:3"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No API documentation exists in the connector; the source is a public STIX
+    file. The threats.wiz.io site links its STIX feed as
+    https://www.wiz.io/feed/cloud-threats-landscape/stix.json, a different path
+    than the one hard-coded in the connector.
+
+open_questions:
+  - "Bug: on an HTTP error _request_data returns None (src/external_import_connector/client_api.py:34-39), get_entities then fails on None.json() and returns None (client_api.py:55-61), and connector.py:28 raises TypeError on None['objects']; the error is only logged (connector.py:146-147), the work is never marked processed and the state is not updated."
+  - "Bug: connector.py:113 tests 'len(stix_objects) is not None', always true; an empty bundle is sent when nothing changed."
+  - "Objects without 'modified' are re-sent on every run; a naive 'modified' timestamp would raise TypeError when compared with the aware last_run (connector.py:33-42)."
+  - "Incremental filtering uses the run start time, not the feed's modified values; relationships modified after their endpoints may be dropped by cleanup_inconsistent_bundle on incremental runs; check against the platform behaviour."
+  - "The public site links https://www.wiz.io/feed/cloud-threats-landscape/stix.json while the code uses https://www.wiz.io/api/feed/cloud-threat-landscape/stix.json; check which URL is canonical and whether the hard-coded one still works."
+  - "No timeout on the download (client_api.py:25): a hung connection blocks the connector."
+  - "No data license or terms of use found for the Wiz Cloud Threat Landscape data."

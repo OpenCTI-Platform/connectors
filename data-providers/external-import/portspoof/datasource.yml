@@ -1,0 +1,378 @@
+schema_version: 4
+connector:
+  name: portspoof
+  path: external-import/portspoof
+  data_source: PortSpoofPro deception platform (SharpSec), Session Aggregator via RabbitMQ
+  provider_class: PortspoofStixDataProvider
+  summary: >-
+    Consumes the full-state session messages that the PortSpoofPro Session
+    Aggregator publishes to a RabbitMQ fanout exchange, and turns each scanner
+    session into a threat actor (the attacker IP), IP observables, an indicator,
+    observed-data, a sighting, tools, attack patterns and, at session end, a report.
+
+manifest:
+  title: PortSpoofPro
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: ipv4-addr
+      as_stated: attacker IPv4/IPv6 observables
+    - type: ipv6-addr
+      as_stated: attacker IPv4/IPv6 observables
+    - type: indicator
+      as_stated: indicators
+    - type: sighting
+      as_stated: sightings
+    - type: threat-actor
+      as_stated: threat actors
+    - type: tool
+      as_stated: tools
+    - type: attack-pattern
+      as_stated: attack patterns (techniques, behaviors, MITRE ATT&CK)
+    - type: report
+      as_stated: session reports
+    - type: relationship
+      as_stated: their relationships
+
+access_category:
+  primary: queue
+  patterns: [queue]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    The connector is a long-running RabbitMQ consumer, not a scheduled poller
+    (src/main.py:507-557). It declares a durable queue bound to the fanout exchange
+    portspoof-full-state-updates (src/main.py:316-348), consumes it
+    (src/main.py:518-525) and acknowledges each message after the bundle is sent
+    (src/main.py:391); failures are nacked to a dead-letter queue or republished
+    with a retry counter (src/main.py:451-503). The broker keeps the read
+    position: an acked message is never delivered again. There is no API to fetch
+    a session by id (the code only mentions MongoDB in descriptions,
+    src/synchronizer.py:543, :966).
+
+client:
+  library: "pika (AMQP 0-9-1, BlockingConnection)"
+  library_version: "pika~=1.4 (src/requirements.txt:2)"
+  wrapper: "src/main.py:217 (OpenCTIConsumer)"
+  retries: |
+    Connection: reconnect loop with exponential backoff 10 s to 300 s plus a 10 s
+    sleep after every loop (src/main.py:509-557). Messages: transient errors are
+    republished to the queue with header x-portspoof-retry-count up to MAX_RETRIES
+    (default 3), then nacked to the DLQ; permanent errors (JSON, ValueError,
+    TypeError, KeyError, pydantic validation) go straight to the DLQ
+    (src/main.py:196-201, :407-505).
+  timeouts: "none set; pika defaults"
+  rate_limiting: "prefetch_count PREFETCH_COUNT (default 10) (src/main.py:88, :350)"
+  proxy: none
+  ssl_verification: "depends on the RABBITMQ_URL scheme (amqp vs amqps) and its query parameters; nothing in the code"
+  references:
+    - "src/main.py:313-314"
+    - "src/main.py:518-525"
+
+authentication:
+  mechanism: basic
+  details: "AMQP user and password embedded in RABBITMQ_URL (amqp://user:pass@host:port/vhost); redacted before logging (src/main.py:29-48). Default URL uses the guest account."
+  secret_settings: [RABBITMQ_URL]
+  references: ["src/main.py:81", "src/main.py:313"]
+
+licensing:
+  model: subscription
+  requires_account: unknown
+  requires_api_key: false
+  free_tier: null
+  paid_offer: "PortSpoofPro (Central Services Component), a commercial deception product sold by SharpSec; prices not public on the home page (link to /pricing)"
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link "https://portspoof.io"'
+      reference: "__metadata__/connector_manifest.json:13-20"
+    - source: readme
+      statement: "Prerequisite: PortSpoofPro - Central Services Component; the connector runs on the PortSpoofPro host next to its local RabbitMQ. The connector code itself is MIT-licensed."
+      reference: "README.md:9-10"
+    - source: settings
+      statement: No vendor API key; only the RabbitMQ URL of the user's own PortSpoofPro deployment.
+      reference: "src/main.py:81-89"
+    - source: vendor_page
+      statement: 'Commercial product ("Request Demo", "View Pricing", "rebuilt in Rust for enterprise"), derived from the open-source Portspoof; no free or community edition mentioned; "All rights reserved".'
+      reference: "https://portspoof.io"
+  pricing_url: https://portspoof.io/pricing
+  terms_url: null
+  rationale: |
+    The data is produced by the user's own PortSpoofPro sensors and read from a
+    RabbitMQ broker they host, which looks like self_hosted, but that broker and
+    its messages only exist if the user runs PortSpoofPro, a paid commercial
+    product (manifest "Commercial", vendor page with pricing and demo, no free
+    edition). The connector therefore cannot be used without a paid product:
+    subscription, medium confidence since the pricing page was not read.
+
+settings:
+  - name: RABBITMQ_URL
+    default: "amqp://guest:guest@rabbitmq:5672/"
+    purpose: Broker URL, including credentials and vhost
+    reference: "src/main.py:81"
+  - name: RABBITMQ_QUEUE_NAME
+    default: opencti-connector-queue
+    purpose: Durable queue bound to the portspoof-full-state-updates exchange
+    reference: "src/main.py:87"
+  - name: PREFETCH_COUNT
+    default: "10"
+    purpose: Max unacknowledged messages delivered at once
+    reference: "src/main.py:88"
+  - name: MAX_RETRIES
+    default: "3"
+    purpose: Republish attempts for transient errors before the DLQ
+    reference: "src/main.py:89"
+  - name: PS_MAX_STRATEGIC_TARGET_RELATIONSHIPS
+    default: "10"
+    purpose: Cap on target IPs / targets relationships per ended session
+    reference: "src/constants.py:32-34"
+  - name: PORTSPOOF_ENV
+    default: production
+    purpose: Value of the env:<...> label
+    reference: "src/constants.py:23"
+  - name: PS_MAX_TARGET_IPS_GRAPH
+    default: "100"
+    purpose: Read into MAX_TARGET_IPS_FOR_GRAPH but never used
+    reference: "src/constants.py:26"
+  - name: PS_DEBUG_FULL_DUMPS
+    default: "0"
+    purpose: Log full bodies of invalid messages
+    reference: "src/main.py:100"
+
+endpoints:
+  count: 3
+  list:
+    - id: 1
+      method: "AMQP exchange_declare / queue_declare / queue_bind / basic_qos"
+      url: "{RABBITMQ_URL} exchanges portspoof-full-state-updates (fanout), opencti-connector-dlq (direct); queues {RABBITMQ_QUEUE_NAME}, opencti-connector-dlq-queue"
+      parameters:
+        - "queue arguments: x-dead-letter-exchange=opencti-connector-dlq, x-dead-letter-routing-key=failed, x-queue-mode=lazy, x-max-length=100000, x-overflow=drop-head, x-message-ttl=3600000"
+        - "DLQ arguments: x-max-length=10000, x-overflow=drop-head"
+      pagination: none
+      purpose: Topology setup on each (re)connection
+      access_pattern: auxiliary
+      called_from: ["src/main.py:308-352"]
+      response:
+        format: other
+        description: AMQP method acknowledgements; nothing is read.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: "AMQP basic_consume + basic_ack"
+      url: "{RABBITMQ_URL} queue {RABBITMQ_QUEUE_NAME}"
+      parameters: ["prefetch_count={PREFETCH_COUNT}", "manual ack"]
+      pagination: none
+      purpose: Receive the full state of a scanner session at each event (scanner_detected, scanner_update, scanner_session_ended) and ack it once imported
+      access_pattern: queue
+      called_from: ["src/main.py:518-525", "src/main.py:354-391"]
+      response:
+        format: json
+        description: |
+          One JSON object per message: the full state of one attacker session,
+          validated by FullSessionState (src/main.py:126-186). Fields read:
+          session_id, source_ip (validated IP), session_start_time,
+          last_activity_time, last_event_type, risk_score (0-1000), alert_level
+          (0-3), total_ports_seen, total_hosts_probed,
+          total_attacker_time_wasted_secs, total_session_duration_secs, sensor_id,
+          sensor_hostname, full_probed_ports (ports per scan technique),
+          full_probed_hosts (target IPs), full_detection_chain (name prefixed
+          fingerprint:/technique:/behavior:/attack:, attributes),
+          full_mitre_ttp_chain. Extra fields are allowed.
+        schema: |
+          {"session_id": "...", "source_ip": "203.0.113.5",
+           "session_start_time": "2025-01-01T00:00:00Z", "last_activity_time": "...",
+           "last_event_type": "scanner_update", "risk_score": 420.0, "alert_level": 2,
+           "total_ports_seen": 1200, "total_hosts_probed": 4,
+           "sensor_id": "...", "sensor_hostname": "...",
+           "full_probed_ports": {"syn_scan": [22, 80], "udp_port_scan": [53]},
+           "full_probed_hosts": ["10.0.0.1"],
+           "full_detection_chain": [{"name": "fingerprint:nmap", "description": "...",
+             "confidence": 0.9, "contribution": 10, "attributes": {"velocity": 120}}],
+           "full_mitre_ttp_chain": ["T1046"]}
+        existing_model: "src/main.py:126 (FullSessionState, with Detection :103 and ProbedPortsDetail :114)"
+      data_types:
+        - type: threat-actor
+          condition: "always; one per source IP, resource_level individual"
+          built_at: ["src/synchronizer.py:1166-1183"]
+        - type: ipv4-addr
+          condition: source IP and target IPs that are IPv4
+          built_at: ["src/synchronizer.py:581-586", "src/synchronizer.py:630-637"]
+        - type: ipv6-addr
+          condition: source IP and target IPs that are IPv6
+          built_at: ["src/synchronizer.py:574-579", "src/synchronizer.py:621-628"]
+        - type: network-traffic
+          condition: "up to 3 targets per session"
+          built_at: ["src/synchronizer.py:702-722"]
+        - type: indicator
+          condition: always (pattern on the source IP)
+          built_at: ["src/synchronizer.py:1378-1399"]
+        - type: observed-data
+          condition: always
+          built_at: ["src/synchronizer.py:857-871"]
+        - type: sighting
+          condition: always (of the indicator, where sighted = author identity)
+          built_at: ["src/synchronizer.py:1488-1506"]
+        - type: tool
+          condition: "fingerprint: detections"
+          built_at: ["src/synchronizer.py:265-272"]
+        - type: attack-pattern
+          condition: "technique:, behavior:, attack: detections and full_mitre_ttp_chain"
+          built_at:
+            - "src/synchronizer.py:294-301"
+            - "src/synchronizer.py:323-330"
+            - "src/synchronizer.py:352-359"
+            - "src/synchronizer.py:385-399"
+        - type: report
+          condition: last_event_type == scanner_session_ended
+          built_at: ["src/synchronizer.py:1726-1742"]
+        - type: relationship
+          condition: "related-to (threat actor -> source IP) always; targets (threat actor -> target IPs) at session end; based-on and indicates for the indicator; uses (threat actor -> tools / attack patterns)"
+          built_at:
+            - "src/synchronizer.py:1280-1291"
+            - "src/synchronizer.py:1316-1330"
+            - "src/synchronizer.py:1406-1417"
+            - "src/synchronizer.py:1424-1435"
+            - "src/synchronizer.py:416-438"
+    - id: 3
+      method: "AMQP basic_publish (retry) / basic_nack requeue=false (dead-letter)"
+      url: "{RABBITMQ_URL} default exchange, routing key {RABBITMQ_QUEUE_NAME}; DLQ opencti-connector-dlq-queue"
+      parameters: ["header x-portspoof-retry-count", "delivery_mode=2"]
+      pagination: none
+      purpose: Requeue a message after a transient error, or send it to the dead-letter queue
+      access_pattern: auxiliary
+      called_from: ["src/main.py:451-503"]
+      response:
+        format: other
+        description: No payload read.
+        schema: null
+        existing_model: null
+      data_types: []
+
+data_types:
+  - type: threat-actor
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: ipv6-addr
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: sighting
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: tool
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: attack-pattern
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: report
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: relationship
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: observed-data
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: network-traffic
+    declared: false
+    produced: true
+    endpoints: [2]
+data_types_notes: |
+  Every type declared in the manifest is built. observed-data and network-traffic
+  are built but not in the manifest (the README lists them, README.md:87-88). The
+  author identity is created through the OpenCTI API at startup
+  (src/synchronizer.py:985-990) and rebuilt in every bundle
+  (src/synchronizer.py:1612-1627) with the TLP:CLEAR marking; both are left out.
+  The threat actor uses a ThreatActorIndividual id but is a plain stix2
+  ThreatActor with resource_level "individual" (src/synchronizer.py:1152, :1166-1170).
+
+state:
+  stored: none (no helper.get_state / set_state; the read position is kept by RabbitMQ through acks)
+  references: ["src/main.py:391"]
+
+stix_data_provider:
+  cursor:
+    type: "None (the broker keeps the position); optionally an opaque marker for idempotence"
+    rationale: |
+      Messages are removed from the queue when acked, so no cursor is needed. The
+      provider must instead keep the delivery tags of the messages it returned
+      until they are imported, and ack them afterwards.
+  poll_new_ids:
+    endpoints: [1, 2]
+    id_field: "session_id + last_event_type + last_activity_time (a session sends several full-state messages), or the AMQP delivery tag"
+    next_cursor: |
+      None. poll_new_ids would drain up to N messages (basic_get or a bounded
+      consume), keep the decoded bodies in memory keyed by id and return the ids.
+  extract:
+    endpoints: []
+    description: |
+      No fetch by id exists: extract(id) returns the FullSessionState already
+      received by poll_new_ids, then the message must be acked (or nacked / sent
+      to the DLQ) once the bundle is sent.
+  native_data_model: |
+    FullSessionState (src/main.py:126) with Detection (src/main.py:103) and
+    ProbedPortsDetail (src/main.py:114), already pydantic models.
+  contract_gaps:
+    - "Push / queue model: the connector is a continuous consumer, not a scheduled poll; the generic connector must support long-running or frequent polls."
+    - "Acknowledgement must happen after the bundle is sent, which the poll_new_ids / extract contract has no hook for (an ack/commit step is needed)."
+    - extract cannot fetch anything; it can only return what poll_new_ids buffered, which is lost if the process stops before the ack (the message is then redelivered, which is acceptable).
+    - "The same session arrives several times (scanner_detected, scanner_update, scanner_session_ended), each message a full snapshot: ids must include the event, and only the last state matters."
+    - Retry counter / DLQ logic lives in the consumer and has no equivalent in the contract.
+
+documentation:
+  urls:
+    - url: https://portspoof.io
+      found_in: "README.md:5"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://sharpsec.io
+      found_in: "README.md:5"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://github.com/sharpsec-io/portspoof-opencti-connector/issues
+      found_in: "README.md:188"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://portspoof.io/pricing
+      found_in: "linked from https://portspoof.io"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No public documentation of the message format was found; the FullSessionState
+    pydantic model (src/main.py:126-186) is the only description of the payload.
+    The vendor home page does not mention RabbitMQ.
+
+open_questions:
+  - Is the message format of portspoof-full-state-updates documented and versioned by SharpSec?
+  - "Can PortSpoofPro be used without a paid license (trial, community edition)? The pricing page was not read."
+  - "The queue is declared with x-message-ttl 1 h and x-max-length 100000 drop-head (src/main.py:343-345): sessions published while the connector is down for more than an hour are silently lost. Is this intended?"
+  - "The sighting id includes first/last seen (src/synchronizer.py:1482-1487), and last_activity_time changes between scanner_update messages, so one session can create several sightings despite the comment claiming deduplication."
+  - "The indicator id depends only on the source IP (src/synchronizer.py:1379) while its description, valid_from and session labels change per session: each new session overwrites the previous one."
+  - "Unused settings: portspoof.max_bundle_size / max_target_ips / enable_auto_sync in the helper config (src/synchronizer.py:187-191) and PS_MAX_TARGET_IPS_GRAPH (src/constants.py:26); confidence is hard-coded to 85 (src/synchronizer.py:183, :1386)."
+  - Does OpenCTI import the stix2 ThreatActor with resource_level individual as Threat-Actor-Individual, matching the ThreatActorIndividual id?

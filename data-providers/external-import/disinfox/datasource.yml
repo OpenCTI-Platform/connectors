@@ -1,0 +1,205 @@
+schema_version: 4
+connector:
+  name: disinfox
+  path: external-import/disinfox
+  data_source: DISINFOX (University of Murcia / CyberDataLab disinformation threat intelligence exchange platform)
+  provider_class: DisinfoxStixDataProvider
+  summary: >-
+    Calls the incidents endpoint of a DISINFOX instance with a `newer_than`
+    timestamp and forwards the STIX 2.1 objects it returns (disinformation
+    incidents and related objects) as is to OpenCTI.
+
+manifest:
+  title: DISINFOX
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [FIMI & Disinformation]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: unknown
+      as_stated: "STIX2 Bundles ... newly added disinformation incidents / disinformation incident STIX2 bundles"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    A single GET on {DISINFOX_URL} with the query parameter `newer_than`
+    (src/external_import_connector/connector.py:81,
+    src/external_import_connector/client_api.py:23) returns the full STIX
+    objects created or modified after the date: server-side date filter
+    returning full records. No pagination is handled
+    (src/external_import_connector/client_api.py:63). No per-incident endpoint
+    in the code.
+
+client:
+  library: requests
+  library_version: "unknown (not pinned; comes transitively with pycti==7.261127.0, src/requirements.txt:1)"
+  wrapper: "src/external_import_connector/client_api.py:4"
+  retries: "none (single session.get, src/external_import_connector/client_api.py:23)"
+  timeouts: "none (no timeout argument, src/external_import_connector/client_api.py:23)"
+  rate_limiting: none
+  proxy: "none explicit (requests honours HTTP(S)_PROXY environment variables)"
+  ssl_verification: "requests default (verify=True), not configurable"
+  references: ["src/external_import_connector/client_api.py:12-37", "src/external_import_connector/client_api.py:39-78"]
+
+authentication:
+  mechanism: api_key_header
+  details: "Raw API key in the `Authorization` header (no scheme prefix), set on the requests session, src/external_import_connector/client_api.py:13-15. The key comes from the user's DISINFOX Profile page (README.md:40)."
+  secret_settings: [DISINFOX_API_KEY]
+  references: ["src/external_import_connector/client_api.py:13", "src/external_import_connector/config_variables.py:52-56"]
+
+licensing:
+  model: self_hosted
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: null
+  data_terms: "unknown (the DISINFOX software is MIT-licensed; no license is stated for the shared incident data)"
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; "retrieves data from a DISINFOX instance"; "A DISINFOX API Key is mandatory (from the Profile page at DISINFOX)"; subscription_link https://disinfo.inf.um.es/disinfox/'
+      reference: "__metadata__/connector_manifest.json:4-20"
+    - source: readme
+      statement: "Requires a reachable DISINFOX API instance (link to the open-source GitHub project) and an API key from the Profile page"
+      reference: "README.md:39-40"
+    - source: settings
+      statement: "DISINFOX_URL has no default (ChangeMe), example.env points to a local deployment http://public-api:5000/incidents; DISINFOX_API_KEY mandatory"
+      reference: "example.env:4-5"
+    - source: vendor_page
+      statement: 'Project README: open-source under the MIT License, deployed locally with Docker, public API GET /incidents with newer_than and Authorization header; no paid tier mentioned'
+      reference: https://github.com/CyberDataLab/disinfox
+    - source: vendor_page
+      statement: "Manifest subscription_link host did not resolve (DNS ENOTFOUND) when checked"
+      reference: https://disinfo.inf.um.es/disinfox/
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    DISINFOX is an open-source (MIT) platform that the user deploys; the
+    connector has no default URL and the sample configuration targets a local
+    deployment (example.env:4). No vendor license is needed: self_hosted. An
+    account on the instance is needed to obtain the API key. The manifest also
+    points to a University of Murcia hosted instance (free per license_type
+    "Free"), whose host did not resolve: if it is meant as the reference
+    source, the model would be `free` with a free account.
+
+settings:
+  - name: DISINFOX_URL
+    default: null
+    purpose: "Full URL of the incidents endpoint of a DISINFOX instance (example.env uses http://public-api:5000/incidents); called as is, no path appended"
+    reference: "src/external_import_connector/config_variables.py:46-50"
+  - name: DISINFOX_API_KEY
+    default: null
+    purpose: API key sent in the Authorization header
+    reference: "src/external_import_connector/config_variables.py:52-56"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: "none in code (PT5M in config.yml.sample, PT1H in README)"
+    purpose: Scheduler period (schedule_iso)
+    reference: "src/external_import_connector/config_variables.py:39-43"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{DISINFOX_URL}"
+      parameters:
+        - "newer_than: UTC timestamp %Y-%m-%dT%H:%M:%S.%fZ (state last_fetch, epoch on first run), src/external_import_connector/connector.py:79-81"
+      pagination: none
+      purpose: List the STIX objects of incidents created or modified since the last fetch
+      access_pattern: incremental_listing
+      called_from: ["src/external_import_connector/connector.py:81", "src/external_import_connector/client_api.py:49"]
+      response:
+        format: stix_bundle
+        description: |
+          JSON object; the connector reads only its `objects` array
+          (src/external_import_connector/client_api.py:63) and forwards every
+          object untouched in a new bundle
+          (src/external_import_connector/connector.py:86,142). Note: the DISINFOX
+          project README documents the /incidents response as an object with
+          an `incidents` array, which the code would not read (KeyError caught,
+          returns None).
+        schema: |
+          {"type": "bundle", "id": "bundle--...", "objects": [{"type": "...", "id": "...", ...}]}
+        existing_model: null
+      data_types:
+        - type: unknown
+          condition: null
+          built_at: ["src/external_import_connector/connector.py:86"]
+
+data_types:
+  - type: unknown
+    declared: true
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  Neither the manifest nor the code names STIX types: the manifest speaks of
+  "disinformation incident STIX2 bundles", and the code forwards the `objects`
+  array without looking at the types (src/external_import_connector/client_api.py:63,
+  src/external_import_connector/connector.py:86). The README entity mapping
+  (README.md:143-147) mentions incidents, actors, campaigns and indicators; the
+  DISINFOX project README example shows `intrusion-set` objects labelled
+  "incident" and "disinformation". The connector scope is the generic "stix2"
+  (src/config.yml.sample:9). The test fixture tests/fixtures/data_sample.json
+  contains no typed objects.
+
+state:
+  stored: 'last_fetch: str, UTC timestamp "%Y-%m-%dT%H:%M:%S.%fZ" taken before the request (e.g. "2026-01-02T03:04:05.000006Z"), updated only when objects were returned; last_run: str "%Y-%m-%d %H:%M:%S" (informational)'
+  references: ["src/external_import_connector/connector.py:71-85", "src/external_import_connector/connector.py:160-169"]
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The API filters on `newer_than`, a timestamp; the connector already stores
+      it as last_fetch (src/external_import_connector/connector.py:85).
+  poll_new_ids:
+    endpoints: [1]
+    id_field: "STIX `id` of each returned object (or of each incident object, grouping related objects)"
+    next_cursor: |
+      Wall-clock time taken just before the request (as today,
+      src/external_import_connector/connector.py:80), or better the max
+      `modified` of the returned objects, to avoid clock skew between the
+      connector and the DISINFOX server.
+  extract:
+    endpoints: []
+    description: |
+      The listing already returns full STIX objects: extract returns the object
+      (or incident group) cached from the poll_new_ids response. No per-id
+      endpoint exists in the code.
+  native_data_model: |
+    DisinfoxStixObject: dict of a STIX 2.1 object (or a list of objects grouped
+    by incident), passed through by the transform step.
+  contract_gaps:
+    - No per-id endpoint; extract must serve data cached by poll_new_ids.
+    - Payload is already STIX; the transform is a pass-through and the related objects of an incident are not grouped by the API.
+    - No pagination handled; a large first run (newer_than = epoch) comes in one response.
+
+documentation:
+  urls:
+    - url: https://github.com/CyberDataLab/disinfox
+      found_in: "README.md:28"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://disinfo.inf.um.es/disinfox/
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: false
+      access: unknown
+      is_api_documentation: false
+  notes: |
+    The GitHub project README has a short "Public API" section (GET /incidents,
+    `newer_than` ISO 8601, API key in the Authorization header) but no full
+    reference and nothing on pagination.
+
+open_questions:
+  - "Response shape: the code reads `objects` (src/external_import_connector/client_api.py:63) while the DISINFOX README documents an `incidents` array; which one does the API return? If `incidents`, the connector imports nothing (KeyError swallowed, src/external_import_connector/client_api.py:76-78)."
+  - Does the /incidents endpoint paginate or cap the number of results? Not handled in the code.
+  - Which STIX types does DISINFOX return (intrusion-set, incident, threat-actor, attack-pattern for DISARM TTPs, relationships...)?
+  - Is the University of Murcia hosted instance (manifest subscription_link) still available, and under which terms is its data shared?
+  - "Bug: when the request fails, _request_data returns None and get_entities then accesses response.text (src/external_import_connector/client_api.py:52), raising AttributeError caught generically; the full response body is also logged at info level."
+  - "No timeout on the HTTP call (src/external_import_connector/client_api.py:23): a hung server blocks the scheduler."

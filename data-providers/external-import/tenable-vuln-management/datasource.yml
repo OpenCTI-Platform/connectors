@@ -1,0 +1,414 @@
+schema_version: 4
+connector:
+  name: tenable-vuln-management
+  path: external-import/tenable-vuln-management
+  data_source: Tenable Vulnerability Management (formerly Tenable.io, cloud.tenable.com)
+  provider_class: TenableVulnManagementStixDataProvider
+  summary: >-
+    Exports the vulnerability findings seen or fixed since the last successful
+    run from the user's Tenable Vulnerability Management tenant, and imports
+    each affected asset as a System with its observables and each plugin as
+    Vulnerabilities (per CVE) and Software, linked by related-to / has
+    relationships.
+
+manifest:
+  title: Tenable Vulnerability Management
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Vulnerability & Exploit Awareness]
+  solution_categories: [Vulnerability & Exposure Management]
+  declared_data_types:
+    - type: vulnerability
+      as_stated: "vulnerabilities, CVEs, severity levels"
+    - type: identity
+      as_stated: "affected assets (imported as Systems, identity_class system)"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    The data comes from Tenable's asynchronous vulnerability export
+    (pytenable exports.vulns, src/tenable_vuln_management/client_api.py:188-193),
+    filtered on the server by since (findings last observed after the cursor)
+    and severity, then downloaded chunk by chunk through
+    ExportsIterator.run_threaded (src/tenable_vuln_management/connector.py:215-222).
+    Each export is a fresh, server-filtered listing returning full finding
+    records, i.e. an incremental_listing (export request + status polling +
+    chunk downloads). A second, cursor-token paged listing of the v3 findings
+    search API (client_api.py:245-344) only adds the Tenable finding id used in
+    an external reference URL: it is auxiliary. scans.list (client_api.py:141-163)
+    is defined but never called. No route returning one finding or asset by id
+    is used or defined.
+
+client:
+  library: pytenable (tenable.io.TenableIO, built on restfly / requests)
+  library_version: "pyTenable==1.5.3, restfly==1.5.1 (requirements.txt:1-2)"
+  wrapper: "src/tenable_vuln_management/client_api.py:95"
+  retries: "pytenable retries with backoff on 429: TENABLE_VULN_MANAGEMENT_API_RETRIES / _API_BACKOFF passed to TenableIO (client_api.py:108-109)"
+  timeouts: "none: TENABLE_VULN_MANAGEMENT_API_TIMEOUT is declared (settings.py:52) but never passed to TenableIO (client_api.py:104-115); pytenable default applies"
+  rate_limiting: "handled by pytenable's 429 backoff/retries; chunk processing concurrency set by TENABLE_VULN_MANAGEMENT_NUM_THREADS (connector.py:217-221)"
+  proxy: "none in the connector code (unknown whether pytenable honors HTTP(S)_PROXY environment variables)"
+  ssl_verification: "none configurable in the connector (pytenable default)"
+  references:
+    - "src/tenable_vuln_management/client_api.py:104-115"
+    - "src/tenable_vuln_management/connector.py:215-222"
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    Access key / secret key pair given to pytenable TenableIO
+    (client_api.py:104-107); pytenable sends them in the X-ApiKeys header
+    ("accessKey=...; secretKey=..."), per pytenable's own implementation, not
+    visible in the connector code. A vendor/product/build User-Agent
+    (Filigran / OpenCTI / pycti version) is set following Tenable's
+    integration guidelines (client_api.py:110-114).
+  secret_settings: [TENABLE_VULN_MANAGEMENT_API_ACCESS_KEY, TENABLE_VULN_MANAGEMENT_API_SECRET_KEY]
+  references:
+    - "src/tenable_vuln_management/settings.py:46-51"
+    - "src/tenable_vuln_management/client_api.py:104-107"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "Tenable Vulnerability Management, cloud SaaS licensed per asset (from $3,500/year for 100 assets per the vendor page); a time-limited free trial exists but no free tier"
+  data_terms: "the user's own vulnerability scan data held in a vendor-hosted tenant; no data license stated"
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"; subscription_link null'
+      reference: "__metadata__/connector_manifest.json:13,20"
+    - source: readme
+      statement: '"Tenable Vulnerability Management API access (API key required)"'
+      reference: "README.md:37"
+    - source: settings
+      statement: "API base URL defaults to https://cloud.tenable.com; API access and secret keys are required"
+      reference: "src/tenable_vuln_management/settings.py:42-51"
+    - source: vendor_page
+      statement: '"a modern, cloud-based vulnerability management platform"; no free tier, free trial at tenable.com/try; pricing from $3,500/year for 100 assets'
+      reference: "https://www.tenable.com/products/vulnerability-management"
+  pricing_url: https://www.tenable.com/products/tenable-one/pricing
+  terms_url: null
+  rationale: |
+    The source is Tenable's vendor-hosted SaaS (default base URL
+    https://cloud.tenable.com, settings.py:42-45), only usable with a paid
+    Tenable Vulnerability Management license (manifest "Commercial", vendor page
+    pricing per asset). The free trial is time-limited and not a free tier.
+    Although the data is the user's own scan results, access requires the paid
+    vendor service, hence subscription rather than self_hosted.
+
+settings:
+  - name: TENABLE_VULN_MANAGEMENT_API_BASE_URL
+    default: https://cloud.tenable.com
+    purpose: "Base URL of the Tenable API (deprecated alias TIO_API_BASE_URL, settings.py:93-96)"
+    reference: "src/tenable_vuln_management/settings.py:42"
+  - name: TENABLE_VULN_MANAGEMENT_API_ACCESS_KEY
+    default: null
+    purpose: API access key (secret, required)
+    reference: "src/tenable_vuln_management/settings.py:46"
+  - name: TENABLE_VULN_MANAGEMENT_API_SECRET_KEY
+    default: null
+    purpose: API secret key (secret, required)
+    reference: "src/tenable_vuln_management/settings.py:49"
+  - name: TENABLE_VULN_MANAGEMENT_API_TIMEOUT
+    default: 30
+    purpose: Request timeout in seconds (declared but never used)
+    reference: "src/tenable_vuln_management/settings.py:52"
+  - name: TENABLE_VULN_MANAGEMENT_API_BACKOFF
+    default: 1
+    purpose: Backoff in seconds after a 429 response
+    reference: "src/tenable_vuln_management/settings.py:56"
+  - name: TENABLE_VULN_MANAGEMENT_API_RETRIES
+    default: 5
+    purpose: Number of retries
+    reference: "src/tenable_vuln_management/settings.py:60"
+  - name: TENABLE_VULN_MANAGEMENT_EXPORT_SINCE
+    default: "1970-01-01T00:00:00+00"
+    purpose: "Start date of the first export; replaced by the state after the first successful run (connector.py:87-99)"
+    reference: "src/tenable_vuln_management/settings.py:64"
+  - name: TENABLE_VULN_MANAGEMENT_MIN_SEVERITY
+    default: low
+    purpose: "Minimum severity (info|low|medium|high|critical; plain str, not validated), sent as the severity filter of the export and of the v3 search (client_api.py:190-192, 311-317)"
+    reference: "src/tenable_vuln_management/settings.py:68"
+  - name: TENABLE_VULN_MANAGEMENT_MARKING_DEFINITION
+    default: "TLP:CLEAR"
+    purpose: TLP marking applied to every object
+    reference: "src/tenable_vuln_management/settings.py:72"
+  - name: TENABLE_VULN_MANAGEMENT_NUM_THREADS
+    default: 1
+    purpose: Number of threads processing export chunks
+    reference: "src/tenable_vuln_management/settings.py:76"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between two runs
+    reference: "src/tenable_vuln_management/settings.py:31"
+
+endpoints:
+  count: 4
+  list:
+    - id: 1
+      method: POST
+      url: "{TENABLE_VULN_MANAGEMENT_API_BASE_URL}/vulns/export (pytenable exports.vulns)"
+      parameters:
+        - "since=<cursor epoch seconds> (findings last observed in any state after this timestamp)"
+        - "severity=[<min_severity> and above]"
+        - "num_assets (pytenable default, 500 per chunk per pytenable docs)"
+      pagination: other
+      purpose: Request an asynchronous export of the vulnerability findings since the cursor
+      access_pattern: incremental_listing
+      called_from: ["src/tenable_vuln_management/client_api.py:188-193"]
+      response:
+        format: json
+        description: |
+          {"export_uuid": "..."}; handled by pytenable, which returns an
+          ExportsIterator wrapping the export (endpoints 2 and 3).
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{TENABLE_VULN_MANAGEMENT_API_BASE_URL}/vulns/export/{export_uuid}/status (pytenable ExportsIterator)"
+      parameters: []
+      pagination: none
+      purpose: Poll the export status and get the list of available chunk ids
+      access_pattern: auxiliary
+      called_from: ["src/tenable_vuln_management/connector.py:215-222"]
+      response:
+        format: json
+        description: |
+          Export status and chunks_available; read only by pytenable.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 3
+      method: GET
+      url: "{TENABLE_VULN_MANAGEMENT_API_BASE_URL}/vulns/export/{export_uuid}/chunks/{chunk_id} (pytenable ExportsIterator.run_threaded)"
+      parameters: []
+      pagination: other
+      purpose: Download one chunk of findings; each chunk is processed by Connector._process in a thread
+      access_pattern: incremental_listing
+      called_from: ["src/tenable_vuln_management/connector.py:215-222", "src/tenable_vuln_management/connector.py:113-204"]
+      response:
+        format: json
+        description: |
+          JSON array of vulnerability findings, each with asset (uuid, hostname,
+          fqdn, ipv4, ipv6, mac_address, operating_system, network_id...),
+          plugin (id, name, cve, cpe, description, cvss3_base_score,
+          cvss3_vector, publication_date, modification_date...), port, scan,
+          severity*, first_found, last_found, last_fixed, state, indexed,
+          source, output. Empty dicts/lists are turned into None and the item
+          is validated with pydantic (extra fields only warned)
+          (src/tenable_vuln_management/models/tenable.py:371-406). Chunks
+          expire 24 hours after creation (vendor API reference).
+        schema: null
+        existing_model: "src/tenable_vuln_management/models/tenable.py:330"
+      data_types:
+        - type: identity
+          condition: "always (System from asset.hostname, identity_class system)"
+          built_at: ["src/tenable_vuln_management/converter_to_stix.py:167-172", "src/tenable_vuln_management/models/opencti.py:144"]
+        - type: ipv4-addr
+          condition: "when asset.ipv4 is set"
+          built_at: ["src/tenable_vuln_management/converter_to_stix.py:191-213", "src/tenable_vuln_management/models/opencti.py:209-210"]
+        - type: ipv6-addr
+          condition: "when asset.ipv6 is set"
+          built_at: ["src/tenable_vuln_management/converter_to_stix.py:191-213", "src/tenable_vuln_management/models/opencti.py:209-210"]
+        - type: hostname
+          condition: "always (asset.hostname), custom OpenCTI observable"
+          built_at: ["src/tenable_vuln_management/converter_to_stix.py:215-220", "src/tenable_vuln_management/models/opencti.py:262"]
+        - type: mac-addr
+          condition: "when asset.mac_address is set"
+          built_at: ["src/tenable_vuln_management/converter_to_stix.py:174-189", "src/tenable_vuln_management/models/opencti.py:188"]
+        - type: domain-name
+          condition: "when asset.fqdn is a valid domain"
+          built_at: ["src/tenable_vuln_management/converter_to_stix.py:234-263", "src/tenable_vuln_management/models/opencti.py:247"]
+        - type: software
+          condition: "one per asset operating system, and one per plugin cpe: URI"
+          built_at: ["src/tenable_vuln_management/converter_to_stix.py:222-232", "src/tenable_vuln_management/converter_to_stix.py:302-342", "src/tenable_vuln_management/models/opencti.py:283", "src/tenable_vuln_management/models/opencti.py:302"]
+        - type: vulnerability
+          condition: "one per plugin CVE, or one named after the plugin when it has no CVE"
+          built_at: ["src/tenable_vuln_management/converter_to_stix.py:344-385", "src/tenable_vuln_management/models/opencti.py:396"]
+        - type: relationship
+          condition: "related-to System -> observables; has Software -> Vulnerability; has System -> Vulnerability (stop_time = last_found when state is fixed)"
+          built_at: ["src/tenable_vuln_management/converter_to_stix.py:281-295", "src/tenable_vuln_management/converter_to_stix.py:391-406", "src/tenable_vuln_management/converter_to_stix.py:432-459", "src/tenable_vuln_management/models/opencti.py:482", "src/tenable_vuln_management/models/opencti.py:505"]
+    - id: 4
+      method: POST
+      url: "{TENABLE_VULN_MANAGEMENT_API_BASE_URL}/api/v3/findings/vulnerabilities/host/search"
+      parameters:
+        - "filter: {and: [<since filter: (state in ACTIVE,RESURFACED and last_seen > since) or (state FIXED and last_fixed > since)>, {property: severity, operator: eq, value: [<severity indexes>]}]}"
+        - "fields: [id, asset.id, definition.id]"
+        - "limit: 200 (first page); then {next: <token>} only"
+      pagination: cursor_token
+      purpose: "List the Tenable finding ids, joined to the export items on (asset.uuid, plugin.id) to build the finding detail URL in the System -> Vulnerability external reference"
+      access_pattern: auxiliary
+      called_from: ["src/tenable_vuln_management/client_api.py:269-281", "src/tenable_vuln_management/client_api.py:297-344", "src/tenable_vuln_management/connector.py:145-149"]
+      response:
+        format: json
+        description: |
+          {"findings": [{"id": ..., "asset": {"id": ...}, "definition": {"id": ...}}],
+           "pagination": {"next": "<token>"}}; flattened to
+          {id, asset.id, definition.id} (client_api.py:337-344) and joined in
+          VulnerabilityFinding.from_api_response_body (models/tenable.py:394-405).
+        schema: |
+          {"findings": [{"id": "string", "asset": {"id": "string"}, "definition": {"id": "integer"}}],
+           "pagination": {"next": "string|null"}}
+        existing_model: null
+      data_types: []
+
+data_types:
+  - type: vulnerability
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: identity
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: software
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: ipv6-addr
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: hostname
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: mac-addr
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [3]
+data_types_notes: |
+  The manifest declares vulnerabilities / CVEs / severity levels and "affected
+  assets"; assets are built as Systems (stix2.Identity, identity_class system,
+  models/opencti.py:143-162), counted as identity. Not declared: software
+  (operating systems and plugin CPEs), ipv4-addr, ipv6-addr, mac-addr,
+  domain-name, the hostname custom observable (pycti CustomObservableHostname,
+  models/opencti.py:262) and the related-to / has relationships. The author
+  identity is added to each finding's objects (converter_to_stix.py:463) and is
+  left out here. The TLP marking definition object itself is not added to the
+  bundle (only its id is referenced, converter_to_stix.py:151-153).
+
+state:
+  stored: |
+    {"last_run_start_datetime": "<ISO-8601 UTC>",
+     "last_successful_run_start_datetime": "<ISO-8601 UTC>"}.
+    last_run_start_datetime is set at the start of each run and copied to
+    last_successful_run_start_datetime when every chunk job succeeds; the latter
+    replaces TENABLE_VULN_MANAGEMENT_EXPORT_SINCE as the since of the next export.
+  references:
+    - "src/tenable_vuln_management/connector.py:78-99"
+    - "src/tenable_vuln_management/connector.py:238-249"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The export and the v3 search are both filtered on a since datetime; the
+      current state already stores the start datetime of the last successful run.
+  poll_new_ids:
+    endpoints: [1, 2, 3, 4]
+    id_field: "finding: (asset.uuid, plugin.id), or the v3 finding id when joined"
+    next_cursor: |
+      Start datetime of the current poll (taken before requesting the export,
+      as connector.py:78-86 does), committed only when all chunks succeed.
+  extract:
+    endpoints: []
+    description: |
+      The export chunks already hold the full finding records (asset + plugin +
+      scan + state). No per-finding or per-asset lookup is used; extract would
+      return the record kept from the poll (or a batch of records per chunk).
+  native_data_model: |
+    VulnerabilityFinding (src/tenable_vuln_management/models/tenable.py:330),
+    with nested Asset (:259), Plugin (:138), Port (:298), Scan (:312) and the
+    optional finding_id joined from endpoint 4.
+  contract_gaps:
+    - "No lookup by id: the export returns full records in chunks, so poll_new_ids would have to download the whole export and extract only returns cached records; chunks expire after 24 hours."
+    - "The export is asynchronous (request, status polling, chunk download) and its threading is driven by pytenable's ExportsIterator.run_threaded, which does not map to a per-id loop."
+    - "The finding id needed for the external reference comes from a separate, sequential cursor-token listing (endpoint 4) joined on (asset.uuid, plugin.id)."
+    - "A run is marked successful only if all chunks succeed; there is no per-chunk or per-finding cursor."
+
+documentation:
+  urls:
+    - url: https://docs.tenable.com/vulnerability-management.htm
+      found_in: "README.md:9"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://developer.tenable.com/reference/exports-vulns-download-chunk
+      found_in: "README.md:200"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://developer.tenable.com/docs/tenableio-integrations
+      found_in: "src/tenable_vuln_management/client_api.py:111"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://developer.tenable.com/reference/scans-list
+      found_in: "src/tenable_vuln_management/client_api.py:153"
+      reachable: not_checked
+      access: public
+      is_api_documentation: true
+    - url: https://www.tenable.com/plugins/nessus/families
+      found_in: "src/tenable_vuln_management/client_api.py:183"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: "https://community.tenable.com/s/article/Nessus-Plugin-Types-and-Categories?language=en_US"
+      found_in: "src/tenable_vuln_management/client_api.py:184"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+    - url: https://docs.tenable.com/vulnerability-management/Content/Settings/Tagging/Tags.htm
+      found_in: "src/tenable_vuln_management/client_api.py:185"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://community.tenable.com/s/article/since-filter-changes-for-Tenable-io-vulns-exports-API
+      found_in: "src/tenable_vuln_management/client_api.py:205"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+    - url: "https://cloud.tenable.com/tio/app.html#/findings/host-vulnerabilities"
+      found_in: "src/tenable_vuln_management/client_api.py:264"
+      reachable: not_checked
+      access: login
+      is_api_documentation: false
+    - url: "https://pytenable.readthedocs.io/en/stable/api/io/exports.html#tenable.io.exports.iterator.ExportsIterator"
+      found_in: "src/tenable_vuln_management/connector.py:137"
+      reachable: true
+      access: public
+      is_api_documentation: true
+  notes: |
+    The exports API reference (developer.tenable.com) states that chunks can be
+    downloaded for up to 24 hours after creation. pytenable's docs list the
+    export routes (request, status, download chunk, cancel) and the since,
+    severity and num_assets (default 500) parameters.
+
+open_questions:
+  - "Bug: in Connector._process (connector.py:145-149) `self._metadata = get_finding_ids(...) if self._metadata is None else None` resets the metadata to None on every other chunk, so finding ids are refetched for odd chunks and missing (metadata=[]) for even chunks; it is also shared across threads without a lock."
+  - "Bug: TENABLE_VULN_MANAGEMENT_API_TIMEOUT is never passed to TenableIO (client_api.py:104-115)."
+  - "Bug: _since_filter_api_v3 converts the since timestamp with datetime.fromtimestamp (local time) and appends 'Z' (client_api.py:209-212): the v3 filter is shifted when the container is not in UTC."
+  - "@safe_call returns None on error (client_api.py:125-139): a failed export request makes `.run_threaded` raise AttributeError, only caught by the generic handler of process_message."
+  - "Is there a vendor route to read one finding (or one asset with its findings) by id that could back extract, instead of the bulk export?"
+  - "Exact routes and payloads used by pytenable 1.5.3 for endpoints 1-3 (and num_assets default) should be confirmed against the vendor reference."
+  - "scans.list (client_api.py:141-163) is defined but never called; keep or drop in the rewrite?"

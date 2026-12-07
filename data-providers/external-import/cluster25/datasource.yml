@@ -1,0 +1,234 @@
+schema_version: 4
+connector:
+  name: cluster25
+  path: external-import/cluster25
+  data_source: Cluster25 (C25) Intelligence platform API v1
+  provider_class: Cluster25StixDataProvider
+  summary: >-
+    Gets a JWT from the Cluster25 API with a client id / secret, then exports the
+    indicators of the configured types created since a start date as a STIX 2.1
+    bundle, which is forwarded as is to OpenCTI.
+
+manifest:
+  title: Cluster25
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: "import indicators from the C25 platform (... able to import indicators only)"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    GET {CLUSTER25_BASE_URL}/export/indicators is filtered on the server by a
+    "start" date and by indicator "types" and returns full records as a STIX
+    bundle (src/cluster25/core.py:142-168). That is an incremental listing, without
+    any pagination in the code. No endpoint returning one indicator by id is used
+    or defined.
+
+client:
+  library: requests
+  library_version: unknown
+  wrapper: null
+  retries: "none; a non-200 response logs an error and calls sys.exit(1) (src/cluster25/core.py:133-138, src/cluster25/core.py:161-166)"
+  timeouts: "none (no timeout passed, src/cluster25/core.py:131, src/cluster25/core.py:157)"
+  rate_limiting: none
+  proxy: "none in code (requests honours HTTP(S)_PROXY environment variables by default)"
+  ssl_verification: "default (verify=True), not configurable"
+  references:
+    - "src/cluster25/core.py:131"
+    - "src/cluster25/core.py:157-159"
+
+authentication:
+  mechanism: bearer
+  details: |
+    POST {CLUSTER25_BASE_URL}/token with JSON body {client_id, client_secret}; the
+    token is read from data.token (src/cluster25/core.py:129-140) and sent as
+    "Authorization: Bearer <token>" (src/cluster25/core.py:151). A new token is
+    requested at start (src/cluster25/core.py:175) and, in practice, at every loop
+    iteration, since the refresh condition "timestamp > last_token_timestamp" is
+    almost always true (src/cluster25/core.py:184-186).
+  secret_settings: [CLUSTER25_CLIENT_ID, CLUSTER25_CLIENT_SECRET]
+  references:
+    - "src/cluster25/core.py:50-51"
+    - "src/cluster25/core.py:129-140"
+    - "src/cluster25/core.py:151"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "Cluster25 intelligence platform access; CLIENT_ID / CLIENT_SECRET provided by the C25 team"
+  data_terms: "unknown (results are filtered by the user's TLP, manifest description)"
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: manifest
+      statement: "you need a valid pair of CLIENT_ID and CLIENT_SECRET provided by the C25 team; results are filtered by the user's TLP"
+      reference: "__metadata__/connector_manifest.json:4"
+    - source: readme
+      statement: "API Access: Contact the Cluster25 team to obtain CLIENT_ID and CLIENT_SECRET"
+      reference: "README.md:214"
+    - source: settings
+      statement: "CLUSTER25_CLIENT_ID and CLUSTER25_CLIENT_SECRET are mandatory"
+      reference: "src/cluster25/core.py:50-51"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest says Commercial and both the manifest and the README say the
+    credentials are delivered by the Cluster25 team; no free tier or public
+    registration is mentioned anywhere. No vendor page is linked from the connector.
+
+settings:
+  - name: CLUSTER25_BASE_URL
+    default: "none in code (README.md:67 and config.yml.sample give https://api.intelligence.cluster25.io/api/v1)"
+    purpose: API base URL (public or private C25 instance)
+    reference: "src/cluster25/core.py:47-49"
+  - name: CLUSTER25_CLIENT_ID
+    default: null
+    purpose: Client id for the token request (secret)
+    reference: "src/cluster25/core.py:50"
+  - name: CLUSTER25_CLIENT_SECRET
+    default: null
+    purpose: Client secret for the token request (secret)
+    reference: "src/cluster25/core.py:51"
+  - name: CLUSTER25_INDICATOR_TYPES
+    default: "ipv4,domain,md5,sha1,sha256,url,email,ipv6,filename (intended fallback, src/cluster25/core.py:27-37)"
+    purpose: "Value of the 'types' query parameter of the export"
+    reference: "src/cluster25/core.py:61-64"
+  - name: CLUSTER25_INTERVAL_SEC
+    default: 600
+    purpose: "Run interval in seconds; also the width of the export window (start = now - interval)"
+    reference: "src/cluster25/core.py:53-56"
+  - name: CONNECTOR_SCOPE
+    default: null
+    purpose: Passed as entities_types to send_stix2_bundle (filters the forwarded types)
+    reference: "src/cluster25/core.py:213"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: POST
+      url: "{CLUSTER25_BASE_URL}/token"
+      parameters: [client_id (JSON body), client_secret (JSON body)]
+      pagination: none
+      purpose: Obtain a bearer token
+      access_pattern: auxiliary
+      called_from: ["src/cluster25/core.py:131", "src/cluster25/core.py:175", "src/cluster25/core.py:185"]
+      response:
+        format: json
+        description: |
+          Only data.token is read (src/cluster25/core.py:140).
+        schema: |
+          {"data": {"token": "string"}}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{CLUSTER25_BASE_URL}/export/indicators"
+      parameters:
+        - "export_format=stix2"
+        - "types={CLUSTER25_INDICATOR_TYPES} (list, repeated query parameter)"
+        - "start=<ISO 8601 datetime, local timezone> = now - CLUSTER25_INTERVAL_SEC"
+        - "include_info=True"
+      pagination: none
+      purpose: Export the indicators created / updated since 'start' as a STIX bundle
+      access_pattern: incremental_listing
+      called_from: ["src/cluster25/core.py:157-159", "src/cluster25/core.py:205"]
+      response:
+        format: stix_bundle
+        description: |
+          A STIX 2.1 bundle; the code only checks for the "objects" key and counts
+          them (src/cluster25/core.py:207-210), then forwards the whole bundle
+          (src/cluster25/core.py:211-215). The meaning of "start" (creation or
+          modification date) and of include_info is not documented in the code.
+        schema: |
+          {"type": "bundle", "id": "bundle--...", "objects": [...]}
+        existing_model: null
+      data_types:
+        - type: indicator
+          condition: "types selected by CLUSTER25_INDICATOR_TYPES; forwarded objects also filtered by CONNECTOR_SCOPE"
+          built_at: ["src/cluster25/core.py:212"]
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [2]
+data_types_notes: |
+  The bundle is forwarded as is (src/cluster25/core.py:211-215): the code never
+  looks at the object types. "indicator" is listed as produced on the basis of the
+  manifest and the README entity mapping (README.md:160-172), not of code that
+  builds it. include_info=True (src/cluster25/core.py:149) may add other objects
+  (observables, relationships, identities...) to the bundle: unknown. The
+  manifest says observables and threat actors are not imported yet.
+
+state:
+  stored: |
+    {"last_run": <unix timestamp int>} (src/cluster25/core.py:217-221). It only
+    decides whether a run is due (src/cluster25/core.py:119-124); it is not used as
+    the export start date.
+  references:
+    - "src/cluster25/core.py:26"
+    - "src/cluster25/core.py:193-194"
+    - "src/cluster25/core.py:217-221"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The export is filtered by a 'start' datetime; the cursor should be the end
+      of the previous window (time of the previous request), instead of today's
+      "now - interval" which loses data whenever a run is late or the connector
+      is down.
+  poll_new_ids:
+    endpoints: [1, 2]
+    id_field: "id of each STIX object of the bundle (indicator--...)"
+    next_cursor: |
+      Time the request was sent (taken before the call), or the max of the
+      indicators' modified / created dates if the server filters on them.
+  extract:
+    endpoints: []
+    description: |
+      No per-id endpoint: extract returns the STIX object already obtained from
+      the export, kept by poll_new_ids.
+  native_data_model: |
+    Cluster25StixObject: the STIX 2.1 object dict (mainly indicator) taken from the
+    exported bundle, or the whole bundle for one window if the provider keeps
+    window granularity.
+  contract_gaps:
+    - "No lookup by id: the listing returns the full objects, so poll_new_ids must cache them for extract (or the id is the time window)."
+    - "No pagination in the code: an export over a long window (first run, long downtime) may be truncated or very large; unknown server behaviour."
+    - "The payload is a STIX bundle forwarded as is; the transform is a pass-through."
+
+documentation:
+  urls:
+    - url: https://github.com/CorraMatte
+      found_in: "README.md:218"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No API documentation is referenced. The default API base URL
+    (https://api.intelligence.cluster25.io/api/v1) is an endpoint and was not fetched.
+
+open_questions:
+  - "Does 'start' filter on creation or modification date, and is there an 'end' parameter or a page size limit on /export/indicators?"
+  - "Which objects does include_info=True add to the bundle (observables, relationships, threat actors, identities)?"
+  - "Token lifetime: the token is re-requested at almost every loop iteration (src/cluster25/core.py:184); is there an expiry field to use instead?"
+  - "Bug: the export start is now - CLUSTER25_INTERVAL_SEC (src/cluster25/core.py:205), not the stored last_run; any delay or downtime loses indicators. Also the loop sleeps 600 s after a run (src/cluster25/core.py:180, src/cluster25/core.py:244), so with CLUSTER25_INTERVAL_SEC < 600 the windows leave gaps."
+  - "Bug: when CLUSTER25_INDICATOR_TYPES is unset, get_config_variable returns None and None.split(',') raises (src/cluster25/core.py:92-94), so the fallback to all types (src/cluster25/core.py:63) is never reached."
+  - "Bug: CLUSTER25_BASE_URL has no default in code although the README documents one (README.md:67); unset, the URL becomes 'None/token'."
+  - "Errors: sys.exit(1) inside the try is caught and turned into sys.exit(0) (src/cluster25/core.py:235-237); any other exception crashes the loop; the work is never closed on error."
+  - "requests and PyYAML are not pinned in requirements.txt (transitive via pycti); versions unknown."

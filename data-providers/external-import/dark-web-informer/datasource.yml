@@ -1,0 +1,351 @@
+schema_version: 4
+connector:
+  name: dark-web-informer
+  path: external-import/dark-web-informer
+  data_source: Dark Web Informer API (api.darkwebinformer.com)
+  provider_class: DarkWebInformerStixDataProvider
+  summary: >-
+    Downloads the prebuilt STIX 2.1 bundles Dark Web Informer publishes (threat feed
+    alerts, ransomware victims, IOCs) and forwards them as is, keeping only the
+    objects changed since a per-source timestamp cursor plus what they reference,
+    with an author and a TLP marking added where missing.
+
+manifest:
+  title: Dark Web Informer
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases:
+    - Brand, Digital Risk & Underground Exposure
+    - Adversary & Campaign Insights
+  solution_categories:
+    - Threat Intelligence Feed
+    - Digital Risk Protection
+  declared_data_types:
+    - type: unknown
+      as_stated: "threat-feed alerts (alerts on data leaks, breaches, and threat-actor activity)"
+    - type: indicator
+      as_stated: "indicators of compromise"
+    - type: unknown
+      as_stated: "ransomware victim intelligence"
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    Each configured source bundle is downloaded in full on every run
+    (CONNECTOR_DURATION_PERIOD, default PT6H, src/connector/settings.py:32-36;
+    src/connector/connector.py:336-337). The vendor regenerates the exports every 30
+    minutes (README.md:72,161). The code uses no ETag, Last-Modified or status call;
+    what is new is computed on the client from the objects' `modified`/`created`
+    timestamps against a per-source cursor (src/connector/connector.py:345-361,
+    159-186). The vendor page lists a /api/stix/status endpoint reporting export
+    generation status, not used by the code, which could tell whether an export
+    changed. Payload size: "the bundles are large" (README.md:161-162), exact size
+    unknown. The preview endpoint returns at most `limit` source records per dataset.
+  rationale: |
+    The bulk endpoints /api/stix/export*.json (src/dark_web_informer_client/api_client.py:22-27,84-90)
+    return a full snapshot with no server-side "since" filter ("DWI only publishes
+    full snapshots", src/connector/connector.py:9-12): flat_file. The preview endpoint
+    /api/stix.json (src/dark_web_informer_client/api_client.py:92-97) takes only
+    `source` and `limit`, no date or cursor: also flat_file (a bounded window). No
+    endpoint returns one object by id.
+
+client:
+  library: requests
+  library_version: "requests>=2.32,<3.0.0 (src/requirements.txt:3)"
+  wrapper: "src/dark_web_informer_client/api_client.py:30 (DarkWebInformerClient)"
+  retries: "on HTTP 429 only, up to 5 retries (recursive), waiting Retry-After, else RateLimit-Reset, else 60s, plus 1s (src/dark_web_informer_client/api_client.py:18-19,68-80); other errors raise immediately (src/dark_web_informer_client/api_client.py:81)"
+  timeouts: "300s (src/dark_web_informer_client/api_client.py:38,65-67)"
+  rate_limiting: "none proactive; 429 backoff only. Vendor limits: 5 req/min per key, 2/min for exports, 150 calls per UTC day (README.md:159-162; vendor page)"
+  proxy: none
+  ssl_verification: "default (enabled), not configurable"
+  references:
+    - "src/dark_web_informer_client/api_client.py:44"
+    - "src/dark_web_informer_client/api_client.py:64-82"
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    Every request carries X-API-Key (the key) and a single-use X-Nonce
+    "<epoch seconds>:<token_urlsafe(8)>" valid in a 120s window, plus
+    Accept: application/json (src/dark_web_informer_client/api_client.py:46-56;
+    README.md:156-157). No HMAC.
+  secret_settings: [DARK_WEB_INFORMER_API_KEY]
+  references:
+    - "src/connector/settings.py:47-50"
+    - "src/dark_web_informer_client/api_client.py:51-56"
+    - "src/connector/connector.py:121-125"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "API access $3,000/year (365 days, no trial); higher daily quotas and extra API keys are paid add-ons"
+  data_terms: |
+    Internal use within a single organization only; the data may not be resold,
+    republished or shared with third parties; client-facing (MSSP) use,
+    redistribution or third-party product integration need a separate license.
+    The bundles carry a Dark Web Informer copyright marking (README.md:132-133).
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"; subscription_link https://darkwebinformer.com/api-details/'
+      reference: "__metadata__/connector_manifest.json:15,22"
+    - source: readme
+      statement: "A Dark Web Informer API key is required; default tier 5 req/min and 150 calls per UTC day"
+      reference: "README.md:48,159-162"
+    - source: settings
+      statement: "DARK_WEB_INFORMER_API_KEY is required (no default)"
+      reference: "src/connector/settings.py:47-50"
+    - source: vendor_page
+      statement: 'API access $3,000/year, "No trials or promotional pricing"; standard license covers internal use within a single organization; data "may not be resold, republished, or shared with third parties outside your organization"'
+      reference: https://darkwebinformer.com/api-details/
+  pricing_url: https://darkwebinformer.com/api-details/
+  terms_url: https://darkwebinformer.com/api-details/
+  rationale: |
+    Manifest, README, settings and vendor page agree: API access is paid only, with
+    no free tier or trial. The vendor's terms restrict use to the subscribing
+    organization, which matters for OpenCTI deployments shared with clients.
+
+settings:
+  - name: DARK_WEB_INFORMER_BASE_URL
+    default: https://api.darkwebinformer.com
+    purpose: API base URL
+    reference: "src/connector/settings.py:42-46"
+  - name: DARK_WEB_INFORMER_API_KEY
+    default: null
+    purpose: API key sent as X-API-Key (required)
+    reference: "src/connector/settings.py:47-50"
+  - name: DARK_WEB_INFORMER_SOURCES
+    default: "feed,ransomware,iocs"
+    purpose: "Bundles to fetch, one call each: feed, ransomware, iocs or all"
+    reference: "src/connector/settings.py:51-55, src/connector/connector.py:126,336"
+  - name: DARK_WEB_INFORMER_USE_PREVIEW_ENDPOINT
+    default: "false"
+    purpose: Use /api/stix.json (on-demand, limited) instead of the bulk exports
+    reference: "src/connector/settings.py:56-59, src/connector/connector.py:316-319"
+  - name: DARK_WEB_INFORMER_PREVIEW_LIMIT
+    default: "5000"
+    purpose: limit query parameter of the preview endpoint (max 5000, not validated)
+    reference: "src/connector/settings.py:60-64"
+  - name: DARK_WEB_INFORMER_TLP_LEVEL
+    default: amber+strict
+    purpose: TLP marking added to objects without one (transform only)
+    reference: "src/connector/settings.py:65-69, src/connector/connector.py:135,277-278"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT6H
+    purpose: Interval between two runs
+    reference: "src/connector/settings.py:32-36, src/connector/connector.py:409-413"
+
+endpoints:
+  count: 5
+  list:
+    - id: 1
+      method: GET
+      url: "{DARK_WEB_INFORMER_BASE_URL}/api/stix/export_feed.json"
+      parameters: []
+      pagination: none
+      purpose: "Prebuilt STIX bundle of the threat feed alerts (source \"feed\")"
+      access_pattern: flat_file
+      called_from: ["src/dark_web_informer_client/api_client.py:24,84-90", "src/connector/connector.py:316-319,337"]
+      response:
+        format: stix_bundle
+        description: |
+          STIX 2.1 bundle {"type": "bundle", "objects": [...]}. The connector reads
+          `objects` (src/connector/connector.py:142-146), each object's `id`, `type`,
+          `modified`/`created` (cursor, src/connector/connector.py:91-96,149-156),
+          `*_ref`/`*_refs` (reference closure, src/connector/connector.py:99-107),
+          `created_by_ref`/`x_opencti_created_by_ref` (author detection,
+          src/connector/connector.py:188-211), `object_marking_refs` and
+          `external_references` (screenshot references whose source_name starts with
+          "dwi-screenshot" are removed, src/connector/connector.py:75,213-234).
+          Objects are otherwise forwarded as is.
+        schema: |
+          {"type": "bundle", "id": "bundle--...", "objects": [
+            {"type": "identity", "id": "identity--...", "name": "Dark Web Informer"},
+            {"type": "report", "id": "report--...", "created": "...", "modified": "...",
+             "created_by_ref": "identity--...", "object_refs": ["..."],
+             "external_references": [{"source_name": "dwi-screenshot", "url": "..."}]}]}
+        existing_model: null
+      data_types:
+        - type: unknown
+          condition: "DARK_WEB_INFORMER_SOURCES contains feed"
+          built_at: ["src/connector/connector.py:370-372 (forwarded as is)"]
+    - id: 2
+      method: GET
+      url: "{DARK_WEB_INFORMER_BASE_URL}/api/stix/export_ransomware.json"
+      parameters: []
+      pagination: none
+      purpose: "Prebuilt STIX bundle of the ransomware victims (source \"ransomware\")"
+      access_pattern: flat_file
+      called_from: ["src/dark_web_informer_client/api_client.py:25,84-90", "src/connector/connector.py:316-319,337"]
+      response:
+        format: stix_bundle
+        description: |
+          Same structure and same fields read as endpoint 1.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: unknown
+          condition: "DARK_WEB_INFORMER_SOURCES contains ransomware"
+          built_at: ["src/connector/connector.py:370-372 (forwarded as is)"]
+    - id: 3
+      method: GET
+      url: "{DARK_WEB_INFORMER_BASE_URL}/api/stix/export_iocs.json"
+      parameters: []
+      pagination: none
+      purpose: "Prebuilt STIX bundle of the IOCs (source \"iocs\")"
+      access_pattern: flat_file
+      called_from: ["src/dark_web_informer_client/api_client.py:26,84-90", "src/connector/connector.py:316-319,337"]
+      response:
+        format: stix_bundle
+        description: |
+          Same structure and same fields read as endpoint 1.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: unknown
+          condition: "DARK_WEB_INFORMER_SOURCES contains iocs"
+          built_at: ["src/connector/connector.py:370-372 (forwarded as is)"]
+    - id: 4
+      method: GET
+      url: "{DARK_WEB_INFORMER_BASE_URL}/api/stix/export.json"
+      parameters: []
+      pagination: none
+      purpose: "Combined prebuilt bundle of feed, ransomware and iocs (source \"all\")"
+      access_pattern: flat_file
+      called_from: ["src/dark_web_informer_client/api_client.py:23,84-90", "src/connector/connector.py:316-319,337"]
+      response:
+        format: stix_bundle
+        description: |
+          Same structure and same fields read as endpoint 1.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: unknown
+          condition: "DARK_WEB_INFORMER_SOURCES contains all"
+          built_at: ["src/connector/connector.py:370-372 (forwarded as is)"]
+    - id: 5
+      method: GET
+      url: "{DARK_WEB_INFORMER_BASE_URL}/api/stix.json"
+      parameters:
+        - "source (feed | ransomware | iocs | all, one call per configured source)"
+        - "limit={DARK_WEB_INFORMER_PREVIEW_LIMIT}"
+      pagination: none
+      purpose: On-demand, size-limited STIX bundle used instead of endpoints 1-4 when the preview mode is on
+      access_pattern: flat_file
+      called_from: ["src/dark_web_informer_client/api_client.py:92-97", "src/connector/connector.py:317-318"]
+      response:
+        format: stix_bundle
+        description: |
+          Same structure and same fields read as endpoint 1, limited to `limit` source
+          records per dataset.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: unknown
+          condition: DARK_WEB_INFORMER_USE_PREVIEW_ENDPOINT
+          built_at: ["src/connector/connector.py:370-372 (forwarded as is)"]
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: unknown
+    endpoints: [3, 4, 5]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [1, 2, 3, 4, 5]
+  - type: unknown
+    declared: true
+    produced: unknown
+    endpoints: [1, 2, 3, 4, 5]
+data_types_notes: |
+  The payload is a STIX bundle forwarded as is; the code never filters on object
+  type, it only special-cases "identity" (author detection,
+  src/connector/connector.py:198), the SCO types (author property,
+  src/connector/connector.py:38-70,272-273) and marking-definition /
+  language-content (src/connector/connector.py:73). The produced types are thus
+  unknown from the code. The connector docstring lists "identities, indicators,
+  observables, malware, intrusion-sets, reports and their relationships"
+  (src/connector/connector.py:5-6) and the README a copyright marking
+  (README.md:132-133); none is checked in code. The manifest declares
+  "threat-feed alerts, indicators of compromise, and ransomware victim
+  intelligence" (__metadata__/connector_manifest.json:4-5): only "indicators" maps
+  to a STIX type; alerts and victims probably map to report / identity / location
+  but this cannot be confirmed from the code. Dark Web Informer's own identity
+  (identity) is in the bundle and reused as author (src/connector/connector.py:188-211,249-258);
+  the connector's own OrganizationAuthor and TLP marking (src/connector/connector.py:130-139)
+  are the generic author/marking and are left out.
+
+state:
+  stored: |
+    connectors-sdk ExternalImportConnectorState: {"last_run": <datetime>,
+    "cursors": {"<source>": <datetime>}}, e.g.
+    {"last_run": "2026-12-03T06:00:00+00:00", "cursors": {"feed": "2026-12-03T05:42:10+00:00",
+    "ransomware": "...", "iocs": "..."}}. Each cursor is the most recent
+    modified/created of the source's snapshot, capped at now, saved after each source
+    (src/connector/connector.py:345-347,384-393).
+  references:
+    - "src/connector/state.py:14-26"
+    - "src/connector/connector.py:304-314"
+    - "src/connector/connector.py:384-393"
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, datetime] (per source, latest modified/created seen)"
+    rationale: |
+      The exports are full snapshots without server-side filter; the only ordering
+      signal is the objects' own modified/created timestamps, which is what the
+      connector already keeps per source. Keeping one datetime per source avoids one
+      source's cursor hiding another's changes.
+  poll_new_ids:
+    endpoints: [1, 2, 3, 4, 5]
+    id_field: "STIX `id` of the objects whose modified/created is after the source cursor"
+    next_cursor: |
+      Per source, max(modified or created) over the snapshot objects, capped at the
+      poll time, kept only if greater than the previous cursor
+      (src/connector/connector.py:149-156,345-347,384-388).
+  extract:
+    endpoints: []
+    description: |
+      No per-id endpoint: extract returns the object from the snapshot downloaded by
+      poll_new_ids, together with the transitive closure of the objects it references
+      through *_ref / *_refs (src/connector/connector.py:159-186), since SCOs and
+      markings have no timestamp of their own.
+  native_data_model: |
+    DwiStixItem(source: Literal["feed", "ransomware", "iocs", "all"], object: dict
+    (the changed STIX object), referenced: list[dict] (referenced STIX objects,
+    including DWI's identity and markings)); the snapshot itself can be cached as
+    DwiBundle(source, objects: list[dict]).
+  contract_gaps:
+    - "Bulk snapshots re-downloaded in full on every run; per-id extract can only read a cached snapshot."
+    - "Change detection relies on object timestamps: objects added to the export with a modified/created older than the cursor, or equal to it (strict >, src/connector/connector.py:174), are never forwarded."
+    - "Objects without timestamp (SCOs, markings) are only forwarded through a changed object that references them, so extract must ship the reference closure, not a single object."
+    - "Vendor quotas (2 export calls/min, 150 calls/day) constrain how often polls can run."
+
+documentation:
+  urls:
+    - url: https://darkwebinformer.com/api-details/
+      found_in: "__metadata__/connector_manifest.json:22"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    The api-details page is a product/pricing overview (prices, quotas, nonce
+    authentication, list of STIX exports, terms); it says the full API
+    documentation is provided after purchase, so the API reference is behind a
+    paid account.
+
+open_questions:
+  - "Which STIX types do the feed, ransomware and iocs bundles contain (the code does not look; docstring at src/connector/connector.py:5-6 lists identities, indicators, observables, malware, intrusion-sets, reports and relationships)?"
+  - "Are the objects' modified/created timestamps updated when DWI adds or regenerates an object, or can new objects appear with older timestamps (which the cursor would skip)?"
+  - "Could /api/stix/status (listed on the vendor page, not used) tell that an export was regenerated, to skip downloads and save quota?"
+  - "Bug risk: DARK_WEB_INFORMER_SOURCES with both `all` and a single source downloads overlapping bundles; an unknown source name raises KeyError (src/dark_web_informer_client/api_client.py:89), which is swallowed by the generic except (src/connector/connector.py:400-407) and skips the remaining sources."
+  - "Bug risk: RateLimit-Reset is used as a number of seconds to sleep (src/dark_web_informer_client/api_client.py:69-79); if DWI sends an epoch timestamp there, the connector sleeps for decades."
+  - "DARK_WEB_INFORMER_PREVIEW_LIMIT is documented as max 5000 but not validated (src/connector/settings.py:60-64)."
+  - "process_message swallows every exception (src/connector/connector.py:400-407): a failed run is never reported as failed when no work was opened yet."

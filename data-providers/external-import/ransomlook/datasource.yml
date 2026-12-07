@@ -1,0 +1,705 @@
+schema_version: 4
+connector:
+  name: ransomlook
+  path: external-import/ransomlook
+  data_source: RansomLook (ransomlook.io public REST API)
+  provider_class: RansomlookStixDataProvider
+  summary: >-
+    Imports ransomware victim claims (posts) from the RansomLook API as Incident /
+    victim Identity / Intrusion Set / Report graphs with screenshot and HTML evidence
+    Artifacts, then enriches each encountered group with infrastructure, named
+    actors, ransom notes, cryptocurrency wallets, torrents and leaks.
+
+manifest:
+  title: RansomLook
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: incident
+      as_stated: ransomware victim claims
+    - type: artifact
+      as_stated: captured evidence
+    - type: threat-actor
+      as_stated: actors / actor profiles
+    - type: intrusion-set
+      as_stated: actor profiles (ransomware groups)
+    - type: infrastructure
+      as_stated: infrastructure
+    - type: note
+      as_stated: notes
+    - type: cryptocurrency-wallet
+      as_stated: wallets
+    - type: url
+      as_stated: torrents (magnet URLs)
+    - type: report
+      as_stated: "claim graphs; technical intelligence"
+    - type: malware
+      as_stated: technical intelligence
+    - type: attack-pattern
+      as_stated: technical intelligence
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/connector/api_client.py:676"
+  refresh: null
+  rationale: |
+    The main data (claims) comes from GET /posts filtered on the server by a
+    from/to date range (src/connector/api_client.py:589-595), walked in 7-day
+    windows (src/connector/api_client.py:629-636) from a date cursor
+    (src/connector/connector.py:322-363). Each claim is then fetched by its
+    (group, title) key from GET /post/{group}?title= (src/connector/api_client.py:676-691,
+    called from src/connector/connector.py:1381), which is the authoritative claim
+    detail. All other routes (group, actors, notes, crypto, torrents, leaks) enrich
+    groups encountered in the claim window and are classified auxiliary, although
+    /actors/ and /leaks/leaks are themselves unpaged full corpora re-downloaded each
+    run (src/connector/api_client.py:693-696, 780-789).
+
+client:
+  library: requests
+  library_version: "2.33.0"
+  wrapper: "src/connector/api_client.py:106"
+  retries: "up to 5 attempts on 500/502/503/504 and transport errors, exponential backoff max(Retry-After, 2**attempt), bounded by a run deadline (src/connector/api_client.py:114-118, 315-397)"
+  timeouts: "connect min(10s, remaining), read min(60s, remaining) (src/connector/api_client.py:322); whole-run deadline RANSOMLOOK_MAX_RUN_DURATION_SECONDS (src/connector/api_client.py:262-269)"
+  rate_limiting: "request budget RANSOMLOOK_MAX_REQUESTS_PER_RUN (src/connector/api_client.py:271-279); HTTP 429 or 403 on posts/two resources stages a persisted source cooldown from Retry-After or 1 h default (src/connector/api_client.py:211-255, 337-348)"
+  proxy: none
+  ssl_verification: "requests default (verified), not configurable"
+  references:
+    - "src/connector/api_client.py:153"
+    - "src/connector/api_client.py:300"
+    - "src/connector/api_client.py:461"
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    Optional. When RANSOMLOOK_API_KEY is set, its raw value is sent as the
+    Authorization header (no scheme) on every request
+    (src/connector/api_client.py:170-171). HTTPS is required when a key is set
+    (src/connector/settings.py:301-302). The public read endpoints need no key (README.md:43).
+  secret_settings: [RANSOMLOOK_API_KEY]
+  references:
+    - "src/connector/api_client.py:170"
+    - "src/connector/settings.py:67"
+
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: "CC BY 4.0 according to the README (attribution required); not confirmed on the vendor pages consulted"
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; subscription_link https://www.ransomlook.io/'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "RansomLook's public read endpoints do not require an API key. An optional key can be configured for deployments using an authenticated or self-hosted endpoint."
+      reference: "README.md:43"
+    - source: readme
+      statement: "RansomLook states that its API data is available under CC BY 4.0."
+      reference: "README.md:215"
+    - source: settings
+      statement: "RANSOMLOOK_API_KEY is optional (default None)"
+      reference: "src/connector/settings.py:67"
+    - source: vendor_page
+      statement: "API documentation lists public GET routes; only /export/{db_num} requires an Authorization key; no pricing or license stated"
+      reference: "https://www.ransomlook.io/doc/"
+    - source: vendor_page
+      statement: "Home page: open-source intelligence on ransomware groups; no license, terms or pricing stated"
+      reference: "https://www.ransomlook.io/"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest says Free, the README says the public read endpoints need no key,
+    and the vendor documentation shows a key is only needed for the export route,
+    which the connector does not call. RansomLook is also an open-source project
+    (github.com/RansomLook/RansomLook). Confidence is medium because the CC BY 4.0
+    data license stated in the README was not found on the vendor pages consulted.
+
+settings:
+  - name: RANSOMLOOK_API_BASE_URL
+    default: https://www.ransomlook.io/api
+    purpose: API root URL for every route
+    reference: "src/connector/settings.py:63"
+  - name: RANSOMLOOK_API_KEY
+    default: null
+    purpose: Optional Authorization header value
+    reference: "src/connector/settings.py:67"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between runs
+    reference: "src/connector/settings.py:47"
+  - name: RANSOMLOOK_INITIAL_HISTORY_DAYS
+    default: 7
+    purpose: First-run lookback for the posts date window
+    reference: "src/connector/settings.py:83"
+  - name: RANSOMLOOK_REPLAY_WINDOW_DAYS
+    default: 1
+    purpose: Days replayed before the saved claims cursor
+    reference: "src/connector/settings.py:155"
+  - name: RANSOMLOOK_MAX_RESPONSE_SIZE_MB
+    default: 32
+    purpose: Maximum size of one response
+    reference: "src/connector/settings.py:89"
+  - name: RANSOMLOOK_MAX_RECORDS_PER_ENDPOINT
+    default: 1000
+    purpose: Record cap per response; triggers subdivision of the posts window; torrent per_page
+    reference: "src/connector/settings.py:95"
+  - name: RANSOMLOOK_MAX_PAGES_PER_ENDPOINT
+    default: 10
+    purpose: Torrent page cap, posts subdivision cap, deferred-window retries per run
+    reference: "src/connector/settings.py:104"
+  - name: RANSOMLOOK_MAX_REQUESTS_PER_RUN
+    default: 2000
+    purpose: Physical HTTP attempt budget per run
+    reference: "src/connector/settings.py:110"
+  - name: RANSOMLOOK_MAX_RUN_DURATION_SECONDS
+    default: 2700
+    purpose: Run deadline shared by all requests
+    reference: "src/connector/settings.py:116"
+  - name: RANSOMLOOK_ENRICH_ACTOR_PROFILES
+    default: true
+    purpose: Enables actors/ and actors/{name} calls and profile deliveries
+    reference: "src/connector/settings.py:230"
+  - name: RANSOMLOOK_IMPORT_INFRASTRUCTURE
+    default: true
+    purpose: Converts group locations into Infrastructure
+    reference: "src/connector/settings.py:234"
+  - name: RANSOMLOOK_IMPORT_SENSITIVE_INFRASTRUCTURE
+    default: false
+    purpose: Keeps private/chat/admin/file-server locations
+    reference: "src/connector/settings.py:238"
+  - name: RANSOMLOOK_IMPORT_POST_EVIDENCE
+    default: true
+    purpose: Decodes post screen/source captures into Artifacts
+    reference: "src/connector/settings.py:242"
+  - name: RANSOMLOOK_IMPORT_LOCATION_EVIDENCE
+    default: false
+    purpose: Decodes location captures into Artifacts
+    reference: "src/connector/settings.py:246"
+  - name: RANSOMLOOK_IMPORT_NOTES
+    default: true
+    purpose: Enables notes/group/{name} and notes/{id} calls
+    reference: "src/connector/settings.py:250"
+  - name: RANSOMLOOK_IMPORT_WALLETS
+    default: true
+    purpose: Enables crypto/{name} call
+    reference: "src/connector/settings.py:254"
+  - name: RANSOMLOOK_IMPORT_TORRENTS
+    default: true
+    purpose: Enables torrent/health call
+    reference: "src/connector/settings.py:258"
+  - name: RANSOMLOOK_IMPORT_TORRENT_PEERS
+    default: false
+    purpose: Converts torrent peers into IP observables
+    reference: "src/connector/settings.py:262"
+  - name: RANSOMLOOK_IMPORT_LEAKS
+    default: true
+    purpose: Enables leaks/leaks and leaks/leaks/{id} calls
+    reference: "src/connector/settings.py:266"
+  - name: RANSOMLOOK_IMPORT_ANALYSES
+    default: true
+    purpose: Technical analyses; no route exists, the client always raises capability unavailable
+    reference: "src/connector/settings.py:270"
+  - name: RANSOMLOOK_IMPORT_VICTIM_WEBSITES
+    default: true
+    purpose: Converts the victim website into URL/domain observables
+    reference: "src/connector/settings.py:274"
+  - name: RANSOMLOOK_CREATE_INDICATORS
+    default: false
+    purpose: Indicators from analyses (unreachable, see open questions)
+    reference: "src/connector/settings.py:278"
+
+endpoints:
+  count: 11
+  list:
+    - id: 1
+      method: GET
+      url: "{RANSOMLOOK_API_BASE_URL}/posts"
+      parameters: ["from (YYYY-MM-DD)", "to (YYYY-MM-DD)"]
+      pagination: date_window
+      purpose: List victim claims discovered in a date range (7-day windows, recursively halved when over the record limit)
+      access_pattern: incremental_listing
+      called_from:
+        - "src/connector/api_client.py:589"
+        - "src/connector/connector.py:441"
+        - "src/connector/connector.py:470"
+      response:
+        format: json
+        description: |
+          A list of post objects (or a dict with a "posts" key, api_client.py:596-597).
+          Fields read: group_name, post_title, discovered (identity, api_client.py:811-813),
+          link, website, description, screen and source (base64 captures,
+          api_client.py:532-543), optional id/post_id/uuid (connector.py:1000-1006).
+        schema: |
+          [{"group_name": "str", "post_title": "str", "discovered": "ISO datetime",
+            "link": "str?", "website": "str?", "description": "str?",
+            "screen": "base64?", "source": "base64?"}]
+        existing_model: null
+      data_types:
+        - type: incident
+          condition: null
+          built_at: ["src/connector/converter.py:490"]
+        - type: identity
+          condition: null
+          built_at: ["src/connector/converter.py:452"]
+        - type: intrusion-set
+          condition: null
+          built_at: ["src/connector/converter.py:249"]
+        - type: report
+          condition: null
+          built_at: ["src/connector/converter.py:526"]
+        - type: relationship
+          condition: null
+          built_at: ["src/connector/connector.py:2102", "src/connector/connector.py:2105", "src/connector/converter.py:645"]
+        - type: url
+          condition: "post link, or website when RANSOMLOOK_IMPORT_VICTIM_WEBSITES"
+          built_at: ["src/connector/converter.py:1150"]
+        - type: domain-name
+          condition: "post link, or website when RANSOMLOOK_IMPORT_VICTIM_WEBSITES"
+          built_at: ["src/connector/converter.py:1143"]
+        - type: artifact
+          condition: RANSOMLOOK_IMPORT_POST_EVIDENCE (when screen/source present)
+          built_at: ["src/connector/converter.py:687", "src/connector/connector.py:2269"]
+    - id: 2
+      method: GET
+      url: "{RANSOMLOOK_API_BASE_URL}/group/{name}"
+      parameters: []
+      pagination: none
+      purpose: Group metadata, locations and full post history (404 tolerated)
+      access_pattern: auxiliary
+      called_from:
+        - "src/connector/api_client.py:641"
+        - "src/connector/connector.py:1363"
+      response:
+        format: json
+        description: |
+          Two-element list [group_metadata, posts]. group_metadata.locations is a list
+          of {slug, available, firstseen/first_seen/discovered, lastscrape, updated,
+          screen, source, role flags}. Posts are matched to the claims by
+          (title, discovered) (connector.py:751, 777).
+        schema: |
+          [{"name": "str", "locations": [{"slug": "str", "available": "bool", "lastscrape": "str"}], "...": "..."},
+           [{"post_title": "str", "discovered": "str", "...": "..."}]]
+        existing_model: null
+      data_types:
+        - type: intrusion-set
+          condition: null
+          built_at: ["src/connector/converter.py:249", "src/connector/connector.py:752"]
+        - type: infrastructure
+          condition: RANSOMLOOK_ENRICH_ACTOR_PROFILES and RANSOMLOOK_IMPORT_INFRASTRUCTURE
+          built_at: ["src/connector/converter.py:1289"]
+        - type: url
+          condition: RANSOMLOOK_IMPORT_INFRASTRUCTURE
+          built_at: ["src/connector/converter.py:1310"]
+        - type: domain-name
+          condition: RANSOMLOOK_IMPORT_INFRASTRUCTURE
+          built_at: ["src/connector/converter.py:1310"]
+        - type: artifact
+          condition: RANSOMLOOK_IMPORT_LOCATION_EVIDENCE
+          built_at: ["src/connector/connector.py:2074"]
+        - type: relationship
+          condition: RANSOMLOOK_IMPORT_INFRASTRUCTURE
+          built_at: ["src/connector/connector.py:2067", "src/connector/converter.py:1314"]
+    - id: 3
+      method: GET
+      url: "{RANSOMLOOK_API_BASE_URL}/post/{group}"
+      parameters: ["title"]
+      pagination: none
+      purpose: Detail of one claim (description, screen, source), authoritative evidence carrier
+      access_pattern: lookup_by_id
+      called_from:
+        - "src/connector/api_client.py:678"
+        - "src/connector/connector.py:1381"
+      response:
+        format: json
+        description: |
+          One post object, or a one-element list (api_client.py:684-690); 404 returns {}.
+          Merged over the index and group-history records (connector.py:811-819).
+        schema: |
+          {"group_name": "str", "post_title": "str", "discovered": "str",
+           "description": "str?", "screen": "base64?", "source": "base64?", "link": "str?"}
+        existing_model: null
+      data_types:
+        - type: incident
+          condition: null
+          built_at: ["src/connector/converter.py:490"]
+        - type: report
+          condition: null
+          built_at: ["src/connector/converter.py:526"]
+        - type: artifact
+          condition: RANSOMLOOK_IMPORT_POST_EVIDENCE
+          built_at: ["src/connector/connector.py:2269"]
+    - id: 4
+      method: GET
+      url: "{RANSOMLOOK_API_BASE_URL}/actors/"
+      parameters: []
+      pagination: none
+      purpose: Enumerate all named actors once per cycle (optional capability)
+      access_pattern: auxiliary
+      called_from:
+        - "src/connector/api_client.py:695"
+        - "src/connector/connector.py:1223"
+      response:
+        format: json
+        description: |
+          List of actor summaries; the name is read through converter.actor_name
+          (connector.py:1242). Unpaged full list.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 5
+      method: GET
+      url: "{RANSOMLOOK_API_BASE_URL}/actors/{name}"
+      parameters: []
+      pagination: none
+      purpose: One actor profile (groups, peers, forums, aliases, contacts)
+      access_pattern: auxiliary
+      called_from:
+        - "src/connector/api_client.py:700"
+        - "src/connector/connector.py:1254"
+      response:
+        format: json
+        description: |
+          Actor object merged over its summary; groups, peers, forums lists are read
+          (connector.py:1257, 1311, 1324). Only actors related to an encountered
+          group are converted.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: threat-actor
+          condition: RANSOMLOOK_ENRICH_ACTOR_PROFILES
+          built_at: ["src/connector/converter.py:385"]
+        - type: infrastructure
+          condition: "RANSOMLOOK_ENRICH_ACTOR_PROFILES (forums/markets)"
+          built_at: ["src/connector/converter.py:405"]
+        - type: intrusion-set
+          condition: RANSOMLOOK_ENRICH_ACTOR_PROFILES
+          built_at: ["src/connector/connector.py:1338"]
+        - type: relationship
+          condition: RANSOMLOOK_ENRICH_ACTOR_PROFILES
+          built_at: ["src/connector/converter.py:427"]
+    - id: 6
+      method: GET
+      url: "{RANSOMLOOK_API_BASE_URL}/notes/group/{name}"
+      parameters: []
+      pagination: none
+      purpose: Ransom-note summaries of a group
+      access_pattern: auxiliary
+      called_from:
+        - "src/connector/api_client.py:709"
+        - "src/connector/connector.py:1435"
+      response:
+        format: json
+        description: List of note summaries with id (connector.py:1457).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: note
+          condition: RANSOMLOOK_IMPORT_NOTES
+          built_at: ["src/connector/converter.py:1341"]
+    - id: 7
+      method: GET
+      url: "{RANSOMLOOK_API_BASE_URL}/notes/{id}"
+      parameters: []
+      pagination: none
+      purpose: Detail of one ransom note (content, format, updated)
+      access_pattern: auxiliary
+      called_from:
+        - "src/connector/api_client.py:717"
+        - "src/connector/connector.py:1467"
+      response:
+        format: json
+        description: Note object; content and format are decoded as the original note file (connector.py:1515-1517).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: note
+          condition: RANSOMLOOK_IMPORT_NOTES
+          built_at: ["src/connector/converter.py:1341"]
+        - type: artifact
+          condition: RANSOMLOOK_IMPORT_NOTES
+          built_at: ["src/connector/connector.py:1520"]
+        - type: relationship
+          condition: RANSOMLOOK_IMPORT_NOTES
+          built_at: ["src/connector/connector.py:1524"]
+    - id: 8
+      method: GET
+      url: "{RANSOMLOOK_API_BASE_URL}/crypto/{name}"
+      parameters: []
+      pagination: none
+      purpose: Cryptocurrency wallets of a group, by chain
+      access_pattern: auxiliary
+      called_from:
+        - "src/connector/api_client.py:726"
+        - "src/connector/connector.py:1544"
+      response:
+        format: json
+        description: "Object with by_chain: {chain: [wallet, ...]} (api_client.py:732-745)."
+        schema: |
+          {"by_chain": {"btc": [{"address": "str"}]}}
+        existing_model: null
+      data_types:
+        - type: cryptocurrency-wallet
+          condition: RANSOMLOOK_IMPORT_WALLETS
+          built_at: ["src/connector/converter.py:1406"]
+        - type: relationship
+          condition: RANSOMLOOK_IMPORT_WALLETS
+          built_at: ["src/connector/connector.py:1579"]
+    - id: 9
+      method: GET
+      url: "{RANSOMLOOK_API_BASE_URL}/torrent/health"
+      parameters: ["page", "per_page (min(200, RANSOMLOOK_MAX_RECORDS_PER_ENDPOINT))", "q (group name)"]
+      pagination: page_number
+      purpose: Torrent health records searched by group name
+      access_pattern: auxiliary
+      called_from:
+        - "src/connector/api_client.py:758"
+        - "src/connector/connector.py:1705"
+      response:
+        format: json
+        description: |
+          Envelope {results: [...], total: int} (api_client.py:764-777). Fields read:
+          infohash/info_hash, group(s), post ids, webseeds, peers, torrent/torrent_file/metainfo.
+          Only records with an explicit group or post relation are kept (connector.py:1737-1752).
+        schema: |
+          {"results": [{"infohash": "str", "group": "str", "webseeds": ["str"], "peers": ["str"]}], "total": 0}
+        existing_model: null
+      data_types:
+        - type: url
+          condition: RANSOMLOOK_IMPORT_TORRENTS (magnet URL, webseeds)
+          built_at: ["src/connector/converter.py:994", "src/connector/connector.py:1776"]
+        - type: domain-name
+          condition: RANSOMLOOK_IMPORT_TORRENTS (webseeds)
+          built_at: ["src/connector/connector.py:1776"]
+        - type: ipv4-addr
+          condition: RANSOMLOOK_IMPORT_TORRENT_PEERS
+          built_at: ["src/connector/converter.py:1012"]
+        - type: ipv6-addr
+          condition: RANSOMLOOK_IMPORT_TORRENT_PEERS
+          built_at: ["src/connector/converter.py:1012"]
+        - type: artifact
+          condition: RANSOMLOOK_IMPORT_TORRENTS (torrent metainfo)
+          built_at: ["src/connector/connector.py:1818"]
+        - type: relationship
+          condition: RANSOMLOOK_IMPORT_TORRENTS
+          built_at: ["src/connector/converter.py:1069", "src/connector/connector.py:1782"]
+    - id: 10
+      method: GET
+      url: "{RANSOMLOOK_API_BASE_URL}/leaks/leaks"
+      parameters: []
+      pagination: none
+      purpose: Whole leak corpus, fetched once per cycle and cached (connector.py:1635-1687)
+      access_pattern: auxiliary
+      called_from:
+        - "src/connector/api_client.py:782"
+        - "src/connector/connector.py:1638"
+      response:
+        format: json
+        description: |
+          Unpaged list of leak summaries with id/uuid and group/post relations; treated as
+          an unavailable capability when larger than RANSOMLOOK_MAX_RECORDS_PER_ENDPOINT
+          (api_client.py:783-788).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: note
+          condition: RANSOMLOOK_IMPORT_LEAKS
+          built_at: ["src/connector/converter.py:1051"]
+        - type: relationship
+          condition: RANSOMLOOK_IMPORT_LEAKS
+          built_at: ["src/connector/converter.py:1069"]
+    - id: 11
+      method: GET
+      url: "{RANSOMLOOK_API_BASE_URL}/leaks/leaks/{id}"
+      parameters: []
+      pagination: none
+      purpose: Detail of every leak of the corpus
+      access_pattern: auxiliary
+      called_from:
+        - "src/connector/api_client.py:792"
+        - "src/connector/connector.py:1663"
+      response:
+        format: json
+        description: Leak object merged over its summary (connector.py:1663).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: note
+          condition: RANSOMLOOK_IMPORT_LEAKS
+          built_at: ["src/connector/converter.py:1051"]
+
+data_types:
+  - type: incident
+    declared: true
+    produced: true
+    endpoints: [1, 3]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: intrusion-set
+    declared: true
+    produced: true
+    endpoints: [1, 2, 5]
+  - type: report
+    declared: true
+    produced: true
+    endpoints: [1, 3]
+  - type: artifact
+    declared: true
+    produced: true
+    endpoints: [1, 2, 3, 7, 9]
+  - type: url
+    declared: true
+    produced: true
+    endpoints: [1, 2, 9]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [1, 2, 9]
+  - type: infrastructure
+    declared: true
+    produced: true
+    endpoints: [2, 5]
+  - type: threat-actor
+    declared: true
+    produced: true
+    endpoints: [5]
+  - type: note
+    declared: true
+    produced: true
+    endpoints: [6, 7, 10, 11]
+  - type: cryptocurrency-wallet
+    declared: true
+    produced: true
+    endpoints: [8]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [9]
+  - type: ipv6-addr
+    declared: false
+    produced: true
+    endpoints: [9]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1, 2, 5, 7, 8, 9, 10]
+  - type: malware
+    declared: true
+    produced: false
+    endpoints: []
+  - type: attack-pattern
+    declared: true
+    produced: false
+    endpoints: []
+  - type: indicator
+    declared: false
+    produced: false
+    endpoints: []
+  - type: file
+    declared: false
+    produced: false
+    endpoints: []
+data_types_notes: |
+  "Technical intelligence" (manifest description) maps to malware, attack-pattern,
+  analysis report, malicious observables (domain-name, url, ipv4/ipv6-addr, file)
+  and indicator built in src/connector/connector.py:1946-2035 and
+  src/connector/converter.py:705-964. They are never produced: get_group_analyses
+  always raises RansomLookCapabilityUnavailable without any HTTP call
+  (src/connector/api_client.py:799-803), so RANSOMLOOK_IMPORT_ANALYSES and
+  RANSOMLOOK_CREATE_INDICATORS have no effect. "cryptocurrency-wallet" is the OpenCTI
+  custom observable (CustomObservableCryptocurrencyWallet, converter.py:17, 1406).
+  Built but not declared: identity (victim organization, converter.py:452),
+  domain-name, ipv4/ipv6-addr (torrent peers, opt-in) and relationships.
+  The CONNECTOR_SCOPE default (settings.py:25-44) also lists indicator, malware and
+  attack-pattern. The author identity and marking (converter.py:117, 150) are left out.
+
+state:
+  stored: |
+    State v4 (connector.py:80, 3109-3383):
+    claims.last_successful_run (ISO datetime, end of the last delivered window),
+    claims.pending_claims (per-claim retry records keyed by sha256: group_name,
+    post_title, discovered, reasons, attempts, status), claims.deferred_windows
+    (unpageable post date ranges to retry), claims.route_registry (occurrence
+    timestamps per claim route), claims.revision_ledger (content fingerprint ->
+    modified, to bump STIX modified on change), enrichment.last_successful_run,
+    enrichment.pending_groups, fetch_cache (claims and profiles receipts with
+    timestamps and fingerprints, namespaced by a hash of the settings and key),
+    source_cooldown (source_key, retry_not_before).
+  references:
+    - "src/connector/connector.py:333"
+    - "src/connector/connector.py:2904"
+    - "src/connector/connector.py:3355"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The posts listing is filtered on the server by a from/to date range, so the
+      end of the last processed window (today claims.last_successful_run) is the
+      natural cursor, replayed RANSOMLOOK_REPLAY_WINDOW_DAYS backwards. The posts
+      API has no stable id field, so late or corrected claims rely on the replay.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: "group_name + post_title (+ discovered); no upstream id"
+    next_cursor: |
+      min(now, cursor + 7 days - replay) as in connector.py:360-363; the first run
+      starts now - RANSOMLOOK_INITIAL_HISTORY_DAYS. Oversized windows are halved, and
+      single days still oversized are deferred (api_client.py:607-626): they must be
+      kept in the cursor (list of deferred ranges) or retried within the poll.
+  extract:
+    endpoints: [3, 2, 4, 5, 6, 7, 8, 9, 10, 11]
+    description: |
+      For one claim id (group, title, discovered): GET /post/{group}?title= for the
+      detail and evidence, merged with the indexed post. The group-level data
+      (GET /group/{name}, notes, crypto, torrents, actors, leaks) is shared by all
+      claims of a group and should be extracted once per group (a second id kind
+      "group:<name>") rather than per claim.
+  native_data_model: |
+    RansomLookClaim {group_name, post_title, discovered, link, website, description,
+    screen, source, post_ids} and RansomLookGroupProfile {name, metadata, locations,
+    group_posts, actors[], notes[] (with detail), wallets_by_chain, torrents[], leaks[]}.
+  contract_gaps:
+    - "No stable upstream id for a post: the id is a composite of group_name, post_title and discovered, with timestamp-correction logic (connector.py:1053-1083)."
+    - "Group enrichment is per group, not per claim; it needs a second id kind or a per-run cache."
+    - "/actors/ and /leaks/leaks are unpaged full corpora re-downloaded every run, and every leak detail (up to 1000) and every actor detail is fetched each run: an N+1 pattern that eats the request budget."
+    - "Retry state (pending claims, deferred windows, pending groups), cooldown, fetch cache and revision ledger are kept in the connector state; they do not fit a single datetime cursor."
+    - "Evidence decoding budgets (per run counts and bytes) and bundle size splitting are cross-id concerns."
+
+documentation:
+  urls:
+    - url: https://www.ransomlook.io/
+      found_in: "README.md:211"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://www.ransomlook.io/doc/
+      found_in: "README.md:212"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://github.com/RansomLook/RansomLook
+      found_in: "README.md:213"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    The client docstring says the contracts come from the Swagger document at
+    /swagger.json (api_client.py:107-112). The /doc/ page lists /posts (days param),
+    /group/{name}, /search, /export/{db_num} (key required), /actor/{name} and
+    /crypto/{group}; it does not list /post/{group}, /actors/, /notes, /torrent/health
+    or /leaks, and names the actor route /actor/{name} while the code calls /actors/{name}.
+
+open_questions:
+  - "The public /doc/ page documents /actor/{name} and a days parameter for /posts, while the code calls /actors/{name} and /posts?from=&to=: check against /swagger.json which is current."
+  - "No route exists for technical analyses (api_client.py:799-803): malware, attack-pattern, indicator and analysis reports declared/configured are never produced. Drop the feature or find the route."
+  - "Is the CC BY 4.0 data license (README.md:215) stated anywhere by RansomLook?"
+  - "Is there a stable post id in the posts payload (id/post_id/uuid are only read opportunistically, connector.py:1000-1006)?"
+  - "Can /leaks/leaks and /actors/ be filtered by group server-side, to avoid re-downloading both corpora and N detail calls each run?"

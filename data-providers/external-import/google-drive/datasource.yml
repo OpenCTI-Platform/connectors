@@ -1,0 +1,314 @@
+schema_version: 4
+connector:
+  name: google-drive
+  path: external-import/google-drive
+  data_source: Google Drive (Drive API v3, folder of the user's choice)
+  provider_class: GoogleDriveStixDataProvider
+  summary: >-
+    Lists the files of a Google Drive folder (found by name) modified since the
+    last processed file, downloads those whose MIME type is allowed, and
+    imports each as a STIX Report with the file attached (x_opencti_files).
+
+manifest:
+  title: Google Drive
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Other]
+  solution_categories: ["Import, Export & Sharing"]
+  declared_data_types:
+    - type: report
+      as_stated: OpenCTI Report objects from the files found
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/google-drive.py:240"
+  refresh: null
+  rationale: |
+    files.list filtered on the server by parent folder and
+    "modifiedTime > <last_file_processed>", ordered by modifiedTime asc
+    (src/google-drive.py:201-221), returns file metadata; the content of
+    each file is then downloaded by its id with files.get_media
+    (src/google-drive.py:240-245). The folder id is resolved first by a
+    files.list on the folder name (src/google-drive.py:186-200), an
+    auxiliary call.
+
+client:
+  library: "google-api-python-client (googleapiclient.discovery.build, drive v3) + google-auth"
+  library_version: "google-api-python-client==2.202.0, google-auth==2.63.1 (src/requirements.txt:2-3)"
+  wrapper: null
+  retries: "none in the code (execute() and next_chunk() called without num_retries, src/google-drive.py:195, src/google-drive.py:220, src/google-drive.py:245)"
+  timeouts: none (library defaults)
+  rate_limiting: none
+  proxy: none (only the httplib2 / environment defaults)
+  ssl_verification: always on (library default)
+  references:
+    - "src/google-drive.py:181-184"
+    - "src/google-drive.py:186-196"
+    - "src/google-drive.py:212-221"
+    - "src/google-drive.py:240-245"
+
+authentication:
+  mechanism: other
+  details: |
+    Google service account (OAuth2 JWT bearer grant): a service account info
+    dict is built from the settings (src/google-drive.py:116-129) and passed
+    to service_account.Credentials.from_service_account_info with scope
+    https://www.googleapis.com/auth/drive (full Drive access, not read-only)
+    (src/google-drive.py:181-183); google-auth exchanges a signed JWT at
+    https://oauth2.googleapis.com/token for a bearer token. The folder must
+    be shared with the service account e-mail (README.md:53-55).
+  secret_settings: [GOOGLE_DRIVE_PRIVATE_KEY, GOOGLE_DRIVE_PRIVATE_KEY_ID]
+  references:
+    - "src/google-drive.py:29-48"
+    - "src/google-drive.py:116-129"
+    - "src/google-drive.py:181-184"
+
+licensing:
+  model: self_hosted
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: null
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free", no subscription_link'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Requires a Google Cloud project with the Drive API enabled and a service account with access to the target folder"
+      reference: "README.md:37-55"
+    - source: settings
+      statement: "Service account credentials and a folder name chosen by the user"
+      reference: "src/google-drive.py:29-51"
+    - source: vendor_page
+      statement: "Drive API introduction page; says nothing about pricing or quotas"
+      reference: https://developers.google.com/drive/api
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The data are the user's own documents stored in a Drive folder they
+    control; no threat-intelligence vendor license is involved (the S3 bucket
+    case of the table). Google account / Cloud project are needed, Drive
+    storage pricing is outside the connector's concern. The manifest "Free" is
+    consistent with this. Terms of the documents depend on what the user puts
+    in the folder.
+
+settings:
+  - name: GOOGLE_DRIVE_PROJECT_ID
+    default: null
+    purpose: Service account project_id
+    reference: "src/google-drive.py:29-31"
+  - name: GOOGLE_DRIVE_PRIVATE_KEY_ID
+    default: null
+    purpose: Service account private_key_id (secret)
+    reference: "src/google-drive.py:32-34"
+  - name: GOOGLE_DRIVE_PRIVATE_KEY
+    default: null
+    purpose: Service account private key (secret)
+    reference: "src/google-drive.py:35-37"
+  - name: GOOGLE_DRIVE_CLIENT_EMAIL
+    default: null
+    purpose: Service account e-mail
+    reference: "src/google-drive.py:38-40"
+  - name: GOOGLE_DRIVE_CLIENT_ID
+    default: null
+    purpose: Service account client_id
+    reference: "src/google-drive.py:41-43"
+  - name: GOOGLE_DRIVE_CLIENT_X509_CERT_URL
+    default: null
+    purpose: Service account client_x509_cert_url
+    reference: "src/google-drive.py:44-48"
+  - name: GOOGLE_DRIVE_FOLDER_NAME
+    default: null
+    purpose: Name of the folder to scan (resolved to an id by files.list)
+    reference: "src/google-drive.py:49-51"
+  - name: GOOGLE_DRIVE_TYPES
+    default: "application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    purpose: MIME types downloaded and imported (client-side filter)
+    reference: "src/google-drive.py:52-57"
+  - name: GOOGLE_DRIVE_REPORT_AUTHOR
+    default: null
+    purpose: Name of the author organization (created in OpenCTI, no effect on the calls)
+    reference: "src/google-drive.py:58-60"
+  - name: GOOGLE_DRIVE_REPORT_TYPE
+    default: threat-report
+    purpose: report_types of the produced reports (no effect on the calls)
+    reference: "src/google-drive.py:61-66"
+  - name: GOOGLE_DRIVE_REPORT_MARKING
+    default: "TLP:AMBER"
+    purpose: Marking of the reports (no effect on the calls)
+    reference: "src/google-drive.py:67-91"
+  - name: GOOGLE_DRIVE_REPORT_LABELS
+    default: '""'
+    purpose: Labels of the reports (no effect on the calls)
+    reference: "src/google-drive.py:93-98"
+  - name: GOOGLE_DRIVE_INTERVAL
+    default: null (5 in config.yml.sample)
+    purpose: Minutes between two runs
+    reference: "src/google-drive.py:99-101"
+
+endpoints:
+  count: 4
+  list:
+    - id: 1
+      method: POST
+      url: https://oauth2.googleapis.com/token
+      parameters: ["grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer", "assertion (JWT signed with GOOGLE_DRIVE_PRIVATE_KEY)"]
+      pagination: none
+      purpose: Obtain an access token for the service account (done by google-auth)
+      access_pattern: auxiliary
+      called_from: ["src/google-drive.py:125", "src/google-drive.py:181-184"]
+      response:
+        format: json
+        description: |
+          OAuth2 token response (access_token, expires_in), handled by
+          google-auth; not read by the connector.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "https://www.googleapis.com/drive/v3/files"
+      parameters:
+        - "q=mimeType = 'application/vnd.google-apps.folder' and name = '{GOOGLE_DRIVE_FOLDER_NAME}'"
+        - pageSize=10
+        - "fields=nextPageToken, files(id, name)"
+      pagination: none
+      purpose: Resolve the folder name to its id (first match taken)
+      access_pattern: auxiliary
+      called_from: ["src/google-drive.py:186-200"]
+      response:
+        format: json
+        description: |
+          Drive files.list response; only files[0].id is read; ValueError when
+          no folder matches.
+        schema: |
+          {"files": [{"id": "1AbC...", "name": "Reports"}], "nextPageToken": "..."}
+        existing_model: null
+      data_types: []
+    - id: 3
+      method: GET
+      url: "https://www.googleapis.com/drive/v3/files"
+      parameters:
+        - "q='{folder_id}' in parents and modifiedTime > '{last_file_processed}' (the modifiedTime clause only when a state exists)"
+        - pageSize=1000
+        - "fields=nextPageToken, files(id, name, modifiedTime, createdTime, mimeType)"
+        - orderBy=modifiedTime asc
+      pagination: none
+      purpose: List the files of the folder modified since the last processed file
+      access_pattern: incremental_listing
+      called_from: ["src/google-drive.py:201-222"]
+      response:
+        format: json
+        description: |
+          Drive files.list response. Per file: id, name, mimeType, createdTime,
+          modifiedTime (RFC 3339). nextPageToken is requested but never
+          followed: only the first 1000 files are seen per run.
+        schema: |
+          {"files": [{"id": "1XyZ...", "name": "apt-report.pdf", "mimeType": "application/pdf",
+            "createdTime": "2024-01-01T10:00:00.000Z", "modifiedTime": "2024-01-02T10:00:00.000Z"}],
+           "nextPageToken": "..."}
+        existing_model: null
+      data_types:
+        - type: report
+          condition: file mimeType listed in GOOGLE_DRIVE_TYPES (metadata gives name, published, created, modified)
+          built_at: ["src/google-drive.py:145"]
+    - id: 4
+      method: GET
+      url: "https://www.googleapis.com/drive/v3/files/{fileId}?alt=media"
+      parameters: ["fileId (from endpoint 3)"]
+      pagination: other
+      purpose: Download the content of one file (chunked by MediaIoBaseDownload)
+      access_pattern: lookup_by_id
+      called_from: ["src/google-drive.py:240-245"]
+      response:
+        format: binary
+        description: |
+          Raw file bytes (PDF, DOCX...), base64-encoded and attached to the
+          report as x_opencti_files (src/google-drive.py:156-162). Downloaded in
+          chunks with HTTP Range requests.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: report
+          condition: file mimeType listed in GOOGLE_DRIVE_TYPES (content attached to the report)
+          built_at: ["src/google-drive.py:145-164"]
+
+data_types:
+  - type: report
+    declared: true
+    produced: true
+    endpoints: [3, 4]
+data_types_notes: |
+  Declared and produced types match: one report per allowed file. The report
+  object_refs only contain the author identity (src/google-drive.py:155): no
+  entity is extracted from the document by the connector (the platform may
+  parse the attached file). The author identity is created through the
+  OpenCTI API at start-up (src/google-drive.py:109-111) and is left out.
+
+state:
+  stored: |
+    {"last_file_processed": "<modifiedTime RFC 3339 of the last imported file>"},
+    e.g. "2024-01-02T10:00:00.000Z", written after each imported file
+    (only for files of an allowed MIME type).
+  references:
+    - "src/google-drive.py:172-176"
+    - "src/google-drive.py:247"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The listing is filtered on the server by modifiedTime and ordered
+      ascending; the connector already stores the modifiedTime of the last
+      file processed.
+  poll_new_ids:
+    endpoints: [1, 2, 3]
+    id_field: id (Drive file id)
+    next_cursor: |
+      modifiedTime of the last file returned (ascending order), including the
+      files of a non-allowed MIME type so they are not listed again; follow
+      nextPageToken until exhausted.
+  extract:
+    endpoints: [4]
+    description: |
+      files.get_media(fileId=id) downloads the content; the metadata (name,
+      mimeType, createdTime, modifiedTime) comes from the listing, or from a
+      files.get(fileId=id, fields=...) call that the code does not make today.
+  native_data_model: |
+    GoogleDriveFile: id, name, mime_type, created_time, modified_time
+    (datetime), content (bytes).
+  contract_gaps:
+    - Metadata comes from the listing; extract needs either the cached listing record or an extra files.get call not present in the code.
+    - "Strict 'modifiedTime >' on a cursor equal to the last file's modifiedTime: files sharing that exact timestamp but not yet processed (e.g. page cut) are skipped."
+    - The folder is resolved by name on every run (first match), an auxiliary call before polling.
+
+documentation:
+  urls:
+    - url: https://developers.google.com/drive/api
+      found_in: "README.md:195"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://console.cloud.google.com/
+      found_in: "README.md:43"
+      reachable: not_checked
+      access: login
+      is_api_documentation: false
+  notes: |
+    Endpoint URLs 2-4 are the standard Drive v3 routes behind
+    service.files().list / get_media (googleapiclient static discovery
+    document); they are not written literally in the connector.
+
+open_questions:
+  - "README settings (GOOGLE_DRIVE_FOLDER_ID, GOOGLE_DRIVE_SERVICE_ACCOUNT, README.md:79-83, README.md:107-109) do not exist in the code, which reads GOOGLE_DRIVE_FOLDER_NAME and the individual service account fields (src/google-drive.py:29-51): which is intended for the rewrite?"
+  - "Bug: nextPageToken is never followed (src/google-drive.py:212-222), so only the first 1000 modified files are processed per run (then caught up on later runs thanks to the ascending order)."
+  - "Bug: the listing query does not exclude trashed files ('trashed = false') nor sub-folders; a trashed file still in the folder may be imported."
+  - "Bug: GOOGLE_DRIVE_REPORT_LABELS defaults to '' and is split into [''] (src/google-drive.py:93-98), giving an empty label."
+  - "Bug: an exception in process() (e.g. folder not found, src/google-drive.py:199) is not caught in the loop (src/google-drive.py:275-277) and stops the connector; the work initiated is also never closed on error."
+  - Should the scope be reduced to https://www.googleapis.com/auth/drive.readonly (the code requests full Drive access, src/google-drive.py:182)?
+  - Is a folder inside a shared drive supported? The calls do not set supportsAllDrives / includeItemsFromAllDrives.

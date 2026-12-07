@@ -1,0 +1,396 @@
+schema_version: 4
+connector:
+  name: datadog
+  path: external-import/datadog
+  data_source: Datadog Security Monitoring (Cloud SIEM / CSM / App and API Protection) v2 API
+  provider_class: DatadogStixDataProvider
+  summary: >-
+    Pulls the Security Signals of the user's Datadog organization from the
+    Security Monitoring v2 API over a time window, and turns each signal into a
+    STIX Incident with the observables found in the payload, related-to
+    relationships, an optional Case-Incident and a context Note.
+
+manifest:
+  title: Datadog Cloud SIEM
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Detection & Response Enablement]
+  solution_categories: [SIEM & Security Analytics]
+  declared_data_types:
+    - type: incident
+      as_stated: "creates a STIX `Incident` per signal"
+    - type: case-incident
+      as_stated: optionally creates a Case Incident response object
+    - type: ipv4-addr
+      as_stated: observables embedded in the signal payload (IP addresses)
+    - type: ipv6-addr
+      as_stated: observables embedded in the signal payload (IP addresses)
+    - type: domain-name
+      as_stated: observables embedded in the signal payload (domains)
+    - type: url
+      as_stated: observables embedded in the signal payload (URLs)
+    - type: user-agent
+      as_stated: observables embedded in the signal payload (user-agents)
+    - type: email-addr
+      as_stated: observables embedded in the signal payload (email addresses)
+    - type: relationship
+      as_stated: "attaches the observables as `related-to` related objects"
+    - type: note
+      as_stated: "emits an explanatory `Note` carrying the Datadog tags, monitor query and assignee context"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    The only call is GET /api/v2/security_monitoring/signals with a server-side
+    time window filter[from]/filter[to] (epoch ms) and cursor pagination
+    page[cursor] taken from meta.page.after (src/lib/client.py:190-263). Each
+    page returns full signal records, nothing else is fetched per signal. The
+    Datadog API also offers GET /api/v2/security_monitoring/signals/{signal_id}
+    (documented on the vendor page) but the connector never defines nor calls it.
+
+client:
+  library: requests
+  library_version: "requests~=2.33.0, urllib3==2.8.0 (src/requirements.txt:3-4)"
+  wrapper: "src/lib/client.py:12"
+  retries: >-
+    urllib3 Retry(total=3, backoff_factor=1) on 500/502/503/504 mounted on the
+    session (src/lib/client.py:81-88); 429 handled by a bounded loop of 5
+    retries sleeping Retry-After (default 60 s, capped at 300 s)
+    (src/lib/client.py:124-157). Any other failure returns None and the whole
+    cycle is aborted without advancing the cursor (src/lib/client.py:231-239,
+    src/connector.py:306-313).
+  timeouts: "30 s per request, hard-coded (src/lib/client.py:126)"
+  rate_limiting: "reactive only, on HTTP 429 with Retry-After (src/lib/client.py:139-157)"
+  proxy: none
+  ssl_verification: "default requests behaviour (verify=True), not configurable"
+  references: ["src/lib/client.py:80-106", "src/lib/client.py:122-126", "src/lib/client.py:230"]
+
+authentication:
+  mechanism: api_key_header
+  details: >-
+    Two headers set on the session: DD-API-KEY (DATADOG_TOKEN) and
+    DD-APPLICATION-KEY (DATADOG_APP_KEY); both are required, the connector
+    refuses to start without them (src/connector.py:140-150). The App key needs
+    the "Security Monitoring Signals Read" permission (README.md:302-303).
+  secret_settings: [DATADOG_TOKEN, DATADOG_APP_KEY]
+  references: ["src/lib/client.py:99-106", "src/settings.py:58-66", "src/connector.py:33-35"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: >-
+    Datadog Cloud SIEM (per million analyzed events per month), Cloud Security
+    Management Pro/Enterprise and App and API Protection (per host per month)
+    are paid Datadog products; the signals only exist in a paying Datadog
+    organization.
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: Requires a DataDog API token and App key with Security Monitoring Signals Read permission; no plan or pricing stated.
+      reference: "README.md:228-233"
+    - source: settings
+      statement: DATADOG_TOKEN and DATADOG_APP_KEY are mandatory SecretStr fields without default.
+      reference: "src/settings.py:58-66"
+    - source: vendor_page
+      statement: "Pricing list shows Cloud SIEM at $5-$7.50 per 1M analyzed events per month, CSM Pro $10-12 and Enterprise $25-30 per host, App and API Protection $31-36 per host; no free tier listed for these products."
+      reference: https://www.datadoghq.com/pricing/list/
+  pricing_url: https://www.datadoghq.com/pricing/list/
+  terms_url: null
+  rationale: |
+    The data is the user's own security signals, produced by Datadog paid
+    security products (Cloud SIEM, CSM, App and API Protection). The manifest
+    says Commercial and the vendor pricing page lists these products as paid
+    with no free tier. It is not self_hosted: Datadog is a SaaS that the
+    customer pays for, not a platform they run.
+
+settings:
+  - name: DATADOG_TOKEN
+    default: null
+    purpose: Datadog API key, sent as DD-API-KEY header (secret)
+    reference: "src/settings.py:58"
+  - name: DATADOG_APP_KEY
+    default: null
+    purpose: Datadog Application key, sent as DD-APPLICATION-KEY header (secret)
+    reference: "src/settings.py:61"
+  - name: DATADOG_API_BASE_URL
+    default: https://api.datadoghq.com
+    purpose: Base URL of the API, depends on the Datadog site (US1, EU, US3...)
+    reference: "src/settings.py:67"
+  - name: DATADOG_APP_BASE_URL
+    default: https://app.datadoghq.com
+    purpose: Web app base URL, only used to build external references (no call)
+    reference: "src/settings.py:71"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between two cycles (replaces deprecated DATADOG_IMPORT_INTERVAL in minutes)
+    reference: "src/settings.py:46"
+  - name: DATADOG_IMPORT_INTERVAL
+    default: null
+    purpose: Deprecated, migrated to CONNECTOR_DURATION_PERIOD
+    reference: "src/settings.py:78"
+  - name: DATADOG_IMPORT_START_DATE
+    default: null (24 hours ago)
+    purpose: ISO 8601 start of the window on the first run
+    reference: "src/settings.py:85"
+  - name: DATADOG_BATCH_SIZE
+    default: 100
+    purpose: page[limit], clamped to 1..1000
+    reference: "src/settings.py:100"
+  - name: DATADOG_IMPORT_ALERTS
+    default: true
+    purpose: Enables the only data source; when false, cycles are idle
+    reference: "src/settings.py:107"
+  - name: DATADOG_ALERT_PRIORITIES
+    default: "P1,P2,P3,P4"
+    purpose: Client-side filter on severity mapped to P1-P5 (applied after download)
+    reference: "src/settings.py:118"
+  - name: DATADOG_ALERT_TAGS_FILTER
+    default: "[]"
+    purpose: "Server-side filter[query] built as '@tags:<tag>' terms joined by spaces"
+    reference: "src/settings.py:125"
+  - name: DATADOG_CREATE_INCIDENT_RESPONSE_CASES
+    default: false
+    purpose: Also emit a Case-Incident per signal (transform only)
+    reference: "src/settings.py:111"
+  - name: DATADOG_EXTRACT_OBSERVABLES_FROM_ALERTS
+    default: true
+    purpose: Extract observables from the signal payload (transform only)
+    reference: "src/settings.py:132"
+  - name: DATADOG_INCLUDE_ALERT_CONTEXT
+    default: true
+    purpose: Emit a context Note per signal (transform only)
+    reference: "src/settings.py:139"
+  - name: DATADOG_MAX_TLP
+    default: "TLP:AMBER"
+    purpose: Marking applied to every object (transform only)
+    reference: "src/settings.py:92"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{DATADOG_API_BASE_URL}/api/v2/security_monitoring/signals"
+      parameters:
+        - "filter[from]: epoch ms of the cursor (state or DATADOG_IMPORT_START_DATE or now-24h)"
+        - "filter[to]: epoch ms of now, computed in the client"
+        - "page[limit]: DATADOG_BATCH_SIZE (1..1000)"
+        - "sort: -timestamp (newest first)"
+        - "filter[query]: '@tags:<t1> @tags:<t2>...' when DATADOG_ALERT_TAGS_FILTER is set"
+        - "page[cursor]: meta.page.after of the previous page"
+      pagination: cursor_token
+      purpose: List the security signals raised in the time window, with their full content
+      access_pattern: incremental_listing
+      called_from: ["src/lib/client.py:230", "src/connector.py:301"]
+      response:
+        format: json
+        description: |
+          JSON:API document. `data[]` holds the signals; `meta.page.after` is the
+          next page cursor (absent on the last page). Per signal the connector
+          reads: `id`; `attributes.message` (stripped of %%% blocks),
+          `attributes.severity` (string or int 0-4), `attributes.status`,
+          `attributes.timestamp` (ISO string or epoch ms), `attributes.tags`,
+          `attributes.service`; nested `attributes.attributes.title`,
+          `.workflow.rule.{id,name,tags,query,creation_author_handle}`,
+          `.workflow.triage.assignee.handle`, `.appsec.{attack_attempt,category,blocked}`,
+          `.http.{client_ip,client_ip_details,method,status_code,url_details,useragent}`
+          (src/lib/client.py:346-646). The whole raw signal is then walked
+          recursively for keys client_ip, x-real-ip, x-forwarded-for, host,
+          hostname, url, user-agent, useragent and for email addresses in every
+          string leaf (src/lib/importer.py:224-426). A cycle aborts if more than
+          10,000 signals are paged (src/lib/client.py:282-294).
+        schema: |
+          {
+            "data": [
+              {
+                "id": "string",
+                "type": "signal",
+                "attributes": {
+                  "message": "string",
+                  "severity": "string|int",
+                  "status": "open|under_review|archived",
+                  "timestamp": "ISO-8601 string|epoch ms",
+                  "tags": ["string"],
+                  "service": ["string"],
+                  "attributes": {
+                    "title": "string",
+                    "workflow": {"rule": {"id": "", "name": "", "tags": [], "query": ""},
+                                 "triage": {"assignee": {"handle": ""}}},
+                    "appsec": {"attack_attempt": "", "category": "", "blocked": false},
+                    "http": {"client_ip": "", "client_ip_details": {}, "method": "",
+                             "status_code": 0, "url_details": {"host": "", "path": []},
+                             "useragent": ""}
+                  }
+                }
+              }
+            ],
+            "meta": {"page": {"after": "string"}}
+          }
+        existing_model: null
+      data_types:
+        - type: incident
+          condition: null
+          built_at: ["src/lib/converter.py:500"]
+        - type: ipv4-addr
+          condition: DATADOG_EXTRACT_OBSERVABLES_FROM_ALERTS
+          built_at: ["src/lib/converter.py:698"]
+        - type: ipv6-addr
+          condition: DATADOG_EXTRACT_OBSERVABLES_FROM_ALERTS
+          built_at: ["src/lib/converter.py:707"]
+        - type: domain-name
+          condition: DATADOG_EXTRACT_OBSERVABLES_FROM_ALERTS
+          built_at: ["src/lib/converter.py:716"]
+        - type: url
+          condition: DATADOG_EXTRACT_OBSERVABLES_FROM_ALERTS
+          built_at: ["src/lib/converter.py:725"]
+        - type: email-addr
+          condition: DATADOG_EXTRACT_OBSERVABLES_FROM_ALERTS
+          built_at: ["src/lib/converter.py:734"]
+        - type: user-agent
+          condition: DATADOG_EXTRACT_OBSERVABLES_FROM_ALERTS
+          built_at: ["src/lib/converter.py:748"]
+        - type: relationship
+          condition: "related-to incident->observable when observables exist; case->observable and incident->case when DATADOG_CREATE_INCIDENT_RESPONSE_CASES"
+          built_at: ["src/lib/converter.py:804", "src/lib/converter.py:874", "src/lib/converter.py:919"]
+        - type: case-incident
+          condition: DATADOG_CREATE_INCIDENT_RESPONSE_CASES
+          built_at: ["src/lib/converter.py:597"]
+        - type: note
+          condition: DATADOG_INCLUDE_ALERT_CONTEXT
+          built_at: ["src/lib/converter.py:994"]
+
+data_types:
+  - type: incident
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: case-incident
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: ipv6-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: url
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: email-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: user-agent
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: note
+    declared: true
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  The manifest and the code agree. `user-agent` is the OpenCTI custom
+  observable built with pycti CustomObservableUserAgent (src/lib/converter.py:748),
+  `case-incident` the OpenCTI custom container CustomObjectCaseIncident
+  (src/lib/converter.py:597). The system identity (src/lib/converter.py:141) and
+  the TLP marking definitions (src/lib/converter.py:68-80) are added to every
+  bundle and left out here. Relationships are derived from objects of the same
+  signal, not from a separate call.
+
+state:
+  stored: >-
+    {"last_run_timestamp": "<ISO-8601 datetime>"}, e.g.
+    "2026-12-03T10:00:00.123456+00:00"; merged into the existing state. It is
+    set to the cycle start time (src/connector.py:259) only when the cycle had
+    no error; it is held on any fetch or conversion error.
+  references: ["src/connector.py:193-199", "src/connector.py:244-246", "src/connector.py:356", "src/connector.py:428", "src/connector.py:491-492"]
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The API filters server-side on the signal time window (filter[from] in
+      epoch ms), and the connector already stores a datetime. Keep a datetime
+      (the upper bound filter[to] of the last successful poll). The page token
+      meta.page.after is only valid within one listing and must not be stored.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: data[].id (signal id)
+    next_cursor: |
+      Compute `to = now()` once, list signals with filter[from]=cursor and
+      filter[to]=to, follow page[cursor] until meta.page.after is absent, and
+      return `to` as next cursor (the current code computes two different "now"
+      values, src/connector.py:259 and src/lib/client.py:194, which only creates
+      an overlap). Since sort is -timestamp, the cursor can only advance once the
+      whole window has been listed; sorting by +timestamp would allow advancing
+      to the timestamp of the last listed signal page by page.
+  extract:
+    endpoints: [1]
+    description: |
+      The listing already returns full signal records. extract(id) should
+      return the signal kept from the poll (cache keyed by signal id). As an
+      alternative, the documented but unused GET
+      /api/v2/security_monitoring/signals/{signal_id} could fetch one signal,
+      at the cost of one extra call per signal.
+  native_data_model: |
+    DatadogSignal(id: str, type: str, attributes: DatadogSignalAttributes)
+    with DatadogSignalAttributes(message, severity: str | int, status, timestamp:
+    str | int, tags: list[str], service: list[str], attributes: dict) and typed
+    sub-models for workflow.rule, workflow.triage.assignee, appsec and http.
+    Keep the raw dict as well: observable extraction walks the whole tree for
+    keys and email strings (src/lib/importer.py:224-237).
+  contract_gaps:
+    - "The listing returns full records: extract has no call of its own unless the unused GET /signals/{signal_id} is added."
+    - "The client-side priority filter (src/lib/client.py:314-328) is applied after download; it belongs to poll_new_ids (drop ids) or to the transform."
+    - "A window over 10,000 signals aborts the cycle without moving the cursor (src/lib/client.py:282-294), so the same growing window fails forever; per-page cursor advance is impossible with sort=-timestamp."
+    - "One error on any signal holds the cursor for the whole window (src/connector.py:491-500), re-importing every signal of it."
+
+documentation:
+  urls:
+    - url: https://docs.datadoghq.com/api/latest/security-monitoring/
+      found_in: "README.md:308"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://www.datadoghq.com/pricing/list/
+      found_in: "vendor site (not in the connector)"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    The documentation page lists "Get a quick list of security signals"
+    (GET /api/v2/security_monitoring/signals, the one used), "Get a list of
+    security signals" (POST /api/v2/security_monitoring/signals/search) and
+    "Get a signal's details" (GET /api/v2/security_monitoring/signals/{signal_id}).
+    The parameter limits (page[limit] max 1000) were not confirmed on the page
+    and come from code comments (src/lib/client.py:59-61).
+
+open_questions:
+  - "Is the external reference URL {DATADOG_APP_BASE_URL}/security/appsec/signal/{id} (src/lib/converter.py:178) valid for Cloud SIEM and CSM signals, or only for App and API Protection signals?"
+  - "The default DATADOG_ALERT_PRIORITIES P1-P4 silently drops info (P5) signals, while the setting description says 'Defaults to every priority' (src/settings.py:118-124). Intended?"
+  - "Are signals whose timestamp falls inside an already polled window but which are indexed late returned by later windows? The cursor is wall-clock based, not based on signal timestamps."
+  - "Should the provider switch to POST /signals/search (body filter, sort ascending) to page safely beyond 10,000 signals?"
+  - "Rate limits of the signals endpoint are not stated in the code or the docs page read."

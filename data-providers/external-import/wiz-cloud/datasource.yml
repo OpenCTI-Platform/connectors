@@ -1,0 +1,404 @@
+schema_version: 4
+connector:
+  name: wiz-cloud
+  path: external-import/wiz-cloud
+  data_source: Wiz cloud security platform (tenant GraphQL API)
+  provider_class: WizCloudStixDataProvider
+  summary: >-
+    Polls the customer's Wiz tenant GraphQL API (issuesV2) for THREAT_DETECTION
+    issues created since the last run and imports them as Incidents with the
+    affected cloud resource, the MITRE ATT&CK techniques of their source rules
+    and, optionally, the vulnerability findings of the affected asset.
+
+manifest:
+  title: Wiz Cloud Security
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights, "Cloud, SaaS & Platform Security"]
+  solution_categories: [Threat Intelligence Feed, Cloud Security]
+  declared_data_types:
+    - type: incident
+      as_stated: "ingests Threat Detection Issues as Incidents"
+    - type: identity
+      as_stated: "creating it as a System (affected cloud resource)"
+    - type: user-account
+      as_stated: "creating it as a ... User Account"
+    - type: software
+      as_stated: "creating it as a ... Software"
+    - type: credential
+      as_stated: "creating it as a ... Credential"
+    - type: relationship
+      as_stated: "linked to the incident"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    The issues come from the GraphQL connection issuesV2 filtered on the server
+    by createdAt.after = stored cursor, type THREAT_DETECTION, severity and
+    status, ordered CREATED_AT ASC and paged with first/after cursor tokens
+    (src/wiz_cloud/processors/issues_processor.py:143-159,
+    src/wiz_cloud/client_api.py:115-161). Each node is a full record (issue,
+    entity snapshot, source rules with MITRE sub-categories), so no per-issue
+    lookup is needed. The vulnerabilityFindings query
+    (src/wiz_cloud/processors/vulnerabilities_processor.py:216-220) enriches
+    the asset of an already-polled issue and is classified auxiliary. The OAuth2
+    token request (src/wiz_cloud/client_api.py:64-84) is auxiliary. No query
+    fetching a single issue by id exists in the code.
+
+client:
+  library: requests
+  library_version: "requests==2.33.1 (requirements.txt:6), via connectors-sdk BaseClientApi (connectors-sdk @ master, requirements.txt:3)"
+  wrapper: "src/wiz_cloud/client_api.py:33"
+  retries: |
+    BaseClientApi mounts a urllib3 Retry(total=max_retries, backoff_factor,
+    status_forcelist=[408, 429, 500, 502, 503, 504], respect_retry_after_header=True)
+    (connectors-sdk/connectors_sdk/client/base_client_api.py:114-120), configured
+    with max_retries=3, backoff_factor=2.0 (src/wiz_cloud/processors/issues_processor.py:95-97).
+    The GraphQL calls are POSTs, which urllib3's default allowed_methods do not
+    retry on status codes, so in practice they are likely not retried. The token
+    request (plain requests.post, src/wiz_cloud/client_api.py:69) has no retry.
+  timeouts: "60 s for GraphQL calls (src/wiz_cloud/processors/issues_processor.py:95), 30 s for the token request (src/wiz_cloud/client_api.py:77)"
+  rate_limiting: "none configured (rate_limit left to None in BaseClientApi); only the Retry-After-aware retry on 429"
+  proxy: "none configured; requests honours the HTTP(S)_PROXY environment variables by default"
+  ssl_verification: "BaseClientApi default ssl_verify=True, not exposed as a setting (connectors-sdk/connectors_sdk/client/base_client_api.py:76,109)"
+  references:
+    - "src/wiz_cloud/client_api.py:54"
+    - "src/wiz_cloud/client_api.py:108"
+    - "src/wiz_cloud/processors/issues_processor.py:89-98"
+
+authentication:
+  mechanism: oauth2_client_credentials
+  details: |
+    POST form to WIZ_CLOUD_AUTH_URL (default https://auth.app.wiz.io/oauth/token)
+    with grant_type=client_credentials, client_id, client_secret,
+    audience=wiz-api; the access_token is cached until expires_in minus 60 s and
+    sent as "Authorization: Bearer <token>" on every GraphQL request
+    (src/wiz_cloud/client_api.py:64-89). The service account needs the scopes
+    read:issues, read:threat_issues and, for vulnerabilities,
+    read:vulnerabilities (README.md:25-28).
+  secret_settings: [WIZ_CLOUD_CLIENT_ID, WIZ_CLOUD_CLIENT_SECRET]
+  references:
+    - "src/wiz_cloud/client_api.py:64-89"
+    - "src/wiz_cloud/settings.py:42-43"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "Wiz cloud security platform tenant (commercial product); a service account on the customer's own tenant is required"
+  data_terms: "unknown; the data is the customer's own tenant findings"
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:15"
+    - source: readme
+      statement: "Requires a Wiz service account with client credentials and the tenant GraphQL endpoint; imports your own tenant's findings from the authenticated Wiz GraphQL API"
+      reference: "README.md:5"
+    - source: settings
+      statement: "Mandatory api_url, client_id and client_secret (no default)"
+      reference: "src/wiz_cloud/settings.py:35-43"
+    - source: code
+      statement: "OAuth2 client-credentials token on every call"
+      reference: "src/wiz_cloud/client_api.py:64-89"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest says Commercial and the connector needs a tenant of the Wiz
+    commercial platform with a service account; all sources agree. The data is
+    the customer's own findings, produced by the paid product.
+
+settings:
+  - name: WIZ_CLOUD_API_URL
+    default: null
+    purpose: "Tenant GraphQL endpoint (required), e.g. https://api.us17.app.wiz.io/graphql"
+    reference: "src/wiz_cloud/settings.py:35"
+  - name: WIZ_CLOUD_AUTH_URL
+    default: https://auth.app.wiz.io/oauth/token
+    purpose: OAuth2 token endpoint
+    reference: "src/wiz_cloud/settings.py:38"
+  - name: WIZ_CLOUD_CLIENT_ID
+    default: null
+    purpose: Service account client id (secret)
+    reference: "src/wiz_cloud/settings.py:42"
+  - name: WIZ_CLOUD_CLIENT_SECRET
+    default: null
+    purpose: Service account client secret (secret)
+    reference: "src/wiz_cloud/settings.py:43"
+  - name: WIZ_CLOUD_ISSUE_SEVERITY
+    default: "CRITICAL,HIGH"
+    purpose: issuesV2 filterBy.severity
+    reference: "src/wiz_cloud/settings.py:45"
+  - name: WIZ_CLOUD_ISSUE_STATUS
+    default: "OPEN,IN_PROGRESS"
+    purpose: issuesV2 filterBy.status
+    reference: "src/wiz_cloud/settings.py:52"
+  - name: WIZ_CLOUD_IMPORT_TTPS
+    default: true
+    purpose: Convert the MITRE sub-categories of the issues into attack patterns (no extra call)
+    reference: "src/wiz_cloud/settings.py:60"
+  - name: WIZ_CLOUD_IMPORT_VULNERABILITIES
+    default: false
+    purpose: Query vulnerabilityFindings for the asset of each imported issue
+    reference: "src/wiz_cloud/settings.py:69"
+  - name: WIZ_CLOUD_VULNERABILITY_SEVERITY
+    default: "CRITICAL,HIGH"
+    purpose: vulnerabilityFindings filterBy.severity
+    reference: "src/wiz_cloud/settings.py:76"
+  - name: WIZ_CLOUD_VULNERABILITY_STATUS
+    default: "OPEN,IN_PROGRESS"
+    purpose: vulnerabilityFindings filterBy.status
+    reference: "src/wiz_cloud/settings.py:83"
+  - name: WIZ_CLOUD_VULNERABILITY_HAS_EXPLOIT
+    default: false
+    purpose: Add filterBy.hasExploit=true to vulnerabilityFindings
+    reference: "src/wiz_cloud/settings.py:90"
+  - name: WIZ_CLOUD_SINCE
+    default: "now - 30 days (ISO 8601 duration such as P30D accepted)"
+    purpose: Lower bound of createdAt on the first run
+    reference: "src/wiz_cloud/settings.py:100"
+  - name: WIZ_CLOUD_PAGE_SIZE
+    default: 50
+    purpose: GraphQL "first" (1-100) for both queries
+    reference: "src/wiz_cloud/settings.py:105"
+  - name: WIZ_CLOUD_MARKING
+    default: amber+strict
+    purpose: TLP marking of the created objects
+    reference: "src/wiz_cloud/settings.py:106"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT6H
+    purpose: Interval between two runs
+    reference: "src/wiz_cloud/settings.py:25"
+
+endpoints:
+  count: 3
+  list:
+    - id: 1
+      method: POST
+      url: "{WIZ_CLOUD_AUTH_URL}"
+      parameters: ["grant_type=client_credentials", "client_id", "client_secret", "audience=wiz-api"]
+      pagination: none
+      purpose: Obtain an OAuth2 access token (cached until 60 s before expiry)
+      access_pattern: auxiliary
+      called_from: ["src/wiz_cloud/client_api.py:69"]
+      response:
+        format: json
+        description: |
+          Token response; the code reads access_token and expires_in
+          (src/wiz_cloud/client_api.py:80-83).
+        schema: |
+          {"access_token": "string", "expires_in": "integer (seconds)"}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: POST
+      url: "{WIZ_CLOUD_API_URL} (GraphQL query IssuesV2, root issuesV2 aliased issues)"
+      parameters:
+        - "first = WIZ_CLOUD_PAGE_SIZE"
+        - "after = pageInfo.endCursor of the previous page"
+        - "orderBy = {field: CREATED_AT, direction: ASC}"
+        - "filterBy.type = [THREAT_DETECTION]"
+        - "filterBy.severity = WIZ_CLOUD_ISSUE_SEVERITY"
+        - "filterBy.status = WIZ_CLOUD_ISSUE_STATUS"
+        - "filterBy.createdAt.after = state issues_last_created_at or WIZ_CLOUD_SINCE (UTC, microsecond precision)"
+      pagination: cursor_token
+      purpose: List the Threat Detection issues created since the cursor, with their full data
+      access_pattern: incremental_listing
+      called_from:
+        - "src/wiz_cloud/processors/issues_processor.py:157"
+        - "src/wiz_cloud/client_api.py:138"
+      response:
+        format: json
+        description: |
+          GraphQL envelope {data: {issues: {nodes, pageInfo, totalCount}}, errors}.
+          Errors with HTTP 200 raise WizGraphQLError (src/wiz_cloud/client_api.py:108-113).
+          Each node: id, type, severity, status, createdAt, updatedAt,
+          firstEventAt, lastEventAt, description, openReason, url,
+          entitySnapshot {id, name, type, externalId, cloudPlatform,
+          cloudProviderURL, providerId, region, tags}, sourceRules {name,
+          securitySubCategories {title, externalId, description, category {name,
+          description, framework {name}}}}, threatDetectionDetails.actors (parsed,
+          not converted). Query in src/wiz_cloud/queries/issues.graphql:5-65.
+        schema: |
+          {"data": {"issues": {"nodes": [{"id": "...", "type": "THREAT_DETECTION", "severity": "HIGH", "status": "OPEN", "createdAt": "ISO-8601", "entitySnapshot": {"id": "...", "name": "...", "type": "VIRTUAL_MACHINE"}, "sourceRules": [{"name": "...", "securitySubCategories": [{"title": "...", "externalId": "TA0042-T1587.001", "category": {"name": "...", "framework": {"name": "MITRE ATT&CK Matrix"}}}]}]}], "pageInfo": {"hasNextPage": true, "endCursor": "..."}, "totalCount": 0}}}
+        existing_model: "src/wiz_cloud/models.py:109"
+      data_types:
+        - type: incident
+          condition: null
+          built_at: ["src/wiz_cloud/processors/issues_processor.py:371"]
+        - type: attack-pattern
+          condition: "WIZ_CLOUD_IMPORT_TTPS and sub-category of a MITRE ATT&CK (Cloud) Matrix framework with a Txxxx id"
+          built_at: ["src/wiz_cloud/processors/ttps_processor.py:110"]
+        - type: identity
+          condition: "entitySnapshot.type VIRTUAL_MACHINE (System, identity_class system)"
+          built_at: ["src/wiz_cloud/processors/issues_processor.py:505"]
+        - type: user-account
+          condition: "entitySnapshot.type SERVICE_ACCOUNT"
+          built_at: ["src/wiz_cloud/processors/issues_processor.py:507"]
+        - type: software
+          condition: "entitySnapshot.type CONTAINER_IMAGE"
+          built_at: ["src/wiz_cloud/processors/issues_processor.py:517"]
+        - type: credential
+          condition: "entitySnapshot.type ACCESS_KEY (OpenCTI custom observable, value = key id)"
+          built_at: ["src/wiz_cloud/processors/issues_processor.py:520", "src/wiz_cloud/observables.py:27"]
+        - type: relationship
+          condition: "incident targets System / related-to other mapped entities; incident uses attack-pattern when TTPs are imported"
+          built_at: ["src/wiz_cloud/processors/issues_processor.py:403", "src/wiz_cloud/processors/ttps_processor.py:128"]
+    - id: 3
+      method: POST
+      url: "{WIZ_CLOUD_API_URL} (GraphQL query VulnerabilityFindingsPage, root vulnerabilityFindings)"
+      parameters:
+        - "first = WIZ_CLOUD_PAGE_SIZE"
+        - "after = pageInfo.endCursor"
+        - "orderBy = {field: CREATED_AT, direction: DESC}"
+        - "filterBy.assetIdV2.equals = [entitySnapshot.id of the issue]"
+        - "filterBy.severity = WIZ_CLOUD_VULNERABILITY_SEVERITY"
+        - "filterBy.status = WIZ_CLOUD_VULNERABILITY_STATUS"
+        - "filterBy.hasExploit = true when WIZ_CLOUD_VULNERABILITY_HAS_EXPLOIT"
+      pagination: cursor_token
+      purpose: Fetch the vulnerability findings of the asset (System or Software) of an issue, once per asset per run
+      access_pattern: auxiliary
+      called_from:
+        - "src/wiz_cloud/processors/vulnerabilities_processor.py:216"
+        - "src/wiz_cloud/processors/issues_processor.py:223"
+      response:
+        format: json
+        description: |
+          GraphQL envelope {data: {vulnerabilityFindings: {nodes, pageInfo,
+          totalCount}}}. Each node: id, name (CVE id), description,
+          CVEDescription, CVSSSeverity, score, severity, status,
+          hasCisaKevExploit, hasExploit, isEffectiveSsvcAutomatable,
+          effectiveSsvcTechnicalImpact, portalUrl, firstDetectedAt,
+          lastDetectedAt, epssPercentile, epssProbability, cvssv2, cvssv3,
+          cvssv4, vulnerableAsset. Query in
+          src/wiz_cloud/queries/vulnerability_findings.graphql:5-74.
+        schema: |
+          {"data": {"vulnerabilityFindings": {"nodes": [{"id": "...", "name": "CVE-2024-0001", "score": 9.8, "hasExploit": true, "cvssv3": {"attackVector": "NETWORK"}}], "pageInfo": {"hasNextPage": false, "endCursor": null}}}}
+        existing_model: "src/wiz_cloud/models.py:226"
+      data_types:
+        - type: vulnerability
+          condition: "WIZ_CLOUD_IMPORT_VULNERABILITIES, asset is a System or Software, finding has a CVE name"
+          built_at: ["src/wiz_cloud/processors/vulnerabilities_processor.py:326"]
+        - type: relationship
+          condition: "has, System/Software -> vulnerability"
+          built_at: ["src/wiz_cloud/processors/vulnerabilities_processor.py:306"]
+
+data_types:
+  - type: incident
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: identity
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: user-account
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: software
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: credential
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: relationship
+    declared: true
+    produced: true
+    endpoints: [2, 3]
+  - type: attack-pattern
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: vulnerability
+    declared: false
+    produced: true
+    endpoints: [3]
+data_types_notes: |
+  "System" is an OpenCTI identity with identity_class system (STIX type
+  identity); "Credential" is the OpenCTI custom observable built with pycti
+  CustomObservableCredential (src/wiz_cloud/observables.py:25-30).
+  Built but not declared in the manifest: attack-pattern (default-on TTP
+  import, src/wiz_cloud/settings.py:60) and vulnerability (opt-in,
+  src/wiz_cloud/settings.py:69); both are documented in the README
+  (README.md:71-73, 91-116). Threat actors of threatDetectionDetails are
+  parsed but never converted (README.md:130). Attack patterns carry no author
+  nor marking on purpose (src/wiz_cloud/processors/ttps_processor.py:121-124).
+  The "Wiz" author and the TLP marking (src/wiz_cloud/processors/issues_processor.py:99-100)
+  are left out here.
+
+state:
+  stored: |
+    WizConnectorState (connectors-sdk ExternalImportConnectorState): last_run
+    (datetime, SDK-managed) and issues_last_created_at (datetime, highest
+    createdAt of the issues converted, not advanced when a vulnerability fetch
+    failed during the run). Persisted by the SDK connector after all processors
+    succeed.
+  references:
+    - "src/wiz_cloud/state.py:16-32"
+    - "src/wiz_cloud/processors/issues_processor.py:132"
+    - "src/wiz_cloud/processors/issues_processor.py:320-346"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The source filters on createdAt server-side and orders ascending; the
+      connector already stores the highest createdAt (microsecond precision,
+      exclusive filter) as its cursor.
+  poll_new_ids:
+    endpoints: [2]
+    id_field: id
+    next_cursor: |
+      Max createdAt of the returned issues (unchanged when no issue is
+      returned); the query uses createdAt.after = cursor, CREATED_AT ASC, and
+      walks pages with after = pageInfo.endCursor.
+  extract:
+    endpoints: [3]
+    description: |
+      The issue record itself is already returned whole by the listing and must
+      be kept by poll_new_ids (no single-issue query in the code). extract(id)
+      returns that cached issue and, when vulnerability import is enabled and
+      the asset is a VIRTUAL_MACHINE or CONTAINER_IMAGE, queries
+      vulnerabilityFindings for entitySnapshot.id (all pages).
+  native_data_model: |
+    WizIssue (src/wiz_cloud/models.py:109) plus an optional
+    list[WizVulnerabilityFinding] (src/wiz_cloud/models.py:226) for its asset,
+    e.g. WizIssueWithFindings(issue: WizIssue, findings: list[WizVulnerabilityFinding] | None).
+  contract_gaps:
+    - "No per-issue lookup in the code: extract(id) needs the record cached by poll_new_ids (or an issuesV2 query filtered by id, to be checked in the Wiz schema)."
+    - "Per-run dedup of assets (_seen_assets, src/wiz_cloud/processors/vulnerabilities_processor.py:204-210) lets an asset shared by several issues be queried once; a per-id extract would query it for every issue unless the provider keeps a run-scoped cache."
+    - "The cursor is held back when any vulnerability fetch failed (src/wiz_cloud/processors/issues_processor.py:337-344): extract failures must be able to block cursor advance, which the poll/extract split must express."
+    - "Updates of already-imported issues (status, severity) are never seen: Wiz does not filter on updatedAt (README.md:128)."
+
+documentation:
+  urls:
+    - url: https://www.wiz.io/
+      found_in: "README.md:18"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://github.com/OpenCTI-Platform/connectors/blob/master/external-import/wiz-cloud/__metadata__/CONNECTOR_CONFIG_DOC.md
+      found_in: "README.md:33"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No link to the Wiz GraphQL API documentation in the connector; the Wiz API
+    docs (docs.wiz.io) are behind a customer login. The queries and their
+    comments (src/wiz_cloud/queries/*.graphql) are the only schema reference.
+
+open_questions:
+  - "Likely bug: GraphQL calls are POSTs and urllib3 Retry's default allowed_methods excludes POST, so the configured max_retries=3 / backoff (src/wiz_cloud/processors/issues_processor.py:96-97, connectors-sdk/connectors_sdk/client/base_client_api.py:114-120) probably never retries 429/5xx on Wiz; to confirm."
+  - "The token request (src/wiz_cloud/client_api.py:69) bypasses the SDK session: no retry, and a token revoked mid-run (401) is not refreshed."
+  - "Does issuesV2 accept a filter by issue id, which would allow a true lookup_by_id in extract?"
+  - "Wiz API rate limits are not handled proactively (no rate_limit set); actual quotas of the tenant API are unknown."
+  - "Updates of already-imported issues are not re-imported (README.md:128); a periodic full re-import is planned but not implemented."
