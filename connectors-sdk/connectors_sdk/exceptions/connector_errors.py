@@ -25,6 +25,7 @@ Hierarchy::
         +-- DataConversionError                 data.conversion             WARNING
 """
 
+import contextlib
 import logging
 from enum import IntEnum
 from typing import Any, ClassVar, Self
@@ -118,7 +119,7 @@ class ConnectorError(Exception):
         """Create the error and record it in the ``ErrorStore``.
 
         The error is kept only while the store is recording. Recording never raises:
-        a failure is logged instead.
+        a failure is logged instead, and if the logging fails too, it is ignored.
 
         Args:
             *args: The exception arguments, usually one message.
@@ -127,11 +128,13 @@ class ConnectorError(Exception):
         try:
             ErrorStore().record_error(self)
         except Exception:
-            # Never replace the error being created: log the SDK failure instead
-            _recording_logger.exception(
-                "Failed to record a connector error in the ErrorStore",
-                extra={"attributes": {"error": self}},
-            )
+            # Never replace the error being created: log the SDK failure instead.
+            # A log handler or filter can raise too, and it must not replace it either.
+            with contextlib.suppress(Exception):
+                _recording_logger.exception(
+                    "Failed to record a connector error in the ErrorStore",
+                    extra={"attributes": {"error": self}},
+                )
 
     def convert_to_pycti_format(self) -> dict[str, Any]:
         """Return the error as pycti expects it, to report it to OpenCTI.
