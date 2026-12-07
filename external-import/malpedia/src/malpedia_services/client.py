@@ -18,10 +18,27 @@ class MalpediaClient(BaseClientApi):
 
     API_URL = "https://malpedia.caad.fkie.fraunhofer.de/api/"
 
-    def __init__(self, api_key: str | None = None) -> None:
-        """Initialize Malpedia API client."""
+    def __init__(
+        self,
+        api_key: str | None = None,
+        *,
+        max_retries: int = 3,
+        backoff_factor: float = 1.0,
+    ) -> None:
+        """Initialize Malpedia API client.
+
+        Args:
+            api_key: Malpedia API key. Without it, the client is unauthenticated.
+            max_retries: Retries for network errors, 429 and 5xx answers.
+            backoff_factor: Wait factor between retries (see urllib3 `Retry`).
+        """
         self._api_key = api_key or None
-        super().__init__(self.API_URL, timeout=30)
+        super().__init__(
+            self.API_URL,
+            timeout=30,
+            max_retries=max_retries,
+            backoff_factor=backoff_factor,
+        )
 
     @property
     def unauthenticated(self) -> bool:

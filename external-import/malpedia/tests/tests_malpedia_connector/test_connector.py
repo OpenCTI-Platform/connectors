@@ -8,11 +8,10 @@ from connectors_sdk import (
     ApiRateLimitError,
     ApiServerError,
 )
-from connectors_sdk.exceptions.error import DataRetrievalError
 from malpedia_connector import MalpediaConnector
 from malpedia_connector.connector import (
-    API_KEY_CHECK_ATTEMPTS,
-    API_KEY_CHECK_RETRY_DELAY,
+    API_KEY_CHECK_BACKOFF_FACTOR,
+    API_KEY_CHECK_MAX_RETRIES,
 )
 from malpedia_services import MalpediaClient
 
@@ -82,6 +81,38 @@ class TestConnectorStartup:
 
         mock_check.assert_called_once()
 
+    def test_api_key_check_uses_a_longer_retry_budget(self):
+        clients = []
+
+        def build_client(*args, **kwargs):
+            client = MalpediaClient(*args, **kwargs)
+            clients.append(client)
+            return client
+
+        with (
+            patch("malpedia_connector.connector.MalpediaClient", build_client),
+            patch.object(MalpediaClient, "check_api_key") as mock_check,
+        ):
+            MalpediaConnector(config=make_config(), helper=MagicMock())
+
+        main_client, checker = clients
+        mock_check.assert_called_once()
+        main_retry = main_client._session.get_adapter(main_client.API_URL).max_retries
+        check_retry = checker._session.get_adapter(checker.API_URL).max_retries
+        assert main_retry.total == 3
+        assert check_retry.total == API_KEY_CHECK_MAX_RETRIES
+        assert check_retry.backoff_factor == API_KEY_CHECK_BACKOFF_FACTOR
+
+    def test_api_key_check_is_announced(self):
+        helper = MagicMock()
+        with patch.object(MalpediaClient, "check_api_key"):
+            MalpediaConnector(config=make_config(), helper=helper)
+
+        helper.connector_logger.info.assert_called_once()
+        assert "Checking the Malpedia API key" in (
+            helper.connector_logger.info.call_args.args[0]
+        )
+
     @pytest.mark.parametrize(
         "error",
         [
@@ -92,52 +123,21 @@ class TestConnectorStartup:
         ],
         ids=["--Proxy", "--Timeout", "--Server", "--RateLimit"],
     )
-    def test_unreachable_api_retries_then_starts(self, error):
+    def test_unreachable_api_stops_connector(self, error):
         helper = MagicMock()
-        with (
-            patch.object(
-                MalpediaClient, "check_api_key", side_effect=[error, error, None]
-            ) as mock_check,
-            patch("malpedia_connector.connector.time.sleep") as mock_sleep,
-        ):
-            MalpediaConnector(config=make_config(), helper=helper)
+        with patch.object(
+            MalpediaClient, "check_api_key", side_effect=error
+        ) as mock_check:
+            with pytest.raises(type(error)) as exc:
+                MalpediaConnector(config=make_config(), helper=helper)
 
-        assert mock_check.call_count == 3
-        assert mock_sleep.call_count == 2
-        mock_sleep.assert_called_with(API_KEY_CHECK_RETRY_DELAY)
+        mock_check.assert_called_once()
+        assert exc.value is error
+        helper.connector_logger.error.assert_called_once()
         assert (
-            warning_messages(helper)
-            == ["[API] Could not reach the Malpedia API to check the API key, retrying"]
-            * 2
+            helper.connector_logger.error.call_args.args[0]
+            == "[API] Could not check the Malpedia API key"
         )
-
-    def test_unreachable_api_stops_after_last_try(self):
-        with (
-            patch.object(
-                MalpediaClient, "check_api_key", side_effect=NETWORK_ERROR
-            ) as mock_check,
-            patch("malpedia_connector.connector.time.sleep") as mock_sleep,
-        ):
-            with pytest.raises(DataRetrievalError, match="Could not reach") as exc:
-                MalpediaConnector(config=make_config(), helper=MagicMock())
-
-        assert mock_check.call_count == API_KEY_CHECK_ATTEMPTS
-        assert mock_sleep.call_count == API_KEY_CHECK_ATTEMPTS - 1
-        assert exc.value.__cause__ is NETWORK_ERROR
-
-    def test_rejected_api_key_after_network_error_is_not_retried(self):
-        with (
-            patch.object(
-                MalpediaClient,
-                "check_api_key",
-                side_effect=[NETWORK_ERROR, ApiForbiddenError("Forbidden (403)")],
-            ) as mock_check,
-            patch("malpedia_connector.connector.time.sleep"),
-        ):
-            with pytest.raises(ApiForbiddenError, match="token is invalid"):
-                MalpediaConnector(config=make_config(), helper=MagicMock())
-
-        assert mock_check.call_count == 2
 
 
 class TestProcessFamilies:

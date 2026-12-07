@@ -1,7 +1,6 @@
 """OpenCTI Malpedia Knowledge importer module."""
 
 import sys
-import time
 from datetime import datetime, timezone
 from typing import Any, Callable
 
@@ -11,10 +10,7 @@ from connectors_sdk import (
     ApiClientError,
     ApiForbiddenError,
     ApiNotFoundError,
-    ApiRateLimitError,
-    ApiServerError,
 )
-from connectors_sdk.exceptions.error import DataRetrievalError
 from malpedia_connector.settings import ConnectorSettings
 from malpedia_services import (
     MalpediaClient,
@@ -31,10 +27,11 @@ from malpedia_services.constants import (
 from pycti import OpenCTIConnectorHelper
 from pydantic.v1 import ValidationError
 
-# When Malpedia cannot be reached at startup, try the API key check up to
-# this many times, and wait this long (in seconds) between two tries.
-API_KEY_CHECK_ATTEMPTS = 5
-API_KEY_CHECK_RETRY_DELAY = 60
+# At startup, the API key check retries longer than a normal request, in case
+# Malpedia or the network is briefly down. The wait between two retries is
+# backoff_factor * 2^(n-1) seconds, at most 120: here 0, 30, 60, 120, 120.
+API_KEY_CHECK_MAX_RETRIES = 5
+API_KEY_CHECK_BACKOFF_FACTOR = 15
 
 
 class MalpediaConnector:
@@ -46,15 +43,14 @@ class MalpediaConnector:
         """Initialize the Malpedia Connector with necessary configuration"""
         self.config = config
         self.helper = helper
-        self.api_client = MalpediaClient(
-            (
-                self.config.malpedia.auth_key.get_secret_value()
-                if self.config.malpedia.auth_key
-                else None
-            ),
+        api_key = (
+            self.config.malpedia.auth_key.get_secret_value()
+            if self.config.malpedia.auth_key
+            else None
         )
+        self.api_client = MalpediaClient(api_key)
         if not self.api_client.unauthenticated:
-            self._check_api_key()
+            self._check_api_key(api_key)
         self.helper.metric.state("idle")
 
         """
@@ -88,43 +84,38 @@ class MalpediaConnector:
         self.stix_objects = []
         self.stix_relationships = []
 
-    def _check_api_key(self) -> None:
+    def _check_api_key(self, api_key: str | None) -> None:
         """Check that Malpedia accepts the API key.
 
-        A rejected key stops the connector at once. When Malpedia cannot be
-        reached, retry a few times before stopping. A network problem must not
-        look like an invalid key.
+        A rejected key stops the connector at once. Network errors, 429 and 5xx
+        answers are retried by the client for a few minutes, so a short outage
+        does not stop the connector. Any other error is logged and re-raised.
         """
-        for attempt in range(1, API_KEY_CHECK_ATTEMPTS + 1):
-            try:
-                self.api_client.check_api_key()
-                return
-            except ApiForbiddenError as err:
-                raise ApiForbiddenError(
-                    "The API request failed because the token is invalid. "
-                    "Please enter a valid auth_key or "
-                    "run the connector in unauthenticated mode (no value).",
-                    response_body=err.response_body,
-                ) from err
-            except (
-                requests.RequestException,
-                ApiServerError,
-                ApiRateLimitError,
-            ) as err:
-                if attempt == API_KEY_CHECK_ATTEMPTS:
-                    raise DataRetrievalError(
-                        "Could not reach the Malpedia API to check the API key"
-                    ) from err
-                self.helper.connector_logger.warning(
-                    "[API] Could not reach the Malpedia API to check the API key, retrying",
-                    {
-                        "attempt": attempt,
-                        "max_attempts": API_KEY_CHECK_ATTEMPTS,
-                        "retry_in_seconds": API_KEY_CHECK_RETRY_DELAY,
-                        "error": str(err),
-                    },
-                )
-                time.sleep(API_KEY_CHECK_RETRY_DELAY)
+        self.helper.connector_logger.info(
+            "[API] Checking the Malpedia API key, this can take a few minutes "
+            "if Malpedia cannot be reached immediately"
+        )
+        # A separate client, so that only this check waits this long.
+        client = MalpediaClient(
+            api_key,
+            max_retries=API_KEY_CHECK_MAX_RETRIES,
+            backoff_factor=API_KEY_CHECK_BACKOFF_FACTOR,
+        )
+        try:
+            client.check_api_key()
+        except ApiForbiddenError as err:
+            raise ApiForbiddenError(
+                "The API request failed because the token is invalid. "
+                "Please enter a valid auth_key or "
+                "run the connector in unauthenticated mode (no value).",
+                response_body=err.response_body,
+            ) from err
+        except Exception as err:
+            self.helper.connector_logger.error(
+                "[API] Could not check the Malpedia API key",
+                {"error_type": type(err).__name__, "error": str(err)},
+            )
+            raise
 
     def run(self):
         self.helper.schedule_unit(

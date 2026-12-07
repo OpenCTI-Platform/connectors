@@ -52,6 +52,15 @@ class TestMalpediaClient:
 
         assert mock_request.call_args.kwargs["timeout"] == 30
 
+    def test_client_retry_settings(self):
+        default = MalpediaClient()
+        custom = MalpediaClient(max_retries=5, backoff_factor=15)
+
+        default_retry = default._session.get_adapter(default.API_URL).max_retries
+        custom_retry = custom._session.get_adapter(custom.API_URL).max_retries
+        assert (default_retry.total, default_retry.backoff_factor) == (3, 1.0)
+        assert (custom_retry.total, custom_retry.backoff_factor) == (5, 15)
+
     def test_check_api_key_valid(self, mock_request):
         mock_request.return_value = make_response(200, {"detail": "Valid token."})
 
