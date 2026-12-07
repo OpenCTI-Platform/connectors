@@ -13,10 +13,11 @@ sekoia:
   api_key: 'ChangeMe'
   # base_url: 'https://api.sekoia.io'
   # collection: 'd6092c37-d8d7-45c3-8aff-c4dc26030608'
-  # start_date: '2022-01-01'
+  # start_date: 'P90D'
   # limit: 200
   # create_observables: true
   # import_source_list: false
   # import_ioc_relationships: true
-  # confidence_score: 50
+  # Default: use the confidence of each item
+  # confidence_score:
   # send_confidence: true

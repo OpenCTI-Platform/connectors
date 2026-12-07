@@ -13,11 +13,12 @@ services:
       - SEKOIA_API_KEY=ChangeMe
       # - SEKOIA_BASE_URL=https://api.sekoia.io
       # - SEKOIA_COLLECTION=d6092c37-d8d7-45c3-8aff-c4dc26030608
-      # - SEKOIA_START_DATE=2022-01-01
+      # - SEKOIA_START_DATE=P90D
       # - SEKOIA_LIMIT=200
       # - SEKOIA_CREATE_OBSERVABLES=true
       # - SEKOIA_IMPORT_SOURCE_LIST=false
       # - SEKOIA_IMPORT_IOC_RELATIONSHIPS=true
-      # - SEKOIA_CONFIDENCE_SCORE=50
+      # Default: use the confidence of each item
+      # - SEKOIA_CONFIDENCE_SCORE=
       # - SEKOIA_SEND_CONFIDENCE=true
     restart: always
