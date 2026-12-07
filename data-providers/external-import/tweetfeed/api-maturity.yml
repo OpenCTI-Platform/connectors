@@ -1,0 +1,129 @@
+schema_version: 1
+connector:
+  name: tweetfeed
+  path: external-import/tweetfeed
+  data_source: TweetFeed (tweetfeed.live, GitHub repository 0xDanielLopez/TweetFeed)
+datasource_hint: data-providers/external-import/tweetfeed/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: ioc
+    main_artefact: indicator
+    stream_signal: "Single feed: one loop over the daily CSV files, src/tweetfeed.py:438-449, one state key last_run, src/tweetfeed.py:206"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "https://raw.githubusercontent.com/0xDanielLopez/TweetFeed/master/{YYYY}/{YYYYMM}/{YYYYMMDD}.csv"
+        role: file_download
+        ref: "src/tweetfeed.py:85-90, src/tweetfeed.py:234, src/tweetfeed.py:445-446"
+      - method: GET
+        url: "https://raw.githubusercontent.com/0xDanielLopez/TweetFeed/master/today.csv"
+        role: file_download
+        ref: "src/tweetfeed.py:82-83, src/tweetfeed.py:234, src/tweetfeed.py:445-446"
+    enrich_endpoints: []
+    record_mutability: immutable
+    mutability_evidence:
+      - "Each CSV row is one tweet reporting an IOC (date, user, type, value, tags, tweet_url), src/tweetfeed.py:244-250; a tweet is a finished observation and the row carries no updated / version field."
+      - "The vendor docs only describe rows arriving late, not rows being changed after publication (https://tweetfeed.live/api/); a re-reported IOC is a new row."
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The connector computes one CSV path per day from (last_run - 1 day) to
+        today (src/tweetfeed.py:76-90, src/tweetfeed.py:188,
+        src/tweetfeed.py:438-449) and downloads today.csv in full for the
+        current day (src/tweetfeed.py:82-83). These are partitioned files plus
+        a rolling flat file: partitioned files never count as a date filter (a
+        row published late in a past day file is missed once the overlap day
+        is passed). No IOC is fetched by its id or value. Level 0.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://tweetfeed.live/api/ (GET /v1/ioc?value={ioc}, exact-match lookup; TAXII match[id])"
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "https://tweetfeed.live/api/ (TAXII 2.1 /taxii2/root/collections/{id}/objects/?added_after=; GET /v1/since/{ISO8601})"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        The vendor documents a TAXII 2.1 collection with added_after, limit and
+        next (https://tweetfeed.live/api/). In TAXII 2.1 added_after filters
+        on the date the object was added to the collection
+        (https://docs.oasis-open.org/cti/taxii/v2.1/os/taxii-v2.1-os.html):
+        on immutable IOC records this creation-date filter is complete, so
+        full indicators added after D can be listed: level 2. The REST route
+        GET /v1/since/{ISO8601} also lists full rows, but it filters on the
+        tweet time, not on the time TweetFeed added the row, and the docs warn
+        that rows arrive late (resume 48 h before the last
+        X-Result-Window-End): on its own it is not complete. A lookup exists
+        (GET /v1/ioc?value=, TAXII match[id]) but no listing of ids alone is
+        documented (no TAXII manifest endpoint listed), so level 3 is not
+        reached. Confidence medium: the docs do not say explicitly which date
+        TAXII added_after uses for this server.
+    gap: |
+      Replace the per-day raw GitHub files with the TAXII 2.1 collection polled
+      with added_after (and next paging), keeping the last added date as
+      cursor (level 2). Using GET /v1/since/{ISO8601} instead would need the
+      48 h overlap advised by the vendor. Level 3 would need an ids-only
+      listing (TAXII manifest endpoint), not documented.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: derived_from_content
+      batch_lookup: unknown
+      change_detection:
+        available: etag
+        used: none
+      result_cap: "10,000 rows per response, /v1/since continues with X-Result-Window-End (https://tweetfeed.live/api/); TAXII paged with limit/next; raw files: none"
+      max_lookback: "/v1/since reads the trailing 30 days (older than 365 days returns 410 Gone); TAXII collection is a rolling 31-day window (https://tweetfeed.live/api/); raw files: none"
+
+documentation:
+  - url: https://tweetfeed.live/
+    found_in: "README.md:11"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: https://tweetfeed.live/api/
+    found_in: "data-providers/external-import/tweetfeed/datasource.yml (linked from https://tweetfeed.live/docs/)"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://tweetfeed.live/docs/
+    found_in: "data-providers/external-import/tweetfeed/datasource.yml (linked from https://tweetfeed.live/)"
+    reachable: not_checked
+    access: public
+    is_api_documentation: true
+  - url: https://github.com/0xDanielLopez/TweetFeed
+    found_in: "src/tweetfeed.py:83 (repository of the raw URLs)"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: https://docs.oasis-open.org/cti/taxii/v2.1/os/taxii-v2.1-os.html
+    found_in: "TAXII 2.1 specification, for the meaning of added_after"
+    reachable: not_checked
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: [ioc]
+
+open_questions:
+  - "Which date does TweetFeed's TAXII added_after filter on (ingestion time, as the TAXII spec defines, or tweet time like /v1/since)? If tweet time, late rows are missed and the available level drops to 0/1."
+  - "Does the TAXII server expose the 2.1 manifest endpoint (ids with added_after), which would allow level 3 with match[id] lookups?"
+  - "Are past per-day files {YYYY}/{YYYYMM}/{YYYYMMDD}.csv rewritten when late rows arrive, and do the raw.githubusercontent.com URLs return the ETag / Last-Modified the repository README promises for its files?"

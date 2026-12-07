@@ -1,0 +1,85 @@
+schema_version: 1
+connector:
+  name: stopforumspam
+  path: external-import/stopforumspam
+  data_source: StopForumSpam (stopforumspam.com) toxic domains list
+datasource_hint: data-providers/external-import/stopforumspam/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: toxic-domains
+    main_artefact: domain-name
+    stream_signal: "single feed: one GET on STOPFORUMSPAM_URL per run, src/stopforumspam.py:87-91"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{STOPFORUMSPAM_URL}"
+        role: file_download
+        ref: "src/stopforumspam.py:87"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence:
+      - "Each line is a bare domain name with no date, score or version field (parsed at src/stopforumspam.py:102-130); nothing tells whether entries are removed or re-filtered between file versions."
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The whole text file is downloaded on every run with urllib.urlopen and
+        no parameter (src/stopforumspam.py:87-91), then every line becomes a
+        domain-name observable (src/stopforumspam.py:102-130). The state only
+        stores last_run (src/stopforumspam.py:152), used to throttle runs
+        (src/stopforumspam.py:74-77), never sent to the source. No lookup by
+        id, no date filter: level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        The connector cites no API documentation, and the vendor downloads
+        page (https://www.stopforumspam.com/downloads) answered HTTP 403 to
+        WebFetch. Nothing read shows a listing of domains changed after a
+        date or a lookup of one toxic-domain entry; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: "about 50,000 domains, per the file name toxic_domains_whole_filtered_50000.txt (src/stopforumspam.py:115, docker-compose.yml:12)"
+      max_lookback: none
+
+documentation:
+  - url: https://www.stopforumspam.com/downloads/toxic_domains_whole_filtered_50000.txt
+    found_in: "src/stopforumspam.py:115"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://www.stopforumspam.com/downloads
+    found_in: "data-providers/external-import/stopforumspam/datasource.yml:80"
+    reachable: false
+    access: unknown
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Does the server send ETag / Last-Modified on the toxic domains file, so the connector could skip unchanged downloads with a conditional request?
+  - Does StopForumSpam offer a documented lookup of a single domain (e.g. through its query API) or any listing of domains added or removed since a date?
+  - Are entries removed or re-filtered between versions of the file (mutability), and how often is the file regenerated?

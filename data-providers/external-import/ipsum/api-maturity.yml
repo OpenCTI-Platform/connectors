@@ -1,0 +1,88 @@
+schema_version: 1
+connector:
+  name: ipsum
+  path: external-import/ipsum
+  data_source: IPsum (github.com/stamparm/ipsum, raw GitHub content)
+datasource_hint: data-providers/external-import/ipsum/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: ipsum-level-file
+    main_artefact: ipv4-addr
+    stream_signal: "single feed: one GET of CONNECTOR_IPSUM_API_BASE_URL per run, src/external_import_connector/connector.py:63"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{CONNECTOR_IPSUM_API_BASE_URL}"
+        role: file_download
+        ref: "src/external_import_connector/client_api.py:56"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "The level file is regenerated in place every day from 30+ blacklists, so IPs enter and leave it (README.md:30, README.md:189)"
+      - "Default URL points to a branch head (refs/heads/master/levels/5.txt), not a dated or versioned file (src/external_import_connector/settings.py:43)"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Each run downloads the whole level file with a plain GET and no
+        parameters (src/external_import_connector/client_api.py:31,
+        client_api.py:56-58) and parses every non-comment line
+        (client_api.py:60-70). The stored last_run is only logged, never used
+        to filter (src/external_import_connector/connector.py:92-104). No
+        lookup of one IP, no date filter: level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: medium
+      rationale: |
+        IPsum is not an API: the repository publishes ipsum.txt and
+        levels/N.txt as plain text lists, regenerated every 24 hours
+        (https://github.com/stamparm/ipsum). There is no per-IP endpoint, no
+        date per entry and no query filter. Git history (commits touching the
+        file) only tells that the whole file changed, not which IPs; diffing
+        versions is client-side work, not a source capability.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: none
+      max_lookback: none
+
+documentation:
+  - url: https://github.com/stamparm/ipsum
+    found_in: "README.md:30"
+    reachable: not_checked
+    access: public
+    is_api_documentation: true
+  - url: https://github.com/stamparm/ipsum/tree/master
+    found_in: "src/external_import_connector/converter_to_stix.py:33"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - "Does raw.githubusercontent.com return a stable ETag / Last-Modified for the level file and honour If-None-Match, so an unchanged file could be skipped? The connector sends no conditional header today (src/external_import_connector/client_api.py:31)."
+  - "IPs that leave the list are never revoked or expired; should removals be computed by diffing against the previous download?"
+  - "The optional key is sent in a header literally named Bearer (src/external_import_connector/client_api.py:23), not Authorization; is it ignored by GitHub?"

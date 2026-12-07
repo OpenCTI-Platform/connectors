@@ -1,0 +1,105 @@
+schema_version: 1
+connector:
+  name: first-epss-bulk
+  path: external-import/first-epss-bulk
+  data_source: FIRST EPSS (Exploit Prediction Scoring System) daily bulk CSV
+datasource_hint: data-providers/external-import/first-epss-bulk/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: epss-scores
+    main_artefact: vulnerability
+    stream_signal: "single feed: one daily file download per run, src/connector/connector.py:140"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{FIRST_EPSS_API_BASE_URL}/epss_scores-{YYYY-MM-DD}.csv.gz"
+        role: file_download
+        ref: "src/connector/client_api.py:36-38"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "EPSS score and percentile of every CVE are recomputed and republished daily (one full snapshot per day, https://www.first.org/epss/data); the API exposes historic values per date and a 30-day time-series scope (https://api.first.org/epss/)"
+      - "the connector re-emits the current score on existing vulnerabilities on purpose (x_opencti_epss_score, src/connector/connector.py:72-77)"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The connector computes today's file name from the local UTC date
+        (src/connector/client_api.py:36-37) and downloads the full daily snapshot
+        of every scored CVE (src/connector/client_api.py:38-52). A partitioned file
+        is not a date filter, and no per-CVE call exists in the code. The stored
+        last_run (src/connector/connector.py:155-158) is never used to choose
+        what to fetch. Level 0.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://api.first.org/epss/"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: high
+      rationale: |
+        The FIRST EPSS API (https://api.first.org/data/v1/epss) returns the score of
+        one or several CVEs by id (cve=, comma separated). Its date= parameter gives
+        the scores as of a day and days= selects CVEs by days since they were added
+        to the database: a creation filter on records whose score changes daily, so
+        not complete. No filter lists CVEs whose score changed after a date
+        (https://api.first.org/epss/). Level 1.
+    gap: |
+      Fetch scores by CVE id through the EPSS API (cve=CVE-...,CVE-..., batched up
+      to 2000 characters) for the vulnerabilities known to OpenCTI, instead of
+      downloading the whole daily file (level 1). No source-side "changed after D"
+      listing exists, so level 2 is not reachable.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: true
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: "API pages with limit/offset (default limit 100 shown in the sample response, maximum not stated), https://api.first.org/epss/; bulk file: none"
+      max_lookback: "date= available since 2021-04-14, https://api.first.org/epss/"
+
+documentation:
+  - url: https://www.first.org/epss/
+    found_in: "README.md:32"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: https://www.first.org/epss/data
+    found_in: "linked from https://www.first.org/epss/"
+    reachable: not_checked
+    access: public
+    is_api_documentation: true
+  - url: https://api.first.org/epss/
+    found_in: "linked from https://www.first.org/epss/"
+    reachable: true
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: [epss-scores]
+
+open_questions:
+  - Does the daily file host send ETag or Last-Modified headers, and is a dated file ever rewritten after publication?
+  - At what UTC time is the daily file published? Runs before then get a 404 and the run fails without fallback (src/connector/client_api.py:55-66, src/connector/connector.py:70).
+  - The default host epss.cyentia.com differs from the host on the vendor data page (epss.empiricalsecurity.com); does it still serve dated files?

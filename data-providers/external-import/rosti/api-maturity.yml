@@ -1,0 +1,131 @@
+schema_version: 1
+connector:
+  name: rosti
+  path: external-import/rosti
+  data_source: Rösti API v2 (rosti.dev)
+datasource_hint: data-providers/external-import/rosti/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: reports
+    main_artefact: report
+    stream_signal: "single pipeline: ReportsProcessor lists GET /reports then fetches each report, src/connector/data_processors/reports_processor.py:208-236"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{ROSTI_API_BASE_URL}/reports?timestamp={checkpoint - 1s}&sort=last_updated&limit=100&cursor={next_cursor}"
+        role: listing
+        ref: "src/rosti_client/api_client.py:102-110"
+      - method: GET
+        url: "{ROSTI_API_BASE_URL}/reports/{id}?mitre_ids=true&cve=true&notes=true"
+        role: lookup_by_id
+        ref: "src/rosti_client/api_client.py:117-120"
+    enrich_endpoints:
+      - method: GET
+        url: "{ROSTI_API_BASE_URL}/reports/{id}/iocs?limit=1000&cursor={next_cursor}"
+        purpose: IOCs of the report (cursor-paginated), grouped by entity_ref
+        ref: "src/rosti_client/api_client.py:133-135"
+      - method: GET
+        url: "{ROSTI_API_BASE_URL}/reports/{id}/yara-rules"
+        purpose: YARA rules of the report
+        ref: "src/rosti_client/api_client.py:153"
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload field last_updated on the report, src/rosti_client/models.py:122, used as checkpoint at src/connector/data_processors/reports_processor.py:203"
+      - "README.md:195: 'When a report changes, including when an IOC is added or removed, it is sent again as a whole'"
+      - "API reference: the timestamp filter returns reports 'created or updated after' it, https://registry.scalar.com/@bin/apis/rosti-api@latest"
+    used:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/rosti_client/api_client.py:117"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "src/rosti_client/api_client.py:102-109"
+      filter_complete: true
+      rationale: |
+        GET /reports is called with timestamp = checkpoint - 1 s and
+        sort=last_updated (src/rosti_client/api_client.py:102-109,
+        src/connector/data_processors/reports_processor.py:168-171). The API
+        reference says this returns reports created or updated after the
+        timestamp: an update-date filter, complete on mutable reports. The
+        listing gives report summaries without IOCs, MITRE ids, CVEs or notes;
+        the connector only uses their id and last_updated
+        (src/connector/data_processors/reports_processor.py:223-236), then
+        fetches each report by id (src/rosti_client/api_client.py:117,
+        reports_processor.py:188). Listing changed ids plus lookup by id:
+        level 3. Timestamps have one-second resolution; the connector queries
+        1 s earlier and skips ids already sent at the checkpoint second
+        (src/connector/data_processors/reports_processor.py:54-56, 173-183).
+    available:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://registry.scalar.com/@bin/apis/rosti-api@latest"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "https://registry.scalar.com/@bin/apis/rosti-api@latest"
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        The API reference (OpenAPI spec on the Scalar registry) documents
+        GET /reports with timestamp: "only return reports that were created or
+        updated after" it, sort on last_updated, limit up to 1000 and a
+        cursor; and GET /reports/{id} with include flags (iocs, yara_rules,
+        mitre_ids, cve, notes, full). The listing returns summaries, not full
+        reports. Already used at the highest level (GET /reports/{id}?full=true
+        could also bring IOCs and YARA rules in one call, an enrich detail
+        that does not change the level). Confidence medium: the docs landing
+        page (https://docs.rosti.dev/) warns the spec was edited by hand and
+        may differ from the implementation.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "none on the listing (cursor-paginated, limit up to 1000 per page), https://registry.scalar.com/@bin/apis/rosti-api@latest; per-key quota ends the run (429 quota-exceeded), README.md:199"
+      max_lookback: unknown
+
+documentation:
+  - url: https://rosti.dev/api
+    found_in: "README.md:48"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://registry.scalar.com/@bin/apis/rosti-api@latest
+    found_in: "README.md:218"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://docs.rosti.dev/
+    found_in: "https://rosti.dev/api (linked, per datasource.yml)"
+    reachable: true
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 3
+  max_used_level: 3
+  streams_with_gap: []
+
+open_questions:
+  - Does last_updated (and so the timestamp filter of GET /reports) move on every change of a report (IOC added or removed, YARA rules or notes changed)? The spec was edited by hand (https://docs.rosti.dev/).
+  - Is there a maximum lookback for the timestamp filter on GET /reports?
+  - Does cursor pagination stay stable when reports are updated while a run pages through GET /reports sorted by last_updated?
