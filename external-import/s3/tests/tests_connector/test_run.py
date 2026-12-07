@@ -259,9 +259,11 @@ def test_pycti_reports_the_raised_error_with_its_code_and_criticity(connector):
     )
     collector = ListErrorCollector()
 
-    succeeded = CallbackExecutor(collector, MagicMock(), MagicMock()).execute(
+    result = CallbackExecutor(collector, MagicMock(), MagicMock()).execute(
         connector.process
     )
+    # pycti returns a bool up to 7.261207.0 and a CallbackResult afterwards
+    succeeded = getattr(result, "succeeded", result)
 
     assert succeeded is False
     assert [(error.code, error.criticity) for error in collector.errors] == [
