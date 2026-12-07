@@ -10,7 +10,8 @@ enrichment message, a stream event, ...). ``stop_recording()`` returns the error
 of the call, to report them to OpenCTI.
 
 The store and its recording flag are shared by the threads of a process, not across
-processes.
+processes. There is one flag, so callbacks must not run at the same time: pycti runs one
+at a time. Callbacks that overlapped would empty each other's errors.
 
 Examples:
     A connector only raises or handles the error. It never calls the store::
