@@ -1518,3 +1518,26 @@ def test_process_message_should_report_the_reason_when_a_delete_fails_after_the_
     assert "Forbidden" in str(exc_info.value)
     [error] = connector.helper.connector_info.errors
     assert "Forbidden" in error["message"]
+
+
+@pytest.mark.usefixtures("mock_microsoft_sentinel_intel_config")
+def test_process_message_should_skip_the_event_when_the_delete_gets_a_404_after_the_query(
+    mocker: MockerFixture, connector: Connector, event_data_indicator: dict
+) -> None:
+    query_response = Mock(
+        status_code=200,
+        body=lambda: json.dumps(
+            {"value": [{"id": f"{BASE_API_URL}/SentinelId1", "name": "SentinelId1"}]}
+        ),
+    )
+    mocker.patch(
+        "microsoft_sentinel_intel.client.PipelineClient.send_request",
+        side_effect=[query_response, _http_error(404, "Not Found")],
+    )
+    warning = mocker.patch.object(connector.helper.connector_logger, "warning")
+    event = Event(event="delete", data=json.dumps({"data": event_data_indicator}))
+
+    connector.process_message(event)
+
+    assert connector.helper.connector_info.errors == []
+    assert warning.call_args.kwargs["meta"]["status_code"] == 404

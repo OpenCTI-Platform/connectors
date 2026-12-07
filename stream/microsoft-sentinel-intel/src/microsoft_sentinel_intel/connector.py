@@ -166,8 +166,8 @@ class Connector:
     def _report_error(self, message: str, meta: dict | None = None) -> None:
         """Log an error and report it to OpenCTI with the next ping."""
         self.helper.connector_logger.error(message=message, meta=meta)
-        # Stream errors are never cleared by pycti 7.261127.0, and the platform keeps one
-        # report per code: keep only the latest so the list does not grow during an outage
+        # pycti never clears a stream connector's errors and only deduplicates them by code
+        # when sending them: keep only the latest so the list does not grow during an outage
         self.helper.connector_info.errors = [
             error
             for error in self.helper.connector_info.errors

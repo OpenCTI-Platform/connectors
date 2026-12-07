@@ -203,12 +203,13 @@ graph LR
 
 Errors are reported to OpenCTI and shown on the connector page.
 
-| Error                                                             | Behavior                                                                                                                 |
-|-------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------|
-| Sentinel API error (authentication, permission, rate limit, 5xx, network) | The connector stops on the failing event, which is processed again when the connector restarts.               |
-| Object rejected by Sentinel (invalid STIX)                        | Logged as a warning with the reasons Sentinel gives. The other objects are sent and the stream goes on.                  |
-| Unreadable event                                                  | Logged and skipped.                                                                                                      |
-| Indicator to delete not found in Sentinel                         | Logged as a warning and skipped.                                                                                         |
+| Error                                                                     | Behavior                                                                                                |
+|---------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------|
+| Sentinel API error (authentication, permission, rate limit, 5xx, network) | The connector stops on the failing event, which is processed again when the connector restarts.         |
+| Object rejected by Sentinel (invalid STIX)                                | Logged as a warning with the reasons Sentinel gives. The other objects are sent and the stream goes on. |
+| Indicator already deleted from Sentinel (404 on the delete)               | Logged as a warning and skipped, since processing the event again would fail the same way.              |
+| Unreadable event                                                          | Logged and skipped.                                                                                     |
+| Indicator to delete not found in Sentinel                                 | Logged as a warning and skipped.                                                                        |
 
 In batch mode (`MICROSOFT_SENTINEL_INTEL_BATCH_MODE=true`), a Sentinel API error does not stop the connector: it is logged, reported to OpenCTI, and the failed batch, including its deletions, is not sent again.
 

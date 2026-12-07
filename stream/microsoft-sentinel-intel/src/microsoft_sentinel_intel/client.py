@@ -208,6 +208,17 @@ class ConnectorClient:
                     ),
                 )
             except ConnectorClientError as err:
+                # Already deleted since the query: a replay would fail the same way forever
+                if (err.metadata or {}).get("status_code") in (404, 410):
+                    self.helper.connector_logger.warning(
+                        message="[API] Indicator already deleted from Sentinel, skipping",
+                        meta={
+                            "indicator_stix_id": indicator_id,
+                            "indicator_microsoft_id": indicator_microsoft_id,
+                            "status_code": err.metadata["status_code"],
+                        },
+                    )
+                    continue
                 self.helper.connector_logger.error(
                     message="[API] Failed to delete indicator",
                     meta={
