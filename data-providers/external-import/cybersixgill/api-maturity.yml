@@ -28,7 +28,7 @@ streams:
       - "payload carries a revoked flag, read at src/cybersixgill/builder.py:153"
     used:
       level: 0
-      level_description: "None: the source can neither return one element by its id nor list what changed after a date"
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
       capabilities:
         lookup_by_id:
           present: false
@@ -53,7 +53,7 @@ streams:
         is never read to drive the fetch. Level 0.
     available:
       level: 0
-      level_description: "None: the source can neither return one element by its id nor list what changed after a date"
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
       capabilities:
         lookup_by_id:
           present: false

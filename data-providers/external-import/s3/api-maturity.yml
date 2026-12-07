@@ -28,7 +28,7 @@ streams:
       - "Whether a file (S3 key) is ever overwritten in place is not stated by the code or the README; S3 allows it, and LastModified would then change."
     used:
       level: 1
-      level_description: "Addressable: one element can be fetched by its id, but changes after a date cannot be listed"
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
       capabilities:
         lookup_by_id:
           present: true
@@ -54,7 +54,7 @@ streams:
         (src/s3.py:1008-1012), a lookup by id: level 1.
     available:
       level: 1
-      level_description: "Addressable: one element can be fetched by its id, but changes after a date cannot be listed"
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
       capabilities:
         lookup_by_id:
           present: true

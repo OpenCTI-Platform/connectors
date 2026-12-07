@@ -28,7 +28,7 @@ streams:
       - "listing filtered and sorted on last_modified_date, src/crowdstrike_feeds_connector/actor/importer.py:86-87"
     used:
       level: 2
-      level_description: "Incremental: full elements changed after a date can be listed, without missing updates"
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
       capabilities:
         lookup_by_id:
           present: false
@@ -51,7 +51,7 @@ streams:
         queries the same listing by name, related_actors/importer.py:52).
     available:
       level: 3
-      level_description: "Id feed + lookup: ids changed after a date can be listed without missing updates, and each element fetched by its id"
+      level_description: "Retrieve only ids of elements updated after a given date: no update is missed, and each element is then fetched by its id"
       capabilities:
         lookup_by_id:
           present: true
@@ -110,7 +110,7 @@ streams:
       - "comment on reports recently modified by CrowdStrike (tag updates), src/crowdstrike_feeds_connector/report/importer.py:140-141"
     used:
       level: 2
-      level_description: "Incremental: full elements changed after a date can be listed, without missing updates"
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
       capabilities:
         lookup_by_id:
           present: true
@@ -136,7 +136,7 @@ streams:
         (report_fetcher.py:110); no ids-only listing is used, so not 3.
     available:
       level: 3
-      level_description: "Id feed + lookup: ids changed after a date can be listed without missing updates, and each element fetched by its id"
+      level_description: "Retrieve only ids of elements updated after a given date: no update is missed, and each element is then fetched by its id"
       capabilities:
         lookup_by_id:
           present: true
@@ -188,7 +188,7 @@ streams:
       - "the API documents deleted and labels.last_valid_on among the FQL fields (indicators get unpublished, labels change), https://raw.githubusercontent.com/CrowdStrike/falconpy/main/src/falconpy/_endpoint/_intel.py (QueryIntelIndicatorEntities)"
     used:
       level: 2
-      level_description: "Incremental: full elements changed after a date can be listed, without missing updates"
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
       capabilities:
         lookup_by_id:
           present: false
@@ -218,7 +218,7 @@ streams:
         count and the stream is level 0. No lookup by id is called.
     available:
       level: 3
-      level_description: "Id feed + lookup: ids changed after a date can be listed without missing updates, and each element fetched by its id"
+      level_description: "Retrieve only ids of elements updated after a given date: no update is missed, and each element is then fetched by its id"
       capabilities:
         lookup_by_id:
           present: true
@@ -270,7 +270,7 @@ streams:
       - "listing filtered and sorted on last_updated, src/crowdstrike_feeds_connector/malware/importer.py:84-85"
     used:
       level: 2
-      level_description: "Incremental: full elements changed after a date can be listed, without missing updates"
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
       capabilities:
         lookup_by_id:
           present: false
@@ -291,7 +291,7 @@ streams:
         mutable records, complete, level 2. No lookup by id is called.
     available:
       level: 3
-      level_description: "Id feed + lookup: ids changed after a date can be listed without missing updates, and each element fetched by its id"
+      level_description: "Retrieve only ids of elements updated after a given date: no update is missed, and each element is then fetched by its id"
       capabilities:
         lookup_by_id:
           present: true
@@ -343,7 +343,7 @@ streams:
       - "listing filtered and sorted on updated_timestamp, src/crowdstrike_feeds_connector/vulnerability/importer.py:89-90"
     used:
       level: 3
-      level_description: "Id feed + lookup: ids changed after a date can be listed without missing updates, and each element fetched by its id"
+      level_description: "Retrieve only ids of elements updated after a given date: no update is missed, and each element is then fetched by its id"
       capabilities:
         lookup_by_id:
           present: true
@@ -365,7 +365,7 @@ streams:
         id, level 3.
     available:
       level: 3
-      level_description: "Id feed + lookup: ids changed after a date can be listed without missing updates, and each element fetched by its id"
+      level_description: "Retrieve only ids of elements updated after a given date: no update is missed, and each element is then fetched by its id"
       capabilities:
         lookup_by_id:
           present: true
@@ -421,7 +421,7 @@ streams:
       - "each parsed rule carries last_modified, and existing rules are updated in OpenCTI when it is newer, src/crowdstrike_feeds_connector/rule/yara_master_importer.py:374"
     used:
       level: 0
-      level_description: "None: the source can neither return one element by its id nor list what changed after a date"
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
       capabilities:
         lookup_by_id:
           present: false
@@ -445,7 +445,7 @@ streams:
         found by comparing each rule with OpenCTI. No id lookup, no date filter.
     available:
       level: 0
-      level_description: "None: the source can neither return one element by its id nor list what changed after a date"
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
       capabilities:
         lookup_by_id:
           present: false
@@ -510,7 +510,7 @@ streams:
       - "each parsed rule carries last_modified, and existing rules are updated in OpenCTI when it is newer, src/crowdstrike_feeds_connector/rule/snort_suricata_master_importer.py:385"
     used:
       level: 0
-      level_description: "None: the source can neither return one element by its id nor list what changed after a date"
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
       capabilities:
         lookup_by_id:
           present: false
@@ -532,7 +532,7 @@ streams:
         lookup, no date filter.
     available:
       level: 0
-      level_description: "None: the source can neither return one element by its id nor list what changed after a date"
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
       capabilities:
         lookup_by_id:
           present: false

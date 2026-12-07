@@ -35,15 +35,15 @@ can handle errors and retry at the element level.
 
 | level | name | one-line description (as written in the files) |
 |---|---|---|
-| 0 | none | None: the source can neither return one element by its id nor list what changed after a date |
-| 1 | addressable | Addressable: one element can be fetched by its id, but changes after a date cannot be listed |
-| 2 | incremental | Incremental: full elements changed after a date can be listed, without missing updates |
-| 3 | id feed + lookup | Id feed + lookup: ids changed after a date can be listed without missing updates, and each element fetched by its id |
+| 0 | bulk data | Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date |
+| 1 | retrieve single elements | Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed |
+| 2 | retrieve full elements updated after a given date | Retrieve full elements updated after a given date: no update is missed, lookup by id not required |
+| 3 | retrieve only ids of elements updated after a given date | Retrieve only ids of elements updated after a given date: no update is missed, and each element is then fetched by its id |
 
 The level is the **highest** one whose conditions are met. Level 2 does not
 require level 1: a listing that returns full elements already gives the data.
 
-## Level 0: none
+## Level 0: bulk data
 
 **Meaning.** The source only offers the whole dataset (or a window of it),
 with no way to ask for one element or for what changed.
@@ -68,7 +68,7 @@ a while is missed by a run made at another time, so it is not a reliable
 master files), daily domain lists (red-flag-domains), destructive queues
 (cybersixgill darkfeed).
 
-## Level 1: addressable
+## Level 1: retrieve single elements
 
 **Meaning.** Each element has an id given by the source, and the source can
 return one element from its id. It cannot say which elements changed after a
@@ -84,7 +84,7 @@ still requires a full scan or a workaround.
 **Typical sources.** Object stores without a date filter (S3: `GetObject` by
 key, `ListObjectsV2` has no date filter).
 
-## Level 2: incremental
+## Level 2: retrieve full elements updated after a given date
 
 **Meaning.** The source lists the **full** elements changed after a date,
 usually page by page, and that date filter does not miss updates.
@@ -100,7 +100,7 @@ last run (the cursor).
 pulses (`modified_since`), CrowdStrike actors and reports
 (`last_modified_date`).
 
-## Level 3: id feed + lookup
+## Level 3: retrieve only ids of elements updated after a given date
 
 **Meaning.** The source lists only the **ids** of the elements changed after
 a date (without missing updates), and returns each element from its id.
@@ -226,10 +226,10 @@ streams:
     record_mutability: mutable   # do elements change after publication?
     used:
       level: 2
-      level_description: "Incremental: full elements changed after a date can be listed, without missing updates"
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
     available:
       level: 3
-      level_description: "Id feed + lookup: ..."
+      level_description: "Retrieve only ids of elements updated after a given date: ..."
     gap: |                       # how to go from used to available
       ...
 summary:
