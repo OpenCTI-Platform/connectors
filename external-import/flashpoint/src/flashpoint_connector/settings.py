@@ -1,7 +1,7 @@
 """Flashpoint connector settings."""
 
 from datetime import timedelta
-from typing import Literal
+from typing import Annotated, Literal
 
 from connectors_sdk import (
     BaseConfigModel,
@@ -11,7 +11,19 @@ from connectors_sdk import (
     DeprecatedField,
     ListFromString,
 )
-from pydantic import Field, SecretStr
+from connectors_sdk.settings.annotated_types import parse_comma_separated_list
+from flashpoint_connector.indicator_filter import IndicatorType
+from pydantic import BeforeValidator, Field, SecretStr
+
+
+def _parse_indicator_types(value: str | list[str]) -> list[str]:
+    """Split a comma-separated list of indicator types, ignoring case."""
+    return [item.lower() for item in parse_comma_separated_list(value)]
+
+
+IndicatorTypeList = Annotated[
+    list[IndicatorType], BeforeValidator(_parse_indicator_types)
+]
 
 
 class FlashpointConnectorConfig(BaseExternalImportConnectorConfig):
@@ -117,6 +129,15 @@ class FlashpointConfig(BaseConfigModel):
     ] = Field(
         description="TLP marking applied to imported indicators.",
         default="TLP:GREEN",
+    )
+    indicator_exclude_types: IndicatorTypeList = Field(
+        description=(
+            "Indicator types to skip, as a comma-separated list: ipv4, ipv6, "
+            "domain, url, email, file, asn, text, extracted_config. Each type "
+            "also covers its API aliases (e.g. 'file' covers md5, sha1 and "
+            "sha256 indicators). Empty by default: no indicator is skipped."
+        ),
+        default=[],
     )
 
     interval: int | None = DeprecatedField(
