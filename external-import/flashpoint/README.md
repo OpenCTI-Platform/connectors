@@ -52,6 +52,15 @@ Find all the configuration variables available here: [Connector Configurations](
 
 ⚠️ `FLASHPOINT_INTERVAL` (in minutes) is deprecated: use `CONNECTOR_DURATION_PERIOD` instead. When both are set, `CONNECTOR_DURATION_PERIOD` is used.
 
+### Indicator filters
+
+These settings reduce the volume of indicators imported from the Technical Intelligence API. Their values and defaults are described in the [configuration reference](./__metadata__/CONNECTOR_CONFIG_DOC.md); this section only adds how they behave. No filter is active by default.
+
+- Filters are applied by the connector, before the conversion to STIX, and only to indicators fetched after they are set: indicators already imported are not removed.
+- Values are case-insensitive. An invalid value, such as an unknown indicator type, prevents the connector from starting.
+- The number of skipped indicators per filter is logged at the end of each run.
+- The import cursor keeps advancing over skipped indicators, so a page where every indicator is skipped is not fetched again.
+
 ## Deployment
 
 ### Docker Deployment
