@@ -62,6 +62,7 @@ These settings reduce the volume of indicators imported from the Technical Intel
 - The import cursor keeps advancing over skipped indicators, so a page where every indicator is skipped is not fetched again.
 - `FLASHPOINT_INDICATOR_EXCLUDE_TYPES` also skips the related IoCs of the imported indicators. These related IoCs are not counted in the skipped indicators.
 - When `FLASHPOINT_INDICATOR_IMPORT_RELATED_IOCS` is `false`, no indicator, observable or `related-to` relationship is created for related IoCs.
+- `FLASHPOINT_INDICATOR_MIN_VERDICT`: an unknown verdict counts as no verdict. `extracted_config` indicators are never skipped for their verdict, because Flashpoint gives them all `informational`: use `FLASHPOINT_INDICATOR_EXCLUDE_TYPES` to skip them.
 
 ## Deployment
 
