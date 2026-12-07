@@ -13,7 +13,7 @@ from connectors_sdk import (
 )
 from connectors_sdk.settings.annotated_types import parse_comma_separated_list
 from flashpoint_connector.indicator_filter import IndicatorType, Verdict
-from pydantic import BeforeValidator, Field, SecretStr
+from pydantic import AfterValidator, BeforeValidator, Field, SecretStr
 
 
 def _parse_indicator_types(value: str | list[str]) -> list[str]:
@@ -34,6 +34,27 @@ def _parse_verdict(value: str | None) -> str | None:
 
 
 VerdictSetting = Annotated[Verdict | None, BeforeValidator(_parse_verdict)]
+
+
+def _parse_max_age(value: str | timedelta | None) -> str | timedelta | None:
+    """Read an empty value as no maximum age."""
+    if isinstance(value, str):
+        return value.strip() or None
+    return value
+
+
+def _check_max_age_is_positive(value: timedelta | None) -> timedelta | None:
+    """Reject a zero or negative maximum age, which would skip every indicator."""
+    if value is not None and value <= timedelta(0):
+        raise ValueError("The maximum age must be a positive duration.")
+    return value
+
+
+MaxAgeSetting = Annotated[
+    timedelta | None,
+    BeforeValidator(_parse_max_age),
+    AfterValidator(_check_max_age_is_positive),
+]
 
 
 class FlashpointConnectorConfig(BaseExternalImportConnectorConfig):
@@ -173,6 +194,16 @@ class FlashpointConfig(BaseConfigModel):
             "FLASHPOINT_INDICATOR_MIN_VERDICT is set. No effect otherwise."
         ),
         default=False,
+    )
+    indicator_max_age: MaxAgeSetting = Field(
+        description=(
+            "Skip indicators last seen longer ago than this ISO-8601 duration "
+            "(e.g. 'P90D' for 90 days). The date is 'last_seen_at', or the "
+            "date of the latest sighting when it is missing. Indicators "
+            "without a date are kept. Not set by default: no indicator is "
+            "skipped for its age."
+        ),
+        default=None,
     )
 
     interval: int | None = DeprecatedField(

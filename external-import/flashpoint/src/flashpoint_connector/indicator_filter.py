@@ -1,5 +1,6 @@
 """Filters applied to Flashpoint indicators before their conversion to STIX."""
 
+from datetime import datetime, timedelta, timezone
 from enum import StrEnum
 
 
@@ -70,6 +71,7 @@ class Verdict(StrEnum):
 SKIP_REASON_EXCLUDED_TYPE = "excluded_type"
 SKIP_REASON_BELOW_MIN_VERDICT = "below_min_verdict"
 SKIP_REASON_NO_VERDICT = "no_verdict"
+SKIP_REASON_TOO_OLD = "too_old"
 
 
 def resolve_indicator_type(raw_type: str | None) -> IndicatorType | None:
@@ -105,6 +107,37 @@ def resolve_verdict(indicator: dict) -> Verdict | None:
         return None
 
 
+def _parse_datetime(value: object) -> datetime | None:
+    """Parse an ISO-8601 datetime of the API, read as UTC when it has no offset."""
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip())
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+def resolve_last_seen(indicator: dict) -> datetime | None:
+    """Return the date an indicator was last seen.
+
+    Args:
+        indicator: Raw Flashpoint indicator payload.
+
+    Returns:
+        `last_seen_at`, or the date of the latest sighting when it is missing,
+        or `None` when the indicator has neither.
+    """
+    last_seen = _parse_datetime(indicator.get("last_seen_at"))
+    if last_seen is not None:
+        return last_seen
+
+    latest_sighting = indicator.get("latest_sighting") or {}
+    return _parse_datetime(latest_sighting.get("sighted_at"))
+
+
 class IndicatorFilter:
     """Decide which indicators are skipped, based on the connector settings."""
 
@@ -113,6 +146,7 @@ class IndicatorFilter:
         exclude_types: list[IndicatorType],
         min_verdict: Verdict | None = None,
         keep_no_verdict: bool = False,
+        max_age: timedelta | None = None,
     ) -> None:
         """Initialize the filter.
 
@@ -122,10 +156,13 @@ class IndicatorFilter:
                 verdict when it is `None`.
             keep_no_verdict: Whether indicators without a verdict are kept when
                 `min_verdict` is set.
+            max_age: Skip indicators last seen longer ago than this duration.
+                No indicator is skipped for its age when it is `None`.
         """
         self.exclude_types = set(exclude_types)
         self.min_verdict = min_verdict
         self.keep_no_verdict = keep_no_verdict
+        self.max_age = max_age
 
     def is_excluded_type(self, raw_type: str | None) -> bool:
         """Return whether a type name returned by the API is excluded.
@@ -149,7 +186,12 @@ class IndicatorFilter:
         """
         if self.is_excluded_type(indicator.get("type")):
             return SKIP_REASON_EXCLUDED_TYPE
-        return self._get_verdict_skip_reason(indicator)
+        verdict_skip_reason = self._get_verdict_skip_reason(indicator)
+        if verdict_skip_reason is not None:
+            return verdict_skip_reason
+        if self._is_too_old(indicator):
+            return SKIP_REASON_TOO_OLD
+        return None
 
     def _get_verdict_skip_reason(self, indicator: dict) -> str | None:
         """Return why an indicator is skipped for its verdict.
@@ -174,3 +216,18 @@ class IndicatorFilter:
         if is_below_min_verdict:
             return SKIP_REASON_BELOW_MIN_VERDICT
         return None
+
+    def _is_too_old(self, indicator: dict) -> bool:
+        """Return whether an indicator was last seen longer ago than `max_age`.
+
+        Indicators without a date are kept.
+        """
+        if self.max_age is None:
+            return False
+
+        last_seen = resolve_last_seen(indicator)
+        if last_seen is None:
+            return False
+
+        oldest_date_kept = datetime.now(tz=timezone.utc) - self.max_age
+        return last_seen < oldest_date_kept

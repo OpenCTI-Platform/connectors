@@ -1,12 +1,16 @@
+from datetime import datetime, timedelta, timezone
+
 import pytest
 from flashpoint_connector.indicator_filter import (
     SKIP_REASON_BELOW_MIN_VERDICT,
     SKIP_REASON_EXCLUDED_TYPE,
     SKIP_REASON_NO_VERDICT,
+    SKIP_REASON_TOO_OLD,
     IndicatorFilter,
     IndicatorType,
     Verdict,
     resolve_indicator_type,
+    resolve_last_seen,
     resolve_verdict,
 )
 
@@ -188,3 +192,81 @@ def test_filter_checks_the_type_before_the_verdict():
     skip_reason = indicator_filter.get_skip_reason(_indicator("informational"))
 
     assert skip_reason == SKIP_REASON_EXCLUDED_TYPE
+
+
+@pytest.mark.parametrize(
+    "indicator, expected",
+    [
+        pytest.param(
+            {"last_seen_at": "2026-03-06T12:00:00Z"},
+            datetime(2026, 3, 6, 12, tzinfo=timezone.utc),
+            id="last_seen_at",
+        ),
+        pytest.param(
+            {
+                "last_seen_at": "2026-03-06T12:00:00Z",
+                "latest_sighting": {"sighted_at": "2026-03-07T12:00:00Z"},
+            },
+            datetime(2026, 3, 6, 12, tzinfo=timezone.utc),
+            id="last_seen_at_first",
+        ),
+        pytest.param(
+            {"latest_sighting": {"sighted_at": "2026-03-07T12:00:00+00:00"}},
+            datetime(2026, 3, 7, 12, tzinfo=timezone.utc),
+            id="latest_sighting_fallback",
+        ),
+        pytest.param(
+            {"last_seen_at": "not-a-date", "latest_sighting": None},
+            None,
+            id="invalid_date",
+        ),
+        pytest.param(
+            {"last_seen_at": "2026-03-06T12:00:00"},
+            datetime(2026, 3, 6, 12, tzinfo=timezone.utc),
+            id="no_offset_read_as_utc",
+        ),
+        pytest.param({}, None, id="no_date"),
+    ],
+)
+def test_resolve_last_seen(indicator, expected):
+    assert resolve_last_seen(indicator) == expected
+
+
+def _days_ago(days: int) -> str:
+    return (datetime.now(tz=timezone.utc) - timedelta(days=days)).isoformat()
+
+
+@pytest.mark.parametrize(
+    "indicator, expected",
+    [
+        pytest.param(
+            {"last_seen_at": _days_ago(31)}, SKIP_REASON_TOO_OLD, id="too_old"
+        ),
+        pytest.param({"last_seen_at": _days_ago(29)}, None, id="recent"),
+        pytest.param(
+            {"latest_sighting": {"sighted_at": _days_ago(31)}},
+            SKIP_REASON_TOO_OLD,
+            id="too_old_from_latest_sighting",
+        ),
+        pytest.param({}, None, id="no_date_kept"),
+    ],
+)
+def test_filter_skips_indicators_older_than_max_age(indicator, expected):
+    indicator_filter = IndicatorFilter(exclude_types=[], max_age=timedelta(days=30))
+
+    assert indicator_filter.get_skip_reason(indicator) == expected
+
+
+def test_filter_without_max_age_ignores_dates():
+    indicator_filter = IndicatorFilter(exclude_types=[])
+
+    assert indicator_filter.get_skip_reason({"last_seen_at": _days_ago(3650)}) is None
+
+
+def test_filter_checks_the_verdict_before_the_age():
+    indicator_filter = IndicatorFilter(
+        exclude_types=[], min_verdict=Verdict.MALICIOUS, max_age=timedelta(days=30)
+    )
+    indicator = {"score": {"value": "informational"}, "last_seen_at": _days_ago(31)}
+
+    assert indicator_filter.get_skip_reason(indicator) == SKIP_REASON_BELOW_MIN_VERDICT

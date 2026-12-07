@@ -1,5 +1,5 @@
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock, patch
 
 import pytest
@@ -24,6 +24,7 @@ def _build_config():
     config.flashpoint.indicator_import_related_iocs = True
     config.flashpoint.indicator_min_verdict = None
     config.flashpoint.indicator_keep_no_verdict = False
+    config.flashpoint.indicator_max_age = None
     config.connector.duration_period.total_seconds.return_value = 3600
     return config
 
@@ -348,12 +349,14 @@ def test_connector_passes_filter_settings_to_indicator_converter():
     config.flashpoint.indicator_exclude_types = ["ipv4"]
     config.flashpoint.indicator_min_verdict = "malicious"
     config.flashpoint.indicator_keep_no_verdict = True
+    config.flashpoint.indicator_max_age = timedelta(days=90)
     connector = _build_connector(config=config)
 
     indicator_filter = connector.indicator_converter_to_stix.indicator_filter
     assert indicator_filter.exclude_types == {"ipv4"}
     assert indicator_filter.min_verdict == "malicious"
     assert indicator_filter.keep_no_verdict is True
+    assert indicator_filter.max_age == timedelta(days=90)
 
 
 def test_import_indicators_logs_skipped_indicators():
