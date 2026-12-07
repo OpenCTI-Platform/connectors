@@ -58,7 +58,7 @@ def map_advisory(
         )
         if part
     )
-    related = _countries(tags.get("countries"), author, marking)
+    related = _countries(tags.get("countries"), author)
     report = Report(
         name=title or f"Cyble advisory {advisory_id}",
         description=description or None,
@@ -110,14 +110,14 @@ def map_newsfeed(
                 external_references=[reference],
             )
         )
-    related.extend(_actors(item.get("threat_actors"), author, default_marking))
-    related.extend(_malware(item.get("malwares"), author, default_marking))
-    related.extend(_cves(item.get("cves"), author, default_marking))
+    related.extend(_actors(item.get("threat_actors"), author))
+    related.extend(_malware(item.get("malwares"), author))
+    related.extend(_cves(item.get("cves"), author))
     for ioc in item.get("iocs") or []:
         observable = observable_from_value(ioc, _SimpleContext(author, default_marking))
         if observable:
             related.append(observable)
-    related.extend(_countries(item.get("countries"), author, default_marking))
+    related.extend(_countries(item.get("countries"), author))
 
     report = Report(
         name=title,
@@ -168,7 +168,7 @@ def map_newsflash(
                 )
 
     related: list[BaseIdentifiedEntity] = []
-    related.extend(_actors([item.get("threatActorHandle")], author, default_marking))
+    related.extend(_actors([item.get("threatActorHandle")], author))
     for name in item.get("impactedOrganizations") or []:
         cleaned = first_text(name)
         if cleaned and len(cleaned) >= 3:
@@ -185,7 +185,7 @@ def map_newsflash(
         )
         if observable:
             related.append(observable)
-    related.extend(_countries(item.get("impactedCountries"), author, default_marking))
+    related.extend(_countries(item.get("impactedCountries"), author))
 
     report = Report(
         name=title,
@@ -266,49 +266,44 @@ def _tlp_marking(raw: Any, default: TLPMarking) -> TLPMarking:
     return TLPMarking(level=TLPLevel(level))
 
 
-def _actors(
-    names: Any, author: OrganizationAuthor, marking: TLPMarking
-) -> list[BaseIdentifiedEntity]:
+# Actors, malware, CVEs and countries are shared with every other source
+# through their deterministic IDs, so they carry the author only: this
+# document's TLP marking stays on the Report.
+
+
+def _actors(names: Any, author: OrganizationAuthor) -> list[BaseIdentifiedEntity]:
     objects = []
     for name in names or []:
         text = first_text(name)
         if text:
-            objects.append(IntrusionSet(name=text, author=author, markings=[marking]))
+            objects.append(IntrusionSet(name=text, author=author))
     return objects
 
 
-def _malware(
-    names: Any, author: OrganizationAuthor, marking: TLPMarking
-) -> list[BaseIdentifiedEntity]:
+def _malware(names: Any, author: OrganizationAuthor) -> list[BaseIdentifiedEntity]:
     objects = []
     for name in names or []:
         text = first_text(name)
         if text:
-            objects.append(
-                Malware(name=text, is_family=True, author=author, markings=[marking])
-            )
+            objects.append(Malware(name=text, is_family=True, author=author))
     return objects
 
 
-def _cves(
-    names: Any, author: OrganizationAuthor, marking: TLPMarking
-) -> list[BaseIdentifiedEntity]:
+def _cves(names: Any, author: OrganizationAuthor) -> list[BaseIdentifiedEntity]:
     objects = []
     for name in names or []:
         text = first_text(name)
         if text:
-            objects.append(Vulnerability(name=text, author=author, markings=[marking]))
+            objects.append(Vulnerability(name=text, author=author))
     return objects
 
 
-def _countries(
-    names: Any, author: OrganizationAuthor, marking: TLPMarking
-) -> list[BaseIdentifiedEntity]:
+def _countries(names: Any, author: OrganizationAuthor) -> list[BaseIdentifiedEntity]:
     objects = []
     for name in names or []:
         text = first_text(name)
         if text and text.lower() not in _SKIP_PLACES:
-            objects.append(Country(name=text, author=author, markings=[marking]))
+            objects.append(Country(name=text, author=author))
     return objects
 
 

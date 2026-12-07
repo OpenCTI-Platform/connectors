@@ -136,3 +136,56 @@ def test_labeled_tokens_and_headers_are_masked(text, secret):
 def test_token_label_masking_keeps_ordinary_words():
     text = "The token economy grew; see https://example.com/tokens"
     assert scrub_text(text, []) == text
+
+
+CARD_NUMBERS = ("4111111111111111", "4012888888881881")
+
+
+def test_compromised_card_data_is_masked():
+    stix = "".join(obj.serialize() for obj in _stix("compromised_cards.json"))
+
+    for secret in (*CARD_NUMBERS, "Winter2026!", '"cvv": "123"', '"card_pin": "4321"'):
+        assert secret not in stix, secret
+    assert "41***11 (16 chars)" in stix
+
+
+@pytest.mark.parametrize(
+    "key", ["card_no", "cvr", "cvc", "cvv2", "pin", "card_pin", "cardPin", "pwd"]
+)
+def test_card_and_short_secret_keys_are_sensitive(key):
+    from connector.mappers.redaction import _is_sensitive_key
+
+    assert _is_sensitive_key(key)
+
+
+@pytest.mark.parametrize("key", ["pin_name", "mapping", "shipping", "bin", "card_type"])
+def test_lookalike_keys_are_not_sensitive(key):
+    from connector.mappers.redaction import _is_sensitive_key
+
+    assert not _is_sensitive_key(key)
+
+
+def test_marketplace_card_fields_are_masked():
+    alert = json.loads((FIXTURES / "darkweb_marketplaces.json").read_text())
+    alert["data"]["bank"]["card"].update(card_no="4111111111111111", cvr="321")
+    stix = "".join(
+        entity.to_stix2_object().serialize()
+        for entity in map_alert(alert, AUTHOR, MARKING)
+    )
+
+    assert "4111111111111111" not in stix
+    assert '"cvr": "321"' not in stix
+
+
+def test_url_user_info_password_is_masked():
+    text = "login at https://bob:hunter22@example.com/admin"
+
+    assert scrub_text(text, []) == (
+        f"login at https://bob:{mask_secret('hunter22')}@example.com/admin"
+    )
+
+
+def test_url_port_is_not_mistaken_for_a_password():
+    text = "https://example.com:8443/a"
+
+    assert scrub_text(text, []) == text

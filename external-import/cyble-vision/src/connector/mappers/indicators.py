@@ -11,11 +11,14 @@ from connector.mappers.common import (
     first_text,
     labeled,
 )
-from connector.mappers.observables import attach_related, observable_from_value
+from connector.mappers.observables import (
+    attach_related,
+    indicator_for,
+    observable_from_value,
+)
 from connectors_sdk.models import (
     BaseIdentifiedEntity,
     Incident,
-    Indicator,
     IPV4Address,
     Relationship,
 )
@@ -63,17 +66,36 @@ class IndicatorsMapper(ServiceMapper):
             score = raw.get("new_risk_score")
             if not ip:
                 return self._empty_fallback(context)
-            kwargs = context.observable_kwargs()
-            if isinstance(score, (int, float)):
-                kwargs = {**kwargs, "score": max(0, min(100, int(score)))}
-            observable = IPV4Address(value=ip, create_indicator=True, **kwargs)
+            # Vision's 0-100 risk score goes on both objects, so blocklist and
+            # SIEM consumers that filter on score skip low-risk addresses.
+            score = (
+                max(0, min(100, int(score)))
+                if isinstance(score, (int, float))
+                else None
+            )
+            observable = IPV4Address(
+                value=ip, score=score, **context.observable_kwargs()
+            )
             incident = self._incident(
                 context,
                 ip,
                 labeled("Previous risk score", raw.get("old_risk_score")),
-                labeled("New risk score", score),
+                labeled("New risk score", raw.get("new_risk_score")),
             )
-            return attach_related(incident, context, observable)
+            return self._with_indicator(
+                attach_related(incident, context, observable),
+                context,
+                observable,
+                indicator_for(
+                    observable,
+                    context,
+                    description=description_lines(
+                        context.description,
+                        labeled("Cyble Vision risk score", score),
+                    ),
+                    score=score,
+                ),
+            )
 
         if context.service == "iocs":
             ioc = first_text(raw.get("ioc"), payload.get("ioc"))
@@ -97,32 +119,50 @@ class IndicatorsMapper(ServiceMapper):
         # The Indicator is built explicitly (with the alert's description and
         # labels), so the observable must not ask OpenCTI to create another.
         observable = observable_from_value(domain, context)
-        indicator = Indicator(
-            name=domain,
-            pattern=f"[domain-name:value = '{domain}']",
-            pattern_type="stix",
+        indicator = indicator_for(
+            observable,
+            context,
             description=first_text(context.description, raw.get("llm_explanation")),
-            labels=context.labels,
-            author=context.author,
-            markings=context.markings,
-            external_references=context.external_references,
-            created=context.created,
-            valid_from=context.created,
         )
-        objects = attach_related(
-            self._incident(context, domain), context, observable, indicator
+        return self._with_indicator(
+            attach_related(self._incident(context, domain), context, observable),
+            context,
+            observable,
+            indicator,
         )
-        if observable is not None:
-            objects.append(
-                Relationship(
-                    type=RelationshipType.BASED_ON,
-                    source=indicator,
-                    target=observable,
-                    author=context.author,
-                    markings=context.markings,
-                )
-            )
-        return objects
+
+    @staticmethod
+    def _with_indicator(
+        objects: list[BaseIdentifiedEntity],
+        context: AlertContext,
+        observable: BaseIdentifiedEntity | None,
+        indicator: BaseIdentifiedEntity | None,
+    ) -> list[BaseIdentifiedEntity]:
+        """Add the Indicator, related to the Incident and based on the observable.
+
+        Without an observable there is no Indicator: its pattern is built
+        from the observable's type.
+        """
+        if observable is None or indicator is None:
+            return objects
+        incident = objects[0]
+        return objects + [
+            indicator,
+            Relationship(
+                type=RelationshipType.RELATED_TO,
+                source=incident,
+                target=indicator,
+                author=context.author,
+                markings=context.markings,
+            ),
+            Relationship(
+                type=RelationshipType.BASED_ON,
+                source=indicator,
+                target=observable,
+                author=context.author,
+                markings=context.markings,
+            ),
+        ]
 
     def _incident(self, context: AlertContext, value: str, *details: Any) -> Incident:
         return Incident(

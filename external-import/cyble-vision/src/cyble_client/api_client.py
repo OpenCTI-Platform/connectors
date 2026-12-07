@@ -49,7 +49,7 @@ class CybleVisionClient(BaseClientApi):
         except ApiClientError as err:
             self._logger.error(
                 "Failed to list Cyble Vision services",
-                {"error": str(err)},
+                meta={"error": str(err)},
             )
             raise
 
@@ -57,7 +57,7 @@ class CybleVisionClient(BaseClientApi):
         names = [row["name"] for row in (rows or []) if row.get("name")]
         self._logger.info(
             "Fetched Cyble Vision services",
-            {"count": len(names), "services": names},
+            meta={"count": len(names), "services": names},
         )
         return names
 
@@ -101,7 +101,7 @@ class CybleVisionClient(BaseClientApi):
             except ApiClientError as err:
                 self._logger.error(
                     "Failed to fetch Cyble Vision alerts",
-                    {"service": service, "skip": skip, "error": str(err)},
+                    meta={"service": service, "skip": skip, "error": str(err)},
                 )
                 raise
 
@@ -125,11 +125,13 @@ class CybleVisionClient(BaseClientApi):
 
             self._logger.info(
                 "Fetched Cyble Vision alerts page",
-                {"service": service, "skip": skip, "count": len(page)},
+                meta={"service": service, "skip": skip, "count": len(page)},
             )
 
             if page:
                 yield page
 
-            has_more = len(page) >= take
-            skip += take
+            # Stop only on an empty page: if the API returns fewer alerts than
+            # `take` (a lower server-side cap), the next page still follows.
+            has_more = bool(page)
+            skip += len(page)

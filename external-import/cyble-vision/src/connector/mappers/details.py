@@ -14,8 +14,10 @@ from connector.mappers.common import AlertContext
 from connectors_sdk.models import BaseIdentifiedEntity, Note
 from connectors_sdk.models.enums import NoteType
 
-# Fields that change on triage, in Vision or through write-back. The Note ID is
-# derived from its content, so keeping them would create a new Note each time.
+# Fields that change after the alert is first seen: on triage (in Vision or
+# through write-back) and when Vision's AI processing fills them in later. The
+# Note ID is derived from its content, so keeping them would create a new Note
+# each time the alert is fetched again.
 _VOLATILE_KEYS = {
     "status",
     "user_severity",
@@ -26,6 +28,13 @@ _VOLATILE_KEYS = {
     "updated_by_id",
     "archive_date",
     "deleted_at",
+    "workflow_id",
+    "risk_score",
+    "tags",
+    "content_updated_on",
+    "llm_processed",
+    "llm_explanation",
+    "processed_by_agentic_ai",
 }
 _SKIP_TABLE_KEYS = _VOLATILE_KEYS | {
     "company_id",
@@ -50,7 +59,8 @@ def attach_details_note(
         Note(
             abstract=f"Cyble Vision alert details ({context.service})",
             content=_format_note(snapshot, context.service),
-            created=context.created,
+            # No created: the ID then depends on the content alone (AGENTS.md).
+            created=None,
             authors=["Cyble Vision"],
             note_types=[NoteType.EXTERNAL],
             objects=[primary],

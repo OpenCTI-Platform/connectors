@@ -214,6 +214,6 @@ def _envelope_datetime(alert: dict[str, Any], key: str, logger: Any) -> datetime
     if parsed is None and value and logger is not None:
         logger.warning(
             "Ignoring unrecognised Vision timestamp",
-            {"alert_id": alert.get("id"), "field": key, "value": str(value)},
+            meta={"alert_id": alert.get("id"), "field": key, "value": str(value)},
         )
     return parsed

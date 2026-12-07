@@ -98,8 +98,8 @@ For every `update` event on an Incident, the connector:
 4. Reads the Vision alert ID from the `Cyble Vision` external reference and the Vision service from the
    `cyble:<service>` label set by the import connector. Incidents without both are skipped.
 5. Sends `PUT /y/alerts` to Cyble Vision with only the field(s) that changed, using the values from the event itself
-   rather than the reloaded Incident, which may already carry a later change. A response with `success: false` is
-   logged as an error:
+   rather than the reloaded Incident, which may already carry a later change. An HTTP error or a response with
+   `success: false` is logged and that change is skipped, so one alert Vision rejects never blocks the stream:
 
 | OpenCTI | Cyble Vision |
 |---|---|

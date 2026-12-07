@@ -78,7 +78,7 @@ def map_alert(
             if logger is not None:
                 logger.warning(
                     "Service mapper failed, importing alert as a generic Incident",
-                    {
+                    meta={
                         "alert_id": alert.get("id"),
                         "service": alert.get("service"),
                         "error": str(err),

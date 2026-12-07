@@ -104,7 +104,7 @@ class CredentialsMapper(ServiceMapper):
                 Malware(
                     name=malware_family,
                     is_family=True,
-                    **context.entity_kwargs(),
+                    author=context.author,
                 )
             )
 

@@ -31,8 +31,13 @@ _SENSITIVE_KEY_PARTS = (
     "privatekey",
     "credit_card",
     "card_number",
-    "cvv",
 )
+# Short names match only as the last word of the key (pin, card_pin, cardCvv,
+# PWD), so "pin" matches neither "mapping" nor a "pin_name" field.
+_SENSITIVE_KEY_WORDS = re.compile(
+    r"(?:^|[^a-z0-9])(card_?no|cvv2?|cvc|cvr|pin|pin_?code|pwd)$"
+)
+_CAMEL_BOUNDARY = re.compile(r"([a-z0-9])([A-Z])")
 # Values found under sensitive keys are also masked wherever else they appear.
 # Below _MIN_SUBSTRING_SECRET_LENGTH only whole-word matches are masked, so a
 # short password does not mask parts of unrelated words.
@@ -44,7 +49,8 @@ _QUOTED = r"\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'"
 # "Password: x", "pass=x", "DB_PASSWORD=x", "api_key: x", and quoted
 # assignments in leaked source code: {"password": "x y"}, api_key = 'x'.
 _LABELED_SECRET = re.compile(
-    r"(?i)(?<![a-z0-9])(pass(?:word|wd)?|pwd|token|secret|api[_-]?key|access[_-]?key)"
+    r"(?i)(?<![a-z0-9])(pass(?:word|wd)?|pwd|token|secret|api[_-]?key|access[_-]?key"
+    r"|cvv2?|cvc|cvr|pin)"
     r"(['\"]?\s*[:=]\s*)(" + _QUOTED + r"|\S+)"
 )
 # Header-style values span spaces and semicolons: "Cookie: a=1; b=2",
@@ -54,6 +60,8 @@ _HEADER_SECRET = re.compile(
     + _QUOTED
     + r"|[^\r\n]+)"
 )
+# "https://user:secret@host": the password in a URL's user info.
+_URL_USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://[^\s/?#@:]*):([^\s/?#@]+)@")
 # "user@example.com:secret", including all-digit passwords.
 _EMAIL_SECRET = re.compile(r"([\w.+-]+@[\w-]+(?:\.[\w-]+)+):(\S+)")
 _PORT = re.compile(r"\d+\b")
@@ -82,6 +90,7 @@ def scrub_text(text: str, known_secrets: list[str]) -> str:
     text = _LABELED_SECRET.sub(
         lambda m: f"{m.group(1)}{m.group(2)}{_mask_value_text(m.group(3))}", text
     )
+    text = _URL_USERINFO.sub(lambda m: f"{m.group(1)}:{mask_secret(m.group(2))}@", text)
     text = _EMAIL_SECRET.sub(_mask_email_secret, text)
     for secret in known_secrets:
         if secret not in text:
@@ -112,8 +121,10 @@ def _mask_email_secret(match: re.Match) -> str:
 
 
 def _is_sensitive_key(key: Any) -> bool:
-    lowered = str(key).lower()
-    return any(part in lowered for part in _SENSITIVE_KEY_PARTS)
+    lowered = _CAMEL_BOUNDARY.sub(r"\1_\2", str(key)).lower()
+    return any(part in lowered for part in _SENSITIVE_KEY_PARTS) or bool(
+        _SENSITIVE_KEY_WORDS.search(lowered)
+    )
 
 
 def _collect_secrets(value: Any, secrets: set[str], sensitive: bool) -> None:

@@ -54,9 +54,10 @@ class SslExpiryMapper(ServiceMapper):
     def _build_certificate(
         self, payload: dict[str, Any], context: AlertContext
     ) -> X509Certificate | None:
+        # The top-level "hash" is not the certificate's MD5 (it differs from
+        # detail.certificate.fingerprint_md5), so only real fingerprints are
+        # used: a wrong hash would also give the certificate a wrong ID.
         hashes = {}
-        if payload.get("hash"):
-            hashes["MD5"] = payload["hash"]
         if payload.get("fingerprint_sha256"):
             hashes["SHA-256"] = payload["fingerprint_sha256"]
 

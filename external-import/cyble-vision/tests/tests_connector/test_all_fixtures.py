@@ -21,6 +21,7 @@ EXPECTED_TYPES = {
     "suspicious_domains": {"domain-name", "indicator", "incident"},
     "ip_risk_score": {"ipv4-addr", "incident"},
     "stealer_logs": {"incident"},
+    "compromised_cards": {"incident", "note"},
     "ransomware_updates": {"incident"},
 }
 
@@ -48,8 +49,7 @@ def test_every_sample_service_maps():
 def test_priority_services_emit_expected_types():
     for service, expected in EXPECTED_TYPES.items():
         path = FIXTURES / f"{service}.json"
-        if not path.exists():
-            continue
+        assert path.exists(), f"missing fixture for {service}"
         alert = json.loads(path.read_text())
         types = {
             entity.to_stix2_object()["type"]

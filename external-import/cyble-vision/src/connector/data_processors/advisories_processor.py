@@ -38,7 +38,7 @@ class AdvisoriesProcessor(EngineDocumentsProcessor):
                 except Exception as err:
                     self.logger.warning(
                         "Failed to convert advisory, skipping it",
-                        {"advisory_id": item.get("id"), "error": str(err)},
+                        meta={"advisory_id": item.get("id"), "error": str(err)},
                     )
             if last_published:
                 self.state.last_advisory_publish_date = last_published

@@ -102,3 +102,20 @@ def test_missing_service_key_is_an_empty_result():
 def test_error_envelopes_raise_instead_of_reading_as_empty(response):
     with pytest.raises(ApiClientError):
         _pages(_alerts_client(response))
+
+
+def test_short_page_does_not_stop_pagination():
+    # A server-side cap lower than page_size returns short pages: the walk
+    # must go on, with skip advancing by what was actually returned.
+    pages = [[{"id": "a"}, {"id": "b"}], [{"id": "c"}], []]
+    skips = []
+    client = _alerts_client(None)
+
+    def post(path, json=None):
+        skips.append(json["skip"])
+        return {"success": True, "data": {"github": pages[len(skips) - 1]}}
+
+    client._post = post
+
+    assert _pages(client) == pages[:2]
+    assert skips == [0, 2, 3]

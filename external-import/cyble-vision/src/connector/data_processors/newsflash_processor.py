@@ -38,7 +38,7 @@ class NewsflashProcessor(EngineDocumentsProcessor):
                 except Exception as err:
                     self.logger.warning(
                         "Failed to convert newsflash item, skipping it",
-                        {"title": item.get("title"), "error": str(err)},
+                        meta={"title": item.get("title"), "error": str(err)},
                     )
             if last_published:
                 self.state.last_newsflash_published_date = last_published

@@ -48,6 +48,6 @@ class RansomwareMapper(ServiceMapper):
         if actor:
             actor_entity = IntrusionSet(
                 name=actor,
-                **context.entity_kwargs(),
+                author=context.author,
             )
         return attach_related(incident, context, actor_entity)

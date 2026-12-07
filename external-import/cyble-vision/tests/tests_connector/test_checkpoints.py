@@ -133,3 +133,32 @@ def test_unrecognised_created_at_neither_crashes_nor_moves_the_checkpoint(
     assert datetime.fromisoformat(checkpoint) == datetime.fromisoformat(
         good["created_at"].replace("Z", "+00:00")
     )
+
+
+def test_api_error_after_a_page_keeps_the_last_converted_created_at(
+    connector_settings,
+):
+    alert = json.loads((FIXTURES / "github.json").read_text())
+
+    def pages():
+        yield [alert]
+        raise ApiClientError("boom on page 2")
+
+    processor = _alerts_processor(connector_settings, {"github": pages()})
+    processor.author = OrganizationAuthor(name="Cyble")
+    processor.tlp_marking = TLPMarking(level="amber")
+
+    bundles = list(processor.transform(processor.collect()))
+
+    assert len(bundles) == 1
+    checkpoint = datetime.fromisoformat(processor.state.last_alert_created_at["github"])
+    assert checkpoint == datetime.fromisoformat(alert["created_at"])
+
+
+def test_work_name_starts_from_the_default_each_run(connector_settings):
+    processor = _alerts_processor(connector_settings, {"github": []})
+    processor.work_name = "Cyble Vision alerts import - github"
+
+    list(processor.collect())
+
+    assert processor.work_name == AlertsProcessor.work_name

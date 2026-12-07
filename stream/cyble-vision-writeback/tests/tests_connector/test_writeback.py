@@ -351,3 +351,20 @@ def test_update_alerts_raises_when_vision_rejects_the_update():
         client.update_alerts(
             [{"id": ALERT_ID, "service": "github", "status": "RESOLVED"}]
         )
+
+
+def test_vision_error_does_not_stop_the_stream():
+    connector = _connector([])
+    warnings = []
+
+    def reject(updates):
+        raise ApiClientError("Cyble Vision alerts API returned success=false")
+
+    connector.client = SimpleNamespace(update_alerts=reject)
+    connector.helper.connector_logger.warning = lambda message, meta=None: (
+        warnings.append(meta)
+    )
+
+    connector.process_message(_message("update", _incident()))
+
+    assert warnings and warnings[0]["alert_id"] == ALERT_ID

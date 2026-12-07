@@ -41,7 +41,7 @@ class NewsfeedProcessor(EngineDocumentsProcessor):
                 except Exception as err:
                     self.logger.warning(
                         "Failed to convert newsfeed item, skipping it",
-                        {"title": item.get("post_title"), "error": str(err)},
+                        meta={"title": item.get("post_title"), "error": str(err)},
                     )
             if last_posted:
                 self.state.last_newsfeed_post_date = last_posted

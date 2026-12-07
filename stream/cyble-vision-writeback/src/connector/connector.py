@@ -7,6 +7,7 @@ from typing import Any
 
 from connector.mapping import build_update, changed_fields, creator_ids, patch_values
 from connector.settings import ConnectorSettings
+from connectors_sdk import ApiClientError
 from cyble_client import CybleVisionClient
 from pycti import OpenCTIConnectorHelper
 
@@ -68,7 +69,7 @@ class CybleVisionWritebackConnector:
         if not fields:
             self.helper.connector_logger.debug(
                 "Skipping write-back, neither severity nor workflow status changed",
-                {"id": entity.get("id")},
+                meta={"id": entity.get("id")},
             )
             return
 
@@ -78,7 +79,7 @@ class CybleVisionWritebackConnector:
         if not (creator_ids(snapshot) | creator_ids(entity)) & self.import_user_ids:
             self.helper.connector_logger.debug(
                 "Skipping write-back, Incident was not created by the import connector",
-                {"id": entity.get("id")},
+                meta={"id": entity.get("id")},
             )
             return
 
@@ -92,15 +93,27 @@ class CybleVisionWritebackConnector:
         if update is None:
             self.helper.connector_logger.debug(
                 "Skipping write-back, Incident has no Vision alert ID or service",
-                {"id": entity.get("id")},
+                meta={"id": entity.get("id")},
             )
             return
 
         self.helper.connector_logger.info(
             "Writing Incident change back to Cyble Vision",
-            update,
+            meta=update,
         )
-        self.client.update_alerts([update])
+        try:
+            self.client.update_alerts([update])
+        except ApiClientError as err:
+            # Never let a rejected write-back escape: the stream listener would
+            # stop before saving its position and replay this event forever.
+            self.helper.connector_logger.warning(
+                "Cyble Vision write-back failed, skipping this change",
+                meta={
+                    "id": entity.get("id"),
+                    "alert_id": update["id"],
+                    "error": str(err),
+                },
+            )
 
     def run(self) -> None:
         """Listen to the live stream until the connector stops."""
@@ -141,7 +154,7 @@ class CybleVisionWritebackConnector:
         except Exception as err:
             self.helper.connector_logger.warning(
                 "Could not reload Incident from OpenCTI, using stream payload",
-                {"error": str(err)},
+                meta={"error": str(err)},
             )
             return None
         return live if isinstance(live, dict) else None

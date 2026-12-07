@@ -51,7 +51,7 @@ class EngineDocumentsProcessor(BaseDataProcessor):
         since, until = self.window(checkpoint)
         self.logger.info(
             "Collecting Cyble engine documents",
-            {
+            meta={
                 "product": product,
                 "since": since.isoformat(),
                 "until": until.isoformat(),
@@ -62,5 +62,5 @@ class EngineDocumentsProcessor(BaseDataProcessor):
         except ApiClientError as err:
             self.logger.warning(
                 "Skipping Cyble engine product after API error",
-                {"product": product, "error": str(err)},
+                meta={"product": product, "error": str(err)},
             )

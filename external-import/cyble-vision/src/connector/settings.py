@@ -5,12 +5,12 @@ variables win. The Cyble-specific section is ``cyble_vision`` /
 ``CYBLE_VISION_*``.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 from connectors_sdk import (
     BaseConfigModel,
-    BaseConnectorSettings,
     BaseExternalImportConnectorConfig,
+    BaseExternalImportConnectorSettings,
     DatetimeFromIsoString,
     ListFromString,
 )
@@ -63,7 +63,7 @@ class CybleVisionConfig(BaseConfigModel):
     )
     import_since: DatetimeFromIsoString = Field(
         description="Lookback on the first run. Absolute ISO datetime or relative duration such as P7D.",
-        default_factory=lambda: datetime.now(timezone.utc) - timedelta(days=7),
+        default="P7D",
     )
     alert_services: ListFromString = Field(
         description="Allow-list of Vision service names. Empty means every entitled service from GET /y/services.",
@@ -116,7 +116,7 @@ class CybleVisionConfig(BaseConfigModel):
     )
 
 
-class ConnectorSettings(BaseConnectorSettings):
+class ConnectorSettings(BaseExternalImportConnectorSettings):
     """All configuration sections this connector needs."""
 
     connector: ExternalImportConnectorConfig = Field(

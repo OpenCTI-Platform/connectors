@@ -252,3 +252,100 @@ def test_unrecognised_timestamp_still_imports_the_alert():
     assert warnings == [
         {"alert_id": ALERT["id"], "field": "updated_at", "value": "last Tuesday"}
     ]
+
+
+def _phishing_with(domain):
+    alert = json.loads(
+        (Path(__file__).parents[1] / "fixtures" / "phishing.json").read_text()
+    )
+    alert["domain"] = domain
+    return [entity.to_stix2_object() for entity in map_alert(alert, AUTHOR, MARKING)]
+
+
+def test_indicator_pattern_follows_the_observable_type():
+    objects = _phishing_with("203.0.113.7")
+    indicator = next(obj for obj in objects if obj["type"] == "indicator")
+
+    assert indicator["pattern"] == "[ipv4-addr:value = '203.0.113.7']"
+    assert indicator["x_opencti_main_observable_type"] == "IPv4-Addr"
+    assert any(obj["type"] == "ipv4-addr" for obj in objects)
+
+
+def test_domain_indicator_sets_its_main_observable_type():
+    objects = _stix("phishing.json")
+    indicator = next(obj for obj in objects if obj["type"] == "indicator")
+
+    assert indicator["pattern"].startswith("[domain-name:value = '")
+    assert indicator["x_opencti_main_observable_type"] == "Domain-Name"
+
+
+def test_indicator_pattern_value_is_escaped():
+    from connector.mappers.observables import stix_pattern_value
+
+    assert stix_pattern_value("a'b\\c") == "a\\'b\\\\c"
+
+
+def test_no_indicator_without_an_observable():
+    objects = _phishing_with("not a domain")
+    types = {obj["type"] for obj in objects}
+
+    assert "indicator" not in types
+    assert "incident" in types
+
+
+def test_values_that_are_not_hostnames_do_not_become_domains():
+    from connector.mappers.observables import is_hostname
+
+    for value in ["invoice.pdf", "bob@example.com", "host:8443", "1.2.3.4:8080"]:
+        assert not is_hostname(value), value
+    for value in ["example.com", "a-b.example.co.uk", "abcdefghijklmnop.onion"]:
+        assert is_hostname(value), value
+
+
+def test_ip_risk_score_indicator_carries_the_vision_score():
+    objects = _stix("ip_risk_score.json")
+    ip = next(obj for obj in objects if obj["type"] == "ipv4-addr")
+    indicator = next(obj for obj in objects if obj["type"] == "indicator")
+
+    assert ip["x_opencti_score"] == 45
+    assert indicator["x_opencti_score"] == 45
+    assert indicator["pattern"] == "[ipv4-addr:value = '203.0.113.14']"
+    assert not ip.get("x_opencti_create_indicator")
+
+
+def test_shared_vulnerability_carries_no_tenant_context():
+    objects = _stix("new_vulnerability.json")
+    vulnerability = next(obj for obj in objects if obj["type"] == "vulnerability")
+
+    for key in ("labels", "external_references", "object_marking_refs"):
+        assert not vulnerability.get(key), key
+
+
+def test_note_id_survives_vision_ai_processing():
+    def note(alert):
+        return next(
+            entity.to_stix2_object()
+            for entity in map_alert(alert, AUTHOR, MARKING)
+            if entity.to_stix2_object()["type"] == "note"
+        )
+
+    processed = copy.deepcopy(ALERT)
+    processed.update(
+        llm_processed=True,
+        llm_explanation="Expired certificate on a customer asset.",
+        processed_by_agentic_ai=True,
+        risk_score=72,
+        tags=["reviewed"],
+        content_updated_on="2026-04-11T00:00:00Z",
+        workflow_id="wf-1",
+    )
+
+    assert note(processed)["id"] == note(copy.deepcopy(ALERT))["id"]
+
+
+def test_certificate_hash_field_is_not_mapped_as_md5():
+    objects = _stix("ssl_expiry.json")
+    certificate = next(obj for obj in objects if obj["type"] == "x509-certificate")
+
+    assert certificate["hashes"]["MD5"] == "e77b0fabfe1290474dd1ca5dab1d07e8"
+    assert "67d849fecece5ce22e43467ba3b9f7a1" not in certificate.serialize()

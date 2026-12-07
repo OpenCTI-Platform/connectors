@@ -7,8 +7,8 @@ variables win. The Cyble-specific section is ``cyble_vision_writeback`` /
 
 from connectors_sdk import (
     BaseConfigModel,
-    BaseConnectorSettings,
     BaseStreamConnectorConfig,
+    BaseStreamConnectorSettings,
     ListFromString,
 )
 from pydantic import Field, HttpUrl, SecretStr, field_validator
@@ -69,7 +69,7 @@ class CybleVisionWritebackConfig(BaseConfigModel):
         return value
 
 
-class ConnectorSettings(BaseConnectorSettings):
+class ConnectorSettings(BaseStreamConnectorSettings):
     """All configuration sections this connector needs."""
 
     connector: StreamConnectorConfig = Field(default_factory=StreamConnectorConfig)

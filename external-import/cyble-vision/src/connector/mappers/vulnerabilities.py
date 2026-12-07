@@ -57,9 +57,7 @@ class VulnerabilitiesMapper(ServiceMapper):
             last_seen=context.updated,
             **context.entity_kwargs(),
         )
-        vulnerability = (
-            Vulnerability(name=cve, **context.entity_kwargs()) if cve else None
-        )
+        vulnerability = Vulnerability(name=cve, author=context.author) if cve else None
 
         observable = None
         for value in (

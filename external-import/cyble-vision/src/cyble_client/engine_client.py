@@ -122,7 +122,7 @@ class CybleEngineClient(BaseClientApi):
 
             self._logger.info(
                 "Fetched Cyble engine page",
-                {
+                meta={
                     "product": product,
                     "page": page,
                     "count": len(rows),
@@ -139,7 +139,7 @@ class CybleEngineClient(BaseClientApi):
 
         self._logger.warning(
             "Stopped Cyble engine pagination at page cap",
-            {"product": product, "max_pages": MAX_PAGES},
+            meta={"product": product, "max_pages": MAX_PAGES},
         )
 
     @staticmethod

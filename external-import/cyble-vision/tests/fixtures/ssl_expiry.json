@@ -30,7 +30,7 @@
       "country_code": null,
       "created_at": "2026-04-10T08:57:40.553610886Z",
       "days": -1,
-      "detail": "{\"certificate\":{\"fingerprint_md5\":\"e77b0fabfe1290474dd1ca5dab1d07e8\",\"fingerprint_sha1\":\"0891aac209a2fcb0968e4811d71229cd7a20e10a\",\"fingerprint_sha256\":\"de59de6d79c3a0f4a21a8ffc6813099f47976947f7e9c5200ad4241dcb74eb47\",\"is_expired\":true,\"issuer\":{\"common_name\":[\"ZeroSSL 1c2549d372ca8b24972a3e6d111f334a3628a8239c2122bb8cd57d6786a3013ffa84ae458331fd7a9b572740834b5aac5847668fb559158dba78e00e12baeb6543ddc0fc6e5c4108cca3f15968cadb23865623b7ca8466d85561cc5907541f6935e6074df4889a1cd6841036b59ac6ab0497\"}",
+      "detail": "{\"certificate\":{\"fingerprint_md5\":\"e77b0fabfe1290474dd1ca5dab1d07e8\",\"fingerprint_sha1\":\"0891aac209a2fcb0968e4811d71229cd7a20e10a\",\"fingerprint_sha256\":\"de59de6d79c3a0f4a21a8ffc6813099f47976947f7e9c5200ad4241dcb74eb47\",\"is_expired\":true,\"issuer\":{\"common_name\":[\"ZeroSSL 1c2549d372ca8b24972a3e6d111f334a3628a8239c2122bb8cd57d6786a3013ffa84ae458331fd7a9b572740834b5aac5847668fb559158dba78e00e12baeb6543ddc0fc6e5c4108cca3f15968cadb23865623b7ca8466d85561cc5907541f6935e6074df4889a1cd6841036b59ac6ab0497\"]}}}",
       "expiry": "2026-04-08T23:59:59Z",
       "hash": "67d849fecece5ce22e43467ba3b9f7a1",
       "is_valid": false,

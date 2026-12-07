@@ -45,6 +45,9 @@ class AlertsProcessor(BaseDataProcessor):
 
     def collect(self) -> Generator[tuple[str, list[dict]], None, None]:
         """Yield ``(service, page)`` tuples of raw alerts."""
+        # transform() names each work after its service; start every run from
+        # the class default instead of the previous run's last service.
+        self.work_name = type(self).work_name
         until = datetime.now(timezone.utc)
         services = self._services()
 
@@ -52,7 +55,7 @@ class AlertsProcessor(BaseDataProcessor):
             since = self._since_for(service)
             self.logger.info(
                 "Collecting Cyble Vision alerts",
-                {
+                meta={
                     "service": service,
                     "since": since.isoformat(),
                     "until": until.isoformat(),
@@ -71,7 +74,7 @@ class AlertsProcessor(BaseDataProcessor):
                 # Its checkpoint is left as is, so the next run retries the window.
                 self.logger.warning(
                     "Skipping Cyble Vision service after API error",
-                    {"service": service, "error": str(err)},
+                    meta={"service": service, "error": str(err)},
                 )
             else:
                 # The SDK sends each page before asking for the next, so every
@@ -108,7 +111,7 @@ class AlertsProcessor(BaseDataProcessor):
                     # Only reached when the generic fallback also failed.
                     self.logger.error(
                         "Failed to convert alert, skipping it",
-                        {
+                        meta={
                             "alert_id": alert.get("id"),
                             "service": service,
                             "error": str(err),
@@ -133,7 +136,7 @@ class AlertsProcessor(BaseDataProcessor):
         if missing:
             self.logger.warning(
                 "Configured services are not entitled for this token",
-                {"missing": missing},
+                meta={"missing": missing},
             )
         skip = set()
         cfg = self.settings.cyble_vision
@@ -149,7 +152,7 @@ class AlertsProcessor(BaseDataProcessor):
             if dropped:
                 self.logger.info(
                     "Skipping document alert services; engine APIs own those Reports",
-                    {"skipped": dropped},
+                    meta={"skipped": dropped},
                 )
         return selected
 

@@ -121,7 +121,7 @@ class ExposureMapper(ServiceMapper):
             related.append(
                 IntrusionSet(
                     name=actor_name,
-                    **context.entity_kwargs(),
+                    author=context.author,
                 )
             )
 
