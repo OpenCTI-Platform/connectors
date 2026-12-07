@@ -1,0 +1,126 @@
+schema_version: 1
+connector:
+  name: cybersixgill
+  path: external-import/cybersixgill
+  data_source: Cybersixgill Darkfeed (Cybersixgill, now part of Bitsight), via the sixgill-clients SDK
+datasource_hint: data-providers/external-import/cybersixgill/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: darkfeed
+    main_artefact: indicator
+    stream_signal: "single feed: one SixgillFeedClient on FeedStream.DARKFEED (src/cybersixgill/client.py:34-41), one importer (src/cybersixgill/core.py:56,80)"
+    enabled_by: null
+    extract_endpoints:
+      - method: unknown
+        url: "unknown (SDK SixgillFeedClient.get_bundle, feed_stream=FeedStream.DARKFEED, channel_id=CHANNEL_ID, bulk_size=CYBERSIXGILL_FETCH_SIZE)"
+        role: listing
+        ref: "src/cybersixgill/client.py:50"
+      - method: unknown
+        url: "unknown (SDK SixgillFeedClient.commit_indicators, acknowledges the batch so the server advances the read position)"
+        role: listing
+        ref: "src/cybersixgill/client.py:54"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload carries a modified timestamp, read at src/cybersixgill/importer.py:66 and passed on at src/cybersixgill/builder.py:148"
+      - "payload carries a revoked flag, read at src/cybersixgill/builder.py:153"
+    used:
+      level: 0
+      level_description: "None: the source can neither return one element by its id nor list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The connector calls get_bundle() with no date, offset or token
+        (src/cybersixgill/client.py:50), then commit_indicators()
+        (src/cybersixgill/client.py:54): the read position is kept by
+        Cybersixgill and advanced by the commit. This is a source-held
+        position (queue with acknowledgement) and earns no credit. No date
+        filter is sent, and no call fetches one indicator by its id. The
+        stored latest_pulse_timestamp (src/cybersixgill/importer.py:28,86-94)
+        is never read to drive the fetch. Level 0.
+    available:
+      level: 0
+      level_description: "None: the source can neither return one element by its id nor list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public API documentation: README.md:232 says it requires customer
+        access, and the PyPI metadata of sixgill-clients
+        (https://pypi.org/pypi/sixgill-clients/json) refers to the vendor for
+        full documentation; the SDK source page on Bitbucket returned 404. The
+        XSOAR integration page (https://xsoar.pan.dev/docs/reference/integrations/sixgill-darkfeed)
+        documents only a fetch with a maximum count, no date filter and no
+        lookup by id. Nothing shows a "changed after D" query or a per-id
+        lookup, so available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: true
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "CYBERSIXGILL_FETCH_SIZE (default 2000, src/cybersixgill/settings.py:62) indicators per get_bundle call, one call per run; server maximum unknown"
+      max_lookback: unknown
+
+documentation:
+  - url: https://www.cybersixgill.com/
+    found_in: "README.md:27"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: https://www.cybersixgill.com/contact-us/
+    found_in: "README.md:201"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://pypi.org/pypi/sixgill-clients/json
+    found_in: "src/requirements.txt:2 (package sixgill-clients)"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: https://bitbucket.org/sixgill/cybersixgill-client
+    found_in: "PyPI metadata of sixgill-clients (home page)"
+    reachable: false
+    access: unknown
+    is_api_documentation: false
+  - url: https://xsoar.pan.dev/docs/reference/integrations/sixgill-darkfeed
+    found_in: "web search for third-party Darkfeed integration docs"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Does the Darkfeed API (outside the get_bundle/commit queue of the SDK) accept a date filter on modified, which would make a complete incremental listing possible (level 2)?
+  - Is there a per-id lookup of a Darkfeed indicator (by STIX id or sixgill_postid), and can several ids be fetched in one call?
+  - Can the server-side read position be reset or rewound, and is it kept per client_id, per channel_id, or both?
+  - What is the server-side maximum bulk_size and how far back does the feed retain indicators?

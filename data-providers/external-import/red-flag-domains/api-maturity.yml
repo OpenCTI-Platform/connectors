@@ -1,0 +1,95 @@
+schema_version: 1
+connector:
+  name: red-flag-domains
+  path: external-import/red-flag-domains
+  data_source: Red Flag Domains (red.flag.domains)
+datasource_hint: data-providers/external-import/red-flag-domains/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: daily-domains
+    main_artefact: domain-name
+    stream_signal: "single feed: one download in get_domains, called once per run from process_data, src/red_flag_domains/connector.py:56,75-87"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{RED_FLAG_DOMAINS_URL}/{YYYY-MM-DD}.txt"
+        role: file_download
+        ref: "src/red_flag_domains/connector.py:78-81"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence:
+      - "A domain line carries no field other than the name (src/red_flag_domains/connector.py:84-86): no update, version or removal field."
+      - "The vendor page does not say whether daily files are rewritten or whether flagged domains are later removed (false positives), https://red.flag.domains/details/"
+      - "Entries are 'checked and hand-validated before submission', https://red.flag.domains/details/ (suggests append-only, not stated)."
+    used:
+      level: 0
+      level_description: "None: the source can neither return one element by its id nor list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Each run downloads only yesterday's plain-text file, whose name the
+        connector computes from the local date
+        (src/red_flag_domains/connector.py:78-81). This is a partitioned file,
+        which never counts as a date filter: what is obtained depends on when
+        the run happens (a file published late or rewritten is missed). The
+        stored state last_run (src/red_flag_domains/connector.py:68) is only
+        logged (src/red_flag_domains/connector.py:51-53) and never drives which
+        file is fetched, so missed days are lost. No endpoint returns one domain
+        by an id. Level 0.
+    available:
+      level: 0
+      level_description: "None: the source can neither return one element by its id nor list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: medium
+      rationale: |
+        The public page documents only full raw text files on
+        dl.red.flag.domains (red.flag.domains.txt with all TLDs,
+        red.flag.domains_<tld>.txt per TLD, pihole and adguard variants), with a
+        header line holding the last update date, https://red.flag.domains/details/.
+        No API, no per-domain lookup, no listing, no date filter. The
+        /daily/<YYYY-MM-DD>.txt partitions used by the connector are not
+        documented; iterating them from a cursor date would still be fetching
+        partitioned files, which never count as a date filter. The full lists
+        are flat files re-downloaded in full. Level 0.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: none
+      max_lookback: "unknown; retention of the daily files is not documented (https://red.flag.domains/details/)"
+
+documentation:
+  - url: https://red.flag.domains/
+    found_in: "README.md:9"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: https://red.flag.domains/details/
+    found_in: "linked from https://red.flag.domains/ (not in the code)"
+    reachable: true
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Are the /daily/<YYYY-MM-DD>.txt files immutable once published, and are flagged domains ever removed later (false positives)?
+  - How far back are daily files kept on dl.red.flag.domains (bounds backfill after an outage), and at what time and timezone is a daily file published?
+  - Does the server send ETag / Last-Modified on the daily files and on red.flag.domains.txt?
