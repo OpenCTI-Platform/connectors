@@ -206,8 +206,11 @@ class KasperskyConnector:
 
                     new_state = current_state.copy()
 
+                    # Each importer reads the state updated by the previous
+                    # ones: the Master IoC and Master YARA importers share the
+                    # dates of the reports that match no publication.
                     for importer in self.importers:
-                        importer_state = importer.start(work_id, current_state)
+                        importer_state = importer.start(work_id, new_state)
                         if importer_state:
                             self._info(
                                 "Updating global state with importer state: {0}",

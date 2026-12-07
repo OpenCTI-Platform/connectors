@@ -32,6 +32,7 @@ class YaraRuleGroupBundleBuilder:
         report_type: str,
         report_status: int,
         report_published: Optional[datetime],
+        report_name: Optional[str] = None,
     ) -> None:
         """Initialize Kaspersky YARA rule group bundle builder."""
         self.yara_rule_group = yara_rule_group
@@ -44,6 +45,8 @@ class YaraRuleGroupBundleBuilder:
         self.report_type = report_type
         self.report_status = report_status
         self.report_published = report_published
+        # The name of the matching Kaspersky publication, when there is one.
+        self.report_name = report_name or yara_rule_group
 
     def build(self) -> Optional[Bundle]:
         """Build Kaspersky YARA rule group bundle."""
@@ -101,7 +104,7 @@ class YaraRuleGroupBundleBuilder:
     def _create_report(
         self, objects: List[Union[_DomainObject, _RelationshipObject]]
     ) -> Optional[Report]:
-        name = self.yara_rule_group
+        name = self.report_name
         if name is None or not name:
             return None
 

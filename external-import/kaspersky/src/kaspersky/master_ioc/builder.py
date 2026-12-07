@@ -35,6 +35,7 @@ class IndicatorGroupBundleBuilder:
         report_type: str,
         report_status: int,
         report_published: datetime,
+        report_name: Optional[str] = None,
     ) -> None:
         """Initialize Kaspersky indicator group bundle builder."""
         self.indicator_group = indicator_group
@@ -48,6 +49,8 @@ class IndicatorGroupBundleBuilder:
         self.report_type = report_type
         self.report_status = report_status
         self.report_published = report_published
+        # The name of the matching Kaspersky publication, when there is one.
+        self.report_name = report_name or indicator_group
 
     def build(self) -> Optional[Bundle]:
         """Build Kaspersky indicator group bundle."""
@@ -155,7 +158,7 @@ class IndicatorGroupBundleBuilder:
         report_type = self.report_type
         report_status = self.report_status
 
-        name = self.indicator_group
+        name = self.report_name
         created = self.report_published
         modified = created
 

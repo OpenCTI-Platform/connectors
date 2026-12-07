@@ -7,10 +7,12 @@ from unittest.mock import MagicMock
 
 import pytest
 import stix2
+from kaspersky.master_ioc.importer import MasterIOCImporter
 from kaspersky.master_yara.builder import YaraRuleGroupBundleBuilder
 from kaspersky.master_yara.importer import MasterYaraImporter
 from kaspersky.models import YaraRule
 from pycti import Identity, Report
+from tests_connector.test_report_identity import make_publication
 
 _REPORT_NAME = "APT campaign report"
 
@@ -42,13 +44,17 @@ def _make_author() -> stix2.Identity:
 
 
 def _make_importer(
-    master_yara: str, include_report: bool = True, new_rule_names: List[str] = None
+    master_yara: str,
+    include_report: bool = True,
+    new_rule_names: List[str] = None,
+    publications: list = None,
 ) -> MasterYaraImporter:
     helper = MagicMock()
     helper.connect_confidence_level = 50
 
     client = MagicMock()
     client.get_master_yara.return_value = master_yara
+    client.get_publications.return_value = publications or []
 
     importer = MasterYaraImporter(
         helper,
@@ -122,22 +128,110 @@ def test_master_yara_report_is_stable_between_runs(moving_now):
     assert second_report["object_refs"] == [indicators[0]["id"]]
 
 
-def test_master_yara_group_without_date_has_no_report(moving_now):
-    """#8004: no rule date means no stable `published`: no Report, only a warning."""
-    master_yara = _rule_text("apt_no_date", _REPORT_NAME, "-")
+@pytest.mark.parametrize("last_modified", ["-", "sometime"])
+def test_master_yara_group_without_date_keeps_its_first_report(
+    moving_now, monkeypatch, last_modified
+):
+    """#8004: an undated group gets a Report dated on its first run, then kept."""
+    monkeypatch.setattr(
+        "kaspersky.report_identity.datetime_utc_now",
+        lambda: datetime(2026, 12, 7, tzinfo=timezone.utc),
+    )
+    master_yara = _rule_text("apt_no_date", _REPORT_NAME, last_modified)
     importer = _make_importer(master_yara)
+    state = importer.run({})
+    first_report = _objects_of_type(_sent_bundle(importer), "report")[0]
+
+    # A week later, with the state of the first run.
+    monkeypatch.setattr(
+        "kaspersky.report_identity.datetime_utc_now",
+        lambda: datetime(2026, 12, 14, tzinfo=timezone.utc),
+    )
+    importer = _make_importer(
+        master_yara + _rule_text("apt_no_date_2", _REPORT_NAME, last_modified),
+        new_rule_names=["apt_no_date_2"],
+    )
+    importer.run(state)
+    second_report = _objects_of_type(_sent_bundle(importer), "report")[0]
+
+    assert second_report["id"] == first_report["id"]
+    assert second_report["published"].startswith("2026-12-07T00:00:00")
+    importer.helper.connector_logger.warning.assert_not_called()
+
+
+def test_master_yara_report_is_stable_when_the_oldest_rule_is_updated(moving_now):
+    """#8004: Kaspersky bumps `last_modified` of an updated rule: same Report."""
+    first_yara = _rule_text("apt_old", _REPORT_NAME, "2026-10-01") + _rule_text(
+        "apt_mid", _REPORT_NAME, "2026-11-01"
+    )
+    importer = _make_importer(first_yara)
+    state = importer.run({})
+    first_report = _objects_of_type(_sent_bundle(importer), "report")[0]
+
+    # `apt_old` was updated (new `last_modified`) and `apt_new` was added.
+    second_yara = (
+        _rule_text("apt_old", _REPORT_NAME, "2026-12-05")
+        + _rule_text("apt_mid", _REPORT_NAME, "2026-11-01")
+        + _rule_text("apt_new", _REPORT_NAME, "2026-12-05")
+    )
+    importer = _make_importer(second_yara, new_rule_names=["apt_new"])
+    importer.run(state)
+    second_report = _objects_of_type(_sent_bundle(importer), "report")[0]
+
+    assert second_report["id"] == first_report["id"]
+    assert second_report["published"].startswith("2026-10-01T00:00:00")
+
+
+def test_master_yara_report_is_the_publication_report(moving_now):
+    """#8004: the Master YARA Report gets the ID of the `publication` Report."""
+    publication = make_publication(
+        "APT campaign report", datetime(2024, 1, 2, 9, 30, tzinfo=timezone.utc)
+    )
+    importer = _make_importer(
+        _rule_text("apt_rule", " APT campaign report ", "2024-03-10"),
+        publications=[publication],
+    )
 
     importer.run({})
 
-    bundle = _sent_bundle(importer)
-    assert _objects_of_type(bundle, "report") == []
-    assert [i["name"] for i in _objects_of_type(bundle, "indicator")] == ["apt_no_date"]
+    report = _objects_of_type(_sent_bundle(importer), "report")[0]
+    assert report["id"] == Report.generate_id(publication.name, publication.published)
+    assert report["published"].startswith("2024-01-02T09:30:00")
 
-    warning = importer.helper.connector_logger.warning
-    warning.assert_called_once()
-    message = warning.call_args.args[0]
-    assert _REPORT_NAME not in message
-    assert _REPORT_NAME in warning.call_args.kwargs["meta"].values()
+
+def test_master_ioc_and_master_yara_share_the_date_of_an_unmatched_report(
+    moving_now,
+):
+    """#8004: both scopes give the same Report to a name with no publication."""
+    ioc_importer = MasterIOCImporter(
+        _make_importer("").helper,
+        MagicMock(),
+        _make_author(),
+        stix2.TLP_AMBER,
+        create_observables=True,
+        create_indicators=True,
+        master_ioc_fetch_weekday=None,
+        master_ioc_excluded_ioc_indicator_types=set(),
+        master_ioc_report_type="threat-report",
+        master_ioc_report_status=1,
+    )
+    ioc_importer.client.get_publications.return_value = []
+    ioc_importer.client.get_master_ioc.return_value = "\n".join(
+        [
+            "uid,publication,indicator,detection_date,indicator_type",
+            f"1,{_REPORT_NAME},{'a' * 32},2024-02-01,md5Hash",
+        ]
+    )
+    # The connector passes the state updated by each importer to the next one.
+    state = dict(ioc_importer.run({}))
+    ioc_report = _objects_of_type(_sent_bundle(ioc_importer), "report")[0]
+
+    yara_importer = _make_importer(_rule_text("apt_rule", _REPORT_NAME, "2024-01-05"))
+    state.update(yara_importer.run(state))
+    yara_report = _objects_of_type(_sent_bundle(yara_importer), "report")[0]
+
+    assert yara_report["id"] == ioc_report["id"]
+    assert yara_report["published"].startswith("2024-02-01T00:00:00")
 
 
 def test_master_yara_group_with_dated_and_undated_rules_uses_dated_rule(moving_now):
@@ -153,6 +247,7 @@ def test_master_yara_group_with_dated_and_undated_rules_uses_dated_rule(moving_n
     reports = _objects_of_type(bundle, "report")
     assert len(reports) == 1
     assert reports[0]["published"].startswith("2024-03-10T00:00:00")
+    importer.client.get_publications.assert_called_once()
     assert len(_objects_of_type(bundle, "indicator")) == 2
 
 
@@ -166,6 +261,7 @@ def test_master_yara_group_without_report_name_is_not_warned(moving_now):
     assert _objects_of_type(bundle, "report") == []
     assert len(_objects_of_type(bundle, "indicator")) == 1
     importer.helper.connector_logger.warning.assert_not_called()
+    importer.client.get_publications.assert_not_called()
 
 
 def test_master_yara_without_include_report_is_unchanged(moving_now):
@@ -180,6 +276,7 @@ def test_master_yara_without_include_report_is_unchanged(moving_now):
     assert _objects_of_type(bundle, "report") == []
     assert len(_objects_of_type(bundle, "indicator")) == 1
     importer.helper.connector_logger.warning.assert_not_called()
+    importer.client.get_publications.assert_not_called()
 
 
 def test_yara_rule_group_bundle_builder_report_id_uses_report_published():

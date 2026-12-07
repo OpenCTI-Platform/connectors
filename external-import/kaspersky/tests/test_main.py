@@ -147,3 +147,44 @@ def test_connector_is_instantiated(mock_opencti_connector_helper, monkeypatch):
     assert master_yara.master_yara_fetch_weekday == 2
     assert master_yara.master_yara_include_report is False
     assert master_yara.master_yara_report_status == 3
+
+
+def test_each_importer_reads_the_state_of_the_previous_ones(
+    mock_opencti_connector_helper, monkeypatch
+):
+    """#8004: Master YARA sees the report dates pinned by Master IoC in the run."""
+    monkeypatch.setattr("kaspersky.connector.ConnectorSettings", StubConnectorSettings)
+    monkeypatch.setattr("kaspersky.connector.KasperskyClient", MagicMock())
+    connector = KasperskyConnector()
+    connector.helper = MagicMock()
+    connector.helper.get_state.return_value = {"kept": 1}
+    connector.helper.connect_run_and_terminate = True
+
+    received_states = []
+
+    def _importer(importer_state):
+        importer = MagicMock()
+
+        def _start(_, state):
+            received_states.append(dict(state))
+            return importer_state
+
+        importer.start.side_effect = _start
+        return importer
+
+    connector.importers = [
+        _importer({"master_report_published": {"A": "2024-01-05T00:00:00"}}),
+        _importer({"latest_master_yara_timestamp": 1}),
+    ]
+
+    with pytest.raises(SystemExit):
+        connector.run()
+
+    assert received_states == [
+        {"kept": 1},
+        {"kept": 1, "master_report_published": {"A": "2024-01-05T00:00:00"}},
+    ]
+    stored_state = connector.helper.set_state.call_args.args[0]
+    assert stored_state["master_report_published"] == {"A": "2024-01-05T00:00:00"}
+    assert stored_state["latest_master_yara_timestamp"] == 1
+    assert stored_state["kept"] == 1

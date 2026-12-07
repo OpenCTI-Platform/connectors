@@ -8,6 +8,7 @@ from kaspersky.client import KasperskyClient
 from kaspersky.importer import BaseImporter
 from kaspersky.master_yara.builder import YaraRuleGroupBundleBuilder
 from kaspersky.models import Yara, YaraRule
+from kaspersky.report_identity import ReportIdentity, ReportIdentityResolver
 from kaspersky.utils import (
     YaraRuleUpdater,
     convert_yara_rules_to_yara_model,
@@ -25,6 +26,9 @@ class MasterYaraImporter(BaseImporter):
     """Kaspersky Master YARA importer."""
 
     _LATEST_MASTER_YARA_TIMESTAMP = "latest_master_yara_timestamp"
+    # Shared with the Master IoC importer, so both scopes give the same date to
+    # a report that matches no publication.
+    _MASTER_REPORT_PUBLISHED = "master_report_published"
 
     def __init__(
         self,
@@ -72,7 +76,12 @@ class MasterYaraImporter(BaseImporter):
 
         yara = self._fetch_master_yara()
 
-        report_published_by_report = self._get_earliest_last_modified_dates(yara.rules)
+        earliest_last_modified_dates = self._get_earliest_last_modified_dates(
+            yara.rules
+        )
+        report_identity_resolver = ReportIdentityResolver(
+            self.helper, self.client, state.get(self._MASTER_REPORT_PUBLISHED)
+        )
 
         yara_rules = yara.rules
         yara_rule_count = len(yara_rules)
@@ -104,8 +113,13 @@ class MasterYaraImporter(BaseImporter):
         failed_count = 0
 
         for yara_rule_group in grouped_yara_rules:
-            report_published = report_published_by_report.get(yara_rule_group[0])
-            result = self._process_yara_rule_group(yara_rule_group, report_published)
+            report_identity = None
+            if self.master_yara_include_report and yara_rule_group[0]:
+                report_identity = report_identity_resolver.resolve(
+                    yara_rule_group[0],
+                    earliest_last_modified_dates.get(yara_rule_group[0]),
+                )
+            result = self._process_yara_rule_group(yara_rule_group, report_identity)
             if not result:
                 failed_count += 1
 
@@ -117,7 +131,9 @@ class MasterYaraImporter(BaseImporter):
             group_count,
         )
 
-        return self._create_state(datetime_utc_now())
+        state = dict(self._create_state(datetime_utc_now()))
+        state[self._MASTER_REPORT_PUBLISHED] = report_identity_resolver.pinned_dates
+        return state
 
     @classmethod
     def _create_state(cls, latest_datetime: Optional[datetime]) -> Mapping[str, Any]:
@@ -134,22 +150,25 @@ class MasterYaraImporter(BaseImporter):
         return convert_yara_rules_to_yara_model(master_yara, imports_at_top=True)
 
     @staticmethod
+    def _get_report_key(yara_rule: YaraRule) -> str:
+        if yara_rule.report is not None:
+            return yara_rule.report.strip()
+        return ""
+
+    @classmethod
     def _group_yara_rules_by_report(
+        cls,
         yara_rules: List[YaraRule],
     ) -> List[Tuple[str, List[YaraRule]]]:
-        def _key_func(item: YaraRule) -> str:
-            if item.report is not None:
-                return item.report.strip()
-            return ""
-
         groups = []
-        sorted_yara_rules = sorted(yara_rules, key=_key_func)
-        for key, group in itertools.groupby(sorted_yara_rules, key=_key_func):
+        sorted_yara_rules = sorted(yara_rules, key=cls._get_report_key)
+        for key, group in itertools.groupby(sorted_yara_rules, key=cls._get_report_key):
             groups.append((key, list(group)))
         return groups
 
-    @staticmethod
+    @classmethod
     def _get_earliest_last_modified_dates(
+        cls,
         yara_rules: List[YaraRule],
     ) -> Mapping[str, datetime]:
         earliest_dates: Dict[str, datetime] = {}
@@ -158,7 +177,7 @@ class MasterYaraImporter(BaseImporter):
             if last_modified is None:
                 continue
 
-            report = yara_rule.report.strip() if yara_rule.report is not None else ""
+            report = cls._get_report_key(yara_rule)
             current = earliest_dates.get(report)
             if current is None or last_modified < current:
                 earliest_dates[report] = last_modified
@@ -167,12 +186,12 @@ class MasterYaraImporter(BaseImporter):
     def _process_yara_rule_group(
         self,
         yara_rule_group: Tuple[str, List[YaraRule]],
-        report_published: Optional[datetime],
+        report_identity: Optional[ReportIdentity],
     ) -> bool:
         self._info("Processing YARA rule group {0}...", yara_rule_group[0])
 
         yara_rule_group_bundle = self._create_yara_rule_group_bundle(
-            yara_rule_group, report_published
+            yara_rule_group, report_identity
         )
         if yara_rule_group_bundle is None:
             return False
@@ -187,7 +206,7 @@ class MasterYaraImporter(BaseImporter):
     def _create_yara_rule_group_bundle(
         self,
         yara_rule_group: Tuple[str, List[YaraRule]],
-        report_published: Optional[datetime],
+        report_identity: Optional[ReportIdentity],
     ) -> Optional[Bundle]:
         author = self.author
         object_markings = [self.tlp_marking]
@@ -196,15 +215,6 @@ class MasterYaraImporter(BaseImporter):
         include_report = self.master_yara_include_report
         report_type = self.master_yara_report_type
         report_status = self.master_yara_report_status
-
-        if include_report and yara_rule_group[0] and report_published is None:
-            self.helper.connector_logger.warning(
-                "No report created for YARA rule group without a last modified date",
-                meta={
-                    "report": yara_rule_group[0],
-                    "rule_count": len(yara_rule_group[1]),
-                },
-            )
 
         bundle_builder = YaraRuleGroupBundleBuilder(
             yara_rule_group[0],
@@ -216,7 +226,8 @@ class MasterYaraImporter(BaseImporter):
             include_report,
             report_type,
             report_status,
-            report_published,
+            report_identity.published if report_identity is not None else None,
+            report_name=report_identity.name if report_identity is not None else None,
         )
 
         try:

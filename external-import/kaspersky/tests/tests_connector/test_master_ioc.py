@@ -1,7 +1,7 @@
 """Tests for the Kaspersky Master IOC report identity (issue #8004)."""
 
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
 import stix2
@@ -9,6 +9,7 @@ from kaspersky.master_ioc.builder import IndicatorGroupBundleBuilder
 from kaspersky.master_ioc.importer import MasterIOCImporter
 from kaspersky.models import OpenIOCCSVIndicator
 from pycti import Identity, Report
+from tests_connector.test_report_identity import make_publication
 
 _PUBLICATION = "APT campaign report"
 _HASH_EARLIEST = "a" * 32
@@ -26,12 +27,13 @@ def _make_author() -> stix2.Identity:
     )
 
 
-def _make_importer(csv_content_by_run: list) -> MasterIOCImporter:
+def _make_importer(csv_content_by_run: list, publications=None) -> MasterIOCImporter:
     helper = MagicMock()
     helper.connect_confidence_level = 50
 
     client = MagicMock()
     client.get_master_ioc.side_effect = csv_content_by_run
+    client.get_publications.return_value = publications or []
 
     return MasterIOCImporter(
         helper,
@@ -101,6 +103,94 @@ def test_master_ioc_report_is_stable_between_runs():
     ]
     assert len(new_indicator_ids) == 1
     assert new_indicator_ids[0] in second_report["object_refs"]
+
+
+def test_master_ioc_report_is_stable_when_the_earliest_row_leaves_the_file():
+    """#8004: dropping the oldest row of a publication does not move its Report."""
+    first_run_csv = "\n".join(
+        [
+            _CSV_HEADER,
+            f"1,{_PUBLICATION},{_HASH_EARLIEST},2024-01-05,md5Hash",
+            f"2,{_PUBLICATION},{_HASH_FIRST_ROW},2024-01-20,md5Hash",
+        ]
+    )
+    # Kaspersky removed the 2024-01-05 row and added a new IoC.
+    second_run_csv = "\n".join(
+        [
+            _CSV_HEADER,
+            f"2,{_PUBLICATION},{_HASH_FIRST_ROW},2024-01-20,md5Hash",
+            f"3,{_PUBLICATION},{_HASH_NEW},2024-02-02,md5Hash",
+        ]
+    )
+    importer = _make_importer([first_run_csv, second_run_csv])
+
+    state = dict(importer.run({}))
+    first_report = _get_report(_sent_bundle(importer))
+
+    state[MasterIOCImporter._LATEST_MASTER_IOC_TIMESTAMP] = 1706745600
+    importer.run(state)
+    second_report = _get_report(_sent_bundle(importer))
+
+    assert second_report["id"] == first_report["id"]
+    assert second_report["published"].startswith("2024-01-05T00:00:00")
+    assert state[MasterIOCImporter._MASTER_REPORT_PUBLISHED] == {
+        _PUBLICATION: "2024-01-05T00:00:00"
+    }
+
+
+def test_master_ioc_report_is_the_publication_report():
+    """#8004: the Master IoC Report gets the ID of the `publication` Report."""
+    publication = make_publication(
+        "Monthly APT activity report – June 2026",
+        datetime(2026, 7, 2, 14, 57, 12, tzinfo=timezone.utc),
+    )
+    csv = "\n".join(
+        [
+            _CSV_HEADER,
+            f"1,Monthly APT activity report -- June 2026,{_HASH_NEW},2026-07-10,md5Hash",
+        ]
+    )
+    importer = _make_importer([csv], publications=[publication])
+
+    state = importer.run({})
+
+    report = _get_report(_sent_bundle(importer))
+    assert report["id"] == Report.generate_id(publication.name, publication.published)
+    assert report["name"] == publication.name
+    assert report["published"].startswith("2026-07-02T14:57:12")
+    # The indicators keep the publication name of the Master IoC file.
+    indicator = next(
+        o for o in _sent_bundle(importer)["objects"] if o["type"] == "indicator"
+    )
+    assert indicator["description"] == "Monthly APT activity report -- June 2026"
+    assert state[MasterIOCImporter._MASTER_REPORT_PUBLISHED] == {}
+
+
+def test_master_ioc_without_new_indicators_does_not_list_publications():
+    """No group to import: no call to the publication list."""
+    csv = "\n".join([_CSV_HEADER, f"1,{_PUBLICATION},{_HASH_NEW},2024-01-05,md5Hash"])
+    importer = _make_importer([csv])
+
+    state = importer.run({MasterIOCImporter._LATEST_MASTER_IOC_TIMESTAMP: 1706745600})
+
+    importer.client.get_publications.assert_not_called()
+    importer.helper.send_stix2_bundle.assert_not_called()
+    assert state[MasterIOCImporter._MASTER_REPORT_PUBLISHED] == {}
+
+
+def test_master_ioc_keeps_pinned_dates_of_other_reports():
+    """Pinned dates of reports absent from this run are kept in the state."""
+    csv = "\n".join([_CSV_HEADER, f"1,{_PUBLICATION},{_HASH_NEW},2024-01-05,md5Hash"])
+    importer = _make_importer([csv])
+
+    state = importer.run(
+        {MasterIOCImporter._MASTER_REPORT_PUBLISHED: {"Other": "2023-01-01T00:00:00"}}
+    )
+
+    assert state[MasterIOCImporter._MASTER_REPORT_PUBLISHED] == {
+        "Other": "2023-01-01T00:00:00",
+        _PUBLICATION: "2024-01-05T00:00:00",
+    }
 
 
 def test_indicator_group_bundle_builder_report_id_uses_report_published():
