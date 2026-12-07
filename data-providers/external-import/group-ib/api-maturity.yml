@@ -1,0 +1,107 @@
+schema_version: 1
+connector:
+  name: group-ib
+  path: external-import/group-ib
+  data_source: Group-IB Threat Intelligence (TI API, tap.group-ib.com)
+datasource_hint: data-providers/external-import/group-ib/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: collections
+    main_artefact: report
+    stream_signal: "One seqUpdate-driven generator per enabled collection (TI_API_COLLECTIONS_<COLLECTION>_ENABLE), all built by TIAdapter.create_generators, src/lib/external_import.py:315; threat collections (apt/threat, hi/threat) yield reports, other collections yield actors, malware, IOCs, vulnerabilities. One listing mechanism, so graded as one stream."
+    enabled_by: TI_API_COLLECTIONS_<COLLECTION>_ENABLE
+    extract_endpoints:
+      - method: GET
+        url: "{TI_API_URL}{collection}/updated?seqUpdate= (inferred, hidden inside cyberintegrations 0.14.1)"
+        role: listing
+        ref: "src/lib/external_import.py:315, src/lib/external_import.py:407, src/lib/external_import.py:458-464"
+    enrich_endpoints:
+      - method: GET
+        url: "{TI_API_URL}common/matrix/vocab/techniques"
+        purpose: MITRE technique id to name vocabulary
+        ref: "src/lib/external_import.py:321-326"
+      - method: GET
+        url: "{TI_API_URL}sequence_list (inferred)"
+        purpose: Bootstrap of the first seqUpdate from the default date
+        ref: "src/lib/external_import.py:315"
+    record_mutability: mutable
+    mutability_evidence:
+      - "Each record carries a seqUpdate marker and the listing returns new and updated records (an id can come back with a higher seqUpdate), datasource.yml contract_gaps"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/lib/external_import.py:143, src/lib/external_import.py:458-464"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        Each enabled collection is read from the stored seqUpdate
+        (collections_last_sequence_updates=current_state, src/lib/external_import.py:143),
+        persisted after every portion (src/lib/external_import.py:458-464). The listing
+        returns full records. seqUpdate is a monotonic marker that moves when a record is
+        updated (inferred from the successor SDK and from the connector relying on it to
+        re-read records), so the filter is treated as updated and complete. No lookup by
+        id is called and the listing cannot be restricted to ids: level 2.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/lib/external_import.py:315"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: low
+      rationale: |
+        The Group-IB API documentation is behind the customer SSO and could not be read
+        (https://tap.group-ib.com/hc/api?scope=integrations). Available is set equal to
+        used. A per-id route may exist but is not documented publicly.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: marker
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: unknown
+      max_lookback: unknown
+
+documentation:
+  - url: https://tap.group-ib.com/hc/api?scope=integrations
+    found_in: "README.md:247"
+    reachable: false
+    access: login
+    is_api_documentation: true
+  - url: https://tap.group-ib.com/hc/api?scope=integrations&q=en%2FIntegrations%2FDetailed%20collections%20info
+    found_in: "README.md:248"
+    reachable: not_checked
+    access: login
+    is_api_documentation: true
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: []
+
+open_questions:
+  - Does seqUpdate change when a record is updated (docs behind login), and are the routes the inferred {collection}/updated and sequence_list used by cyberintegrations 0.14.1?
+  - Is there a per-id route ({collection}/{id}) or an ids-only listing, which would give level 3?
+  - What are the result cap per portion and the maximum lookback of the first-run default date?

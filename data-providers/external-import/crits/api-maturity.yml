@@ -1,0 +1,172 @@
+schema_version: 1
+connector:
+  name: crits
+  path: external-import/crits
+  data_source: CRITs (self-hosted instance, Authenticated API v1)
+datasource_hint: data-providers/external-import/crits/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: events
+    main_artefact: report
+    stream_signal: "CRITs Events listed on their own endpoint and turned into reports, src/crits.py:615-620"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{CRITS_URL}/api/v1/events/"
+        role: listing
+        ref: "src/crits.py:615-620"
+    enrich_endpoints:
+      - method: GET
+        url: "{CRITS_URL}/api/v1/{collection}/{id}/"
+        purpose: Objects related to the event, fetched one by one
+        ref: "src/crits.py:694-906"
+      - method: GET
+        url: "{CRITS_URL}/api/v1/campaigns/?c-name={name}"
+        purpose: Campaign named in the event
+        ref: "src/crits.py:933-936"
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload carries a modified field and the filter field defaults to modified (CRITS_TIMESTAMP_FIELD), src/crits.py:1087-1093"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/crits.py:615-620"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        Events are listed with c-{CRITS_TIMESTAMP_FIELD}__gt={last_run}
+        (default field modified) and return full records. The field is
+        configurable, so it could be set to created (not complete), but the
+        default is the update date. Events are not fetched by id (only
+        related objects are, as enrichment). Level 2.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://github.com/crits/crits/wiki/Authenticated-API"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "https://github.com/crits/crits/wiki/Authenticated-API"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: low
+      rationale: |
+        Documentation not re-read for this assessment (datasource.yml notes
+        that the wiki documents c-<field>__gt filters and GET by id). No ids-only
+        listing is known. Level 2.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "unknown, limit/offset not documented on the wiki"
+      max_lookback: none
+
+  - name: collections
+    main_artefact: threat-actor
+    stream_signal: "12 top-level collections (actors, ips, domains, raw_data, campaigns, backdoors, exploits, indicators, signatures, samples, emails, targets) each listed on their own endpoint, src/crits.py:424-429, 1222-1236; main artefact varies by collection, threat-actor used as representative"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{CRITS_URL}/api/v1/{collection}/"
+        role: listing
+        ref: "src/crits.py:424-429"
+      - method: GET
+        url: "{CRITS_URL}/api/v1/{collection}/{id}/"
+        role: lookup_by_id
+        ref: "src/crits.py:1156-1163"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload carries a modified field and the filter field defaults to modified (CRITS_TIMESTAMP_FIELD), src/crits.py:1087-1093"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/crits.py:1156-1163"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/crits.py:424-429"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        Each collection is listed with c-modified__gt={last_run} returning
+        full records. Lookup by id exists (src/crits.py:1156-1163) but no
+        ids-only listing is used: level 2.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://github.com/crits/crits/wiki/Authenticated-API"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "https://github.com/crits/crits/wiki/Authenticated-API"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: low
+      rationale: |
+        Documentation not re-read for this assessment; relies on
+        datasource.yml notes. No ids-only listing known.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "unknown, limit/offset not documented on the wiki"
+      max_lookback: none
+
+documentation:
+  - url: https://github.com/crits/crits/wiki/Authenticated-API
+    found_in: "README.md:32"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://crits.github.io/
+    found_in: "README.md:30"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: []
+
+open_questions:
+  - "Can the CRITs API restrict a listing to ids only (e.g. an only/fields parameter)? Not documented."
+  - "limit/offset and meta.total_count are not documented on the wiki; result cap unknown."
+  - "Event paging requests the next page from the ips collection (src/crits.py:1012-1013), so events past the first page are missed in practice."

@@ -1,0 +1,114 @@
+schema_version: 1
+connector:
+  name: flare
+  path: external-import/flare
+  data_source: Flare (flare.io) Firework API
+datasource_hint: data-providers/external-import/flare/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: event
+    main_artefact: incident
+    stream_signal: "single feed: tenant or identifier-group events search, src/flare_client/api_client.py:26-30"
+    enabled_by: null
+    extract_endpoints:
+      - method: POST
+        url: "https://{FLARE_API_DOMAIN}/firework/v4/events/tenant/_search (or /firework/v4/events/identifier_groups/{FLARE_IDENTIFIER_GROUP_ID}/_search)"
+        role: listing
+        ref: "src/flare_client/api_client.py:52-56"
+      - method: GET
+        url: "https://{FLARE_API_DOMAIN}/firework/v2/activities/{uid}"
+        role: lookup_by_id
+        ref: "src/flare_client/api_client.py:83-85"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "activity header carries remediated_at and ignored_at, read at src/flare_client/api_client.py:97-99"
+      - "search items carry tenant_metadata (severity override, notes), src/flare_client/api_client.py:93-95"
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/flare_client/api_client.py:83-85"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: created
+          ref: "src/flare_client/api_client.py:50-56"
+      filter_complete: false
+      rationale: |
+        The search is filtered on imported_after (src/flare_client/api_client.py:50), the
+        date the event was imported into Flare, which is a creation-type date. Events
+        are mutable (remediated_at, ignored_at, severity override), so changes after
+        import are missed: the filter is not complete and does not count. Each event
+        is fetched by uid (src/flare_client/api_client.py:83-85): level 1.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://api.docs.flare.io/guides/tenant-events.md"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: unknown
+          ref: "https://api.docs.flare.io/guides/global-search.md"
+      filter_complete: false
+      confidence: low
+      rationale: |
+        The guides show the search returning minimal items (metadata.uid) and a
+        lookup of /firework/v2/activities by uid. The only date filter documented in
+        the guide is estimated_created_at.gte (a creation date); imported_after is
+        not documented in the pages read, and no update-date filter was found. The
+        API reference was not read, so a hidden update filter cannot be excluded.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: unknown
+      max_lookback: "unknown; first run uses now - FLARE_LOOKBACK_DAYS (default 30), src/connector/settings.py:70"
+
+documentation:
+  - url: https://flare.io
+    found_in: "__metadata__/connector_manifest.json:4"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: https://api.docs.flare.io/
+    found_in: "vendor developer portal (not referenced by the connector)"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://api.docs.flare.io/guides/tenant-events.md
+    found_in: "vendor developer portal index"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://api.docs.flare.io/guides/global-search.md
+    found_in: "vendor developer portal index"
+    reachable: true
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 1
+  max_used_level: 1
+  streams_with_gap: []
+
+open_questions:
+  - Does the Firework search offer an update-date filter or a marker that moves when an event is remediated, ignored or re-scored (API reference not read)?
+  - Is imported_after documented, and does it change when an event is updated?
+  - Can the search be restricted to ids only, and is there a result cap per query?

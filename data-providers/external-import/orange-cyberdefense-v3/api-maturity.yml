@@ -1,0 +1,248 @@
+schema_version: 1
+connector:
+  name: orange-cyberdefense-v3
+  path: external-import/orange-cyberdefense-v3
+  data_source: Orange Cyberdefense Datalake and World Watch API
+datasource_hint: data-providers/external-import/orange-cyberdefense-v3/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: datalake-indicators
+    main_artefact: indicator
+    stream_signal: "OCD_IMPORT_DATALAKE enables the saved-query bulk-search export, src/main.py:950-980; own state key datalake, src/main.py:905-907"
+    enabled_by: OCD_IMPORT_DATALAKE
+    extract_endpoints:
+      - method: POST
+        url: "Datalake SDK BulkSearch.create_task(for_stix_export=True) with system_last_updated filter (route unknown)"
+        role: listing
+        ref: "src/main.py:950-955"
+      - method: GET
+        url: "Datalake SDK task.download_sync_stream_to_file(output=STIX_ZIP) (route unknown)"
+        role: file_download
+        ref: "src/main.py:976-980"
+    enrich_endpoints:
+      - method: GET
+        url: "Datalake SDK AdvancedSearch.advanced_search_from_query_hash (route unknown)"
+        purpose: saved query body to which the time filter is added
+        ref: "src/main.py:915-920"
+    record_mutability: mutable
+    mutability_evidence:
+      - "STIX objects carry created and modified, and the filter is on system_last_updated, src/main.py:1042-1053"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/main.py:1042-1053"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        The saved query is extended with a system_last_updated filter and the
+        full STIX objects are exported (src/main.py:1042-1053, 950-980): a
+        listing on the update date. The window is relative to now (interval + 15
+        min) and the stored datalake date is never read, so a downtime longer
+        than the window loses data; this is a conditional limit, recorded as a
+        qualifier. No lookup by id is called.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/main.py:1042-1053"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: low
+      rationale: |
+        No Datalake API documentation is public (login only); available equals
+        used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: unknown
+      max_lookback: "window of (CONNECTOR_DURATION_PERIOD + 15 min) relative to now, src/main.py:1042; stored datalake date unused"
+
+  - name: threat-library
+    main_artefact: bundle
+    stream_signal: "OCD_IMPORT_THREAT_LIBRARY, src/main.py:1077-1081; own state key threat_library"
+    enabled_by: OCD_IMPORT_THREAT_LIBRARY
+    extract_endpoints:
+      - method: GET
+        url: "Datalake SDK FilteredThreatEntity.get_filtered_and_sorted_list(limit=500, ordering=-updated_at, output=STIX) (route unknown)"
+        role: listing
+        ref: "src/main.py:1077-1081"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "Entities are ordered by updated_at and STIX objects carry modified, src/main.py:1078-1080"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The 500 most recently updated entities are re-downloaded every run with
+        no since filter (src/main.py:1077-1081): a rolling window, not a date
+        filter.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public Datalake documentation; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: "500 per run (limit=500), src/main.py:1078"
+      max_lookback: none
+
+  - name: worldwatch-advisories
+    main_artefact: report
+    stream_signal: "OCD_IMPORT_WORLDWATCH, src/main.py:833-844; own state key worldwatch, src/main.py:850-852"
+    enabled_by: OCD_IMPORT_WORLDWATCH
+    extract_endpoints:
+      - method: GET
+        url: "https://api-ww.cert.orangecyberdefense.com/api/content_block/?updated_after=...&sort_by=timestamp_updated&limit=5000"
+        role: listing
+        ref: "src/main.py:833-844"
+      - method: GET
+        url: "https://api-ww.cert.orangecyberdefense.com/api/content_block/{id}/html"
+        role: lookup_by_id
+        ref: "src/main.py:612-623"
+    enrich_endpoints:
+      - method: POST
+        url: "Datalake SDK bulk-search export of the IOCs of the advisory query hash (route unknown)"
+        purpose: IOCs attached to the advisory
+        ref: "src/main.py:496-501"
+      - method: GET
+        url: "Datalake SDK FilteredThreatEntity.get_filtered_and_sorted_list(tag=...) (route unknown)"
+        purpose: threat entities by advisory tags
+        ref: "src/main.py:578-582"
+    record_mutability: mutable
+    mutability_evidence:
+      - "Payload carries timestamp_updated, read at src/main.py:694-830; the listing sorts and filters on it"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/main.py:612-623"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/main.py:833-844"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        Advisories are listed with updated_after on timestamp_updated
+        (src/main.py:833-844), complete for mutable records. The listing returns
+        minimized blocks (metadata without HTML), not ids only; the content is
+        fetched by id (src/main.py:612-623). Graded 2 because the listing cannot
+        be restricted to ids.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://api-ww.cert.orangecyberdefense.com/api/docs"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "https://api-ww.cert.orangecyberdefense.com/api/docs"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        The docs page only links the OpenAPI schema (World Watch API 1.11.2);
+        the endpoints (content_block list with updated_after, /{id},
+        /{id}/minimized, /{id}/html, /complete) come from the datasource
+        analysis of that schema and were not re-read. No ids-only listing known.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "limit=5000 requested, no offset paging, src/main.py:836 (API default limit 30)"
+      max_lookback: none
+
+documentation:
+  - url: https://api-ww.cert.orangecyberdefense.com/api/docs
+    found_in: "README.md:59"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://datalake.cert.orangecyberdefense.com/
+    found_in: "README.md:45"
+    reachable: not_checked
+    access: login
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 2
+  streams_with_gap: []
+
+open_questions:
+  - "Datalake routes, filters and any lookup by id are hidden behind datalake-scripts and not publicly documented; could the Threat Library be filtered by update date?"
+  - "Does the World Watch OpenAPI offer an ids-only listing (level 3)? The /minimized listing was not read."
+  - "Datalake system_last_updated window is relative to now and the stored cursor is unused: data is lost after a long downtime."

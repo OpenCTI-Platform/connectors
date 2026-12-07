@@ -1,0 +1,106 @@
+schema_version: 1
+connector:
+  name: mwdb
+  path: external-import/mwdb
+  data_source: MWDB (CERT Polska Malware Database, mwdb-core instance)
+datasource_hint: data-providers/external-import/mwdb/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: file
+    main_artefact: file
+    stream_signal: "single feed: files uploaded since the last run, one pipeline in src/mwdb.py:623-633"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{MWDB_URL}file?query=upload_time:[YYYY-MM-DD TO *]&count=100&older_than={id}"
+        role: listing
+        ref: "src/mwdb.py:629-633"
+      - method: GET
+        url: "{MWDB_URL}file/{id}"
+        role: lookup_by_id
+        ref: "src/mwdb.py:553"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "MWDB file objects carry tags, comments and configs that are added after upload; the connector reads tags and latest_config (src/mwdb.py:444-512, 553). The only date field read is upload_time."
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/mwdb.py:553"
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/mwdb.py:629-633"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The listing filters on upload_time (a creation date, day granularity,
+        src/mwdb.py:629-633) while samples are mutable (tags, configs), so it
+        misses updates and does not count. The lookup by id happens implicitly
+        through mwdblib when malware.config is read (src/mwdb.py:553), only
+        when MWDB_IMPORT_CONFIG is on: level 1.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/mwdb.py:553"
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/mwdb.py:629-633"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        API documentation pages were not fetched in this pass. From the code
+        only, the search offers upload_time and no update-date filter was
+        identified, so available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "count=100 per page, paged with older_than id cursor (src/mwdb.py:629-633)"
+      max_lookback: "none (MWDB_START_DATE or MWDB_MAX_START_RETENTION months on first run, src/mwdb.py:105-119)"
+
+documentation:
+  - url: https://mwdb.readthedocs.io/en/latest/
+    found_in: "README.md:21"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://github.com/CERT-Polska/mwdb-core
+    found_in: "README.md:22"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://mwdb.cert.pl/
+    found_in: "README.md:281"
+    reachable: true
+    access: login
+    is_api_documentation: false
+
+summary:
+  min_used_level: 1
+  max_used_level: 1
+  streams_with_gap: []
+
+open_questions:
+  - Does the MWDB search (Lucene) expose an update-date or tag-change field that would give a complete filter on mutable files?
+  - Does the file listing already include latest_config, avoiding the per-file lookup?
+  - Is the lookup by id (GET file/{id}) used when MWDB_IMPORT_CONFIG is off? Only the listing record seems to be used.

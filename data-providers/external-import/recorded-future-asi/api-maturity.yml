@@ -1,0 +1,107 @@
+schema_version: 1
+connector:
+  name: recorded-future-asi
+  path: external-import/recorded-future-asi
+  data_source: Recorded Future Attack Surface Intelligence (ASI API, api.securitytrails.com)
+datasource_hint: data-providers/external-import/recorded-future-asi/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: incident
+    main_artefact: incident
+    stream_signal: "single pipeline: one ASI project, exposures imported as incidents; initial v2 listing then v1 history, src/connector/connector.py:125-250"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{RECORDED_FUTURE_ASI_API_BASE_URL}/projects/{RECORDED_FUTURE_ASI_PROJECT_ID}/exposures"
+        role: listing
+        ref: "src/recorded_future_asi_client/api_client.py:257"
+      - method: GET
+        url: "{RECORDED_FUTURE_ASI_API_V1_BASE_URL}/asi/rules/history/{RECORDED_FUTURE_ASI_PROJECT_ID}/activity"
+        role: listing
+        ref: "src/recorded_future_asi_client/api_client.py:232"
+      - method: GET
+        url: "{RECORDED_FUTURE_ASI_API_BASE_URL}/projects/{RECORDED_FUTURE_ASI_PROJECT_ID}/exposures/{signature_id}"
+        role: lookup_by_id
+        ref: "src/recorded_future_asi_client/api_client.py:383"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "The exposure carries asset_count and a list of affected assets that evolve; the connector emits added and cleared updates on the same incident id, src/connector/converter_to_stix.py:63-69, 252, 276"
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/recorded_future_asi_client/api_client.py:383"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: created
+          ref: "src/recorded_future_asi_client/api_client.py:227-233"
+      filter_complete: false
+      rationale: |
+        Incremental runs call the v1 history activity with start=last_fetch_time
+        (src/recorded_future_asi_client/api_client.py:227-233), which only reports
+        rules added or removed. Changes to the assets or counts of an already known
+        exposure are not reported, and the connector only requests the added/removed
+        event timestamps, so the filter is treated as created on mutable records and
+        does not count. The initial v2 listing has no date filter. Each exposure is
+        fetched by id (src/recorded_future_asi_client/api_client.py:383): level 1.
+        The history response is read in one call without pagination.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/recorded_future_asi_client/api_client.py:383"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: created
+          ref: "src/recorded_future_asi_client/api_client.py:227-233"
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public API documentation could be read (the docs page tried returned 404),
+        so available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "limit 1-1000 per page on the v2 list, src/connector/settings.py:71"
+      max_lookback: unknown
+
+documentation:
+  - url: https://www.recordedfuture.com/platform/attack-surface-intelligence
+    found_in: "README.md:3"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://www.recordedfuture.com/get-started
+    found_in: "README.md:38"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 1
+  max_used_level: 1
+  streams_with_gap: []
+
+open_questions:
+  - Where is the ASI API documentation, and does the v1 history activity endpoint filter on event time and paginate?
+  - Does the v2 exposures list offer an updated-after filter or asset-level change dates?
+  - Are asset changes of an existing exposure visible in the history, or only rule additions and removals?

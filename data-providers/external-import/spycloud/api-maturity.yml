@@ -1,0 +1,109 @@
+schema_version: 1
+connector:
+  name: spycloud
+  path: external-import/spycloud
+  data_source: SpyCloud Enterprise API (breach data / watchlist)
+datasource_hint: data-providers/external-import/spycloud/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: breach-record
+    main_artefact: incident
+    stream_signal: "One pipeline: breach records listed from breach/data/watchlist (per watchlist type when SPYCLOUD_WATCHLIST_TYPES is set, but same artefact), spycloud_connector/connector.py:167-188"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{SPYCLOUD_API_BASE_URL}/breach/data/watchlist"
+        role: listing
+        ref: "spycloud_connector/services/spycloud_client.py:132"
+    enrich_endpoints:
+      - method: GET
+        url: "{SPYCLOUD_API_BASE_URL}/breach/catalog/{source_id}"
+        purpose: "Breach catalog entry of the record's source_id (title used as incident source)"
+        ref: "spycloud_connector/services/spycloud_client.py:105"
+    record_mutability: mutable
+    mutability_evidence:
+      - "The API documents since_modification_date / record_modification_date for already published records: https://docs.spycloud.com/public-sc/reference/eap-get-all-records-in-watchlist.md"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "spycloud_connector/services/spycloud_client.py:136"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The listing is filtered with `since` (day granularity), which applies
+        to spycloud_publish_date (publication date, created-like)
+        (spycloud_connector/services/spycloud_client.py:136). Records can be
+        modified after publication, so the filter is not complete and does not
+        count. No lookup of a breach record by id is called (the catalog call
+        is enrich only): level 0.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "https://docs.spycloud.com/public-sc/reference/eap-get-all-records-in-watchlist.md"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        The watchlist endpoint documents since_modification_date /
+        until_modification_date on record_modification_date, returning full
+        records. No ids-only parameter and no lookup by document_id documented.
+    gap: |
+      Add since_modification_date (alongside or instead of since) to the
+      watchlist call to list updated records (level 2).
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "unknown (page size not set; cursor paging, spycloud_connector/services/spycloud_client.py:147)"
+      max_lookback: unknown
+
+documentation:
+  - url: https://docs.spycloud.com/public-sc/reference/eap-get-all-records-in-watchlist.md
+    found_in: "reached from https://docs.spycloud.com/public-sc/"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://docs.spycloud.com/public-sc/
+    found_in: "datasource.yml documentation notes"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://spycloud-external.readme.io/sc-enterprise-api/docs/getting-started
+    found_in: "README.md:29"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: [breach-record]
+
+open_questions:
+  - Is there an endpoint returning one breach record by document_id?
+  - Is there an ids-only option on the watchlist listing?
+  - Is since_modification_date inclusive of newly published records, or must both filters be combined?

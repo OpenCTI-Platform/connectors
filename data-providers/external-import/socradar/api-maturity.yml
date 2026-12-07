@@ -1,0 +1,70 @@
+schema_version: 1
+connector:
+  name: socradar
+  path: external-import/socradar
+  data_source: SOCRadar threat intelligence feed lists (platform.socradar.com)
+datasource_hint: data-providers/external-import/socradar/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: indicator
+    main_artefact: indicator
+    stream_signal: "one pipeline: every list of RADAR_FEED_LISTS is downloaded and converted to indicators, src/connector/connector.py:141"
+    enabled_by: RADAR_FEED_LISTS
+    extract_endpoints:
+      - method: GET
+        url: "{RADAR_BASE_FEED_URL}{feed_list_id}.json?v=2&key={RADAR_SOCRADAR_KEY}"
+        role: file_download
+        ref: "src/connector/api_client.py:103"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "items carry first_seen_date and latest_seen_date, src/connector/api_client.py:26-27"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Each feed list is downloaded in full on every run with no since parameter
+        (src/connector/api_client.py:103) and the connector keeps no state
+        (src/connector/connector.py:141-143). No lookup by id.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation found in the README, manifest or code, and none was
+        fetched; available is set equal to used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: unknown
+      max_lookback: none
+
+documentation: []
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - "Does SOCRadar document a since / updated-after filter or an ETag / Last-Modified on the feed list download? No documentation URL was found."
+  - "Are first_seen_date / latest_seen_date reliable enough for a client-side cursor?"
+  - "Is there a result cap on a feed list download?"

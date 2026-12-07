@@ -1,0 +1,77 @@
+schema_version: 1
+connector:
+  name: echocti
+  path: external-import/echocti
+  data_source: Echo CTI (api.echocti.com IOC feed)
+datasource_hint: data-providers/external-import/echocti/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: indicator
+    main_artefact: indicator
+    stream_signal: "Single IOC feed, one GET (once per configured ECHOCTI_TYPE), src/echocti/client.py:139"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{ECHOCTI_API_URL}"
+        role: file_download
+        ref: "src/echocti/client.py:139"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "IOCs have a state (active, removed, false-positive, white-listed) and a time_since_updated filter exists, src/echocti/client.py:120-128"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The feed is downloaded in full on every loop (about every 60 s) with
+        optional relative windows (1h..1y) from "now" (src/echocti/client.py:110-128).
+        A relative window is not an absolute "after D" filter: what is returned
+        depends on when the connector asks, and no state is kept. No lookup by id.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation could be found or read; the only known filters are
+        the relative windows time_since_created / time_since_updated. Available
+        equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: "max_count parameter, only sent when above 0 (src/echocti/client.py:131); no documented cap"
+      max_lookback: "1y maximum relative window (src/echocti/client.py:25)"
+
+documentation:
+  - url: https://api.echocti.com/ioc2/feeds
+    found_in: "README.md:46"
+    reachable: not_checked
+    access: login
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Where is the Echo CTI API documented, and does it offer an absolute date filter or lookup by id?
+  - Does the feed send an ETag or Last-Modified header?
+  - Is the response text only or JSON with ids and update dates?

@@ -1,0 +1,381 @@
+schema_version: 1
+connector:
+  name: google-ti-feeds
+  path: external-import/google-ti-feeds
+  data_source: Google Threat Intelligence (GTI / VirusTotal API v3)
+datasource_hint: data-providers/external-import/google-ti-feeds/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: report
+    main_artefact: report
+    stream_signal: "GTI_IMPORT_REPORTS enables collection_type report, connector/src/custom/configs/report/gti_config_report.py:28; own state key report_next_cursor_start_date"
+    enabled_by: GTI_IMPORT_REPORTS
+    extract_endpoints:
+      - method: GET
+        url: "{GTI_API_URL}/collections"
+        role: listing
+        ref: "connector/src/custom/client_api/report/client_api_report.py:153"
+    enrich_endpoints:
+      - method: GET
+        url: "{GTI_API_URL}/collections/{id}/{subentity_type}"
+        purpose: related objects of the report
+        ref: "connector/src/custom/client_api/client_api_shared.py:55"
+      - method: GET
+        url: "{GTI_API_URL}/collections/{report_id}/download_report"
+        purpose: URL of the report PDF (GTI_REPORT_DOWNLOAD_PDF)
+        ref: "connector/src/custom/client_api/report/client_api_report.py:178"
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload carries last_modification_date, used as the STIX modified date and the watermark, connector/src/custom/client_api/client_api_base.py:63-74"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: false, ref: "connector/src/custom/configs/report/fetcher_config_report.py:30 (route configured, never called)"}
+        incremental_full: {present: true, filter_on: updated, ref: "connector/src/custom/client_api/client_api_base.py:134-183"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      rationale: |
+        GET /collections with filter "collection_type:report last_modification_date:<start>+",
+        order last_modification_date+ and cursor paging (client_api_base.py:134-183) returns
+        full records filtered on the update date: level 2. The per-id route is configured but
+        never called.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: true, ref: "connector/src/custom/configs/report/fetcher_config_report.py:30 (GET /collections/{id}, defined in code; not in the list-collections doc page)"}
+        incremental_full: {present: true, filter_on: updated, ref: "https://gtidocs.virustotal.com/reference/list-collections"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        The list-collections page documents the last_modification_date filter and ordering.
+        An ids-only listing is not documented there (only an attributes selector). GET by id
+        exists in the code config but is not documented on the page read, so level 3 is not
+        established.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "limit 40 per page, cursor paging, connector/src/custom/client_api/client_api_base.py:179"
+      max_lookback: unknown
+
+  - name: threat-actor
+    main_artefact: threat-actor
+    stream_signal: "GTI_IMPORT_THREAT_ACTORS enables collection_type threat-actor, connector/src/custom/configs/threat_actor/gti_config_threat_actor.py:25; own state key"
+    enabled_by: GTI_IMPORT_THREAT_ACTORS
+    extract_endpoints:
+      - method: GET
+        url: "{GTI_API_URL}/collections"
+        role: listing
+        ref: "connector/src/custom/client_api/threat_actor/client_api_threat_actor.py:135"
+    enrich_endpoints:
+      - method: GET
+        url: "{GTI_API_URL}/collections/{id}/{subentity_type}"
+        purpose: related objects of the actor
+        ref: "connector/src/custom/client_api/client_api_shared.py:55"
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload carries last_modification_date, connector/src/custom/client_api/client_api_base.py:63-74"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: false, ref: "connector/src/custom/configs/threat_actor/fetcher_config_threat_actor.py:18 (configured, never called)"}
+        incremental_full: {present: true, filter_on: updated, ref: "connector/src/custom/client_api/client_api_base.py:134-183"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      rationale: |
+        Same listing as reports with collection_type:threat-actor and last_modification_date
+        filter (client_api_base.py:134-183): level 2.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: true, ref: "connector/src/custom/configs/threat_actor/fetcher_config_threat_actor.py:18 (defined in code)"}
+        incremental_full: {present: true, filter_on: updated, ref: "https://gtidocs.virustotal.com/reference/list-collections"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        Same documentation as reports; ids-only listing not documented.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "limit 40 per page, connector/src/custom/client_api/client_api_base.py:179"
+      max_lookback: unknown
+
+  - name: campaign
+    main_artefact: campaign
+    stream_signal: "GTI_IMPORT_CAMPAIGNS enables collection_type campaign, connector/src/custom/configs/campaign/gti_config_campaign.py:25; own state key"
+    enabled_by: GTI_IMPORT_CAMPAIGNS
+    extract_endpoints:
+      - method: GET
+        url: "{GTI_API_URL}/collections"
+        role: listing
+        ref: "connector/src/custom/client_api/campaign/client_api_campaign.py:135"
+    enrich_endpoints:
+      - method: GET
+        url: "{GTI_API_URL}/collections/{id}/{subentity_type}"
+        purpose: related objects of the campaign
+        ref: "connector/src/custom/client_api/client_api_shared.py:55"
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload carries last_modification_date, connector/src/custom/client_api/client_api_base.py:63-74"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: false, ref: "connector/src/custom/configs/campaign/fetcher_config_campaign.py:30 (configured, never called)"}
+        incremental_full: {present: true, filter_on: updated, ref: "connector/src/custom/client_api/client_api_base.py:134-183"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      rationale: |
+        Listing with collection_type:campaign and last_modification_date filter: level 2.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: true, ref: "connector/src/custom/configs/campaign/fetcher_config_campaign.py:30 (defined in code)"}
+        incremental_full: {present: true, filter_on: updated, ref: "https://gtidocs.virustotal.com/reference/list-collections"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        Same documentation as reports; ids-only listing not documented.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "limit 40 per page, connector/src/custom/client_api/client_api_base.py:179"
+      max_lookback: unknown
+
+  - name: malware-family
+    main_artefact: malware
+    stream_signal: "GTI_IMPORT_MALWARE_FAMILIES enables collection_type malware-family, connector/src/custom/configs/malware/gti_config_malware.py:25; own state key"
+    enabled_by: GTI_IMPORT_MALWARE_FAMILIES
+    extract_endpoints:
+      - method: GET
+        url: "{GTI_API_URL}/collections"
+        role: listing
+        ref: "connector/src/custom/client_api/malware/client_api_malware.py:135"
+    enrich_endpoints:
+      - method: GET
+        url: "{GTI_API_URL}/collections/{id}/{subentity_type}"
+        purpose: related objects of the malware family
+        ref: "connector/src/custom/client_api/client_api_shared.py:55"
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload carries last_modification_date, connector/src/custom/client_api/client_api_base.py:63-74"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: false, ref: "connector/src/custom/configs/malware/fetcher_config_malware.py:18 (configured, never called)"}
+        incremental_full: {present: true, filter_on: updated, ref: "connector/src/custom/client_api/client_api_base.py:134-183"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      rationale: |
+        Listing with collection_type:malware-family and last_modification_date filter: level 2.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: true, ref: "connector/src/custom/configs/malware/fetcher_config_malware.py:18 (defined in code)"}
+        incremental_full: {present: true, filter_on: updated, ref: "https://gtidocs.virustotal.com/reference/list-collections"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        Same documentation as reports; ids-only listing not documented.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "limit 40 per page, connector/src/custom/client_api/client_api_base.py:179"
+      max_lookback: unknown
+
+  - name: vulnerability
+    main_artefact: vulnerability
+    stream_signal: "GTI_IMPORT_VULNERABILITIES enables collection_type vulnerability, connector/src/custom/configs/vulnerability/gti_config_vulnerability.py:25; own state key"
+    enabled_by: GTI_IMPORT_VULNERABILITIES
+    extract_endpoints:
+      - method: GET
+        url: "{GTI_API_URL}/collections"
+        role: listing
+        ref: "connector/src/custom/client_api/vulnerability/client_api_vulnerability.py:135"
+    enrich_endpoints:
+      - method: GET
+        url: "{GTI_API_URL}/collections/{id}/{subentity_type}"
+        purpose: related objects of the vulnerability
+        ref: "connector/src/custom/client_api/client_api_shared.py:55"
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload carries last_modification_date, connector/src/custom/client_api/client_api_base.py:63-74"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: false, ref: "connector/src/custom/configs/vulnerability/fetcher_config_vulnerability.py:18 (configured, never called)"}
+        incremental_full: {present: true, filter_on: updated, ref: "connector/src/custom/client_api/client_api_base.py:134-183"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      rationale: |
+        Listing with collection_type:vulnerability and last_modification_date filter: level 2.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: true, ref: "connector/src/custom/configs/vulnerability/fetcher_config_vulnerability.py:18 (defined in code)"}
+        incremental_full: {present: true, filter_on: updated, ref: "https://gtidocs.virustotal.com/reference/list-collections"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        Same documentation as reports; ids-only listing not documented.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "limit 40 per page, connector/src/custom/client_api/client_api_base.py:179"
+      max_lookback: unknown
+
+  - name: software-toolkit
+    main_artefact: tool
+    stream_signal: "GTI_IMPORT_SOFTWARE_TOOLKITS enables collection_type software-toolkit, connector/src/custom/configs/software_toolkit/gti_config_software_toolkit.py:32; own state key"
+    enabled_by: GTI_IMPORT_SOFTWARE_TOOLKITS
+    extract_endpoints:
+      - method: GET
+        url: "{GTI_API_URL}/collections"
+        role: listing
+        ref: "connector/src/custom/client_api/software_toolkit/client_api_software_toolkit.py:141"
+    enrich_endpoints:
+      - method: GET
+        url: "{GTI_API_URL}/collections/{id}/{subentity_type}"
+        purpose: related objects of the toolkit
+        ref: "connector/src/custom/client_api/client_api_shared.py:55"
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload carries last_modification_date, connector/src/custom/client_api/client_api_base.py:63-74"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: false, ref: "connector/src/custom/configs/software_toolkit/fetcher_config_software_toolkit.py:30 (configured, never called)"}
+        incremental_full: {present: true, filter_on: updated, ref: "connector/src/custom/client_api/client_api_base.py:134-183"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      rationale: |
+        Listing with collection_type:software-toolkit and last_modification_date filter: level 2.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: true, ref: "connector/src/custom/configs/software_toolkit/fetcher_config_software_toolkit.py:30 (defined in code)"}
+        incremental_full: {present: true, filter_on: updated, ref: "https://gtidocs.virustotal.com/reference/list-collections"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        Same documentation as reports; ids-only listing not documented.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "limit 40 per page, connector/src/custom/client_api/client_api_base.py:179"
+      max_lookback: unknown
+
+  - name: ioc-deltas
+    main_artefact: indicator
+    stream_signal: "GTI_IMPORT_INDICATORS enables hourly IOC delta packages, connector/src/custom/configs/indicator/gti_config_indicator.py:26; state key indicator_last_run_datetime"
+    enabled_by: GTI_IMPORT_INDICATORS
+    extract_endpoints:
+      - method: GET
+        url: "{GTI_API_URL}/collections/sync/ioc-deltas/{package_id}"
+        role: file_download
+        ref: "connector/src/custom/client_api/indicator/client_api_indicator.py:47"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Hourly tar.bz2 packages whose name (YYYYMMDDHH) is computed by the connector, one per
+        IOC type (connector/src/custom/orchestrators/indicator/orchestrator_indicator.py:93-110).
+        Partitioned files never count as a date filter; no lookup by id. The watermark advances
+        even when a package failed or was empty (orchestrator_indicator.py:105-108,157-166).
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No documentation found for the ioc-deltas endpoint; available equals used. IOC objects
+        could probably be fetched by id through the VirusTotal /files, /urls, /domains,
+        /ip_addresses routes configured in connector/src/custom/configs/fetcher_config_common.py:38-111
+        but these are not called and not verified.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: unknown
+      max_lookback: unknown
+
+documentation:
+  - url: https://gtidocs.virustotal.com/reference/list-collections
+    found_in: "README.md:66"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://gtidocs.virustotal.com/reference/reports
+    found_in: "README.md:50"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 2
+  streams_with_gap: []
+
+open_questions:
+  - Does GET /collections/{id} exist and return the same payload as a listing item (configured in the connector, not documented on the list-collections page)?
+  - Can GET /collections be restricted to ids only (descriptors_only or similar) with the last_modification_date filter, which would give level 3?
+  - Is the IOC delta endpoint (/collections/sync/ioc-deltas/{package_id}) documented, and does it support an ETag or a modified-after listing? No documentation found.

@@ -1,0 +1,112 @@
+schema_version: 1
+connector:
+  name: sentinelone-threats
+  path: external-import/sentinelone-threats
+  data_source: SentinelOne Singularity management console API v2.1 (customer tenant) with BinaryVault
+datasource_hint: data-providers/external-import/sentinelone-threats/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: threat-sample
+    main_artefact: artifact
+    stream_signal: "single pipeline: list threats then download the file of each kept threat, src/sentinelone_threats.py:144-207"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{SENTINELONE_THREATS_BASE_URL}/web/api/v2.1/threats"
+        role: listing
+        ref: "src/s1api.py:31-48"
+      - method: GET
+        url: "{SENTINELONE_THREATS_BASE_URL}/web/api/v2.1/threats/{threat_id}/download-from-cloud"
+        role: lookup_by_id
+        ref: "src/s1api.py:67-74"
+      - method: GET
+        url: "{data.downloadUrl} (presigned URL)"
+        role: file_download
+        ref: "src/s1api.py:75-78"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "threatInfo.analystVerdict is read and filtered on (src/sentinelone_threats.py:146-158); verdicts and statuses of threats change after creation"
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/s1api.py:67"
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/s1api.py:31-48"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The listing is filtered with createdAt__gt (src/s1api.py:31-48) on records
+        whose verdict changes after creation: the filter is not complete and does not
+        count. The sample of one threat is fetched by its id through
+        download-from-cloud (src/s1api.py:67): level 1.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/s1api.py:67"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "{api_url}/api-doc/api-details?category=threats&api=get-threats (login, not read; updatedAt__gt filter known from SentinelOne API conventions)"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: low
+      rationale: |
+        The SentinelOne API documentation is served inside each tenant console
+        (login) and could not be read. The threats listing is believed to offer
+        updatedAt__gt next to createdAt__gt, to be confirmed. No ids-only listing
+        is known.
+    gap: |
+      Switch the listing filter from createdAt__gt to updatedAt__gt (level 2), if the
+      parameter is confirmed.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: unknown
+      max_lookback: unknown
+
+documentation:
+  - url: https://success.alienvault.com/s/article/UUID-9bf40076-0ba9-2f93-93bd-b4878bd6c220
+    found_in: "README.md:9"
+    reachable: true
+    access: unknown
+    is_api_documentation: false
+  - url: "{api_url}/api-doc/api-details?category=threats&api=get-threats"
+    found_in: "src/s1api.py:24"
+    reachable: not_checked
+    access: login
+    is_api_documentation: true
+  - url: "{api_url}/api-doc/api-details?category=threats&api=download-from-cloud"
+    found_in: "src/s1api.py:61"
+    reachable: not_checked
+    access: login
+    is_api_documentation: true
+
+summary:
+  min_used_level: 1
+  max_used_level: 1
+  streams_with_gap: [threat-sample]
+
+open_questions:
+  - Does GET /threats accept updatedAt__gt (docs are behind the tenant login)?
+  - What are the default sort order and page size of /threats (no sortBy or limit sent)?
+  - Can several threat ids be fetched in one call (ids filter on /threats)?

@@ -1,0 +1,99 @@
+schema_version: 1
+connector:
+  name: intelfinder
+  path: external-import/intelfinder
+  data_source: IntelFinder digital risk monitoring platform (dash.intelfinder.io API)
+datasource_hint: data-providers/external-import/intelfinder/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: alert
+    main_artefact: case-incident
+    stream_signal: "single getAlerts feed, one cursor in the state, src/intelfinder/api.py:71-118"
+    enabled_by: null
+    extract_endpoints:
+      - method: POST
+        url: "https://dash.intelfinder.io/api.php (action=getAlerts, key, gta)"
+        role: listing
+        ref: "src/intelfinder/api.py:47-57"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "alert payload carries last_update, updates[] and an update_id that differs from _id after an update (src/intelfinder/utils.py:144-151, src/intelfinder/transform.py:69-82)"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/intelfinder/api.py:74-75, 88-91"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        getAlerts returns up to 20 full alerts oldest first after the `gta` marker, which the
+        connector sets to the update_id (or _id) of the last alert seen (api.py:74-75, 91,
+        utils.py:144-151). The marker is an update_id, so it appears to move when an alert is
+        updated (code evidence only, docs not read): counted as filter on updated. No lookup by
+        id is called. Level 2 with medium confidence. Without a cursor and without
+        INTELFINDER_SEED_ALERT_ID the first call returns only alerts "not yet provided through
+        the API" (constants.py:8-9), a server-held position limited to that first call.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/intelfinder/api.py:74-75"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: low
+      rationale: |
+        The API documentation (https://dash.intelfinder.io/integrations.php?i=api) is on the
+        customer dashboard and was not fetched; available equals used. Error code 5 in
+        constants.py:21 hints at per-alert actions that were not verified.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: marker
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "20 alerts per call (src/intelfinder/api.py:88-89)"
+      max_lookback: unknown
+
+documentation:
+  - url: https://dash.intelfinder.io/integrations.php?i=api
+    found_in: "README.md:257"
+    reachable: not_checked
+    access: unknown
+    is_api_documentation: true
+  - url: https://intelfinder.io/
+    found_in: "README.md:260"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: []
+
+open_questions:
+  - "Exact semantics of `gta`: does the update_id move when an alert is updated, and does a call with gta still mark alerts as provided server-side?"
+  - "Is there a getAlert-by-id action in the IntelFinder API (error code 5 suggests per-alert actions)?"
+  - "Public API documentation is not available (dashboard, likely login): available graded with low confidence."

@@ -1,0 +1,108 @@
+schema_version: 1
+connector:
+  name: google-dtm
+  path: external-import/google-dtm
+  data_source: Google Digital Threat Monitoring (Mandiant DTM, via VirusTotal / Google Threat Intelligence API)
+datasource_hint: data-providers/external-import/google-dtm/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: alert
+    main_artefact: incident
+    stream_signal: "single feed: GET /dtm/alerts listing, one cursor last_alert_date, src/google_dtm_connector/client_api.py:57, src/google_dtm_connector/connector.py:120"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "https://www.virustotal.com/api/v3/dtm/alerts"
+        role: listing
+        ref: "src/google_dtm_connector/client_api.py:70"
+      - method: GET
+        url: "https://www.virustotal.com/api/v3/dtm/alerts/{id}"
+        role: lookup_by_id
+        ref: "https://gtidocs.virustotal.com/reference/get-alerts"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload field updated_at, read at src/google_dtm_connector/connector.py:89 and used as the cursor"
+      - "docs list a status filter (new, read, escalated, in_progress, closed) and PATCH/bulk update endpoints for alerts, https://gtidocs.virustotal.com/reference/get-alerts"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "src/google_dtm_connector/client_api.py:50"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        Alerts are listed with since=<last_alert_date>, sort=updated_at, order=asc
+        (src/google_dtm_connector/client_api.py:50-70). The docs do not say which
+        date field since applies to, so the filter is unknown and treated as
+        created; alerts are mutable, so the listing does not count. No call by id
+        is made in the code: level 0.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://gtidocs.virustotal.com/reference/get-alerts"
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "https://gtidocs.virustotal.com/reference/get-alerts"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: medium
+      rationale: |
+        The docs sidebar lists "Get an existing alert by its ID". since/until
+        exist but the docs do not say which field they filter on (only created_at
+        and updated_at as sort fields), so the filter is unknown and not complete
+        on mutable records. refs=false drops doc but does not give an ids-only
+        listing. Only one documentation page was read.
+    gap: |
+      Level 1 is reachable by fetching each alert with GET /dtm/alerts/{id}. Level 2
+      or 3 depends on confirming that since filters on updated_at; if so, the
+      current listing is already level 2, and a listing with refs=false followed
+      by GET by id would approach level 3 (not an ids-only listing).
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "size max 25 per page, paged through the Link rel=next header, https://gtidocs.virustotal.com/reference/get-alerts"
+      max_lookback: unknown
+
+documentation:
+  - url: https://gtidocs.virustotal.com/reference/get-alerts
+    found_in: "README.md:136"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://cloud.google.com/security/products/digital-threat-monitoring
+    found_in: "__metadata__/connector_manifest.json:21"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: [alert]
+
+open_questions:
+  - Does since filter on created_at or updated_at? If updated_at, the listing is complete and the stream is level 2.
+  - Is there a maximum lookback for since, and is since inclusive?
+  - Is the GET alert by id route documented with batch support, and does it use the same host (www.virustotal.com/api/v3/dtm)?

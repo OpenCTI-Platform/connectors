@@ -1,0 +1,101 @@
+schema_version: 1
+connector:
+  name: stream-importer
+  path: external-import/stream-importer
+  data_source: MinIO / S3 bucket holding OpenCTI live-stream event files written by stream-exporter
+datasource_hint: data-providers/external-import/stream-importer/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: stream-event-files
+    main_artefact: bundle
+    stream_signal: "Single pipeline: event files (JSON Lines of OpenCTI stream events) listed in MINIO_SRC_PATH and published as is to RabbitMQ, src/importer/connector.py:174-240"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{MINIO_ENDPOINT}:{MINIO_PORT}/{src bucket}?prefix={src path}"
+        role: listing
+        ref: "src/importer/connector.py:174"
+      - method: GET
+        url: "{MINIO_ENDPOINT}:{MINIO_PORT}/{src bucket}/{object_name}"
+        role: lookup_by_id
+        ref: "src/importer/connector.py:240"
+    enrich_endpoints: []
+    record_mutability: immutable
+    mutability_evidence:
+      - "Files are numbered sequence partitions stream_<epoch_ms>_<n>.json written once by stream-exporter (datasource.yml notes; src/importer/connector.py:198)"
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/importer/connector.py:240"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The whole prefix is listed each run with no server-side filter
+        (src/importer/connector.py:174-178). Files are numbered partitions and
+        a file counter in state only checks ordering (src/importer/connector.py:198-205);
+        partitions never count as a date filter. The read position is held by
+        the source: processed files are copied to another bucket and deleted
+        from the source (src/importer/connector.py:450-458, 223), a
+        stateful workaround that earns no credit. Each file can be fetched by
+        its key with GetObject (src/importer/connector.py:240): level 1.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://min.io/docs/minio/linux/developers/python/API.html"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        S3 ListObjects only filters by prefix and returns last-modified per
+        object but has no "after date" filter; no documentation pages were
+        fetched, so this rests on the connector code and general S3 knowledge.
+    gap: null
+    qualifiers:
+      stateful_workaround: true
+      cursor_kind: offset
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: none
+      max_lookback: none
+
+documentation:
+  - url: ../../stream/stream-exporter/
+    found_in: "README.md:7"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 1
+  max_used_level: 1
+  streams_with_gap: []
+
+open_questions:
+  - Documentation of the S3 listing was not fetched; confirm no server-side date filter exists on the user's S3 implementation.
+  - Does the file sequence order hold across a reset of the exporter's file_count?
+  - Source-held position (delete after import) makes the stream a queue; should the connector keep its own cursor instead?

@@ -1,0 +1,104 @@
+schema_version: 1
+connector:
+  name: dogesec-ctibutler
+  path: external-import/dogesec-ctibutler
+  data_source: CTI Butler (dogesec)
+datasource_hint: data-providers/external-import/dogesec-ctibutler/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: knowledge-bases
+    main_artefact: bundle
+    stream_signal: "CTIBUTLER_KNOWLEDGEBASES lists the knowledge bases, each processed by the same pipeline: one bundle per object, src/connector.py:119-126"
+    enabled_by: CTIBUTLER_KNOWLEDGEBASES
+    extract_endpoints:
+      - method: GET
+        url: "{CTIBUTLER_BASE_URL}v1/{knowledge_base}/objects/?version={version}&page=&page_size=200"
+        role: listing
+        ref: "src/connector.py:107-113"
+      - method: GET
+        url: "{CTIBUTLER_BASE_URL}v1/{knowledge_base}/objects/{stix_id}/bundle/"
+        role: lookup_by_id
+        ref: "src/connector.py:170-172"
+    enrich_endpoints:
+      - method: GET
+        url: "{CTIBUTLER_BASE_URL}v1/{knowledge_base}/versions/installed/"
+        purpose: latest installed release of the knowledge base, compared with the versions in the state
+        ref: "src/connector.py:91-95"
+    record_mutability: mutable
+    mutability_evidence:
+      - "Knowledge bases are versioned releases (ATT&CK, CAPEC...) and objects change between versions; the connector re-imports each new version, src/connector.py:100-105"
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/connector.py:170-172"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The listing is filtered by release version only (src/connector.py:110-112),
+        not by a date: a new version re-lists every object. Each object bundle
+        is fetched by id (src/connector.py:170-172). Release partitions do not
+        count as a date filter: level 1.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/connector.py:170-172"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API reference found: the GitHub README of the open-source project
+        lists no filters and points to a Swagger UI only available on a running
+        server. Available is set equal to used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: unknown
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "page_size 200 per page, paged by page number, src/connector.py:77"
+      max_lookback: none
+
+documentation:
+  - url: https://www.ctibutler.com/
+    found_in: "README.md:29"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: https://github.com/muchdogesec/ctibutler
+    found_in: "web search of the vendor open-source project"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 1
+  max_used_level: 1
+  streams_with_gap: []
+
+open_questions:
+  - Does the CTI Butler objects listing accept a modified/updated-after filter or an ids-only option (Swagger schema of the hosted API not read)?
+  - Is versions[0] of versions/installed/ guaranteed to be the latest version?
+  - Do objects carry a `modified` field that could be used to diff two versions?

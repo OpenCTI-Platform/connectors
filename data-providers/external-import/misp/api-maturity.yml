@@ -1,0 +1,103 @@
+schema_version: 1
+connector:
+  name: misp
+  path: external-import/misp
+  data_source: MISP (self-hosted MISP instance)
+datasource_hint: data-providers/external-import/misp/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: event
+    main_artefact: report
+    stream_signal: "Single pipeline: MISP events listed through events/restSearch and converted to a STIX report, src/api_client/client.py:166, src/connector/connector.py:674"
+    enabled_by: null
+    extract_endpoints:
+      - method: POST
+        url: "{MISP_URL}/events/restSearch"
+        role: listing
+        ref: "src/api_client/client.py:166"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "Events carry timestamp, publish_timestamp and sighting_timestamp fields, src/api_client/models.py:461-483"
+      - "The connector re-imports events modified after the cursor (timestamp filter); attribute timestamps are used to detect modified attributes, src/connector/connector.py:87-131"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/api_client/client.py:257-272"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        events/restSearch is called with timestamp (default MISP_DATE_FILTER_FIELD=timestamp, the
+        last modification date) set to the stored last_event_date (src/connector/connector.py:599-618,
+        src/api_client/client.py:271), and returns full events. The filter is complete in the default
+        setting. When MISP_DATE_FILTER_FIELD is date_from (event date) or publish_timestamp the filter
+        is not on the update date, but the default counts. No per-id call is made: level 2.
+    available:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://www.circl.lu/doc/misp/automation/"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "https://www.circl.lu/doc/misp/automation/"
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "https://www.circl.lu/doc/misp/automation/"
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        The MISP automation guide documents GET /events/view/{id|uuid} for one event and restSearch
+        with the timestamp filter. MISP also offers a metadata-only mode of restSearch and the
+        events/index listing filterable by timestamp, which return event ids without attributes.
+        Documentation pages were not re-fetched in this assessment (known from the datasource analysis
+        and general knowledge of MISP), hence medium confidence.
+    gap: |
+      List event ids changed after the cursor (restSearch with timestamp and metadata-only, or
+      events/index), then fetch each event with GET /events/view/{uuid} (or restSearch with an
+      eventid/uuid filter) to get per-event retry and error handling.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: true
+      change_detection: null
+      result_cap: "Page size MISP_SEARCH_LIMIT (default 10), paged with limit/page, src/api_client/client.py:266-267; offset paging over a moving result set"
+      max_lookback: none
+
+documentation:
+  - url: https://www.circl.lu/doc/misp/automation/
+    found_in: "src/api_client/client.py:269"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://www.misp-project.org/openapi/
+    found_in: "not in the connector; MISP OpenAPI page of the project"
+    reachable: true
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: [event]
+
+open_questions:
+  - "Does restSearch metadata-only mode (or events/index) return event ids filtered by timestamp on all MISP versions in use?"
+  - "Which MISP versions accept `from` as Unix timestamp vs YYYY-MM-DD; the `order` parameter is undocumented (src/api_client/client.py:268), so page_number paging may be unstable on a moving result set."
+  - "Documentation pages were not fetched in this assessment: available level rests on the datasource analysis and prior knowledge of MISP."
