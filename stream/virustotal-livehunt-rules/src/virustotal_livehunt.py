@@ -1,12 +1,11 @@
 import ast
 import json
-import os
 import queue
 from time import sleep
 
-import yaml
 from client import VirusTotalClient
-from pycti import OpenCTIConnectorHelper, get_config_variable
+from pycti import OpenCTIConnectorHelper
+from settings import ConnectorSettings
 
 q = queue.Queue()
 
@@ -17,28 +16,11 @@ class VTConnector:
 
     def __init__(self):
         # Initialize parameters and OpenCTI helper
-        config_file_path = os.path.dirname(os.path.abspath(__file__)) + "/config.yml"
-        # config_file_path = "./config.yml"
-        config = (
-            yaml.load(open(config_file_path), Loader=yaml.FullLoader)
-            if os.path.isfile(config_file_path)
-            else {}
-        )
-
-        self.helper = OpenCTIConnectorHelper(config)
-        self.token = get_config_variable(
-            "VIRUSTOTAL_LIVEHUNT_TOKEN", ["virustotal_livehunt", "token"], config
-        )
-        self.notification_emails = get_config_variable(
-            "VIRUSTOTAL_LIVEHUNT_NOTIFICATION_EMAILS",
-            ["virustotal_livehunt", "notification_emails"],
-            config,
-        )
-        self.shared_owners = get_config_variable(
-            "VIRUSTOTAL_LIVEHUNT_SHARED_OWNERS",
-            ["virustotal_livehunt", "shared_owners"],
-            config,
-        )
+        self.config = ConnectorSettings()
+        self.helper = OpenCTIConnectorHelper(config=self.config.to_helper_config())
+        self.token = self.config.virustotal_livehunt.token.get_secret_value()
+        self.notification_emails = self.config.virustotal_livehunt.notification_emails
+        self.shared_owners = self.config.virustotal_livehunt.shared_owners
 
         # Making  a list
         if self.shared_owners:
