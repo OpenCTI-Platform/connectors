@@ -105,9 +105,11 @@ pulses (`modified_since`), CrowdStrike actors and reports
 **Meaning.** The source lists only the **ids** of the elements changed after
 a date (without missing updates), and returns each element from its id.
 
-**What it allows.** The exact `poll_new_ids` + `extract` split: a cheap
-listing of what changed, then one fetch per element, which can be retried,
-parallelized or replayed one element at a time.
+**What it allows.** Separating two concerns: a cheap listing of what
+changed, then one fetch per element, which can be retried, parallelized or
+replayed one element at a time. The data providers design described in
+`README.md` follows from this level: it splits "which ids changed" from
+"fetch this id" because the most mature sources already work that way.
 
 **How to recognize it.**
 `GET /queries/vulnerabilities?filter=updated_timestamp:>'2026-12-01'` returns
@@ -175,7 +177,8 @@ no change needed from the vendor).
 
 A connector often imports several kinds of elements, each with its own
 listing (for example actors, reports and indicators). Each is a **stream**,
-graded separately, because each would become its own `StixDataProvider`. The
+graded separately, because each has its own way of finding what changed and
+its own position to remember between runs. The
 endpoints that only add details to an element already fetched (its PDF, its
 related techniques) are listed as enrich endpoints and do not change the
 level.
