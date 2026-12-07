@@ -1,11 +1,9 @@
 import runpy
-from datetime import datetime, timedelta, timezone
-from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
 from pycti import OpenCTIConnectorHelper
-from src import ConnectorSettings, SekoiaConnector
+from src import SekoiaConnector
 
 
 @pytest.fixture
@@ -22,82 +20,49 @@ def mock_opencti_connector_helper(monkeypatch):
     monkeypatch.setattr(f"{module_import_path}.PingAlive", MagicMock())
 
 
-class StubConnectorSettings(ConnectorSettings):
-    """`ConnectorSettings` with a fixed and valid config dict, for tests."""
-
-    @classmethod
-    def _load_config_dict(cls, _, handler) -> dict[str, Any]:
-        return handler(
-            {
-                "opencti": {
-                    "url": "http://localhost:8080",
-                    "token": "test-token",
-                },
-                "connector": {
-                    "id": "test-connector-id",
-                    "name": "Test Sekoia",
-                    "scope": "indicator,report",
-                    "log_level": "error",
-                    "duration_period": "PT5M",
-                },
-                "sekoia": {
-                    "api_key": "test-api-key",
-                    "base_url": "https://sekoia.test",
-                    "collection": "test-collection",
-                    "start_date": "2022-01-01",
-                    "limit": 100,
-                    "create_observables": False,
-                    "import_source_list": True,
-                    "import_ioc_relationships": False,
-                    "confidence_score": 50,
-                    "send_confidence": False,
-                },
-            }
-        )
+def test_connector_settings_is_instantiated(connector_settings):
+    assert isinstance(connector_settings.to_helper_config(), dict)
 
 
-def test_connector_settings_is_instantiated():
-    settings = StubConnectorSettings()
+def test_opencti_connector_helper_is_instantiated(
+    mock_opencti_connector_helper, connector_settings
+):
+    helper = OpenCTIConnectorHelper(config=connector_settings.to_helper_config())
 
-    assert isinstance(settings.to_helper_config(), dict)
-
-
-def test_opencti_connector_helper_is_instantiated(mock_opencti_connector_helper):
-    settings = StubConnectorSettings()
-    helper = OpenCTIConnectorHelper(config=settings.to_helper_config())
-
-    assert helper.opencti_url == "http://localhost:8080/"
-    assert helper.opencti_token == "test-token"
-    assert helper.connect_id == "test-connector-id"
-    assert helper.connect_name == "Test Sekoia"
-    assert helper.connect_scope == "indicator,report"
-    assert helper.log_level == "ERROR"
+    assert helper.opencti_url == str(connector_settings.opencti.url)
+    assert helper.opencti_token == connector_settings.opencti.token.get_secret_value()
+    assert helper.connect_id == connector_settings.connector.id
+    assert helper.connect_name == connector_settings.connector.name
+    assert helper.connect_scope == ",".join(connector_settings.connector.scope)
+    assert helper.log_level == connector_settings.connector.log_level.upper()
 
 
-def test_connector_is_instantiated(mock_opencti_connector_helper):
-    settings = StubConnectorSettings()
-    helper = OpenCTIConnectorHelper(config=settings.to_helper_config())
+def test_connector_is_instantiated(mock_opencti_connector_helper, connector_settings):
+    helper = OpenCTIConnectorHelper(config=connector_settings.to_helper_config())
 
-    connector = SekoiaConnector(settings, helper)
+    connector = SekoiaConnector(connector_settings, helper)
 
-    assert connector.config == settings
+    sekoia = connector_settings.sekoia
+    assert connector.config == connector_settings
     assert connector.helper == helper
-    assert connector.duration_period == timedelta(minutes=5)
-    assert connector.api_key == "test-api-key"
-    assert connector.base_url == "https://sekoia.test"
-    assert connector.collection == "test-collection"
-    assert connector.start_date == datetime(2022, 1, 1, tzinfo=timezone.utc)
-    assert connector.limit == 100
-    assert connector.create_observables is False
-    assert connector.import_source_list is True
-    assert connector.import_ioc_relationships is False
-    assert connector.confidence_score == 50
-    assert connector.send_confidence is False
+    assert connector.duration_period == connector_settings.connector.duration_period
+    assert connector.api_key == sekoia.api_key.get_secret_value()
+    assert connector.base_url == sekoia.base_url
+    assert connector.collection == sekoia.collection
+    assert connector.start_date == sekoia.start_date
+    assert connector.limit == sekoia.limit
+    assert connector.create_observables == sekoia.create_observables
+    assert connector.import_source_list == sekoia.import_source_list
+    assert connector.import_ioc_relationships == sekoia.import_ioc_relationships
+    assert connector.confidence_score == sekoia.confidence_score
+    assert connector.send_confidence == sekoia.send_confidence
 
 
-def test_main_runs_connector_with_settings(monkeypatch, mock_opencti_connector_helper):
+def test_main_runs_connector_with_settings(
+    monkeypatch, mock_opencti_connector_helper, connector_settings
+):
     # Run `python -m src` with the stub settings, and stop before the run loop.
-    monkeypatch.setattr("src.ConnectorSettings", StubConnectorSettings)
+    monkeypatch.setattr("src.ConnectorSettings", type(connector_settings))
     run = MagicMock()
     monkeypatch.setattr(SekoiaConnector, "run", run)
     init = MagicMock(return_value=None)
@@ -106,7 +71,7 @@ def test_main_runs_connector_with_settings(monkeypatch, mock_opencti_connector_h
     runpy.run_module("src", run_name="__main__")
 
     settings, helper = init.call_args.args
-    assert isinstance(settings, StubConnectorSettings)
+    assert isinstance(settings, type(connector_settings))
     assert isinstance(helper, OpenCTIConnectorHelper)
-    assert helper.connect_id == "test-connector-id"
+    assert helper.connect_id == connector_settings.connector.id
     run.assert_called_once()
