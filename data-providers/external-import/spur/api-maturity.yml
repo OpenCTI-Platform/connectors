@@ -1,0 +1,85 @@
+schema_version: 1
+connector:
+  name: spur
+  path: external-import/spur
+  data_source: Spur (spur.us) Data Feeds
+datasource_hint: data-providers/external-import/spur/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: ip-context
+    main_artefact: ipv4-addr
+    stream_signal: "SPUR_FEED_URLS lists the feed files downloaded in sequence, one pipeline, src/connector/connector.py:39-43"
+    enabled_by: SPUR_FEED_URLS
+    extract_endpoints:
+      - method: GET
+        url: "{each URL of SPUR_FEED_URLS} (default https://feeds.spur.us/v2/anonymous/feed.json.gz and https://feeds.spur.us/v2/residential/feed.json.gz)"
+        role: file_download
+        ref: "src/spur_client/api_client.py:23"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "Each IP's context (risks, tunnels, services, location) is a daily snapshot that evolves; the feed is refreshed at least daily, https://docs.spur.us/feeds"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The full gzipped NDJSON snapshot is downloaded at every run
+        (src/spur_client/api_client.py:23). No date filter, no id lookup,
+        no conditional header; state last_run is only logged
+        (src/connector/connector.py:69-76).
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "per-IP Context API mentioned in README.md:40, README.md:155-157 (not called)"
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        https://docs.spur.us/feeds says feeds.spur.us serves current and
+        historical NDJSON feeds, updated at least daily, with no mention of
+        a date filter or delta feed. Historical files are partitioned by
+        period, which does not count as a date filter. The per-IP Context
+        API gives lookup by id (level 1). exports.spur.us serves dynamically
+        generated subsets, whose filters were not read.
+    gap: |
+      Fetching single IPs through the Context API reaches level 1 but is
+      impractical for 90M records. Level 2 would need a delta/changes filter,
+      not found in the documentation read.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: none
+      max_lookback: unknown
+
+documentation:
+  - url: https://docs.spur.us/feeds
+    found_in: "data-providers/external-import/spur/datasource.yml"
+    reachable: true
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: [ip-context]
+
+open_questions:
+  - Does the Exports API (exports.spur.us) offer a filter on update date or a delta feed?
+  - Does feeds.spur.us send ETag or Last-Modified headers on the feed files?
+  - Is the per-IP Context API documented with batch lookup, and what is its URL?

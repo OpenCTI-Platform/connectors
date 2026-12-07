@@ -1,0 +1,108 @@
+schema_version: 1
+connector:
+  name: lab539-aitm-feed
+  path: external-import/lab539-aitm-feed
+  data_source: Lab539 AiTM Feed (aitm.lab539.io)
+datasource_hint: data-providers/external-import/lab539-aitm-feed/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: indicator
+    main_artefact: indicator
+    stream_signal: "single feed: one /list pipeline building one indicator per detection event, src/lab539_aitm_connector/connector.py:94"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{AITM_FEED_API_BASE_URL}/list?after={unix_ts}"
+        role: listing
+        ref: "src/lab539_aitm_connector/api_client.py:44"
+    enrich_endpoints:
+      - method: GET
+        url: "{AITM_FEED_API_BASE_URL}/last-event"
+        purpose: eventid of the latest event, used only to skip a run when nothing changed
+        ref: "src/lab539_aitm_connector/api_client.py:26"
+    record_mutability: unknown
+    mutability_evidence:
+      - "records carry detected and timestamp and an active flag (src/lab539_aitm_connector/converter_to_stix.py:105-160) but nothing says whether a record is rewritten after publication"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "src/lab539_aitm_connector/api_client.py:39"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        /list is called with a server-side `after` Unix timestamp
+        (api_client.py:39, connector.py:94) and returns full records. The
+        field `after` filters on is not stated in code or docs (unknown, treated
+        as created) and mutability is unknown (graded as mutable), so the
+        filter is not complete and does not count. No lookup by eventid exists.
+        Level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "https://docs.aitmfeed.com/api/overview"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        The public docs say /list returns indicators observed in the last 7
+        days and point to a Swagger page (not found) for the full API. The
+        `after` semantics, a lookup by id and mutability are not documented in
+        the pages read, so available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "unknown; no pagination on /list (src/lab539_aitm_connector/api_client.py:44)"
+      max_lookback: "7 days, https://docs.aitmfeed.com/api/overview"
+
+documentation:
+  - url: https://www.aitmfeed.com
+    found_in: "README.md:5"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://docs.aitmfeed.com/integrations/opencti
+    found_in: "README.md:124"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: https://docs.aitmfeed.com/api/overview
+    found_in: "docs.aitmfeed.com sidebar (API > Overview)"
+    reachable: true
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Which record field does `after` on /list filter on (timestamp, detected or publication time), and are records updated after publication?
+  - Is there a lookup by eventid or an ids-only listing in the Swagger documentation (URL not found)?
+  - Does /list cap or paginate its response, and can `after` go back further than 7 days?

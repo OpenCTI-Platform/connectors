@@ -1,0 +1,276 @@
+schema_version: 1
+connector:
+  name: ctm360-cyberblindspot-feed
+  path: external-import/ctm360-cyberblindspot-feed
+  data_source: CTM360 CyberBlindSpot API v2
+datasource_hint: data-providers/external-import/ctm360-cyberblindspot-feed/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: incidents
+    main_artefact: case-incident
+    stream_signal: "CTM360_CBS_IMPORT_INCIDENTS, src/connector/connector.py:113; own listing endpoint /api/v2/incidents"
+    enabled_by: CTM360_CBS_IMPORT_INCIDENTS
+    extract_endpoints:
+      - method: GET
+        url: "{CTM360_CBS_API_BASE_URL}/api/v2/incidents"
+        role: listing
+        ref: "src/ctm360_cbs_client/api_client.py:137-145"
+      - method: GET
+        url: "{CTM360_CBS_API_BASE_URL}/api/v2/incidents/{ticket_id}"
+        role: lookup_by_id
+        ref: "src/ctm360_cbs_client/api_client.py:193-210"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "status field is read and followed over time by CaseStatusTracker, src/connector/case_status_tracker.py:102-106"
+      - "listing filtered on date_field=updated, src/ctm360_cbs_client/api_client.py:141"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/connector/case_status_tracker.py:102"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/ctm360_cbs_client/api_client.py:141-142"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        Full incident records are listed with date_field=updated and date_from
+        (src/ctm360_cbs_client/api_client.py:141-142): complete on mutable
+        records. No ids-only listing is used: level 2. Caveat: no date_from is
+        sent on the first run (api_client.py:140), so the whole history is read.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/ctm360_cbs_client/api_client.py:193"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/ctm360_cbs_client/api_client.py:141-142"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: low
+      rationale: |
+        No public API documentation was found; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: unknown
+      max_lookback: unknown
+
+  - name: malware_logs
+    main_artefact: malware
+    stream_signal: "CTM360_CBS_IMPORT_MALWARE_LOGS, src/connector/connector.py:129; own endpoint /api/v2/leaks/malware_logs"
+    enabled_by: CTM360_CBS_IMPORT_MALWARE_LOGS
+    extract_endpoints:
+      - method: GET
+        url: "{CTM360_CBS_API_BASE_URL}/api/v2/leaks/malware_logs"
+        role: listing
+        ref: "src/ctm360_cbs_client/api_client.py:147-156"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: false
+          filter_on: unknown
+          ref: "src/ctm360_cbs_client/api_client.py:150-151"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Listing with date_from (api_client.py:150-151), but the date it filters
+        on is unknown (treated as created) and mutability is unknown (treated as
+        mutable): the filter does not count. No lookup by id, no id read.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: unknown, ref: "src/ctm360_cbs_client/api_client.py:150-151"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public API documentation found; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection: null
+      result_cap: "page size 5000 with paging, src/ctm360_cbs_client/api_client.py:155"
+      max_lookback: unknown
+
+  - name: breached_credentials
+    main_artefact: user-account
+    stream_signal: "CTM360_CBS_IMPORT_BREACHED_CREDENTIALS, src/connector/connector.py:145; own endpoint /api/v2/leaks/breached_credentials"
+    enabled_by: CTM360_CBS_IMPORT_BREACHED_CREDENTIALS
+    extract_endpoints:
+      - method: GET
+        url: "{CTM360_CBS_API_BASE_URL}/api/v2/leaks/breached_credentials"
+        role: listing
+        ref: "src/ctm360_cbs_client/api_client.py:158-169"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: unknown, ref: "src/ctm360_cbs_client/api_client.py:163-164"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        date_from listing with unknown filtered date and unknown mutability:
+        does not count. No lookup by id.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: unknown, ref: "src/ctm360_cbs_client/api_client.py:163-164"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public API documentation found; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "page size 5000 with paging, src/ctm360_cbs_client/api_client.py:168"
+      max_lookback: unknown
+
+  - name: card_leaks
+    main_artefact: note
+    stream_signal: "CTM360_CBS_IMPORT_CARD_LEAKS, src/connector/connector.py:162; own endpoint /api/v2/leaks/card_leaks"
+    enabled_by: CTM360_CBS_IMPORT_CARD_LEAKS
+    extract_endpoints:
+      - method: GET
+        url: "{CTM360_CBS_API_BASE_URL}/api/v2/leaks/card_leaks"
+        role: listing
+        ref: "src/ctm360_cbs_client/api_client.py:171-180"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: unknown, ref: "src/ctm360_cbs_client/api_client.py:175-176"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        date_from listing with unknown filtered date and unknown mutability:
+        does not count. No lookup by id.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: unknown, ref: "src/ctm360_cbs_client/api_client.py:175-176"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public API documentation found; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "page size 5000 with paging, src/ctm360_cbs_client/api_client.py:179"
+      max_lookback: unknown
+
+  - name: domain_protection
+    main_artefact: domain-name
+    stream_signal: "CTM360_CBS_IMPORT_DOMAIN_PROTECTION, src/connector/connector.py:178; own endpoint /api/v2/domain_protection"
+    enabled_by: CTM360_CBS_IMPORT_DOMAIN_PROTECTION
+    extract_endpoints:
+      - method: GET
+        url: "{CTM360_CBS_API_BASE_URL}/api/v2/domain_protection"
+        role: listing
+        ref: "src/ctm360_cbs_client/api_client.py:182-191"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "finding_status field read, src/connector/converter_to_stix.py:455-465 (per datasource.yml)"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: unknown, ref: "src/ctm360_cbs_client/api_client.py:185-186"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        date_from listing on an unknown date, records carry a status that can
+        change: not complete. No lookup by id.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: unknown, ref: "src/ctm360_cbs_client/api_client.py:185-186"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public API documentation found. The incidents endpoint accepts
+        date_field=updated; whether domain_protection does is unknown.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "page size 200 with paging, src/ctm360_cbs_client/api_client.py:189-190"
+      max_lookback: unknown
+
+documentation:
+  - url: https://cbs.ctm360.com
+    found_in: "README.md:4"
+    reachable: not_checked
+    access: unknown
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 2
+  streams_with_gap: []
+
+open_questions:
+  - Where is the CyberBlindSpot API v2 documentation (date_from, date_field, date_to, paging)?
+  - Which date does date_from filter on for leaks and domain_protection endpoints, and do they accept date_field=updated?
+  - Do the leak and domain_protection endpoints offer a lookup by id or an ids-only listing?

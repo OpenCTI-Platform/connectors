@@ -1,0 +1,95 @@
+schema_version: 1
+connector:
+  name: promptintel
+  path: external-import/promptintel
+  data_source: PromptIntel by SecurityBreak
+datasource_hint: data-providers/external-import/promptintel/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: prompt
+    main_artefact: indicator
+    stream_signal: "Single feed: GET /prompts paged listing, src/promptintel/client.py:40"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{PROMPTINTEL_API_URL}/prompts"
+        role: listing
+        ref: "src/promptintel/client.py:40"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence:
+      - "Only created_at is read per prompt (src/promptintel/converter.py:187-277); the docs show no updated_at/modified field and say nothing about edits after publication."
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The connector pages GET /prompts (page, limit, severity, category;
+        src/promptintel/client.py:27-42) and stops when a page holds only ids
+        already stored (client.py:78-83). No date filter is sent: this is
+        client-side de-duplication on page order, not a source filter. GET
+        /prompts/{id} is not called. Level 0.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://promptintel.securitybreak.io/llms-full.txt (GET /prompts/{id})"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        The vendor reference (llms-full.txt, first 100000 of 119427 characters
+        read) documents GET /prompts/{id} and a GET /prompts listing with page,
+        limit (max 50), search, entry, severity, category: no date filter, no
+        ids-only option. Newer-first /prompts/indicators (Enterprise, before /
+        before_id paging) returns indicators without prompt text, not the same
+        artefact. Level 1.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: unknown
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "limit max 50 per page (vendor docs, https://promptintel.securitybreak.io/llms-full.txt); connector asks 100 (client.py:56); Community plan 100 requests/day"
+      max_lookback: none
+
+documentation:
+  - url: https://promptintel.securitybreak.io/llms-full.txt
+    found_in: "datasource.yml documentation (redirect target of README.md:7 site)"
+    reachable: true
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: [prompt]
+
+open_questions:
+  - "Is /prompts strictly ordered by created_at descending, and are prompts ever edited after publication?"
+  - "The last 19427 characters of llms-full.txt were not read: is there an updated-since filter elsewhere?"
+  - "Does the connector default API base URL (api.promptintel.novahunting.ai) still work versus api.promptintel.securitybreak.io?"

@@ -1,0 +1,117 @@
+schema_version: 1
+connector:
+  name: sekoia
+  path: external-import/sekoia
+  data_source: Sekoia.io Intelligence Center (Sekoia CTI, api.sekoia.io)
+datasource_hint: data-providers/external-import/sekoia/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: collection-objects
+    main_artefact: bundle
+    stream_signal: "One collection (SEKOIA_COLLECTION) listed with one cursor in the state (last_cursor), types chosen by CONNECTOR_SCOPE (match[type]); src/connector/sekoia.py:122-125, 175-184"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{SEKOIA_BASE_URL}/v2/inthreat/collections/{SEKOIA_COLLECTION}/objects"
+        role: listing
+        ref: "src/connector/sekoia.py:122-125"
+      - method: GET
+        url: "{SEKOIA_BASE_URL}/v2/inthreat/objects/{id1,id2,...}"
+        role: lookup_by_id
+        ref: "src/connector/sekoia.py:132-133"
+    enrich_endpoints:
+      - method: GET
+        url: "{SEKOIA_BASE_URL}/v2/inthreat/relationships/{id1,id2,...}"
+        purpose: Missing referenced relationships
+        ref: "src/connector/sekoia.py:135-136"
+      - method: GET
+        url: "{SEKOIA_BASE_URL}/v2/inthreat/objects/{indicator_id}/relationships"
+        purpose: Related objects and relationships of each indicator
+        ref: "src/connector/sekoia.py:127-130"
+      - method: GET
+        url: "{SEKOIA_BASE_URL}/v2/inthreat/objects/{item_id}/files/{sha256}"
+        purpose: Files attached to an object
+        ref: "src/connector/sekoia.py:138-141"
+    record_mutability: mutable
+    mutability_evidence:
+      - "STIX objects carry a modified field, read at src/connector/sekoia.py (items: confidence, revoked, modified)"
+      - "STIX 2.1 objects can be revised or revoked"
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/connector/sekoia.py:132-133"
+        incremental_full:
+          present: false
+          filter_on: unknown
+          ref: "src/connector/sekoia.py:175-179"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The listing is paged with an opaque cursor whose first value is a base64
+        date (src/connector/sekoia.py:143-160, 175-179). Neither the code nor the
+        docs tell whether the cursor moves when an object is updated, so filter_on
+        is unknown and treated as created; records are mutable, so the listing
+        does not count. Lookup by id (objects/{ids}) is called for references
+        (src/connector/sekoia.py:132-133, 434-451): level 1.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/connector/sekoia.py:132-133"
+        incremental_full:
+          present: false
+          filter_on: unknown
+          ref: "https://docs.sekoia.com/developer/filtering/"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        The filtering page documents cursor paging of the collection listing but
+        not whether updated objects re-appear after the cursor, nor an ids-only
+        listing, nor the lookup by id. A generic date[field] range parameter is
+        mentioned without saying it applies to this endpoint. The API reference
+        was not read.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: opaque_token
+      natural_id: vendor_id
+      batch_lookup: true
+      change_detection: null
+      result_cap: "limit default 100, max 2000, https://docs.sekoia.com/developer/filtering/"
+      max_lookback: unknown
+
+documentation:
+  - url: https://docs.sekoia.io/developer/api/
+    found_in: "README.md:149"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://docs.sekoia.com/developer/filtering/
+    found_in: "linked from https://docs.sekoia.io/developer/api/"
+    reachable: true
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 1
+  max_used_level: 1
+  streams_with_gap: []
+
+open_questions:
+  - Does the collection cursor move when an object is updated (are modified objects re-listed)? If so the listing is level 2.
+  - Does the API offer an ids-only listing or a modified-date filter on the collection objects endpoint (API reference not read)?
+  - Is the cursor officially a base64 ISO datetime, and does a null next_cursor mean the end of the feed (src/connector/sekoia.py:183)?

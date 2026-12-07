@@ -1,0 +1,102 @@
+schema_version: 1
+connector:
+  name: greynoise-feed
+  path: external-import/greynoise-feed
+  data_source: GreyNoise Intelligence GNQL v3 API
+datasource_hint: data-providers/external-import/greynoise-feed/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: ipv4-addr
+    main_artefact: ipv4-addr
+    stream_signal: "single GNQL listing of scanner IPs selected by GREYNOISE_FEED_FEED_TYPE, src/connector/connector.py:312 and :356"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "https://api.greynoise.io/v3/gnql/metadata (via greynoise SDK GreyNoise.query(), query last_seen:1d)"
+        role: listing
+        ref: "src/connector/connector.py:312"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "records carry internet_scanner_intelligence.last_seen_timestamp and classification, which change as the IP is seen again; the connector re-reads the same IP when last_seen is newer (src/connector/connector.py:335, :382)"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: updated
+          ref: "src/connector/connector.py:54-67"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The query uses a fixed relative window (last_seen:1d, src/connector/connector.py:54-67),
+        not the stored cursor most_recent_last_seen; the cursor is applied
+        client-side (src/connector/connector.py:335). The server window is not
+        "after D": IPs seen while the connector was stopped more than a day are
+        lost, so the filter is not complete. No lookup by id is called.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "GET v3/ip/{ip}, SDK GreyNoise.ip(), documented at https://docs.greynoise.io/ (not called by the connector)"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "https://docs.greynoise.io/reference/gnqlv3query.md"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: "https://docs.greynoise.io/reference/gnqlv3query.md"
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        The GNQL v3 docs accept absolute dates on last_seen with comparison
+        operators (last_seen:">=2026-07-01T12:30:00Z"), so full IP records
+        updated after a cursor can be listed. Minimum lookback of 24 hours on
+        relative values (plan dependent). No ids-only listing is documented
+        (quick=true still returns classification), so level 2. GET v3/ip/{ip}
+        exists in the SDK; its doc page was not fetched.
+    gap: |
+      Replace the fixed last_seen:1d window with an absolute last_seen filter
+      computed from the stored most_recent_last_seen cursor (level 2).
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "page size 1 to 10000, scroll token for more, no total cap documented (https://docs.greynoise.io/reference/gnqlv3query.md); connector stops at GREYNOISE_FEED_LIMIT (default 10000)"
+      max_lookback: "relative hour values must reach back at least 24 hours (plan dependent), https://docs.greynoise.io/reference/gnqlv3query.md"
+
+documentation:
+  - url: https://docs.greynoise.io/reference/gnqlv3query.md
+    found_in: "data-providers/external-import/greynoise-feed/datasource.yml"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://docs.greynoise.io/
+    found_in: "data-providers/external-import/greynoise-feed/datasource.yml"
+    reachable: true
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: [ipv4-addr]
+
+open_questions:
+  - Does greynoise SDK 3.0.x call v3/gnql/metadata, and is the absolute last_seen filter allowed on every plan the connector targets?
+  - Is GET v3/ip/{ip} documented with a batch variant, and what is its quota?
+  - Are GNQL results sorted, so that truncation by GREYNOISE_FEED_LIMIT does not skip IPs?

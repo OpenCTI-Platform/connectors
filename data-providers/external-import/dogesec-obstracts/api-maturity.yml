@@ -1,0 +1,109 @@
+schema_version: 1
+connector:
+  name: dogesec-obstracts
+  path: external-import/dogesec-obstracts
+  data_source: Obstracts by dogesec (api.obstracts.com)
+datasource_hint: data-providers/external-import/dogesec-obstracts/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: post-bundle
+    main_artefact: bundle
+    stream_signal: "Single pipeline: per subscribed feed, list processed posts then download each post's STIX objects, src/obstracts.py:109-125"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{OBSTRACTS_BASE_URL}v1/feeds/{feed_id}/posts/"
+        role: listing
+        ref: "src/obstracts.py:58-66"
+      - method: GET
+        url: "{OBSTRACTS_BASE_URL}v1/feeds/{feed_id}/posts/{post_id}/objects/"
+        role: lookup_by_id
+        ref: "src/obstracts.py:77-81"
+    enrich_endpoints:
+      - method: GET
+        url: "{OBSTRACTS_BASE_URL}v1/feeds/"
+        purpose: List the subscribed feeds to poll (reference list)
+        ref: "src/obstracts.py:38-40"
+    record_mutability: mutable
+    mutability_evidence:
+      - "Posts carry datetime_updated, read at src/obstracts.py:75; the connector filters on updated_after at src/obstracts.py:62"
+    used:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/obstracts.py:77-81"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "src/obstracts.py:58-66"
+      filter_complete: true
+      rationale: |
+        The posts listing is filtered with updated_after (src/obstracts.py:62)
+        and the connector only reads the post id, title and datetime_updated
+        from it (src/obstracts.py:71-75): it acts as a list of ids changed after
+        a date. The STIX objects of each post are then fetched by post id
+        (src/obstracts.py:77-81). Posts carry datetime_updated, so the filter is
+        on the update date and complete (assuming updated_after compares with
+        datetime_updated, not confirmed by docs). Level 3. Reliability issues
+        (failed post skipped then the cursor jumps to the run start,
+        src/obstracts.py:89-90, 124) are not level limits.
+    available:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/obstracts.py:77-81"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "src/obstracts.py:58-66"
+      filter_complete: true
+      confidence: low
+      rationale: |
+        No public API reference could be read (the vendor documents a Swagger UI
+        only on a locally run server, https://github.com/muchdogesec/obstracts).
+        Available is set equal to used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "page_size=200 per page, all pages are read (src/obstracts.py:94-103)"
+      max_lookback: "unknown; first run goes back OBSTRACTS_DAYS_TO_BACKFILL days (default 7), src/obstracts.py:49-56"
+
+documentation:
+  - url: https://www.obstracts.com/
+    found_in: "README.md:30"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: https://github.com/muchdogesec/obstracts
+    found_in: "vendor repository (not in the connector)"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 3
+  max_used_level: 3
+  streams_with_gap: []
+
+open_questions:
+  - "Where is the public API reference? Is updated_after compared with datetime_updated, and is it inclusive?"
+  - "Is datetime_updated bumped when a post finishes processing (job_state=processed), so late-processed posts are caught by updated_after?"
+  - "Is there a post detail endpoint or a bulk objects endpoint (batch lookup)?"

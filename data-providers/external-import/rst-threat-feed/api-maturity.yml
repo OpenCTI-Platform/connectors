@@ -1,0 +1,85 @@
+schema_version: 1
+connector:
+  name: rst-threat-feed
+  path: external-import/rst-threat-feed
+  data_source: RST Cloud - RST Threat Feed (api.rstcloud.net)
+datasource_hint: data-providers/external-import/rst-threat-feed/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: indicator
+    main_artefact: indicator
+    stream_signal: "One feed format downloaded per enabled IOC type (RST_THREAT_FEED_IP, _DOMAIN, _URL, _HASH), src/rstcloud/connector.py:155; all build indicators and are one pipeline"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{RST_THREAT_FEED_BASEURL}/{ip|domain|url|hash}?type=json&date={latest|1h_latest|4h_latest|12h_latest}"
+        role: file_download
+        ref: "src/rstcloud/FeedFetch.py:39"
+    enrich_endpoints:
+      - method: GET
+        url: "https://raw.githubusercontent.com/mitre/cti/master/enterprise-attack/enterprise-attack.json"
+        purpose: MITRE ATT&CK technique id to name reference table
+        ref: "src/rstcloud/MitreTtpDownloader.py:46"
+    record_mutability: unknown
+    mutability_evidence:
+      - "Records carry fseen, lseen, collect and score fields (src/rstcloud/common.py:166-313), suggesting rescoring, but no doc says whether records are rewritten"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        A named rolling window (latest, 1h, 4h, 12h) is downloaded in full as
+        gzip JSON lines each run (src/rstcloud/FeedFetch.py:39). The window is
+        chosen by name, not by a date sent by the connector. Novelty is decided
+        client side (only_new, src/rstcloud/common.py:166-167). No id lookup.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation could be read (the vendor API docs page returned
+        only navigation content). Available is set equal to used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: none
+      max_lookback: unknown
+
+documentation:
+  - url: https://www.rstcloud.com/rst-threat-feed/
+    found_in: "README.md:11"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: https://www.rstcloud.com/api-docs/
+    found_in: "https://www.rstcloud.com/rst-report-hub/ (linked)"
+    reachable: true
+    access: unknown
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Does the RST API offer a since/date filter or an id lookup (API docs unreadable)?
+  - Is collect constant per window file, and does the S3 redirect send ETag / Last-Modified?
+  - Are feed records rewritten (rescored) after publication?

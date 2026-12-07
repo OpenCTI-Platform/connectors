@@ -1,0 +1,370 @@
+schema_version: 1
+connector:
+  name: recorded-future
+  path: external-import/recorded-future
+  data_source: Recorded Future Intelligence Cloud API
+datasource_hint: data-providers/external-import/recorded-future/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: analyst_notes
+    main_artefact: report
+    stream_signal: "RECORDED_FUTURE_PULL_ANALYST_NOTES (default true), src/models/configs/recorded_future_configs.py:44; src/rflib/analyst_note.py"
+    enabled_by: RECORDED_FUTURE_PULL_ANALYST_NOTES
+    extract_endpoints:
+      - method: POST
+        url: "https://api.recordedfuture.com/analyst-note/search"
+        role: listing
+        ref: "src/rflib/rf_client.py:78"
+      - method: POST
+        url: "https://api.recordedfuture.com/analyst-note/lookup/{note_id}"
+        role: lookup_by_id
+        ref: "src/rflib/rf_client.py:146"
+    enrich_endpoints:
+      - method: GET
+        url: "https://api.recordedfuture.com/analyst-note/attachment/{note_id}"
+        purpose: PDF attached to the note
+        ref: "src/rflib/rf_client.py:204"
+      - method: POST
+        url: "https://api.recordedfuture.com/detection-rule/search"
+        purpose: detection rule attached to the note
+        ref: "src/rflib/rf_client.py:193"
+      - method: GET
+        url: "https://api.recordedfuture.com/v2/{ip|domain|url|hash}/{value}"
+        purpose: risk score of note indicators
+        ref: "src/rflib/rf_client.py:248"
+      - method: GET
+        url: "https://api.recordedfuture.com/entity-match/entity/{entity_id}"
+        purpose: aliases of threat actors
+        ref: "src/rflib/rf_client.py:312"
+      - method: GET
+        url: "https://api.recordedfuture.com/v2/fusion/files?path=/public/opencti/threat_actors.json"
+        purpose: reference list of threat actor entity ids
+        ref: "src/rflib/rf_client.py:217"
+    record_mutability: unknown
+    mutability_evidence:
+      - "Payload carries only a published date (src/rflib/analyst_note.py, datasource.yml endpoint 1); nothing says whether published notes are revised"
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/rflib/rf_client.py:146"
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/rflib/rf_client.py:68"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The search filters on "published" with a relative "-Nh" window
+        (src/rflib/rf_client.py:68-78), that is the creation date, and it
+        ignores the stored state. Mutability is unknown, so it is graded as
+        mutable and the listing does not count. Each note is fetched by its id
+        (src/rflib/rf_client.py:146): level 1.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/rflib/rf_client.py:146"
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/rflib/rf_client.py:68"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No readable public documentation found (the linked alert reference
+        returns 404, the API host is not documentation). Equal to used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: unknown
+      max_lookback: "Relative window RECORDED_FUTURE_LAST_PUBLISHED_NOTES hours (default 24) ignores the stored state: a delayed run misses notes (src/rflib/rf_client.py:68)"
+
+  - name: risk_lists
+    main_artefact: indicator
+    stream_signal: "RECORDED_FUTURE_PULL_RISK_LIST, src/models/configs/recorded_future_configs.py:127; src/rflib/risk_list.py"
+    enabled_by: RECORDED_FUTURE_PULL_RISK_LIST
+    extract_endpoints:
+      - method: GET
+        url: "https://api.recordedfuture.com/v2/fusion/files?path={risk_list_path}"
+        role: file_download
+        ref: "src/rflib/rf_client.py:233"
+    enrich_endpoints:
+      - method: HEAD
+        url: "https://api.recordedfuture.com/v2/vulnerability/risklist"
+        purpose: entitlement check of the vulnerability module
+        ref: "src/rflib/rf_client.py:332"
+    record_mutability: mutable
+    mutability_evidence:
+      - "Rows carry FirstSeen, LastSeen and Risk, which are rescored over time (src/rflib/risk_list.py:181-187)"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Five CSV files of about 100,000 rows are downloaded in full each run
+        (src/rflib/risk_list.py:93); new rows are found client side from
+        LastSeen (src/rflib/risk_list.py:181-187). No conditional header
+        (src/rflib/rf_client.py:208-219).
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No documentation of the Fusion files read; equal to used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: none
+      max_lookback: none
+
+  - name: threat_maps
+    main_artefact: intrusion-set
+    stream_signal: "RECORDED_FUTURE_PULL_THREAT_MAPS, src/models/configs/recorded_future_configs.py:187; src/rflib/threat_map.py"
+    enabled_by: RECORDED_FUTURE_PULL_THREAT_MAPS
+    extract_endpoints:
+      - method: GET
+        url: "https://api.recordedfuture.com/threat/maps"
+        role: file_download
+        ref: "src/rflib/rf_client.py:259"
+      - method: POST
+        url: "https://api.recordedfuture.com{threat_map.url}"
+        role: file_download
+        ref: "src/rflib/rf_client.py:267"
+      - method: POST
+        url: "https://api.recordedfuture.com/links/search"
+        role: lookup_by_id
+        ref: "src/rflib/rf_client.py:281"
+    enrich_endpoints:
+      - method: GET
+        url: "https://api.recordedfuture.com/entity-match/entity/{entity_id}"
+        purpose: aliases of threat actors
+        ref: "src/rflib/threat_map.py:85"
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/rflib/rf_client.py:281"
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The maps are re-fetched in full each run with no state and no date
+        filter (src/rflib/threat_map.py:23-50). Entities are fetched by id in
+        batches of 100 through /links/search (src/rflib/rf_client.py:275-284):
+        level 1.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/rflib/rf_client.py:281"
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public documentation found for Threat Maps or Links; equal to used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: true
+      change_detection: null
+      result_cap: "100 entity ids per /links/search call (src/rflib/rf_client.py:275-281)"
+      max_lookback: none
+
+  - name: alerts
+    main_artefact: incident
+    stream_signal: "ALERT_ENABLE, src/models/configs/recorded_future_configs.py:196; src/rflib/rf_alerts.py"
+    enabled_by: ALERT_ENABLE
+    extract_endpoints:
+      - method: GET
+        url: "https://api.recordedfuture.com/v3/alerts"
+        role: listing
+        ref: "src/rflib/pyrf.py:182"
+    enrich_endpoints:
+      - method: GET
+        url: "https://api.recordedfuture.com/v2/alert/rule"
+        purpose: alert rules to iterate over
+        ref: "src/rflib/pyrf.py:528"
+      - method: GET
+        url: "https://api.recordedfuture.com/v3/alerts/image"
+        purpose: image of an alert hit
+        ref: "src/rflib/pyrf.py:431"
+    record_mutability: unknown
+    mutability_evidence:
+      - "Alerts are filtered on their triggered date; nothing in the code says whether they are updated afterwards"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/rflib/pyrf.py:182"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        GET /v3/alerts filters on the triggered date range (src/rflib/pyrf.py:182-196),
+        the creation date. Mutability is unknown, so the filter does not count.
+        No lookup by id is called: level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/rflib/pyrf.py:182"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        The alert search documentation linked in the code returns 404; equal to used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "Pagination limit around 1000 alerts per query: the window is split by day above that (src/rflib/pyrf.py:474-490)"
+      max_lookback: unknown
+
+  - name: playbook_alerts
+    main_artefact: incident
+    stream_signal: "PLAYBOOK_ALERT_ENABLE, src/models/configs/recorded_future_configs.py:213; src/rflib/rf_playbook_alerts.py"
+    enabled_by: PLAYBOOK_ALERT_ENABLE
+    extract_endpoints:
+      - method: POST
+        url: "https://api.recordedfuture.com/playbook-alert/search"
+        role: listing
+        ref: "src/rflib/pyrf.py:284"
+      - method: POST
+        url: "https://api.recordedfuture.com/playbook-alert/{category}/{playbook_alert_id}"
+        role: lookup_by_id
+        ref: "src/rflib/pyrf.py:387"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "Summaries carry created and updated dates, and the code searches by updated_range (src/rflib/pyrf.py:284-303); alerts have a status and lifecycle_stage"
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/rflib/pyrf.py:387"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: created
+          ref: "src/rflib/pyrf.py:284"
+      filter_complete: false
+      rationale: |
+        The search returns summaries with ids and filters on created_range;
+        the updated_range pass never runs because of a state bug
+        (src/rflib/pyrf.py:272-283, per datasource.yml). Alerts are mutable, so
+        the created filter is not complete. Each alert is fetched by id
+        (src/rflib/pyrf.py:387): level 1.
+    available:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/rflib/pyrf.py:387"
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "src/rflib/pyrf.py:284-303"
+      filter_complete: true
+      confidence: low
+      rationale: |
+        The code builds an updated_range filter on the same search, whose
+        results are id summaries, then looks up each alert by id. Not confirmed
+        by documentation (none readable).
+    gap: |
+      Fix the updated_range pass of the search (reset the paging variables
+      between the created and updated passes) so updated alerts are listed by
+      id, then fetch each one by id as already done.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: unknown
+      max_lookback: unknown
+
+documentation:
+  - url: https://api.recordedfuture.com/
+    found_in: "README.md:556"
+    reachable: not_checked
+    access: unknown
+    is_api_documentation: true
+  - url: https://docs.recordedfuture.com/reference/alert-search
+    found_in: "src/rflib/pyrf.py:469"
+    reachable: false
+    access: unknown
+    is_api_documentation: true
+  - url: https://support.recordedfuture.com/hc/en-us/articles/37383892573459-Risk-History-API
+    found_in: "README.md:272"
+    reachable: not_checked
+    access: unknown
+    is_api_documentation: true
+
+summary:
+  min_used_level: 0
+  max_used_level: 1
+  streams_with_gap: [playbook_alerts]
+
+open_questions:
+  - "Does /analyst-note/search accept an absolute or updated-date filter, and are published notes revised?"
+  - "Is there a GET by id for classic alerts, and are alerts updated after being triggered?"
+  - "Do the Fusion files return ETag or Last-Modified to skip unchanged risk lists?"

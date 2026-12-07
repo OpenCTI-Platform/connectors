@@ -1,0 +1,106 @@
+schema_version: 1
+connector:
+  name: greedybear
+  path: external-import/greedybear
+  data_source: GreedyBear (The Honeynet Project honeypot IoC platform, any instance)
+datasource_hint: data-providers/external-import/greedybear/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: ioc
+    main_artefact: indicator
+    stream_signal: "single pipeline: advanced feed (or standard feed fallback) of IoCs, src/connector/connector.py:95-126"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{GREEDYBEAR_API_BASE_URL}/api/feeds/advanced/"
+        role: listing
+        ref: "src/greedybear_client/api_client.py:108"
+      - method: GET
+        url: "{GREEDYBEAR_API_BASE_URL}/api/feeds/{feed_type}/{attack_type}/{prioritize}.json"
+        role: file_download
+        ref: "src/greedybear_client/api_client.py:145"
+      - method: GET
+        url: "{GREEDYBEAR_API_BASE_URL}/api/enrichment?query={value}"
+        role: lookup_by_id
+        ref: "src/greedybear_client/api_client.py:189"
+    enrich_endpoints:
+      - method: GET
+        url: "{GREEDYBEAR_API_BASE_URL}/api/feeds/asn/"
+        purpose: ASN statistics and asn to as_name table
+        ref: "src/greedybear_client/api_client.py:178"
+    record_mutability: mutable
+    mutability_evidence:
+      - "IoC payload carries last_seen, attack_count, interaction_count, recurrence_probability that change as new attacks are seen; the window overlaps previous runs and IoCs are re-emitted with updated statistics (datasource.yml state/cursor rationale)"
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/greedybear_client/api_client.py:189"
+        incremental_full:
+          present: false
+          filter_on: unknown
+          ref: "src/greedybear_client/api_client.py:108"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The advanced feed is filtered by max_age in whole days computed from the last run
+        (src/connector/connector.py:40-57; api_client.py:108). Neither the code nor docs
+        say whether max_age applies to first_seen or last_seen, so the filter is
+        unknown, treated as created, and records are mutable: not complete. The window is
+        day-granular and capped by feed_size. The fallback standard feed is downloaded
+        whole. The enrichment lookup by IoC value (api_client.py:189, only with
+        GREEDYBEAR_DEEP_ENRICH and an API key) gives level 1.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/greedybear_client/api_client.py:189"
+        incremental_full:
+          present: false
+          filter_on: unknown
+          ref: "src/greedybear_client/api_client.py:108"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API reference was consulted (the GreedyBear README points to a wiki, not
+        read); available equals used. If max_age filters on last_seen, the advanced feed
+        would be level 2.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection: null
+      result_cap: "feed_size, default 5000, no pagination (src/connector/settings.py:112)"
+      max_lookback: "GREEDYBEAR_MAX_AGE days, default 3 (src/connector/settings.py:108)"
+
+documentation:
+  - url: https://github.com/GreedyBear-Project/GreedyBear
+    found_in: "README.md:7"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 1
+  max_used_level: 1
+  streams_with_gap: []
+
+open_questions:
+  - Does max_age on /api/feeds/advanced/ filter on last_seen (updated IoCs reappear, which would make it level 2) or on first_seen?
+  - Is there an API reference (wiki) listing filters and an ids-only or by-id endpoint?
+  - Does the failure path advance last_run so IoCs of a failed window are missed (connector.py:223-225)?

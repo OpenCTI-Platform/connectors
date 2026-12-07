@@ -1,0 +1,80 @@
+schema_version: 1
+connector:
+  name: digintlab-dep
+  path: external-import/digintlab-dep
+  data_source: DigIntLab Double Extortion Platform (DEP, doubleextortion.com)
+datasource_hint: data-providers/external-import/digintlab-dep/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: announcement
+    main_artefact: report
+    stream_signal: "Single listing of announcements over a date window; DEP_PRIMARY_OBJECT only switches report or incident, src/dep_connector/client_api.py:97-116"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{DEP_API_ENDPOINT}?ts=&te=&dset=&full=true&extended="
+        role: listing
+        ref: "src/dep_connector/client_api.py:97-116"
+    enrich_endpoints:
+      - method: POST
+        url: "{DEP_LOGIN_ENDPOINT}"
+        purpose: Cognito InitiateAuth to get the IdToken
+        ref: "src/dep_connector/client_api.py:33-89"
+    record_mutability: unknown
+    mutability_evidence:
+      - "Records carry a single date field and a hashid; no updated/version field is read (datasource.yml response schema). Nothing says whether an announcement is revised after publication."
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: true, filter_on: unknown, ref: "src/dep_connector/client_api.py:97-116"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The listing takes a ts/te day window (src/dep_connector/client_api.py:97-116;
+        window start last_run minus DEP_OVERLAP_HOURS, src/dep_connector/connector.py:398-418)
+        and returns full records. The `date` field it filters on is not documented:
+        it looks like the announcement date, so the filter is treated as created
+        (unknown). Mutability is unknown, so it is graded as mutable and the
+        listing does not count. No lookup by hashid in the code. Level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: true, filter_on: unknown, ref: "src/dep_connector/client_api.py:97-116"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public API documentation found (home page https://doubleextortion.com/
+        has no documentation link). Available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "unknown; single unpaged response for the whole window (src/dep_connector/client_api.py:130-142)"
+      max_lookback: unknown
+
+documentation:
+  - url: https://doubleextortion.com/
+    found_in: "README.md:27"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - "Does the ts/te filter apply to the announcement date or to an update date, and are announcements revised after publication?"
+  - "Is there an endpoint returning one announcement by hashid, or an ids-only listing?"
+  - "Does the privlist endpoint paginate or cap results for wide windows, and is there a maximum lookback?"

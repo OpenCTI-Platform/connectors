@@ -1,0 +1,85 @@
+schema_version: 1
+connector:
+  name: opencsam
+  path: external-import/opencsam
+  data_source: OpenCSAM API (search of news items; URL given by OPENCSAM_API_URL)
+datasource_hint: data-providers/external-import/opencsam/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: incident
+    main_artefact: incident
+    stream_signal: "Single feed: daily search of news items of category Threats, src/opencsam.py:119-161"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{OPENCSAM_API_URL}/search/"
+        role: listing
+        ref: "src/opencsam.py:132"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence:
+      - "News items carry a `published` date and no updated/version field read by the code, src/opencsam.py:82-111; nothing says whether they change after publication"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/opencsam.py:132"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The search is windowed with start_date / end_date on the `published`
+        date (src/opencsam.py:132, 160), a creation-type date. Mutability is
+        unknown, so graded as mutable: the filter is not complete and does not
+        count. No lookup by id is called. Level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/opencsam.py:132"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No documentation found (no README, no URL, user-configured API host).
+        Available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: derived_from_content
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "size=1000 per page with from offsets, src/opencsam.py:132, 160; a maximum result window is unknown"
+      max_lookback: unknown
+
+documentation: []
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - What is OpenCSAM and where is its API documented? Does it offer an update-date filter or a per-item endpoint?
+  - Are news items mutable after publication, and does the hit carry a stable `_id`?
+  - Does the search enforce a maximum result window (from + size) that truncates busy days?

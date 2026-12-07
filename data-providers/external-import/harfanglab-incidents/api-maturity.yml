@@ -1,0 +1,174 @@
+schema_version: 1
+connector:
+  name: harfanglab-incidents
+  path: external-import/harfanglab-incidents
+  data_source: HarfangLab EDR (customer instance, Threat Response API)
+datasource_hint: data-providers/external-import/harfanglab-incidents/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: alert
+    main_artefact: incident
+    stream_signal: "HARFANGLAB_INCIDENTS_IMPORT_THREATS false selects the alert listing and the state key last_incident_datetime, src/harfanglab_incidents_connector/connector.py:59-64"
+    enabled_by: HARFANGLAB_INCIDENTS_IMPORT_THREATS
+    extract_endpoints:
+      - method: GET
+        url: "{HARFANGLAB_INCIDENTS_URL}/api/data/alert/alert/Alert"
+        role: listing
+        ref: "src/harfanglab_incidents_connector/client_api.py:62-94"
+    enrich_endpoints:
+      - method: GET
+        url: "{HARFANGLAB_INCIDENTS_URL}/api/data/threat_intelligence/IOCRule"
+        purpose: IOC rule of an IOC alert (search by value)
+        ref: "src/harfanglab_incidents_connector/client_api.py:131-156"
+      - method: GET
+        url: "{HARFANGLAB_INCIDENTS_URL}/api/data/threat_intelligence/SigmaRule"
+        purpose: Sigma rule of a Sigma alert (search by rule name)
+        ref: "src/harfanglab_incidents_connector/client_api.py:158-180"
+      - method: GET
+        url: "{HARFANGLAB_INCIDENTS_URL}/api/data/threat_intelligence/YaraFile"
+        purpose: YARA file of a YARA alert (search by name)
+        ref: "src/harfanglab_incidents_connector/client_api.py:182-209"
+    record_mutability: mutable
+    mutability_evidence:
+      - "alerts carry status (new, investigating, false_positive, closed) and last_update, filterable by HARFANGLAB_INCIDENTS_ALERT_STATUSES, src/harfanglab_incidents_connector/client_api.py:64"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/harfanglab_incidents_connector/client_api.py:70-71"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The alert listing is filtered with from=<datetime> and ordered by alert_time
+        ascending (client_api.py:67, 70-71); the docstring says "Minimum alerts creation
+        datetime" (client_api.py:58) and the cursor is the alert_time of the last alert.
+        Alerts are mutable (status changes, last_update), so a creation-date filter is
+        not complete and does not count. No lookup by id in the code. Level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/harfanglab_incidents_connector/client_api.py:70-71"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public API documentation could be found or read (the API doc is served by
+        each customer instance), so available equals used. The meaning of from
+        (alert_time vs last_update) is not documented.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "none known; pages of limit=100 followed through the next link, client_api.py:68, 90-92"
+      max_lookback: unknown
+
+  - name: threat
+    main_artefact: case-incident
+    stream_signal: "HARFANGLAB_INCIDENTS_IMPORT_THREATS true selects the threat listing and the state key last_case_incident_datetime, src/harfanglab_incidents_connector/connector.py:59-64"
+    enabled_by: HARFANGLAB_INCIDENTS_IMPORT_THREATS
+    extract_endpoints:
+      - method: GET
+        url: "{HARFANGLAB_INCIDENTS_URL}/api/data/alert/alert/Threat"
+        role: listing
+        ref: "src/harfanglab_incidents_connector/client_api.py:96-129"
+    enrich_endpoints:
+      - method: GET
+        url: "{HARFANGLAB_INCIDENTS_URL}/api/data/alert/alert/Alert"
+        purpose: alerts of one threat (threat_key)
+        ref: "src/harfanglab_incidents_connector/client_api.py:72-73"
+      - method: GET
+        url: "{HARFANGLAB_INCIDENTS_URL}/api/data/alert/alert/Threat/{threat_id}/note"
+        purpose: analyst note of the threat
+        ref: "src/harfanglab_incidents_connector/client_api.py:211-220"
+    record_mutability: mutable
+    mutability_evidence:
+      - "threats carry status, level, first_seen, last_seen and gain alerts and notes over time (datasource.yml endpoint 2; note has last_update, client_api.py:211-220)"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/harfanglab_incidents_connector/client_api.py:105-108"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The threat listing is ordered by creation_date and filtered with from=<datetime>
+        ("Minimum threats creation datetime", client_api.py:99, 105-108). Threats are
+        mutable, so the creation filter is not complete. No lookup by id. Level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/harfanglab_incidents_connector/client_api.py:105-108"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public API documentation could be found or read; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "none known; pages of limit=100 followed through the next link, client_api.py:104, 125-127"
+      max_lookback: unknown
+
+documentation:
+  - url: https://harfanglab.io
+    found_in: "__metadata__/connector_manifest.json:20"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Does the from parameter filter on creation (alert_time, creation_date) or on last_update? If last_update, both streams are level 2.
+  - Is there a GET /api/data/alert/alert/Alert/{id} or Threat/{id} route, and an ids-only listing? The instance API documentation was not reachable.
+  - Is the from filter inclusive, and is there a maximum lookback or result cap?

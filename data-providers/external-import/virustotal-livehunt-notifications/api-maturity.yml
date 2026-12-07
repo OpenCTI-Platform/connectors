@@ -1,0 +1,118 @@
+schema_version: 1
+connector:
+  name: virustotal-livehunt-notifications
+  path: external-import/virustotal-livehunt-notifications
+  data_source: VirusTotal API v3 (Livehunt IoC stream)
+datasource_hint: data-providers/external-import/virustotal-livehunt-notifications/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: livehunt-notification
+    main_artefact: incident
+    stream_signal: "single feed: ioc_stream filtered on source_type:hunting_ruleset, src/livehunt/builder.py:136"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "https://www.virustotal.com/api/v3/ioc_stream?filter=date:<t>+ source_type:hunting_ruleset"
+        role: listing
+        ref: "src/livehunt/builder.py:136-154"
+    enrich_endpoints:
+      - method: GET
+        url: "https://www.virustotal.com/api/v3/intelligence/hunting_rulesets/{ruleset_id}"
+        purpose: YARA ruleset of the notification source
+        ref: "src/livehunt/builder.py:795"
+      - method: GET
+        url: "https://www.virustotal.com/api/v3/files/{sha256}/download"
+        purpose: sample uploaded as artifact
+        ref: "src/livehunt/builder.py:929"
+      - method: GET
+        url: "https://www.virustotal.com/api/v3/files/{sha256}/behaviour_mitre_trees"
+        purpose: malware configuration (C2)
+        ref: "src/livehunt/builder.py:576"
+      - method: DELETE
+        url: "https://www.virustotal.com/api/v3/intelligence/hunting_notifications/{id}"
+        purpose: optional delete of the notification after reading (acknowledgement, not counted)
+        ref: "src/livehunt/builder.py:886"
+    record_mutability: immutable
+    mutability_evidence:
+      - "A notification is an event with a fixed notification_date (src/livehunt/builder.py:335, :347); the connector never re-reads it for updates."
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/livehunt/builder.py:136-154"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        The ioc_stream is listed with date:<start>+ (src/livehunt/builder.py:136),
+        returning full file objects with notification context (descriptors_only=False).
+        The date is the notification date; notifications are immutable events, so
+        the created-style filter is complete. No lookup by id is called. The optional
+        DELETE (src/livehunt/builder.py:197) is a stateful workaround and is not counted.
+        Caveat: the stored state is the end-of-run time, which may skip notifications
+        arriving during a run (datasource.yml open questions).
+    available:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/livehunt/builder.py:886 (route /intelligence/hunting_notifications/{id} is called with DELETE; GET by id exists in VT API v3, not verified)"
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/livehunt/builder.py:136-154"
+        incremental_ids:
+          present: true
+          filter_on: created
+          ref: "src/livehunt/builder.py:142 (descriptors_only parameter already passed, set to False)"
+      filter_complete: true
+      confidence: low
+      rationale: |
+        Documentation could not be read (docs.virustotal.com reference page returned 404).
+        The descriptors_only parameter passed by the connector suggests the stream can list
+        descriptors (ids) only, and VirusTotal offers hunting_notifications by id.
+        Not verified.
+    gap: |
+      Call ioc_stream with descriptors_only=True and the same date filter, then fetch each
+      notification or file by id (GET /intelligence/hunting_notifications/{id} or /files/{id}).
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "optional VIRUSTOTAL_LIVEHUNT_NOTIFICATIONS_LIMIT set by the user (src/livehunt/builder.py:145-167); API cap unknown"
+      max_lookback: unknown
+
+documentation:
+  - url: https://support.virustotal.com/hc/en-us/articles/360001315857-Livehunt
+    found_in: "README.md:211"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://docs.virustotal.com/reference/get-ioc-stream
+    found_in: "tried as the likely IoC stream API reference page"
+    reachable: false
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: [livehunt-notification]
+
+open_questions:
+  - "Does ioc_stream with descriptors_only=true return only ids, and does the date filter use the notification date (unix timestamp accepted)?"
+  - "Is there a GET of one hunting notification by id, and is vtobj.id the notification id?"
+  - "With DELETE_NOTIFICATION on, the notification is deleted before the bundle is sent (src/livehunt/builder.py:197), a source-held position workaround."

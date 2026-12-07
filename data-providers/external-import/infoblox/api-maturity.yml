@@ -1,0 +1,99 @@
+schema_version: 1
+connector:
+  name: infoblox
+  path: external-import/infoblox
+  data_source: Infoblox Threat Intelligence Data Exchange (TIDE) API
+datasource_hint: data-providers/external-import/infoblox/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: threat
+    main_artefact: indicator
+    stream_signal: "single feed: one threats route queried per IOC type (ip, url, host), src/connector/connector.py:85-102"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{INFOBLOX_URL}?type={ip|url|host}&period={N}h&profile=IID&dga=false&up=true&rlimit={INFOBLOX_IOC_LIMIT}"
+        role: listing
+        ref: "src/connector/connector.py:97-99"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence:
+      - "Records carry detected and imported timestamps and a threat id (src/connector/connector.py:109-211); no documentation read on whether a threat is rewritten after import."
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: unknown
+          ref: "src/connector/connector.py:85-95"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The listing uses a relative window period=Nh derived from the run
+        interval (src/connector/connector.py:85-95), not from a stored cursor
+        (state last_run is only logged, src/connector/connector.py:314-318).
+        Which date the window filters on (detected or imported) is unknown and
+        mutability is unknown, so it is treated as created on mutable records:
+        not complete. No lookup by id is called. A late or failed run also
+        leaves a gap. Level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: unknown
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        The one documentation page tried (https://docs.infoblox.com/space/BloxOneThreatDefense/35848466/TIDE+API)
+        returned only a title. No TIDE API documentation could be read, so
+        available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "rlimit, INFOBLOX_IOC_LIMIT default 10000 per type, no paging (src/connector/connector.py:95)"
+      max_lookback: unknown
+
+documentation:
+  - url: https://docs.infoblox.com/space/BloxOneThreatDefense/35848466/TIDE+API
+    found_in: "searched on the vendor documentation site, not referenced by the connector"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://www.infoblox.com/products/threat-intelligence/
+    found_in: "README.md:240"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Does the TIDE threats API accept an absolute date filter (from/to, on detected, imported or updated) and paging beyond rlimit?
+  - Is there a TIDE route returning one threat by its id, and can the listing return ids only?
+  - Are TIDE threats mutable after import (rescoring, expiry), and does period filter on imported or detected?

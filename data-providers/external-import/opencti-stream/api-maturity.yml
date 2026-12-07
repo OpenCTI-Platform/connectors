@@ -1,0 +1,97 @@
+schema_version: 1
+connector:
+  name: opencti-stream
+  path: external-import/opencti-stream
+  data_source: OpenCTI live stream (SSE) of a source OpenCTI instance
+datasource_hint: data-providers/external-import/opencti-stream/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: stream-events
+    main_artefact: bundle
+    stream_signal: "single live stream CONNECTOR_LIVE_STREAM_ID listened by helper.listen_stream, src/opencti_stream/connector.py:199"
+    enabled_by: CONNECTOR_LIVE_STREAM_ID
+    extract_endpoints:
+      - method: GET
+        url: "{CONNECTOR_LIVE_STREAM_OPENCTI_URL|OPENCTI_URL}/stream/{CONNECTOR_LIVE_STREAM_ID}"
+        role: listing
+        ref: "src/opencti_stream/connector.py:199"
+    enrich_endpoints:
+      - method: GET
+        url: "{CONNECTOR_LIVE_STREAM_OPENCTI_URL|OPENCTI_URL}/storage/get/{file path}"
+        purpose: attached file content embedded as base64 (STREAM_INCLUDE_FILES)
+        ref: "src/opencti_stream/connector.py:81"
+    record_mutability: mutable
+    mutability_evidence:
+      - "the connector processes create and update events of the same objects, src/opencti_stream/connector.py:125"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/opencti_stream/connector.py:199"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        The SSE stream is resumed from the Last-Event-ID kept in the connector
+        state (pycti ListenStream) and, on first run, from the recover date. Each
+        create or update of an object is a new event carrying the full STIX
+        object (src/opencti_stream/connector.py:125,136), so the marker moves on
+        update: filter treated as updated (evidence from code only). The read
+        position is held by the client in the state, not by the source. No lookup
+        by id is called. Level 2.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/opencti_stream/connector.py:199"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: low
+      rationale: |
+        No documentation of the live stream API is referenced by the connector
+        and none was fetched, so available equals used. The OpenCTI GraphQL API
+        probably allows a lookup by id but this is not verified.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: marker
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: none
+      max_lookback: "unknown, depends on the retention of the source Redis stream"
+
+documentation:
+  - url: "../diode-import/"
+    found_in: "README.md:15"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: []
+
+open_questions:
+  - "Does the OpenCTI docs state that each update produces a new stream event id (marker moves on update), and what is the stream retention (max lookback)?"
+  - "Can the source OpenCTI GraphQL API fetch one object by id and list only ids changed after a date (would give level 3)?"

@@ -1,0 +1,102 @@
+schema_version: 1
+connector:
+  name: catalyst
+  path: external-import/catalyst
+  data_source: PRODAFT CATALYST API (prod.blindspot.prodaft.com)
+datasource_hint: data-providers/external-import/catalyst/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: post
+    main_artefact: report
+    stream_signal: "One pipeline: posts listed then enriched and converted to one report per post (one listing per TLP x category, same artefact), src/catalyst/client_api.py:101"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{CATALYST_BASE_URL}/posts/member-contents/ (API key) or /posts/guest-contents/ (no key), params updated_on_after, ordering=-updated_on, tlp, category, page, page_size"
+        role: listing
+        ref: "src/catalyst/client_api.py:101"
+      - method: GET
+        url: "{CATALYST_BASE_URL}/posts/member-contents/{id}/"
+        role: lookup_by_id
+        ref: "python-catalyst 0.1.6 python_catalyst/client.py:176 (defined in the SDK, call commented out at client.py:724-728)"
+    enrich_endpoints:
+      - method: GET
+        url: "{CATALYST_BASE_URL}/posts/references/?post={id}"
+        purpose: entities referenced by the post (observables, actors, malware, ...)
+        ref: "python_catalyst/client.py:850"
+      - method: GET
+        url: "{CATALYST_BASE_URL}/actors/{id}/"
+        purpose: threat actor details (API key only)
+        ref: "python_catalyst/client.py:1001"
+    record_mutability: mutable
+    mutability_evidence:
+      - "post payload carries updated_on / updated_date, and the listing is filtered and ordered on updated_on (python_catalyst/client.py:535-605)"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: "python_catalyst/client.py:176 (defined, not called)"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/catalyst/client_api.py:101"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        Full post records are listed with updated_on_after=<last run> (or now -
+        CATALYST_SYNC_DAYS_BACK on first run), src/catalyst/client_api.py:101-128. The filter is
+        on the update date, so it is complete for mutable posts. The by-id lookup is not called.
+        Level 2.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "python_catalyst/client.py:176"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/catalyst/client_api.py:101"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: low
+      rationale: |
+        No public API documentation found (only the SDK shows the API). A by-id lookup exists
+        in the SDK but no ids-only listing is known, so level 3 cannot be claimed.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: unknown
+      max_lookback: "none known; first run window is CATALYST_SYNC_DAYS_BACK (default 730), src/catalyst/settings.py:73"
+
+documentation:
+  - url: https://catalyst.prodaft.com/
+    found_in: "python_catalyst/client.py:731"
+    reachable: true
+    access: login
+    is_api_documentation: false
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: []
+
+open_questions:
+  - Is there public API documentation for CATALYST (filters, ids-only listing, by-id lookup, result caps)?
+  - Does GET /posts/member-contents/{id}/ exist for all posts and return the same fields as the listing?
+  - Does the last_run state (naive local time read back as UTC, src/catalyst/connector.py:105) shift the window enough to miss updates?

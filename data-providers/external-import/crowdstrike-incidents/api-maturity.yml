@@ -1,0 +1,119 @@
+schema_version: 1
+connector:
+  name: crowdstrike-incidents
+  path: external-import/crowdstrike-incidents
+  data_source: CrowdStrike Falcon Next-Gen SIEM (Alerts API, LogScale search API)
+datasource_hint: data-providers/external-import/crowdstrike-incidents/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: incident
+    main_artefact: incident
+    stream_signal: "Single pipeline: alerts listed from the Alerts API and converted to incidents, src/crowdstrike_incidents/processors/alert_processor.py:184-189"
+    enabled_by: null
+    extract_endpoints:
+      - method: POST
+        url: "{CROWDSTRIKE_INCIDENTS_API_BASE_URL}/alerts/combined/alerts/v1"
+        role: listing
+        ref: "src/crowdstrike_incidents/client_api.py:206"
+    enrich_endpoints:
+      - method: POST
+        url: "{CROWDSTRIKE_INCIDENTS_API_BASE_URL}/humio/api/v1/repositories/search-all/queryjobs"
+        purpose: LogScale search of the source events of a page of alerts (optional, enrich_from_events)
+        ref: "src/crowdstrike_incidents/client_api.py:282-292"
+      - method: GET
+        url: "{CROWDSTRIKE_INCIDENTS_API_BASE_URL}/humio/api/v1/repositories/search-all/queryjobs/{search_id}"
+        purpose: Poll the search and read its events
+        ref: "src/crowdstrike_incidents/client_api.py:298-308"
+      - method: DELETE
+        url: "{CROWDSTRIKE_INCIDENTS_API_BASE_URL}/humio/api/v1/repositories/search-all/queryjobs/{search_id}"
+        purpose: Stop a search that did not complete in time
+        ref: "src/crowdstrike_incidents/client_api.py:310-313"
+    record_mutability: mutable
+    mutability_evidence:
+      - "Alerts carry updated_timestamp and status; the connector re-polls alerts on update (src/crowdstrike_incidents/client_api.py:144-149, filter on updated_timestamp)"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/crowdstrike_incidents/client_api.py:144-149,192-210"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        Alerts are listed with a server-side FQL filter on updated_timestamp
+        (>= cursor, with boundary ids for equal timestamps), sorted ascending,
+        returning full records (client_api.py:144-149, 203-210). The filter is
+        on the update date, so it is complete for mutable records. The initial
+        lower bound is the configurable CROWDSTRIKE_INCIDENTS_IMPORT_START_DATE.
+        No lookup by id is called: level 2.
+    available:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "POST /alerts/entities/alerts/v2 with composite_ids (cited in datasource.yml, stix_data_provider.extract; official docs behind Falcon login, not read)"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/crowdstrike_incidents/client_api.py:206"
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "GET /alerts/queries/alerts/v2 (FQL filter and sort, returns composite ids; falconpy Alerts service class, https://github.com/CrowdStrike/falconpy; not read)"
+      filter_complete: true
+      confidence: low
+      rationale: |
+        The CrowdStrike Alerts API is known to offer a query endpoint returning
+        ids with the same FQL filter and an entities endpoint fetching alerts
+        by composite_ids. The official documentation is behind the Falcon
+        console login and was not read, hence low confidence.
+    gap: |
+      List the composite ids with the same FQL filter on updated_timestamp
+      (alerts/queries/alerts/v2), then fetch alerts by id in batches
+      (alerts/entities/alerts/v2) to reach level 3.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: true
+      change_detection: null
+      result_cap: "limit 1000 per page in the connector (src/crowdstrike_incidents/client_api.py:205); fails if more than 5000 alerts share the same updated_timestamp (client_api.py:138-143)"
+      max_lookback: "about 90 days of alert retention observed (README.md:299-300), not documented officially"
+
+documentation:
+  - url: https://github.com/CrowdStrike/falconpy
+    found_in: "README.md:87"
+    reachable: not_checked
+    access: public
+    is_api_documentation: true
+  - url: https://github.com/CrowdStrike/psfalcon/blob/master/public/alerts.ps1
+    found_in: "README.md:56"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://www.crowdstrike.com/platform/next-gen-siem/
+    found_in: "README.md:23"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: [incident]
+
+open_questions:
+  - Do alerts/queries/alerts/v2 (ids) and alerts/entities/alerts/v2 (by composite_ids) accept the same FQL filter and scopes? Official docs are behind the Falcon login.
+  - What is the real maximum lookback (alert retention) of the Alerts API?
+  - Is a 5000-alert cap on identical updated_timestamp values a real API limit?

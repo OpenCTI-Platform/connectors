@@ -1,0 +1,103 @@
+schema_version: 1
+connector:
+  name: flowtriq
+  path: external-import/flowtriq
+  data_source: Flowtriq DDoS detection platform (REST API v1)
+datasource_hint: data-providers/external-import/flowtriq/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: incident
+    main_artefact: incident
+    stream_signal: "single pipeline: incidents listed then fetched by uuid, src/external_import_connector/connector.py:92-148"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{FLOWTRIQ_API_URL}/api/v1/incidents"
+        role: listing
+        ref: "src/external_import_connector/client_api.py:58"
+      - method: GET
+        url: "{FLOWTRIQ_API_URL}/api/v1/incidents/{uuid}"
+        role: lookup_by_id
+        ref: "src/external_import_connector/client_api.py:78"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "incidents carry started_at and ended_at; an active incident is later updated (ended_at, sources), status filter active/resolved/false_positive (src/external_import_connector/settings.py:46)"
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/external_import_connector/client_api.py:78"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The listing has only offset/limit, status and severity filters, no date
+        filter (src/external_import_connector/client_api.py:39-58). The
+        connector re-reads the first FLOWTRIQ_IMPORT_LIMIT incidents and drops
+        client side those not newer than last_incident_time
+        (src/external_import_connector/connector.py:120-129). That is not a
+        server-side filter and misses updates and overflow. Each incident is
+        fetched by uuid (client_api.py:78): level 1.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://flowtriq.com/docs?section=api"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: "https://flowtriq.com/docs?section=api"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        The API reference (per the datasource analysis, not re-read here)
+        documents limit, offset, status, severity and node filters, no date
+        filter and no sort order, plus GET /api/v1/incidents/{uuid}.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "limit 1-100 per page, default 50 (https://flowtriq.com/docs?section=api); connector caps at FLOWTRIQ_IMPORT_LIMIT per run"
+      max_lookback: unknown
+
+documentation:
+  - url: https://flowtriq.com
+    found_in: "README.md:3"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: "https://flowtriq.com/docs?section=api"
+    found_in: "vendor page https://flowtriq.com"
+    reachable: true
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 1
+  max_used_level: 1
+  streams_with_gap: []
+
+open_questions:
+  - "Is there an undocumented date filter or sort order on GET /api/v1/incidents? Without one, incidents beyond FLOWTRIQ_IMPORT_LIMIT per run are lost."
+  - "The documentation was not re-read for this grade (taken from the datasource analysis): confirm there is no updated_since filter."
+  - "Do incidents change after publication (ended_at, status) and is there a last-updated field?"

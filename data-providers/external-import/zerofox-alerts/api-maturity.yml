@@ -1,0 +1,104 @@
+schema_version: 1
+connector:
+  name: zerofox-alerts
+  path: external-import/zerofox-alerts
+  data_source: ZeroFox Alerts API
+datasource_hint: data-providers/external-import/zerofox-alerts/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: alert
+    main_artefact: incident
+    stream_signal: "single feed: GET /1.0/alerts/ only, src/zerofox_alerts/client_api.py:63"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{ZEROFOX_ALERTS_API_BASE_URL}/1.0/alerts/"
+        role: listing
+        ref: "src/zerofox_alerts/client_api.py:63"
+      - method: GET
+        url: "{ZEROFOX_ALERTS_API_BASE_URL}/1.0/alerts/{alert_id}/"
+        role: lookup_by_id
+        ref: "src/zerofox_alerts/client_api.py:104"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload carries status, escalated, last_modified and logs, parsed in src/zerofox_alerts/models.py:53; alert statuses are filtered by ZEROFOX_ALERTS_ALERT_STATUSES (src/zerofox_alerts/client_api.py:58-61)"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: "defined at src/zerofox_alerts/client_api.py:104 but only called by tests (tests/test_client_api.py:145)"
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/zerofox_alerts/client_api.py:58-68"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        Alerts are listed with min_timestamp, sorted on timestamp ascending
+        (src/zerofox_alerts/client_api.py:53-68). The timestamp is the creation
+        date of the alert, and alerts are mutable (status, escalation, logs,
+        last_modified), so the filter is not complete and does not count. The
+        by-id lookup is not called by the connector. Level 0.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/zerofox_alerts/client_api.py:104"
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/zerofox_alerts/client_api.py:58-68"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        The public documentation (https://api.zerofox.com/1.0/docs/) answers
+        HTTP 401 without a login, so it was not read. Grading rests on the code:
+        the lookup by id exists in the client, the only date filter seen is
+        min_timestamp (creation). Whether a last-modified filter exists is unknown.
+    gap: |
+      Call the by-id lookup already defined in the client (level 1). A higher
+      level would need an update-date filter (unknown if the API has one).
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "limit 1..100 per page, next-link paging (src/zerofox_alerts/settings.py:58)"
+      max_lookback: unknown
+
+documentation:
+  - url: "https://api.zerofox.com/1.0/docs/#operation--alerts--get"
+    found_in: "src/zerofox_alerts/client_api.py:18 and README.md:97"
+    reachable: false
+    access: login
+    is_api_documentation: true
+  - url: https://cloud.zerofox.com/alerts
+    found_in: "README.md:98"
+    reachable: not_checked
+    access: login
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: [alert]
+
+open_questions:
+  - Does the alerts API offer a last-modified filter (e.g. min_last_modified) or an ids-only listing?
+  - Is min_timestamp compared with the creation timestamp of the alert, and is it inclusive?
+  - Response shape of GET /1.0/alerts/{id}/ (bare alert or wrapped).

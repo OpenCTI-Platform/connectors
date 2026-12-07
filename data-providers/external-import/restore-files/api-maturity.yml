@@ -1,0 +1,79 @@
+schema_version: 1
+connector:
+  name: restore-files
+  path: external-import/restore-files
+  data_source: Local OpenCTI backup tree (written by the backup-files stream connector)
+datasource_hint: data-providers/external-import/restore-files/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: bundle
+    main_artefact: bundle
+    stream_signal: "single pipeline: one run directory per backup period read in date order, src/restore-files.py:244-249"
+    enabled_by: null
+    extract_endpoints:
+      - method: LIST
+        url: "{BACKUP_PATH}/opencti_data/"
+        role: listing
+        ref: "src/restore-files.py:156"
+      - method: READ
+        url: "{BACKUP_PATH}/opencti_data/{run_dir}/*.json"
+        role: file_download
+        ref: "src/restore-files.py:265"
+    enrich_endpoints:
+      - method: READ
+        url: "{BACKUP_PATH}/opencti_data/{later_run_dir}/{stix_id}.json"
+        purpose: referenced objects missing from the current bundle, fetched by id in later snapshots
+        ref: "src/restore-files.py:107"
+    record_mutability: unknown
+    mutability_evidence:
+      - "Backup snapshots are written per period by another connector; nothing says whether a directory is rewritten after publication"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The connector takes the run directories after the saved name
+        (src/restore-files.py:244-249, 354, 365). Partitioned files never count
+        as a date filter. The id lookup (src/restore-files.py:107) only resolves
+        referenced objects (enrichment), not the main artefact (the bundle of a
+        run directory), so it does not give level 1.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        Local filesystem tree; no API documentation exists. Directory names
+        are periods, not a change filter.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: marker
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection:
+        available: none
+        used: none
+      result_cap: none
+      max_lookback: none
+
+documentation: []
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - "No documentation of the backup tree format; is a run directory ever rewritten after being read (mutability unknown)?"
+  - "A directory still being written when read would be imported partially (src/restore-files.py:244-249)."

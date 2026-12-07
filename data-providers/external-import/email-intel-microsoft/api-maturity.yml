@@ -1,0 +1,113 @@
+schema_version: 1
+connector:
+  name: email-intel-microsoft
+  path: external-import/email-intel-microsoft
+  data_source: Microsoft Graph API (user's Microsoft 365 / Exchange Online mailbox)
+datasource_hint: data-providers/external-import/email-intel-microsoft/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: report
+    main_artefact: report
+    stream_signal: "Single pipeline: one mail folder listed and each message turned into a report, src/email_intel_microsoft/client.py:171-222"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "https://graph.microsoft.com/v1.0/users/{EMAIL_INTEL_MICROSOFT_EMAIL}/mailFolders/{folder_id}/messages?$filter=receivedDateTime ge {cursor}&$orderby=receivedDateTime desc&$top=50"
+        role: listing
+        ref: "src/email_intel_microsoft/client.py:182-222"
+    enrich_endpoints:
+      - method: GET
+        url: "https://graph.microsoft.com/v1.0/users/{EMAIL_INTEL_MICROSOFT_EMAIL}/mailFolders/{folder_id}/messages/{message_id}/attachments/{attachment_id}"
+        purpose: file attachment content of an already listed message
+        ref: "src/email_intel_microsoft/client.py:123-128"
+      - method: GET
+        url: "https://graph.microsoft.com/v1.0/users/{EMAIL_INTEL_MICROSOFT_EMAIL}/mailFolders?$filter=displayName eq '{mailbox}'"
+        purpose: resolve folder id from its display name
+        ref: "src/email_intel_microsoft/client.py:83-92"
+    record_mutability: immutable
+    mutability_evidence:
+      - "Received emails have a fixed content (subject, body, sender, receivedDateTime); only flags such as read state change, and the connector reads none of them (src/email_intel_microsoft/client.py:183-191)."
+      - "Report id is deterministic on name + published, so duplicates are harmless (datasource.yml stix_data_provider.cursor.rationale)."
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/email_intel_microsoft/client.py:192"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        Full messages are listed with $filter=receivedDateTime ge cursor
+        (client.py:192). Received emails are immutable, so the creation-date
+        filter is complete. No lookup of a message by id is called (only
+        attachments by id, an enrichment), and ids are not listed alone: level 2.
+        The cursor is the wall-clock start of the run (src/email_intel_microsoft/connector.py:40,46), so a message
+        becoming visible late with an earlier receivedDateTime could be missed (qualifier, not a level change).
+    available:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://learn.microsoft.com/en-us/graph/api/message-get"
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "https://learn.microsoft.com/en-us/graph/api/message-delta"
+        incremental_ids:
+          present: true
+          filter_on: created
+          ref: "https://learn.microsoft.com/en-us/graph/api/message-delta"
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        The messages delta function supports $filter=receivedDateTime ge/gt,
+        $select (id is always returned) and returns state tokens
+        (@odata.deltaLink) that track created, updated and deleted messages of
+        the folder. A message is fetched by GET /users/{id}/mailFolders/{id}/messages/{id}
+        (documented in Graph, not read in this session; the endpoint is named in
+        datasource.yml). Records being immutable, the receivedDateTime filter is complete.
+    gap: |
+      List ids only with messages/delta ($select=id, receivedDateTime ge cursor,
+      or a stored deltaLink token), then GET each message by id (and its
+      attachments, already fetched by id). This reaches level 3.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: true
+      change_detection: null
+      result_cap: "none in code: all pages are read via @odata.nextLink, page size 50 (src/email_intel_microsoft/client.py:195,214-221)"
+      max_lookback: "none in code; first run looks back EMAIL_INTEL_MICROSOFT_RELATIVE_IMPORT_START_DATE (default P30D)"
+
+documentation:
+  - url: https://learn.microsoft.com/en-us/graph/api/message-delta
+    found_in: "datasource.yml notes (delta queries); fetched for this assessment"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://learn.microsoft.com/graph/api/resources/mail-api-overview
+    found_in: "README.md:292"
+    reachable: true
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: [report]
+
+open_questions:
+  - "Is the GET message by id endpoint usable with the Mail.Read application permission on the same folder path (https://learn.microsoft.com/en-us/graph/api/message-get not fetched)?"
+  - "Batch lookup of messages by id is assumed possible through Graph JSON batching ($batch, up to 20 requests); not checked in the docs."
+  - "The cursor is the wall-clock start of the run, not the newest receivedDateTime (src/email_intel_microsoft/connector.py:40,46): late-visible messages can be missed."
