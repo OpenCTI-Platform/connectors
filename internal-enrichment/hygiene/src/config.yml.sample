@@ -3,5 +3,18 @@ opencti:
   token: 'ChangeMe'
 
 connector:
-  type: 'INTERNAL_ENRICHMENT'
   id: 'ChangeMe'
+  # name: 'Hygiene'
+  # scope: 'IPv4-Addr,IPv6-Addr,Artifact,Domain-Name,StixFile,Indicator'
+  # log_level: 'error'
+  # auto: true
+  # max_tlp: 'amber' # Available values: 'clear', 'white', 'green', 'amber', 'amber+strict', 'red'
+
+# hygiene:
+  # warninglists_slow_search: false
+  # label_name: 'hygiene'
+  # label_color: '#fc0341'
+  # label_parent_name: 'hygiene_parent'
+  # label_parent_color: '#fc0341'
+  # enrich_subdomains: false
+  # max_workers: 100 # Number of parallel workers
