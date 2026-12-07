@@ -37,6 +37,7 @@ def fake_settings_dict() -> dict[str, dict[str, Any]]:
             "fresh_ccm_alerts_only": False,
             "indicator_tlp": "TLP:CLEAR",
             "indicator_exclude_types": "IPv4, file",
+            "indicator_import_related_iocs": False,
         },
     }
 
@@ -82,6 +83,7 @@ def test_settings_should_accept_valid_input():
         IndicatorType.IPV4,
         IndicatorType.FILE,
     ]
+    assert settings.flashpoint.indicator_import_related_iocs is False
 
 
 def test_settings_should_apply_defaults():
@@ -111,6 +113,7 @@ def test_settings_should_apply_defaults():
     assert settings.flashpoint.fresh_ccm_alerts_only is True
     assert settings.flashpoint.indicator_tlp == "TLP:GREEN"
     assert settings.flashpoint.indicator_exclude_types == []
+    assert settings.flashpoint.indicator_import_related_iocs is True
 
 
 @pytest.mark.parametrize(

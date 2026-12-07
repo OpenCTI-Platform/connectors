@@ -21,6 +21,7 @@ def _build_config():
     config.flashpoint.alert_create_related_entities = False
     config.flashpoint.fresh_ccm_alerts_only = True
     config.flashpoint.indicator_exclude_types = []
+    config.flashpoint.indicator_import_related_iocs = True
     config.connector.duration_period.total_seconds.return_value = 3600
     return config
 
@@ -371,6 +372,15 @@ def test_import_indicators_logs_skipped_indicators():
         "Indicators skipped by filters",
         {"skipped_by_reason": {"excluded_type": 2}},
     )
+
+
+def test_connector_passes_the_related_iocs_setting_to_the_converter():
+    config = _build_config()
+    config.flashpoint.indicator_import_related_iocs = False
+
+    connector = _build_connector(config=config)
+
+    assert connector.indicator_converter_to_stix.import_related_iocs is False
 
 
 def test_import_indicators_advances_cursor_on_fully_filtered_page():

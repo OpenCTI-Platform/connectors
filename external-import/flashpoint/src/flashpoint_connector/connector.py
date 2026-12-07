@@ -34,6 +34,7 @@ class FlashpointConnector:
                 self.config.flashpoint.import_indicator_attack_patterns
             ),
             exclude_types=self.config.flashpoint.indicator_exclude_types,
+            import_related_iocs=self.config.flashpoint.indicator_import_related_iocs,
         )
 
     @staticmethod

@@ -60,6 +60,7 @@ class IndicatorConverterToStix:
         import_extracted_config_domains_urls: bool = False,
         import_attack_patterns: bool = True,
         exclude_types: list[IndicatorType] | None = None,
+        import_related_iocs: bool = True,
     ):
         """Initialize converter dependencies and default marking.
 
@@ -73,12 +74,15 @@ class IndicatorConverterToStix:
                 indicator family or actor are imported.
             exclude_types: Indicator types to skip, for indicators and their
                 related IoCs.
+            import_related_iocs: Whether the related IoCs of an indicator are
+                imported.
         """
         self.helper = helper
         self.import_extracted_config_domains_urls = import_extracted_config_domains_urls
         self.import_attack_patterns = import_attack_patterns
         self.indicator_filter = IndicatorFilter(exclude_types=exclude_types or [])
         self._skipped_indicators: Counter[str] = Counter()
+        self.import_related_iocs = import_related_iocs
         self.author = self._create_author()
         tlp_level_mapping = {
             "TLP:CLEAR": TLPLevel.CLEAR,
@@ -831,6 +835,9 @@ class IndicatorConverterToStix:
     ) -> list:
         """Create indicators, observables and relationships for related_iocs."""
         octi_objects = []
+        if not self.import_related_iocs:
+            return octi_objects
+
         parent_value = indicator.get("value")
 
         for related_ioc in self._extract_related_iocs(indicator):
