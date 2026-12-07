@@ -247,6 +247,18 @@ def test_stop_raises_the_task_errors_once_stopped(connector):
         connector.thread_pool.submit(lambda: None)
 
 
+def test_stop_waits_for_a_slow_task_without_failing_it(connector):
+    slow_task: Future = Future()
+    connector.active_futures.append(slow_task)
+    threading.Timer(0.2, slow_task.set_result, args=["done"]).start()
+
+    # No timeout: a task that ends successfully is not reported as a failure
+    connector.stop()
+
+    assert slow_task.done()
+    assert connector.shutdown is True
+
+
 def test_stop_does_not_raise_without_task_error(connector):
     connector.stop()
 

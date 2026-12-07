@@ -502,7 +502,7 @@ class HygieneConnector:
                 )
                 for future in pending_futures:
                     try:
-                        future.result(timeout=30)
+                        future.result()
                     except Exception as e:
                         self.helper.log_error(
                             f"Error waiting for task completion: {str(e)}"
