@@ -362,6 +362,27 @@ The SDK pins an exact pycti version. If the connector's `requirements.txt`
 pins an older pycti, dependency resolution fails and generation stops. Rebase
 on the latest `master` before regenerating.
 
+## Testing a managed deployment
+
+A bug seen only in a managed deployment is fixed where the wrong value comes
+from, not in the connector or the SDK that receives it.
+
+- Deploy from the catalog UI (Integrations → Available → Deploy), which is
+  the path users take. When you call `managedConnectorAdd` or
+  `managedConnectorEdit` yourself, send each value in
+  `manager_contract_configuration` as the form does: a string, with `array`
+  values joined by commas (`X509-Certificate,IPv4-Addr`) and booleans as
+  `true`/`false`. Never send a JSON-serialized value such as
+  `["X509-Certificate"]`: the platform stores it unchanged, a new SDK
+  connector then crashes at startup and a legacy connector gets a broken
+  scope silently.
+- Before changing a connector or `connectors-sdk` for a deployment bug,
+  reproduce it through the catalog UI and read the container environment
+  (`docker inspect <container>`, never print the token) to find which
+  component produced the value: the UI, the platform API or XTM Composer.
+  If only a direct API call triggers it, the fix belongs in OpenCTI or in
+  the calling script. Open an issue there instead of patching the SDK.
+
 ## CI overview
 
 Workflows live in `.github/workflows/`. On a pull request, only changed
