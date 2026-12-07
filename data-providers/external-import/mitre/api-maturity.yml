@@ -1,0 +1,289 @@
+schema_version: 1
+connector:
+  name: mitre
+  path: external-import/mitre
+  data_source: MITRE ATT&CK (Enterprise, Mobile, ICS) and CAPEC STIX 2.1 bundles on GitHub
+datasource_hint: data-providers/external-import/mitre/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: enterprise-attack
+    main_artefact: bundle
+    stream_signal: "own URL setting MITRE_ENTERPRISE_FILE_URL, src/models/configs/mitre_configs.py:33, collected at src/__main__.py:70-78; one bundle per URL sent at src/__main__.py:392-404"
+    enabled_by: MITRE_ENTERPRISE_FILE_URL
+    extract_endpoints:
+      - method: GET
+        url: "{MITRE_ENTERPRISE_FILE_URL}"
+        role: file_download
+        ref: "src/__main__.py:103"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "the default URL is the unversioned latest bundle, which 'will always match the most recent release' and is rewritten at each release, https://github.com/mitre-attack/attack-stix-data"
+      - "objects carry revoked flags and the x-mitre-collection carries x_mitre_version, read at src/__main__.py:116-123 and src/__main__.py:180-184"
+      - "the bundle is sent with update=True, src/__main__.py:399-404"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The whole latest Enterprise ATT&CK bundle is downloaded with one GET
+        every MITRE_INTERVAL days (src/__main__.py:103, src/__main__.py:377).
+        The state last_run (src/__main__.py:415) only gates the interval; no
+        date filter, no lookup by id, no conditional request.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://github.com/mitre-attack/attack-stix-data"
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "https://github.com/mitre-attack/attack-workbench-taxii-server/blob/main/docs/USAGE.md"
+        incremental_ids:
+          present: true
+          filter_on: unknown
+          ref: "https://github.com/mitre-attack/attack-workbench-taxii-server/blob/main/docs/USAGE.md"
+      filter_complete: false
+      confidence: medium
+      rationale: |
+        attack-stix-data publishes one versioned bundle per release
+        (e.g. enterprise-attack-9.0.json) and an index.json listing the
+        releases: a given release can be fetched by its version (level 1).
+        The public ATT&CK TAXII 2.1 server (https://attack-taxii.mitre.org)
+        offers GET object by id, and objects/manifest endpoints with
+        added_after, but the docs say added_after "is not in any way related
+        to dates or times in a STIX object" and do not say whether a new
+        version of an object gets a new date_added: filter_on unknown,
+        treated as created, not complete. Level 1.
+    gap: |
+      Read index.json and download only the versioned bundle of a release not
+      yet imported (fetch by version, level 1), instead of the latest file.
+      Level 2/3 through TAXII added_after + manifest + GET object by id only if
+      MITRE confirms date_added moves when an object is updated.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection:
+        available: version
+        used: none
+      result_cap: none
+      max_lookback: none
+
+  - name: mobile-attack
+    main_artefact: bundle
+    stream_signal: "own URL setting MITRE_MOBILE_ATTACK_FILE_URL, src/models/configs/mitre_configs.py:41, collected at src/__main__.py:70-78"
+    enabled_by: MITRE_MOBILE_ATTACK_FILE_URL
+    extract_endpoints:
+      - method: GET
+        url: "{MITRE_MOBILE_ATTACK_FILE_URL}"
+        role: file_download
+        ref: "src/__main__.py:103"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "unversioned latest bundle rewritten at each release, https://github.com/mitre-attack/attack-stix-data"
+      - "revoked objects and x_mitre_version read at src/__main__.py:116-123, src/__main__.py:180-184"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Whole latest Mobile ATT&CK bundle downloaded every MITRE_INTERVAL days
+        (src/__main__.py:103, src/__main__.py:377); no filter, no lookup.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://github.com/mitre-attack/attack-stix-data"
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "https://github.com/mitre-attack/attack-workbench-taxii-server/blob/main/docs/USAGE.md"
+        incremental_ids:
+          present: true
+          filter_on: unknown
+          ref: "https://github.com/mitre-attack/attack-workbench-taxii-server/blob/main/docs/USAGE.md"
+      filter_complete: false
+      confidence: medium
+      rationale: |
+        Same as enterprise-attack: versioned release bundles fetchable by
+        version, TAXII GET object by id; TAXII added_after semantics on
+        updates undocumented (unknown, treated as created).
+    gap: |
+      Use index.json and versioned bundles to import only new releases
+      (level 1); TAXII added_after would give level 2/3 only if it is
+      confirmed to move on object updates.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection:
+        available: version
+        used: none
+      result_cap: none
+      max_lookback: none
+
+  - name: ics-attack
+    main_artefact: bundle
+    stream_signal: "own URL setting MITRE_ICS_ATTACK_FILE_URL, src/models/configs/mitre_configs.py:48, collected at src/__main__.py:70-78"
+    enabled_by: MITRE_ICS_ATTACK_FILE_URL
+    extract_endpoints:
+      - method: GET
+        url: "{MITRE_ICS_ATTACK_FILE_URL}"
+        role: file_download
+        ref: "src/__main__.py:103"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "unversioned latest bundle rewritten at each release, https://github.com/mitre-attack/attack-stix-data"
+      - "revoked objects and x_mitre_version read at src/__main__.py:116-123, src/__main__.py:180-184"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Whole latest ICS ATT&CK bundle downloaded every MITRE_INTERVAL days
+        (src/__main__.py:103, src/__main__.py:377); no filter, no lookup.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://github.com/mitre-attack/attack-stix-data"
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "https://github.com/mitre-attack/attack-workbench-taxii-server/blob/main/docs/USAGE.md"
+        incremental_ids:
+          present: true
+          filter_on: unknown
+          ref: "https://github.com/mitre-attack/attack-workbench-taxii-server/blob/main/docs/USAGE.md"
+      filter_complete: false
+      confidence: medium
+      rationale: |
+        Same as enterprise-attack: versioned release bundles fetchable by
+        version, TAXII GET object by id; TAXII added_after semantics on
+        updates undocumented (unknown, treated as created).
+    gap: |
+      Use index.json and versioned bundles to import only new releases
+      (level 1); TAXII added_after would give level 2/3 only if it is
+      confirmed to move on object updates.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection:
+        available: version
+        used: none
+      result_cap: none
+      max_lookback: none
+
+  - name: capec
+    main_artefact: bundle
+    stream_signal: "own URL setting MITRE_CAPEC_FILE_URL, src/models/configs/mitre_configs.py:55, collected at src/__main__.py:70-78; CAPEC-specific handling at src/__main__.py:262"
+    enabled_by: MITRE_CAPEC_FILE_URL
+    extract_endpoints:
+      - method: GET
+        url: "{MITRE_CAPEC_FILE_URL}"
+        role: file_download
+        ref: "src/__main__.py:103"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "objects carry x_capec_status (Deprecated), read at src/__main__.py:118"
+      - "the bundle is sent with update=True, src/__main__.py:399-404"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Whole CAPEC bundle (mitre/cti repository) downloaded every
+        MITRE_INTERVAL days (src/__main__.py:103, src/__main__.py:377); no
+        filter, no lookup, no version read (src/__main__.py:262-267).
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        The mitre/cti README documents no versioned CAPEC files, no TAXII
+        server and no API for CAPEC (https://github.com/mitre/cti).
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: none
+      max_lookback: none
+
+documentation:
+  - url: https://github.com/mitre-attack/attack-stix-data
+    found_in: "src/models/configs/mitre_configs.py:7"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://github.com/mitre-attack/attack-workbench-taxii-server/blob/main/docs/USAGE.md
+    found_in: "MITRE public documentation of the ATT&CK TAXII 2.1 server (not in the connector)"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://github.com/mitre/cti
+    found_in: "src/models/configs/mitre_configs.py:11"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://attack.mitre.org/
+    found_in: "README.md:196"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://capec.mitre.org/
+    found_in: "README.md:196"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: [enterprise-attack, mobile-attack, ics-attack]
+
+open_questions:
+  - "Does the ATT&CK TAXII server (attack-taxii.mitre.org) give an object a new date_added when a new version is published, so that added_after on the manifest is a complete (updated) filter for level 3?"
+  - "What are the fields of attack-stix-data index.json (release versions and modified dates)? It could replace the fixed MITRE_INTERVAL re-download with a release check."
+  - "Does raw.githubusercontent.com send a stable ETag usable for If-None-Match, and is the CAPEC bundle in mitre/cti still updated or versioned?"

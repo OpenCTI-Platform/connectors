@@ -1,0 +1,110 @@
+schema_version: 1
+connector:
+  name: urlhaus-recent-payloads
+  path: external-import/urlhaus-recent-payloads
+  data_source: URLhaus API (abuse.ch), recent payloads
+datasource_hint: data-providers/external-import/urlhaus-recent-payloads/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: recent-payloads
+    main_artefact: artifact
+    stream_signal: "single feed: one listing (src/connector/connector.py:66, 192) and one state key last_first_seen (src/connector/connector.py:56, 150)"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{URLHAUS_RECENT_PAYLOADS_API_URL}payloads/recent/"
+        role: listing
+        ref: "src/connector/connector.py:192"
+      - method: GET
+        url: "{payload.urlhaus_download} (https://urlhaus-api.abuse.ch/v1/download/{sha256}/)"
+        role: lookup_by_id
+        ref: "src/connector/connector.py:205"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "The payload information query returns lastseen and url_count, which move as new URLs serve the payload, https://urlhaus-api.abuse.ch/#payloadinfo"
+      - "The signature can be set or changed after first sighting (the connector skips null signatures, src/connector/connector.py:88), not documented explicitly"
+      - "The sample bytes themselves (keyed by sha256) never change; only the metadata used for labels does"
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/connector/connector.py:205"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        GET payloads/recent/ (src/connector/connector.py:192-196) takes no date
+        parameter: it returns a rolling window (past 3 days, at most 1000
+        entries) re-downloaded every run. New entries are found on the client
+        side by comparing firstseen to the stored last_first_seen
+        (src/connector/connector.py:74-82) and by checking OpenCTI
+        (src/connector/connector.py:103-107); this is not a source filter, and
+        firstseen is a creation date on mutable records anyway. Each selected
+        sample is then downloaded by its sha256 (src/connector/connector.py:205):
+        level 1.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://urlhaus-api.abuse.ch/#payloadinfo"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: high
+      rationale: |
+        The documentation offers POST /v1/payload/ (md5_hash or sha256_hash) and
+        GET /v1/download/{sha256}/ as lookups by id, but no date or since
+        filter: the recent payloads endpoint is a fixed 3-day window capped at
+        1000 (optional /limit/{n}/ only). The hourly and daily batch archives
+        on datalake.abuse.ch are partitioned files and do not count as a date
+        filter. Level 1.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "1000 entries per call, https://urlhaus-api.abuse.ch/#payloads-recent"
+      max_lookback: "rolling window of the past 3 days (no date parameter), https://urlhaus-api.abuse.ch/#payloads-recent"
+
+documentation:
+  - url: https://urlhaus-api.abuse.ch/
+    found_in: "src/connector/connector.py:21"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://urlhaus.abuse.ch
+    found_in: "__metadata__/connector_manifest.json"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 1
+  max_used_level: 1
+  streams_with_gap: []
+
+open_questions:
+  - "Does abuse.ch offer any undocumented way to list payloads changed (lastseen, signature) after a date? The public docs show none."
+  - "Which payload fields change after first sighting (signature, file_type), and should the connector refresh labels of already imported artifacts?"
+  - "Listing order of payloads/recent/: the state is overwritten per uploaded payload (src/connector/connector.py:150); if newest-first, the stored firstseen ends at the oldest one."

@@ -1,0 +1,134 @@
+schema_version: 1
+connector:
+  name: orkl
+  path: external-import/orkl
+  data_source: ORKL threat intelligence library API (orkl.eu)
+datasource_hint: data-providers/external-import/orkl/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: library-entries
+    main_artefact: report
+    stream_signal: "single pipeline OrklReportProcessor.collect(), one state (last_library_version, last_full_sync), src/orkl/processors/orkl_report_processor.py:192-267"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{ORKL_API_BASE_URL}/library/version"
+        role: listing
+        ref: "src/orkl/client_api.py:179"
+      - method: GET
+        url: "{ORKL_API_BASE_URL}/library/version/entries"
+        role: listing
+        ref: "src/orkl/client_api.py:209"
+      - method: GET
+        url: "{ORKL_API_BASE_URL}/library/entries"
+        role: listing
+        ref: "src/orkl/client_api.py:142"
+      - method: GET
+        url: "{ORKL_API_BASE_URL}/library/entry/{entry_id}"
+        role: lookup_by_id
+        ref: "src/orkl/client_api.py:250"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "Connector docstring: changes on existing entries (new actor tags, better titles) are only picked up by the periodic full sync, src/orkl/processors/orkl_report_processor.py:150-154"
+      - "Entries carry updated_at (rewritten nightly on every entry, so not a usable change signal) and deleted_at tombstones, src/orkl/state.py:3-7, src/orkl/processors/orkl_report_processor.py:243"
+      - "Periodic full re-import ORKL_FULL_RESYNC_PERIOD (default P30D) exists to refresh existing entries, src/orkl/processors/orkl_report_processor.py:269-279"
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/orkl/client_api.py:250"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: created
+          ref: "src/orkl/client_api.py:188-233"
+      filter_complete: false
+      rationale: |
+        In steady state the connector reads the current library version
+        (src/orkl/client_api.py:179), walks the versions newer than the stored
+        one (GET /library/version/entries, src/orkl/client_api.py:209) and takes
+        the ids in created_library_entries, then fetches each entry by id
+        (src/orkl/processors/orkl_report_processor.py:300-308). The version
+        marker only records creations (src/orkl/state.py:3-7), while entries
+        change after publication (new actor tags, titles,
+        src/orkl/processors/orkl_report_processor.py:150-154): a created filter
+        on mutable records is not complete, so the id listing does not count.
+        The full sync walks the whole library with offset paging and no date
+        filter (src/orkl/client_api.py:135-142), re-done every 30 days. The
+        lookup by id (src/orkl/client_api.py:250) gives level 1.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://orkl.eu/api/v1/doc/doc.json"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: created
+          ref: "https://orkl.eu/api/v1/doc/doc.json"
+      filter_complete: false
+      confidence: medium
+      rationale: |
+        The Swagger spec (ORKL API 1.6) documents no date filter on any
+        endpoint: /library/entries can only be sorted (order_by created_at,
+        updated_at, file_creation_date, file_modification_date), and
+        /library/version/entries only lists the entries created per version.
+        Sorting by updated_at desc and stopping at the cursor would be a de
+        facto update filter, but the connector reports that updated_at is
+        rewritten on every entry by the nightly rebuild (src/orkl/state.py:3-7),
+        so it cannot tell what changed. Lookup by UUID (/library/entry/{uuid})
+        and by SHA-1 (/library/entry/sha1/{hash}) exist: level 1.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: marker
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "none on totals; page size capped at 100 (/library/entries, /library/version/entries), https://orkl.eu/api/v1/doc/doc.json"
+      max_lookback: "unknown; ORKL sometimes rolls versions back and renumbers, which forces a full sync, src/orkl/processors/orkl_report_processor.py:200-204"
+
+documentation:
+  - url: https://orkl.eu
+    found_in: "README.md:29"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://orkl.eu/llms.txt
+    found_in: "src/orkl/client_api.py:34"
+    reachable: not_checked
+    access: public
+    is_api_documentation: true
+  - url: https://orkl.eu/api/v1/doc/doc.json
+    found_in: "https://orkl.eu/llms.txt (via datasource.yml)"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://orkl.eu/api/v1
+    found_in: "README.md:249"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 1
+  max_used_level: 1
+  streams_with_gap: []
+
+open_questions:
+  - "Is updated_at really rewritten on every entry by the nightly rebuild (stated only in the connector code, src/orkl/state.py:3-7)? If ORKL kept it meaningful, sorting /library/entries by updated_at desc down to the cursor would give a complete update listing."
+  - "Would ORKL add an updated-since filter, or a version log of modified entries next to created_library_entries?"
+  - "How far back does /library/version/entries go, and when are versions rolled back and renumbered?"
