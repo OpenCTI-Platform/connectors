@@ -87,7 +87,7 @@ services:
 ### Manual Deployment
 
 1. Clone the repository
-2. Copy `config.yml.sample` to `config.yml` and configure
+2. Copy `src/config.yml.sample` to `src/config.yml` (or `.env.sample` to `.env`, in the connector directory) and configure
 3. Install dependencies: `pip install -r requirements.txt`
 4. Run: `python -m src`
 
