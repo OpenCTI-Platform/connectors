@@ -113,9 +113,3 @@ class ErrorStore:
         """
         with self._lock:
             return list(self._errors)
-
-    def clear(self) -> None:
-        """Remove every recorded error. Recording stays on if it was on."""
-        with self._lock:
-            self._errors.clear()
-            self._error_ids.clear()

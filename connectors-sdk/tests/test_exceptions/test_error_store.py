@@ -219,11 +219,8 @@ def test_emptied_store_accepts_the_same_error_again():
     ErrorStore().start_recording()
     ErrorStore().record_error(error)
     ErrorStore().stop_recording()
-    # When recording it in a new call, and again after clear()
+    # When recording it again in a new call
     ErrorStore().start_recording()
-    ErrorStore().record_error(error)
-    assert ErrorStore().get_errors() == [error]
-    ErrorStore().clear()
     ErrorStore().record_error(error)
     # Then it should be returned
     assert ErrorStore().stop_recording() == [error]
@@ -238,20 +235,6 @@ def test_get_errors_returns_a_copy():
     ErrorStore().get_errors().clear()
     # Then the store should still hold the error
     assert ErrorStore().get_errors() == [error]
-
-
-def test_clear_keeps_recording_on():
-    """Test that clearing removes the errors but does not stop recording."""
-    # Given an error created while recording
-    ErrorStore().start_recording()
-    DataConversionError("bad item")
-    # When clearing the store
-    ErrorStore().clear()
-    # Then it should be empty
-    assert ErrorStore().get_errors() == []
-    # And errors created afterwards should still be recorded
-    error = ProviderApiTimeoutError("after clear")
-    assert ErrorStore().stop_recording() == [error]
 
 
 def test_store_failure_does_not_break_error_creation(monkeypatch, caplog):
