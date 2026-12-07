@@ -38,6 +38,7 @@ class FlashpointConnector:
             min_verdict=self.config.flashpoint.indicator_min_verdict,
             keep_no_verdict=self.config.flashpoint.indicator_keep_no_verdict,
             max_age=self.config.flashpoint.indicator_max_age,
+            require_attribution=self.config.flashpoint.indicator_require_attribution,
         )
 
     @staticmethod

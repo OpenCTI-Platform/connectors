@@ -4,11 +4,13 @@ import pytest
 from flashpoint_connector.indicator_filter import (
     SKIP_REASON_BELOW_MIN_VERDICT,
     SKIP_REASON_EXCLUDED_TYPE,
+    SKIP_REASON_NO_ATTRIBUTION,
     SKIP_REASON_NO_VERDICT,
     SKIP_REASON_TOO_OLD,
     IndicatorFilter,
     IndicatorType,
     Verdict,
+    has_attribution,
     resolve_indicator_type,
     resolve_last_seen,
     resolve_verdict,
@@ -270,3 +272,65 @@ def test_filter_checks_the_verdict_before_the_age():
     indicator = {"score": {"value": "informational"}, "last_seen_at": _days_ago(31)}
 
     assert indicator_filter.get_skip_reason(indicator) == SKIP_REASON_BELOW_MIN_VERDICT
+
+
+@pytest.mark.parametrize(
+    "indicator, expected",
+    [
+        pytest.param(
+            {"sightings": [{"tags": ["malware:Emotet"]}]}, True, id="malware_tag"
+        ),
+        pytest.param(
+            {"sightings": [{"tags": ["source:x", "actor:APT28"]}]},
+            True,
+            id="actor_tag",
+        ),
+        pytest.param(
+            {"latest_sighting": {"tags": ["malware:Emotet"]}},
+            True,
+            id="tag_of_latest_sighting",
+        ),
+        pytest.param(
+            {"sightings": [{"tags": ["type:c2", "source:x"]}]},
+            False,
+            id="other_tags",
+        ),
+        pytest.param(
+            {"sightings": [{"tags": ["malware:", "actor:  "]}]},
+            False,
+            id="tags_without_name",
+        ),
+        pytest.param(
+            {"sightings": [{"tags": None}, {"tags": [None, 42]}]},
+            False,
+            id="empty_or_invalid_tags",
+        ),
+        pytest.param({"sightings": None, "latest_sighting": None}, False, id="none"),
+        pytest.param({}, False, id="no_sightings"),
+    ],
+)
+def test_has_attribution(indicator, expected):
+    assert has_attribution(indicator) is expected
+
+
+@pytest.mark.parametrize(
+    "indicator, expected",
+    [
+        pytest.param({"sightings": [{"tags": ["actor:APT28"]}]}, None, id="attributed"),
+        pytest.param(
+            {"sightings": [{"tags": ["type:c2"]}]},
+            SKIP_REASON_NO_ATTRIBUTION,
+            id="not_attributed",
+        ),
+    ],
+)
+def test_filter_skips_indicators_without_attribution(indicator, expected):
+    indicator_filter = IndicatorFilter(exclude_types=[], require_attribution=True)
+
+    assert indicator_filter.get_skip_reason(indicator) == expected
+
+
+def test_filter_without_require_attribution_keeps_indicators_without_tags():
+    indicator_filter = IndicatorFilter(exclude_types=[])
+
+    assert indicator_filter.get_skip_reason({"sightings": []}) is None

@@ -72,6 +72,10 @@ SKIP_REASON_EXCLUDED_TYPE = "excluded_type"
 SKIP_REASON_BELOW_MIN_VERDICT = "below_min_verdict"
 SKIP_REASON_NO_VERDICT = "no_verdict"
 SKIP_REASON_TOO_OLD = "too_old"
+SKIP_REASON_NO_ATTRIBUTION = "no_attribution"
+
+# Sighting tag prefixes the converter turns into Intrusion-Set and Malware.
+ATTRIBUTION_TAG_PREFIXES = ("actor:", "malware:")
 
 
 def resolve_indicator_type(raw_type: str | None) -> IndicatorType | None:
@@ -138,6 +142,45 @@ def resolve_last_seen(indicator: dict) -> datetime | None:
     return _parse_datetime(latest_sighting.get("sighted_at"))
 
 
+def _collect_sighting_tags(indicator: dict) -> list[str]:
+    """Return the tags of the sightings and of the latest sighting."""
+    sightings = list(indicator.get("sightings") or [])
+    latest_sighting = indicator.get("latest_sighting")
+    if latest_sighting:
+        sightings.append(latest_sighting)
+
+    return [
+        tag
+        for sighting in sightings
+        for tag in (sighting.get("tags") or [])
+        if isinstance(tag, str)
+    ]
+
+
+def _is_attribution_tag(tag: str) -> bool:
+    """Return whether a tag is an `actor:` or `malware:` tag with a name."""
+    for prefix in ATTRIBUTION_TAG_PREFIXES:
+        if not tag.startswith(prefix):
+            continue
+        name = tag[len(prefix) :].strip()
+        if name:
+            return True
+    return False
+
+
+def has_attribution(indicator: dict) -> bool:
+    """Return whether an indicator is attributed to an actor or a malware.
+
+    Args:
+        indicator: Raw Flashpoint indicator payload.
+
+    Returns:
+        `True` when a tag of its sightings (or of its latest sighting) is an
+        `actor:` or `malware:` tag with a name.
+    """
+    return any(_is_attribution_tag(tag) for tag in _collect_sighting_tags(indicator))
+
+
 class IndicatorFilter:
     """Decide which indicators are skipped, based on the connector settings."""
 
@@ -147,6 +190,7 @@ class IndicatorFilter:
         min_verdict: Verdict | None = None,
         keep_no_verdict: bool = False,
         max_age: timedelta | None = None,
+        require_attribution: bool = False,
     ) -> None:
         """Initialize the filter.
 
@@ -158,11 +202,14 @@ class IndicatorFilter:
                 `min_verdict` is set.
             max_age: Skip indicators last seen longer ago than this duration.
                 No indicator is skipped for its age when it is `None`.
+            require_attribution: Whether to skip indicators not attributed to
+                an actor or a malware.
         """
         self.exclude_types = set(exclude_types)
         self.min_verdict = min_verdict
         self.keep_no_verdict = keep_no_verdict
         self.max_age = max_age
+        self.require_attribution = require_attribution
 
     def is_excluded_type(self, raw_type: str | None) -> bool:
         """Return whether a type name returned by the API is excluded.
@@ -191,6 +238,8 @@ class IndicatorFilter:
             return verdict_skip_reason
         if self._is_too_old(indicator):
             return SKIP_REASON_TOO_OLD
+        if self.require_attribution and not has_attribution(indicator):
+            return SKIP_REASON_NO_ATTRIBUTION
         return None
 
     def _get_verdict_skip_reason(self, indicator: dict) -> str | None:
