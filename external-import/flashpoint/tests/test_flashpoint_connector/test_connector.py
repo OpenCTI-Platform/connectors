@@ -22,6 +22,8 @@ def _build_config():
     config.flashpoint.fresh_ccm_alerts_only = True
     config.flashpoint.indicator_exclude_types = []
     config.flashpoint.indicator_import_related_iocs = True
+    config.flashpoint.indicator_min_verdict = None
+    config.flashpoint.indicator_keep_no_verdict = False
     config.connector.duration_period.total_seconds.return_value = 3600
     return config
 
@@ -344,10 +346,14 @@ def test_import_indicators_per_page_state_update():
 def test_connector_passes_filter_settings_to_indicator_converter():
     config = _build_config()
     config.flashpoint.indicator_exclude_types = ["ipv4"]
+    config.flashpoint.indicator_min_verdict = "malicious"
+    config.flashpoint.indicator_keep_no_verdict = True
     connector = _build_connector(config=config)
 
     indicator_filter = connector.indicator_converter_to_stix.indicator_filter
     assert indicator_filter.exclude_types == {"ipv4"}
+    assert indicator_filter.min_verdict == "malicious"
+    assert indicator_filter.keep_no_verdict is True
 
 
 def test_import_indicators_logs_skipped_indicators():

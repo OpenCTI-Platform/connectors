@@ -38,6 +38,8 @@ def fake_settings_dict() -> dict[str, dict[str, Any]]:
             "indicator_tlp": "TLP:CLEAR",
             "indicator_exclude_types": "IPv4, file",
             "indicator_import_related_iocs": False,
+            "indicator_min_verdict": "Suspicious",
+            "indicator_keep_no_verdict": True,
         },
     }
 
@@ -84,6 +86,8 @@ def test_settings_should_accept_valid_input():
         IndicatorType.FILE,
     ]
     assert settings.flashpoint.indicator_import_related_iocs is False
+    assert settings.flashpoint.indicator_min_verdict == "suspicious"
+    assert settings.flashpoint.indicator_keep_no_verdict is True
 
 
 def test_settings_should_apply_defaults():
@@ -114,6 +118,8 @@ def test_settings_should_apply_defaults():
     assert settings.flashpoint.indicator_tlp == "TLP:GREEN"
     assert settings.flashpoint.indicator_exclude_types == []
     assert settings.flashpoint.indicator_import_related_iocs is True
+    assert settings.flashpoint.indicator_min_verdict is None
+    assert settings.flashpoint.indicator_keep_no_verdict is False
 
 
 @pytest.mark.parametrize(
@@ -127,6 +133,9 @@ def test_settings_should_apply_defaults():
         ),
         pytest.param(
             "flashpoint", "indicator_exclude_types", "md5", id="alias_not_accepted"
+        ),
+        pytest.param(
+            "flashpoint", "indicator_min_verdict", "high", id="unknown_verdict"
         ),
     ],
 )
@@ -182,3 +191,12 @@ def test_to_helper_config_should_serialize_for_pycti():
     assert helper_config["opencti"]["token"] == "test-opencti-token"
     assert helper_config["connector"]["type"] == "EXTERNAL_IMPORT"
     assert helper_config["connector"]["scope"] == "test"
+
+
+def test_settings_should_read_an_empty_min_verdict_as_not_set():
+    settings_dict = fake_settings_dict()
+    settings_dict["flashpoint"]["indicator_min_verdict"] = ""
+
+    settings = build_settings(settings_dict)
+
+    assert settings.flashpoint.indicator_min_verdict is None

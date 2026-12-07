@@ -35,6 +35,8 @@ class FlashpointConnector:
             ),
             exclude_types=self.config.flashpoint.indicator_exclude_types,
             import_related_iocs=self.config.flashpoint.indicator_import_related_iocs,
+            min_verdict=self.config.flashpoint.indicator_min_verdict,
+            keep_no_verdict=self.config.flashpoint.indicator_keep_no_verdict,
         )
 
     @staticmethod

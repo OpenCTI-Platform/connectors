@@ -12,7 +12,7 @@ from connectors_sdk import (
     ListFromString,
 )
 from connectors_sdk.settings.annotated_types import parse_comma_separated_list
-from flashpoint_connector.indicator_filter import IndicatorType
+from flashpoint_connector.indicator_filter import IndicatorType, Verdict
 from pydantic import BeforeValidator, Field, SecretStr
 
 
@@ -24,6 +24,16 @@ def _parse_indicator_types(value: str | list[str]) -> list[str]:
 IndicatorTypeList = Annotated[
     list[IndicatorType], BeforeValidator(_parse_indicator_types)
 ]
+
+
+def _parse_verdict(value: str | None) -> str | None:
+    """Read a verdict ignoring case. An empty value means no verdict."""
+    if isinstance(value, str):
+        return value.strip().lower() or None
+    return value
+
+
+VerdictSetting = Annotated[Verdict | None, BeforeValidator(_parse_verdict)]
 
 
 class FlashpointConnectorConfig(BaseExternalImportConnectorConfig):
@@ -146,6 +156,23 @@ class FlashpointConfig(BaseConfigModel):
             "related-to relationship to the indicator) or not."
         ),
         default=True,
+    )
+    indicator_min_verdict: VerdictSetting = Field(
+        description=(
+            "Skip indicators below this Flashpoint verdict: informational, "
+            "suspicious or malicious. Indicators without a verdict are skipped "
+            "too, unless FLASHPOINT_INDICATOR_KEEP_NO_VERDICT is true. Does not apply "
+            "to extracted_config indicators. Not set by default: no indicator "
+            "is skipped for its verdict."
+        ),
+        default=None,
+    )
+    indicator_keep_no_verdict: bool = Field(
+        description=(
+            "Whether to keep indicators without a verdict when "
+            "FLASHPOINT_INDICATOR_MIN_VERDICT is set. No effect otherwise."
+        ),
+        default=False,
     )
 
     interval: int | None = DeprecatedField(

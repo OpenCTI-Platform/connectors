@@ -28,6 +28,8 @@ def _build_converter(
     import_attack_patterns: bool = True,
     exclude_types: list[str] | None = None,
     import_related_iocs: bool = True,
+    min_verdict: str | None = None,
+    keep_no_verdict: bool = False,
 ) -> IndicatorConverterToStix:
     helper = Mock()
     helper.connector_logger = Mock()
@@ -37,6 +39,8 @@ def _build_converter(
         import_attack_patterns=import_attack_patterns,
         exclude_types=exclude_types,
         import_related_iocs=import_related_iocs,
+        min_verdict=min_verdict,
+        keep_no_verdict=keep_no_verdict,
     )
 
 
@@ -1743,3 +1747,12 @@ def test_convert_indicator_to_stix_should_skip_related_iocs_of_excluded_types():
     assert related_indicator_names == ["related.example.com"]
     assert not any(isinstance(obj, (File, IPV4Address)) for obj in octi_objects)
     assert converter.pop_skipped_indicators() == {}
+
+
+def test_convert_indicator_to_stix_skips_and_counts_indicators_below_min_verdict():
+    converter = _build_converter(min_verdict="malicious")
+    indicator = _build_mitre_indicator()
+    indicator["score"] = {"value": "suspicious"}
+
+    assert converter.convert_indicator_to_stix(indicator) == []
+    assert converter.pop_skipped_indicators() == {"below_min_verdict": 1}
