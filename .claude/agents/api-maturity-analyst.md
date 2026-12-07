@@ -11,18 +11,21 @@ external-import connector, given by its path (for example
 
 ## Why
 
-Connectors are being rewritten as `StixDataProvider`s, whose contract is:
-
-```python
-def poll_new_ids(self, cursor: Cursor | None) -> PollResult[Cursor]:
-    """Return the ids new or changed since `cursor`, and the next cursor."""
-def extract(self, id: str) -> NativeDataModel:
-    """Fetch the native data of one id."""
-```
-
-This contract works best when the source answers one need:
+An external-import connector regularly brings data from a source into
+OpenCTI. On every run it must find out what changed at the source since its
+last run. The simpler the source makes that, the simpler, cheaper and more
+reliable the connector is. The need is:
 
 > **Give me every element that changed after date D.**
+
+The most mature sources go one step further:
+
+> **Give me only the ids of the elements that changed after date D, so I can
+> retrieve them separately.**
+
+That is the highest level: it separates "what changed" from "fetch this
+element", so the connector knows exactly what it can download, and handles
+errors and retries element by element.
 
 The maturity level measures how far the source is from that need. It is graded
 twice: as the connector **uses** the API today, and as the API makes
@@ -49,7 +52,8 @@ This file is the **only** file you write. You never modify the connector code,
 Connectors follow the pattern **extract** a main artefact, **enrich** it with
 other calls, **convert** it to STIX, **load** it (`send_stix2_bundle()`). Some
 connectors run several such pipelines behind one configuration: each one is a
-**stream**, and each stream would become its own `StixDataProvider`.
+**stream**, with its own way of finding what changed and its own position to
+remember between runs.
 
 - A stream is defined by its **main artefact**: the element the connector
   lists or downloads first and builds the bundle around (a report, an actor, an
@@ -96,7 +100,7 @@ These descriptions, and the levels in more detail for human readers, are in
 
 Notes:
 - Level 2 does not require level 1: a listing returning full records already
-  gives what `extract` needs.
+  gives the data of each element.
 - Listing ids without any lookup by id does not reach level 3; such a listing
   returning only ids is worth nothing on its own.
 - A listing of full records that also has a lookup by id is level 2 unless the
