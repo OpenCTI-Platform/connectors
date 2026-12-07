@@ -82,7 +82,7 @@ Grade each stream with the **highest** level whose conditions are met:
 | 0 | bulk data | none of the levels below | flat file re-downloaded in full, dump, partitioned files without ids, destructive queue |
 | 1 | retrieve single elements | one main artefact can be fetched **by its id** | report detail API without a date filter, S3 GetObject |
 | 2 | retrieve full elements updated after a given date | **full** main artefacts changed after a date can be listed, with a **complete filter** (lookup by id not required) | NVD CVE API on `lastModStartDate`, TAXII `added_after` on immutable objects |
-| 3 | retrieve only ids of elements updated after a given date | **ids** of main artefacts changed after a date can be listed, with a **complete filter**, **and** each one can be fetched by its id | list ids `updated_since` + `GET /objects/{id}` |
+| 3 | retrieve only ids of elements updated after a given date and retrieve elements by ids | **ids** of main artefacts changed after a date can be listed, with a **complete filter**, **and** each one can be fetched by its id | list ids `updated_since` + `GET /objects/{id}` |
 
 Next to every `level` in the file, write its `level_description`, with
 exactly this text:
@@ -92,7 +92,7 @@ exactly this text:
 | 0 | `"Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"` |
 | 1 | `"Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"` |
 | 2 | `"Retrieve full elements updated after a given date: no update is missed, lookup by id not required"` |
-| 3 | `"Retrieve only ids of elements updated after a given date: no update is missed, and each element is then fetched by its id"` |
+| 3 | `"Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"` |
 
 These descriptions, and the levels in more detail for human readers, are in
 `data-providers/api-maturity-levels.md`, which every file references in
@@ -101,8 +101,10 @@ These descriptions, and the levels in more detail for human readers, are in
 Notes:
 - Level 2 does not require level 1: a listing returning full records already
   gives the data of each element.
-- Listing ids without any lookup by id does not reach level 3; such a listing
-  returning only ids is worth nothing on its own.
+- **Level 3 needs both**: listing the ids changed after a date **and**
+  retrieving elements by id. A source that lists ids but offers no lookup by
+  id is **de facto level 2** at most: without a lookup, the data can only come
+  with the listing itself.
 - A listing of full records that also has a lookup by id is level 2 unless the
   source can list ids alone (or the listing can be restricted to ids) with the
   same complete filter, then it is 3.
@@ -300,7 +302,7 @@ streams:
         by its id (src/client.py:52): level 1.
     available:
       level: 3
-      level_description: "Retrieve only ids of elements updated after a given date: no update is missed, and each element is then fetched by its id"
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
       capabilities:
         lookup_by_id:
           present: true

@@ -51,7 +51,7 @@ streams:
         queries the same listing by name, related_actors/importer.py:52).
     available:
       level: 3
-      level_description: "Retrieve only ids of elements updated after a given date: no update is missed, and each element is then fetched by its id"
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
       capabilities:
         lookup_by_id:
           present: true
@@ -136,7 +136,7 @@ streams:
         (report_fetcher.py:110); no ids-only listing is used, so not 3.
     available:
       level: 3
-      level_description: "Retrieve only ids of elements updated after a given date: no update is missed, and each element is then fetched by its id"
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
       capabilities:
         lookup_by_id:
           present: true
@@ -218,7 +218,7 @@ streams:
         count and the stream is level 0. No lookup by id is called.
     available:
       level: 3
-      level_description: "Retrieve only ids of elements updated after a given date: no update is missed, and each element is then fetched by its id"
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
       capabilities:
         lookup_by_id:
           present: true
@@ -291,7 +291,7 @@ streams:
         mutable records, complete, level 2. No lookup by id is called.
     available:
       level: 3
-      level_description: "Retrieve only ids of elements updated after a given date: no update is missed, and each element is then fetched by its id"
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
       capabilities:
         lookup_by_id:
           present: true
@@ -343,7 +343,7 @@ streams:
       - "listing filtered and sorted on updated_timestamp, src/crowdstrike_feeds_connector/vulnerability/importer.py:89-90"
     used:
       level: 3
-      level_description: "Retrieve only ids of elements updated after a given date: no update is missed, and each element is then fetched by its id"
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
       capabilities:
         lookup_by_id:
           present: true
@@ -365,7 +365,7 @@ streams:
         id, level 3.
     available:
       level: 3
-      level_description: "Retrieve only ids of elements updated after a given date: no update is missed, and each element is then fetched by its id"
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
       capabilities:
         lookup_by_id:
           present: true

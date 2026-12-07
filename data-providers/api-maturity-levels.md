@@ -38,7 +38,7 @@ can handle errors and retry at the element level.
 | 0 | bulk data | Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date |
 | 1 | retrieve single elements | Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed |
 | 2 | retrieve full elements updated after a given date | Retrieve full elements updated after a given date: no update is missed, lookup by id not required |
-| 3 | retrieve only ids of elements updated after a given date | Retrieve only ids of elements updated after a given date: no update is missed, and each element is then fetched by its id |
+| 3 | retrieve only ids of elements updated after a given date and retrieve elements by ids | Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed |
 
 The level is the **highest** one whose conditions are met. Level 2 does not
 require level 1: a listing that returns full elements already gives the data.
@@ -100,10 +100,13 @@ last run (the cursor).
 pulses (`modified_since`), CrowdStrike actors and reports
 (`last_modified_date`).
 
-## Level 3: retrieve only ids of elements updated after a given date
+## Level 3: retrieve only ids of elements updated after a given date and retrieve elements by ids
 
 **Meaning.** The source lists only the **ids** of the elements changed after
-a date (without missing updates), and returns each element from its id.
+a date (without missing updates), **and** returns each element from its id.
+Both are needed: a source that lists ids but cannot return an element by its
+id is de facto level 2 at most, since the data can then only come with the
+listing itself.
 
 **What it allows.** Separating two concerns: a cheap listing of what
 changed, then one fetch per element, which can be retried, parallelized or
@@ -229,7 +232,7 @@ streams:
       level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
     available:
       level: 3
-      level_description: "Retrieve only ids of elements updated after a given date: ..."
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: ..."
     gap: |                       # how to go from used to available
       ...
 summary:
