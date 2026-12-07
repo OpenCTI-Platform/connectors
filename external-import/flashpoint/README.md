@@ -58,7 +58,7 @@ These settings reduce the volume of indicators imported from the Technical Intel
 
 - Filters are applied by the connector, before the conversion to STIX, and only to indicators fetched after they are set: indicators already imported are not removed.
 - Values are case-insensitive. An invalid value, such as an unknown indicator type, prevents the connector from starting.
-- The number of skipped indicators per filter is logged at the end of each run.
+- The number of skipped indicators per filter is logged at the end of each run, and added to the message of the run's work in OpenCTI (Data > Ingestion > Connectors), e.g. `indicators skipped by filters: excluded_type=120, no_verdict=4`. A run where every fetched indicator is skipped still creates a work, to show these counts.
 - The import cursor keeps advancing over skipped indicators, so a page where every indicator is skipped is not fetched again.
 - `FLASHPOINT_INDICATOR_EXCLUDE_TYPES` also skips the related IoCs of the imported indicators. These related IoCs are not counted in the skipped indicators.
 - When `FLASHPOINT_INDICATOR_IMPORT_RELATED_IOCS` is `false`, no indicator, observable or `related-to` relationship is created for related IoCs.
