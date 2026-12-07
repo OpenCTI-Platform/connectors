@@ -1,0 +1,81 @@
+schema_version: 1
+connector:
+  name: vxvault
+  path: external-import/vxvault
+  data_source: VX Vault (vxvault.net) URL list
+datasource_hint: data-providers/external-import/vxvault/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: vxvault
+    main_artefact: url
+    stream_signal: "single feed: one GET on VXVAULT_URL per run in process_message, src/connector/connector.py:71-75; no scope switch or second listing"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{VXVAULT_URL}"
+        role: file_download
+        ref: "src/connector/connector.py:71"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence:
+      - "each entry is a bare URL line with no date, version or other field (src/connector/connector.py:79-100); nothing tells whether the list is append-only or a rolling window from which entries are removed"
+    used:
+      level: 0
+      level_description: "None: the source can neither return one element by its id nor list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The whole list at VXVAULT_URL (default https://vxvault.net/URL_List.php,
+        src/connector/settings.py:42-45) is re-downloaded on every run
+        (src/connector/connector.py:71-75) with no date parameter and no
+        pagination; each remaining line is a URL (src/connector/connector.py:79-100).
+        No per-entry lookup, no state kept. Flat file re-downloaded in full: level 0.
+    available:
+      level: 0
+      level_description: "None: the source can neither return one element by its id nor list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API or feed documentation is referenced by the connector (README.md:3,
+        README.md:23 only link the home page), and the vendor home page
+        http://vxvault.net could not be read (WebFetch failed: certificate has
+        expired). No filter or per-entry endpoint can be shown: available equals
+        used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: unknown
+      max_lookback: none
+
+documentation:
+  - url: http://vxvault.net
+    found_in: "README.md:3"
+    reachable: false
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Does VX Vault offer any documented API, date-filtered listing or per-entry page (with a vendor id) for the URL list? The home page could not be read (expired TLS certificate).
+  - Is URL_List.php the whole history or a rolling window of the latest entries, and how many lines does it return (result cap)?
+  - Does the server send ETag or Last-Modified headers allowing conditional download of the list?
+  - Are entries ever removed or changed once listed (mutability)?

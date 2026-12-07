@@ -1,0 +1,119 @@
+schema_version: 1
+connector:
+  name: s3
+  path: external-import/s3
+  data_source: Amazon S3 bucket or S3-compatible storage (STIX 2.1 bundle files, tuned for Accenture ACTI drops)
+datasource_hint: data-providers/external-import/s3/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: bucket-files
+    main_artefact: bundle
+    stream_signal: "single pipeline: the same list / download / fix / send / delete code runs for each prefix of S3_BUCKET_PREFIXES (src/s3.py:1190-1209, src/settings.py:71); no scope or importer split, no per-stream cursor"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "ListObjectsV2 {S3_ENDPOINT_URL or Amazon S3 in S3_REGION}/{S3_BUCKET_NAME}?list-type=2&prefix=<prefix>"
+        role: listing
+        ref: "src/s3.py:982"
+      - method: GET
+        url: "GetObject {S3_ENDPOINT_URL or Amazon S3 in S3_REGION}/{S3_BUCKET_NAME}/{Key}"
+        role: lookup_by_id
+        ref: "src/s3.py:1010"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence:
+      - "The STIX entities inside the files are versioned (modified, src/s3.py:321-338) and republished in new files (README.md:36), which the connector merges across files (src/s3.py:340-387): entities change, but through new files."
+      - "Whether a file (S3 key) is ever overwritten in place is not stated by the code or the README; S3 allows it, and LastModified would then change."
+    used:
+      level: 1
+      level_description: "Addressable: one element can be fetched by its id, but changes after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/s3.py:1010"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        Each run lists every key of each prefix with ListObjectsV2 (boto3 paginator,
+        src/s3.py:982-990), with no date filter: the connector only keeps the 1000
+        oldest by (LastModified, Key) client-side (src/s3.py:993-997). Progress comes
+        from deleting each file once its bundle is sent (DeleteObject,
+        src/s3.py:1014-1016, src/s3.py:1276-1280, src/s3.py:1292-1297, enabled by
+        S3_DELETE_AFTER_IMPORT, src/settings.py:108): the source holds the read
+        position, which earns no credit (with deletion off, the same 1000 oldest files
+        are reprocessed forever, README.md:24). What remains is GetObject by key
+        (src/s3.py:1008-1012), a lookup by id: level 1.
+    available:
+      level: 1
+      level_description: "Addressable: one element can be fetched by its id, but changes after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: high
+      rationale: |
+        ListObjectsV2 accepts only prefix, delimiter, max-keys, start-after and a
+        continuation token; it has no date filter and returns keys in lexicographic
+        order with their LastModified and ETag
+        (https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html).
+        "Changed after D" can only be computed client-side by listing the whole prefix
+        every poll, which is a full re-listing, not a source filter. start-after is a
+        key marker, usable as a date cursor only if the producer names keys by time,
+        which nothing guarantees. S3 event notifications to a queue would be a
+        source-held position and earn no credit. GetObject by key remains: level 1.
+    gap: null
+    qualifiers:
+      stateful_workaround: true
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection:
+        available: last_modified
+        used: none
+      result_cap: "1000 keys per ListObjectsV2 page, paginated with a continuation token (https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html); the connector itself keeps at most 1000 files per prefix per run (MAX_FILES_PER_RUN, src/s3.py:71)"
+      max_lookback: none
+
+documentation:
+  - url: https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html
+    found_in: "not referenced by the connector; AWS S3 API reference for the boto3 call at src/s3.py:982"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html
+    found_in: "not referenced by the connector; AWS S3 API reference for the boto3 call at src/s3.py:1010"
+    reachable: not_checked
+    access: public
+    is_api_documentation: true
+  - url: https://docs.opencti.io/latest/deployment/connectors/
+    found_in: "README.md:15"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 1
+  max_used_level: 1
+  streams_with_gap: []
+
+open_questions:
+  - Are files ever overwritten under the same key, or is every new version of an entity always a new file? This decides whether a client-side (LastModified, Key) cursor without deletion is complete.
+  - Do the producer's keys sort by publication time (date-prefixed names)? If so, ListObjectsV2 start-after could act as a server-side incremental marker instead of listing the whole prefix.
+  - Should the prefixes (ACI_TI, ACI_Vuln) become separate providers? The code treats them identically, so they are graded as one stream here.
