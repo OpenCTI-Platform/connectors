@@ -60,6 +60,7 @@ These settings reduce the volume of indicators imported from the Technical Intel
 - Values are case-insensitive. An invalid value, such as an unknown indicator type, prevents the connector from starting.
 - The number of skipped indicators per filter is logged at the end of each run.
 - The import cursor keeps advancing over skipped indicators, so a page where every indicator is skipped is not fetched again.
+- `FLASHPOINT_INDICATOR_EXCLUDE_TYPES` also skips the related IoCs of the imported indicators. These related IoCs are not counted in the skipped indicators.
 
 ## Deployment
 
