@@ -1,3 +1,4 @@
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -9,6 +10,16 @@ DEFAULT_ENRICH_SUBDOMAINS = False
 DEFAULT_LABEL_NAME = "hygiene"
 DEFAULT_LABEL_COLOR = "#fc0341"
 DEFAULT_LABEL_PARENT_NAME = "hygiene_parent"
+
+MINIMAL_VALID_SETTINGS_DICT = {
+    "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+}
+
+
+class FakeConnectorSettings(ConnectorSettings):
+    @classmethod
+    def _load_config_dict(cls, _, handler) -> dict[str, Any]:
+        return handler(MINIMAL_VALID_SETTINGS_DICT)
 
 
 @pytest.mark.usefixtures("mock_opencti")
@@ -28,10 +39,9 @@ def test_hygiene_connector_default_settings(mock_config, mock_helper):
 
 @pytest.mark.usefixtures("mock_opencti")
 def test_hygiene_connector_settings_env_parsing():
-    config = ConnectorSettings()
+    config = FakeConnectorSettings()
     helper = MagicMock()
     hygiene_connector = HygieneConnector(config, helper)
-    # hygiene_connector = HygieneConnector(sample_config_path)
     assert isinstance(hygiene_connector, HygieneConnector)
     assert hygiene_connector.hygiene_label_name == "hygiene"
     assert hygiene_connector.hygiene_label_color == "#fc0341"

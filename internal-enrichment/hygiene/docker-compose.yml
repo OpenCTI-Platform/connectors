@@ -7,7 +7,7 @@ services:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
       # Common parameters for connectors of type INTERNAL_ENRICHMENT
-      - CONNECTOR_ID=ChangeMe
+      # - CONNECTOR_ID=hygiene--c5079b30-4c65-45f0-b02c-eb51a3794b82
       # - CONNECTOR_NAME=Hygiene
       # - CONNECTOR_SCOPE=IPv4-Addr,IPv6-Addr,Artifact,Domain-Name,StixFile,Indicator
       # - CONNECTOR_LOG_LEVEL=error
