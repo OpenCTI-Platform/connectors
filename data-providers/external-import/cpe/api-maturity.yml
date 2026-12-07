@@ -29,7 +29,7 @@ streams:
       - "The delta import is built on lastModStartDate / lastModEndDate, src/cpe/connector.py:140, src/cpe/connector.py:285-298"
     used:
       level: 2
-      level_description: "Incremental: full elements changed after a date can be listed, without missing updates"
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
       capabilities:
         lookup_by_id:
           present: false
@@ -53,7 +53,7 @@ streams:
         one CPE by its id.
     available:
       level: 2
-      level_description: "Incremental: full elements changed after a date can be listed, without missing updates"
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
       capabilities:
         lookup_by_id:
           present: true

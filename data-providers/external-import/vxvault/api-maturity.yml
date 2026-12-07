@@ -23,7 +23,7 @@ streams:
       - "each entry is a bare URL line with no date, version or other field (src/connector/connector.py:79-100); nothing tells whether the list is append-only or a rolling window from which entries are removed"
     used:
       level: 0
-      level_description: "None: the source can neither return one element by its id nor list what changed after a date"
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
       capabilities:
         lookup_by_id: {present: false, ref: null}
         incremental_full: {present: false, filter_on: null, ref: null}
@@ -37,7 +37,7 @@ streams:
         No per-entry lookup, no state kept. Flat file re-downloaded in full: level 0.
     available:
       level: 0
-      level_description: "None: the source can neither return one element by its id nor list what changed after a date"
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
       capabilities:
         lookup_by_id: {present: false, ref: null}
         incremental_full: {present: false, filter_on: null, ref: null}

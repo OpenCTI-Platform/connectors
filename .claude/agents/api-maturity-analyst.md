@@ -79,20 +79,20 @@ Grade each stream with the **highest** level whose conditions are met:
 
 | level | name | condition | typical sources |
 |---|---|---|---|
-| 0 | none | none of the levels below | flat file re-downloaded in full, dump, partitioned files without ids, destructive queue |
-| 1 | addressable | one main artefact can be fetched **by its id** | report detail API without a date filter, S3 GetObject |
-| 2 | incremental | **full** main artefacts changed after a date can be listed, with a **complete filter** (lookup by id not required) | NVD CVE API on `lastModStartDate`, TAXII `added_after` on immutable objects |
-| 3 | id feed + lookup | **ids** of main artefacts changed after a date can be listed, with a **complete filter**, **and** each one can be fetched by its id | list ids `updated_since` + `GET /objects/{id}` |
+| 0 | bulk data | none of the levels below | flat file re-downloaded in full, dump, partitioned files without ids, destructive queue |
+| 1 | retrieve single elements | one main artefact can be fetched **by its id** | report detail API without a date filter, S3 GetObject |
+| 2 | retrieve full elements updated after a given date | **full** main artefacts changed after a date can be listed, with a **complete filter** (lookup by id not required) | NVD CVE API on `lastModStartDate`, TAXII `added_after` on immutable objects |
+| 3 | retrieve only ids of elements updated after a given date | **ids** of main artefacts changed after a date can be listed, with a **complete filter**, **and** each one can be fetched by its id | list ids `updated_since` + `GET /objects/{id}` |
 
 Next to every `level` in the file, write its `level_description`, with
 exactly this text:
 
 | level | level_description |
 |---|---|
-| 0 | `"None: the source can neither return one element by its id nor list what changed after a date"` |
-| 1 | `"Addressable: one element can be fetched by its id, but changes after a date cannot be listed"` |
-| 2 | `"Incremental: full elements changed after a date can be listed, without missing updates"` |
-| 3 | `"Id feed + lookup: ids changed after a date can be listed without missing updates, and each element fetched by its id"` |
+| 0 | `"Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"` |
+| 1 | `"Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"` |
+| 2 | `"Retrieve full elements updated after a given date: no update is missed, lookup by id not required"` |
+| 3 | `"Retrieve only ids of elements updated after a given date: no update is missed, and each element is then fetched by its id"` |
 
 These descriptions, and the levels in more detail for human readers, are in
 `data-providers/api-maturity-levels.md`, which every file references in
@@ -279,7 +279,7 @@ streams:
       - "payload field last_modified, read at src/report/importer.py:88"
     used:
       level: 1
-      level_description: "Addressable: one element can be fetched by its id, but changes after a date cannot be listed"
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
       capabilities:
         lookup_by_id:
           present: true
@@ -300,7 +300,7 @@ streams:
         by its id (src/client.py:52): level 1.
     available:
       level: 3
-      level_description: "Id feed + lookup: ids changed after a date can be listed without missing updates, and each element fetched by its id"
+      level_description: "Retrieve only ids of elements updated after a given date: no update is missed, and each element is then fetched by its id"
       capabilities:
         lookup_by_id:
           present: true
@@ -344,7 +344,7 @@ streams:
     mutability_evidence: []
     used:
       level: 0
-      level_description: "None: the source can neither return one element by its id nor list what changed after a date"
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
       capabilities:
         lookup_by_id: {present: false, ref: null}
         incremental_full: {present: false, filter_on: null, ref: null}
@@ -355,7 +355,7 @@ streams:
         lookup, no date filter.
     available:
       level: 0
-      level_description: "None: the source can neither return one element by its id nor list what changed after a date"
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
       capabilities:
         lookup_by_id: {present: false, ref: null}
         incremental_full: {present: false, filter_on: null, ref: null}

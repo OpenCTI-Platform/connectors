@@ -25,7 +25,7 @@ streams:
       - "ALIENVAULT_FILTER_INDICATORS drops indicators created before the cursor in re-listed pulses, i.e. pulses gain indicators after publication, src/alienvault/importer.py:120-136"
     used:
       level: 2
-      level_description: "Incremental: full elements changed after a date can be listed, without missing updates"
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
       capabilities:
         lookup_by_id:
           present: false
@@ -49,7 +49,7 @@ streams:
         src/alienvault/models.py:41,49). No lookup by id is called: level 2.
     available:
       level: 2
-      level_description: "Incremental: full elements changed after a date can be listed, without missing updates"
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
       capabilities:
         lookup_by_id:
           present: true
