@@ -18,6 +18,7 @@ def test_settings_should_accept_minimal_input():
     settings = _settings(
         {
             "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+            "connector": {"live_stream_id": "stream-id"},
             "cyble_vision_writeback": {
                 "api_token": "test-api-token",
                 "import_user_ids": "import-user-id",
@@ -28,19 +29,23 @@ def test_settings_should_accept_minimal_input():
     assert isinstance(settings.connector, BaseConfigModel)
     assert settings.connector.id == "db8442d4-2e03-4bcb-9d9c-7c119d50df61"
     assert settings.connector.scope == ["Incident"]
-    assert settings.connector.live_stream_id == "live"
+    assert settings.connector.live_stream_id == "stream-id"
     assert settings.connector.live_stream_listen_delete is False
     assert settings.connector.live_stream_recover is False
     cfg = settings.cyble_vision_writeback
     assert cfg.api_token.get_secret_value() == "test-api-token"
-    assert cfg.import_user_ids == ["import-user-id"]
+    assert cfg.import_user_id_set == {"import-user-id"}
 
 
 def test_settings_should_honour_configured_connector_identity():
     settings = _settings(
         {
             "opencti": {"url": "http://localhost:8080", "token": "test-token"},
-            "connector": {"id": "my-connector-id", "name": "My Writeback"},
+            "connector": {
+                "id": "my-connector-id",
+                "name": "My Writeback",
+                "live_stream_id": "stream-id",
+            },
             "cyble_vision_writeback": {
                 "api_token": "test-api-token",
                 "import_user_ids": "import-user-id",
@@ -59,7 +64,10 @@ def test_live_stream_recover_reaches_the_helper(recover, expected):
     settings = _settings(
         {
             "opencti": {"url": "http://localhost:8080", "token": "test-token"},
-            "connector": {"live_stream_recover": recover},
+            "connector": {
+                "live_stream_id": "stream-id",
+                "live_stream_recover": recover,
+            },
             "cyble_vision_writeback": {
                 "api_token": "test-api-token",
                 "import_user_ids": "import-user-id",
@@ -78,6 +86,18 @@ def test_live_stream_recover_reaches_the_helper(recover, expected):
         pytest.param(
             {
                 "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+                "cyble_vision_writeback": {
+                    "api_token": "test-api-token",
+                    "import_user_ids": "import-user-id",
+                },
+            },
+            "live_stream_id",
+            id="missing_live_stream_id",
+        ),
+        pytest.param(
+            {
+                "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+                "connector": {"live_stream_id": "stream-id"},
                 "cyble_vision_writeback": {},
             },
             "cyble_vision_writeback.api_token",
@@ -86,10 +106,23 @@ def test_live_stream_recover_reaches_the_helper(recover, expected):
         pytest.param(
             {
                 "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+                "connector": {"live_stream_id": "stream-id"},
                 "cyble_vision_writeback": {"api_token": "test-api-token"},
             },
             "cyble_vision_writeback.import_user_ids",
             id="missing_import_user_ids",
+        ),
+        pytest.param(
+            {
+                "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+                "connector": {"live_stream_id": "stream-id"},
+                "cyble_vision_writeback": {
+                    "api_token": "test-api-token",
+                    "import_user_ids": " , ",
+                },
+            },
+            "cyble_vision_writeback.import_user_ids",
+            id="blank_import_user_ids",
         ),
     ],
 )
@@ -99,3 +132,18 @@ def test_settings_should_raise_when_invalid_input(settings_dict, field_name):
 
     assert "Error validating configuration" in str(err.value)
     assert field_name in str(err.value.__cause__)
+
+
+def test_import_user_ids_are_split_on_commas():
+    settings = _settings(
+        {
+            "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+            "connector": {"live_stream_id": "stream-id"},
+            "cyble_vision_writeback": {
+                "api_token": "test-api-token",
+                "import_user_ids": "user-a, user-b,,",
+            },
+        }
+    )
+
+    assert settings.cyble_vision_writeback.import_user_id_set == {"user-a", "user-b"}

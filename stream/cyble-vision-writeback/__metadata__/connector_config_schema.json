@@ -49,8 +49,7 @@
       "type": "string"
     },
     "CONNECTOR_LIVE_STREAM_ID": {
-      "default": "live",
-      "description": "ID of the live stream to listen to. 'live' is the global stream; a stream filtered on Incidents labelled 'cyble' reduces traffic.",
+      "description": "ID of the live stream to listen to, created in Data sharing \u2192 Live streams. A stream filtered on entity type Incident and label 'cyble' keeps traffic low; 'live' listens to the global stream.",
       "type": "string"
     },
     "CONNECTOR_LIVE_STREAM_LISTEN_DELETE": {
@@ -94,18 +93,16 @@
       "writeOnly": true
     },
     "CYBLE_VISION_WRITEBACK_IMPORT_USER_IDS": {
-      "default": [],
-      "description": "ID(s) of the OpenCTI user the Cyble Vision import connector runs as (required). Only Incidents created by this user are written back, and changes made by this user are never echoed back to Vision.",
-      "items": {
-        "type": "string"
-      },
-      "type": "array"
+      "description": "ID of the OpenCTI user the Cyble Vision import connector runs as (comma-separated if several). Only Incidents created by this user are written back, and changes made by this user are never echoed back to Vision.",
+      "type": "string"
     }
   },
   "required": [
     "OPENCTI_URL",
     "OPENCTI_TOKEN",
-    "CYBLE_VISION_WRITEBACK_API_TOKEN"
+    "CONNECTOR_LIVE_STREAM_ID",
+    "CYBLE_VISION_WRITEBACK_API_TOKEN",
+    "CYBLE_VISION_WRITEBACK_IMPORT_USER_IDS"
   ],
   "additionalProperties": true
 }
