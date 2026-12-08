@@ -1,9 +1,12 @@
 import sys
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock, create_autospec
 
 import pytest
 from connectors_sdk import ErrorStore
+from pycti import OpenCTIConnectorHelper
+from pycti.connector.opencti_connector_helper import ConnectorInfo
+from pycti.utils.opencti_logger import logger
 
 src_dir = str(Path(__file__).parent.parent.joinpath("src").absolute())
 if src_dir not in sys.path:
@@ -12,10 +15,33 @@ if src_dir not in sys.path:
 
 @pytest.fixture(autouse=True)
 def empty_error_store():
-    """Give each test an empty ``ErrorStore``: it is shared by the whole process."""
-    ErrorStore().clear()
+    """Give each test an empty, recording ``ErrorStore``: the whole process shares it.
+
+    The errors are kept only while the store is recording, as during a run.
+    """
+    ErrorStore().start_recording()
     yield ErrorStore()
-    ErrorStore().clear()
+    ErrorStore().stop_recording()
+
+
+@pytest.fixture
+def run_through_pycti():
+    """Return a function that runs a callback once, as pycti's schedule_iso does.
+
+    The function returns the errors that pycti reports to OpenCTI for this run, so
+    the tests check the real contract between report_connector_errors and pycti.
+    """
+
+    def run(callback) -> list[dict]:
+        pycti_logger = create_autospec(logger("ERROR")("test-connector"), instance=True)
+        pycti_helper = MagicMock(
+            connector_info=ConnectorInfo(logger=pycti_logger),
+            connector_logger=pycti_logger,
+        )
+        OpenCTIConnectorHelper._run_and_collect_errors(pycti_helper, callback)
+        return pycti_helper.connector_info.errors
+
+    return run
 
 
 def _secret(value):

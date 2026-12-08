@@ -1,13 +1,11 @@
 import sys
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Optional
 
 import stix2
 from connectors_sdk import (
-    ConnectorError,
-    ErrorStore,
     OctiUnreachableError,
-    UnknownError,
+    report_connector_errors,
 )
 from pycti import Identity as pyctiIdentity
 from pycti import MarkingDefinition, OpenCTIConnectorHelper
@@ -44,34 +42,15 @@ class TeamT5Connector:
             self.client, helper, config, self.author, self.tlp_ref
         )
 
-    @staticmethod
-    def _return_run_error_list(
-        run_error: Optional[ConnectorError] = None,
-    ) -> list[dict[str, Any]]:
-        """Return the errors of the run in the pycti format.
-
-        :param run_error: The error that stopped the run, if any.
-        :return: The errors recorded in the ErrorStore during the run, in the order
-            they were recorded, then the error that stopped the run, if any. It
-            comes last because pycti keeps one error per code, the last one: an
-            earlier error with the same code must not replace it.
-        """
-        errors = list(ErrorStore().get_errors())
-        if run_error is not None:
-            errors.append(run_error)
-        return [error.convert_to_pycti_format() for error in errors]
-
     def _close_work_in_error(self, work_id: Optional[str], err: Exception) -> None:
         """Close the Work left open by a failed run, marking it ``in_error``.
 
         Without it, a crash mid-run leaves the Work stuck in the "running" state in
-        the OpenCTI UI. The close call is itself guarded so that a platform
-        partition that caused the original failure cannot also crash the error
-        handler: its failure is recorded in the ErrorStore as an
-        ``OctiUnreachableError``.
+        the OpenCTI UI.
 
         :param work_id: The id of the Work left open, or ``None`` if none is open.
         :param err: The error that stopped the run.
+        :raises OctiUnreachableError: The Work cannot be closed.
         """
         if work_id is None:
             return
@@ -82,27 +61,17 @@ class TeamT5Connector:
                 in_error=True,
             )
         except Exception as close_err:  # noqa: BLE001
-            ErrorStore().record_error(
-                OctiUnreachableError(
-                    f"Failed to mark work {work_id} as in_error: {close_err}"
-                )
-            )
-            self.helper.connector_logger.error(
-                "[CONNECTOR] Failed to mark work as in_error",
-                meta={"work_id": work_id, "error": str(close_err)},
-            )
+            raise OctiUnreachableError(
+                f"Failed to mark work {work_id} as in_error: {close_err}"
+            ) from close_err
 
-    def process_message(self) -> list[dict[str, Any]]:
+    @report_connector_errors
+    def process_message(self) -> None:
         """Run one scheduled import of TeamT5 reports and indicator bundles.
 
-        :return: The errors of the run, in the pycti format: the errors handled
-            during the run, then the error that stopped the run, if any. Empty when
-            nothing failed.
+        report_connector_errors reports to OpenCTI the errors created during the
+        run, including the error that stopped it, re-raised here.
         """
-        # A run starts with an empty store: the errors of the previous run are not
-        # reported again
-        ErrorStore().clear()
-
         self.helper.connector_logger.info(f"{self.config.connector.name}: Starting Run")
 
         # ``work_id`` is created lazily inside the handler loop (one per handler).
@@ -219,7 +188,6 @@ class TeamT5Connector:
                     f"{self.helper.connect_name} connector successfully run, storing last_run as "
                     + current_state_datetime
                 )
-            return self._return_run_error_list()
 
         except (KeyboardInterrupt, SystemExit):
             self.helper.connector_logger.info(
@@ -227,27 +195,20 @@ class TeamT5Connector:
                 meta={"connector_name": self.helper.connect_name},
             )
             sys.exit(0)
-        except ConnectorError as err:
-            # A standardized error stopped the run: it is reported as is, with
-            # its own code and criticity.
-            self.helper.connector_logger.error(
-                "[CONNECTOR] Unhandled exception during run",
-                meta={"error": str(err)},
-            )
-            self._close_work_in_error(work_id, err)
-            return self._return_run_error_list(err)
         except Exception as err:
-            # Any other exception is reported as an UnknownError. Its message
-            # names the exception type: ``str(KeyError('objects'))`` alone would
-            # only say ``'objects'``.
             self.helper.connector_logger.error(
-                "[CONNECTOR] Unhandled exception during run",
+                "Unexpected error during the run",
                 meta={"error": str(err)},
             )
-            self._close_work_in_error(work_id, err)
-            unknown_error = UnknownError(f"{type(err).__name__}: {err}")
-            unknown_error.__cause__ = err
-            return self._return_run_error_list(unknown_error)
+            # A platform partition that caused the failure must not also hide it
+            try:
+                self._close_work_in_error(work_id, err)
+            except OctiUnreachableError as close_err:
+                self.helper.connector_logger.warning(
+                    "Error while marking the work as in_error",
+                    meta={"work_id": work_id, "error": str(close_err)},
+                )
+            raise
 
     def _create_tlp_marking(self, level: str) -> stix2.MarkingDefinition:
         """

@@ -20,11 +20,9 @@ from unittest.mock import MagicMock, Mock, patch
 import pytest
 from connectors_sdk import (
     Criticity,
-    ErrorStore,
-    ProviderApiAuthenticationError,
+    OctiUnreachableError,
     ProviderApiRateLimitError,
     ProviderApiServerError,
-    ProviderApiTimeoutError,
 )
 from teamt5_connector.connector import TeamT5Connector
 
@@ -226,8 +224,8 @@ class TestProcessMessageCursorAdvance:
         assert new_state["last_run"] == "2026-05-22T11:00:00"
 
 
-def _run(connector):
-    """Run ``process_message`` with the same frozen clock as the tests above."""
+def _call(connector):
+    """Call ``process_message`` with the same frozen clock as the tests above."""
     with patch("teamt5_connector.connector.datetime") as fake_datetime:
         fake_datetime.now.return_value = SimpleNamespace(
             isoformat=lambda timespec=None: "2026-05-22T11:00:00"
@@ -239,49 +237,12 @@ def _run(connector):
         return connector.process_message()
 
 
-class TestReturnRunErrorList:
-    def test_no_error_returns_empty_list(self):
-        assert TeamT5Connector._return_run_error_list() == []
+def _run(connector, run_through_pycti):
+    """Run ``process_message`` once as pycti does, with the frozen clock above.
 
-    def test_recorded_errors_come_first_then_run_error(self, empty_error_store):
-        empty_error_store.record_error(ProviderApiServerError("page 1"))
-        empty_error_store.record_error(ProviderApiTimeoutError("page 2"))
-
-        errors = TeamT5Connector._return_run_error_list(
-            ProviderApiAuthenticationError("token")
-        )
-
-        assert errors == [
-            {
-                "code": "api.server",
-                "message": "page 1",
-                "criticity": int(Criticity.ERROR),
-            },
-            {
-                "code": "api.timeout",
-                "message": "page 2",
-                "criticity": int(Criticity.ERROR),
-            },
-            {
-                "code": "api.authentication",
-                "message": "token",
-                "criticity": int(Criticity.CRITICAL),
-            },
-        ]
-
-    def test_run_error_wins_over_a_recorded_error_with_the_same_code(
-        self, empty_error_store
-    ):
-        """pycti keeps one error per code, the last one: the error that stopped
-        the run must be the one kept."""
-        empty_error_store.record_error(ProviderApiTimeoutError("page 3 timed out"))
-
-        errors = TeamT5Connector._return_run_error_list(
-            ProviderApiTimeoutError("token request timed out")
-        )
-
-        kept = {error["code"]: error for error in errors}
-        assert kept["api.timeout"]["message"] == "token request timed out"
+    Returns the errors that pycti reports to OpenCTI for the run.
+    """
+    return run_through_pycti(lambda: _call(connector))
 
 
 class TestCloseWorkInError:
@@ -303,73 +264,76 @@ class TestCloseWorkInError:
         )
         assert empty_error_store.get_errors() == []
 
-    def test_failure_to_close_is_recorded_as_octi_unreachable(self, empty_error_store):
+    def test_failure_to_close_raises_octi_unreachable(self, empty_error_store):
         connector, helper, _, _ = _make_connector()
-        helper.api.work.to_processed.side_effect = ConnectionError("platform down")
+        cause = ConnectionError("platform down")
+        helper.api.work.to_processed.side_effect = cause
 
-        connector._close_work_in_error("work--abc", RuntimeError("boom"))
+        with pytest.raises(OctiUnreachableError) as raised:
+            connector._close_work_in_error("work--abc", RuntimeError("boom"))
 
-        errors = empty_error_store.get_errors()
-        assert [type(error).code for error in errors] == ["octi.unreachable"]
-        assert "work--abc" in str(errors[0])
-        assert "platform down" in str(errors[0])
-        helper.connector_logger.error.assert_called_once()
+        assert "work--abc" in str(raised.value)
+        assert "platform down" in str(raised.value)
+        assert raised.value.__cause__ is cause
+        assert empty_error_store.get_errors() == [raised.value]
+        # The method only raises: it logs nothing
+        assert helper.connector_logger.method_calls == []
 
 
 class TestProcessMessageReturnsErrors:
     """``process_message`` returns the errors of the run to pycti."""
 
-    def test_clean_run_returns_empty_list(self):
+    def test_clean_run_returns_empty_list(self, run_through_pycti):
         connector, _, _, _ = _make_connector()
 
-        assert _run(connector) == []
+        assert _run(connector, run_through_pycti) == []
 
-    def test_errors_recorded_during_the_run_are_returned(self):
+    def test_errors_recorded_during_the_run_are_returned(self, run_through_pycti):
         connector, helper, report_handler, _ = _make_connector()
 
         def failed_listing(last_run_timestamp):
-            ErrorStore().record_error(ProviderApiRateLimitError("throttled"))
+            ProviderApiRateLimitError("throttled")
             return []
 
         report_handler.retrieve_bundle_references.side_effect = failed_listing
 
-        errors = _run(connector)
+        errors = _run(connector, run_through_pycti)
 
         assert [error["code"] for error in errors] == ["api.rate_limit"]
         # The flow is unchanged: a clean listing still advances the cursor
         helper.set_state.assert_called_once()
 
-    def test_standard_error_stopping_the_run_is_returned_last(self):
+    def test_standard_error_stopping_the_run_is_returned_last(self, run_through_pycti):
         connector, helper, report_handler, _ = _make_connector()
 
         def failed_run(last_run_timestamp):
-            ErrorStore().record_error(ProviderApiServerError("page 1"))
-            raise ProviderApiAuthenticationError("token rejected")
+            ProviderApiServerError("page 1")
+            raise OctiUnreachableError("platform down")
 
         report_handler.retrieve_bundle_references.side_effect = failed_run
 
-        errors = _run(connector)
+        errors = _run(connector, run_through_pycti)
 
         assert errors == [
             {
                 "code": "api.server",
-                "message": "page 1",
+                "message": "ProviderApiServerError: page 1",
                 "criticity": int(Criticity.ERROR),
             },
             {
-                "code": "api.authentication",
-                "message": "token rejected",
-                "criticity": int(Criticity.CRITICAL),
+                "code": "octi.unreachable",
+                "message": "OctiUnreachableError: platform down",
+                "criticity": int(Criticity.ERROR),
             },
         ]
         helper.set_state.assert_not_called()
         helper.connector_logger.error.assert_called_once()
 
-    def test_unexpected_exception_is_returned_as_unknown(self):
+    def test_unexpected_exception_is_returned_as_unknown(self, run_through_pycti):
         connector, helper, report_handler, _ = _make_connector()
         report_handler.retrieve_bundle_references.side_effect = RuntimeError("boom")
 
-        errors = _run(connector)
+        errors = _run(connector, run_through_pycti)
 
         assert errors == [
             {
@@ -380,30 +344,34 @@ class TestProcessMessageReturnsErrors:
         ]
         helper.set_state.assert_not_called()
 
-    def test_unknown_error_names_the_exception_type(self):
+    def test_unknown_error_names_the_exception_type(self, run_through_pycti):
         """``str(KeyError('objects'))`` alone would only say ``'objects'``."""
         connector, _, report_handler, _ = _make_connector()
         cause = KeyError("objects")
         report_handler.retrieve_bundle_references.side_effect = cause
 
-        errors = _run(connector)
+        errors = _run(connector, run_through_pycti)
 
         assert errors[0]["message"] == "KeyError: 'objects'"
 
-    def test_errors_of_the_previous_run_are_not_returned_again(self, empty_error_store):
+    def test_errors_of_the_previous_run_are_not_returned_again(
+        self, empty_error_store, run_through_pycti
+    ):
         connector, _, _, _ = _make_connector()
-        empty_error_store.record_error(ProviderApiServerError("previous run"))
+        ProviderApiServerError("previous run")
 
-        assert _run(connector) == []
+        assert _run(connector, run_through_pycti) == []
 
-    def test_failure_to_close_work_is_returned_before_the_run_error(self):
+    def test_failure_to_close_work_is_returned_before_the_run_error(
+        self, run_through_pycti
+    ):
         connector, helper, report_handler, _ = _make_connector(
             retrieved_refs=[{"stix_url": "https://example.com/bundle"}]
         )
         report_handler.push_objects.side_effect = RuntimeError("push failed")
         helper.api.work.to_processed.side_effect = ConnectionError("platform down")
 
-        errors = _run(connector)
+        errors = _run(connector, run_through_pycti)
 
         assert [error["code"] for error in errors] == [
             "octi.unreachable",
@@ -413,11 +381,11 @@ class TestProcessMessageReturnsErrors:
             "work--abc", "Unhandled exception: push failed", in_error=True
         )
 
-    def test_stopping_the_connector_reports_nothing(self):
+    def test_stopping_the_connector_reports_nothing(self, run_through_pycti):
         connector, _, report_handler, _ = _make_connector()
         report_handler.retrieve_bundle_references.side_effect = KeyboardInterrupt
 
         with pytest.raises(SystemExit) as info:
-            _run(connector)
+            _call(connector)
 
         assert info.value.code == 0
