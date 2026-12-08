@@ -5,6 +5,7 @@ from typing import Optional
 import stix2
 from connectors_sdk import (
     OctiUnreachableError,
+    ProviderApiError,
     report_connector_errors,
 )
 from pycti import Identity as pyctiIdentity
@@ -102,7 +103,7 @@ class TeamT5Connector:
                 )
 
             # ``last_run`` is only advanced when every handler completes
-            # without partial failure (no listing aborted on a failed page
+            # without partial failure (no failed listing
             # AND every retrieved bundle was successfully pushed). Holding
             # the cursor at its previous value on partial failure lets the
             # next scheduled run retry the unprocessed tail — advancing
@@ -117,14 +118,29 @@ class TeamT5Connector:
                 self.helper.connector_logger.info(
                     f"Retrieving {handler.name} references from after: {datetime.fromtimestamp(last_run_timestamp)}"
                 )
-                retrieved_bundle_refs = handler.retrieve_bundle_references(
-                    last_run_timestamp
-                )
-
-                if handler.aborted:
-                    # Listing aborted on a failed page — the listing did
-                    # not complete, so the cursor stays where it is.
+                # The references of the pages retrieved before a failure are kept
+                retrieved_bundle_refs = []
+                listing_failed = False
+                try:
+                    for bundle_ref in handler.retrieve_bundle_references(
+                        last_run_timestamp
+                    ):
+                        retrieved_bundle_refs.append(bundle_ref)
+                except ProviderApiError as err:
+                    # The client already retried the failed request (see
+                    # ``RetryingAdapter``): a listing that still fails did not
+                    # complete, so the cursor stays where it is — advancing it
+                    # would silently skip every bundle that was published after
+                    # ``last_run`` but before the page that failed. The
+                    # references retrieved so far are still pushed, and the next
+                    # handler still runs.
+                    self.helper.connector_logger.warning(
+                        "Error while retrieving the listing, going on with what was "
+                        "retrieved",
+                        meta={"handler": handler.name, "error": str(err)},
+                    )
                     had_partial_failure = True
+                    listing_failed = True
 
                 if retrieved_bundle_refs:
 
@@ -149,24 +165,7 @@ class TeamT5Connector:
                         had_partial_failure = True
                     work_id = None
 
-                elif handler.aborted:
-                    # Distinct log line when the listing bailed out on a
-                    # page that failed after the client's retries —
-                    # the run actually FAILED to retrieve the upstream
-                    # listing and the next scheduled cycle will retry,
-                    # so logging "No new ... found" here would lie to
-                    # the operator about why no objects were imported.
-                    # ``had_partial_failure`` is already set above when
-                    # the abort flag flipped, so the cursor is also held
-                    # at its previous value.
-                    self.helper.connector_logger.warning(
-                        f"{handler.name} retrieval aborted on a failed page; "
-                        f"no objects were imported and "
-                        f"last_run will be held at its previous value so "
-                        f"the next scheduled run retries."
-                    )
-
-                else:
+                elif not listing_failed:
                     self.helper.connector_logger.info(f"No new {handler.name}s found")
 
             current_state = self.helper.get_state() or {}

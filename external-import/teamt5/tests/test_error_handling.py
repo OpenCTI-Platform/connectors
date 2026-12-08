@@ -106,7 +106,6 @@ def _mock_handler(handler_class):
     creates in ``__init__`` set explicitly, since ``spec`` cannot see them."""
     handler = MagicMock(spec=handler_class)
     handler.name = handler_class.name
-    handler.aborted = False
     handler.partial_push = False
     handler.retrieve_bundle_references.return_value = []
     return handler
@@ -298,13 +297,12 @@ REF_1 = {"id": "1", "created_at": 0, "stix_url": "https://example.org/1.stix"}
 REF_2 = {"id": "2", "created_at": 0, "stix_url": "https://example.org/2.stix"}
 
 
-def _handler_outcome(refs=(), pushed=None, aborted=False, partial_push=False):
+def _handler_outcome(refs=(), pushed=None, partial_push=False):
     """What a mocked handler does in a run: the references it retrieves, how many
-    bundles it pushes (all of them by default), and its failure flags."""
+    bundles it pushes (all of them by default), and its failure flag."""
     return SimpleNamespace(
         refs=list(refs),
         pushed=len(refs) if pushed is None else pushed,
-        aborted=aborted,
         partial_push=partial_push,
     )
 
@@ -312,7 +310,6 @@ def _handler_outcome(refs=(), pushed=None, aborted=False, partial_push=False):
 def _set_outcome(handler, outcome):
     handler.retrieve_bundle_references.return_value = outcome.refs
     handler.push_objects.return_value = outcome.pushed
-    handler.aborted = outcome.aborted
     handler.partial_push = outcome.partial_push
 
 
@@ -360,20 +357,6 @@ def _set_outcome(handler, outcome):
             _handler_outcome(),
             False,
             id="partial-push",
-        ),
-        pytest.param(
-            {"last_run": LAST_RUN},
-            _handler_outcome(),
-            _handler_outcome(aborted=True),
-            False,
-            id="listing-aborted-without-references",
-        ),
-        pytest.param(
-            {"last_run": LAST_RUN},
-            _handler_outcome([REF_1], aborted=True),
-            _handler_outcome(),
-            False,
-            id="listing-aborted-with-references",
         ),
     ],
 )
@@ -443,6 +426,36 @@ def test_run_ok(
         )
     else:
         helper.set_state.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "failing_handler", ["report_handler", "indicator_bundle_handler"]
+)
+def test_failed_listing_does_not_stop_the_other_handler(
+    connector_with_mock_handler, helper, failing_handler, run_through_pycti
+):
+    connector = connector_with_mock_handler
+    helper.get_state.return_value = {"last_run": LAST_RUN}
+    handlers = [connector.report_handler, connector.indicator_bundle_handler]
+    failing = getattr(connector, failing_handler)
+    other = next(handler for handler in handlers if handler is not failing)
+    other.retrieve_bundle_references.return_value = [REF_1]
+    other.push_objects.return_value = 1
+    helper.api.work.initiate_work.return_value = "work-1"
+
+    def fail(last_run_timestamp):
+        # Raised during the run, like the client does once its retries are exhausted
+        raise ProviderApiServerError("Listing failed")
+
+    failing.retrieve_bundle_references.side_effect = fail
+
+    errors = run_through_pycti(connector.process_message)
+
+    # The error is reported once, and the other handler imported its references
+    assert [error["code"] for error in errors] == ["api.server"]
+    other.push_objects.assert_called_once_with("work-1", [REF_1])
+    # The cursor is held: the next run retries the failed listing
+    helper.set_state.assert_not_called()
 
 
 @pytest.mark.parametrize(

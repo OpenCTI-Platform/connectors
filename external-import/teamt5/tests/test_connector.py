@@ -3,15 +3,14 @@
 Pins the cursor-advance / log-branch contract on
 ``TeamT5Connector.process_message``:
 
-* a clean run (no aborted handler, no partial push) advances the
+* a clean run (no failed listing, no partial push) advances the
   persisted ``last_run`` state;
-* a partial-failure run (any handler aborted OR partial push) holds
+* a partial-failure run (any failed listing OR partial push) holds
   ``last_run`` at the previous value so the next scheduled run
   retries the unprocessed window;
-* an aborted handler with no retrieved refs logs an explicit
-  retry-warning rather than the misleading "No new ... found"
-  info line — pins the Copilot review thread on
-  ``connector.py:122``.
+* a failed listing logs an explicit warning rather than the misleading
+  "No new ... found" info line, and the next handler still runs — pins
+  the Copilot review thread on ``connector.py:122``.
 """
 
 from types import SimpleNamespace
@@ -27,7 +26,7 @@ from connectors_sdk import (
 from teamt5_connector.connector import TeamT5Connector
 
 
-def _make_connector(handler_aborted=False, retrieved_refs=None):
+def _make_connector(listing_fails=False, retrieved_refs=None):
     """Build a connector with stub handlers we can drive deterministically.
 
     The connector's ``__init__`` instantiates ``Teamt5Client`` (which
@@ -55,14 +54,17 @@ def _make_connector(handler_aborted=False, retrieved_refs=None):
 
     report_handler = MagicMock()
     report_handler.name = "Report"
-    report_handler.aborted = handler_aborted
     report_handler.partial_push = False
     report_handler.retrieve_bundle_references.return_value = retrieved_refs or []
+    if listing_fails:
+        # The client raises when a request still fails after its retries
+        report_handler.retrieve_bundle_references.side_effect = ProviderApiServerError(
+            "Report listing failed"
+        )
     report_handler.push_objects.return_value = 0
 
     indicator_handler = MagicMock()
     indicator_handler.name = "Indicator Bundle"
-    indicator_handler.aborted = False
     indicator_handler.partial_push = False
     indicator_handler.retrieve_bundle_references.return_value = []
     indicator_handler.push_objects.return_value = 0
@@ -73,18 +75,16 @@ def _make_connector(handler_aborted=False, retrieved_refs=None):
 
 
 class TestProcessMessageNoNewItemsLogBranching:
-    """The empty-listing log branches on ``handler.aborted``.
+    """The empty-listing log differs from the failed-listing log.
 
     Pins the Copilot review thread on ``connector.py:122``: the
     previous shape always logged "No new <handler>s found" when the
     listing returned no refs, even when the listing actually FAILED
-    after ``_MAX_PAGE_FAILURES`` consecutive failed pages. That was
-    misleading — the run did not "find no new items", it failed to
-    retrieve them — and it hid the actionable retry-on-next-cycle
-    behaviour from the operator. The new branch logs a dedicated
-    warning when ``handler.aborted`` is True, surfacing the
-    failure, the held-cursor consequence, and the retry-on-next-cycle
-    contract together.
+    after a failed page. That was misleading — the run did not "find
+    no new items", it failed to retrieve them — and it hid the
+    actionable retry-on-next-cycle behaviour from the operator. A
+    failed listing now logs a dedicated warning and the run goes on
+    with the next handler.
     """
 
     def test_logs_no_new_items_when_listing_truly_empty(self):
@@ -92,9 +92,7 @@ class TestProcessMessageNoNewItemsLogBranching:
         # not read by this test (it asserts against the helper's log
         # calls instead). Discard the slot with ``_`` to keep flake8
         # F841 happy.
-        connector, helper, _, _ = _make_connector(
-            handler_aborted=False, retrieved_refs=[]
-        )
+        connector, helper, _, _ = _make_connector(retrieved_refs=[])
 
         with patch("teamt5_connector.connector.datetime") as fake_datetime:
             fake_datetime.now.return_value = SimpleNamespace(
@@ -127,14 +125,13 @@ class TestProcessMessageNoNewItemsLogBranching:
             )
         ]
         assert not any(
-            "Report retrieval aborted" in (msg or "") for msg in warning_messages
-        ), f"unexpected aborted warning on clean run: {warning_messages}"
+            "Error while retrieving the listing" in (msg or "")
+            for msg in warning_messages
+        ), f"unexpected listing warning on clean run: {warning_messages}"
 
-    def test_logs_aborted_warning_when_handler_aborted_with_no_refs(self):
+    def test_logs_a_warning_when_a_listing_fails(self):
         # Same ``_`` discard as the sibling clean-run test above.
-        connector, helper, _, _ = _make_connector(
-            handler_aborted=True, retrieved_refs=[]
-        )
+        connector, helper, _, _ = _make_connector(listing_fails=True, retrieved_refs=[])
 
         with patch("teamt5_connector.connector.datetime") as fake_datetime:
             fake_datetime.now.return_value = SimpleNamespace(
@@ -146,7 +143,7 @@ class TestProcessMessageNoNewItemsLogBranching:
             fake_datetime.fromtimestamp = lambda ts: f"<{ts}>"
             connector.process_message()
 
-        # The dedicated aborted-warning fired and the misleading "No
+        # The dedicated warning fired and the misleading "No
         # new ... found" did NOT.
         warning_messages = [
             args[0] if args else kwargs.get("msg")
@@ -155,9 +152,10 @@ class TestProcessMessageNoNewItemsLogBranching:
                 for call in helper.connector_logger.warning.call_args_list
             )
         ]
-        assert any(
-            "Report retrieval aborted" in (msg or "") for msg in warning_messages
-        ), f"expected aborted-retrieval warning; got: {warning_messages}"
+        assert (
+            "Error while retrieving the listing, going on with what was retrieved"
+            in warning_messages
+        ), f"expected listing warning; got: {warning_messages}"
 
         info_messages = [
             args[0] if args else kwargs.get("msg")
@@ -169,7 +167,7 @@ class TestProcessMessageNoNewItemsLogBranching:
         assert not any(
             "No new Reports found" in (msg or "") for msg in info_messages
         ), (
-            "must NOT log 'No new Reports found' when the handler aborted; "
+            "must NOT log 'No new Reports found' when the listing failed; "
             f"got: {info_messages}"
         )
 
@@ -177,17 +175,15 @@ class TestProcessMessageNoNewItemsLogBranching:
 class TestProcessMessageCursorAdvance:
     """The persisted ``last_run`` cursor only advances on a clean run.
 
-    A handler that aborted (or pushed only some of its refs) must
+    A handler whose listing failed (or that pushed only some of its refs) must
     leave ``last_run`` at the previous value so the next scheduled
     cycle retries the unprocessed window. Otherwise the connector
     silently skips every TeamT5 item between the frozen cursor and
     the failed bundle.
     """
 
-    def test_aborted_handler_holds_cursor(self):
-        connector, helper, _, _ = _make_connector(
-            handler_aborted=True, retrieved_refs=[]
-        )
+    def test_failed_listing_holds_cursor(self):
+        connector, helper, _, _ = _make_connector(listing_fails=True, retrieved_refs=[])
 
         with patch("teamt5_connector.connector.datetime") as fake_datetime:
             fake_datetime.now.return_value = SimpleNamespace(
@@ -199,15 +195,53 @@ class TestProcessMessageCursorAdvance:
             fake_datetime.fromtimestamp = lambda ts: f"<{ts}>"
             connector.process_message()
 
-        # ``set_state`` is what advances the cursor; the aborted run
-        # must skip that call entirely so the previous ``last_run``
+        # ``set_state`` is what advances the cursor; a run with a failed
+        # listing must skip that call entirely so the previous ``last_run``
         # value persists.
         helper.set_state.assert_not_called()
 
-    def test_clean_run_advances_cursor(self):
-        connector, helper, _, _ = _make_connector(
-            handler_aborted=False, retrieved_refs=[]
+    def test_references_retrieved_before_a_failed_page_are_pushed(
+        self, run_through_pycti
+    ):
+        connector, helper, report_handler, _ = _make_connector()
+
+        def references_then_failure(last_run_timestamp):
+            yield {"id": "1"}
+            # Raised during the run, like the client does once its retries are exhausted
+            raise ProviderApiServerError("Report listing failed")
+
+        report_handler.retrieve_bundle_references.side_effect = references_then_failure
+
+        errors = _run(connector, run_through_pycti)
+
+        # The reference of the page that was retrieved goes to OpenCTI...
+        report_handler.push_objects.assert_called_once_with("work--abc", [{"id": "1"}])
+        # ...the listing error is reported...
+        assert [error["code"] for error in errors] == ["api.server"]
+        # ...and the cursor is held, as the listing did not complete
+        helper.set_state.assert_not_called()
+
+    def test_failed_listing_does_not_stop_the_next_handler(self):
+        connector, helper, _, indicator_handler = _make_connector(listing_fails=True)
+
+        with patch("teamt5_connector.connector.datetime") as fake_datetime:
+            fake_datetime.now.return_value = SimpleNamespace(
+                isoformat=lambda timespec=None: "2026-05-22T11:00:00"
+            )
+            fake_datetime.fromisoformat = lambda s: SimpleNamespace(
+                timestamp=lambda: 1700000000.0
+            )
+            fake_datetime.fromtimestamp = lambda ts: f"<{ts}>"
+            connector.process_message()
+
+        indicator_handler.retrieve_bundle_references.assert_called_once()
+        helper.connector_logger.warning.assert_any_call(
+            "Error while retrieving the listing, going on with what was retrieved",
+            meta={"handler": "Report", "error": "Report listing failed"},
         )
+
+    def test_clean_run_advances_cursor(self):
+        connector, helper, _, _ = _make_connector(retrieved_refs=[])
 
         with patch("teamt5_connector.connector.datetime") as fake_datetime:
             fake_datetime.now.return_value = SimpleNamespace(
