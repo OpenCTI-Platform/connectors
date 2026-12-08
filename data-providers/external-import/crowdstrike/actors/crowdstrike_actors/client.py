@@ -6,7 +6,7 @@ CrowdStrikeAPIError. FalconPy does not raise on HTTP errors: it returns
 """
 
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any
 
 from falconpy import Intel
 
@@ -21,16 +21,6 @@ class CrowdStrikeAPIError(Exception):
         self.operation = operation
         self.status_code = status_code
         self.message = message
-
-
-class IntelService(Protocol):
-    """The FalconPy Intel methods the client uses (a fake in unit tests)."""
-
-    def query_actor_ids(self, **kwargs: Any) -> Any: ...
-
-    def get_actor_entities(self, **kwargs: Any) -> Any: ...
-
-    def query_mitre_attacks(self, **kwargs: Any) -> Any: ...
 
 
 @dataclass(frozen=True)
@@ -74,7 +64,10 @@ def _resources(operation: str, body: dict[str, Any]) -> list[Any]:
 
 
 class CrowdStrikeActorsClient:
-    def __init__(self, intel: IntelService) -> None:
+    def __init__(self, intel: Any) -> None:
+        """``intel`` is a FalconPy ``Intel`` instance, or a fake in unit tests.
+
+        Its responses are untyped envelopes, checked by ``_body``."""
         self.intel = intel
 
     @classmethod
