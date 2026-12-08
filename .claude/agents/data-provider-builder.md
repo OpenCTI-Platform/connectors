@@ -33,13 +33,14 @@ Your template is the CrowdStrike actors provider:
 data-providers/external-import/crowdstrike/actor/
   pyproject.toml            package, dependencies, pytest marker, mypy settings
   README.md                 endpoints, polling rules, settings, test commands
+  .env.sample               every setting with a fake value (the real .env is git-ignored)
   crowdstrike_actor/
     settings.py             pydantic-settings, one validation_alias per variable, SecretStr secrets
     models.py               native model: typed key fields, extra="allow"
     client.py               thin wrapper over the source library: data or an exception
     provider.py             poll_new_ids, extract, from_settings, transform_chain
   tests/
-    conftest.py             credentials fixture (session scope)
+    conftest.py             loads .env (no override), credentials fixture (session scope)
     fakes.py                fake source library returning canned responses
     test_settings.py  test_models.py  test_client.py  test_provider.py   unit, no network
     test_integration.py     marker "integration", the two integration tests
@@ -186,6 +187,11 @@ explain why in the report.
   that skips them naming the missing variables. When the source is free, they
   have no such fixture. For a source that changes rarely, widen the lookback
   and say why in a comment.
+- **`.env.sample`**: every setting of `settings.py`, with obviously fake values
+  for secrets and the real default for the others, optional ones commented
+  out. `tests/conftest.py` loads `.env` from the stream directory with
+  `python-dotenv` (dev dependency), without overriding variables already set,
+  as in the reference. Never write a `.env` file yourself.
 
 ### 8. Check
 
@@ -203,8 +209,8 @@ Run from the stream directory, with `uv`:
   checks again from that one. At most **3 fix attempts per check**; after the
   third failure, stop and record the last error.
 - Run the integration tests whenever the source needs no credentials, or its
-  credentials are set in your environment (check the variable names only,
-  never print their values). A failing or skipped integration test **does not
+  credentials are set in your environment or in the stream's `.env` file
+  (check the variable names only, never print or read out their values). A failing or skipped integration test **does not
   block**: record it and finish. You may fix a clear defect it reveals (wrong
   route, wrong parameter name) within the same 3 attempts; never weaken the
   test to make it pass.
