@@ -22,14 +22,16 @@ can answer:
 "Every" matters: new elements **and** elements updated after they were first
 published (a report revised, an indicator revoked, a CVSS score changed).
 
-The most mature sources go one step further:
+The most mature sources also answer:
 
-> **Give me only the ids of the elements that changed after date D, so I can
-> retrieve them separately.**
+> **Give me this one element, from its id.**
 
-This is the highest level of maturity because it gives a better separation
-of concerns and better retries: I know exactly what I can download, and I
-can handle errors and retry at the element level.
+With both, the connector can find the ids of what changed after D, then
+fetch each element on its own: a better separation of concerns and better
+retries, at the element level. This is the highest level, and the one a
+`StixDataProvider` needs. Whether the listing returns the ids only or the
+full elements does not change the level, only the cost: listing full
+elements to read their ids downloads each element twice.
 
 ## The levels at a glance
 
@@ -38,10 +40,17 @@ can handle errors and retry at the element level.
 | 0 | bulk data | Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date |
 | 1 | retrieve single elements | Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed |
 | 2 | retrieve full elements updated after a given date | Retrieve full elements updated after a given date: no update is missed, lookup by id not required |
-| 3 | retrieve only ids of elements updated after a given date and retrieve elements by ids | Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed |
+| 3 | retrieve elements by id and find the ids of elements updated after a given date | Retrieve elements by id and find the ids of elements updated after a given date: no update is missed, a StixDataProvider can be implemented |
 
 The level is the **highest** one whose conditions are met. Level 2 does not
 require level 1: a listing that returns full elements already gives the data.
+
+**Older analyses.** Level 3 used to require a listing of ids only. An
+`api-maturity.yml` written before that rule changed may grade level 2 a
+stream that lists full elements and has a lookup by id, which is level 3
+now. Such files have no `lookup_id_field` and no
+`need_to_poll_full_payload_to_get_ids`; re-grade the stream before relying on
+its level.
 
 ## Level 0: bulk data
 
@@ -87,7 +96,9 @@ key, `ListObjectsV2` has no date filter).
 ## Level 2: retrieve full elements updated after a given date
 
 **Meaning.** The source lists the **full** elements changed after a date,
-usually page by page, and that date filter does not miss updates.
+usually page by page, and that date filter does not miss updates, but one
+element cannot be fetched again by an id found in the listing (otherwise the
+stream is level 3).
 
 **What it allows.** Each run asks "everything changed since my last run" and
 gets the data directly. The connector only has to remember the date of its
@@ -96,30 +107,51 @@ last run (the cursor).
 **How to recognize it.**
 `GET /cves?lastModStartDate=2026-12-01T00:00:00Z` returning full records.
 
-**Typical sources.** NVD CVE/CPE APIs (`lastModStartDate`), AlienVault OTX
-pulses (`modified_since`), CrowdStrike actors and reports
-(`last_modified_date`).
+**Typical sources.** Sources whose listing is the only way to read an
+element: a changes feed filtered on the update date with no per-element
+endpoint. Many sources that also offer a lookup by id (NVD, AlienVault OTX,
+CrowdStrike actors and reports) are level 3, see below.
 
-## Level 3: retrieve only ids of elements updated after a given date and retrieve elements by ids
+## Level 3: retrieve elements by id and find the ids of elements updated after a given date
 
-**Meaning.** The source lists only the **ids** of the elements changed after
-a date (without missing updates), **and** returns each element from its id.
-Both are needed: a source that lists ids but cannot return an element by its
-id is de facto level 2 at most, since the data can then only come with the
-listing itself.
+**Meaning.** Two questions, both answered yes:
 
-**What it allows.** Separating two concerns: a cheap listing of what
-changed, then one fetch per element, which can be retried, parallelized or
-replayed one element at a time. The data providers design described in
-`README.md` follows from this level: it splits "which ids changed" from
-"fetch this id" because the most mature sources already work that way.
+1. **Can one element be fetched by an id?** Whatever that id is: the record
+   id, a slug, a name, a hash. Only the source decides which value its lookup
+   takes.
+2. **Can the elements changed after a date be listed, without missing
+   updates, and does each listed result carry that id?** The listing may
+   return the ids only, a trimmed payload or the full elements: what matters
+   is that the id the lookup takes can be read from every result.
+
+A source that lists ids but cannot return an element by its id is level 2 at
+most, since the data can then only come with the listing itself. A source with
+both a listing and a lookup, whose listed results do not carry the value the
+lookup takes, is level 2 at most too.
+
+**What it allows.** A `StixDataProvider` can be implemented: `poll_new_ids`
+reads the ids from the listing, `extract` fetches one element by its id. The
+two concerns are separated, so each element can be retried, parallelized or
+replayed on its own. The data providers design described in `README.md`
+follows from this level.
 
 **How to recognize it.**
-`GET /queries/vulnerabilities?filter=updated_timestamp:>'2026-12-01'` returns
-ids, then `GET /entities/vulnerabilities?ids=a,b,c` returns the elements.
+- Ids only: `GET /queries/vulnerabilities?filter=updated_timestamp:>'2026-12-01'`
+  returns ids, then `GET /entities/vulnerabilities?ids=a,b,c` returns the
+  elements.
+- Full elements: `GET /collections?filter=collection_type:report
+  last_modification_date:2026-12-01+` returns full reports, each with its
+  `id`, then `GET /collections/{id}` returns one report.
+
+**What it costs.** When the listing returns full elements, the poll downloads
+each element only to read its id, and `extract` downloads it again: twice the
+data, and one more call per element when the lookup takes one id at a time.
+The qualifier `need_to_poll_full_payload_to_get_ids` records this cost (see
+"Qualifiers"). Listing ids only is cheaper, but it does not change the level.
 
 **Typical sources.** CrowdStrike vulnerabilities (`QueryVulnerabilities` +
-`GetVulnerabilities`).
+`GetVulnerabilities`, ids only), Google Threat Intelligence collections
+(`GET /collections` + `GET /collections/{id}`, full elements).
 
 ## The complete filter
 
@@ -199,6 +231,7 @@ Facts recorded next to the level, which do not change it:
 | `change_detection` | for downloaded files: how to tell the file changed without downloading it again, as offered by the source (`available`) and as used by the connector (`used`). See "Change detection" below |
 | `result_cap` | a maximum number of results per query |
 | `max_lookback` | how far back the date filter can go (e.g. 120 days) |
+| `need_to_poll_full_payload_to_get_ids` | level 3 only: `true` when the ids changed after D can only be found by listing full elements, so each element is downloaded twice (once in the poll, once in `extract`); `false` when the listing returns ids only, or a documented parameter trims it to a few fields; `unknown` when such a parameter is not confirmed (seen only in an example); `null` below level 3 |
 
 ### Change detection
 
@@ -232,7 +265,10 @@ streams:
       level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
     available:
       level: 3
-      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: ..."
+      level_description: "Retrieve elements by id and find the ids of elements updated after a given date: ..."
+      lookup_id_field:           # level 3 only: field of a listed result holding the value the lookup takes
+        field: id
+        ref: "https://docs.example.com/api#list-reports"
     gap: |                       # how to go from used to available
       ...
 summary:
