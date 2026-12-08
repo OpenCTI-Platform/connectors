@@ -172,6 +172,45 @@ mostly assembling it around the `StixDataProvider` contract.
 
 Those paths are of course not exclusive.
 
+### The AI-assisted pipeline
+
+Path 2 runs as three Claude Code agents (`.claude/agents/`), each run once per
+connector or per stream, each writing only its own output:
+
+```
+external-import/<connector>/
+   |
+   v
+data-source-analyst   --> data-providers/external-import/<connector>/datasource.yml
+   |                       how the source is reached: client, auth, endpoints, licensing
+   v
+api-maturity-analyst  --> data-providers/external-import/<connector>/api-maturity.yml
+   |                       per stream, levels 0-3 (see api-maturity-levels.md), used and available
+   v
+data-provider-builder --> data-providers/external-import/<connector>/<stream>/
+                           a provider package (poll_new_ids + extract), its tests,
+                           and build-report.yml with the result of every check
+```
+
+`data-provider-builder` only takes streams rated **available 3** (ids changed
+after a date can be listed, and each element fetched by id). It replicates the
+reference provider [`external-import/crowdstrike/actor/`](external-import/crowdstrike/actor/),
+then installs the package in its own environment, type checks it, runs its unit
+tests and, when the source is free or its credentials are set in the stream's
+`.env`, its two integration tests (poll some ids, extract one). A failing
+integration test is recorded in `build-report.yml`, it does not block.
+
+Each provider is a package with its own `pyproject.toml`, tested from its
+directory:
+
+```shell
+cd external-import/<connector>/<stream>
+cp .env.sample .env          # only for sources that need credentials
+uv sync
+uv run pytest -m "not integration"
+uv run pytest -m integration -rs
+```
+
 ## Testing strategy
 
 How a provider is tested depends on how it was created:
