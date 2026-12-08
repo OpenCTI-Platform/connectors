@@ -44,13 +44,13 @@ See [Behavior](#behavior) for more details.
 
 Configuration parameters can be provided in either **`config.yml`** file, **`.env`** file or directly as **environment variables** (e.g. from **`docker-compose.yml`** for Docker deployments).
 
-Priority: **YAML > .env > environment > defaults**.
+Priority: **environment > YAML or .env > defaults**. Environment variables override the values of `config.yml` or `.env`.
 
 ### Configuration variables
 
 Find all the configuration variables available here: [Connector Configurations](./__metadata__)
 
-⚠️ Please be aware that `CONNECTOR_DURATION_PERIOD` default value takes precedence over `FLASHPOINT_INTERVAL` default value if none of them are set.
+⚠️ `FLASHPOINT_INTERVAL` (in minutes) is deprecated: use `CONNECTOR_DURATION_PERIOD` instead. When both are set, `CONNECTOR_DURATION_PERIOD` is used.
 
 ## Deployment
 
