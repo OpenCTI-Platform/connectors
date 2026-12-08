@@ -77,6 +77,7 @@ class GoogleDTMConnector:
             since_date=since_date,
             alert_severity=self.config.google_dtm.alert_severity,
             alert_type=self.config.google_dtm.alert_type,
+            monitor_ids=self.config.google_dtm.monitor_ids,
         )
 
         self.helper.connector_logger.info(
