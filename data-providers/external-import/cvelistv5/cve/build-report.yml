@@ -1,0 +1,100 @@
+schema_version: 1
+connector: cvelistv5
+stream: cve
+eligible: true
+eligibility_reason: "available level 3"
+api_maturity: {used: 3, available: 3}
+package: cvelistv5_cve
+client_library: "GitPython==3.2.1 (connector pins GitPython~=3.1, src/requirements.txt:3)"
+credentials: []
+endpoints:
+  poll:
+    method: "GIT FETCH (smart HTTP) + local git rev-list + git diff"
+    url: "https://github.com/CVEProject/cvelistV5.git (CVELISTV5_REPO_URL)"
+    filter: >-
+      git fetch [--shallow-since=<since - 1 day>] origin +refs/heads/main:refs/remotes/origin/main;
+      base = git rev-list -1 --before=<since, ISO 8601 UTC> refs/remotes/origin/main;
+      git diff --name-only --no-renames --diff-filter=d <base> refs/remotes/origin/main -- cves/
+      (commit date; empty tree as base when no commit before since)
+    sort: "git diff output, sorted on the path (cves/<year>/<NNxxx>/<CVE id>.json), i.e. on the CVE id"
+    paging: none
+    page_size: null
+    ref: "https://github.com/CVEProject/cvelistV5 (README: clone, then pull; git history); external-import/cvelistv5/src/git_handler.py:69,114-133"
+  extract:
+    - method: "GIT SHOW (local clone, blob fetched on demand from the partial-clone remote)"
+      url: "refs/remotes/origin/main:cves/{year}/{NNxxx}/{cve_id}.json"
+      role: record
+      ref: "external-import/cvelistv5/src/cve_processor.py:44"
+checks:
+  install:     {result: passed}
+  import:      {result: passed}
+  type_check:  {result: passed, detail: "mypy strict, no issues in 5 source files"}
+  unit_tests:  {result: passed, detail: "50 passed"}
+  integration: {result: passed, detail: "2 passed in 13 s (partial shallow clone of about 30 MB, 30-day poll, extract of the first id)"}
+attempts: 0
+deviations_from_reference:
+  - >-
+    The source is a git repository, not an HTTP API: the client wraps GitPython (the
+    library the connector uses) instead of FalconPy, and Cvelistv5APIError carries the
+    git exit status as status_code (0 for an unexpected output of a successful command,
+    where the reference uses 200).
+  - >-
+    The clone is partial and shallow (--depth 1 --filter=blob:none --no-checkout, then
+    fetch --shallow-since=<cursor - 1 day>) instead of the connector's full 8 GB clone
+    with a checked-out working tree; records are read with git show at
+    refs/remotes/origin/<branch>, so a blob is downloaded only when its record is
+    extracted. An existing full clone in CVELISTV5_LOCAL_PATH also works (no
+    --shallow-since is sent to a non-shallow clone).
+  - >-
+    The changed ids come from one git diff between the last commit before the cursor and
+    the fetched branch, instead of the connector's walk over every commit since last_run
+    with commit.stats: same set (files whose content changed after the date), cheaper,
+    and deletions excluded (--diff-filter=d) since they cannot be extracted.
+  - >-
+    No paging, hence no page loop, no sort parameter and no "empty page stops" or "error
+    on a later page" case; the unit tests cover instead a large single answer, the
+    fetch error and an error after the fetch.
+  - >-
+    No secret: no SecretStr field, no credentials fixture in conftest.py, and the
+    settings tests check that an invalid value names its variable and that no field is
+    a secret, instead of the missing-secret and masking tests.
+  - >-
+    The native id is a property (CveRecord.id = cveMetadata.cveId) since the record
+    nests it; containers (cna, adp) are kept as a plain object for the transform.
+    No enrichment call exists for this stream.
+  - >-
+    Extra settings kept from the connector: CVELISTV5_REPO_URL, CVELISTV5_REPO_BRANCH,
+    CVELISTV5_LOCAL_PATH and CVELISTV5_HISTORY_START_YEAR (a scope on the year of the
+    CVE id, validated >= 1999 instead of the connector's silent fallback to 2024).
+    CVELISTV5_IMPORT_HISTORY is dropped: the first run follows the provider rule
+    (CVELISTV5_CVE_START_DATE, else 30 days back).
+  - >-
+    from_settings clones the repository when CVELISTV5_LOCAL_PATH is missing or empty
+    (network I/O at construction, a few seconds); the integration tests use a temporary
+    directory unless CVELISTV5_LOCAL_PATH is set.
+  - >-
+    tests/fakes.py fakes the GitPython Repo class (clone_from, open) and its git command
+    proxy (rev_parse, fetch, rev_list, diff, show); errors are the real GitCommandError.
+open_questions:
+  - >-
+    The filter compares commit dates (rev-list --before), as the connector does: a commit
+    dated before the cursor but pushed after it would be missed beyond the 5-minute
+    overlap. A commit SHA cursor (git diff <last_sha>..origin/<branch>) would remove that
+    risk; it was not used because the qualifiers give cursor_kind: date.
+  - >-
+    The base is found with rev-list -1 --before on the branch; this assumes the linear,
+    bot-written history of cvelistV5 (no merge commits with older parents was observed,
+    but not checked over the whole history).
+  - >-
+    HISTORY_MARGIN (1 day) assumes at least one commit in the day before the cursor (the
+    repository commits about every 7 minutes); otherwise the poll returns every record of
+    the branch (a superset, never a gap).
+  - >-
+    git fetch --shallow-since also shortens the local history on later polls; concurrent
+    use of one local clone by several processes was not considered.
+  - >-
+    REJECTED records are returned like any other changed record (the connector skips them
+    in its processor); deleted record files are not reported. Should they revoke the
+    imported vulnerability?
+  - >-
+    Terms of use of the CVE records (CVE Program) are not stated in the connector.
