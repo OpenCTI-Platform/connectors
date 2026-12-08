@@ -21,6 +21,7 @@
   "subscription_link": null,
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/opencsam",
   "manager_supported": false,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-opencsam",
   "container_type": "EXTERNAL_IMPORT"

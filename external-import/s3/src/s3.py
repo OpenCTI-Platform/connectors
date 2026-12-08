@@ -4,12 +4,12 @@ import datetime
 import heapq
 import json
 import re
-import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import ClassVar
 
 import boto3
 import stix2
+from connectors_sdk import ConnectorError
 from connectors_sdk.models.enums import TLPLevel
 from pycti import (
     CourseOfAction,
@@ -24,6 +24,7 @@ from pycti import (
     Vulnerability,
     resolve_aliases_field,
 )
+from s3_errors import s3_request
 from settings import ConnectorSettings
 
 mapped_keys = [
@@ -234,13 +235,12 @@ class S3Connector:
         self.s3_delete_after_import = self.config.s3.delete_after_import
         self.s3_no_split_bundles = self.config.s3.no_split_bundles
         self.s3_bucket_prefixes = self.config.s3.bucket_prefixes
+        # Work of the current run not yet marked as processed, closed in error when
+        # the run fails
+        self.open_work_id = None
 
         # Create the identity
-        self.identity = None
-        if self.s3_author is not None:
-            self.identity = self.helper.api.identity.create(
-                type="Organization", name=self.s3_author
-            )
+        self.identity = self._create_author_identity()
 
         self.s3_client = boto3.client(
             "s3",
@@ -254,12 +254,15 @@ class S3Connector:
         return self.config.connector.duration_period.total_seconds()
 
     @staticmethod
-    def generate_note_ids(obj, note_type):
+    def generate_note_ids(obj, note_type, platform_created=None):
         """
         Return the STIX ID of a Title, Analysis or History note of `obj`, and its aliases.
 
         Notes are matched on this ID while their content changes from one version to
         the next, so it only depends on the vulnerability, never on the platform state:
+        - it derives from the `created` of the file, never from the one the platform
+          holds, which other sources set too (the CVE connector sets the NVD
+          publication date)
         - CVE notes are keyed on the ACTI UUID
         - other notes are also keyed on the vulnerability name, so that entries sharing
           an ACTI UUID keep their own notes
@@ -271,20 +274,31 @@ class S3Connector:
         entries sharing an ACTI UUID would collapse their notes into one. A name
         identifies a single vulnerability, so at most one entry claims that alias.
 
+        Versions 7.261016.0 to 7.261026.0 derived the ID from the older of the two
+        `created` dates (the platform string when they are equal). The ID they gave is
+        sent as an alias too, so the notes they created are updated in place.
+
         :param obj: The vulnerability the note belongs to
         :param note_type: "Title", "Analysis" or "History"
+        :param platform_created: The `created` the platform holds for `obj`, if any
         :return: The note STIX ID and the list of its alias STIX IDs
         """
         acti_uuid = obj["x_acti_uuid"]
         obj_name = obj.get("name", "")
-        uuid_note_id = Note.generate_id(obj["created"], f"{acti_uuid} - {note_type}")
+        note_aliases = []
         if obj_name.startswith("CVE-"):
-            return uuid_note_id, []
-        name_note_id = Note.generate_id(
-            obj["created"], f"{acti_uuid} - {obj_name} - {note_type}"
-        )
-        note_aliases = [uuid_note_id] if obj_name == acti_uuid else []
-        return name_note_id, note_aliases
+            note_key = f"{acti_uuid} - {note_type}"
+        else:
+            note_key = f"{acti_uuid} - {obj_name} - {note_type}"
+            if obj_name == acti_uuid:
+                note_aliases.append(
+                    Note.generate_id(obj["created"], f"{acti_uuid} - {note_type}")
+                )
+        if platform_created:
+            superseded_created = oldest_timestamp(platform_created, obj["created"])
+            if superseded_created != obj["created"]:
+                note_aliases.append(Note.generate_id(superseded_created, note_key))
+        return Note.generate_id(obj["created"], note_key), note_aliases
 
     @staticmethod
     def generate_standard_id(obj):
@@ -438,12 +452,12 @@ class S3Connector:
         are not generated: their IDs do not change between versions, so they would
         overwrite the newer notes.
 
-        A newer vulnerability takes the `created` the platform holds when it is older
-        than its own: the platform keeps the oldest creation date anyway, and the IDs
-        of the notes derive from it, so the notes of every run are the same notes.
-
         Args:
             bundles: Parsed STIX bundles of the run. Objects are updated in place.
+
+        Returns:
+            dict: standard ID -> `created` held by the platform, for the vulnerabilities
+                found in the platform with one (see `generate_note_ids`)
         """
         received = {}
         for data in bundles:
@@ -456,21 +470,21 @@ class S3Connector:
                     standard_id = Vulnerability.generate_id(obj["name"])
                     received.setdefault(standard_id, []).append(obj)
         if not received:
-            return
+            return {}
 
         platform_versions = self.fetch_platform_versions(list(received))
+        platform_created = {}
         outdated = 0
         for standard_id, objs in received.items():
             platform_version = platform_versions.get(standard_id)
             if not platform_version:
                 continue
+            if platform_version.get("created"):
+                platform_created[standard_id] = platform_version["created"]
             platform_modified = platform_version.get("x_opencti_modified_at")
-            platform_created = platform_version.get("created")
+            if not platform_modified:
+                continue
             for obj in objs:
-                if platform_created and obj.get("created"):
-                    obj["created"] = oldest_timestamp(platform_created, obj["created"])
-                if not platform_modified:
-                    continue
                 try:
                     is_outdated = parse_stix_timestamp(
                         platform_modified
@@ -496,6 +510,7 @@ class S3Connector:
             "Vulnerabilities checked against the platform",
             {"checked": len(received), "outdated_copies": outdated},
         )
+        return platform_created
 
     @staticmethod
     def rewrite_stix_ids(objects):
@@ -562,7 +577,9 @@ class S3Connector:
             )
             return None
 
-    def fix_bundle(self, bundle, file_name=None, original_content=None):
+    def fix_bundle(
+        self, bundle, file_name=None, original_content=None, platform_created=None
+    ):
         """
         Process and fix a STIX bundle.
 
@@ -570,6 +587,8 @@ class S3Connector:
             bundle: The STIX bundle, parsed (dict) or as content (bytes or string)
             file_name: Original S3 file name (used for x_opencti_files attachment)
             original_content: Original file content as bytes (used for x_opencti_files attachment)
+            platform_created: Vulnerability standard ID -> `created` held by the
+                platform, as returned by `supersede_outdated_vulnerabilities`
 
         Returns:
             str: JSON string of the STIX bundle, or None if nothing to process
@@ -706,9 +725,19 @@ class S3Connector:
             if "x_description" in obj:
                 obj["x_opencti_description"] = obj["x_description"]
 
+            obj_platform_created = (
+                platform_created.get(Vulnerability.generate_id(obj["name"]))
+                if platform_created
+                and obj.get("type") == "vulnerability"
+                and obj.get("name")
+                else None
+            )
+
             # Title Note
             if obj.get("x_title", None) and obj.get("x_acti_uuid", None):
-                note_id, note_aliases = self.generate_note_ids(obj, "Title")
+                note_id, note_aliases = self.generate_note_ids(
+                    obj, "Title", obj_platform_created
+                )
                 note = stix2.Note(
                     id=note_id,
                     created=obj["created"],
@@ -728,7 +757,9 @@ class S3Connector:
 
             # Analysis Note
             if obj.get("x_analysis", None) and obj.get("x_acti_uuid", None):
-                note_id, note_aliases = self.generate_note_ids(obj, "Analysis")
+                note_id, note_aliases = self.generate_note_ids(
+                    obj, "Analysis", obj_platform_created
+                )
                 note = stix2.Note(
                     id=note_id,
                     created=obj["created"],
@@ -760,7 +791,9 @@ class S3Connector:
                     timestamp = (history.get("timestamp") or "").strip()
                     note_content += f"| {timestamp} | {comment} |\n"
 
-                note_id, note_aliases = self.generate_note_ids(obj, "History")
+                note_id, note_aliases = self.generate_note_ids(
+                    obj, "History", obj_platform_created
+                )
                 note = stix2.Note(
                     id=note_id,
                     created=obj["created"],
@@ -956,11 +989,12 @@ class S3Connector:
                     total += 1
                     yield listed_file
 
-        files = heapq.nsmallest(
-            MAX_FILES_PER_RUN,
-            listed_files(),
-            key=lambda f: (f["LastModified"], f["Key"]),
-        )
+        with s3_request(f"Listing the files of prefix '{prefix}'"):
+            files = heapq.nsmallest(
+                MAX_FILES_PER_RUN,
+                listed_files(),
+                key=lambda f: (f["LastModified"], f["Key"]),
+            )
         self.helper.connector_logger.info(
             "Files found in S3 prefix", {"prefix": prefix, "count": total}
         )
@@ -972,9 +1006,14 @@ class S3Connector:
         return files
 
     def download_file(self, key):
-        return self.s3_client.get_object(Bucket=self.s3_bucket_name, Key=key)[
-            "Body"
-        ].read()
+        with s3_request(f"Downloading file '{key}'"):
+            return self.s3_client.get_object(Bucket=self.s3_bucket_name, Key=key)[
+                "Body"
+            ].read()
+
+    def delete_file(self, key):
+        with s3_request(f"Deleting file '{key}'"):
+            self.s3_client.delete_object(Bucket=self.s3_bucket_name, Key=key)
 
     def get_queue_messages_number(self):
         """
@@ -1102,6 +1141,27 @@ class S3Connector:
 
     def process(self):
         """
+        Run `process_files`, the callback of the connector scheduler.
+
+        The error that stops the run is raised: pycti reports it to OpenCTI with the
+        connector's ping, with its `code` and `criticity` (`other.unknown` for an
+        error that has none), and marks the run as failed when its criticity is at
+        least `Criticity.ERROR`.
+        """
+        try:
+            self.process_files()
+        except ConnectorError as err:
+            self.close_open_work_in_error(err)
+            self.helper.connector_logger.warning(
+                "S3 run failed", {"code": err.code, "error": str(err)}
+            )
+            raise
+        except Exception as err:
+            self.close_open_work_in_error(err)
+            raise
+
+    def process_files(self):
+        """
         Process the STIX files of the S3 bucket.
 
         VERSIONING STRATEGY:
@@ -1115,9 +1175,9 @@ class S3Connector:
 
         FAIL-FAST STRATEGY:
         - Each file is deleted only after its bundle was successfully sent
-        - If ANY error occurs during processing, the connector crashes completely
+        - If ANY error occurs during processing, the run stops: the scheduler reports
+          the error to OpenCTI and the next run starts again
         - This ensures no file is ever deleted without successful processing
-        - Platform team will be alerted when the connector crashes
         """
         if self.has_pending_works():
             self.helper.connector_logger.info(
@@ -1158,7 +1218,7 @@ class S3Connector:
             if isinstance(s3_file["data"], dict)
         ]
         self.resolve_versions(bundles)
-        self.supersede_outdated_vulnerabilities(bundles)
+        platform_created = self.supersede_outdated_vulnerabilities(bundles)
 
         # Every bundle of the run is built before the first one is sent: a file that
         # cannot be processed stops the run before anything is sent or deleted
@@ -1168,6 +1228,7 @@ class S3Connector:
                     s3_file["data"],
                     file_name=s3_file["key"],
                     original_content=s3_file["content"],
+                    platform_created=platform_created,
                 )
                 if isinstance(s3_file["data"], dict)
                 else None
@@ -1197,9 +1258,10 @@ class S3Connector:
                             self.helper.connect_id, friendly_name, is_multipart=True
                         )
                         self.register_pending_work(work_id)
+                        self.open_work_id = work_id
 
                     # Send bundle to OpenCTI
-                    # If this fails, connector crashes - file is NOT deleted
+                    # If this fails, the run stops - file is NOT deleted
                     self.helper.connector_logger.info(
                         "Sending STIX bundle from file", {"file": file_key}
                     )
@@ -1215,9 +1277,7 @@ class S3Connector:
                         self.helper.connector_logger.info(
                             "Deleting processed file", {"file": file_key}
                         )
-                        self.s3_client.delete_object(
-                            Bucket=self.s3_bucket_name, Key=file_key
-                        )
+                        self.delete_file(file_key)
                         self.helper.connector_logger.info(
                             "Successfully processed and deleted file",
                             {"file": file_key},
@@ -1234,9 +1294,7 @@ class S3Connector:
                             "File has no valid STIX content, deleting",
                             {"file": file_key},
                         )
-                        self.s3_client.delete_object(
-                            Bucket=self.s3_bucket_name, Key=file_key
-                        )
+                        self.delete_file(file_key)
                     else:
                         self.helper.connector_logger.warning(
                             "File has no valid STIX content (kept in bucket for debug)",
@@ -1254,27 +1312,84 @@ class S3Connector:
                     {"prefix": prefix, "files": processed_files},
                 )
                 self.helper.api.work.to_processed(work_id, message)
+                self.open_work_id = None
             else:
                 self.helper.connector_logger.info(
                     "No valid STIX content found in S3 prefix", {"prefix": prefix}
                 )
 
+    def close_open_work_in_error(self, error):
+        """
+        Mark the work left open by a failed run as processed in error.
+
+        Without it, the work would stay in progress in OpenCTI. A multipart work still
+        completes once every bundle sent is processed, so the next run keeps waiting
+        for it (see `has_pending_works`). A failure to close it is only logged: the
+        error that stopped the run is the one reported.
+        """
+        if self.open_work_id is None:
+            return
+        work_id = self.open_work_id
+        self.open_work_id = None
+        try:
+            self.helper.api.work.to_processed(
+                work_id, f"S3 run failed: {error}", in_error=True
+            )
+        except Exception as err:
+            self.helper.connector_logger.warning(
+                "Failed to close the work of the failed run",
+                {"work_id": work_id, "error": str(err)},
+            )
+
+    def _create_author_identity(self) -> dict | None:
+        """Create (or get) the author Organization set by S3_AUTHOR.
+
+        The author is required for the objects this connector sends. When the
+        platform refuses to create it (typically a token without the
+        permission to create entities), log an explicit error and stop,
+        instead of terminating without any message.
+        """
+        if self.s3_author is None:
+            return None
+        error = None
+        try:
+            identity = self.helper.api.identity.create(
+                type="Organization", name=self.s3_author
+            )
+        except Exception as err:  # pycti raises on GraphQL errors
+            identity = None
+            error = str(err)
+        if not identity:
+            cause = error or "the platform returned no identity"
+            message = (
+                f"Unable to create the author identity in OpenCTI: {cause}. "
+                "If this is a permission error, check that the connector token "
+                "belongs to a user allowed to create entities (for example a "
+                "service account with knowledge creation rights)."
+            )
+            self.helper.connector_logger.error(
+                message, {"author": self.s3_author, "error": error}
+            )
+            raise RuntimeError(message)
+        return identity
+
     def run(self):
+        """
+        Run `process` with the standard connector scheduler.
+
+        It runs every CONNECTOR_DURATION_PERIOD, or once when CONNECTOR_RUN_AND_TERMINATE
+        is set or the period is zero. An exception raised by a run is reported to
+        OpenCTI and the next run is still scheduled.
+        """
         self.helper.connector_logger.info(
             "Starting S3 connector", {"interval_seconds": self.get_interval()}
         )
-        if self.helper.get_run_and_terminate():
-            self.process()
-            self.helper.force_ping()
-        else:
-            while True:
-                self.process()
-                time.sleep(self.get_interval())
+        self.helper.schedule_process(
+            message_callback=self.process, duration_period=self.get_interval()
+        )
 
 
 if __name__ == "__main__":
-    # FAIL-FAST: Any unhandled exception will crash the connector
-    # This ensures files are never deleted without successful processing
-    # The platform team will be alerted when the connector exits with error
+    # Errors at startup (settings, author identity) stop the connector
     s3Connector = S3Connector()
     s3Connector.run()

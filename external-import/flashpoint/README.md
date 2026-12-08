@@ -44,13 +44,13 @@ See [Behavior](#behavior) for more details.
 
 Configuration parameters can be provided in either **`config.yml`** file, **`.env`** file or directly as **environment variables** (e.g. from **`docker-compose.yml`** for Docker deployments).
 
-Priority: **YAML > .env > environment > defaults**.
+Priority: **environment > YAML or .env > defaults**. Environment variables override the values of `config.yml` or `.env`.
 
 ### Configuration variables
 
 Find all the configuration variables available here: [Connector Configurations](./__metadata__)
 
-⚠️ Please be aware that `CONNECTOR_DURATION_PERIOD` default value takes precedence over `FLASHPOINT_INTERVAL` default value if none of them are set.
+⚠️ `FLASHPOINT_INTERVAL` (in minutes) is deprecated: use `CONNECTOR_DURATION_PERIOD` instead. When both are set, `CONNECTOR_DURATION_PERIOD` is used.
 
 ## Deployment
 
@@ -231,6 +231,11 @@ graph LR
 Indicators are collected from Flashpoint Technical Intelligence API v2 endpoint `/technical-intelligence/v2/indicators`.
 The connector performs incremental ingestion using `modified_at` and maps each compatible IoC to STIX Indicators and observables in OpenCTI.
 
+Only the `type:` tags of the sightings (`type:backdoor`, `type:trojan`, ...) are imported as labels of the Indicators and observables, plus a `dga` label on the network observables that an extracted malware configuration lists under a DGA key. The other tags (`port:`, `mutex:`, `certificate:`, ...) are not sent as labels; `actor:` and `malware:` tags become Intrusion Sets and Malware instead.
+
+> **Note — Labels created by earlier versions:**
+> Earlier versions sent every sighting tag as a label. OpenCTI never removes a label when an object is updated, so these labels stay on the objects already imported. To clean them up, delete them in *Settings > Taxonomies > Labels*.
+
 > **Note — Migration from MISP-based ingestion:**  
 > Previous versions of this connector used a MISP-feed approach to ingest indicators, storing state under `misp_last_run` / `misp_last_event` keys.
 > The connector now automatically migrates: on first run after upgrade, if no `indicators_last_modified` state exists, it falls back to the legacy `misp_last_run` value to avoid re-importing all indicators from `import_start_date`.
@@ -259,6 +264,15 @@ They are not imported as STIX Indicators, since the raw JSON is not a usable det
 > IP addresses are always imported, but Domain-Name and URL observables are only created when `FLASHPOINT_IMPORT_EXTRACTED_CONFIG_DOMAINS_URLS` is set to `true` (default: `false`).
 > The endpoint lists of some families mix real C2 servers with legitimate domains (for example, the C2 list of Berbew contains `kaspersky.ru`).
 > When enabled, review the resulting `communicates-with` relationships before using them for detection or blocking.
+
+#### MITRE ATT&CK techniques
+
+When an indicator carries `mitre_attack_ids`, the connector creates the matching **Attack Patterns** and links them to the Malware family (or, when there is none, to the Intrusion Set) tagged on the indicator, with a `uses` relationship. They are not linked to the Indicator itself.
+
+> **Warning — ambiguous ownership:**  
+> The techniques in the payload are the profile of only one of the tagged families or actors, and the payload does not say which one.
+> Techniques are therefore only imported when the indicator has exactly one owner (a single Malware family, or no Malware and a single Intrusion Set).
+> With several families or actors, no Attack Pattern is created for that indicator, rather than attributing techniques to the wrong entity.
 
 #### Relevant documentation:
 

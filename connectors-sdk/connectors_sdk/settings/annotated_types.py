@@ -1,5 +1,6 @@
 """Commonly used Pydantic types with custom validation and serialization logic."""
 
+import json
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
@@ -10,6 +11,34 @@ from pydantic import (
     TypeAdapter,
     WithJsonSchema,
 )
+
+# Tokens meaning "no item". Settings are loaded with `enable_decoding=False`, so quotes
+# typed in the catalog connector form or in a docker-compose list item (`- VAR=""`)
+# reach the parser literally: an empty pair of quotes is the only way to ask for an
+# empty list there.
+_EMPTY_QUOTED_TOKENS = frozenset({'""', "''"})
+
+
+def _parse_json_string_list(value: str) -> list[str] | None:
+    """Return the items of `value` when it is a JSON array of strings, else None.
+
+    A connector deployed from a catalog may receive the default of an `array`
+    setting serialized as JSON (`["X509-Certificate"]`) instead of joined with
+    commas. Split on commas, such a value gives meaningless items (`["a"`,
+    `"b"]`), so reading it as JSON changes no meaningful comma-separated list.
+    """
+    stripped = value.strip()
+    if not (stripped.startswith("[") and stripped.endswith("]")):
+        return None
+    try:
+        parsed = json.loads(stripped)
+    except ValueError:
+        return None
+    if not isinstance(parsed, list) or not all(
+        isinstance(item, str) for item in parsed
+    ):
+        return None
+    return [item_stripped for item in parsed if (item_stripped := item.strip())]
 
 
 def parse_comma_separated_list(value: str | list[str]) -> list[str]:
@@ -24,17 +53,28 @@ def parse_comma_separated_list(value: str | list[str]) -> list[str]:
     - value: Either a string (e.g., "a,b,c") or a list[str].
 
     Returns:
-    - A list of strings. For string inputs, the string is split on commas, each
-      token is stripped of leading/trailing whitespace, and empty tokens are
-      discarded.
+    - A list of strings. A string holding a JSON array of strings (e.g.
+      '["a", "b"]') gives its items, stripped, empty items discarded. Any other
+      string is split on commas, each token is stripped of leading/trailing
+      whitespace, and empty tokens or tokens made of an empty pair of quotes
+      (`""` or `''`) are discarded.
 
     Examples:
     - "a, b ,c" -> ["a", "b", "c"]
     - "a, ,c" -> ["a", "c"]
+    - '""' -> []
+    - '["a", "b"]' -> ["a", "b"]
     - ["a", "b"] -> ["a", "b"]
     """
     if isinstance(value, str):
-        return [stripped for string in value.split(",") if (stripped := string.strip())]
+        json_items = _parse_json_string_list(value)
+        if json_items is not None:
+            return json_items
+        return [
+            stripped
+            for string in value.split(",")
+            if (stripped := string.strip()) and stripped not in _EMPTY_QUOTED_TOKENS
+        ]
     return value
 
 
@@ -42,9 +82,12 @@ ListFromString = Annotated[
     list[str],  # Final type
     BeforeValidator(parse_comma_separated_list),
     """Annotated list[str] that:
-- Validates: Accepts a comma-separated string (e.g., "a,b,c") or a list[str].
-  If a string is provided, it is split on commas, whitespace is trimmed for
-  each item, and empty items are discarded.
+- Validates: Accepts a comma-separated string (e.g., "a,b,c"), a JSON array of
+  strings (e.g., '["a","b"]', as a catalog deploy may send an array default) or
+  a list[str].
+  If a comma-separated string is provided, it is split on commas, whitespace is
+  trimmed for each item, and empty items are discarded. An empty pair of quotes (`""` or
+  `''`) counts as an empty item, so it gives an empty list.
 
 Components
 - BeforeValidator(parse_comma_separated_list): Converts input strings to list[str]

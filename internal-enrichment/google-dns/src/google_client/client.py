@@ -22,12 +22,8 @@ class GoogleDNSClient:
         params = {"name": host, "type": query_type}
         query_type_id = self.rr_types.get(query_type, 1)
 
-        try:
-            response = requests.get(self.base_url, params)
-            body = response.json()
-        except Exception as e:
-            print(e)
-            return []
+        response = requests.get(self.base_url, params)
+        body = response.json()
 
         if "Answer" in body.keys() and any(body["Answer"]):
             answers = body["Answer"]

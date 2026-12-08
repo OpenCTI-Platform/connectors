@@ -1,10 +1,12 @@
 import re
 import traceback
+from copy import deepcopy
 from typing import Dict
 
 import pycountry
 import requests
 import stix2
+from connectors_sdk import InternalEnrichmentConnector
 from pycti import (
     Location,
     OpenCTIConnectorHelper,
@@ -130,16 +132,34 @@ class IpInfoConnector:
         stix_objects.append(observable_to_country)
         return self.helper.stix2_create_bundle(stix_objects)
 
-    def _process_message(self, data: Dict):
+    def _process_message(self, data: Dict) -> str:
+        original_stix_objects = deepcopy(data["stix_objects"])
+        try:
+            bundle = self._enrich(data)
+        except Exception:
+            # A playbook waits for one bundle, even when the enrichment fails.
+            # Then pycti gets the error and reports it to OpenCTI.
+            if not data.get("event_type"):
+                self.helper.send_stix2_bundle(
+                    self.helper.stix2_create_bundle(original_stix_objects)
+                )
+            raise
+        bundles_sent = self.helper.send_stix2_bundle(bundle)
+        return f"Sent {len(bundles_sent)} stix bundle(s) for worker import"
+
+    def _enrich(self, data: Dict) -> str:
         opencti_entity = data["enrichment_entity"]
 
         # Extract TLP and validate
-        tlp = "TLP:CLEAR"
-        for marking_definition in opencti_entity["objectMarking"]:
-            if marking_definition["definition_type"] == "TLP":
-                tlp = marking_definition["definition"]
+        tlp_levels = [
+            marking_definition["definition"]
+            for marking_definition in opencti_entity["objectMarking"]
+            if marking_definition["definition_type"] == "TLP"
+        ]
 
-        if not OpenCTIConnectorHelper.check_max_tlp(tlp, self.max_tlp):
+        if not InternalEnrichmentConnector.is_entity_tlp_allowed(
+            tlp_levels, self.max_tlp
+        ):
             raise ValueError(
                 "Do not send any data, TLP of the observable is greater than MAX TLP"
             )
@@ -148,12 +168,8 @@ class IpInfoConnector:
         stix_entity = data["stix_entity"]
         stix_objects = data["stix_objects"]
         # Get the geo loc from the API
-        api_url = (
-            "https://ipinfo.io/"
-            + stix_entity["value"]
-            + "/json/?token="
-            + self.token.get_secret_value()
-        )
+        # The token goes in a header: in the URL, it would leak in the error messages
+        api_url = "https://ipinfo.io/" + stix_entity["value"] + "/json"
 
         try:
             response = requests.request(
@@ -162,6 +178,7 @@ class IpInfoConnector:
                 headers={
                     "accept": "application/json",
                     "content-type": "application/json",
+                    "authorization": "Bearer " + self.token.get_secret_value(),
                 },
                 timeout=REQUEST_TIMEOUT_SECONDS,
             )
@@ -175,21 +192,22 @@ class IpInfoConnector:
             if error_status_code == 403:
                 raise ValueError(
                     f"Invalid API Token, Error {error_status_code}. Reason: {error_reason}"
-                )
+                ) from err
             elif error_status_code == 429:
                 raise ValueError(
                     f"IpInfo Rate limit exceeded, Error {error_status_code}. Reason: {error_reason}"
-                )
+                ) from err
             else:
                 raise ValueError(
                     f"Unexpected HTTP Error {error_status_code}. Reason: {error_reason}"
-                )
+                ) from err
 
-        except requests.exceptions.RequestException:
-            raise ConnectionError("API connection error.")
+        # Before RequestException: requests' JSONDecodeError is also one
+        except requests.exceptions.JSONDecodeError as err:
+            raise ValueError(f"Invalid JSON in response: {err}") from err
 
-        except ValueError:
-            raise ValueError("Invalid JSON in response.")
+        except requests.exceptions.RequestException as err:
+            raise ConnectionError(f"API connection error: {err}") from err
 
         if "country" not in json_data:
             raise ValueError("Country not found, an error occurred")
@@ -220,7 +238,7 @@ class IpInfoConnector:
             privacy["relay"] = json_data["privacy"]["relay"]
             privacy["hosting"] = json_data["privacy"]["hosting"]
             privacy["service"] = json_data["privacy"]["service"]
-        bundle = self._generate_stix_bundle(
+        return self._generate_stix_bundle(
             stix_objects,
             stix_entity,
             country,
@@ -229,8 +247,6 @@ class IpInfoConnector:
             asn,
             privacy,
         )
-        bundles_sent = self.helper.send_stix2_bundle(bundle)
-        return f"Sent {len(bundles_sent)} stix bundle(s) for worker import"
 
     # Start the main loop
     def start(self):

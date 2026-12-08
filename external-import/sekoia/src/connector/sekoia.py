@@ -2,13 +2,12 @@ import base64
 import json
 import os
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from functools import cached_property
 from posixpath import join as urljoin
 from typing import Any, Dict, Iterable, List, Set
 
 import requests
-from dateutil.parser import ParserError, parse
 from pycti import OpenCTIConnectorHelper, OpenCTIStix2Utils, get_config_variable
 from requests import RequestException
 from src.connector.models import ConfigLoader
@@ -65,12 +64,26 @@ class SekoiaConnector(object):
 
     @cached_property
     def requested_types(self) -> str:
-        return self.helper.connect_scope
+        """Comma-separated STIX types sent to Sekoia as `match[type]`.
+
+        pycti gives the scope as a list when it comes from the settings, and as
+        the raw string when it comes from the CONNECTOR_SCOPE environment
+        variable. `requests` sends a list as repeated `match[type]` parameters,
+        which the Sekoia API answers with an empty page, so always send a string.
+        """
+        scope = self.helper.connect_scope
+        if isinstance(scope, str):
+            return scope
+        return ",".join(scope or [])
 
     def process_message(self):
         self.helper.connector_logger.info("Starting SEKOIA.IO connector")
         state = self.helper.get_state() or {}
-        cursor = state.get("last_cursor", self.generate_first_cursor())
+        cursor = (
+            state["last_cursor"]
+            if "last_cursor" in state
+            else self.generate_first_cursor()
+        )
         self.helper.connector_logger.info(f"Starting with {cursor}")
 
         friendly_name = "SEKOIA run @ " + datetime.now(timezone.utc).isoformat()
@@ -132,17 +145,17 @@ class SekoiaConnector(object):
         Generate the first cursor to interrogate the API
         so we don't start at the beginning.
         """
-        start = f"{(datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()}Z"
-        if self.start_date:
-            self.helper.connector_logger.info(
-                f"Using date provided to the connector: {self.start_date}"
-            )
-            try:
-                start = f"{parse(self.start_date).isoformat()}Z"
-            except ParserError:
-                self.helper.connector_logger.error(
-                    f"Impossible to parse the date provided: {self.start_date}. Starting from one hour ago"
-                )
+        self.helper.connector_logger.info(
+            "Using start date to build the first cursor",
+            meta={"start_date": self.start_date.isoformat()},
+        )
+        # The setting is always timezone-aware: UTC, truncated to the second, "Z" suffix
+        start = (
+            self.start_date.astimezone(timezone.utc)
+            .replace(tzinfo=None)
+            .isoformat(timespec="seconds")
+            + "Z"
+        )
 
         return base64.b64encode(start.encode("utf-8")).decode("utf-8")
 
@@ -302,12 +315,16 @@ class SekoiaConnector(object):
                 item["x_opencti_main_observable_type"] = (
                     OpenCTIStix2Utils.stix_observable_opencti_type(stix_type)
                 )
-                if item.get("revoked") is not None and item.get("revoked") is True:
-                    item["valid_until"] = item.get("modified")
                 if confidence_score is not None:
                     item["x_opencti_score"] = confidence_score
                 else:
                     item["x_opencti_score"] = item.get("confidence", None)
+                if item.get("revoked") is True:
+                    item["valid_until"] = item.get("modified")
+                    # Since OpenCTI 6.8.9, an upsert with an unchanged score keeps the
+                    # stored revoked and valid_until values, so the revocation would be
+                    # ignored. A score of 0 changes the score and lets it through.
+                    item["x_opencti_score"] = 0
 
     @staticmethod
     def _remove_confidence_from_items(items: List[Dict]):
@@ -467,7 +484,8 @@ class SekoiaConnector(object):
                 return res.content
             return res.json()
         except RequestException as ex:
-            if ex.response:
+            # A Response is falsy for 4xx/5xx statuses: compare with None
+            if ex.response is not None:
                 error = f"Request failed with status: {ex.response.status_code}"
                 self.helper.connector_logger.error(error)
             else:
