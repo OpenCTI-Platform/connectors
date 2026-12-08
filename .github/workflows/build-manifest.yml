@@ -86,11 +86,19 @@ jobs:
           merge-multiple: true
         continue-on-error: true
 
+      - name: Set up Python
+        if: steps.target.outputs.branch != ''
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+
       - name: Build global manifest
         shell: bash
         if: steps.target.outputs.branch != ''
         run: |
           set -euo pipefail
+          # Pillow, to downscale the logos embedded in the manifest.
+          pip install --quiet -r shared/tools/composer/generate_global_manifest/requirements.txt
           bash ./shared/tools/composer/generate_global_manifest/generate_global_manifest.sh
 
       # GITHUB_TOKEN cannot push to the default branch: the `filigran`
@@ -133,37 +141,44 @@ jobs:
             echo "still_head=true" >> "$GITHUB_OUTPUT"
           fi
 
-      # Commits via GitHub's GraphQL API instead of raw `git commit`, so the
-      # commit is GPG-signed by GitHub (required by this repo's branch
-      # protection) without managing signing keys in CI. No local git
-      # add/commit/push: it's a no-op when nothing was regenerated, and it
-      # re-resolves the branch head through the API so it isn't affected by
-      # non-fast-forward races from concurrent runs.
+      # Commits through the REST Git Data API instead of raw `git commit`, so
+      # the commit is signed by GitHub as the App (required by this repo's
+      # branch protection) without managing signing keys in CI. The script
+      # uploads one blob per changed file and retries every call: the former
+      # single GraphQL createCommitOnBranch call carried the whole ~20 MB
+      # manifest.json inline and regularly hit 504 Gateway Timeout. It is a
+      # no-op when nothing was regenerated, and it rebuilds the commit on the
+      # current branch head so concurrent runs don't race.
       #
-      # `file_pattern` is a space-separated pathspec passed to `git status`,
-      # scoped to the generated artifacts so the virtualenvs and temp files
-      # created by the generation scripts never enter the commit. Untracked
-      # (new) schemas and deletions are both picked up.
+      # The pathspecs are scoped to the generated artifacts so the
+      # virtualenvs and temp files created by the generation scripts never
+      # enter the commit. Untracked (new) schemas and deletions are both
+      # picked up.
       #
-      # continue-on-error: this repo's branch protection rules are currently
-      # too strict for the bot commit to always go through. That's a
-      # separate, known issue — it must not turn this whole build red; the
-      # step below just surfaces a warning instead.
+      # continue-on-error: a failed commit-back must not turn this whole build
+      # red; the step below surfaces an error annotation instead.
       - name: Commit manifest if changed
         id: commit
         if: steps.target.outputs.branch != '' && steps.freshness.outputs.still_head == 'true'
         continue-on-error: true
-        uses: planetscale/ghcommit-action@a6b150b81dca5dd027baa898604418eec9e11465 # v0.2.22
-        with:
-          commit_message: "chore(manifest): build and update manifest [skip ci]"
-          repo: ${{ github.repository }}
-          branch: ${{ steps.target.outputs.branch }}
-          file_pattern: "manifest.json */__metadata__/connector_config_schema.json */__metadata__/CONNECTOR_CONFIG_DOC.md"
+        timeout-minutes: 20
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ steps.target.outputs.branch }}
+          EXPECTED_SHA: ${{ github.sha }}
+          COMMIT_MESSAGE: "chore(manifest): build and update manifest [skip ci]"
+        run: |
+          bash .github/scripts/commit_manifest_via_api.sh \
+            manifest.json \
+            '*/__metadata__/connector_config_schema.json' \
+            '*/__metadata__/CONNECTOR_CONFIG_DOC.md'
 
       - name: Warn if manifest commit failed
         if: steps.target.outputs.branch != '' && steps.freshness.outputs.still_head == 'true' && steps.commit.outcome == 'failure'
+        env:
+          BRANCH: ${{ steps.target.outputs.branch }}
         run: |
-          echo "::error::Failed to commit the updated manifest/schemas back to '${{ steps.target.outputs.branch }}' (likely blocked by branch protection rules). This does not fail the build — investigate/commit manually if needed."
+          echo "::error::Failed to commit the updated manifest/schemas back to '${BRANCH}'. See the 'Commit manifest if changed' step log. This does not fail the build — investigate/commit manually if needed."
           exit 1

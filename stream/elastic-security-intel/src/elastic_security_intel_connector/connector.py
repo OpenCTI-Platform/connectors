@@ -10,11 +10,17 @@ import json
 from json import JSONDecodeError
 from typing import Dict, List
 
+from elastic_security_intel_connector.api_handler import (
+    ElasticApiHandler,
+    ElasticApiHandlerError,
+)
+from elastic_security_intel_connector.settings import ConnectorSettings
+from elastic_security_intel_connector.utils import (
+    FILE_HASH_TYPES_MAPPER,
+    is_observable,
+    is_stix_indicator,
+)
 from pycti import OpenCTIConnectorHelper
-
-from .api_handler import ElasticApiHandler, ElasticApiHandlerError
-from .config_variables import ConfigConnector
-from .utils import FILE_HASH_TYPES_MAPPER, is_observable, is_stix_indicator
 
 
 class ElasticSecurityIntelConnector:
@@ -30,8 +36,8 @@ class ElasticSecurityIntelConnector:
         """Initialize the connector with necessary configurations"""
 
         # Load configuration and create helper
-        self.config = ConfigConnector()
-        self.helper = OpenCTIConnectorHelper(self.config.load)
+        self.config = ConnectorSettings()
+        self.helper = OpenCTIConnectorHelper(config=self.config.to_helper_config())
         self.api = ElasticApiHandler(self.helper, self.config)
 
         # Test connection on startup (optional - log warning if fails but continue)
@@ -54,8 +60,8 @@ class ElasticSecurityIntelConnector:
         self.helper.connector_logger.info(
             "Elastic Security Intel connector initialized",
             {
-                "elastic_url": self.config.elastic_url,
-                "index_name": self.config.elastic_index_name,
+                "elastic_url": self.config.elastic_security.url,
+                "index_name": self.config.elastic_security.index_name,
             },
         )
 
@@ -180,7 +186,7 @@ class ElasticSecurityIntelConnector:
         if not observables:
             return
 
-        batch_size = self.config.batch_size
+        batch_size = self.config.elastic_security.batch_size
 
         for i in range(0, len(observables), batch_size):
             batch = observables[i : i + batch_size]
