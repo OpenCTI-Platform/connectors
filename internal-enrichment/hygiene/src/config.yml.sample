@@ -17,4 +17,3 @@ connector:
   # label_parent_name: 'hygiene_parent'
   # label_parent_color: '#fc0341'
   # enrich_subdomains: false
-  # max_workers: 100 # Number of parallel workers

@@ -1,7 +1,7 @@
 import sys
 import traceback
 
-from flashpoint_connector import ConfigLoader, FlashpointConnector
+from flashpoint_connector import ConnectorSettings, FlashpointConnector
 from pycti import OpenCTIConnectorHelper
 
 if __name__ == "__main__":
@@ -15,8 +15,8 @@ if __name__ == "__main__":
     It signals to the operating system and any calling processes that the program did not complete successfully.
     """
     try:
-        config = ConfigLoader()
-        helper = OpenCTIConnectorHelper(config.model_dump_pycti())
+        config = ConnectorSettings()
+        helper = OpenCTIConnectorHelper(config.to_helper_config())
 
         connector = FlashpointConnector(config=config, helper=helper)
         connector.run()

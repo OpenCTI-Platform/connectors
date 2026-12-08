@@ -1,0 +1,137 @@
+"""Flashpoint connector settings."""
+
+from datetime import timedelta
+from typing import Literal
+
+from connectors_sdk import (
+    BaseConfigModel,
+    BaseExternalImportConnectorConfig,
+    BaseExternalImportConnectorSettings,
+    DatetimeFromIsoString,
+    DeprecatedField,
+    ListFromString,
+)
+from pydantic import Field, SecretStr
+
+
+class FlashpointConnectorConfig(BaseExternalImportConnectorConfig):
+    """Defaults of the `connector` section for the Flashpoint connector."""
+
+    id: str = Field(
+        default="flashpoint--31419f2c-4239-4584-92fb-016b963ef01c",
+        description="A UUID v4 to identify the connector in OpenCTI.",
+    )
+    name: str = Field(default="Flashpoint", description="The name of the connector.")
+    scope: ListFromString = Field(
+        description="The scope of the connector, e.g. 'flashpoint'.",
+        default=["flashpoint"],
+    )
+    duration_period: timedelta = Field(
+        description="The period of time to await between two runs of the connector.",
+        default=timedelta(hours=1),
+    )
+
+
+def _minutes_to_duration_period(minutes: int | str | None) -> timedelta:
+    """Convert the deprecated `flashpoint.interval` (minutes) to a duration period.
+
+    Raises:
+        ValueError: When the interval is null, so that the settings validation
+            fails with a `ConfigValidationError`.
+    """
+    if minutes is None:
+        raise ValueError("flashpoint.interval must be a number of minutes")
+    return timedelta(minutes=int(minutes))
+
+
+class FlashpointConfig(BaseConfigModel):
+    """Settings specific to the Flashpoint connector."""
+
+    api_key: SecretStr = Field(description="The API key to connect to Flashpoint.")
+    import_start_date: DatetimeFromIsoString = Field(
+        description="The date from which to start importing data, as an ISO-8601 datetime (e.g. '2025-01-01T00:00:00Z') or duration relative to now (e.g. 'P30D' for 30 days ago).",
+        default="P30D",  # 30 days ago, resolved at runtime
+        validate_default=True,
+    )
+    import_reports: bool = Field(
+        description="Whether to import reports from Flashpoint or not.",
+        default=True,
+    )
+    guess_relationships_from_reports: bool = Field(
+        description="Whether to guess relationships between entities or not.",
+        default=False,
+    )
+    import_indicators: bool = Field(
+        description="Whether to import indicators of compromise (IoCs) or not.",
+        default=True,
+    )
+    import_extracted_config_domains_urls: bool = Field(
+        description=(
+            "Whether to create Domain-Name and URL observables from the network "
+            "endpoints of extracted malware configurations. Disabled by default: "
+            "these lists can mix real C2 servers with legitimate domains "
+            "(false positives)."
+        ),
+        default=False,
+    )
+    import_indicator_attack_patterns: bool = Field(
+        description=(
+            "Whether to import the MITRE ATT&CK techniques Flashpoint attaches "
+            "to indicators. They are the technique profile of the malware family "
+            "(or actor) of the indicator, so they are imported as Malware / "
+            "Intrusion-Set uses Attack-Pattern, never linked to the indicator "
+            "itself."
+        ),
+        default=True,
+    )
+    import_alerts: bool = Field(
+        description="Whether to import alert data from Flashpoint or not.",
+        default=True,
+    )
+    alert_create_related_entities: bool = Field(
+        description="Whether to create alert related Channel entity and Media-Content observable or not.",
+        default=False,
+    )
+    import_communities: bool = Field(
+        description="Whether to import community data or not.",
+        default=False,
+    )
+    communities_queries: ListFromString = Field(
+        description="List of community queries to execute.",
+        default=["cybersecurity", "cyberattack"],
+    )
+    import_ccm_alerts: bool = Field(
+        description="Whether to import Compromised Credentials Monitoring alerts or not.",
+        default=False,
+    )
+    fresh_ccm_alerts_only: bool = Field(
+        description="Whether to import only fresh Compromised Credentials Monitoring alerts or all of them.",
+        default=True,
+    )
+    indicator_tlp: Literal[
+        "TLP:CLEAR",
+        "TLP:GREEN",
+        "TLP:AMBER",
+        "TLP:AMBER+STRICT",
+        "TLP:RED",
+    ] = Field(
+        description="TLP marking applied to imported indicators.",
+        default="TLP:GREEN",
+    )
+
+    interval: int | None = DeprecatedField(
+        deprecated="Use 'CONNECTOR_DURATION_PERIOD' in the 'connector' section instead.",
+        description="The period of time to await between two runs of the connector, in minutes.",
+        new_namespace="connector",
+        new_namespaced_var="duration_period",
+        new_value_factory=_minutes_to_duration_period,
+    )
+
+
+class ConnectorSettings(BaseExternalImportConnectorSettings):
+    """Settings of the Flashpoint connector."""
+
+    connector: FlashpointConnectorConfig = Field(
+        default_factory=FlashpointConnectorConfig
+    )
+    flashpoint: FlashpointConfig = Field(default_factory=FlashpointConfig)
