@@ -76,24 +76,19 @@ def test_flush_deletes_the_work_of_an_attempt_whose_bundle_was_not_sent(
     work_manager.work_to_process.assert_called_once_with(work_id="work-2")
 
 
-def test_flush_marks_the_work_in_error_when_it_cannot_be_marked_for_processing(
+def test_flush_retries_in_a_new_work_when_the_work_cannot_be_marked_for_processing(
     batch_processor, work_manager
 ):
-    work_manager.work_to_process.side_effect = [ConnectionError("opencti"), None, None]
+    work_manager.work_to_process.side_effect = [ConnectionError("opencti"), None]
 
     with patch("utils.batch_processor.batch_processor.time.sleep"):
         batch_processor.flush()
 
-    # The bundle of work-1 was sent: the workers complete it, so it is closed in
-    # error rather than deleted.
+    # The bundle of work-1 was sent: it is neither deleted nor marked in error,
+    # process_all_remaining_works closes it at the end of the run.
     work_manager.delete_work.assert_not_called()
     assert work_manager.work_to_process.call_args_list == [
         call(work_id="work-1"),
-        call(
-            work_id="work-1",
-            error_flag=True,
-            error_message="Error processing work: Failed to mark work for processing for batch #1: opencti",
-        ),
         call(work_id="work-2"),
     ]
 

@@ -508,11 +508,9 @@ class BatchProcessor:
             self._delete_work(work_id, batch_num)
             raise
 
-        try:
-            self._mark_work_for_processing(work_id, batch_num)
-        except Exception as err:
-            self._mark_work_in_error(work_id, batch_num, err)
-            raise
+        # On failure the work stays open and process_all_remaining_works closes
+        # it at the end of the run: its bundle was sent, so it is not deleted.
+        self._mark_work_for_processing(work_id, batch_num)
 
         self._total_items_processed += len(batch_items)
         self._total_items_sent += len(batch_items)
@@ -655,36 +653,6 @@ class BatchProcessor:
         except Exception as err:
             self._logger.warning(
                 "Failed to delete work",
-                {
-                    "prefix": LOG_PREFIX,
-                    "batch_num": batch_num,
-                    "work_id": work_id,
-                    "error": str(err),
-                },
-            )
-
-    def _mark_work_in_error(
-        self, work_id: str, batch_num: int, error: Exception
-    ) -> None:
-        """Close a work in error when its bundle was sent but it cannot be marked
-        for processing.
-
-        This is best effort: the platform may be unreachable for the same reason
-        the batch failed, and the remaining works are closed at the end of the run.
-
-        Args:
-            work_id: Work ID
-            batch_num: Batch number for error context
-            error: Error that made the batch fail
-
-        """
-        try:
-            self._work_manager.work_to_process(
-                work_id=work_id, error_flag=True, error_message=str(error)
-            )
-        except Exception as err:
-            self._logger.warning(
-                "Failed to mark work in error",
                 {
                     "prefix": LOG_PREFIX,
                     "batch_num": batch_num,
