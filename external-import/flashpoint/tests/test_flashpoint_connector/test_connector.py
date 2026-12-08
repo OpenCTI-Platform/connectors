@@ -133,7 +133,7 @@ def test_send_bundle_success():
     connector = _build_connector(helper=helper)
     connector._send_bundle("work-1", '{"type":"bundle"}')
     helper.send_stix2_bundle.assert_called_once_with(
-        '{"type":"bundle"}', work_id="work-1"
+        '{"type":"bundle"}', work_id="work-1", cleanup_inconsistent_bundle=True
     )
 
 

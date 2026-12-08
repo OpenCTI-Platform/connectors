@@ -95,6 +95,7 @@ class FlashpointConnector:
             self.helper.send_stix2_bundle(
                 serialized_bundle,
                 work_id=work_id,
+                cleanup_inconsistent_bundle=True,
             )
         except Exception as ex:
             self.helper.connector_logger.error(
@@ -168,7 +169,9 @@ class FlashpointConnector:
                         result
                     )
                     bundle = self.helper.stix2_create_bundle(stix_objects)
-                    self.helper.send_stix2_bundle(bundle, work_id=work_id)
+                    self.helper.send_stix2_bundle(
+                        bundle, work_id=work_id, cleanup_inconsistent_bundle=True
+                    )
                 except Exception as err:
                     message = f"An error occurred while converting document.id: {str(result.get('id', ''))}, error: {err}"
                     self.helper.connector_logger.error(message)
@@ -517,6 +520,7 @@ class FlashpointConnector:
                     bundles_sent = self.helper.send_stix2_bundle(
                         bundle=bundle,
                         work_id=work_id,
+                        cleanup_inconsistent_bundle=True,
                     )
 
                     self.helper.connector_logger.info(
