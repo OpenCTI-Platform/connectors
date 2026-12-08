@@ -308,6 +308,36 @@ class TestCommercialImport:
         warnings = connector.helper.connector_logger.warning.call_args_list
         assert len(warnings) == 2
 
+    def test_an_item_that_cannot_be_converted_is_skipped_and_the_run_succeeds(
+        self, connector
+    ):
+        connector.spamhaus_client = FakeSpamhausClient(
+            pages=[
+                [
+                    api_ioc(id=1, ioc="not-a-hash", ioc_type="sha256_hash"),
+                    api_ioc(id=2, ioc="192.0.2.1", ioc_type="ip:port"),
+                    api_ioc(
+                        id=3,
+                        ioc="good.example.com",
+                        first_seen="2027-01-14T12:00:00Z",
+                    ),
+                ]
+            ]
+        )
+
+        assert run(connector) is True
+
+        objects = sent_bundle_objects(connector)
+        assert {o["value"] for o in objects if "value" in o} == {"good.example.com"}
+        assert all(o["type"] != "file" for o in objects)
+        warnings = connector.helper.connector_logger.warning.call_args_list
+        assert [w.kwargs["meta"]["id"] for w in warnings] == ["1", "2"]
+        stored = connector.helper.set_state.call_args.args[0]
+        assert (
+            stored["last_processed_entry"]
+            == datetime(2027, 1, 14, 12, 0, tzinfo=UTC).timestamp()
+        )
+
     def test_items_that_are_not_valid_objects_are_skipped_without_failing_the_run(
         self, connector
     ):

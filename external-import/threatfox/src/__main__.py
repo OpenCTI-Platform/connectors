@@ -264,7 +264,16 @@ class ThreatFox:
                         self.helper.log_info(f"Skipping offline IOC: {ioc.value}")
                         continue
 
-                bundle_objects.extend(self.process_row(ioc))
+                # An IOC that cannot be converted must not fail the run: the
+                # checkpoint would not move and the same IOC would fail again
+                # on every run.
+                try:
+                    bundle_objects.extend(list(self.process_row(ioc)))
+                except (ValueError, stix2.exceptions.STIXError) as err:
+                    self.helper.connector_logger.warning(
+                        "A ThreatFox IOC cannot be converted and will be ignored",
+                        meta={"id": ioc.id, "error": repr(err)},
+                    )
 
             bundle = stix2.Bundle(
                 objects=bundle_objects,
