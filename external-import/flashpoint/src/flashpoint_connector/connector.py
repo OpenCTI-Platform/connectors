@@ -97,7 +97,9 @@ class FlashpointConnector:
                 work_id=work_id,
             )
         except Exception as ex:
-            self.helper.log_error(f"An error occurred while sending STIX bundle: {ex}")
+            self.helper.connector_logger.error(
+                "An error occurred while sending STIX bundle", meta={"error": str(ex)}
+            )
 
     def _import_reports(self, start_date: datetime) -> None:
         """
@@ -285,7 +287,10 @@ class FlashpointConnector:
                     )
                     self._set_state(current_state)
             except Exception as e:
-                self.helper.log_error(str(e))
+                self.helper.connector_logger.error(
+                    "An error occurred while importing indicators",
+                    meta={"error": str(e)},
+                )
 
             skipped_indicators = (
                 self.indicator_converter_to_stix.pop_skipped_indicators()
@@ -356,8 +361,9 @@ class FlashpointConnector:
             try:
                 # common useful alert information
                 if alert.get("source", None) is None:
-                    self.helper.log_warning(
-                        "Invalid alert data format, alert doesn't contains a 'source' field, skipping it"
+                    self.helper.connector_logger.warning(
+                        "Alert without a 'source' field, skipping it",
+                        meta={"alert_id": alert.get("id")},
                     )
                     continue
 
@@ -454,8 +460,12 @@ class FlashpointConnector:
                         )
 
                     else:
-                        self.helper.log_warning(
-                            f"Unable to process alert data source format: {alert.get('source')}, skipping it"
+                        self.helper.connector_logger.warning(
+                            "Unknown alert source, skipping it",
+                            meta={
+                                "alert_id": alert.get("id"),
+                                "source": alert.get("source"),
+                            },
                         )
                         continue
 
