@@ -18,11 +18,9 @@ from connectors_sdk import (
 
 
 @pytest.fixture(autouse=True)
-def empty_error_store():
-    """ErrorStore is a singleton: each test starts and ends with an empty store."""
-    ErrorStore().clear()
-    yield
-    ErrorStore().clear()
+def recording_errors():
+    """The errors are kept only while the store is recording, as during a run."""
+    ErrorStore().start_recording()
 
 
 @pytest.fixture

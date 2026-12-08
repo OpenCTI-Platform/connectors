@@ -18,7 +18,6 @@ from botocore.exceptions import ClientError
 from botocore.response import StreamingBody
 from connectors_sdk import (
     Criticity,
-    ErrorStore,
     ProviderApiAuthenticationError,
     ProviderApiNotFoundError,
 )
@@ -29,14 +28,6 @@ from pycti import (
     OpenCTIConnectorHelper,
 )
 from pydantic import SecretStr
-
-
-@pytest.fixture(autouse=True)
-def empty_error_store():
-    """ErrorStore is a singleton: each test starts and ends with an empty store."""
-    ErrorStore().clear()
-    yield
-    ErrorStore().clear()
 
 
 @pytest.fixture
@@ -150,7 +141,9 @@ def test_connector_uses_the_mocked_dependencies(
             ProviderApiAuthenticationError("[API] Error while retrieving token"),
             {
                 "code": "api.authentication",
-                "message": "[API] Error while retrieving token",
+                "message": (
+                    "ProviderApiAuthenticationError: [API] Error while retrieving token"
+                ),
                 "criticity": int(Criticity.CRITICAL),
             },
             id="authentication-error",
@@ -159,7 +152,9 @@ def test_connector_uses_the_mocked_dependencies(
             ProviderApiNotFoundError("[API] Error while retrieving reports"),
             {
                 "code": "api.not_found",
-                "message": "[API] Error while retrieving reports",
+                "message": (
+                    "ProviderApiNotFoundError: [API] Error while retrieving reports"
+                ),
                 "criticity": int(Criticity.CRITICAL),
             },
             id="not-found-error",
@@ -168,7 +163,7 @@ def test_connector_uses_the_mocked_dependencies(
             Exception("Unexpected failure"),
             {
                 "code": "other.unknown",
-                "message": "[Exception] Unexpected failure",
+                "message": "Exception: Unexpected failure",
                 "criticity": int(Criticity.CRITICAL),
             },
             id="python-exception",
@@ -176,11 +171,16 @@ def test_connector_uses_the_mocked_dependencies(
     ],
 )
 def test_process_message_returns_the_error_raised_by_the_client(
-    connector, helper, client, exception, expected_error
+    connector,
+    helper,
+    client,
+    exception,
+    expected_error,
+    run_once,
 ):
     client.get_reports.side_effect = exception
 
-    errors = connector.process_message()
+    errors = run_once(connector)
 
     assert errors == [expected_error]
     client.get_reports.assert_called_once()
@@ -367,14 +367,20 @@ def _sent_objects(helper):
 
 
 def test_process_message_sends_the_bundle_returned_by_the_client(
-    connector, helper, client, converter_to_stix, acti_bundle, one_interval_run
+    connector,
+    helper,
+    client,
+    converter_to_stix,
+    acti_bundle,
+    one_interval_run,
+    run_once,
 ):
     client.get_reports.return_value = acti_bundle
     author = one_interval_run.author
     marking = one_interval_run.marking
     country = one_interval_run.country
 
-    errors = connector.process_message()
+    errors = run_once(connector)
 
     assert errors == []
     client.get_reports.assert_called_once()
@@ -426,6 +432,7 @@ def test_process_message_attaches_the_s3_image_of_the_report(
     s3_client,
     acti_bundle_with_s3_image,
     one_interval_run,
+    run_once,
 ):
     client.get_reports.return_value = acti_bundle_with_s3_image
     png = base64.b64decode(PNG_BASE64)
@@ -439,7 +446,7 @@ def test_process_message_attaches_the_s3_image_of_the_report(
         },
     ]
 
-    errors = connector.process_message()
+    errors = run_once(connector)
 
     assert errors == []
     assert s3_client.get_object.call_args_list == [
@@ -467,10 +474,11 @@ def test_process_message_attaches_the_base64_image_of_the_report(
     s3_client,
     acti_bundle_with_base64_image,
     one_interval_run,
+    run_once,
 ):
     client.get_reports.return_value = acti_bundle_with_base64_image
 
-    errors = connector.process_message()
+    errors = run_once(connector)
 
     assert errors == []
     s3_client.get_object.assert_not_called()
@@ -496,13 +504,14 @@ def test_process_message_reports_a_warning_when_the_s3_image_is_not_found(
     s3_client,
     acti_bundle_with_s3_image,
     one_interval_run,
+    run_once,
 ):
     client.get_reports.return_value = acti_bundle_with_s3_image
     s3_client.get_object.side_effect = ClientError(
         {"Error": {"Code": "NoSuchKey"}}, "GetObject"
     )
 
-    errors = connector.process_message()
+    errors = run_once(connector)
 
     # Each extension is tried: the missing keys are not reported one by one
     assert s3_client.get_object.call_count == 7
@@ -510,7 +519,8 @@ def test_process_message_reports_a_warning_when_the_s3_image_is_not_found(
         {
             "code": "data.not_found",
             "message": (
-                f"Image not found in S3 for any extension. Hash: {S3_IMAGE_HASH}"
+                "DataNotFoundError: Image not found in S3 for any extension. "
+                f"Hash: {S3_IMAGE_HASH}"
             ),
             "criticity": int(Criticity.WARNING),
         }
@@ -529,19 +539,20 @@ def test_process_message_reports_an_error_when_the_s3_credentials_are_rejected(
     s3_client,
     acti_bundle_with_s3_image,
     one_interval_run,
+    run_once,
 ):
     client.get_reports.return_value = acti_bundle_with_s3_image
     s3_client.get_object.side_effect = ClientError(
         {"Error": {"Code": "InvalidAccessKeyId"}}, "GetObject"
     )
 
-    errors = connector.process_message()
+    errors = run_once(connector)
 
     assert errors == [
         {
             "code": "api.authentication",
             "message": (
-                "S3 error while downloading "
+                "ProviderApiAuthenticationError: S3 error while downloading "
                 f"document-images/{S3_IMAGE_HASH}.jpg: InvalidAccessKeyId"
             ),
             "criticity": int(Criticity.CRITICAL),
@@ -561,15 +572,19 @@ def test_process_message_reports_a_warning_when_the_base64_image_is_corrupted(
     client,
     acti_bundle_with_corrupted_base64_image,
     one_interval_run,
+    run_once,
 ):
     client.get_reports.return_value = acti_bundle_with_corrupted_base64_image
 
-    errors = connector.process_message()
+    errors = run_once(connector)
 
     assert errors == [
         {
             "code": "data.conversion",
-            "message": "Failed to process base64 image/png image: Incorrect padding",
+            "message": (
+                "DataConversionError: "
+                "Failed to process base64 image/png image: Incorrect padding"
+            ),
             "criticity": int(Criticity.WARNING),
         }
     ]
@@ -586,17 +601,18 @@ def test_process_message_closes_the_work_in_error_when_the_bundle_cannot_be_sent
     client,
     acti_bundle,
     one_interval_run,
+    run_once,
 ):
     client.get_reports.return_value = acti_bundle
     helper.api.work.initiate_work.return_value = "work-id"
     helper.send_stix2_bundle.side_effect = ConnectionError("Connection reset by peer")
 
-    errors = connector.process_message()
+    errors = run_once(connector)
 
     assert errors == [
         {
             "code": "other.unknown",
-            "message": "[ConnectionError] Connection reset by peer",
+            "message": "ConnectionError: Connection reset by peer",
             "criticity": int(Criticity.CRITICAL),
         }
     ]
@@ -614,19 +630,20 @@ def test_process_message_reports_the_send_error_when_the_work_cannot_be_closed(
     client,
     acti_bundle,
     one_interval_run,
+    run_once,
 ):
     client.get_reports.return_value = acti_bundle
     helper.api.work.initiate_work.return_value = "work-id"
     helper.send_stix2_bundle.side_effect = ConnectionError("Connection reset by peer")
     helper.api.work.to_processed.side_effect = TimeoutError("OpenCTI API timed out")
 
-    errors = connector.process_message()
+    errors = run_once(connector)
 
     # The error returned is the one that made the work fail, not the close error
     assert errors == [
         {
             "code": "other.unknown",
-            "message": "[ConnectionError] Connection reset by peer",
+            "message": "ConnectionError: Connection reset by peer",
             "criticity": int(Criticity.CRITICAL),
         }
     ]
@@ -650,17 +667,18 @@ def test_process_message_reports_the_error_when_the_sent_work_cannot_be_closed(
     client,
     acti_bundle,
     one_interval_run,
+    run_once,
 ):
     client.get_reports.return_value = acti_bundle
     helper.api.work.initiate_work.return_value = "work-id"
     helper.api.work.to_processed.side_effect = TimeoutError("OpenCTI API timed out")
 
-    errors = connector.process_message()
+    errors = run_once(connector)
 
     assert errors == [
         {
             "code": "other.unknown",
-            "message": "[TimeoutError] OpenCTI API timed out",
+            "message": "TimeoutError: OpenCTI API timed out",
             "criticity": int(Criticity.CRITICAL),
         }
     ]

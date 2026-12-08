@@ -8,7 +8,6 @@ import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
 import boto3
-from accenture_connector.run_errors import report_run_errors
 from botocore.exceptions import ClientError
 from connectors_sdk import (
     DataConversionError,
@@ -21,6 +20,7 @@ from connectors_sdk import (
     ProviderApiServerError,
     ProviderApiTimeoutError,
     ProviderApiUnknownError,
+    report_connector_errors,
 )
 from html_to_markdown import convert_to_markdown
 from pycti import OpenCTIConnectorHelper
@@ -509,13 +509,12 @@ class ConnectorAccenture:
             self.helper.api.work.to_processed(work_id, message)
         return bundles_sent
 
-    @report_run_errors
+    @report_connector_errors
     def process_message(self) -> None:
         """
         Connector main process to collect intelligence
-        :return: None. report_run_errors returns instead the errors of the run,
-            reported to OpenCTI with the connector's ping: the error that stopped
-            the run, re-raised here, comes after the errors recorded during the run.
+        :return: None. report_connector_errors reports to OpenCTI the errors created
+            during the run, including the error that stopped it, re-raised here.
         """
         self.helper.connector_logger.info(
             "[CONNECTOR] Starting connector...",
