@@ -81,8 +81,8 @@ Grade each stream with the **highest** level whose conditions are met:
 |---|---|---|---|
 | 0 | bulk data | none of the levels below | flat file re-downloaded in full, dump, partitioned files without ids, destructive queue |
 | 1 | retrieve single elements | one main artefact can be fetched **by its id** | report detail API without a date filter, S3 GetObject |
-| 2 | retrieve full elements updated after a given date | **full** main artefacts changed after a date can be listed, with a **complete filter** (lookup by id not required) | NVD CVE API on `lastModStartDate`, TAXII `added_after` on immutable objects |
-| 3 | retrieve only ids of elements updated after a given date and retrieve elements by ids | **ids** of main artefacts changed after a date can be listed, with a **complete filter**, **and** each one can be fetched by its id | list ids `updated_since` + `GET /objects/{id}` |
+| 2 | retrieve full elements updated after a given date | **full** main artefacts changed after a date can be listed, with a **complete filter** (lookup by id not required) | changes feed without a per-element endpoint, TAXII `added_after` on immutable objects without a get-by-id |
+| 3 | retrieve elements by id and find the ids of elements updated after a given date | (1) one main artefact can be fetched **by an id**, whatever that id is (record id, slug, name, hash), **and** (2) the main artefacts changed after a date can be listed, with a **complete filter**, each listed result carrying that id, whether the listing returns ids only or full elements | list ids `updated_since` + `GET /objects/{id}`; list full objects `updated_since` + `GET /objects/{id}` |
 
 Next to every `level` in the file, write its `level_description`, with
 exactly this text:
@@ -92,7 +92,7 @@ exactly this text:
 | 0 | `"Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"` |
 | 1 | `"Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"` |
 | 2 | `"Retrieve full elements updated after a given date: no update is missed, lookup by id not required"` |
-| 3 | `"Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"` |
+| 3 | `"Retrieve elements by id and find the ids of elements updated after a given date: no update is missed, a StixDataProvider can be implemented"` |
 
 These descriptions, and the levels in more detail for human readers, are in
 `data-providers/api-maturity-levels.md`, which every file references in
@@ -101,13 +101,24 @@ These descriptions, and the levels in more detail for human readers, are in
 Notes:
 - Level 2 does not require level 1: a listing returning full records already
   gives the data of each element.
-- **Level 3 needs both**: listing the ids changed after a date **and**
-  retrieving elements by id. A source that lists ids but offers no lookup by
-  id is **de facto level 2** at most: without a lookup, the data can only come
-  with the listing itself.
-- A listing of full records that also has a lookup by id is level 2 unless the
-  source can list ids alone (or the listing can be restricted to ids) with the
-  same complete filter, then it is 3.
+- **Level 3 is two questions, both answered yes.** Q1: can one main artefact
+  be fetched by an id (any value the source's lookup takes)? Q2: can the main
+  artefacts changed after a date be listed with a complete filter, and does
+  each listed result carry the value the Q1 lookup takes? The listing may
+  return ids only, a trimmed payload or full elements: a listing of full
+  records plus a lookup by id is level 3 when the records carry the lookup's
+  id. The level then means a StixDataProvider can be implemented
+  (`poll_new_ids` reads the ids from the listing, `extract` calls the lookup).
+- A source that lists ids but offers no lookup by id is **level 2 at most**:
+  without a lookup, the data can only come with the listing itself. Same when
+  a listing and a lookup exist but no field of a listed result holds a value
+  the lookup takes.
+- **Lookup id field.** For a level 3 grade, record in `lookup_id_field` which
+  field of a listed result holds the value the lookup takes (`id`, `slug`,
+  `name`...) with its evidence. When a listed result carries several
+  identifiers and the documentation does not say which one the lookup takes,
+  write `field: unknown` and add an open question. Below level 3,
+  `lookup_id_field` is `null`.
 - **Partitioned files never count as a date filter.** Fetching the files of
   the periods after D (one file per day, hour or release, whose name the
   connector computes) is not a listing of what changed after D: what the
@@ -238,6 +249,7 @@ only setting names.
 | `change_detection` | `{available: ..., used: ...}`, each `etag` / `last_modified` / `version` / `none` / `unknown`; or `null` | flat files and partitioned files only: how to tell the file changed without downloading it again (conditional request with `If-None-Match` / `If-Modified-Since`, or a version field). `available`: what the source offers (response headers, docs); `used`: what the connector sends and reads today, with `path:line`. When available but not used, say why in `gap` (e.g. the call is commented out). `null` for APIs |
 | `result_cap` | text / `none` / `unknown` | maximum results a query can return, with reference |
 | `max_lookback` | text / `none` / `unknown` | how far back the date filter may go, with reference |
+| `need_to_poll_full_payload_to_get_ids` | `true` / `false` / `unknown` / `null` | from the `available` grade, level 3 only: `true` when the ids changed after a date can only be found by listing full elements (each element is then downloaded twice, in the poll and in `extract`); `false` when an ids-only listing exists, or a parameter listed in the documented parameters trims the listing to a few fields including the lookup id (cite it); `unknown` when such a parameter is seen only in an example or a comment, not in the documented parameters (add an open question); `null` when `available.level` is below 3 |
 
 ## api-maturity.yml format
 
@@ -295,6 +307,7 @@ streams:
           filter_on: null
           ref: null
       filter_complete: false          # true only when a listing counts for level 2 or 3
+      lookup_id_field: null           # level 3 only: {field, ref}
       rationale: |
         Reports are listed with created_since (src/client.py:44) but are
         revised (last_modified, src/report/importer.py:88): the filter is not
@@ -302,7 +315,7 @@ streams:
         by its id (src/client.py:52): level 1.
     available:
       level: 3
-      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      level_description: "Retrieve elements by id and find the ids of elements updated after a given date: no update is missed, a StixDataProvider can be implemented"
       capabilities:
         lookup_by_id:
           present: true
@@ -316,6 +329,9 @@ streams:
           filter_on: updated
           ref: "https://docs.example.com/api#list-report-ids"
       filter_complete: true
+      lookup_id_field:                # field of a listed result holding the value the lookup takes
+        field: id                     # id | slug | name | ... | unknown
+        ref: "https://docs.example.com/api#list-report-ids"
       confidence: medium              # high (docs read and explicit) | medium | low (docs missing or unclear)
       rationale: |
         The docs list a modified_since filter and an ids-only listing, and a
@@ -331,6 +347,7 @@ streams:
       change_detection: null          # APIs: null
       result_cap: none
       max_lookback: "90 days, https://docs.example.com/api#list-reports"
+      need_to_poll_full_payload_to_get_ids: false   # ids-only listing exists; null below level 3
 
   - name: rules
     main_artefact: indicator
@@ -352,6 +369,7 @@ streams:
         incremental_full: {present: false, filter_on: null, ref: null}
         incremental_ids: {present: false, filter_on: null, ref: null}
       filter_complete: false
+      lookup_id_field: null
       rationale: |
         The whole rule set is downloaded each run (src/client.py:80); no id
         lookup, no date filter.
@@ -363,6 +381,7 @@ streams:
         incremental_full: {present: false, filter_on: null, ref: null}
         incremental_ids: {present: false, filter_on: null, ref: null}
       filter_complete: false
+      lookup_id_field: null
       confidence: low
       rationale: |
         No documentation of the rules download found.
@@ -377,6 +396,7 @@ streams:
         used: none
       result_cap: none
       max_lookback: none
+      need_to_poll_full_payload_to_get_ids: null
 
 documentation:
   - url: https://docs.example.com/api
