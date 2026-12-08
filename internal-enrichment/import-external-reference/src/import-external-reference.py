@@ -26,6 +26,11 @@ from settings import ConnectorSettings
 
 _URL_RE = re.compile(r"^https?://", re.IGNORECASE)
 
+# Maximum time (in seconds) `_on_message` waits for one import. pycti handles one
+# message at a time, so a hung import would block every later one. It is above the
+# 180 s fetch deadline, so the more specific fetch timeout errors come first.
+IMPORT_TIMEOUT = 300
+
 
 def is_valid_url(url: str) -> bool:
     return bool(_URL_RE.match(url.strip()))
@@ -44,7 +49,12 @@ class ImportExternalReferenceConnector:
         self.timestamp_files = self.config.import_external_reference.timestamp_files
         self.cache_size = self.config.import_external_reference.cache_size
         self.cache_ttl = self.config.import_external_reference.cache_ttl
-        self.worker_count = self.config.import_external_reference.browser_worker_count
+        # pycti handles one message at a time and `_on_message` waits for the result,
+        # so one worker is enough. The `browser_worker_count` setting is ignored.
+        # TODO (#8802): with one import at a time, the queue, the future, the semaphore and
+        # the worker loop add nothing. Replace them with a direct async call that
+        # loads the page and returns the HTML and the PDF.
+        self.worker_count = 1
 
         # Max download size (in bytes)
         self.max_download_size = self.config.import_external_reference.max_download_size
@@ -55,10 +65,6 @@ class ImportExternalReferenceConnector:
             )
         if not isinstance(self.cache_ttl, (int, float)) or self.cache_ttl <= 0:
             raise ValueError(f"cache_ttl must be positive (got {self.cache_ttl!r})")
-        if not isinstance(self.worker_count, int) or self.worker_count <= 0:
-            raise ValueError(
-                f"browser_worker_count must be a positive integer (got {self.worker_count!r})"
-            )
         if not isinstance(self.max_download_size, int) or self.max_download_size <= 0:
             raise ValueError(
                 f"max_download_size must be a positive integer (got {self.max_download_size!r})"
@@ -536,32 +542,27 @@ class ImportExternalReferenceConnector:
                 if html is None and pdf_bytes is None and pdf_data is None:
                     return "Skipped: empty or protected page"
 
-            except asyncio.TimeoutError:
+            except asyncio.TimeoutError as err:
                 self.helper.connector_logger.warning(f"Fetch timed out for {url}")
-                self.helper.connector_logger.warning(
-                    f"Enrichment timed out for {external_reference.get('url')}"
-                )
-                return "Timeout"
+                # The deadline of `asyncio.wait_for` raises with no message, and
+                # pycti reports the message of the error: add the URL.
+                if not str(err):
+                    raise asyncio.TimeoutError(f"Timeout fetching {url}") from err
+                raise
             except asyncio.CancelledError:
                 self.helper.connector_logger.warning(f"Fetch cancelled for {url}")
-                self.helper.connector_logger.warning(
-                    f"Enrichment cancelled for {external_reference.get('url')}"
-                )
-                return "Cancelled"
+                raise
             except Exception as e:
-                # Playwright navigation/network errors: treat as blocked, not as a hard error
+                # Playwright navigation/network errors: log the reason, then re-raise
                 err_str = str(e)
                 if "Page.goto" in err_str or "net::ERR_" in err_str:
                     self.helper.connector_logger.warning(
                         f"Blocked import for {external_reference.get('url')} due to browser navigation error: {err_str}"
                     )
-                    return f"Browser navigation error: {err_str}"
+                    raise
 
                 self.helper.connector_logger.warning(f"Fetch failed for {url}: {e}")
-                self.helper.connector_logger.error(
-                    f"Enrichment failed for {external_reference.get('url')}: {e}"
-                )
-                return f"Failed: {e}"
+                raise
 
             # Import as PDF
             if self.import_as_pdf:
@@ -668,17 +669,17 @@ class ImportExternalReferenceConnector:
             self.helper.connector_logger.warning(
                 f"Enrichment timed out for {external_reference.get('url')}"
             )
-            return "Timeout"
+            raise
         except asyncio.CancelledError:
             self.helper.connector_logger.warning(
                 f"Enrichment cancelled for {external_reference.get('url')}"
             )
-            return "Cancelled"
+            raise
         except Exception as e:
             self.helper.connector_logger.error(
                 f"Enrichment failed for {external_reference.get('url')}: {e}"
             )
-            return f"Failed: {e}"
+            raise
 
     def _html_to_markdown(self, html: str) -> str:
         return markdownify(html, heading_style="ATX", table_infer_header=True)
@@ -708,8 +709,8 @@ class ImportExternalReferenceConnector:
     def _on_message(self, data: Dict) -> str:
         """
         This is the *synchronous* callback that OpenCTI invokes in its worker
-        thread. We schedule the real async work onto our event loop, and
-        immediately return a JSON-serializable acknowledgement.
+        thread. We schedule the real async work onto our event loop and wait
+        for its result, so that any error reaches pycti.
         """
         self.helper.connector_logger.debug(f"Received raw message: {data}")
 
@@ -727,20 +728,22 @@ class ImportExternalReferenceConnector:
         future = asyncio.run_coroutine_threadsafe(
             self._process_external_reference(ext_ref), self.loop
         )
-
-        def _log_done(fut: asyncio.Future):
-            try:
-                result = fut.result()
-                self.helper.connector_logger.info(
-                    f"Processed reference {ext_ref.get('id')}: {result}"
-                )
-            except Exception as e:
-                self.helper.connector_logger.error(
-                    f"Error processing reference {ext_ref.get('id')}: {e}"
-                )
-
-        future.add_done_callback(_log_done)
-        return "OK"
+        # Wait for the result: if the import fails, the exception is raised here
+        # so pycti can report it on the work in OpenCTI.
+        try:
+            result = future.result(timeout=IMPORT_TIMEOUT)
+        except TimeoutError as err:
+            if future.done():
+                # The import itself raised a timeout: keep its own message.
+                raise
+            future.cancel()
+            raise TimeoutError(
+                f"Import timed out after {IMPORT_TIMEOUT}s for {ext_ref.get('url')}"
+            ) from err
+        self.helper.connector_logger.info(
+            f"Processed reference {ext_ref.get('id')}: {result}"
+        )
+        return result
 
     def _safe_filename_from_url(
         self, url: str, suffix: str = "", max_length: int = 255

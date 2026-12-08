@@ -1885,12 +1885,11 @@
               "exploits",
               "malware",
               "phishing",
-              "scanned_after",
               "ransomware",
               "vulnerabilities",
               "botnet"
             ],
-            "description": "Comma-separated list of ZeroFox CTI feeds to collect. When unset, all available feeds are collected.Available values are:  'c2-domains', 'exploits', 'malware', 'phishing', 'scanned_after', 'ransomware', 'vulnerabilities', 'botnet'. ",
+            "description": "Comma-separated list of ZeroFox CTI feeds to collect. When unset, all available feeds are collected.Available values are:  'c2-domains', 'exploits', 'malware', 'phishing', 'ransomware', 'vulnerabilities', 'botnet'. ",
             "items": {
               "type": "string"
             },
@@ -11069,16 +11068,13 @@
           },
           "OPENCTI_TOKEN": {
             "description": "The API token to connect to OpenCTI.",
-            "type": "string"
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
           },
           "CONNECTOR_NAME": {
             "default": "Flashpoint",
             "description": "The name of the connector.",
-            "type": "string"
-          },
-          "CONNECTOR_TYPE": {
-            "const": "EXTERNAL_IMPORT",
-            "default": "EXTERNAL_IMPORT",
             "type": "string"
           },
           "CONNECTOR_SCOPE": {
@@ -11091,12 +11087,6 @@
             },
             "type": "array"
           },
-          "CONNECTOR_DURATION_PERIOD": {
-            "default": "PT1H",
-            "description": "The period of time to await between two runs of the connector.",
-            "format": "duration",
-            "type": "string"
-          },
           "CONNECTOR_LOG_LEVEL": {
             "default": "error",
             "description": "The minimum level of logs to display.",
@@ -11107,6 +11097,17 @@
               "warning",
               "error"
             ],
+            "type": "string"
+          },
+          "CONNECTOR_TYPE": {
+            "const": "EXTERNAL_IMPORT",
+            "default": "EXTERNAL_IMPORT",
+            "type": "string"
+          },
+          "CONNECTOR_DURATION_PERIOD": {
+            "default": "PT1H",
+            "description": "The period of time to await between two runs of the connector.",
+            "format": "duration",
             "type": "string"
           },
           "FLASHPOINT_API_KEY": {
@@ -11193,6 +11194,12 @@
               "TLP:RED"
             ],
             "type": "string"
+          },
+          "FLASHPOINT_INTERVAL": {
+            "default": null,
+            "deprecated": true,
+            "description": "Use CONNECTOR_DURATION_PERIOD instead.",
+            "type": "integer"
           }
         },
         "required": [
@@ -25645,6 +25652,8 @@
               "hash_ion",
               "hash_md5",
               "hash_sha1",
+              "hash_sha256",
+              "hash_sha512",
               "password",
               "username"
             ],
@@ -31409,10 +31418,9 @@
             "type": "boolean"
           },
           "HYGIENE_MAX_WORKERS": {
-            "default": 100,
-            "description": "Maximum number of worker threads for parallel processing. Set to 1 for sequential processing (old behavior).",
-            "maximum": 500,
-            "minimum": 1,
+            "default": null,
+            "deprecated": true,
+            "description": "Deprecated and ignored. Messages are processed one at a time, so that their errors are reported in OpenCTI.",
             "type": "integer"
           }
         },
@@ -31445,7 +31453,7 @@
       "subscription_link": null,
       "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/import-external-reference",
       "manager_supported": true,
-      "error_observability": false,
+      "error_observability": true,
       "container_version": "rolling",
       "container_image": "opencti/connector-import-external-reference",
       "container_type": "INTERNAL_ENRICHMENT",
@@ -31537,9 +31545,9 @@
             "type": "integer"
           },
           "IMPORT_EXTERNAL_REFERENCE_BROWSER_WORKER_COUNT": {
-            "default": 4,
-            "description": "Number of browser worker threads to use.",
-            "exclusiveMinimum": 0,
+            "default": null,
+            "deprecated": true,
+            "description": "Deprecated, no effect: the connector handles one external reference at a time.",
             "type": "integer"
           },
           "IMPORT_EXTERNAL_REFERENCE_MAX_DOWNLOAD_SIZE": {
