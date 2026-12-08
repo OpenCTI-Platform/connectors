@@ -306,3 +306,30 @@ def test_yara_rule_group_bundle_builder_report_id_uses_report_published():
     report = next(o for o in bundle.objects if o["type"] == "report")
     assert report.id == Report.generate_id(_REPORT_NAME, report_published)
     assert report.published == report_published
+
+
+def test_yara_rule_group_bundle_builder_without_report_published_has_no_report():
+    """#8004: without a `report_published` date the builder creates no Report."""
+    rule = YaraRule(
+        name="apt_rule",
+        description="desc",
+        report=_REPORT_NAME,
+        last_modified=None,
+        rule="rule apt_rule { condition: true }",
+    )
+
+    bundle = YaraRuleGroupBundleBuilder(
+        _REPORT_NAME,
+        [rule],
+        _make_author(),
+        [stix2.TLP_AMBER],
+        "Kaspersky",
+        50,
+        True,
+        "threat-report",
+        1,
+        None,
+    ).build()
+
+    assert [o for o in bundle.objects if o["type"] == "report"] == []
+    assert len([o for o in bundle.objects if o["type"] == "indicator"]) == 1
