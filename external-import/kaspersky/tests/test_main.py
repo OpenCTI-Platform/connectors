@@ -188,3 +188,82 @@ def test_each_importer_reads_the_state_of_the_previous_ones(
     assert stored_state["master_report_published"] == {"A": "2024-01-05T00:00:00"}
     assert stored_state["latest_master_yara_timestamp"] == 1
     assert stored_state["kept"] == 1
+
+
+def test_failed_run_keeps_pinned_dates_and_marks_the_work_in_error(
+    mock_opencti_connector_helper, monkeypatch
+):
+    """#8004: a failed run stores the pinned dates, not the checkpoints."""
+    monkeypatch.setattr("kaspersky.connector.ConnectorSettings", StubConnectorSettings)
+    monkeypatch.setattr("kaspersky.connector.KasperskyClient", MagicMock())
+    connector = KasperskyConnector()
+    connector.helper = MagicMock()
+    connector.helper.get_state.return_value = {"kept": 1}
+    connector.helper.connect_run_and_terminate = True
+    connector.helper.api.work.initiate_work.return_value = "work-id"
+
+    master_ioc = MagicMock()
+    master_ioc.start.return_value = {
+        "latest_master_ioc_timestamp": 2,
+        "master_report_published": {"A": "2024-01-05T00:00:00"},
+    }
+    master_ioc.recoverable_state = {
+        "master_report_published": {"A": "2024-01-05T00:00:00"}
+    }
+
+    master_yara = MagicMock()
+
+    def _failing_start(_, state):
+        # The bundle of "U" is sent, then a later send fails.
+        master_yara.recoverable_state = {
+            "master_report_published": {
+                **state["master_report_published"],
+                "U": "2026-12-07T00:00:00+00:00",
+            }
+        }
+        raise RuntimeError("send failed")
+
+    master_yara.start.side_effect = _failing_start
+    connector.importers = [master_ioc, master_yara]
+
+    with pytest.raises(SystemExit):
+        connector.run()
+
+    connector.helper.set_state.assert_called_once_with(
+        {
+            "kept": 1,
+            "master_report_published": {
+                "A": "2024-01-05T00:00:00",
+                "U": "2026-12-07T00:00:00+00:00",
+            },
+        }
+    )
+    connector.helper.api.work.to_processed.assert_called_once_with(
+        "work-id", "Kaspersky connector internal error: send failed", in_error=True
+    )
+
+
+def test_failed_run_without_pinned_dates_leaves_the_state_unchanged(
+    mock_opencti_connector_helper, monkeypatch
+):
+    """A failure before any Report is resolved does not rewrite the state."""
+    monkeypatch.setattr("kaspersky.connector.ConnectorSettings", StubConnectorSettings)
+    monkeypatch.setattr("kaspersky.connector.KasperskyClient", MagicMock())
+    connector = KasperskyConnector()
+    connector.helper = MagicMock()
+    connector.helper.get_state.return_value = {"kept": 1}
+    connector.helper.connect_run_and_terminate = True
+    connector.helper.api.work.initiate_work.return_value = "work-id"
+
+    importer = MagicMock()
+    importer.recoverable_state = {}
+    importer.start.side_effect = RuntimeError("HTTP 451")
+    connector.importers = [importer]
+
+    with pytest.raises(SystemExit):
+        connector.run()
+
+    connector.helper.set_state.assert_not_called()
+    connector.helper.api.work.to_processed.assert_called_once_with(
+        "work-id", "Kaspersky connector internal error: HTTP 451", in_error=True
+    )

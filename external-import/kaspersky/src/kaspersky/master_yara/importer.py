@@ -119,6 +119,11 @@ class MasterYaraImporter(BaseImporter):
                     yara_rule_group[0],
                     earliest_last_modified_dates.get(yara_rule_group[0]),
                 )
+                # The bundle is sent before the state is stored: keep the pinned
+                # dates if the run fails later.
+                self.recoverable_state = {
+                    self._MASTER_REPORT_PUBLISHED: report_identity_resolver.pinned_dates
+                }
             result = self._process_yara_rule_group(yara_rule_group, report_identity)
             if not result:
                 failed_count += 1

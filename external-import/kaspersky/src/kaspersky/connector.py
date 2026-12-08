@@ -2,9 +2,10 @@
 
 import sys
 import time
-from typing import Any, Dict, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 from kaspersky.client import KasperskyClient
+from kaspersky.importer import BaseImporter
 from kaspersky.master_ioc.importer import MasterIOCImporter
 from kaspersky.master_yara.importer import MasterYaraImporter
 from kaspersky.publication.importer import PublicationImporter
@@ -189,6 +190,9 @@ class KasperskyConnector:
         while True:
             self._info("Running Kaspersky connector...")
             run_interval = self._CONNECTOR_RUN_INTERVAL_SEC
+            current_state: Dict[str, Any] = {}
+            work_id: Optional[str] = None
+            started_importers: List[BaseImporter] = []
 
             try:
                 timestamp = self._current_unix_timestamp()
@@ -210,6 +214,7 @@ class KasperskyConnector:
                     # ones: the Master IoC and Master YARA importers share the
                     # dates of the reports that match no publication.
                     for importer in self.importers:
+                        started_importers.append(importer)
                         importer_state = importer.start(work_id, new_state)
                         if importer_state:
                             self._info(
@@ -259,6 +264,9 @@ class KasperskyConnector:
                 self._error("Kaspersky connector internal error: {0}", str(e))
                 self.helper.metric.inc("error_count")
 
+                if work_id is not None:
+                    self._fail_work(work_id, current_state, started_importers, e)
+
                 if self.helper.connect_run_and_terminate:
                     self.helper.log_info("Connector stop")
                     self.helper.metric.state("stopped")
@@ -280,6 +288,30 @@ class KasperskyConnector:
 
     def _complete_work(self, work_id: str, message: str) -> None:
         self.helper.api.work.to_processed(work_id, message)
+
+    def _fail_work(
+        self,
+        work_id: str,
+        current_state: Mapping[str, Any],
+        started_importers: List[BaseImporter],
+        error: Exception,
+    ) -> None:
+        # Bundles sent before the failure may hold Reports whose date was pinned
+        # in this run: store those dates, but no import checkpoint, so that the
+        # next run imports the same data again with the same Report IDs.
+        recoverable_state = dict(current_state)
+        for importer in started_importers:
+            recoverable_state.update(importer.recoverable_state)
+
+        try:
+            if recoverable_state != current_state:
+                self._info("Storing recoverable state: {0}", recoverable_state)
+                self.helper.set_state(recoverable_state)
+            self.helper.api.work.to_processed(
+                work_id, f"Kaspersky connector internal error: {error}", in_error=True
+            )
+        except Exception as e:  # noqa: B902
+            self._error("Unable to mark the work as failed: {0}", str(e))
 
     @classmethod
     def _sleep(cls, delay_sec: Optional[int] = None) -> None:

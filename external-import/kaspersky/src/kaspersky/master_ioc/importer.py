@@ -118,6 +118,11 @@ class MasterIOCImporter(BaseImporter):
             report_identity = report_identity_resolver.resolve(
                 indicator_group[0], earliest_detection_dates[indicator_group[0]]
             )
+            # The bundle is sent before the state is stored: keep the pinned
+            # dates if the run fails later.
+            self.recoverable_state = {
+                self._MASTER_REPORT_PUBLISHED: report_identity_resolver.pinned_dates
+            }
             result = self._process_indicator_group(indicator_group, report_identity)
             if not result:
                 failed_count += 1

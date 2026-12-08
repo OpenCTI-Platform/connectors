@@ -234,6 +234,33 @@ def test_master_ioc_and_master_yara_share_the_date_of_an_unmatched_report(
     assert yara_report["published"].startswith("2024-02-01T00:00:00")
 
 
+def test_master_yara_keeps_pinned_dates_recoverable_when_a_send_fails(
+    moving_now, monkeypatch
+):
+    """#8004: the date of a Report already sent survives a later failure."""
+    monkeypatch.setattr(
+        "kaspersky.report_identity.datetime_utc_now",
+        lambda: datetime(2026, 12, 7, tzinfo=timezone.utc),
+    )
+    importer = _make_importer(
+        _rule_text("apt_a", "Report A", "-") + _rule_text("apt_b", "Report B", "-")
+    )
+    importer.helper.send_stix2_bundle.side_effect = [None, RuntimeError("down")]
+
+    with pytest.raises(RuntimeError):
+        importer.start("work-id", {})
+
+    assert importer.recoverable_state == {
+        MasterYaraImporter._MASTER_REPORT_PUBLISHED: {
+            "Report A": "2026-12-07T00:00:00+00:00",
+            "Report B": "2026-12-07T00:00:00+00:00",
+        }
+    }
+    assert MasterYaraImporter._LATEST_MASTER_YARA_TIMESTAMP not in (
+        importer.recoverable_state
+    )
+
+
 def test_master_yara_group_with_dated_and_undated_rules_uses_dated_rule(moving_now):
     """#8004: an undated rule after a dated one in a group does not break the date."""
     master_yara = _rule_text("apt_dated", _REPORT_NAME, "2024-03-10") + _rule_text(
