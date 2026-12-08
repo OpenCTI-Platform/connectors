@@ -445,3 +445,64 @@ def test_on_message_returns_the_import_result(connector, monkeypatch):
         thread.join()
 
     assert result == "Import complete."
+
+
+def test_on_message_stops_waiting_for_a_hung_import(connector, monkeypatch):
+    """
+    Test that `_on_message` does not wait for ever: after `IMPORT_TIMEOUT` it cancels
+    the import and raises a timeout that names the URL, so the work shows a reason.
+    """
+    loop = asyncio.new_event_loop()
+    thread = threading.Thread(target=loop.run_forever, daemon=True)
+    thread.start()
+    connector.loop = loop
+    cancelled = threading.Event()
+
+    async def hung_process(external_reference):
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+
+    monkeypatch.setattr(main_module, "IMPORT_TIMEOUT", 0.2)
+    monkeypatch.setattr(connector, "_process_external_reference", hung_process)
+
+    try:
+        with pytest.raises(TimeoutError, match="https://example.com/hung") as exc_info:
+            connector._on_message(
+                {
+                    "enrichment_entity": {
+                        "id": "external-reference--6",
+                        "url": "https://example.com/hung",
+                    }
+                }
+            )
+        assert cancelled.wait(timeout=5)
+    finally:
+        loop.call_soon_threadsafe(loop.stop)
+        thread.join()
+
+    assert "Import timed out after 0.2s" in str(exc_info.value)
+
+
+def test_on_message_keeps_the_timeout_message_of_the_import(connector, monkeypatch):
+    """A timeout raised by the import itself MUST NOT be replaced by the wait timeout."""
+    loop = asyncio.new_event_loop()
+    thread = threading.Thread(target=loop.run_forever, daemon=True)
+    thread.start()
+    connector.loop = loop
+
+    async def failing_process(external_reference):
+        raise asyncio.TimeoutError("Timeout loading https://example.com/slow")
+
+    monkeypatch.setattr(connector, "_process_external_reference", failing_process)
+
+    try:
+        with pytest.raises(TimeoutError, match="Timeout loading https://example.com"):
+            connector._on_message(
+                {"enrichment_entity": {"id": "external-reference--7", "url": "u"}}
+            )
+    finally:
+        loop.call_soon_threadsafe(loop.stop)
+        thread.join()

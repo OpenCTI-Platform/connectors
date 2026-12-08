@@ -26,6 +26,11 @@ from settings import ConnectorSettings
 
 _URL_RE = re.compile(r"^https?://", re.IGNORECASE)
 
+# Maximum time (in seconds) `_on_message` waits for one import. pycti handles one
+# message at a time, so a hung import would block every later one. It is above the
+# 180 s fetch deadline, so the more specific fetch timeout errors come first.
+IMPORT_TIMEOUT = 300
+
 
 def is_valid_url(url: str) -> bool:
     return bool(_URL_RE.match(url.strip()))
@@ -725,7 +730,16 @@ class ImportExternalReferenceConnector:
         )
         # Wait for the result: if the import fails, the exception is raised here
         # so pycti can report it on the work in OpenCTI.
-        result = future.result()
+        try:
+            result = future.result(timeout=IMPORT_TIMEOUT)
+        except TimeoutError as err:
+            if future.done():
+                # The import itself raised a timeout: keep its own message.
+                raise
+            future.cancel()
+            raise TimeoutError(
+                f"Import timed out after {IMPORT_TIMEOUT}s for {ext_ref.get('url')}"
+            ) from err
         self.helper.connector_logger.info(
             f"Processed reference {ext_ref.get('id')}: {result}"
         )
