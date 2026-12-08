@@ -25,14 +25,20 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | RECORDED_FUTURE_PERSON_TO_TA | `boolean` |  | boolean | `false` | Whether to convert Person entities to Threat Actor entities. |
 | RECORDED_FUTURE_TA_TO_INTRUSION_SET | `boolean` |  | boolean | `false` | Whether to map Threat Actor entities to Intrusion Set instead of Threat Actor. |
 | RECORDED_FUTURE_RISK_AS_SCORE | `boolean` |  | boolean | `true` | Whether to import risk scores as confidence scores in OpenCTI. |
-| RECORDED_FUTURE_RISK_THRESHOLD | `integer` |  | `0 < x ` | `60` | Minimum risk score threshold (0-100) for importing entities. |
+| RECORDED_FUTURE_RISK_THRESHOLD | `integer` |  | `0 <= x <= 100` | `60` | Minimum risk score (0-100) for the indicators (IP address, domain, URL, hash) found in analyst notes. Indicators with a lower risk score, or without any risk score, are not imported. Set to 0 to disable this filtering and import all indicators. Only applies to analyst notes: risk lists use `risk_list_threshold`. |
 | RECORDED_FUTURE_ANALYST_NOTES_GUESS_RELATIONSHIPS | `boolean` |  | boolean | `false` | Enable or disable the automatic guessing of relationships between entities when processing analyst notes. |
 | RECORDED_FUTURE_ANALYST_NOTES_INCLUDE_CONTEXT_ENTITIES | `boolean` |  | boolean | `false` | Whether to also import the context entities of analyst notes, i.e. entities referenced in the note's context but not tagged as primary. Disabled by default as they can add a lot of noise and false positives. |
 | RECORDED_FUTURE_PULL_RISK_LIST | `boolean` |  | boolean | `false` | Whether to import Recorded Future risk lists. |
 | RECORDED_FUTURE_RISKRULES_AS_LABEL | `boolean` |  | boolean | `false` | Whether to import risk rules as labels in OpenCTI. |
-| RECORDED_FUTURE_RISK_LIST_THRESHOLD | `integer` |  | `0 < x ` | `70` | Minimum risk score threshold (0-100) for importing risk list entities. |
+| RECORDED_FUTURE_RISK_LIST_THRESHOLD | `integer` |  | `0 <= x <= 100` | `70` | Minimum risk score (0-100) for importing risk list entities. Applies to every risk list without a threshold of its own (`risk_list_threshold_<list>`). Set to 0 to import all entities. |
+| RECORDED_FUTURE_RISK_LIST_THRESHOLD_IP | `integer` |  | `0 <= x <= 100` | `null` | Minimum risk score (0-100) for the IP address risk list. Overrides `risk_list_threshold` for this list when set. |
+| RECORDED_FUTURE_RISK_LIST_THRESHOLD_DOMAIN | `integer` |  | `0 <= x <= 100` | `null` | Minimum risk score (0-100) for the domain risk list. Overrides `risk_list_threshold` for this list when set. |
+| RECORDED_FUTURE_RISK_LIST_THRESHOLD_URL | `integer` |  | `0 <= x <= 100` | `null` | Minimum risk score (0-100) for the URL risk list. Overrides `risk_list_threshold` for this list when set. |
+| RECORDED_FUTURE_RISK_LIST_THRESHOLD_HASH | `integer` |  | `0 <= x <= 100` | `null` | Minimum risk score (0-100) for the hash risk list. Overrides `risk_list_threshold` for this list when set. |
+| RECORDED_FUTURE_RISK_LIST_THRESHOLD_VULNERABILITY | `integer` |  | `0 <= x <= 100` | `null` | Minimum risk score (0-100) for the vulnerability risk list. Overrides `risk_list_threshold` for this list when set. |
 | RECORDED_FUTURE_RISKLIST_RELATED_ENTITIES | `array` |  | Length: `string >= 1` | `["Malware", "Hash", "URL", "Threat Actor", "MitreAttackIdentifier"]` | Comma-separated list of entity types to import from risk lists. Available choices: Malware, Hash, URL, Threat Actor, MitreAttackIdentifier. |
 | RECORDED_FUTURE_PULL_THREAT_MAPS | `boolean` |  | boolean | `false` | Whether to import Threat Actors and Malware from Recorded Future threat maps. |
+| RECORDED_FUTURE_THREAT_MAPS_LINKS_SOURCES | `array` |  | Length: `string >= 1` | `["insikt"]` | Limits the search based on the source type: technical links, links from Insikt notes or both. Leave an empty string or add 'technical,insikt' to fetch all. Allowed: technical or insikt. |
 | ALERT_ENABLE | `boolean` |  | boolean | `false` | Whether to enable fetching Recorded Future alerts. |
 | ALERT_DEFAULT_OPENCTI_SEVERITY | `string` |  | `low` `medium` `high` `critical` | `"low"` | Default severity level for alerts imported into OpenCTI. |
 | ALERT_PRIORITY_ALERTS_ONLY | `boolean` |  | boolean | `false` | Whether to import only high-priority alerts. |

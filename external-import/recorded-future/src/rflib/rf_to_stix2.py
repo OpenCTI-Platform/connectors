@@ -10,7 +10,6 @@
 """
 
 import base64
-import ipaddress
 import json
 from collections import OrderedDict
 from datetime import datetime
@@ -20,6 +19,8 @@ import requests
 import stix2
 from stix2 import Report
 from stix2.properties import ListProperty, ReferenceProperty
+
+from .utils import is_ip_v4_address, is_ip_v6_address
 
 TLP_MAP = {
     "white": stix2.TLP_WHITE,
@@ -161,7 +162,7 @@ class Indicator(RFStixEntity):
             created_by_ref=self.author.id,
             object_marking_refs=self.tlp,
             custom_properties={
-                "x_opencti_score": self.risk_score or None,
+                "x_opencti_score": self.risk_score,
                 "x_opencti_main_observable_type": self._add_main_observable_type_to_indicators(),
             },
         )
@@ -236,14 +237,14 @@ class Indicator(RFStixEntity):
         try:
             self.risk_score = int(rf_indicator["Risk"])
         except ValueError:
-            self.risk_score = 0
+            self.risk_score = None
 
         # Get related entities
         related_entities_links = json.loads(rf_indicator["Links"])
 
         # If there are related entities
         if related_entities_links and len(related_entities_links) > 0:
-            related_entities_hits = related_entities_links["hits"]
+            related_entities_hits = related_entities_links.get("hits")
             if (
                 related_entities_hits and len(related_entities_hits[0]["sections"]) > 0
             ):  # Sometimes, hits is not empty but sections is
@@ -295,20 +296,12 @@ class IPAddress(Indicator):
     """Converts IP address to IP indicator and observable"""
 
     def is_ipv6(self):
-        """Determine whether the provided IP string is IPv6."""
-        try:
-            ipaddress.IPv6Address(self.name)
-            return True
-        except ipaddress.AddressValueError:
-            return False
+        """Determine whether the provided IP string is an IPv6 address or range."""
+        return is_ip_v6_address(self.name)
 
     def is_ipv4(self):
-        """Determine whether the provided IP string is IPv4."""
-        try:
-            ipaddress.IPv4Address(self.name)
-            return True
-        except ipaddress.AddressValueError:
-            return False
+        """Determine whether the provided IP string is an IPv4 address or range."""
+        return is_ip_v4_address(self.name)
 
     def _create_pattern(self):
         if self.is_ipv6() is True:
@@ -317,7 +310,7 @@ class IPAddress(Indicator):
             return f"[ipv4-addr:value = '{self.name}']"
         else:
             raise ValueError(
-                f"'This pattern value {self.name}' is not a valid IPv4 or IPv6 address."
+                f"'This pattern value {self.name}' is not a valid IPv4 or IPv6 address or range."
             )
 
     def _create_obs(self):
@@ -335,7 +328,7 @@ class IPAddress(Indicator):
             )
         else:
             raise ValueError(
-                f"This observable value '{self.name}' is not a valid IPv4 or IPv6 address."
+                f"This observable value '{self.name}' is not a valid IPv4 or IPv6 address or range."
             )
 
     def to_stix_bundle(self):
@@ -404,6 +397,9 @@ class EmailAddress(Indicator):
         )
 
 
+_HASH_TYPES_BY_LENGTH = {32: "MD5", 40: "SHA-1", 64: "SHA-256", 128: "SHA-512"}
+
+
 class FileHash(Indicator):
     """Converts Hash to File indicator and observable"""
 
@@ -415,20 +411,25 @@ class FileHash(Indicator):
 
     def _determine_algorithm(self):
         """Determine file hash algorithm from length"""
-        if len(self.name) == 64:
-            return "SHA-256"
-        elif len(self.name) == 40:
-            return "SHA-1"
-        elif len(self.name) == 32:
-            return "MD5"
+        algorithm = _HASH_TYPES_BY_LENGTH.get(len(self.name))
+        if algorithm:
+            return algorithm
+        # FileHash is shared by analyst notes, threat maps and risk lists, so the
+        # message names no feed: the caller's log gives the context
         msg = (
-            f"[ANALYST NOTES] Could not determine hash type for {self.name}. Only MD5, SHA1"
-            " and SHA256 hashes are supported"
+            f"Could not determine hash type for {self.name}. Only"
+            f" {', '.join(_HASH_TYPES_BY_LENGTH.values())} hashes are supported"
         )
         raise ConversionError(msg)
 
     def _create_pattern(self):
-        return f"[file:hashes.'{self.algorithm}' = '{self.name}']"
+        # Only quote hash keys that require it (e.g. SHA-256), so the pattern, and
+        # thus the indicator id, matches the form OpenCTI normalizes patterns to
+        if "-" in self.algorithm:
+            hash_key = f"'{self.algorithm}'"
+        else:
+            hash_key = self.algorithm
+        return f"[file:hashes.{hash_key} = '{self.name}']"
 
     def _create_obs(self):
         return stix2.File(
@@ -888,7 +889,7 @@ class Vulnerability(RFStixEntity):
             created=self.first_seen,
             modified=self.last_seen,
             custom_properties={
-                "x_opencti_score": self.risk_score or None,
+                "x_opencti_score": self.risk_score,
             },
         )
 
@@ -905,7 +906,7 @@ class Vulnerability(RFStixEntity):
         try:
             self.risk_score = int(rf_vuln["Risk"])
         except ValueError:
-            self.risk_score = 0
+            self.risk_score = None
 
         # Get related entities
         related_entities_links = json.loads(rf_vuln["Links"])
@@ -1336,7 +1337,20 @@ class StixNote:
                 self.helper.connector_logger.warning(msg)
                 continue
             else:
-                rf_object = ENTITY_TYPE_MAPPER[type_](name, type_, self.author, tlp)
+                try:
+                    rf_object = ENTITY_TYPE_MAPPER[type_](name, type_, self.author, tlp)
+                except ConversionError as err:
+                    # Skip this entity only, the rest of the note is still imported
+                    self.helper.connector_logger.warning(
+                        "[ANALYST NOTES] Skipping entity that could not be converted",
+                        meta={
+                            "note_id": note["id"],
+                            "entity": name,
+                            "type": type_,
+                            "error": str(err),
+                        },
+                    )
+                    continue
                 if type_ in [
                     "IpAddress",
                     "InternetDomainName",
@@ -1347,13 +1361,17 @@ class StixNote:
                     if self.risk_threshold or self.risk_as_score:
                         risk_score = self._get_entity_risk_score(type_, name)
                     # If a min threshold was defined, we ignore the indicator if its score
-                    # is unknown or lower than the defined threshold
+                    # is unknown or lower than the defined threshold.
+                    # The check is deliberately a truthiness one: a threshold of 0 (or None)
+                    # disables the filtering, so indicators with a score of 0 or without
+                    # any score (unknown to the risk API) are kept.
                     if self.risk_threshold and (
                         risk_score is None or risk_score < self.risk_threshold
                     ):
                         self.helper.connector_logger.info(
-                            "[ANALYST NOTES] Ignoring entity below risk threshold or without risk score",
-                            {
+                            "[ANALYST NOTES] Ignoring indicator below risk threshold or without risk score",
+                            meta={
+                                "note_id": note["id"],
                                 "entity": name,
                                 "type": type_,
                                 "risk_score": risk_score,

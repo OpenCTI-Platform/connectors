@@ -12,7 +12,7 @@
   ],
   "license_type": "Free",
   "contact": "support@example.com",
-  "verified": true,
+  "verified": false,
   "last_verified_date": null,
   "playbook_supported": false,
   "max_confidence_level": 50,
@@ -20,6 +20,7 @@
   "subscription_link": null,
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/stream/template",
   "manager_supported": false,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-template",
   "container_type": "STREAM"

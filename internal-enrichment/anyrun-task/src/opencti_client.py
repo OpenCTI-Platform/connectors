@@ -1,13 +1,7 @@
 import stix2
 from anyrun_sandbox import AnyRunSandbox
-from config import config
-from pycti import (
-    Identity,
-    Indicator,
-    OpenCTIConnectorHelper,
-    StixCoreRelationship,
-    get_config_variable,
-)
+from pycti import Identity, Indicator, OpenCTIConnectorHelper, StixCoreRelationship
+from settings import ConnectorSettings
 
 ANYRUN_INDICATOR_TO_MAIN_OBSERVABLE = {
     "domain": "Domain-Name",
@@ -29,9 +23,15 @@ ANYRUN_INDICATOR_PATTERNS = {
 
 
 class OpenCTI:
-    def __init__(self, helper: OpenCTIConnectorHelper, anyrun: AnyRunSandbox):
+    def __init__(
+        self,
+        helper: OpenCTIConnectorHelper,
+        anyrun: AnyRunSandbox,
+        settings: ConnectorSettings,
+    ):
         self._helper = helper
         self._anyrun = anyrun
+        self._settings = settings
 
         self._opencti_entity: dict | None = None
 
@@ -69,10 +69,9 @@ class OpenCTI:
         self._update_main_observable(analysis_summary, task_uuid)
         self._attach_report(task_uuid)
 
-        if self._anyrun.get_verdict(
-            task_uuid
-        ) != "No threats detected" and get_config_variable(
-            "ANYRUN_ENABLE_IOC", ["anyrun", "enable_ioc"], config, default=True
+        if (
+            self._anyrun.get_verdict(task_uuid) != "No threats detected"
+            and self._settings.anyrun.enable_ioc
         ):
             self._add_malicious_iocs(task_uuid)
 
@@ -334,8 +333,9 @@ class OpenCTI:
 
 
 if __name__ == "__main__":
-    opencti_helper = OpenCTIConnectorHelper(config)
-    anyrun_connector = AnyRunSandbox(opencti_helper)
-    opencti = OpenCTI(opencti_helper, anyrun_connector)
+    settings = ConnectorSettings()
+    opencti_helper = OpenCTIConnectorHelper(config=settings.to_helper_config())
+    anyrun_connector = AnyRunSandbox(opencti_helper, settings)
+    opencti = OpenCTI(opencti_helper, anyrun_connector, settings)
 
     opencti.mainloop()

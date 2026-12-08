@@ -7,6 +7,7 @@ from models.configs.recorded_future_configs import (
     _ConfigLoaderRecordedFuture,
 )
 from pydantic import ValidationError
+from pydantic_settings import EnvSettingsSource
 
 
 @pytest.mark.parametrize(
@@ -216,3 +217,236 @@ def test_ta_to_intrusion_set_accepts_false():
     config = _ConfigLoaderRecordedFuture(**kwargs)
 
     assert config.ta_to_intrusion_set is False
+
+
+def test_risk_threshold_default_is_60():
+    """Regression guard: also passes at base, the default stays 60."""
+    config = _ConfigLoaderRecordedFuture(**_minimal_kwargs())
+
+    assert config.risk_threshold == 60
+
+
+@pytest.mark.parametrize("value", [0, 1, 60, 100])
+def test_risk_threshold_accepts_non_negative_integers(value):
+    kwargs = _minimal_kwargs()
+    kwargs["risk_threshold"] = value
+
+    config = _ConfigLoaderRecordedFuture(**kwargs)
+
+    assert config.risk_threshold == value
+
+
+def test_risk_threshold_accepts_none():
+    """Regression guard: also passes at base, `None` stays accepted."""
+    kwargs = _minimal_kwargs()
+    kwargs["risk_threshold"] = None
+
+    config = _ConfigLoaderRecordedFuture(**kwargs)
+
+    assert config.risk_threshold is None
+
+
+class _EnvConfigLoader(ConfigLoader):
+    """
+    Subclass of `ConfigLoader` for testing purpose.
+    It always uses the environment variables source, built like the one of
+    `ConfigLoader.settings_customise_sources` (`env_ignore_empty=True`), so the test
+    does not depend on any `.env` or `config.yml` file present on the filesystem.
+    """
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls,
+        init_settings,
+        env_settings,
+        dotenv_settings,
+        file_secret_settings,
+    ):
+        return (EnvSettingsSource(settings_cls, env_ignore_empty=True),)
+
+
+def _given_required_env_vars(monkeypatch):
+    monkeypatch.setenv("OPENCTI_URL", "http://localhost:8080")
+    monkeypatch.setenv("OPENCTI_TOKEN", "test-token")
+    monkeypatch.setenv("CONNECTOR_ID", "connector-id")
+    monkeypatch.setenv("RECORDED_FUTURE_TOKEN", "test-token")
+
+
+def test_risk_threshold_env_var_not_set_keeps_default(monkeypatch):
+    """Regression guard: also passes at base, an unset variable keeps the default 60."""
+    _given_required_env_vars(monkeypatch)
+    monkeypatch.delenv("RECORDED_FUTURE_RISK_THRESHOLD", raising=False)
+
+    settings = _EnvConfigLoader()
+
+    assert settings.recorded_future.risk_threshold == 60
+
+
+def test_risk_threshold_empty_env_var_keeps_default(monkeypatch):
+    """An empty environment variable is ignored (`env_ignore_empty`): the default 60 applies.
+
+    Regression guard: also passes at base.
+    """
+    _given_required_env_vars(monkeypatch)
+    monkeypatch.setenv("RECORDED_FUTURE_RISK_THRESHOLD", "")
+
+    settings = _EnvConfigLoader()
+
+    assert settings.recorded_future.risk_threshold == 60
+
+
+def test_risk_threshold_env_var_zero_disables_filtering(monkeypatch):
+    _given_required_env_vars(monkeypatch)
+    monkeypatch.setenv("RECORDED_FUTURE_RISK_THRESHOLD", "0")
+
+    settings = _EnvConfigLoader()
+
+    assert settings.recorded_future.risk_threshold == 0
+
+
+def test_risk_threshold_rejects_negative_value():
+    kwargs = _minimal_kwargs()
+    kwargs["risk_threshold"] = -1
+
+    with pytest.raises(ValidationError) as err:
+        _ConfigLoaderRecordedFuture(**kwargs)
+
+    assert "greater than or equal to 0" in str(err.value)
+
+
+def test_risk_threshold_rejects_value_above_100():
+    kwargs = _minimal_kwargs()
+    kwargs["risk_threshold"] = 101
+
+    with pytest.raises(ValidationError) as err:
+        _ConfigLoaderRecordedFuture(**kwargs)
+
+    assert "less than or equal to 100" in str(err.value)
+
+
+_PER_LIST_THRESHOLD_FIELDS = [
+    "risk_list_threshold_ip",
+    "risk_list_threshold_domain",
+    "risk_list_threshold_url",
+    "risk_list_threshold_hash",
+    "risk_list_threshold_vulnerability",
+]
+
+
+def test_risk_list_threshold_default_is_70():
+    """Regression guard: also passes at base, the default stays 70."""
+    config = _ConfigLoaderRecordedFuture(**_minimal_kwargs())
+
+    assert config.risk_list_threshold == 70
+
+
+def test_risk_list_threshold_accepts_zero():
+    kwargs = _minimal_kwargs()
+    kwargs["risk_list_threshold"] = 0
+
+    config = _ConfigLoaderRecordedFuture(**kwargs)
+
+    assert config.risk_list_threshold == 0
+
+
+@pytest.mark.parametrize("value", [-1, 101])
+def test_risk_list_threshold_rejects_out_of_range_values(value):
+    kwargs = _minimal_kwargs()
+    kwargs["risk_list_threshold"] = value
+
+    with pytest.raises(ValidationError):
+        _ConfigLoaderRecordedFuture(**kwargs)
+
+
+@pytest.mark.parametrize("field", _PER_LIST_THRESHOLD_FIELDS)
+def test_per_risk_list_thresholds_default_to_none(field):
+    config = _ConfigLoaderRecordedFuture(**_minimal_kwargs())
+
+    assert getattr(config, field) is None
+
+
+@pytest.mark.parametrize("value", [0, 50, 100])
+@pytest.mark.parametrize("field", _PER_LIST_THRESHOLD_FIELDS)
+def test_per_risk_list_thresholds_accept_values_from_0_to_100(field, value):
+    kwargs = _minimal_kwargs()
+    kwargs[field] = value
+
+    config = _ConfigLoaderRecordedFuture(**kwargs)
+
+    assert getattr(config, field) == value
+
+
+@pytest.mark.parametrize("value", [-1, 101])
+@pytest.mark.parametrize("field", _PER_LIST_THRESHOLD_FIELDS)
+def test_per_risk_list_thresholds_reject_out_of_range_values(field, value):
+    kwargs = _minimal_kwargs()
+    kwargs[field] = value
+
+    with pytest.raises(ValidationError):
+        _ConfigLoaderRecordedFuture(**kwargs)
+
+
+def test_per_risk_list_thresholds_are_read_from_env_vars(monkeypatch):
+    _given_required_env_vars(monkeypatch)
+    monkeypatch.setenv("RECORDED_FUTURE_RISK_LIST_THRESHOLD", "70")
+    monkeypatch.setenv("RECORDED_FUTURE_RISK_LIST_THRESHOLD_IP", "80")
+    monkeypatch.setenv("RECORDED_FUTURE_RISK_LIST_THRESHOLD_DOMAIN", "75")
+    monkeypatch.setenv("RECORDED_FUTURE_RISK_LIST_THRESHOLD_URL", "65")
+    monkeypatch.setenv("RECORDED_FUTURE_RISK_LIST_THRESHOLD_HASH", "90")
+    monkeypatch.setenv("RECORDED_FUTURE_RISK_LIST_THRESHOLD_VULNERABILITY", "0")
+
+    settings = _EnvConfigLoader()
+
+    rf_config = settings.recorded_future
+    assert rf_config.risk_list_threshold == 70
+    assert rf_config.risk_list_threshold_ip == 80
+    assert rf_config.risk_list_threshold_domain == 75
+    assert rf_config.risk_list_threshold_url == 65
+    assert rf_config.risk_list_threshold_hash == 90
+    assert rf_config.risk_list_threshold_vulnerability == 0
+
+
+def test_per_risk_list_threshold_empty_env_var_falls_back_to_none(monkeypatch):
+    _given_required_env_vars(monkeypatch)
+    monkeypatch.setenv("RECORDED_FUTURE_RISK_LIST_THRESHOLD_VULNERABILITY", "")
+
+    settings = _EnvConfigLoader()
+
+    assert settings.recorded_future.risk_list_threshold_vulnerability is None
+
+
+def test_threat_maps_links_sources_default_is_empty():
+    config = _ConfigLoaderRecordedFuture(**_minimal_kwargs())
+
+    assert config.threat_maps_links_sources == ["insikt"]
+
+
+def test_threat_maps_links_sources_accepts_technical():
+    kwargs = _minimal_kwargs()
+    kwargs["threat_maps_links_sources"] = "technical"
+
+    config = _ConfigLoaderRecordedFuture(**kwargs)
+
+    assert config.threat_maps_links_sources == ["technical"]
+
+
+def test_threat_maps_links_sources_accepts_insikt():
+    kwargs = _minimal_kwargs()
+    kwargs["threat_maps_links_sources"] = "insikt"
+
+    config = _ConfigLoaderRecordedFuture(**kwargs)
+
+    assert config.threat_maps_links_sources == ["insikt"]
+
+
+def test_threat_maps_links_sources_value_is_not_allowed():
+    kwargs = _minimal_kwargs()
+    kwargs["threat_maps_links_sources"] = "test"
+
+    with pytest.raises(ValidationError) as err:
+        _ConfigLoaderRecordedFuture(**kwargs)
+
+    assert "Invalid value for threat_m...r, input_value='test', input_type=str" in str(
+        err
+    )

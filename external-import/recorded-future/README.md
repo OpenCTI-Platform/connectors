@@ -73,14 +73,20 @@ There are a number of configuration options, which are set either in `docker-com
 | Person to Threat Actor                  | recorded_future.person_to_ta                   | `RECORDED_FUTURE_PERSON_TO_TA`                            | false               | No        | Convert person entities to threat actors.                                   |
 | Threat Actor to Intrusion Set           | recorded_future.ta_to_intrusion_set            | `RECORDED_FUTURE_TA_TO_INTRUSION_SET`                     | false               | No        | When true, maps all Threat Actor entities to Intrusion Sets.               |
 | Risk as Score                           | recorded_future.risk_as_score                  | `RECORDED_FUTURE_RISK_AS_SCORE`                           | true                | No        | Use RF risk score as OpenCTI score.                                         |
-| Risk Threshold                          | recorded_future.risk_threshold                 | `RECORDED_FUTURE_RISK_THRESHOLD`                          | 60                  | No        | Minimum risk score for import.                                              |
+| Risk Threshold                          | recorded_future.risk_threshold                 | `RECORDED_FUTURE_RISK_THRESHOLD`                          | 60                  | No        | Minimum risk score (0-100) of the Analyst Notes indicators (IP, domain, URL, hash). Lower or unscored indicators are skipped. `0` disables the filtering. |
 | Analyst Notes Guess Relationships       | recorded_future.analyst_notes_guess_relationships | `RECORDED_FUTURE_ANALYST_NOTES_GUESS_RELATIONSHIPS`    | false               | No        | Infer relationships from notes.                                             |
 | Analyst Notes Include Context Entities  | recorded_future.analyst_notes_include_context_entities | `RECORDED_FUTURE_ANALYST_NOTES_INCLUDE_CONTEXT_ENTITIES` | false     | No        | Also import entities referenced only in a note's context (can be noisy).    |
 | Pull Risk List                          | recorded_future.pull_risk_list                 | `RECORDED_FUTURE_PULL_RISK_LIST`                          | false               | No        | Import risk list data.                                                      |
 | Risk Rules as Label                     | recorded_future.riskrules_as_label             | `RECORDED_FUTURE_RISKRULES_AS_LABEL`                      | false               | No        | Convert risk rules to labels.                                               |
-| Risk List Threshold                     | recorded_future.risk_list_threshold            | `RECORDED_FUTURE_RISK_LIST_THRESHOLD`                     | 70                  | No        | Minimum score for risk list import.                                         |
+| Risk List Threshold                     | recorded_future.risk_list_threshold            | `RECORDED_FUTURE_RISK_LIST_THRESHOLD`                     | 70                  | No        | Minimum risk score (0-100) for risk list import, for every list without a threshold of its own. `0` imports all entities. |
+| Risk List Threshold IP                  | recorded_future.risk_list_threshold_ip         | `RECORDED_FUTURE_RISK_LIST_THRESHOLD_IP`                  |                     | No        | Minimum risk score for the IP address risk list. Overrides `risk_list_threshold` when set. |
+| Risk List Threshold Domain              | recorded_future.risk_list_threshold_domain     | `RECORDED_FUTURE_RISK_LIST_THRESHOLD_DOMAIN`              |                     | No        | Minimum risk score for the domain risk list. Overrides `risk_list_threshold` when set. |
+| Risk List Threshold URL                 | recorded_future.risk_list_threshold_url        | `RECORDED_FUTURE_RISK_LIST_THRESHOLD_URL`                 |                     | No        | Minimum risk score for the URL risk list. Overrides `risk_list_threshold` when set. |
+| Risk List Threshold Hash                | recorded_future.risk_list_threshold_hash       | `RECORDED_FUTURE_RISK_LIST_THRESHOLD_HASH`                |                     | No        | Minimum risk score for the hash risk list. Overrides `risk_list_threshold` when set. |
+| Risk List Threshold Vulnerability       | recorded_future.risk_list_threshold_vulnerability | `RECORDED_FUTURE_RISK_LIST_THRESHOLD_VULNERABILITY`       |                     | No        | Minimum risk score for the vulnerability risk list. Overrides `risk_list_threshold` when set. |
 | Risk List Related Entities              | recorded_future.risklist_related_entities      | `RECORDED_FUTURE_RISKLIST_RELATED_ENTITIES`               |                     | Cond.     | Entity types for relationships (required if pull_risk_list is true).        |
 | Pull Threat Maps                        | recorded_future.pull_threat_maps               | `RECORDED_FUTURE_PULL_THREAT_MAPS`                        | false               | No        | Import threat maps.                                                         |
+| Threat Maps Links Sources               | recorded_future.threat_maps_links_sources      | `RECORDED_FUTURE_THREAT_MAPS_LINKS_SOURCES`               | insikt              | No        | Limits the search based on the source type: technical links, links from Insikt notes or both. Leave an empty string or add 'technical,insikt' to fetch all. Allowed: technical or insikt. |
 | **Alerts Configuration**                |                                                |                                                           |                     |           |                                                                             |
 | Alert Enable                            | alert.enable                                   | `ALERT_ENABLE`                                            | false               | Yes       | Enable alert import.                                                        |
 | Alert Default Severity                  | alert.default_opencti_severity                 | `ALERT_DEFAULT_OPENCTI_SEVERITY`                          | low                 | No        | Default severity for alerts.                                                |
@@ -250,6 +256,40 @@ For Note entities, the following Recorded Future Entity types are supported:
 > As a result, a Report created in OpenCTI may contain fewer entities than the same note shows
 > in the Recorded Future portal — this is expected behavior, not a bug.
 
+> **Note — Risk threshold filtering.**
+>
+> The `risk_threshold` parameter (`RECORDED_FUTURE_RISK_THRESHOLD`) applies to the indicators
+> of Analyst Notes only (IP address, domain, URL and hash). Risk lists use `risk_list_threshold`.
+>
+> - It is active by default, with a value of `60`: when the parameter is not set, indicators are filtered.
+> - An indicator whose risk score is below the threshold, or which has no risk score in Recorded
+>   Future (unknown to the risk API), is not imported. As a result, a Report created in OpenCTI
+>   may contain fewer indicators than the same note shows in the Recorded Future portal.
+> - The risk score is read each time the note is processed, that is on every run while the note
+>   is within the `last_published_notes` hours window (the first run uses the initial lookback).
+>   After that the note is not processed again, so a later change of the score is not picked up:
+>   an indicator skipped at that time is not imported afterwards from that note (see the
+>   Recorded Future
+>   [Risk History API](https://support.recordedfuture.com/hc/en-us/articles/37383892573459-Risk-History-API)
+>   for the history of a risk score).
+> - Each skipped indicator is logged at `info` level, with the note id, the indicator, its type,
+>   its risk score and the threshold. Set `CONNECTOR_LOG_LEVEL` to `info` or `debug` to see these logs.
+> - Set the threshold to `0` to disable the filtering and import all indicators, including those
+>   with a risk score of 0 or without any risk score. In that case, the risk score is only
+>   requested from Recorded Future when `risk_as_score` is `true`.
+> - An empty `RECORDED_FUTURE_RISK_THRESHOLD` environment variable is ignored and keeps the default
+>   `60`, whereas a `risk_threshold:` key left without a value, or set to `null`, in `config.yml`
+>   disables the filtering, like `0` (a quoted empty string `''` is not `null` and fails validation).
+>
+> **Warning — risk score of 0.** A Recorded Future risk score of 0 is sent as an OpenCTI score of 0
+> (previously no score was sent and the platform defaulted to 50). With indicator decay enabled,
+> such indicators are revoked at creation, since 0 is at or below the decay revoke score. This
+> applies to Analyst Notes indicators with `risk_as_score` enabled and a threshold of `0` or `null`,
+> and to risk lists with a `null` `risk_list_threshold`. An empty or non-numeric `Risk` value in a
+> risk list sends no score. A later import of the same indicator without a score (`risk_as_score`
+> turned off, or a score the risk API no longer returns) resets its score to the platform default
+> of 50 and un-revokes it.
+
 The connector creates the following relationships between imported entities:
 
 ![mapping relationships](./__docs__/media/mapping-relationships.png)
@@ -282,11 +322,45 @@ Subscribers who have API access can retrieve lists of entities that have been as
 
 Every item in a Risk List, whether it's an IP address, domain, or another element, comes with a risk score and the details that influenced that score. Additionally, having Fusion access enables the customization of Risk Lists.
 
-Vulnerabilities are not handled by the connector.
+The vulnerability risk list is only imported when the subscription includes the Recorded Future vulnerability module.
 
 #### Initial population
 
 The connector allows you to pull STIX formatted risk lists selected by risk score and indicators with risk score >= 65 are included in the list.
+
+#### Risk score thresholds
+
+`risk_list_threshold` (`RECORDED_FUTURE_RISK_LIST_THRESHOLD`, default `70`) is the minimum risk score
+of the entities imported from the risk lists. Each risk list can have its own threshold, which
+overrides `risk_list_threshold` for that list only:
+
+| Risk list     | Parameter                           | Environment variable                                |
+|---------------|-------------------------------------|-----------------------------------------------------|
+| IP addresses  | `risk_list_threshold_ip`            | `RECORDED_FUTURE_RISK_LIST_THRESHOLD_IP`            |
+| Domains       | `risk_list_threshold_domain`        | `RECORDED_FUTURE_RISK_LIST_THRESHOLD_DOMAIN`        |
+| URLs          | `risk_list_threshold_url`           | `RECORDED_FUTURE_RISK_LIST_THRESHOLD_URL`           |
+| File hashes   | `risk_list_threshold_hash`          | `RECORDED_FUTURE_RISK_LIST_THRESHOLD_HASH`          |
+| Vulnerabilities | `risk_list_threshold_vulnerability` | `RECORDED_FUTURE_RISK_LIST_THRESHOLD_VULNERABILITY` |
+
+For example, to keep a strict threshold on indicators but import every vulnerability of the list:
+
+```yaml
+recorded_future:
+  risk_list_threshold: 70
+  risk_list_threshold_vulnerability: 0
+```
+
+- A list without a threshold of its own uses `risk_list_threshold`. A `null` `risk_list_threshold`
+  disables the filtering for those lists.
+- `0` imports every entity of the list, including those with an empty or non-numeric risk score.
+- Risk lists are imported incrementally: a run only imports the entities whose `LastSeen` is
+  after the previous run. Lowering a threshold therefore does not import the entities excluded
+  before, unless the connector state is reset (see [Usage](#usage)), which re-imports everything.
+- The thresholds only filter the content of the files provided by Recorded Future, which are
+  already limited by Recorded Future: about 100,000 entities per list, and only entities with a
+  risk score of 65 or more in the vulnerability list. A threshold of `0` cannot import
+  vulnerabilities below that score.
+- Each skipped entity is logged at `info` level with its risk list, its risk score and the threshold.
 
 The following fields are included with each Risk List:
 

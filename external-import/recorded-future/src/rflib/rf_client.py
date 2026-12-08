@@ -271,14 +271,19 @@ class RFClient:
 
         return threat_map_data
 
-    def get_entities_links(self, entities_id: list):
+    def get_entities_links(self, entities_id: list, sources: list = None):
         # The Links API accepts at most 100 entities per request,
         # so all mapped entities are enriched in batches of 100.
         entity_links = []
         for batch_start in range(0, len(entities_id), 100):
             entities_batch = entities_id[batch_start : batch_start + 100]
             try:
-                res = self.session.post(LINKS_PATH, json={"entities": entities_batch})
+                payload = (
+                    {"entities": entities_batch, "filters": {"sources": sources}}
+                    if sources
+                    else {"entities": entities_batch}
+                )
+                res = self.session.post(LINKS_PATH, json=payload)
                 res.raise_for_status()
 
                 entity_links.extend(res.json()["data"])

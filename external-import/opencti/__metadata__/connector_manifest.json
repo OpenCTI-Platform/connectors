@@ -20,6 +20,7 @@
   "subscription_link": null,
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/opencti",
   "manager_supported": true,
+  "error_observability": true,
   "container_version": "rolling",
   "container_image": "opencti/connector-opencti",
   "container_type": "EXTERNAL_IMPORT"
