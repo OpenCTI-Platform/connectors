@@ -1,3 +1,4 @@
+import copy
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -20,8 +21,10 @@ class HygieneConnector:
         self.config = config
         self.helper = helper
 
+        # TODO: remove the thread pool, the futures and the locks (#8803).
+        # The callback waits for each message, so they are no longer useful.
         # Multi-threading configuration
-        self.max_workers = getattr(config.hygiene, "max_workers", 100)
+        self.max_workers = 1  # HYGIENE_MAX_WORKERS is deprecated and ignored
         self.thread_pool = ThreadPoolExecutor(
             max_workers=self.max_workers, thread_name_prefix="HygieneWorker"
         )
@@ -38,6 +41,13 @@ class HygieneConnector:
             "active_tasks": 0,
         }
         self.stats_lock = threading.Lock()
+
+        # model_fields_set: reading the deprecated field itself would raise a warning
+        if "max_workers" in self.config.hygiene.model_fields_set:
+            self.helper.connector_logger.warning(
+                "HYGIENE_MAX_WORKERS is deprecated and ignored: "
+                "messages are processed one at a time"
+            )
 
         self.enrich_subdomains = self.config.hygiene.enrich_subdomains
 
@@ -154,54 +164,45 @@ class HygieneConnector:
                 result = msg
         return result
 
-    def _convert_indicator_to_observables(self, data) -> Optional[list[dict]]:
+    def _convert_indicator_to_observables(self, data) -> list[dict]:
         """
         Convert an OpenCTI indicator to its corresponding observables.
         :param data: OpenCTI indicator data
         :return: Observables data
         """
-        try:
-            observables = []
+        observables = []
 
-            parsed_observables = self.helper.get_attribute_in_extension(
-                "x_opencti_observable_values", data
-            )
+        parsed_observables = self.helper.get_attribute_in_extension(
+            "x_opencti_observable_values", data
+        )
 
-            if parsed_observables:
-                # Iterate over the parsed observables
-                for observable in parsed_observables:
-                    observable_data = {}
-                    observable_data.update(data)
+        if parsed_observables:
+            # Iterate over the parsed observables
+            for observable in parsed_observables:
+                observable_data = {}
+                observable_data.update(data)
 
-                    x_opencti_observable_type = observable.get("type").lower()
+                x_opencti_observable_type = observable.get("type").lower()
 
-                    supported_attributes = [
-                        "domain-name",
-                        "stixfile",
-                        "ipv4-addr",
-                        "ipv6-addr",
-                    ]
-                    if x_opencti_observable_type not in supported_attributes:
-                        self.helper.connector_logger.warning(
-                            "[UNSUPPORTED ATTRIBUTE] Cannot scan { "
-                            + x_opencti_observable_type
-                            + "}"
-                        )
-                        observable_data["type"] = "unsupported_type"
-                        observables.append(observable_data)
-                    else:
-                        observable_data["type"] = x_opencti_observable_type
-                        observable_data["value"] = observable.get("value")
-                        observables.append(observable_data)
-            return observables
-        except:
-            indicator_opencti_id = OpenCTIConnectorHelper.get_attribute_in_extension(
-                "id", data
-            )
-            self.helper.connector_logger.warning(
-                "[CREATE] Cannot convert STIX indicator { " + indicator_opencti_id + "}"
-            )
-            return None
+                supported_attributes = [
+                    "domain-name",
+                    "stixfile",
+                    "ipv4-addr",
+                    "ipv6-addr",
+                ]
+                if x_opencti_observable_type not in supported_attributes:
+                    self.helper.connector_logger.warning(
+                        "[UNSUPPORTED ATTRIBUTE] Cannot scan { "
+                        + x_opencti_observable_type
+                        + "}"
+                    )
+                    observable_data["type"] = "unsupported_type"
+                    observables.append(observable_data)
+                else:
+                    observable_data["type"] = x_opencti_observable_type
+                    observable_data["value"] = observable.get("value")
+                    observables.append(observable_data)
+        return observables
 
     def search_with_parent(
         self, result: List[WarningList], stix_entity: dict
@@ -315,10 +316,28 @@ class HygieneConnector:
 
                     # Append
                     stix_objects.append(stix_indicator)
-
-            serialized_bundle = self.helper.stix2_create_bundle(stix_objects)
-            self.helper.send_stix2_bundle(serialized_bundle)
         return score
+
+    def _send_bundle(self, stix_objects: list) -> None:
+        """Send the objects to OpenCTI."""
+        serialized_bundle = self.helper.stix2_create_bundle(stix_objects)
+        self.helper.send_stix2_bundle(serialized_bundle)
+
+    def _send_original_bundle(self, original_stix_objects: list) -> None:
+        """
+        When a message fails, send the objects as they were received, so that
+        a playbook (which waits for exactly one bundle per message) can go on.
+        """
+        if not original_stix_objects:
+            return
+        try:
+            self._send_bundle(original_stix_objects)
+        except Exception as err:  # pylint: disable=broad-except
+            # The enrichment error is the one to report: do not hide it
+            self.helper.connector_logger.warning(
+                "Could not send the original bundle",
+                {"error": str(err)},
+            )
 
     def _add_label_to_entity(
         self, opencti_entity: dict, stix_entity: dict, label_value: str
@@ -346,14 +365,30 @@ class HygieneConnector:
         """Process a single work item in a thread pool worker."""
         start_time = time.time()
         thread_name = threading.current_thread().name
+        bundle_sent = False
+        original_stix_objects: list = []
 
         try:
+            # The enrichment edits the stix objects in place: a playbook gets
+            # them back untouched if it fails
+            if self.helper.playbook is not None:
+                original_stix_objects = copy.deepcopy(data.get("stix_objects") or [])
+
             stix_objects = data["stix_objects"]
             stix_entity = data["stix_entity"]
             opencti_entity = data["enrichment_entity"]
 
             # Process the entity
             result = self._process_entity(stix_objects, stix_entity, opencti_entity)
+
+            # One bundle per message. A playbook waits for it, even when there
+            # is no hit: it then gets the objects as they were received.
+            if result is not None:
+                self._send_bundle(stix_objects)
+                bundle_sent = True
+            elif self.helper.playbook is not None:
+                self._send_bundle(original_stix_objects)
+                bundle_sent = True
 
             # Update statistics
             with self.stats_lock:
@@ -375,42 +410,51 @@ class HygieneConnector:
             with self.stats_lock:
                 self.stats["errors"] += 1
                 self.stats["active_tasks"] -= 1
+            # Only a playbook waits for a bundle
+            if self.helper.playbook is not None and not bundle_sent:
+                self._send_original_bundle(original_stix_objects)
             raise
 
     def _process_message(self, data: Dict) -> str:
         """
         Message callback from OpenCTI connector helper.
-        Submits work directly to the thread pool for parallel processing.
+        Submits work to the thread pool and waits for its result: an error is
+        raised here, so that pycti marks the work as failed in OpenCTI.
         """
+        # Update active tasks counter
+        with self.stats_lock:
+            self.stats["active_tasks"] += 1
+
+        # Submit to thread pool
         try:
-            # Update active tasks counter
-            with self.stats_lock:
-                self.stats["active_tasks"] += 1
-
-            # Submit to thread pool (non-blocking)
             future = self.thread_pool.submit(self._process_work_item, data)
-
-            # Track the future for monitoring
-            with self.futures_lock:
-                # Clean up completed futures periodically
-                self.active_futures = [f for f in self.active_futures if not f.done()]
-                self.active_futures.append(future)
-                active_count = len(self.active_futures)
-
-            # Log current status
-            self.helper.log_debug(
-                f"Submitted work to thread pool. Active tasks: {active_count}/{self.max_workers}"
-            )
-
-            # Return immediately without waiting for result
-            # This allows parallel processing
-            return f"Message submitted to thread pool (active: {active_count})"
-
         except Exception as e:
             self.helper.log_error(f"Error submitting message to thread pool: {str(e)}")
             with self.stats_lock:
                 self.stats["active_tasks"] -= 1
+            # The work never started: nothing was sent for this message
+            if self.helper.playbook is not None:
+                self._send_original_bundle(
+                    copy.deepcopy(data.get("stix_objects") or [])
+                )
             raise
+
+        # Track the future for monitoring
+        with self.futures_lock:
+            # Clean up completed futures periodically
+            self.active_futures = [f for f in self.active_futures if not f.done()]
+            self.active_futures.append(future)
+            active_count = len(self.active_futures)
+
+        # Log current status
+        self.helper.log_debug(
+            f"Submitted work to thread pool. Active tasks: {active_count}/{self.max_workers}"
+        )
+
+        # The work already logged its error and updated the statistics.
+        # result() raises the error of the work as it is, and returns its
+        # result, which pycti shows on the work in OpenCTI.
+        return future.result()
 
     def _log_statistics(self):
         """Log processing statistics."""
@@ -438,7 +482,7 @@ class HygieneConnector:
 
         try:
             # Use the standard OpenCTI helper listen method
-            # Messages will be submitted to the thread pool for parallel processing
+            # Messages are submitted to the thread pool, one at a time
             self.helper.listen(message_callback=self._process_message)
         except Exception as e:
             self.helper.log_error(f"Fatal error in connector: {str(e)}")
@@ -451,7 +495,8 @@ class HygieneConnector:
         self.helper.log_info("Stopping multi-threaded hygiene connector...")
         self.shutdown = True
 
-        # Wait for all submitted tasks to complete
+        # Wait for all submitted tasks to complete. The callback already
+        # reported their errors to pycti: they are only logged here.
         with self.futures_lock:
             pending_futures = [f for f in self.active_futures if not f.done()]
             if pending_futures:
@@ -460,10 +505,11 @@ class HygieneConnector:
                 )
                 for future in pending_futures:
                     try:
-                        future.result(timeout=30)
+                        future.result()
                     except Exception as e:
-                        self.helper.log_error(
-                            f"Error waiting for task completion: {str(e)}"
+                        self.helper.connector_logger.warning(
+                            "Task failed while stopping",
+                            {"error": f"{type(e).__name__}: {e}"},
                         )
 
         # Shutdown the thread pool

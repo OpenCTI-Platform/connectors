@@ -25,6 +25,9 @@ class BaseImporter(ABC):
         self.tlp_marking = tlp_marking
 
         self.work_id: Optional[str] = None
+        # State that stays valid when the run fails after this point: it holds
+        # no import checkpoint, only data that must survive a failed run.
+        self.recoverable_state: Mapping[str, Any] = {}
 
     def start(self, work_id: str, state: Mapping[str, Any]) -> Mapping[str, Any]:
         """
@@ -38,6 +41,7 @@ class BaseImporter(ABC):
         :rtype: Mapping[str, Any]
         """
         self.work_id = work_id
+        self.recoverable_state = {}
 
         return self.run(state)
 
