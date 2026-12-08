@@ -2420,10 +2420,20 @@ def test_process_should_report_an_unexpected_error_as_unknown(
     assert errors == [
         {
             "code": "other.unknown",
-            "message": "UnknownError: KeyError: 'Event'",
+            "message": "KeyError: 'Event'",
             "criticity": 50,
         }
     ]
+
+
+def test_process_should_close_the_works_in_error_on_an_unexpected_error(
+    mock_opencti_connector_helper, mock_py_misp
+):
+    connector = fake_misp_connector(deepcopy(minimal_config_dict))
+
+    _, mock_wm = _run_process(connector, _failing_search([], KeyError("Event")))
+
+    assert mock_wm.process_all_remaining_works.call_args.kwargs["error_flag"] is True
 
 
 def test_process_should_report_a_failed_batch_as_opencti_unreachable(

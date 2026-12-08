@@ -5,11 +5,9 @@ from typing import TYPE_CHECKING
 from api_client.client import MISPClient
 from connector.use_cases import ConverterError, EventConverter
 from connectors_sdk import (
-    ConnectorError,
     DataConversionError,
     ErrorStore,
     ProviderApiError,
-    UnknownError,
     report_connector_errors,
 )
 from exceptions import MispWorkProcessingError
@@ -584,299 +582,282 @@ class Misp:
     def process_events(self) -> None:
         """Fetch, convert and send MISP events."""
 
-        try:
-            initial_state = self.helper.get_state() or {}
+        initial_state = self.helper.get_state() or {}
+        self.logger.info(
+            "Retrieved state",
+            {"prefix": LOG_PREFIX, "initial_state": initial_state},
+        )
+
+        self.logger.info("Starting MISP full ingestion...", {"prefix": LOG_PREFIX})
+
+        now = datetime.now(tz=timezone.utc)
+        self.helper.metric.inc("run_count")
+        self.helper.metric.state("running")
+
+        if last_event := initial_state.get("last_event_date"):
+            last_event_date = datetime.fromisoformat(last_event)
             self.logger.info(
-                "Retrieved state",
-                {"prefix": LOG_PREFIX, "initial_state": initial_state},
+                "Current state of the connector:",
+                {
+                    "prefix": LOG_PREFIX,
+                    "last_event": last_event,
+                },
+            )
+        else:
+            last_event_date = self.config.misp.import_from_date or now - timedelta(
+                days=10
+            )
+            self.logger.info(
+                "Connector has never run", {"last_event_date": last_event_date}
             )
 
-            self.logger.info("Starting MISP full ingestion...", {"prefix": LOG_PREFIX})
+        filter_params = {
+            "date_field_filter": self.config.misp.date_filter_field,
+            "date_value_filter": last_event_date,
+            "datetime_attribute": self.config.misp.datetime_attribute,
+            "keyword": self.config.misp.import_keyword,
+            "included_tags": self.config.misp.import_tags,
+            "excluded_tags": self.config.misp.import_tags_not,
+            "included_org_creators": self.config.misp.import_creator_orgs,
+            "excluded_org_creators": self.config.misp.import_creator_orgs_not,
+            "enforce_warning_list": self.config.misp.enforce_warning_list,
+            "with_attachments": self.config.misp.import_with_attachments,
+            "limit": self.config.misp.search_limit,
+        }
 
-            now = datetime.now(tz=timezone.utc)
-            self.helper.metric.inc("run_count")
-            self.helper.metric.state("running")
-
-            if last_event := initial_state.get("last_event_date"):
-                last_event_date = datetime.fromisoformat(last_event)
+        # Attribute-level timestamp filtering (client-side only).
+        # We separate the *filter threshold* (stable for the entire run)
+        # from the *high-water mark* (updated per-event, persisted at end).
+        attribute_ts_filtering = self.config.misp.attribute_timestamp_filtering
+        since_attr_timestamp: int | None = None
+        max_attr_timestamp_seen: int | None = None
+        if attribute_ts_filtering:
+            since_attr_timestamp = initial_state.get("last_attribute_timestamp")
+            if since_attr_timestamp is not None:
                 self.logger.info(
-                    "Current state of the connector:",
+                    "Attribute-level timestamp filtering enabled",
                     {
                         "prefix": LOG_PREFIX,
-                        "last_event": last_event,
+                        "last_attribute_timestamp": since_attr_timestamp,
+                    },
+                )
+            elif last_event:
+                # Connector was already running but attribute filtering was
+                # just enabled — use last_event_date as a reasonable fallback
+                # to avoid reprocessing all attributes from returned events.
+                since_attr_timestamp = int(last_event_date.timestamp())
+                self.logger.info(
+                    "Attribute-level timestamp filtering enabled "
+                    "(using last_event_date as initial fallback)",
+                    {
+                        "prefix": LOG_PREFIX,
+                        "fallback_attribute_timestamp": since_attr_timestamp,
                     },
                 )
             else:
-                last_event_date = self.config.misp.import_from_date or now - timedelta(
-                    days=10
-                )
                 self.logger.info(
-                    "Connector has never run", {"last_event_date": last_event_date}
+                    "Attribute-level timestamp filtering enabled "
+                    "(first run, no filtering will be applied)",
+                    {"prefix": LOG_PREFIX},
                 )
 
-            filter_params = {
-                "date_field_filter": self.config.misp.date_filter_field,
-                "date_value_filter": last_event_date,
-                "datetime_attribute": self.config.misp.datetime_attribute,
-                "keyword": self.config.misp.import_keyword,
-                "included_tags": self.config.misp.import_tags,
-                "excluded_tags": self.config.misp.import_tags_not,
-                "included_org_creators": self.config.misp.import_creator_orgs,
-                "excluded_org_creators": self.config.misp.import_creator_orgs_not,
-                "enforce_warning_list": self.config.misp.enforce_warning_list,
-                "with_attachments": self.config.misp.import_with_attachments,
-                "limit": self.config.misp.search_limit,
-            }
+        self.logger.info(
+            "Fetching MISP events with filters:",
+            {"prefix": LOG_PREFIX, **filter_params},
+        )
 
-            # Attribute-level timestamp filtering (client-side only).
-            # We separate the *filter threshold* (stable for the entire run)
-            # from the *high-water mark* (updated per-event, persisted at end).
-            attribute_ts_filtering = self.config.misp.attribute_timestamp_filtering
-            since_attr_timestamp: int | None = None
-            max_attr_timestamp_seen: int | None = None
-            if attribute_ts_filtering:
-                since_attr_timestamp = initial_state.get("last_attribute_timestamp")
-                if since_attr_timestamp is not None:
-                    self.logger.info(
-                        "Attribute-level timestamp filtering enabled",
-                        {
-                            "prefix": LOG_PREFIX,
-                            "last_attribute_timestamp": since_attr_timestamp,
-                        },
-                    )
-                elif last_event:
-                    # Connector was already running but attribute filtering was
-                    # just enabled — use last_event_date as a reasonable fallback
-                    # to avoid reprocessing all attributes from returned events.
-                    since_attr_timestamp = int(last_event_date.timestamp())
-                    self.logger.info(
-                        "Attribute-level timestamp filtering enabled "
-                        "(using last_event_date as initial fallback)",
-                        {
-                            "prefix": LOG_PREFIX,
-                            "fallback_attribute_timestamp": since_attr_timestamp,
-                        },
-                    )
-                else:
-                    self.logger.info(
-                        "Attribute-level timestamp filtering enabled "
-                        "(first run, no filtering will be applied)",
-                        {"prefix": LOG_PREFIX},
-                    )
+        curr_event_date = None
+        max_event_datetime: datetime | None = None
+        try:
+            for event in self.client_api.search_events(**filter_params):
+                event_log_data = {
+                    "prefix": LOG_PREFIX,
+                    "event_id": event.Event.id,
+                    "event_uuid": event.Event.uuid,
+                }
 
-            self.logger.info(
-                "Fetching MISP events with filters:",
-                {"prefix": LOG_PREFIX, **filter_params},
-            )
+                if not self._validate_event(event):
+                    continue
 
-            curr_event_date = None
-            max_event_datetime: datetime | None = None
-            try:
-                for event in self.client_api.search_events(**filter_params):
-                    event_log_data = {
-                        "prefix": LOG_PREFIX,
-                        "event_id": event.Event.id,
-                        "event_uuid": event.Event.uuid,
-                    }
+                # Keep the highest event datetime of the run: with
+                # `date_from` the events come in `Event.id` order, so the
+                # last event is not always the most recent one, and the
+                # checkpoint written after the loop must never move back.
+                event_datetime = self._get_event_datetime(event)
+                if max_event_datetime is None or event_datetime > max_event_datetime:
+                    max_event_datetime = event_datetime
+                    curr_event_date = event_datetime.isoformat()
 
-                    if not self._validate_event(event):
+                if self._current_bundle is None:
+                    self.logger.info("MISP event found - Processing...", event_log_data)
+
+                    # Apply attribute-level timestamp filtering if enabled
+                    # Track whether real attributes passed the filter for
+                    # high-water mark calculation (fallback attributes must
+                    # not regress the watermark).
+                    filter_passed_count: int | None = None
+                    if attribute_ts_filtering and since_attr_timestamp is not None:
+                        if self._event_already_exists_in_opencti(event):
+                            before, after = self._filter_event_attributes_by_timestamp(
+                                event, int(since_attr_timestamp)
+                            )
+                            filter_passed_count = after
+                            self.logger.info(
+                                "Attribute-level filtering applied",
+                                {
+                                    **event_log_data,
+                                    "attributes_before_filter": before,
+                                    "attributes_after_filter": after,
+                                },
+                            )
+                        else:
+                            self.logger.info(
+                                "Event not yet in OpenCTI, skipping "
+                                "attribute-level filtering to ingest "
+                                "all attributes",
+                                event_log_data,
+                            )
+
+                    try:
+                        self._current_bundle = (
+                            author,
+                            markings,
+                            bundle_objects,
+                            filter_passed_count,
+                        ) = (
+                            *self.converter.process(
+                                event=event,
+                                include_relationships=(
+                                    len(event.Event.Attribute or [])
+                                    + len(event.Event.Object or [])
+                                )
+                                # TODO: Add a configuration for the maximum number of attributes and objects
+                                < 10000,
+                            ),
+                            filter_passed_count,
+                        )
+                    except ConverterError as err:
+                        ErrorStore().record_error(
+                            DataConversionError(
+                                f"MISP event {event.Event.id} cannot be "
+                                f"converted, skipped: {err}"
+                            )
+                        )
+                        self.logger.warning(
+                            "Error while converting MISP event, skipping it",
+                            {**event_log_data, "error": str(err)},
+                        )
+                        self._current_bundle = None
                         continue
+                else:
+                    self.logger.info(
+                        "Resuming processing of MISP event...",
+                        event_log_data,
+                    )
+                    author, markings, bundle_objects, filter_passed_count = (
+                        self._current_bundle
+                    )
 
-                    # Keep the highest event datetime of the run: with
-                    # `date_from` the events come in `Event.id` order, so the
-                    # last event is not always the most recent one, and the
-                    # checkpoint written after the loop must never move back.
-                    event_datetime = self._get_event_datetime(event)
-                    if (
-                        max_event_datetime is None
-                        or event_datetime > max_event_datetime
+                self.logger.debug(
+                    "Converted to STIX entities",
+                    {
+                        "prefix": LOG_PREFIX,
+                        "entities_count": len(bundle_objects + markings + [author]),
+                    },
+                )
+
+                outcome = self._process_bundle_in_batch(
+                    event=event,
+                    bundle_objects=bundle_objects,
+                    author=author,
+                    markings=markings,
+                )
+                if outcome is ProcessingOutcome.BUFFERING:
+                    break
+
+                # Update the high-water mark for attribute timestamps.
+                # Only advance the watermark when real attributes passed the
+                # filter (filter_passed_count > 0) or no filtering was applied
+                # (filter_passed_count is None).  When filter_passed_count == 0
+                # the event only contains a fallback attribute whose old
+                # timestamp must NOT regress the watermark.
+                if attribute_ts_filtering and filter_passed_count != 0:
+                    cur_max = self._get_max_attribute_timestamp(event)
+                    if cur_max > 0 and (
+                        max_attr_timestamp_seen is None
+                        or cur_max > max_attr_timestamp_seen
                     ):
-                        max_event_datetime = event_datetime
-                        curr_event_date = event_datetime.isoformat()
+                        max_attr_timestamp_seen = cur_max
 
-                    if self._current_bundle is None:
-                        self.logger.info(
-                            "MISP event found - Processing...", event_log_data
-                        )
+                self._current_bundle = None
 
-                        # Apply attribute-level timestamp filtering if enabled
-                        # Track whether real attributes passed the filter for
-                        # high-water mark calculation (fallback attributes must
-                        # not regress the watermark).
-                        filter_passed_count: int | None = None
-                        if attribute_ts_filtering and since_attr_timestamp is not None:
-                            if self._event_already_exists_in_opencti(event):
-                                before, after = (
-                                    self._filter_event_attributes_by_timestamp(
-                                        event, int(since_attr_timestamp)
-                                    )
-                                )
-                                filter_passed_count = after
-                                self.logger.info(
-                                    "Attribute-level filtering applied",
-                                    {
-                                        **event_log_data,
-                                        "attributes_before_filter": before,
-                                        "attributes_after_filter": after,
-                                    },
-                                )
-                            else:
-                                self.logger.info(
-                                    "Event not yet in OpenCTI, skipping "
-                                    "attribute-level filtering to ingest "
-                                    "all attributes",
-                                    event_log_data,
-                                )
-
-                        try:
-                            self._current_bundle = (
-                                author,
-                                markings,
-                                bundle_objects,
-                                filter_passed_count,
-                            ) = (
-                                *self.converter.process(
-                                    event=event,
-                                    include_relationships=(
-                                        len(event.Event.Attribute or [])
-                                        + len(event.Event.Object or [])
-                                    )
-                                    # TODO: Add a configuration for the maximum number of attributes and objects
-                                    < 10000,
-                                ),
-                                filter_passed_count,
-                            )
-                        except ConverterError as err:
-                            ErrorStore().record_error(
-                                DataConversionError(
-                                    f"MISP event {event.Event.id} cannot be "
-                                    f"converted, skipped: {err}"
-                                )
-                            )
-                            self.logger.warning(
-                                "Error while converting MISP event, skipping it",
-                                {**event_log_data, "error": str(err)},
-                            )
-                            self._current_bundle = None
-                            continue
-                    else:
-                        self.logger.info(
-                            "Resuming processing of MISP event...",
-                            event_log_data,
-                        )
-                        author, markings, bundle_objects, filter_passed_count = (
-                            self._current_bundle
-                        )
-
-                    self.logger.debug(
-                        "Converted to STIX entities",
+            else:
+                # FOR-ELSE: The else block executes only if the loop is not
+                # broken, meaning all events have been processed. We then
+                # add 1 second to the last event date to avoid processing
+                # the same event again during the next run.
+                if attribute_ts_filtering and max_attr_timestamp_seen:
+                    # Persist the attribute timestamp high-water mark.
+                    # Add 1 to avoid reprocessing the last attribute.
+                    self.work_manager.update_state(
+                        state_update={
+                            "last_attribute_timestamp": int(max_attr_timestamp_seen) + 1
+                        }
+                    )
+                    self.logger.info(
+                        "Updated last_attribute_timestamp in state",
                         {
                             "prefix": LOG_PREFIX,
-                            "entities_count": len(bundle_objects + markings + [author]),
+                            "last_attribute_timestamp": int(max_attr_timestamp_seen)
+                            + 1,
                         },
                     )
 
-                    outcome = self._process_bundle_in_batch(
-                        event=event,
-                        bundle_objects=bundle_objects,
-                        author=author,
-                        markings=markings,
-                    )
-                    if outcome is ProcessingOutcome.BUFFERING:
-                        break
+                if self.config.misp.datetime_attribute != "date":
+                    # If the datetime attribute is not date, we need to update
+                    # the last event date to avoid processing the same event again
 
-                    # Update the high-water mark for attribute timestamps.
-                    # Only advance the watermark when real attributes passed the
-                    # filter (filter_passed_count > 0) or no filtering was applied
-                    # (filter_passed_count is None).  When filter_passed_count == 0
-                    # the event only contains a fallback attribute whose old
-                    # timestamp must NOT regress the watermark.
-                    if attribute_ts_filtering and filter_passed_count != 0:
-                        cur_max = self._get_max_attribute_timestamp(event)
-                        if cur_max > 0 and (
-                            max_attr_timestamp_seen is None
-                            or cur_max > max_attr_timestamp_seen
-                        ):
-                            max_attr_timestamp_seen = cur_max
-
-                    self._current_bundle = None
-
-                else:
-                    # FOR-ELSE: The else block executes only if the loop is not
-                    # broken, meaning all events have been processed. We then
-                    # add 1 second to the last event date to avoid processing
-                    # the same event again during the next run.
-                    if attribute_ts_filtering and max_attr_timestamp_seen:
-                        # Persist the attribute timestamp high-water mark.
-                        # Add 1 to avoid reprocessing the last attribute.
-                        self.work_manager.update_state(
-                            state_update={
-                                "last_attribute_timestamp": int(max_attr_timestamp_seen)
-                                + 1
-                            }
-                        )
-                        self.logger.info(
-                            "Updated last_attribute_timestamp in state",
+                    if curr_event_date is None:
+                        self.logger.debug(
+                            "No event date found, skipping update of last event date",
                             {
                                 "prefix": LOG_PREFIX,
-                                "last_attribute_timestamp": int(max_attr_timestamp_seen)
-                                + 1,
+                            },
+                        )
+                        return None
+
+                    last_event_date = curr_event_date
+                    last_event_datetime = datetime.fromisoformat(last_event_date)
+                    # Check if the last event date is not the same as the current time
+                    if last_event_datetime != now:
+                        # Add 1 second to the last event date to avoid processing the same event again
+                        last_event_datetime += timedelta(seconds=1)
+                        self.logger.debug(
+                            "Updating last event date (add 1 second) to avoid processing the same event again",
+                            {
+                                "prefix": LOG_PREFIX,
+                                "last_event_date": last_event_datetime.isoformat(),
+                            },
+                        )
+                        new_state = {"last_event_date": last_event_datetime.isoformat()}
+                        self.work_manager.update_state(state_update=new_state)
+
+                    else:
+                        self.logger.debug(
+                            "Last event date is the same as the current time, skipping update of last event date",
+                            {
+                                "prefix": LOG_PREFIX,
+                                "last_event_date": last_event_datetime.isoformat(),
                             },
                         )
 
-                    if self.config.misp.datetime_attribute != "date":
-                        # If the datetime attribute is not date, we need to update
-                        # the last event date to avoid processing the same event again
-
-                        if curr_event_date is None:
-                            self.logger.debug(
-                                "No event date found, skipping update of last event date",
-                                {
-                                    "prefix": LOG_PREFIX,
-                                },
-                            )
-                            return None
-
-                        last_event_date = curr_event_date
-                        last_event_datetime = datetime.fromisoformat(last_event_date)
-                        # Check if the last event date is not the same as the current time
-                        if last_event_datetime != now:
-                            # Add 1 second to the last event date to avoid processing the same event again
-                            last_event_datetime += timedelta(seconds=1)
-                            self.logger.debug(
-                                "Updating last event date (add 1 second) to avoid processing the same event again",
-                                {
-                                    "prefix": LOG_PREFIX,
-                                    "last_event_date": last_event_datetime.isoformat(),
-                                },
-                            )
-                            new_state = {
-                                "last_event_date": last_event_datetime.isoformat()
-                            }
-                            self.work_manager.update_state(state_update=new_state)
-
-                        else:
-                            self.logger.debug(
-                                "Last event date is the same as the current time, skipping update of last event date",
-                                {
-                                    "prefix": LOG_PREFIX,
-                                    "last_event_date": last_event_datetime.isoformat(),
-                                },
-                            )
-
-            except Exception:
-                # The run fails: the next one starts again from the last checkpoint
-                self._current_bundle = None
-                raise
-
-            finally:
-                self._flush_batch_processor()
-
-        except ConnectorError:
+        except Exception:
+            # The run fails: the next one starts again from the last checkpoint
+            self._current_bundle = None
             raise
-        except Exception as err:
-            # Reported to OpenCTI as other.unknown, with the type of the error
-            raise UnknownError(f"{type(err).__name__}: {err}") from err
+
+        finally:
+            self._flush_batch_processor()
 
     @report_connector_errors
     def process(self) -> None:
@@ -927,11 +908,13 @@ class Misp:
             error_flag = True
             raise
 
-        except ConnectorError as err:
-            error_message = f"Unexpected error: {err}"
+        except Exception as err:
+            # The type is kept: for an exception that is not a ConnectorError, it is
+            # the only hint of what failed
+            error_message = f"Unexpected error: {type(err).__name__}: {err}"
             self.logger.error(
                 "Unexpected error",
-                {"prefix": LOG_PREFIX, "error": str(err)},
+                {"prefix": LOG_PREFIX, "error": f"{type(err).__name__}: {err}"},
             )
             error_flag = True
             raise
