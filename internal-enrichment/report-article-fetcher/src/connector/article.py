@@ -1425,6 +1425,207 @@ def _promotion_block(element: lxml.etree._Element, url: str) -> bool:
     return True
 
 
+# Words a call-to-action anchor starts with ("Try it free", "Get started").
+_CTA_VERBS = frozenset(
+    {"try", "get", "install", "download", "start", "buy", "upgrade", "protect"}
+)
+# A call-to-action anchor holds at most this many words.
+_CTA_WORDS = 4
+_CTA_ARROWS = ("\u2192", "\u203a", "\u00bb")
+# A lead-in headline (a bold teaser before a call to action) is this short.
+_LEAD_IN_TEXT = 120
+# Classes of a button: Bootstrap-like btn*, WordPress wp-block-button*,
+# and the mb-button block of Malwarebytes' theme.
+_BUTTON_CLASS = re.compile(r"^(?:btn|wp-block-button|mb-button)", re.IGNORECASE)
+# Blocks an in-body promotion unit is made of.
+_UNIT_TAGS = frozenset({"div", "section", "aside"})
+
+
+def _path_segments(url: str) -> list[str]:
+    """The segments of the URL's path, an optional locale prefix removed."""
+    segments = [part for part in (urlparse(url).path or "/").split("/") if part]
+    if segments and re.fullmatch(r"[a-z]{2}(?:[-_][a-z]{2})?", segments[0], re.I):
+        segments = segments[1:]
+    return segments
+
+
+def _is_product_link(href: str, url: str) -> bool:
+    """The link points at a product or commercial page of the page's own site.
+
+    A commercial path (_is_commercial_link), or a short path (one or two
+    segments, /vpn, /browserguard) outside the article's own section (the
+    first segment of the page's path, /blog): editorial pages are under the
+    article's section or sit deeper (/cybersecurity/basics/ssn-on-dark-web).
+    """
+    href = href.strip()
+    if not href or href.startswith("#"):
+        return False
+    if _is_commercial_link(href, url):
+        return True
+    target = urljoin(url, href)
+    if not _same_site(target, url):
+        return False
+    segments = _path_segments(target)
+    if not segments or len(segments) > 2 or "." in segments[-1]:
+        # The site root, a deep content path or a file (a report's PDF).
+        return False
+    section = _path_segments(url)[:1]
+    return segments[0].lower() not in (part.lower() for part in section)
+
+
+def _is_cta_text(text: str) -> bool:
+    """The anchor text is a short call to action.
+
+    At most _CTA_WORDS words, and ending with an arrow ("Try it free →"),
+    starting with a call-to-action verb, or set in upper case ("INSTALL
+    BROWSER GUARD").
+    """
+    words = text.split()
+    if not words or len(words) > _CTA_WORDS:
+        return False
+    joined = " ".join(words)
+    if joined.endswith(_CTA_ARROWS):
+        return True
+    if words[0].lower().strip(".,:;!?") in _CTA_VERBS:
+        return True
+    return any(char.isalpha() for char in joined) and joined.upper() == joined
+
+
+def _is_button_link(link: lxml.etree._Element, block: lxml.etree._Element) -> bool:
+    """The link is a button: it or an ancestor up to block has a button class."""
+    element = link
+    while element is not None:
+        if any(
+            _BUTTON_CLASS.match(name) for name in (element.get("class") or "").split()
+        ):
+            return True
+        if element is block:
+            return False
+        element = element.getparent()
+    return False
+
+
+def _cta_links(block: lxml.etree._Element, url: str) -> list | None:
+    """The block's links when every one is a call to action, else None.
+
+    A call to action is a link to a product page of the page's own site
+    (_is_product_link) that is a button or has a short call-to-action text
+    (_is_cta_text). None also when the block has no link.
+    """
+    links = list(block.iter("a"))
+    if not links:
+        return None
+    for link in links:
+        if not _is_product_link(link.get("href") or "", url):
+            return None
+        if not (_is_button_link(link, block) or _is_cta_text(link.text_content())):
+            return None
+    return links
+
+
+def _plain_block(element: lxml.etree._Element) -> bool:
+    """Short, no h1, indicator, code, table or list: a block that holds no data."""
+    if element.tag == "h1" or any(True for _ in element.iter("h1")):
+        return False
+    if any(
+        isinstance(child.tag, str) and child.tag in _DATA_TAGS
+        for child in element.iter()
+    ):
+        return False
+    # Texts of sibling blocks apart: "browsing.</h3><p>Install" is no domain.
+    text = " ".join(element.itertext())
+    return _length(text) <= _AD_TEXT and not _has_indicator(text)
+
+
+def _cta_block(element: lxml.etree._Element, url: str, last: bool) -> bool:
+    """The element is a call to action to the publisher's products.
+
+    A plain block (_plain_block) whose links are all calls to action
+    (_cta_links). A paragraph or heading with such a link inside a longer
+    sentence ("... so the next story you read doesn't have to feel personal.
+    Try it free →") counts only when it is the last content block of the
+    article, or when the link is a button; otherwise the links must make
+    most of its text, as for _promotion_block.
+    """
+    if not _plain_block(element):
+        return False
+    links = _cta_links(element, url)
+    if links is None:
+        return False
+    if last or any(_is_button_link(link, element) for link in links):
+        return True
+    linked = sum(_length(link.text_content()) for link in links)
+    return 2 * linked >= _length(element.text_content())
+
+
+def _lead_in(element: lxml.etree._Element) -> bool:
+    """A short bold teaser paragraph with no link ("Browse like no one's watching.")."""
+    if element.tag != "p" or _has_link(element):
+        return False
+    text = _length(element.text_content())
+    if not text or text > _LEAD_IN_TEXT:
+        return False
+    bold = " ".join(
+        node.text_content()
+        for node in element.iter("strong", "b")
+        if not any(ancestor.tag in ("strong", "b") for ancestor in node.iterancestors())
+    )
+    return _length(bold) == text
+
+
+def _promotion_unit(block: lxml.etree._Element, url: str) -> bool:
+    """The block is an in-body promotion unit of the publisher.
+
+    A div, section or aside, plain (_plain_block), holding at least one call
+    to action to a product page of the page's own site (_cta_links), every
+    link being one, and nothing else but at most one heading and media: an
+    image column, a slogan heading and an "INSTALL BROWSER GUARD" button.
+    Any other text (a paragraph of the article, a quote) keeps the block.
+    """
+    if block.tag not in _UNIT_TAGS or not _plain_block(block):
+        return False
+    links = _cta_links(block, url)
+    if links is None:
+        return False
+    headings = [node for node in block.iter(*_HEADINGS)]
+    if len(headings) > 1:
+        return False
+    rest = copy.deepcopy(block)
+    for node in list(rest.iter("a", *_HEADINGS)):
+        if node.getparent() is not None:
+            node.drop_tree()
+    return not _length(rest.text_content())
+
+
+def _drop_promotion_units(document: lxml.etree._Element, url: str) -> int:
+    """Remove the publisher's promotion units from the middle of the article.
+
+    Malwarebytes puts, between two hr separators inside div.entry-content, a
+    columns block with an image, a slogan heading and a button to one of its
+    products: trafilatura kept the bare heading between two paragraphs, and
+    a bare heading cannot be told from a section heading any more. So the
+    unit is told here, while its button and container exist, by generic
+    signals (_promotion_unit), not by a list of sites: only the direct
+    children of the article container are candidates, and the hr separators
+    next to a unit go with it. Returns the number of units removed.
+    """
+    if get_fld(url, fail_silently=True) is None:
+        return 0
+    dropped = 0
+    for container in _article_containers(document):
+        if container.getroottree().getroot() is not document:
+            continue
+        for child in list(container):
+            if not isinstance(child.tag, str) or not _promotion_unit(child, url):
+                continue
+            neighbours = [child.getprevious(), child.getnext()]
+            for element in (child, *neighbours):
+                if element is not None and (element is child or element.tag == "hr"):
+                    element.drop_tree()
+            dropped += 1
+    return dropped
+
+
 def _blank(element: lxml.etree._Element) -> bool:
     """No text, link or media: a spacer of the layout."""
     return not _length(element.text_content()) and not any(
@@ -1459,6 +1660,9 @@ def _drop_trailing_promotion(document: lxml.etree._Element, url: str) -> int:
         if container.getroottree().getroot() is not document:
             continue
         removed = False
+        last = True
+        # A lead-in headline goes only with the promotion block right after it.
+        lead_in = False
         separators = []
         for child in reversed(list(container)):
             if not isinstance(child.tag, str):
@@ -1466,7 +1670,13 @@ def _drop_trailing_promotion(document: lxml.etree._Element, url: str) -> int:
             if child.tag == "hr" or _blank(child):
                 separators.append(child)
                 continue
-            if not _promotion_block(child, url):
+            promotion = _promotion_block(child, url) or _cta_block(child, url, last)
+            last = False
+            if promotion:
+                lead_in = True
+            elif lead_in and not separators and _lead_in(child):
+                lead_in = False
+            else:
                 break
             for element in (child, *separators):
                 element.drop_tree()
@@ -1485,9 +1695,14 @@ def _prepare(html: str, url: str = "") -> str:
     - Sponsored ad units inside the article (paid display callouts): their
       heading, promo text and call to action are not the article. They are
       removed first (_drop_paid_ads).
+    - The publisher's own promotion units in the middle of the article body
+      (an image, a slogan heading and a button to one of its products,
+      between hr separators): removed when the page's URL is known
+      (_drop_promotion_units), while the button still tells them apart.
     - The publisher's own promotion block at the end of the article body (a
-      review quote and a link to its premium page): removed when the page's
-      URL is known (_drop_trailing_promotion).
+      review quote and a link to its premium page, or a bold teaser and a
+      "Try it free" call to action): removed when the page's URL is known
+      (_drop_trailing_promotion).
     - Code shown by a syntax highlighter with a line-number gutter (Crayon,
       SyntaxHighlighter, Pygments, GitHub...) is a <table>: trafilatura
       kept the numbers as a column of paragraphs and each line of code as
@@ -1520,6 +1735,10 @@ def _prepare(html: str, url: str = "") -> str:
     if dropped:
         LOGGER.debug("Dropped %d sponsored ad unit(s) from the page", dropped)
     changed = _join_sibling_blocks(document) or bool(dropped)
+    units = _drop_promotion_units(document, url)
+    if units:
+        LOGGER.debug("Dropped %d in-body promotion unit(s)", units)
+        changed = True
     promoted = _drop_trailing_promotion(document, url)
     if promoted:
         LOGGER.debug("Dropped %d trailing promotion block(s)", promoted)

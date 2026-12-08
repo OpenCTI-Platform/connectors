@@ -30,6 +30,8 @@ PAGES = {
     "tsmc-employee-data-breach-linked-to-cloud-provider/",
     "malwarebytes": "https://www.malwarebytes.com/blog/bugs/2026/11/"
     "java4shell-a-critical-flaw-with-a-narrow-reach",
+    "malwarebytes_cta": "https://www.malwarebytes.com/blog/privacy/2026/12/"
+    "your-bank-may-have-sent-your-ssn-to-reddit-and-x",
 }
 CODE = r"<code[^>]*>(.*?)</code>"
 
@@ -182,6 +184,30 @@ def test_publisher_promotion_block_at_the_end_of_the_article_is_dropped():
     # The article's own links to the publisher's blog are kept.
     assert "malwarebytes.com/blog/news/2025/11/how-cvss-v4-0-works" in article.html
     assert "Technical details" in article.text
+
+
+def test_publisher_call_to_action_and_promotion_unit_are_dropped():
+    html = (FIXTURES / "malwarebytes_cta.html").read_text(encoding="utf-8")
+    article = extract_article(PAGES["malwarebytes_cta"], html)
+    for text in (article.text, article.html):
+        assert "Browse like no one" not in text
+        assert "Try it free" not in text
+        assert "malwarebytes.com/vpn" not in text
+        assert "Safer. Cleaner. Ad-free browsing." not in text
+        assert "INSTALL BROWSER GUARD" not in text
+    assert article.text.rstrip().endswith("need to check what those trackers collect.")
+    assert not re.search(r"<hr[^>]*>\s*$", article.html)
+    # The paragraphs around the promotion unit are kept, in order.
+    text = re.sub(r"\s+", " ", article.text)
+    before = text.index("The culprit: the use of third-party trackers")
+    after = text.index("The researchers notified all eight institutions")
+    assert before < after
+    # A link to the product page inside a sentence of the article is kept.
+    assert "tracker-blocking browser extension" in article.text
+    assert "malwarebytes.com/browserguard" in article.html
+    # So are the section heading and the article's own links.
+    assert "How to stay safe" in article.text
+    assert "malwarebytes.com/cybersecurity/basics/ssn-on-dark-web" in article.html
 
 
 def test_hunting_queries_are_code_blocks_without_a_fence():

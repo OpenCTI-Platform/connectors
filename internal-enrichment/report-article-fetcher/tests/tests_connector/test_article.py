@@ -931,6 +931,129 @@ def test_keeps_a_trailing_block_that_is_not_only_promotion(tail):
     assert _prepare(html, RSS_REFERENCE["url"]) == html
 
 
+CTA_TEASER = "<p><strong>Browse like no one is watching.</strong> </p>"
+CTA_PARAGRAPH = (
+    "<p>Example VPN encrypts your connection and never logs what you do, so "
+    "the next story you read does not have to feel personal. "
+    '<a href="https://www.example.com/vpn">Try it free \u2192</a> </p>'
+)
+
+
+def test_drops_the_trailing_call_to_action_pair():
+    tail = f'<hr class="wp-block-separator">{CTA_TEASER}{CTA_PARAGRAPH}'
+    article = extract_article(RSS_REFERENCE["url"], _promo_post(tail))
+    assert "Browse like no one" not in article.text
+    assert "Try it free" not in article.text
+    assert "example.com/vpn" not in article.html
+    assert "<hr" not in article.html
+    assert article.text.rstrip().endswith("Closing words of the article.")
+    assert all(f"Paragraph {i} of the report" in article.text for i in range(20))
+
+
+@pytest.mark.parametrize(
+    "anchor",
+    ["Try it free \u2192", "Get started", "INSTALL NOW", "Learn more \u00bb"],
+)
+def test_drops_a_trailing_call_to_action_paragraph(anchor):
+    tail = (
+        "<p>Our product keeps you safe while you browse the web every day. "
+        f'<a href="/browserguard">{anchor}</a></p>'
+    )
+    html = _promo_post(tail)
+    prepared = _prepare(html, RSS_REFERENCE["url"])
+    assert anchor not in prepared
+    assert "Closing words of the article." in prepared
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        # A descriptive anchor to the product page inside a long sentence.
+        "<p>Customers can check their exposure with the "
+        '<a href="https://www.example.com/vpn">privacy VPN we described last '
+        "week</a> before they travel.</p>",
+        # A call to action to an article of the publisher's own section.
+        "<p>Read the full story of the campaign on our blog. "
+        '<a href="/blog/news/2026/12/campaign">Read more \u2192</a></p>',
+        # A call to action to another site.
+        "<p>The researchers published their tool. "
+        '<a href="https://tools.example.org/scanner">Try it free \u2192</a></p>',
+        # A call to action to a deep content page of the site.
+        "<p>What is identity theft? "
+        '<a href="/cybersecurity/basics/identity-theft">Get the basics</a></p>',
+        # A file of the site (the report itself).
+        '<p>The full report. <a href="/report.pdf">DOWNLOAD</a></p>',
+    ],
+)
+def test_keeps_a_last_paragraph_that_is_not_a_call_to_action(tail):
+    html = _promo_post(tail)
+    assert _prepare(html, RSS_REFERENCE["url"]) == html
+
+
+def test_keeps_a_call_to_action_sentence_that_is_not_the_last_block():
+    html = _promo_post("", CTA_PARAGRAPH[3:-5])
+    html = html.replace("</div></article>", "<p>A last paragraph.</p></div></article>")
+    assert _prepare(html, RSS_REFERENCE["url"]) == html
+
+
+def test_keeps_a_bold_paragraph_that_does_not_lead_into_a_call_to_action():
+    html = _promo_post("", "<strong>Bold closing words of the article.</strong>")
+    assert _prepare(html, RSS_REFERENCE["url"]) == html
+
+
+PROMO_UNIT = (
+    '<hr class="wp-block-separator"><div class="wp-block-columns">'
+    '<div class="wp-block-column"><figure class="wp-block-image"><img src="/i.png">'
+    "</figure></div>"
+    '<div class="wp-block-column"><h3>Safer. Cleaner. Ad-free browsing.</h3></div>'
+    '<div class="wp-block-column"><div class="mb-button"><p class="btn-main">'
+    '<a href="https://www.example.com/browserguard">Install the guard</a></p>'
+    '</div></div></div><hr class="wp-block-separator">'
+)
+
+
+def test_drops_a_promotion_unit_in_the_middle_of_the_article():
+    html = _promo_post("").replace(
+        "<p>Paragraph 10 of", f"{PROMO_UNIT}<p>Paragraph 10 of"
+    )
+    article = extract_article(RSS_REFERENCE["url"], html)
+    assert "Safer. Cleaner." not in article.text
+    assert "Install the guard" not in article.text
+    assert "example.com/browserguard" not in article.html
+    assert "<hr" not in article.html
+    assert all(f"Paragraph {i} of the report" in article.text for i in range(20))
+
+
+@pytest.mark.parametrize(
+    "unit",
+    [
+        # A genuine short section heading followed by its own paragraph.
+        '<div class="section"><h3>Indicators</h3><p>The campaign used two '
+        "servers.</p></div>",
+        # A heading and a link to an article of the blog.
+        '<div class="related"><h3>Related</h3>'
+        '<p class="btn-main"><a href="/blog/news/2026/12/other">READ</a></p></div>',
+        # Two headings: a section of the article, not a unit.
+        '<div class="cols"><h3>First</h3><h3>Second</h3>'
+        '<p class="btn-main"><a href="/browserguard">INSTALL</a></p></div>',
+        # A paragraph of text beside the button.
+        '<div class="cols"><h3>Protect yourself</h3><p>Turn on two-factor '
+        'authentication.</p><p class="btn-main"><a href="/browserguard">'
+        "INSTALL</a></p></div>",
+    ],
+)
+def test_keeps_a_block_in_the_middle_that_is_not_a_promotion_unit(unit):
+    html = _promo_post("").replace("<p>Paragraph 10 of", f"{unit}<p>Paragraph 10 of")
+    assert _prepare(html, RSS_REFERENCE["url"]) == html
+
+
+def test_drops_no_promotion_unit_without_the_page_url():
+    html = _promo_post("").replace(
+        "<p>Paragraph 10 of", f"{PROMO_UNIT}<p>Paragraph 10 of"
+    )
+    assert _prepare(html) == html
+
+
 def test_drops_no_trailing_block_without_the_page_url():
     promo = '<p><a href="https://www.example.com/premium">Get premium</a></p>'
     html = _promo_post(promo)
