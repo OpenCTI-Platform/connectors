@@ -51,10 +51,12 @@ uv run mypy crowdstrike_actor       # type check
 
 Integration tests call the real API: one poll over the last 30 days must return
 at least one id, and the first id must extract. They are skipped, naming the
-missing variables, unless the three variables below are set:
+missing variables, unless `CROWDSTRIKE_CLIENT_ID`, `CROWDSTRIKE_CLIENT_SECRET`
+and `CROWDSTRIKE_BASE_URL` are set, either in the environment or in a `.env`
+file in this directory (git-ignored; variables already set in the environment
+win over it):
 
 ```shell
-CROWDSTRIKE_CLIENT_ID=... CROWDSTRIKE_CLIENT_SECRET=... \
-CROWDSTRIKE_BASE_URL=https://api.crowdstrike.com \
+cp .env.sample .env                  # then replace the fake values
 uv run pytest -m integration -rs
 ```
