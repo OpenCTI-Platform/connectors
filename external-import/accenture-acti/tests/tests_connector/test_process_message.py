@@ -12,14 +12,6 @@ from connectors_sdk import (
 from pycti.utils.opencti_logger import logger
 
 
-@pytest.fixture(autouse=True)
-def empty_error_store():
-    """ErrorStore is a singleton: each test starts and ends with an empty store."""
-    ErrorStore().clear()
-    yield
-    ErrorStore().clear()
-
-
 @pytest.fixture
 def connector() -> ConnectorAccenture:
     """A connector whose last run was a minute ago: one interval to collect."""
@@ -38,48 +30,51 @@ def connector() -> ConnectorAccenture:
     return connector
 
 
-def test_process_message_returns_no_error_when_the_run_succeeds(connector):
+def test_process_message_reports_no_error_when_the_run_succeeds(connector, run_once):
     connector.client.get_reports.return_value = {"objects": []}
 
-    assert connector.process_message() == []
+    assert run_once(connector) == []
 
 
-def test_process_message_does_not_report_the_previous_run_errors(connector):
-    ErrorStore().record_error(DataConversionError("from the previous run"))
+def test_process_message_does_not_report_the_previous_run_errors(connector, run_once):
+    ErrorStore().start_recording()
+    DataConversionError("from the previous run")
     connector.client.get_reports.return_value = {"objects": []}
 
-    assert connector.process_message() == []
+    assert run_once(connector) == []
 
 
-def test_process_message_returns_the_skipped_items(connector):
+def test_process_message_reports_the_skipped_items(connector, run_once):
     def process_bundle(bundle):
-        ErrorStore().record_error(DataConversionError("bad image"))
+        DataConversionError("bad image")
         return bundle
 
     connector.client.get_reports.return_value = {"objects": [{"id": "report--1"}]}
     connector._process_bundle = process_bundle
     connector._send_bundle = MagicMock()
 
-    errors = connector.process_message()
+    errors = run_once(connector)
 
     assert errors == [
         {
             "code": "data.conversion",
-            "message": "bad image",
+            "message": "DataConversionError: bad image",
             "criticity": int(Criticity.WARNING),
         }
     ]
     connector._send_bundle.assert_called_once()
 
 
-def test_process_message_returns_the_skipped_items_then_the_run_error(connector):
+def test_process_message_reports_the_skipped_items_then_the_run_error(
+    connector, run_once
+):
     def get_reports(since, until):
-        ErrorStore().record_error(DataConversionError("bad image"))
+        DataConversionError("bad image")
         raise ProviderApiAuthenticationError("bad credentials")
 
     connector.client.get_reports.side_effect = get_reports
 
-    errors = connector.process_message()
+    errors = run_once(connector)
 
     assert [error["code"] for error in errors] == [
         "data.conversion",
@@ -87,40 +82,42 @@ def test_process_message_returns_the_skipped_items_then_the_run_error(connector)
     ]
 
 
-def test_process_message_returns_the_connector_error(connector):
+def test_process_message_reports_the_connector_error(connector, run_once):
     connector.client.get_reports.side_effect = ProviderApiAuthenticationError(
         "bad credentials"
     )
 
-    errors = connector.process_message()
+    errors = run_once(connector)
 
     assert errors == [
         {
             "code": "api.authentication",
-            "message": "bad credentials",
+            "message": "ProviderApiAuthenticationError: bad credentials",
             "criticity": int(Criticity.CRITICAL),
         }
     ]
 
 
-def test_process_message_returns_an_unknown_error_for_other_exceptions(connector):
+def test_process_message_reports_an_unknown_error_for_other_exceptions(
+    connector, run_once
+):
     connector.client.get_reports.side_effect = RuntimeError("boom")
 
-    errors = connector.process_message()
+    errors = run_once(connector)
 
     assert errors == [
         {
             "code": "other.unknown",
-            "message": "[RuntimeError] boom",
+            "message": "RuntimeError: boom",
             "criticity": int(Criticity.CRITICAL),
         }
     ]
 
 
-def test_process_message_logs_the_run_error_once(connector):
+def test_process_message_logs_the_run_error_once(connector, run_once):
     connector.client.get_reports.side_effect = RuntimeError("boom")
 
-    connector.process_message()
+    run_once(connector)
 
     connector.helper.connector_logger.error.assert_called_once_with(
         "[CONNECTOR] Connector failed", {"error": "boom"}
