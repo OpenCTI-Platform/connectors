@@ -40,7 +40,9 @@ class ObstractsConnector:
                 list_key="feeds",
                 params={
                     "show_only_my_feeds": "true",
-                    "include_dead": str(self.config.obstracts.include_dead).lower(),
+                    "include_offline": str(
+                        self.config.obstracts.include_offline
+                    ).lower(),
                     "include_dormant": str(
                         self.config.obstracts.include_dormant
                     ).lower(),

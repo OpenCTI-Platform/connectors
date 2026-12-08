@@ -76,9 +76,9 @@
       },
       "type": "array"
     },
-    "OBSTRACTS_INCLUDE_DEAD": {
+    "OBSTRACTS_INCLUDE_OFFLINE": {
       "default": true,
-      "description": "Include subscribed feeds that have permanently stopped publishing.",
+      "description": "Include subscribed feeds whose configured URL is no longer reachable.",
       "type": "boolean"
     },
     "OBSTRACTS_INCLUDE_DORMANT": {

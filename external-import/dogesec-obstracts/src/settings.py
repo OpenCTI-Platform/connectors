@@ -50,8 +50,8 @@ class ObstractsConfig(BaseConfigModel):
         ),
         default=[],
     )
-    include_dead: bool = Field(
-        description="Include subscribed feeds that have permanently stopped publishing.",
+    include_offline: bool = Field(
+        description="Include subscribed feeds whose configured URL is no longer reachable.",
         default=True,
     )
     include_dormant: bool = Field(
