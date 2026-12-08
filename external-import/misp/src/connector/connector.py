@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from enum import Enum, auto
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from api_client.client import MISPClient
 from connector.use_cases import ConverterError, EventConverter
@@ -10,6 +10,7 @@ from connectors_sdk import (
     ErrorStore,
     ProviderApiError,
     UnknownError,
+    report_connector_errors,
 )
 from exceptions import MispWorkProcessingError
 from utils.batch_processor import BatchProcessor
@@ -877,21 +878,15 @@ class Misp:
             # Reported to OpenCTI as other.unknown, with the type of the error
             raise UnknownError(f"{type(err).__name__}: {err}") from err
 
-    def process(self) -> list[dict[str, Any]]:
+    @report_connector_errors
+    def process(self) -> None:
         """Connector main process to collect intelligence.
 
-        Returns:
-            The errors of the run in the pycti format, which pycti reports to
-            OpenCTI: the errors handled during the run, then the error that
-            stopped it, if any. Empty when nothing failed.
-
+        report_connector_errors reports to OpenCTI the errors created during the
+        run, including the error that stopped it, re-raised here.
         """
-        # A run starts with an empty store: the errors of the previous run are
-        # not reported again
-        ErrorStore().clear()
         error_flag = False
         error_message = None
-        run_error: ConnectorError | None = None
 
         try:
             self.process_events()
@@ -905,7 +900,7 @@ class Misp:
 
             error_message = f"MISP client error: {err}"
             error_flag = True
-            run_error = err
+            raise
 
         except (KeyboardInterrupt, SystemExit):
             error_message = "Connector stopped due to user interrupt"
@@ -930,7 +925,7 @@ class Misp:
                 },
             )
             error_flag = True
-            run_error = work_err
+            raise
 
         except ConnectorError as err:
             error_message = f"Unexpected error: {err}"
@@ -939,7 +934,7 @@ class Misp:
                 {"prefix": LOG_PREFIX, "error": str(err)},
             )
             error_flag = True
-            run_error = err
+            raise
 
         finally:
             self.helper.metric.state("idle")
@@ -959,13 +954,6 @@ class Misp:
                     "Error during cleanup",
                     meta={"prefix": LOG_PREFIX, "error": str(cleanup_err)},
                 )
-
-        # The error that stopped the run comes last: pycti keeps the last error
-        # of each code
-        errors = ErrorStore().get_errors()
-        if run_error is not None:
-            errors.append(run_error)
-        return [error.convert_to_pycti_format() for error in errors]
 
     def run(self) -> None:
         """
