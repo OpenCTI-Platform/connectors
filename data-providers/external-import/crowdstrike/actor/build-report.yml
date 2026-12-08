@@ -1,0 +1,48 @@
+schema_version: 1
+connector: crowdstrike
+stream: actor
+eligible: true
+eligibility_reason: "available level 3"
+api_maturity: {used: 2, available: 3}
+package: crowdstrike_actor
+client_library: "crowdstrike-falconpy==1.6.7"
+credentials: [CROWDSTRIKE_CLIENT_ID, CROWDSTRIKE_CLIENT_SECRET, CROWDSTRIKE_BASE_URL]
+endpoints:
+  poll:
+    method: GET
+    url: "{CROWDSTRIKE_BASE_URL}/intel/queries/actors/v1"
+    filter: "last_modified_date:>{unix timestamp}"
+    sort: "id|asc"
+    paging: offset
+    page_size: 5000
+    ref: "https://developer.crowdstrike.com/api-reference/collections/intel/ (QueryIntelActorIds)"
+  extract:
+    - {method: GET, url: "{CROWDSTRIKE_BASE_URL}/intel/entities/actors/v1?ids={id}&fields=__full__", role: record, ref: "https://developer.crowdstrike.com/api-reference/collections/intel/ (GetIntelActorEntities)"}
+    - {method: GET, url: "{CROWDSTRIKE_BASE_URL}/intel/queries/mitre/v1?id={id}", role: enrichment, optional: true, ref: "external-import/crowdstrike/src/crowdstrike_feeds_connector/actor/importer.py:290 (QueryMitreAttacks)"}
+model:
+  name: CrowdStrikeActor
+  typed_fields: 62
+  sub_models: [SlugValue, ThreatFamily, ImageRef, KillChain, ECrimeKillChain]
+  sources:
+    - "connector: external-import/crowdstrike/src/crowdstrike_feeds_connector/actor/importer.py"
+    - "connector: external-import/crowdstrike/src/crowdstrike_feeds_connector/actor/builder.py"
+    - "connector: external-import/crowdstrike/src/crowdstrike_feeds_services/utils/__init__.py (extract_actor_intrusion_set_labels, create_regions_and_countries_from_entities, create_sectors_from_entities)"
+    - "doc: https://developer.crowdstrike.com/api-reference/collections/intel/ (GetIntelActorEntities 200 sample)"
+    - "real records: nested shapes of kill_chain, ecrime_kill_chain, image, thumbnail, capability, objectives"
+  untyped_fields: []   # 15 real actors (incl. 2139) checked: model_extra empty at top level and in the sub-models
+checks:
+  install:     {result: passed}
+  import:      {result: passed}
+  type_check:  {result: passed}
+  unit_tests:  {result: passed, detail: "40 passed"}
+  integration: {result: passed, detail: "2 passed"}
+attempts: 0
+deviations_from_reference:
+  - "Scoped model-only update of the hand-written reference provider itself: only crowdstrike_actor/models.py and tests/test_models.py changed. Poll, extract, client, settings, provider, fakes, pyproject and README are untouched (the README does not list model fields)."
+  - "CrowdStrikeActor now types every field the connector reads (url, description, rich_text_description, short_description, known_as, first/last_activity_date, motivations, actor_type, origins, target_countries, target_industries, uses_threats, develops_threats) and every field of the documented actor entity (counts, relations, kill chains, images, capability, objectives, target_regions...). Required fields unchanged: id, name, last_modified_date; ttp_ids kept."
+  - "first_activity_date / last_activity_date become datetime; a timestamp <= 0 becomes None, as the connector treats it as unknown (builder.py:83-86)."
+  - "List fields the connector reads accept null and give an empty list (the connector checks `is None` before iterating)."
+open_questions:
+  - "Shapes of the documented relation lists (has_subgroup, is_subgroup_of, has_successor, is_successor_of, supports, is_supported_by, sells_threats, in_reports, uses_vulnerabilities, entitlements, capabilities) and of group / region were never seen populated (absent or empty in the 15 records checked, which come from GetIntelActorEntities fields=__full__); they stay loosely typed (list[Any], dict[str, Any])."
+  - "recent_alerting is documented as a number only; typed int | float | None."
+  - "The *_count fields are in the documented sample but absent from __full__ records seen: they may need another field set."
