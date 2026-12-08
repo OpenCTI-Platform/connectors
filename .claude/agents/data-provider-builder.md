@@ -126,13 +126,29 @@ Every provider follows them; state them in the module docstring of
 - **All or nothing.** A poll pages until the result set is exhausted, or
   raises. Never return a partial result, never swallow an error, never stop at
   a page limit.
+- **End of the result set**: stop on an empty page, on the source's end marker
+  (`has_more: false`, no `next` link or token) or when the offset reaches the
+  announced total. Never stop on a page shorter than requested: some sources
+  silently cap or replace the page size.
+- **Retries**: the client may retry a call a bounded number of times on 429,
+  408 and 5xx answers, honouring `Retry-After`, as the connector does; once the
+  retries are spent, the call raises and so does the poll.
 - **Next cursor = poll start - `POLL_OVERLAP`** (`timedelta(minutes=5)`, a
   module constant). The poll start is read once, before the first call, from an
   injectable clock (`now` parameter) so that unit tests can freeze it.
-- **Sort on a key that never changes** (the id, else the creation date), never
-  on the update date, when the source pages by offset or page number. If the
-  source offers no such sort, use what it has and write it in the report's
-  `open_questions`. Pages by opaque token (cursor, `next` link) need no sort.
+- **A change during the poll may only cause duplicates, never a skip.** When
+  the source pages by offset or page number, choose the order so that an
+  element changed during the poll cannot shift an unread element onto a page
+  already read:
+  - a key that never changes, ascending (the id, else the creation date): best;
+  - else the update date, **descending**: a changed element jumps to the first
+    page, already read, and its update is after the poll start, so the next
+    poll returns it;
+  - **never the update date ascending**: a changed element leaves its place
+    and shifts the next ones back onto pages already read.
+
+  Write in `deviations_from_reference` which order you chose and why. Pages by
+  opaque token (cursor, `next` link) need no particular order.
 - **Ids once per poll**: deduplicate in order (`dict.fromkeys`).
 - **First run** (`cursor is None`): from the start-date setting if set, else
   30 days back (`DEFAULT_LOOKBACK`). A date without time zone is UTC.
@@ -143,6 +159,14 @@ When the cursor kind in `qualifiers` is not a date (an offset, a marker),
 keep a `datetime` cursor if the source also filters on a date; otherwise use
 the cursor kind it needs as the third type parameter of `StixDataProvider`, and
 explain why in the report.
+
+The overlap only protects a date cursor when the source dates a change **when
+it receives it** (a server-side update date). When the date is set before the
+change reaches the source - a git commit date, an author-supplied date - a
+change can arrive later than the overlap and be missed. Then prefer a cursor
+the source assigns in order (a git commit hash, a sequence number), even if
+`qualifiers` says `date`, and explain it in `deviations_from_reference`; if you
+keep a date, write the risk in `open_questions`.
 
 ### 6. Write the package
 
@@ -157,8 +181,9 @@ explain why in the report.
   others optional, plus the enrichment results.
 - `client.py`: one method per endpoint, returning plain data or raising one
   `<Source>APIError` (operation, status code, message). Check the status and
-  the payload shape defensively. Keep the source library behind it, so that
-  unit tests replace only the library with a fake.
+  the payload shape defensively: an empty answer to a lookup by id (`200 {}`,
+  an empty list) means not found and raises. Keep the source library behind
+  it, so that unit tests replace only the library with a fake.
 - `provider.py`: as in the reference.
 - `pyproject.toml`: copy the reference and change the name, the description,
   the dependencies, the package and the marker description. Keep
@@ -185,8 +210,16 @@ explain why in the report.
 
   When the source needs credentials, they depend on a session-scoped fixture
   that skips them naming the missing variables. When the source is free, they
-  have no such fixture. For a source that changes rarely, widen the lookback
-  and say why in a comment.
+  have no such fixture.
+
+  Size the lookback so that the poll returns some ids but stays short: before
+  writing the test, estimate the volume (from the documentation, the
+  connector's defaults, or one first page and its total). For a source that
+  changes rarely, widen it; for a high-volume source (more than a few thousand
+  changes in 30 days), shorten it (1 day, or less) so that the integration
+  tests run in a few minutes. Say why in a comment and in
+  `deviations_from_reference`, and add an open question when a 30-day first run
+  would be a very long poll.
 - **`.env.sample`**: every setting of `settings.py`, with obviously fake values
   for secrets and the real default for the others, optional ones commented
   out. `tests/conftest.py` loads `.env` from the stream directory with
@@ -203,7 +236,11 @@ Run from the stream directory, with `uv`:
 | import | `uv run python -c "import <package>.provider"` | yes |
 | type_check | `uv run mypy <package>` | yes |
 | unit_tests | `uv run pytest -m "not integration" -q` | yes |
-| integration | `uv run pytest -m integration -rs -q` | when possible |
+| integration | `timeout 900 uv run pytest -m integration -rs -q` | when possible |
+
+The integration tests get **15 minutes** at most. A timeout means the lookback
+is too long for the source's volume: shorten it (see 7. Tests) and count it as
+a fix attempt.
 
 - On a failing required check, read the error, fix the code and run the
   checks again from that one. At most **3 fix attempts per check**; after the
