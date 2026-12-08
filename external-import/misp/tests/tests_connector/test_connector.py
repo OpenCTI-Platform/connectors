@@ -11,8 +11,7 @@ import stix2
 from api_client.models import EventRestSearchListItem
 from connector import ConnectorSettings, Misp
 from connector.connector import ProcessingOutcome
-from connector.use_cases import ConverterError
-from connectors_sdk import ProviderApiConnectionError, UnknownError
+from connectors_sdk import DataConversionError, ProviderApiConnectionError, UnknownError
 from datasize import DataSize
 from exceptions import MispWorkProcessingError
 from freezegun import freeze_time
@@ -2340,6 +2339,23 @@ def _run_process(connector, events, convert_side_effect=None, process_side_effec
     return errors, mock_wm
 
 
+def _conversions(*results):
+    """Make the converter return each result in turn, or fail when it is None.
+
+    The error is created when the converter is called, as in a real run, so the
+    ErrorStore records it.
+    """
+    remaining = iter(results)
+
+    def convert(*args, **kwargs):
+        result = next(remaining)
+        if result is None:
+            raise DataConversionError("bad event")
+        return result
+
+    return convert
+
+
 def _failing_search(events, error):
     """Yield the events, then fail as MISP would in the middle of a run."""
     yield from events
@@ -2367,6 +2383,27 @@ def test_process_should_not_report_the_errors_of_the_previous_run(
     assert errors == []
 
 
+def test_process_should_log_an_event_that_fails_to_convert(
+    mock_opencti_connector_helper, mock_py_misp
+):
+    connector = fake_misp_connector(deepcopy(minimal_config_dict))
+    # The pycti logger takes a meta argument, the logging one does not
+    connector.logger = MagicMock()
+
+    _run_process(
+        connector,
+        iter([_event("1")]),
+        convert_side_effect=_conversions(None),
+    )
+
+    [call] = [
+        call
+        for call in connector.logger.warning.call_args_list
+        if call.args[0] == "Error while converting MISP event, skipping it"
+    ]
+    assert call.args[1]["error"] == "bad event"
+
+
 def test_process_should_skip_an_event_that_fails_to_convert_with_a_warning(
     mock_opencti_connector_helper, mock_py_misp
 ):
@@ -2376,7 +2413,7 @@ def test_process_should_skip_an_event_that_fails_to_convert_with_a_warning(
     errors, mock_wm = _run_process(
         connector,
         iter([_event("1"), _event("2")]),
-        convert_side_effect=[ConverterError("bad event"), converted],
+        convert_side_effect=_conversions(None, converted),
     )
 
     assert [error["code"] for error in errors] == ["data.conversion"]
@@ -2391,7 +2428,7 @@ def test_process_should_report_the_fetch_error_after_the_warnings_of_the_run(
     errors, _ = _run_process(
         connector,
         _failing_search([_event("1")], ProviderApiConnectionError("cut off")),
-        convert_side_effect=[ConverterError("bad event")],
+        convert_side_effect=_conversions(None),
     )
 
     assert [error["code"] for error in errors] == ["data.conversion", "api.connection"]

@@ -1,6 +1,7 @@
 from unittest.mock import MagicMock
 
 import pytest
+import stix2.exceptions
 from api_client.models import EventRestSearchListItem
 from connector.use_cases import convert_event
 from connector.use_cases.convert_event import (
@@ -8,6 +9,7 @@ from connector.use_cases.convert_event import (
     EventConverter,
     event_threat_level_to_opencti_score,
 )
+from connectors_sdk import DataConversionError
 
 
 @pytest.mark.parametrize(
@@ -181,3 +183,23 @@ def test_process_object_reference_error_is_caught_and_logged(monkeypatch):
     converter.process(event)
 
     assert logger.warning.called
+
+
+def test_process_raises_a_data_conversion_error_naming_the_event(monkeypatch):
+    """An event that STIX rejects raises a DataConversionError that names it."""
+    # Given an event whose external reference STIX rejects
+    event = _make_event_with_object_reference()
+    converter = EventConverter(
+        logger=MagicMock(),
+        external_reference_base_url="http://test.com",
+    )
+
+    def reject(*args, **kwargs):
+        raise stix2.exceptions.STIXError("rejected")
+
+    monkeypatch.setattr(convert_event.stix2, "ExternalReference", reject)
+
+    # When processing the event
+    # Then a DataConversionError names the event and keeps the cause
+    with pytest.raises(DataConversionError, match="MISP event 1 cannot be converted"):
+        converter.process(event)
