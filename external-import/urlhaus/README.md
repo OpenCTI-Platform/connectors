@@ -124,7 +124,7 @@ Find the connector and click the refresh button to reset the state and trigger a
 
 ## Behavior
 
-The connector fetches the recent URLs from URLhaus and creates URL observables and indicators in OpenCTI. In community mode it downloads the recent CSV export. In commercial mode it queries `GET /urlhaus/v1/urls` with `since` set to the last checkpoint (`URLHAUS_SPAMHAUS_IMPORT_FROM` on the first run) and follows the cursor pagination (`page_size` and `after`). The JWT obtained from `POST /v1/login` is reused until it is close to its expiry, and renewed once when the API answers 401. Every request carries the User-Agent `OpenCTI-urlhaus/rolling`.
+The connector fetches the recent URLs from URLhaus and creates URL observables and indicators in OpenCTI. In community mode it downloads the recent CSV export. In commercial mode it queries `GET /urlhaus/v1/urls` with `since` set to the last checkpoint (`URLHAUS_SPAMHAUS_IMPORT_FROM` on the first run) and follows the cursor pagination (`page_size` and `after`). The JWT obtained from `POST /v1/login` is reused until it is close to its expiry, and renewed once when the API answers 401. Every request carries the User-Agent `OpenCTI-urlhaus/<pycti version>`.
 
 ### Data Flow
 
