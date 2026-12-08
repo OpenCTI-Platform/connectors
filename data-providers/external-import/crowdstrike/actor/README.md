@@ -46,7 +46,7 @@ From this directory, with [uv](https://docs.astral.sh/uv/):
 ```shell
 uv sync                              # environment with the shared package and FalconPy
 uv run pytest -m "not integration"   # unit tests, no network
-uv run mypy crowdstrike_actors       # type check
+uv run mypy crowdstrike_actor       # type check
 ```
 
 Integration tests call the real API: one poll over the last 30 days must return

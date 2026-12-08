@@ -1,5 +1,5 @@
 [project]
-name = "crowdstrike-actors-data-provider"
+name = "crowdstrike-actor-data-provider"
 version = "0.1.0"
 description = "CrowdStrike Falcon Intelligence actors as a StixDataProvider"
 requires-python = ">=3.11, <3.13"
@@ -22,7 +22,7 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["crowdstrike_actors"]
+packages = ["crowdstrike_actor"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

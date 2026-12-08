@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from crowdstrike_actors.models import CrowdStrikeActor
+from crowdstrike_actor.models import CrowdStrikeActor
 
 RECORD = {
     "id": 12345,

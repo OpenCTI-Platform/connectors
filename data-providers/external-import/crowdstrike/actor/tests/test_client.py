@@ -1,6 +1,6 @@
 import pytest
 
-from crowdstrike_actors.client import CrowdStrikeActorsClient, CrowdStrikeAPIError
+from crowdstrike_actor.client import CrowdStrikeActorsClient, CrowdStrikeAPIError
 from tests.fakes import FakeIntel, envelope, ids_page
 
 

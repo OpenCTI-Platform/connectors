@@ -96,7 +96,7 @@ wheels = [
 ]
 
 [[package]]
-name = "crowdstrike-actors-data-provider"
+name = "crowdstrike-actor-data-provider"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

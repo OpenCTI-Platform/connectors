@@ -4,12 +4,12 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from crowdstrike_actors.client import CrowdStrikeActorsClient, CrowdStrikeAPIError
-from crowdstrike_actors.provider import (
+from crowdstrike_actor.client import CrowdStrikeActorsClient, CrowdStrikeAPIError
+from crowdstrike_actor.provider import (
     POLL_OVERLAP,
     CrowdStrikeActorsDataProvider,
 )
-from crowdstrike_actors.settings import CrowdStrikeActorsSettings
+from crowdstrike_actor.settings import CrowdStrikeActorsSettings
 from tests.fakes import FakeIntel, envelope, ids_page
 
 NOW = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
