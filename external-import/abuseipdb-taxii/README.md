@@ -35,7 +35,7 @@ own identity, on pages where the feed does not send it (see [Behavior](#behavior
 ### Requirements
 
 - Python >= 3.11
-- OpenCTI Platform >= 7.261117.0
+- OpenCTI Platform >= 7.261207.0
 - [`pycti`](https://pypi.org/project/pycti/) library matching your OpenCTI version
 - [`connectors-sdk`](https://github.com/OpenCTI-Platform/connectors/tree/master/connectors-sdk) library matching your OpenCTI version
 - An AbuseIPDB account with STIX/TAXII access and at least one TAXII feed, created on the

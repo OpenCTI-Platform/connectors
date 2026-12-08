@@ -8,7 +8,7 @@ from abuseipdb_taxii_client import AbuseIPDBTaxiiClient, TaxiiBadRequestError
 from abuseipdb_taxii_client.api_client import TAXII_ACCEPT
 from conftest import make_response
 from connectors_sdk import (
-    ConfigurationInvalidError,
+    ConfigError,
     ProviderApiAuthenticationError,
     ProviderApiAuthorizationError,
     ProviderApiConnectionError,
@@ -351,7 +351,7 @@ def test_discovery_rejects_an_unusable_feed_choice(
 ):
     client = make_client(objects_response({"collections": collections}))
 
-    with pytest.raises(ConfigurationInvalidError) as err:
+    with pytest.raises(ConfigError) as err:
         client.discover_collection_id(configured_id)
 
     for collection_id in [configured_id, *(c["id"] for c in collections)]:

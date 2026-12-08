@@ -10,7 +10,6 @@ from connectors_sdk import (
     BaseConfigModel,
     BaseExternalImportConnectorConfig,
     BaseExternalImportConnectorSettings,
-    ConfigurationInvalidError,
     DatetimeFromIsoString,
     ListFromString,
 )
@@ -86,7 +85,7 @@ class AbuseIPDBTaxiiConfig(BaseConfigModel):
     @classmethod
     def _require_https(cls, value: HttpUrl) -> HttpUrl:
         if value.scheme != "https":
-            raise ConfigurationInvalidError("ABUSEIPDB_TAXII_URL must be an HTTPS URL")
+            raise ValueError("ABUSEIPDB_TAXII_URL must be an HTTPS URL")
         return value
 
     @field_validator("collection_id")

@@ -10,7 +10,7 @@ import requests
 from abuseipdb_taxii_client.models import TaxiiPage
 from connectors_sdk import (
     BaseClientApi,
-    ConfigurationInvalidError,
+    ConfigError,
     ProviderApiAuthenticationError,
     ProviderApiAuthorizationError,
     ProviderApiConnectionError,
@@ -185,16 +185,14 @@ class AbuseIPDBTaxiiClient(BaseClientApi):
                     and listed_id.lower() == configured_id.lower()
                 ):
                     return listed_id
-            raise ConfigurationInvalidError(
+            raise ConfigError(
                 "The configured ABUSEIPDB_TAXII_COLLECTION_ID is not one of the "
                 "AbuseIPDB account's readable TAXII feeds"
             )
         if not readable:
-            raise ConfigurationInvalidError(
-                "The AbuseIPDB account has no readable TAXII feed"
-            )
+            raise ConfigError("The AbuseIPDB account has no readable TAXII feed")
         if len(readable) > 1:
-            raise ConfigurationInvalidError(
+            raise ConfigError(
                 "The AbuseIPDB account has several readable TAXII feeds; set "
                 "ABUSEIPDB_TAXII_COLLECTION_ID to choose one"
             )
