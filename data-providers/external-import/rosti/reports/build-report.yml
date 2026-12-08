@@ -20,13 +20,25 @@ endpoints:
     - {method: GET, url: "https://api.rosti.dev/v2/reports/{id}?mitre_ids=true&cve=true&notes=true", role: record, ref: "external-import/rosti/src/rosti_client/api_client.py:112-121"}
     - {method: GET, url: "https://api.rosti.dev/v2/reports/{id}/iocs?limit=1000&cursor={next_cursor}", role: enrichment, optional: false, ref: "external-import/rosti/src/rosti_client/api_client.py:123-139"}
     - {method: GET, url: "https://api.rosti.dev/v2/reports/{id}/yara-rules", role: enrichment, optional: false, ref: "external-import/rosti/src/rosti_client/api_client.py:151-154"}
+model:
+  name: RostiReport
+  typed_fields: 17
+  sub_models: [RostiCount, RostiSource, RostiSourceArtwork, RostiSourceStatus, RostiSourceStats, RostiMitre, RostiCVE, RostiNote, RostiFile, RostiFileType, RostiIOC, RostiRisk, RostiYaraRule]
+  sources:
+    - "connector: external-import/rosti/src/rosti_client/models.py"
+    - "connector: external-import/rosti/src/connector/converter.py"
+    - "connector: external-import/rosti/src/connector/data_processors/reports_processor.py"
+    - "connector: external-import/rosti/src/connector/yara_rules.py"
+    - "doc: https://registry.scalar.com/@bin/apis/rosti-api@latest (v2.12.0)"
+    - "doc: https://api.rosti.dev/v2/openapi.json (v2.11.1)"
+  untyped_fields: []   # 40 real reports extracted (38 with IOCs, 8 with YARA rules, 13 with MITRE ids, 4 with CVEs): no key left in model_extra at any level
 checks:
   install:     {result: passed}
   import:      {result: passed}
   type_check:  {result: passed}
-  unit_tests:  {result: passed, detail: "53 passed"}
+  unit_tests:  {result: passed, detail: "57 passed"}
   integration: {result: passed, detail: "2 passed"}
-attempts: 0
+attempts: 0                                # no fix attempt needed in this scoped run
 deviations_from_reference:
   - "Client library: synchronous requests (the connector uses requests through connectors-sdk BaseClientApi, which a provider must not depend on). The fake in tests/fakes.py replaces the requests.Session, routing canned responses by path; no HTTP response chaining."
   - "Paging by opaque token (meta.has_more / meta.next_cursor) instead of offset + total; the poll stops on has_more false, a missing next cursor or an empty page. A has_more true without next_cursor raises (missing pagination data)."
@@ -38,8 +50,11 @@ deviations_from_reference:
   - "Start date is ROSTI_REPORTS_START_DATE (ISO 8601 datetime); the connector's ROSTI_IMPORT_SINCE (date or relative duration, default P30D) is not reused."
   - "The requests session retries 429/500/502/503/504 three times with backoff 2 s, honouring Retry-After (the connector retries 5 times through BaseClientApi); after that the client raises RostiAPIError. Network errors are wrapped in RostiAPIError with status None."
   - "Error messages come from the RFC 9457 problem body (detail, then title, then errors[0].message)."
-  - "The native model types nested IOCs (id, type, value, entity_ref) and YARA rules (id, name, rule), plus count and notes for the enrichment decisions; everything else is kept through extra=allow."
+  - "The native model types every field the connector reads and every field of the documented Report, IOC and Yara schemas, with sub-models for count, source (artwork, status, stats), mitre_ids, cve, notes, exports (file type), IOC risk and YARA rules. Required: report id, title, last_updated; IOC id, type, value; YARA id, name, rule. Every other field is optional, including report date and url and IOC date, which the connector models as required: the provider must not fail on a record the spec, edited by hand, may not honour."
+  - "Scoped model-only rerun: only models.py, tests/test_models.py and this report changed; poll, extract, client, settings, fakes, provider tests and README are untouched."
 open_questions:
+  - "Exports (exports=true) and the report artwork (source_artwork=true) are typed from the spec but not requested by the provider, so never checked against real records; they stay empty."
+  - "The two published specs differ in version (registry 2.12.0, api.rosti.dev/v2/openapi.json 2.11.1) and in a few details (Yara.hash has no type in the registry, Report.artwork and Source.stats only in the registry); the model follows the union, with loose optional types."
   - "Is the GET /reports cursor a keyset token stable under updates, and does sort=date have a stable tie-breaker among reports of the same date? The spec only calls it opaque; the connector uses sort=last_updated in production."
   - "Does the timestamp filter use last_updated exactly, and does last_updated move on every change (IOC added or removed, YARA rules, notes)? docs.rosti.dev warns the spec was edited by hand."
   - "Per-key quota (429 quota-exceeded): size and reset are undocumented; a quota 429 is retried 3 times before the poll or extract raises."
