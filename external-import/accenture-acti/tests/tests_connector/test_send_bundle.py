@@ -3,18 +3,9 @@ from unittest.mock import MagicMock, create_autospec
 
 import pytest
 from accenture_connector import ConnectorAccenture
-from connectors_sdk import ErrorStore
 from pycti.utils.opencti_logger import logger
 
 BUNDLE = {"type": "bundle", "objects": [{"id": "report--1"}]}
-
-
-@pytest.fixture(autouse=True)
-def empty_error_store():
-    """ErrorStore is a singleton: each test starts and ends with an empty store."""
-    ErrorStore().clear()
-    yield
-    ErrorStore().clear()
 
 
 @pytest.fixture
@@ -66,7 +57,7 @@ def test_a_successful_send_closes_the_work_without_error(connector):
     assert "in_error" not in connector.helper.api.work.to_processed.call_args.kwargs
 
 
-def test_a_failed_send_is_the_error_returned_by_the_run(connector):
+def test_a_failed_send_is_the_error_returned_by_the_run(connector, run_once):
     last_run = datetime.datetime.now(tz=datetime.UTC) - datetime.timedelta(minutes=1)
     connector.helper.get_state.return_value = {
         "last_run": last_run.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -75,10 +66,10 @@ def test_a_failed_send_is_the_error_returned_by_the_run(connector):
     connector.client.get_reports.return_value = BUNDLE
     connector._process_bundle = lambda bundle: bundle
 
-    errors = connector.process_message()
+    errors = run_once(connector)
 
     assert [(error["code"], error["message"]) for error in errors] == [
-        ("other.unknown", "[ConnectionError] queue unreachable")
+        ("other.unknown", "ConnectionError: queue unreachable")
     ]
     connector.helper.api.work.to_processed.assert_called_once_with(
         "work-1", "Failed to send the bundle: ConnectionError", in_error=True

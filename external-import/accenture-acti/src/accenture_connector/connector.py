@@ -5,15 +5,13 @@ import mimetypes
 import re
 import sys
 import uuid
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
 import boto3
-from accenture_connector.run_errors import report_run_errors
 from botocore.exceptions import ClientError
 from connectors_sdk import (
     DataConversionError,
     DataNotFoundError,
-    ErrorStore,
     ProviderApiAuthenticationError,
     ProviderApiError,
     ProviderApiNotFoundError,
@@ -21,6 +19,7 @@ from connectors_sdk import (
     ProviderApiServerError,
     ProviderApiTimeoutError,
     ProviderApiUnknownError,
+    report_connector_errors,
 )
 from html_to_markdown import convert_to_markdown
 from pycti import OpenCTIConnectorHelper
@@ -117,13 +116,11 @@ class ConnectorAccenture:
         """
         return BASE64_IMAGE_PATTERN.findall(text) if text else []
 
-    def _process_base64_image(
-        self, mime_type: str, base64_data: str
-    ) -> Optional[Dict[str, Any]]:
+    def _process_base64_image(self, mime_type: str, base64_data: str) -> Dict[str, Any]:
         """Convert base64 data to file object.
 
-        A failure is recorded in the ErrorStore as a DataConversionError, and the
-        image is skipped: None is returned.
+        Raises:
+            DataConversionError: The data cannot be converted.
         """
         try:
             image_data = base64.b64decode(base64_data)
@@ -139,18 +136,17 @@ class ConnectorAccenture:
                 "data": base64.b64encode(image_data).decode("utf-8"),
                 "embedded": True,
             }
-        except Exception as e:
-            error_msg = f"Failed to process base64 {mime_type} image: {e}"
-            ErrorStore().record_error(DataConversionError(error_msg))
-            self.helper.connector_logger.warning(f"[PROCESS] {error_msg}")
-            return None
+        except Exception as err:
+            raise DataConversionError(
+                f"Failed to process base64 {mime_type} image: {err}"
+            ) from err
 
-    def _download_image_from_s3(self, hash_value: str) -> Optional[Dict[str, Any]]:
+    def _download_image_from_s3(self, hash_value: str) -> Dict[str, Any]:
         """Download image from S3 bucket using hash value.
 
         Each extension is tried in turn: a NoSuchKey or AccessDenied error only
-        moves on to the next. When the image cannot be downloaded, it is skipped,
-        None is returned, and a single error is recorded in the ErrorStore:
+        moves on to the next. When the image cannot be downloaded, a single error is
+        raised:
 
         - a DataNotFoundError when no extension matches;
         - the standardized error matching any other S3 error (see S3_ERRORS), as
@@ -179,13 +175,9 @@ class ConnectorAccenture:
                 if error_code in S3_MISSING_KEY_CODES:
                     missing_key_codes.add(error_code)
                     continue
-                error_msg = f"S3 error while downloading {file_key}: {error_code}"
-                ErrorStore().record_error(_s3_error_class(err)(error_msg))
-                self.helper.connector_logger.error(
-                    "[S3] Image skipped: S3 error",
-                    {"file_key": file_key, "error_code": error_code},
-                )
-                return None
+                raise _s3_error_class(err)(
+                    f"S3 error while downloading {file_key}: {error_code}"
+                ) from err
 
         error_msg = f"Image not found in S3 for any extension. Hash: {hash_value}"
         if "AccessDenied" in missing_key_codes:
@@ -194,12 +186,7 @@ class ConnectorAccenture:
                 "credentials lack s3:GetObject (without s3:ListBucket, S3 answers "
                 "AccessDenied for a missing image)"
             )
-        ErrorStore().record_error(DataNotFoundError(error_msg))
-        self.helper.connector_logger.warning(
-            "[S3] Image skipped: not found",
-            {"hash": hash_value, "error_codes": sorted(missing_key_codes)},
-        )
-        return None
+        raise DataNotFoundError(error_msg)
 
     def _process_description(
         self, description: str
@@ -226,7 +213,14 @@ class ConnectorAccenture:
             self.helper.connector_logger.info(
                 f"[PROCESS] Processing SHA256 hash: {hash_value}"
             )
-            image_data = self._download_image_from_s3(hash_value)
+            try:
+                image_data = self._download_image_from_s3(hash_value)
+            except (DataNotFoundError, ProviderApiError) as err:
+                self.helper.connector_logger.warning(
+                    "Error while downloading the image from S3, skipping it",
+                    {"hash": hash_value, "error": str(err)},
+                )
+                image_data = None
 
             # Determine the filename - either from successful download or use a default
             if image_data:
@@ -270,7 +264,14 @@ class ConnectorAccenture:
             )
 
             # Convert base64 to file object
-            image_data = self._process_base64_image(mime_type, base64_data)
+            try:
+                image_data = self._process_base64_image(mime_type, base64_data)
+            except DataConversionError as err:
+                self.helper.connector_logger.warning(
+                    "Error while converting the base64 image, skipping it",
+                    {"error": str(err)},
+                )
+                image_data = None
 
             if image_data:
                 results.append(image_data)
@@ -509,13 +510,12 @@ class ConnectorAccenture:
             self.helper.api.work.to_processed(work_id, message)
         return bundles_sent
 
-    @report_run_errors
+    @report_connector_errors
     def process_message(self) -> None:
         """
         Connector main process to collect intelligence
-        :return: None. report_run_errors returns instead the errors of the run,
-            reported to OpenCTI with the connector's ping: the error that stopped
-            the run, re-raised here, comes after the errors recorded during the run.
+        :return: None. report_connector_errors reports to OpenCTI the errors created
+            during the run, including the error that stopped it, re-raised here.
         """
         self.helper.connector_logger.info(
             "[CONNECTOR] Starting connector...",
