@@ -1885,12 +1885,11 @@
               "exploits",
               "malware",
               "phishing",
-              "scanned_after",
               "ransomware",
               "vulnerabilities",
               "botnet"
             ],
-            "description": "Comma-separated list of ZeroFox CTI feeds to collect. When unset, all available feeds are collected.Available values are:  'c2-domains', 'exploits', 'malware', 'phishing', 'scanned_after', 'ransomware', 'vulnerabilities', 'botnet'. ",
+            "description": "Comma-separated list of ZeroFox CTI feeds to collect. When unset, all available feeds are collected.Available values are:  'c2-domains', 'exploits', 'malware', 'phishing', 'ransomware', 'vulnerabilities', 'botnet'. ",
             "items": {
               "type": "string"
             },
@@ -31419,10 +31418,9 @@
             "type": "boolean"
           },
           "HYGIENE_MAX_WORKERS": {
-            "default": 100,
-            "description": "Maximum number of worker threads for parallel processing. Set to 1 for sequential processing (old behavior).",
-            "maximum": 500,
-            "minimum": 1,
+            "default": null,
+            "deprecated": true,
+            "description": "Deprecated and ignored. Messages are processed one at a time, so that their errors are reported in OpenCTI.",
             "type": "integer"
           }
         },
@@ -31455,7 +31453,7 @@
       "subscription_link": null,
       "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/import-external-reference",
       "manager_supported": true,
-      "error_observability": false,
+      "error_observability": true,
       "container_version": "rolling",
       "container_image": "opencti/connector-import-external-reference",
       "container_type": "INTERNAL_ENRICHMENT",
@@ -31547,9 +31545,9 @@
             "type": "integer"
           },
           "IMPORT_EXTERNAL_REFERENCE_BROWSER_WORKER_COUNT": {
-            "default": 4,
-            "description": "Number of browser worker threads to use.",
-            "exclusiveMinimum": 0,
+            "default": null,
+            "deprecated": true,
+            "description": "Deprecated, no effect: the connector handles one external reference at a time.",
             "type": "integer"
           },
           "IMPORT_EXTERNAL_REFERENCE_MAX_DOWNLOAD_SIZE": {
