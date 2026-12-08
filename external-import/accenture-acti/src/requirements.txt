@@ -1,6 +1,6 @@
 pycti==7.261207.0
 pyyaml~=6.0.2
-requests~=2.33.0
+requests~=2.34.2
 html-to-markdown~=2.0
 pycognito
 boto3

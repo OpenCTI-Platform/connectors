@@ -2,7 +2,7 @@ pycti==7.261207.0
 lxml==6.1.3
 pydantic==2.14.4
 pypdf==7.2.0
-requests~=2.33.0
+requests~=2.34.2
 tld==0.13.2
 trafilatura==2.4.0
 urllib3>=2.8.0,<3
