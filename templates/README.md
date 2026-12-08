@@ -474,12 +474,28 @@ The connector's manifest must contain the info below (all fields are required):
   "subscription_link": null, # Link to subscribe to the external service
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/template",
   "manager_supported": false, # DO NOT CHANGE - FOR INTERNAL USE ONLY
+  "error_observability": false, # `true` once the connector reports its run errors to OpenCTI (see "Error observability" below)
   "container_version": "rolling",
   "container_image": "opencti/connector-template", # Docker image name
   "container_type": "EXTERNAL_IMPORT" # Type of the connector
 }
 
 ```
+
+#### Error observability
+
+`error_observability` tells the catalog whether the connector reports its run errors to OpenCTI. Every manifest must declare it. Keep it `false` until the connector does, and set it to `true` in the pull request that makes it report them. The README of a connector that sets it to `true` also declares the level in its status table, with the date of the change:
+
+```markdown
+| Status | Date | Comment |
+|--------|------|---------|
+| Error Observability | 2026-12-01 | Partial |
+```
+
+| Comment   | Meaning                                                          |
+| --------- | ---------------------------------------------------------------- |
+| `Partial` | The connector only reports its errors to OpenCTI (they are displayed at least as an unknown error). |
+| `Total`   | The connector reports the standard OpenCTI errors (SDK standard connector errors, `connectors_sdk.exceptions.connector_errors`). |
 
 Accepted values:
 

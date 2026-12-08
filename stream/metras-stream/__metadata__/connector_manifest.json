@@ -16,6 +16,7 @@
   "subscription_link": null,
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/stream/metras-stream",
   "manager_supported": false,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-metras-stream",
   "container_type": "STREAM"

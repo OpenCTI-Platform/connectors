@@ -3,6 +3,7 @@
 | Status | Date | Comment |
 |--------|------|---------|
 | Filigran Verified | -    | -       |
+| Error Observability | 2026-12-01 | Partial |
 
 The MITRE connector imports the complete MITRE ATT&CK framework datasets (Enterprise, Mobile, ICS, and CAPEC) into OpenCTI.
 

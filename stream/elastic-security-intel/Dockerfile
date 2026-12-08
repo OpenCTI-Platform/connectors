@@ -1,5 +1,4 @@
 FROM python:3.12-alpine
-ENV CONNECTOR_TYPE=STREAM
 
 # Copy the connector
 COPY src /opt/opencti-connector-elastic-security-intel
@@ -13,6 +12,5 @@ RUN apk --no-cache upgrade && \
     apk del git build-base libffi-dev libxml2-dev libxslt-dev
 
 # Expose and entrypoint
-COPY entrypoint.sh /
-RUN chmod +x /entrypoint.sh
-ENTRYPOINT ["/entrypoint.sh"]
+WORKDIR /opt/opencti-connector-elastic-security-intel
+ENTRYPOINT ["python", "main.py"]

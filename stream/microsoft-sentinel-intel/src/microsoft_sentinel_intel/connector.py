@@ -1,6 +1,5 @@
 import json
 import sys
-import traceback
 
 from filigran_sseclient.sseclient import Event
 from microsoft_sentinel_intel.client import ConnectorClient
@@ -143,6 +142,8 @@ class Connector:
         :param message: Message event from stream
         :return: string
         """
+        # An API or unexpected error stops the stream on this event, replayed on restart.
+        # An unreadable event is skipped: replaying it would fail forever.
         try:
             self._handle_event(message)
         except (KeyboardInterrupt, SystemExit):
@@ -150,13 +151,31 @@ class Connector:
             sys.exit(0)
         except ConnectorWarning as err:
             self.helper.connector_logger.warning(message=err.message)
+        except ConnectorClientError as err:
+            self._report_error(message=err.message, meta=err.metadata)
+            # pycti terminates the process right after: the next ping would never come
+            self.helper.force_ping()
+            raise
         except ConnectorError as err:
             self.helper.connector_logger.error(message=err.message, meta=err.metadata)
         except Exception as err:
-            traceback.print_exc()
-            self.helper.connector_logger.error(
-                message=f"Unexpected error: {err}", meta={"error": str(err)}
-            )
+            self._report_error(message=f"Unexpected error: {err}")
+            self.helper.force_ping()
+            raise
+
+    def _report_error(self, message: str, meta: dict | None = None) -> None:
+        """Log an error and report it to OpenCTI with the next ping."""
+        self.helper.connector_logger.error(message=message, meta=meta)
+        # pycti never clears a stream connector's errors and only deduplicates them by code
+        # when sending them: keep only the latest so the list does not grow during an outage
+        self.helper.connector_info.errors = [
+            error
+            for error in self.helper.connector_info.errors
+            if error.get("code") != "other.unknown"
+        ]
+        self.helper.connector_info.add_error(
+            code="other.unknown", message=message, criticity=50
+        )
 
     def process_batch(self, batch_data: dict) -> None:
         """
@@ -164,6 +183,8 @@ class Connector:
         Receives a dict with "events" (list of raw SSE messages) and processes them
         as a single batch upload.
         """
+        # Errors are reported, not raised: pycti runs this callback in a thread that an
+        # exception kills without stopping the process, so nothing would be sent any more
         try:
             events = batch_data.get("events", [])
             if not events:
@@ -226,8 +247,8 @@ class Connector:
                         source_system=self.config.microsoft_sentinel_intel.source_system,
                     )
                 except ConnectorClientError as err:
-                    self.helper.connector_logger.error(
-                        message=f"[BATCH] Failed to delete indicator {data['id']}",
+                    self._report_error(
+                        message=f"[BATCH] Failed to delete indicator {data['id']}: {err.message}",
                         meta=err.metadata,
                     )
         except (KeyboardInterrupt, SystemExit):
@@ -236,12 +257,10 @@ class Connector:
         except ConnectorWarning as err:
             self.helper.connector_logger.warning(message=err.message)
         except ConnectorError as err:
-            self.helper.connector_logger.error(message=err.message, meta=err.metadata)
+            self._report_error(message=err.message, meta=err.metadata)
         except Exception as err:
-            traceback.print_exc()
-            self.helper.connector_logger.error(
-                message=f"[BATCH] Unexpected error: {err}",
-                meta={"error": str(err)},
+            self._report_error(
+                message=f"[BATCH] Unexpected error: {err}", meta={"error": str(err)}
             )
 
     def run(self) -> None:

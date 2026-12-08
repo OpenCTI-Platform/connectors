@@ -1,9 +1,16 @@
 from datetime import datetime, timedelta, timezone
 from enum import Enum, auto
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from api_client.client import MISPClient, MISPClientError
+from api_client.client import MISPClient
 from connector.use_cases import ConverterError, EventConverter
+from connectors_sdk import (
+    ConnectorError,
+    DataConversionError,
+    ErrorStore,
+    ProviderApiError,
+    UnknownError,
+)
 from exceptions import MispWorkProcessingError
 from utils.batch_processor import BatchProcessor
 from utils.threats_guesser import ThreatsGuesser
@@ -573,7 +580,7 @@ class Misp:
 
         return ProcessingOutcome.COMPLETED
 
-    def process_events(self) -> str | None:
+    def process_events(self) -> None:
         """Fetch, convert and send MISP events."""
 
         try:
@@ -739,9 +746,15 @@ class Misp:
                                 filter_passed_count,
                             )
                         except ConverterError as err:
-                            self.logger.error(
-                                f"Error while converting MISP event, skipping it. {err}",
-                                event_log_data,
+                            ErrorStore().record_error(
+                                DataConversionError(
+                                    f"MISP event {event.Event.id} cannot be "
+                                    f"converted, skipped: {err}"
+                                )
+                            )
+                            self.logger.warning(
+                                "Error while converting MISP event, skipping it",
+                                {**event_log_data, "error": str(err)},
                             )
                             self._current_bundle = None
                             continue
@@ -850,43 +863,49 @@ class Misp:
                                 },
                             )
 
-            except Exception as e:
-                self.logger.error(
-                    "Error while processing MISP events",
-                    {"prefix": LOG_PREFIX, "error": str(e)},
-                )
+            except Exception:
+                # The run fails: the next one starts again from the last checkpoint
                 self._current_bundle = None
+                raise
 
             finally:
                 self._flush_batch_processor()
 
-            return None
+        except ConnectorError:
+            raise
+        except Exception as err:
+            # Reported to OpenCTI as other.unknown, with the type of the error
+            raise UnknownError(f"{type(err).__name__}: {err}") from err
 
-        except Exception as e:
-            error_msg = f"MISP events processing failed: {e}"
-            self.logger.error(
-                "MISP events processing failed",
-                {"prefix": LOG_PREFIX, "error": str(e)},
-            )
-            return error_msg
+    def process(self) -> list[dict[str, Any]]:
+        """Connector main process to collect intelligence.
 
-    def process(self) -> None:
-        """Connector main process to collect intelligence."""
+        Returns:
+            The errors of the run in the pycti format, which pycti reports to
+            OpenCTI: the errors handled during the run, then the error that
+            stopped it, if any. Empty when nothing failed.
+
+        """
+        # A run starts with an empty store: the errors of the previous run are
+        # not reported again
+        ErrorStore().clear()
         error_flag = False
         error_message = None
+        run_error: ConnectorError | None = None
 
         try:
-            error_result = self.process_events()
-            if error_result:
-                error_message = error_result
-                error_flag = True
+            self.process_events()
 
-        except MISPClientError as err:
-            self.helper.connector_logger.error(err)
+        except ProviderApiError as err:
+            self.logger.warning(
+                "MISP request failed",
+                {"prefix": LOG_PREFIX, "code": err.code, "error": str(err)},
+            )
             self.helper.metric.inc("client_error_count")
 
             error_message = f"MISP client error: {err}"
             error_flag = True
+            run_error = err
 
         except (KeyboardInterrupt, SystemExit):
             error_message = "Connector stopped due to user interrupt"
@@ -911,14 +930,16 @@ class Misp:
                 },
             )
             error_flag = True
+            run_error = work_err
 
-        except Exception as err:
+        except ConnectorError as err:
             error_message = f"Unexpected error: {err}"
             self.logger.error(
                 "Unexpected error",
                 {"prefix": LOG_PREFIX, "error": str(err)},
             )
             error_flag = True
+            run_error = err
 
         finally:
             self.helper.metric.state("idle")
@@ -938,6 +959,13 @@ class Misp:
                     "Error during cleanup",
                     meta={"prefix": LOG_PREFIX, "error": str(cleanup_err)},
                 )
+
+        # The error that stopped the run comes last: pycti keeps the last error
+        # of each code
+        errors = ErrorStore().get_errors()
+        if run_error is not None:
+            errors.append(run_error)
+        return [error.convert_to_pycti_format() for error in errors]
 
     def run(self) -> None:
         """

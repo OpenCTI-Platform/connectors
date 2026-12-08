@@ -3,6 +3,7 @@
 | Status            | Date | Comment |
 | ----------------- | ---- | ------- |
 | Filigran Verified | -    | -       |
+| Error Observability | 2026-12-02 | Total |
 
 The MISP connector imports threat intelligence events and attributes from a MISP (Malware Information Sharing Platform) instance into OpenCTI.
 
@@ -19,6 +20,7 @@ The MISP connector imports threat intelligence events and attributes from a MISP
     - [Manual Deployment](#manual-deployment)
   - [Usage](#usage)
   - [Behavior](#behavior)
+    - [Error Reporting](#error-reporting)
   - [Debugging](#debugging)
   - [Additional information](#additional-information)
 
@@ -223,6 +225,24 @@ Example - importing High-severity MISP events with the platform's "high" score:
 ```yaml
 - MISP_THREAT_LEVEL_SCORE_MAPPING=1:100;2:70;3:40;4:50
 ```
+
+### Error Reporting
+
+Each run reports its errors to OpenCTI with the standard connector error codes. A failed run is marked as failed, and the next run starts again from the last checkpoint, so no event is skipped.
+
+| Failure | Code | Effect |
+|---------|------|--------|
+| MISP refuses the key (at connection or with a 401) | `api.authentication` | Run fails |
+| Request forbidden (403) | `api.authorization` | Run fails |
+| MISP does not answer in time (`MISP_REQUEST_TIMEOUT`, 300 s by default) | `api.timeout` | Run fails |
+| MISP unreachable, TLS error, response cut off | `api.connection` | Run fails |
+| 404, 429, 5xx, unexpected answer | `api.not_found`, `api.rate_limit`, `api.server`, `api.invalid_response` | Run fails |
+| Request rejected for another reason, for example a filter | `api.unknown` | Run fails |
+| Batch not sent to OpenCTI | `octi.unreachable` | Run fails |
+| Malformed event, or event that cannot be converted | `data.conversion` | Event skipped, run continues |
+| Any other failure | `other.unknown` | Run fails |
+
+A page fetch cut off mid-response, timed out or disconnected is retried 3 times (after 1, 2 and 4 seconds) before the run fails.
 
 ## Debugging
 

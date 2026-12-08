@@ -3,16 +3,15 @@ opencti:
   token: 'ChangeMe'
 
 connector:
-  type: 'STREAM'
   id: 'ChangeMe'
   live_stream_id: 'ChangeMe' # ID of the live stream created in the OpenCTI UI
-  live_stream_listen_delete: true
-  live_stream_no_dependencies: true
-  name: 'VirusTotal LiveHunts'
-  scope: 'yara' # Reserved
-  log_level: 'info'
+  # live_stream_listen_delete: true
+  # live_stream_no_dependencies: true
+  # name: 'VirusTotal LiveHunts'
+  # scope: 'yara' # Reserved
+  # log_level: 'error'
 
 virustotal_livehunt:
   token: 'ChangeMe' # See https://www.virustotal.com/gui/user/YOURUSERNAME/apikey
-  notification_emails: 'ChangeMe'
-  shared_owners: 'ChangeMe'
+  # notification_emails: '[]' # Example: '["wcoyte@acme.com", "rrunner@acme.com"]'
+  # shared_owners: '[]' # VirusTotal users or groups ID to share rules with. Example: '["johndd", "jimtold"]'

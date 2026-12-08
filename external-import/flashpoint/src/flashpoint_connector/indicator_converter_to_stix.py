@@ -617,17 +617,21 @@ class IndicatorConverterToStix:
 
     @staticmethod
     def _collect_sighting_tags(indicator: dict) -> list[str]:
-        """Collect all tags from sightings and latest_sighting."""
-        all_tags: list[str] = []
+        """Collect all tags from sightings and latest_sighting.
 
-        for sighting in indicator.get("sightings", []):
-            all_tags.extend(sighting.get("tags", []))
-
+        Null tag lists and tags that are not strings are skipped.
+        """
+        sightings = list(indicator.get("sightings") or [])
         latest_sighting = indicator.get("latest_sighting")
         if latest_sighting:
-            all_tags.extend(latest_sighting.get("tags", []))
+            sightings.append(latest_sighting)
 
-        return all_tags
+        return [
+            tag
+            for sighting in sightings
+            for tag in (sighting.get("tags") or [])
+            if isinstance(tag, str)
+        ]
 
     @staticmethod
     def _extract_entities_from_tags(indicator: dict) -> tuple[list[str], list[str]]:
@@ -651,28 +655,25 @@ class IndicatorConverterToStix:
 
         return actor_names, malware_names
 
-    @staticmethod
-    def _is_entity_tag(tag: str) -> bool:
-        """Tell whether a sighting tag is converted into an entity.
-
-        `actor:<name>` becomes an Intrusion-Set and `malware:<name>` a Malware
-        (see `_extract_entities_from_tags`). Such a tag is not sent as a label
-        too: the link to the family or actor is the relationship, and a label
-        would duplicate it and create one label per family or actor name.
-        """
-        for prefix in ("actor:", "malware:"):
-            if tag.startswith(prefix):
-                return bool(tag[len(prefix) :].strip())
-        return False
-
     @classmethod
     def _collect_label_tags(cls, indicator: dict) -> list[str]:
-        """Collect the sighting tags sent as labels (entity tags left out)."""
-        return [
-            tag
-            for tag in cls._collect_sighting_tags(indicator)
-            if not cls._is_entity_tag(tag)
-        ]
+        """Collect the sighting tags sent as labels (the `type:` ones only).
+
+        The other tags are mostly parameters extracted from one sample
+        (`port:`, `mutex:`, `aes_key:`, `certificate:`, ...), which would
+        create an unbounded number of labels. The whitespace around the tag
+        and its value is removed, so that `type: trojan` and `type:trojan`
+        give the same label.
+        """
+        labels: list[str] = []
+        for tag in cls._collect_sighting_tags(indicator):
+            stripped_tag = tag.strip()
+            if not stripped_tag.startswith("type:"):
+                continue
+            value = stripped_tag[len("type:") :].strip()
+            if value:
+                labels.append(f"type:{value}")
+        return labels
 
     @classmethod
     def _resolve_malware_description(cls, indicator: dict) -> str | None:
@@ -1005,11 +1006,7 @@ class IndicatorConverterToStix:
             for name in sorted(malware_names)
         ]
 
-        base_labels = {
-            tag
-            for tag in self._collect_label_tags(indicator)
-            if tag.startswith("type:")
-        }
+        base_labels = set(self._collect_label_tags(indicator))
         observables = [
             self._create_network_observable(
                 endpoint.kind,

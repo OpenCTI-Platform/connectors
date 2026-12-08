@@ -5,12 +5,13 @@ from collectors.mappers import threat_feed_to_stix
 from zerofox.app.endpoints import CTIEndpoint
 
 
-def build_collectors(client, feeds: str | None = None, logger=None):
+def build_collectors(client, feeds: str | List[str] | None = None, logger=None):
     """Builds collectors for the ZeroFox connector.
 
     Args:
         client: The ZeroFox client.
-        feeds: A list of feeds to collect.
+        feeds: The feeds to collect (list of names or comma-separated string).
+            All feeds are collected when empty.
 
     Returns:
         A dictionary of collectors.
@@ -25,21 +26,23 @@ def build_collectors(client, feeds: str | None = None, logger=None):
     return collectors
 
 
-def _parse(feeds_str: str) -> List[CTIEndpoint]:
+def _parse(feeds: str | List[str]) -> List[CTIEndpoint]:
     """Parses a list of feeds.
 
     Args:
-        feeds: A list of feeds.
+        feeds: The feeds to collect, either as a list of feed names (the type of
+            the `collectors` setting) or as a comma-separated string.
 
     Returns:
-        A list of CTIEndpoint objects.
+        A list of CTIEndpoint objects. Names that are not a feed are ignored.
     """
-    feeds = list(map(lambda s: s.strip(), feeds_str.split(",")))
+    raw_feeds = feeds.split(",") if isinstance(feeds, str) else feeds
     endpoints = []
-    for feed in feeds:
+    for feed in (name.strip() for name in raw_feeds):
+        if not feed:
+            continue
         try:
-            endpoint = CTIEndpoint(feed, None)
-            endpoints.append(endpoint)
+            endpoints.append(CTIEndpoint(feed))
         except ValueError:
             pass
     return endpoints
