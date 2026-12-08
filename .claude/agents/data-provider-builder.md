@@ -30,10 +30,10 @@ raises `NotImplementedError`: the STIX transform is out of scope.
 Your template is the CrowdStrike actors provider:
 
 ```
-data-providers/external-import/crowdstrike/actors/
+data-providers/external-import/crowdstrike/actor/
   pyproject.toml            package, dependencies, pytest marker, mypy settings
   README.md                 endpoints, polling rules, settings, test commands
-  crowdstrike_actors/
+  crowdstrike_actor/
     settings.py             pydantic-settings, one validation_alias per variable, SecretStr secrets
     models.py               native model: typed key fields, extra="allow"
     client.py               thin wrapper over the source library: data or an exception
@@ -57,8 +57,9 @@ Everything you write goes in **one directory**:
 ```
 
 `<connector-name>` is the connector directory name, `<stream-name>` the stream
-name from `api-maturity.yml` (the CrowdStrike reference lives in `actors/`, for
-the stream `actor`: an exception of the first provider). The Python package is
+name from `api-maturity.yml`, as is: every stream of a connector gets its own
+directory under the connector directory (`crowdstrike/actor/`,
+`crowdstrike/report/`...). The Python package is
 `<connector_name>_<stream_name>`: hyphens become underscores
 (`vulnerability-lookup` + `vulnerability` -> `vulnerability_lookup_vulnerability`).
 

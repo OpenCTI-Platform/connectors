@@ -8,8 +8,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from crowdstrike_actors.provider import CrowdStrikeActorsDataProvider
-from crowdstrike_actors.settings import CrowdStrikeActorsSettings
+from crowdstrike_actor.provider import CrowdStrikeActorsDataProvider
+from crowdstrike_actor.settings import CrowdStrikeActorsSettings
 
 pytestmark = pytest.mark.integration
 

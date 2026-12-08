@@ -19,9 +19,9 @@ from typing import Self
 from shared.stix_data_provider import PollResult, StixDataProvider
 from shared.transformer import TransformChain
 
-from crowdstrike_actors.client import CrowdStrikeActorsClient
-from crowdstrike_actors.models import CrowdStrikeActor
-from crowdstrike_actors.settings import CrowdStrikeActorsSettings
+from crowdstrike_actor.client import CrowdStrikeActorsClient
+from crowdstrike_actor.models import CrowdStrikeActor
+from crowdstrike_actor.settings import CrowdStrikeActorsSettings
 
 POLL_OVERLAP = timedelta(minutes=5)
 DEFAULT_LOOKBACK = timedelta(days=30)

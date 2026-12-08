@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from crowdstrike_actors.settings import CrowdStrikeActorsSettings
+from crowdstrike_actor.settings import CrowdStrikeActorsSettings
 
 
 @pytest.fixture(autouse=True)
