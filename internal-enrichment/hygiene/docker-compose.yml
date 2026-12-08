@@ -3,7 +3,22 @@ services:
   connector-hygiene:
     image: opencti/connector-hygiene:latest
     environment:
+      # Generic parameters (connection with OpenCTI)
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
-      - HYGIENE_MAX_WORKERS=100 # Number of parallel workers (default: 100)
+      # Common parameters for connectors of type INTERNAL_ENRICHMENT
+      # - CONNECTOR_ID=hygiene--c5079b30-4c65-45f0-b02c-eb51a3794b82
+      # - CONNECTOR_NAME=Hygiene
+      # - CONNECTOR_SCOPE=IPv4-Addr,IPv6-Addr,Artifact,Domain-Name,StixFile,Indicator
+      # - CONNECTOR_LOG_LEVEL=error
+      # - CONNECTOR_AUTO=true
+      # - CONNECTOR_MAX_TLP=amber # Available values: clear, white, green, amber, amber+strict, red
+      # Custom parameters for connector-hygiene
+      # - HYGIENE_WARNINGLISTS_SLOW_SEARCH=false
+      # - HYGIENE_LABEL_NAME=hygiene
+      # - HYGIENE_LABEL_COLOR=#fc0341
+      # - HYGIENE_LABEL_PARENT_NAME=hygiene_parent
+      # - HYGIENE_LABEL_PARENT_COLOR=#fc0341
+      # - HYGIENE_ENRICH_SUBDOMAINS=false
+      # - HYGIENE_MAX_WORKERS=100 # Number of parallel workers
     restart: always

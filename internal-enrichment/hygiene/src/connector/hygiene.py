@@ -11,11 +11,11 @@ from pycti import (
     OpenCTIStix2,
 )
 from pymispwarninglists import WarningList, WarningLists
-from src.connector.models import ConfigLoader
+from src.connector.settings import ConnectorSettings
 
 
 class HygieneConnector:
-    def __init__(self, config: ConfigLoader, helper: OpenCTIConnectorHelper):
+    def __init__(self, config: ConnectorSettings, helper: OpenCTIConnectorHelper):
 
         self.config = config
         self.helper = helper
