@@ -9,7 +9,7 @@ CREDENTIAL_VARIABLES = (
 )
 
 
-@pytest.fixture
+@pytest.fixture(scope="session")
 def crowdstrike_credentials() -> None:
     """Skip the test, naming the variables, when a credential is not set."""
     missing = [name for name in CREDENTIAL_VARIABLES if not os.environ.get(name)]
