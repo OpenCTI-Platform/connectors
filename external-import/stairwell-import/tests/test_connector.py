@@ -1,8 +1,8 @@
 """The processor under the SDK's real run loop (ExternalImportConnector.callback).
 
 Only the OpenCTI helper and the Stairwell API are mocked, so these prove the
-lifecycle the processor relies on: a bundle is sent within a work and state is
-saved only after a successful run.
+lifecycle the processor relies on: a bundle is sent within a work, the watermark
+advances only after a successful run, and a failed run leaves it where it was.
 """
 
 import json
@@ -69,7 +69,7 @@ def test_successful_run_sends_in_a_work_and_saves_the_watermark(env):
     assert saved["pending_page_token"] is None
 
 
-def test_failed_run_saves_no_state(env):
+def test_failed_run_keeps_the_watermark(env):
     connector, helper = _connector(
         [
             (200, {"objectMetadatas": [_obj("a" * 64)], "nextPageToken": "p2"}),
@@ -79,4 +79,10 @@ def test_failed_run_saves_no_state(env):
     )
     connector.callback()
     helper.send_stix2_bundle.assert_not_called()
-    helper.set_state.assert_not_called()
+    # The SDK undoes the changes of the processor that failed, then saves the state:
+    # the watermark stays where it was and no page of the failed run is pending
+    helper.set_state.assert_called_once()
+    saved = helper.set_state.call_args.args[0]
+    saved = json.loads(saved) if isinstance(saved, str) else saved
+    assert saved["watermark"] == "2026-05-04T00:00:00+00:00"
+    assert saved["pending_page_token"] is None
