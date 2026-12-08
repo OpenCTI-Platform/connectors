@@ -36,7 +36,7 @@ data-providers/external-import/crowdstrike/actor/
   .env.sample               every setting with a fake value (the real .env is git-ignored)
   crowdstrike_actor/
     settings.py             pydantic-settings, one validation_alias per variable, SecretStr secrets
-    models.py               native model: typed key fields, extra="allow"
+    models.py               native model: typed fields, extra="allow" (type more: see 6.)
     client.py               thin wrapper over the source library: data or an exception
     provider.py             poll_new_ids, extract, from_settings, transform_chain
   tests/
@@ -176,9 +176,34 @@ keep a date, write the risk in `open_questions`.
   `SecretStr`. Add a `<PREFIX>_<STREAM>_START_DATE` optional `datetime`. No
   setting about OpenCTI, scheduling, TLP or author.
 - `models.py`: the native model, a pydantic `BaseModel` with
-  `extra="allow"`, typing as required only the fields the provider and a future
-  transform need (id, name or title, modification date when present), the
-  others optional, plus the enrichment results.
+  `extra="allow"`. It is the contract the future transform will be written
+  against, so **type as many fields as you can**, not only the ones the
+  provider needs:
+  - **Sources**, in this order: every field the connector reads from the
+    record and its enrichments for this stream (importer, builder, converters:
+    `actor["x"]`, `actor.get("x")`, loops over nested lists - follow each
+    `.get` down to the nested keys it reads), then every field of the record's
+    response schema in the API documentation (OpenAPI, SDK models, reference
+    pages). Give each typed field a comment naming its source
+    (`# connector: actor/builder.py:292` or `# doc: <URL>`) when it is not
+    obvious.
+  - **Required**: only the id, the name or title and the modification date
+    when present. **Every other field is optional** with a default (`None`, or
+    `Field(default_factory=list)` for lists), since the connector reads them
+    with `.get()`: a missing field must never make `extract` fail.
+  - **Types**: as documented or as the connector uses them; when unsure, the
+    looser type (`str | None`, `list[Any]`, `dict[str, Any]`) rather than a
+    wrong one, because a typed field that fails validation makes `extract`
+    raise. Unix timestamps and date strings become `datetime`.
+  - **Nested objects** the connector reads into (lists of `{family_name}`,
+    `{slug, value}`...) get their own small sub-model, also `extra="allow"`,
+    with the keys it reads typed.
+  - Use the source's field names; when one is not a valid Python name, an
+    `alias`.
+  - Keep `extra="allow"`: fields neither the connector nor the documentation
+    mention are kept as received.
+  - The reference types only a few fields; do not copy that, it predates this
+    rule.
 - `client.py`: one method per endpoint, returning plain data or raising one
   `<Source>APIError` (operation, status code, message). Check the status and
   the payload shape defensively: an empty answer to a lookup by id (`200 {}`,
@@ -195,8 +220,10 @@ keep a date, write the risk in `open_questions`.
 
 - **Unit tests** (no network): fake the source library (`tests/fakes.py`),
   never chain HTTP responses. Cover at least: settings from the environment,
-  missing secret names the variable, secrets masked; model valid, missing
-  required field raises, unknown field kept; client success, error status with
+  missing secret names the variable, secrets masked; model valid with every
+  typed field (nested sub-models included), model valid with only the required
+  fields (optional ones default), missing required field raises, unknown field
+  kept; client success, error status with
   and without a usable message, missing pagination data; poll one page, several
   pages, duplicate ids, empty page stops, error on a later page raises, next
   cursor with a frozen clock, first run with and without start date; extract
@@ -251,6 +278,11 @@ a fix attempt.
   block**: record it and finish. You may fix a clear defect it reveals (wrong
   route, wrong parameter name) within the same 3 attempts; never weaken the
   test to make it pass.
+- When the integration tests passed, extract one real element in a short
+  `uv run python` script and list the top-level keys left in `model_extra`
+  (keys only, never values). Type those the connector reads or the
+  documentation describes, rerun the required checks, and record the remaining
+  ones in the report's `model.untyped_fields`.
 
 ### 9. Report
 
@@ -280,6 +312,11 @@ endpoints:
   extract:
     - {method: GET, url: "https://.../{id}", role: record, ref: "..."}
     - {method: GET, url: "...", role: enrichment, optional: true, ref: "..."}
+model:
+  name: CveRecord                          # the native model class
+  typed_fields: 24                         # top-level fields typed, required ones included
+  sources: ["connector: src/cve_processor.py", "doc: https://..."]
+  untyped_fields: [x_legacyV4Record]       # keys of a real record left in model_extra, or "not checked"
 checks:
   install:     {result: passed}
   import:      {result: passed}
