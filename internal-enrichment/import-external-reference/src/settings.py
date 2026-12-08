@@ -2,6 +2,7 @@ from connectors_sdk import (
     BaseConfigModel,
     BaseConnectorSettings,
     BaseInternalEnrichmentConnectorConfig,
+    DeprecatedField,
     ListFromString,
 )
 from connectors_sdk.models.enums import TLPLevel
@@ -62,10 +63,13 @@ class ImportExternalReferenceConfig(BaseConfigModel):
         default=3600,
         gt=0,
     )
-    browser_worker_count: int = Field(
-        description="Number of browser worker threads to use.",
-        default=4,
-        gt=0,
+    browser_worker_count: int | None = DeprecatedField(
+        default=None,
+        deprecated=(
+            "This setting has no effect any more: the connector handles one external "
+            "reference at a time. Run several connector instances to import in parallel."
+        ),
+        description="Deprecated, no effect: the connector handles one external reference at a time.",
     )
     max_download_size: int = Field(
         description="Maximum download size in bytes. (default: 50MB)",
