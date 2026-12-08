@@ -3,10 +3,9 @@ from enum import Enum, auto
 from typing import TYPE_CHECKING, Any
 
 from api_client.client import MISPClient
-from connector.use_cases import ConverterError, EventConverter
+from connector.use_cases import EventConverter
 from connectors_sdk import (
     DataConversionError,
-    ErrorStore,
     ProviderApiError,
     report_connector_errors,
 )
@@ -800,13 +799,7 @@ class Misp:
                             # TODO: Add a configuration for the maximum number of attributes and objects
                             < 10000,
                         )
-                    except ConverterError as err:
-                        ErrorStore().record_error(
-                            DataConversionError(
-                                f"MISP event {event.Event.id} cannot be "
-                                f"converted, skipped: {err}"
-                            )
-                        )
+                    except DataConversionError as err:
                         self.logger.warning(
                             "Error while converting MISP event, skipping it",
                             {**event_log_data, "error": str(err)},
