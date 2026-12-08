@@ -369,9 +369,10 @@ class HygieneConnector:
         original_stix_objects: list = []
 
         try:
-            # The enrichment edits the stix objects in place: keep a copy to
-            # send back untouched if it fails
-            original_stix_objects = copy.deepcopy(data.get("stix_objects") or [])
+            # The enrichment edits the stix objects in place: a playbook gets
+            # them back untouched if it fails
+            if self.helper.playbook is not None:
+                original_stix_objects = copy.deepcopy(data.get("stix_objects") or [])
 
             stix_objects = data["stix_objects"]
             stix_entity = data["stix_entity"]
@@ -409,7 +410,8 @@ class HygieneConnector:
             with self.stats_lock:
                 self.stats["errors"] += 1
                 self.stats["active_tasks"] -= 1
-            if not bundle_sent:
+            # Only a playbook waits for a bundle
+            if self.helper.playbook is not None and not bundle_sent:
                 self._send_original_bundle(original_stix_objects)
             raise
 
@@ -419,38 +421,40 @@ class HygieneConnector:
         Submits work to the thread pool and waits for its result: an error is
         raised here, so that pycti marks the work as failed in OpenCTI.
         """
+        # Update active tasks counter
+        with self.stats_lock:
+            self.stats["active_tasks"] += 1
+
+        # Submit to thread pool
         try:
-            # Update active tasks counter
-            with self.stats_lock:
-                self.stats["active_tasks"] += 1
-
-            # Submit to thread pool
             future = self.thread_pool.submit(self._process_work_item, data)
-
-            # Track the future for monitoring
-            with self.futures_lock:
-                # Clean up completed futures periodically
-                self.active_futures = [f for f in self.active_futures if not f.done()]
-                self.active_futures.append(future)
-                active_count = len(self.active_futures)
-
-            # Log current status
-            self.helper.log_debug(
-                f"Submitted work to thread pool. Active tasks: {active_count}/{self.max_workers}"
-            )
-
         except Exception as e:
             self.helper.log_error(f"Error submitting message to thread pool: {str(e)}")
             with self.stats_lock:
                 self.stats["active_tasks"] -= 1
             # The work never started: nothing was sent for this message
-            self._send_original_bundle(copy.deepcopy(data.get("stix_objects") or []))
+            if self.helper.playbook is not None:
+                self._send_original_bundle(
+                    copy.deepcopy(data.get("stix_objects") or [])
+                )
             raise
 
-        # Outside the try block: the work already logged its error and updated
-        # the statistics. result() raises the error of the work, as it is.
-        future.result()
-        return f"Message submitted to thread pool (active: {active_count})"
+        # Track the future for monitoring
+        with self.futures_lock:
+            # Clean up completed futures periodically
+            self.active_futures = [f for f in self.active_futures if not f.done()]
+            self.active_futures.append(future)
+            active_count = len(self.active_futures)
+
+        # Log current status
+        self.helper.log_debug(
+            f"Submitted work to thread pool. Active tasks: {active_count}/{self.max_workers}"
+        )
+
+        # The work already logged its error and updated the statistics.
+        # result() raises the error of the work as it is, and returns its
+        # result, which pycti shows on the work in OpenCTI.
+        return future.result()
 
     def _log_statistics(self):
         """Log processing statistics."""
@@ -491,9 +495,8 @@ class HygieneConnector:
         self.helper.log_info("Stopping multi-threaded hygiene connector...")
         self.shutdown = True
 
-        # Wait for all submitted tasks to complete. A failing task does not stop
-        # the loop: the errors are raised once the connector is fully stopped.
-        task_errors: List[Exception] = []
+        # Wait for all submitted tasks to complete. The callback already
+        # reported their errors to pycti: they are only logged here.
         with self.futures_lock:
             pending_futures = [f for f in self.active_futures if not f.done()]
             if pending_futures:
@@ -504,10 +507,10 @@ class HygieneConnector:
                     try:
                         future.result()
                     except Exception as e:
-                        self.helper.log_error(
-                            f"Error waiting for task completion: {str(e)}"
+                        self.helper.connector_logger.warning(
+                            "Task failed while stopping",
+                            {"error": f"{type(e).__name__}: {e}"},
                         )
-                        task_errors.append(e)
 
         # Shutdown the thread pool
         self.helper.log_info("Shutting down thread pool...")
@@ -516,10 +519,3 @@ class HygieneConnector:
         # Log final statistics
         self._log_statistics()
         self.helper.log_info("Multi-threaded hygiene connector stopped")
-
-        if task_errors:
-            # An empty message (a timeout for example) still names its error type
-            reasons = "; ".join(f"{type(e).__name__}: {e}" for e in task_errors)
-            raise RuntimeError(
-                f"{len(task_errors)} task(s) failed while stopping: {reasons}"
-            ) from task_errors[0]

@@ -66,7 +66,8 @@ def test_successful_message_is_unchanged(connector):
 
     result = connector._process_message(_indicator_message())
 
-    assert result.startswith("Message submitted to thread pool")
+    # The result of the work is the one pycti shows in OpenCTI
+    assert result == "No warning list matches found."
     assert connector.stats["total_processed"] == 1
     assert connector.stats["errors"] == 0
     connector.helper.send_stix2_bundle.assert_not_called()
@@ -89,14 +90,14 @@ def test_playbook_gets_the_original_bundle_before_the_error(connector, mocker):
     connector.helper.send_stix2_bundle.assert_called_once()
 
 
-def test_original_bundle_is_also_sent_for_a_failing_non_playbook_message(connector):
+def test_no_bundle_is_sent_for_a_failing_non_playbook_message(connector):
     _make_conversion_fail(connector)
 
     with pytest.raises(AttributeError):
         connector._process_message(_indicator_message())
 
-    connector.helper.stix2_create_bundle.assert_called_once_with(ORIGINAL_STIX_OBJECTS)
-    connector.helper.send_stix2_bundle.assert_called_once()
+    # The work is closed in error without any bundle
+    connector.helper.send_stix2_bundle.assert_not_called()
 
 
 def test_no_second_bundle_is_sent_when_the_error_comes_after_the_send(
@@ -157,6 +158,37 @@ def test_original_bundle_is_sent_when_the_work_cannot_be_submitted(connector, mo
 
     connector.helper.send_stix2_bundle.assert_called_once()
     assert connector.stats["active_tasks"] == 0
+
+
+def test_nothing_is_sent_when_the_work_of_a_non_playbook_cannot_be_submitted(
+    connector, mocker
+):
+    mocker.patch.object(
+        connector.thread_pool,
+        "submit",
+        side_effect=RuntimeError(ORIGINAL_ERROR_MESSAGE),
+    )
+
+    with pytest.raises(RuntimeError, match=ORIGINAL_ERROR_MESSAGE):
+        connector._process_message(_indicator_message())
+
+    connector.helper.send_stix2_bundle.assert_not_called()
+
+
+def test_playbook_gets_one_bundle_when_the_bookkeeping_after_submit_fails(
+    connector, mocker
+):
+    _in_playbook(connector)
+    mocker.patch.object(connector, "_process_entity", return_value="found")
+    # The error comes after the work was submitted: the worker sends the bundle
+    mocker.patch.object(
+        connector.helper, "log_debug", side_effect=RuntimeError(ORIGINAL_ERROR_MESSAGE)
+    )
+
+    with pytest.raises(RuntimeError, match=ORIGINAL_ERROR_MESSAGE):
+        connector._process_message(_indicator_message())
+
+    connector.helper.send_stix2_bundle.assert_called_once()
 
 
 def test_playbook_gets_the_original_bundle_when_there_is_no_hit(connector, mocker):
@@ -230,18 +262,17 @@ def test_run_stops_and_raises_when_listening_fails(connector):
     assert connector.shutdown is True
 
 
-def test_stop_raises_the_task_errors_once_stopped(connector):
+def test_stop_logs_the_task_errors_without_raising(connector):
     failing_task: Future = Future()
     connector.active_futures.append(failing_task)
     threading.Timer(
         0.1, failing_task.set_exception, args=[RuntimeError(ORIGINAL_ERROR_MESSAGE)]
     ).start()
 
-    with pytest.raises(RuntimeError, match=ORIGINAL_ERROR_MESSAGE) as exc_info:
-        connector.stop()
+    # pycti already got the error from the callback: a clean stop stays clean
+    connector.stop()
 
-    assert isinstance(exc_info.value.__cause__, RuntimeError)
-    # The connector was fully stopped before the error was raised
+    connector.helper.connector_logger.warning.assert_called_once()
     assert connector.shutdown is True
     with pytest.raises(RuntimeError):
         connector.thread_pool.submit(lambda: None)
