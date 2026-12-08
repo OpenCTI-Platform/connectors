@@ -1,3 +1,4 @@
+import binascii
 from unittest.mock import MagicMock
 
 import pytest
@@ -46,15 +47,14 @@ def test_process_base64_image_returns_the_image(connector):
     assert ErrorStore().get_errors() == []
 
 
-def test_process_base64_image_records_a_conversion_error(connector):
+def test_process_base64_image_raises_a_conversion_error(connector):
     # Incorrect padding: b64decode raises binascii.Error
-    image = connector._process_base64_image("image/png", "abc")
+    with pytest.raises(DataConversionError, match="image/png") as raised:
+        connector._process_base64_image("image/png", "abc")
 
-    assert image is None
-    errors = ErrorStore().get_errors()
-    assert len(errors) == 1
-    assert type(errors[0]) is DataConversionError
-    assert "image/png" in str(errors[0])
+    assert isinstance(raised.value.__cause__, binascii.Error)
+    # The error is reported at the end of the run, whether the caller handles it or not
+    assert ErrorStore().get_errors() == [raised.value]
 
 
 def test_download_image_from_s3_returns_the_image(connector):
@@ -73,16 +73,13 @@ def test_download_image_from_s3_returns_the_image(connector):
     assert ErrorStore().get_errors() == []
 
 
-def test_download_image_from_s3_records_a_not_found_error(connector):
+def test_download_image_from_s3_raises_a_not_found_error(connector):
     connector.s3_client.get_object.side_effect = _s3_error("NoSuchKey")
 
-    image = connector._download_image_from_s3("abc123")
+    with pytest.raises(DataNotFoundError, match="abc123") as raised:
+        connector._download_image_from_s3("abc123")
 
-    assert image is None
-    errors = ErrorStore().get_errors()
-    assert len(errors) == 1
-    assert type(errors[0]) is DataNotFoundError
-    assert "abc123" in str(errors[0])
+    assert ErrorStore().get_errors() == [raised.value]
 
 
 def test_download_image_from_s3_tries_the_next_extension_on_access_denied(connector):
@@ -101,19 +98,18 @@ def test_download_image_from_s3_tries_the_next_extension_on_access_denied(connec
     assert ErrorStore().get_errors() == []
 
 
-def test_download_image_from_s3_records_a_single_not_found_error_on_access_denied(
+def test_download_image_from_s3_raises_a_single_not_found_error_on_access_denied(
     connector,
 ):
     connector.s3_client.get_object.side_effect = _s3_error("AccessDenied")
 
-    image = connector._download_image_from_s3("abc123")
+    with pytest.raises(DataNotFoundError) as raised:
+        connector._download_image_from_s3("abc123")
 
-    assert image is None
     assert connector.s3_client.get_object.call_count == len(IMAGE_EXTENSIONS)
-    errors = ErrorStore().get_errors()
-    assert [type(error) for error in errors] == [DataNotFoundError]
-    assert "AccessDenied" in str(errors[0])
-    assert "s3:ListBucket" in str(errors[0])
+    assert "AccessDenied" in str(raised.value)
+    assert "s3:ListBucket" in str(raised.value)
+    assert ErrorStore().get_errors() == [raised.value]
 
 
 @pytest.mark.parametrize(
@@ -135,14 +131,75 @@ def test_download_image_from_s3_stops_on_other_s3_errors(
 ):
     connector.s3_client.get_object.side_effect = [_s3_error("NoSuchKey"), error]
 
-    image = connector._download_image_from_s3("abc123")
+    with pytest.raises(expected_class) as raised:
+        connector._download_image_from_s3("abc123")
 
-    assert image is None
+    assert type(raised.value) is expected_class
     # The other extensions are not tried
     assert connector.s3_client.get_object.call_count == 2
-    errors = ErrorStore().get_errors()
-    assert [type(error) for error in errors] == [expected_class]
-    assert str(errors[0]) == (
+    assert str(raised.value) == (
         "S3 error while downloading document-images/abc123.jpeg: "
         f"{error.response['Error']['Code']}"
     )
+    assert raised.value.__cause__ is error
+    assert ErrorStore().get_errors() == [raised.value]
+
+
+S3_HASH = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+
+
+def test_process_description_logs_and_skips_an_image_not_found_in_s3(connector):
+    connector.s3_client.get_object.side_effect = _s3_error("NoSuchKey")
+    description = f'<img src="/api/v1/axon/files/by/sha256/{S3_HASH}">'
+
+    new_description, images = connector._process_description(description)
+
+    assert images == []
+    assert f"embedded/{S3_HASH}.jpg" in new_description
+    connector.helper.connector_logger.warning.assert_any_call(
+        "Error while downloading the image from S3, skipping it",
+        {
+            "hash": S3_HASH,
+            "error": f"Image not found in S3 for any extension. Hash: {S3_HASH}",
+        },
+    )
+    # The skipped image is still reported at the end of the run
+    assert [type(error) for error in ErrorStore().get_errors()] == [DataNotFoundError]
+
+
+def test_process_description_logs_and_skips_an_image_when_s3_rejects_the_credentials(
+    connector,
+):
+    connector.s3_client.get_object.side_effect = _s3_error("InvalidAccessKeyId")
+    description = f'<img src="/api/v1/axon/files/by/sha256/{S3_HASH}">'
+
+    _, images = connector._process_description(description)
+
+    assert images == []
+    connector.helper.connector_logger.warning.assert_any_call(
+        "Error while downloading the image from S3, skipping it",
+        {
+            "hash": S3_HASH,
+            "error": (
+                f"S3 error while downloading document-images/{S3_HASH}.jpg: "
+                "InvalidAccessKeyId"
+            ),
+        },
+    )
+    connector.helper.connector_logger.error.assert_not_called()
+    assert [type(error) for error in ErrorStore().get_errors()] == [
+        ProviderApiAuthenticationError
+    ]
+
+
+def test_process_description_logs_and_skips_a_corrupted_base64_image(connector):
+    description = '<img src="data:image/png;base64,abc">'
+
+    _, images = connector._process_description(description)
+
+    assert images == []
+    connector.helper.connector_logger.warning.assert_any_call(
+        "Error while converting the base64 image, skipping it",
+        {"error": "Failed to process base64 image/png image: Incorrect padding"},
+    )
+    assert [type(error) for error in ErrorStore().get_errors()] == [DataConversionError]
