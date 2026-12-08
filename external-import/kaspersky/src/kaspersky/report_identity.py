@@ -86,24 +86,35 @@ class ReportIdentityResolver:
             publication and has no pinned date yet. The current date is used
             when it is ``None``.
         """
-        publication = self._get_publications().get(report_name_key(name))
+        key = report_name_key(name)
+        publication = self._get_publications().get(key)
         if publication is not None:
             # A date pinned before the publication was listed is not needed.
-            self._pinned_dates.pop(name, None)
+            for pinned_name in self._get_pinned_names(key):
+                del self._pinned_dates[pinned_name]
             return ReportIdentity(publication.name, publication.published)
 
-        pinned = self._get_pinned_date(name)
-        if pinned is not None:
-            return ReportIdentity(name, pinned)
+        # The same report can be spelled differently in the Master IoC and the
+        # Master YARA files, or from one run to the next: reuse the name and the
+        # date pinned for any spelling of it.
+        for pinned_name in self._get_pinned_names(key):
+            pinned = self._get_pinned_date(pinned_name)
+            if pinned is not None:
+                return ReportIdentity(pinned_name, pinned)
 
         published = first_published if first_published is not None else self.now()
         self._pinned_dates[name] = published.isoformat()
         return ReportIdentity(name, published)
 
+    def _get_pinned_names(self, key: str) -> List[str]:
+        return [
+            pinned_name
+            for pinned_name in self._pinned_dates
+            if report_name_key(pinned_name) == key
+        ]
+
     def _get_pinned_date(self, name: str) -> Optional[datetime]:
-        pinned = self._pinned_dates.get(name)
-        if pinned is None:
-            return None
+        pinned = self._pinned_dates[name]
         try:
             # `isoformat` keeps a naive date naive and an aware date aware: the
             # Report ID depends on it.

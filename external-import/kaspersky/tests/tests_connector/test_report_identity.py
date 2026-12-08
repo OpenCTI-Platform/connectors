@@ -138,6 +138,36 @@ def test_resolve_pins_the_first_date_of_an_unmatched_name():
     assert Report.generate_id(*first) == Report.generate_id(*second)
 
 
+def test_resolve_reuses_the_pin_of_another_spelling():
+    """An unmatched name spelled differently keeps the first name and date."""
+    first_resolver = make_resolver([])
+    first = first_resolver.resolve("Campaign -- June", datetime(2026, 6, 1))
+
+    # Master YARA, or a later run, spells the dash differently.
+    second_resolver = make_resolver([], first_resolver.pinned_dates)
+    second = second_resolver.resolve("Campaign – June", datetime(2026, 6, 20))
+
+    assert second == first
+    assert Report.generate_id(*second) == Report.generate_id(*first)
+    assert second_resolver.pinned_dates == {"Campaign -- June": "2026-06-01T00:00:00"}
+
+
+def test_resolve_drops_the_pins_of_every_spelling_once_the_publication_matches():
+    """Every spelling pinned for a name is removed once its publication is listed."""
+    published = datetime(2026, 7, 2, tzinfo=timezone.utc)
+    resolver = make_resolver(
+        [make_publication("Report A – June", published)],
+        {
+            "Report A -- June": "2026-07-10T00:00:00",
+            "Report A — June": "2026-07-11T00:00:00",
+            "Report B": "2026-07-12T00:00:00",
+        },
+    )
+
+    assert resolver.resolve("Report A - June", None).published == published
+    assert resolver.pinned_dates == {"Report B": "2026-07-12T00:00:00"}
+
+
 @pytest.mark.parametrize(
     "first_published",
     [datetime(2026, 11, 1), datetime(2026, 11, 1, 8, 30, tzinfo=timezone.utc)],
