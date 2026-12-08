@@ -1,6 +1,5 @@
 import requests
-
-from .models import sekoia
+from sekoia_intel_connector.models import sekoia
 
 
 class SekoiaClient:
@@ -15,14 +14,15 @@ class SekoiaClient:
 
         # Define headers in session and update when needed
         headers = {
-            "Authorization": "Bearer " + self.config.sekoia_apikey,
+            "Authorization": "Bearer "
+            + self.config.sekoia_intel.apikey.get_secret_value(),
             "Content-Type": "application/json",
             "Accept": "application/json",
         }
         self.session = requests.Session()
         self.session.headers.update(headers)
-        self.api_base_url = str(self.config.sekoia_url).rstrip("/")
-        self.collection_id = self.config.sekoia_ioc_collection_uuid
+        self.api_base_url = str(self.config.sekoia_intel.url).rstrip("/")
+        self.collection_id = self.config.sekoia_intel.ioc_collection_uuid
 
     def check_ioc_collection_exist(self) -> bool:
         """

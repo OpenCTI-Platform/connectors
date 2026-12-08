@@ -1,0 +1,17 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  type: 'INTERNAL_ENRICHMENT'
+  id: 'ChangeMe'
+  name: 'SiberKapan' # optional (default: 'SiberKapan')
+  scope: 'IPv4-Addr,Domain-Name,Hostname,Url' # optional, OpenCTI entity types to enrich, each handled by a processor (default: 'IPv4-Addr,Domain-Name,Hostname,Url')
+  log_level: 'error' # optional (default: 'error')
+  auto: false # optional, enable/disable auto-enrichment of OpenCTI entities (default: false)
+  max_tlp: 'green' # optional, highest TLP of the entities to enrich, available values: 'clear', 'white', 'green', 'amber', 'amber+strict', 'red' (default: 'green')
+
+siberkapan:
+  api_base_url: 'https://siberkapan.org' # optional (default: 'https://siberkapan.org')
+  create_autonomous_system: true # optional, create the autonomous system of a listed IP address (default: true)
+  create_parent_domain: true # optional, create the listed parent domain of a domain, hostname or URL (default: true)
