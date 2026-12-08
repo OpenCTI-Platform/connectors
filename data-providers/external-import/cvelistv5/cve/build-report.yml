@@ -25,12 +25,36 @@ endpoints:
       url: "refs/remotes/origin/main:cves/{year}/{NNxxx}/{cve_id}.json"
       role: record
       ref: "external-import/cvelistv5/src/cve_processor.py:44"
+model:
+  name: CveRecord
+  typed_fields: 4                          # dataType, dataVersion, cveMetadata, containers (every key of a record)
+  sub_models: >-
+    CveMetadata, Containers, CnaContainer, Container (adp), ProviderMetadata, Description,
+    SupportingMedia, Reference, ProblemType, ProblemTypeDescription, Product, Version,
+    VersionChange, ProgramRoutine, CpeApplicability, CpeNode, CpeMatch, Metric, CvssV4,
+    CvssV3, CvssV2, OtherMetric, Impact, TimelineEvent, Credit, TaxonomyMapping,
+    TaxonomyRelation
+  sources:
+    - "connector: external-import/cvelistv5/src/cve_processor.py"
+    - "doc: https://cveproject.github.io/cve-schema/schema/CVE_Record_Format.json"
+    - "doc: https://www.first.org/cvss/cvss-v2.0.json, cvss-v3.1.json, cvss-v4.0.json"
+  untyped_fields: []                       # top level of 401 real records (30-day poll sample): none left
+  untyped_nested_fields:                   # x_* extensions, allowed by the schema pattern ^x_ but not described
+    - containers.cna.x_generator
+    - containers.cna.x_redhatCweChain
+    - containers.cna.x_gcve
+    - containers.cna.x_postgresql
+    - containers.cna.x_proofOfConcept
+    - containers.cna.x_technicalAnalysis
+    - "containers.adp[].x_adpType"
+    - "containers.adp[].x_generator"
 checks:
   install:     {result: passed}
   import:      {result: passed}
   type_check:  {result: passed, detail: "mypy strict, no issues in 5 source files"}
-  unit_tests:  {result: passed, detail: "50 passed"}
-  integration: {result: passed, detail: "2 passed in 13 s (partial shallow clone of about 30 MB, 30-day poll, extract of the first id)"}
+  unit_tests:  {result: passed, detail: "54 passed"}
+  integration: {result: passed, detail: "2 passed in 17 s (partial shallow clone, 30-day poll, extract of the first id)"}
+  real_records: {result: passed, detail: "401 records of a 30-day poll (28981 ids) extracted and validated, no failure"}
 attempts: 0
 deviations_from_reference:
   - >-
@@ -60,8 +84,18 @@ deviations_from_reference:
     a secret, instead of the missing-secret and masking tests.
   - >-
     The native id is a property (CveRecord.id = cveMetadata.cveId) since the record
-    nests it; containers (cna, adp) are kept as a plain object for the transform.
-    No enrichment call exists for this stream.
+    nests it. No enrichment call exists for this stream.
+  - >-
+    Scoped model-only rerun: only models.py and tests/test_models.py were rewritten
+    (containers, cna, adp and their nested objects are now typed sub-models, CVSS v2,
+    v3.x and v4 metrics with their temporal, environmental and supplemental fields from
+    the FIRST schemas). Poll, extract, client, settings, pyproject.toml, fakes, the
+    provider and integration tests, and the README were left untouched.
+  - >-
+    Required fields kept from the first build: cveMetadata.cveId and cveMetadata.state
+    (the record has no title, and dateUpdated is optional in the schema). Dates of the
+    record (cveMetadata, providerMetadata, datePublic, dateAssigned, timeline time) are
+    datetime; CVSS scores are float; enumerations (state, status, severities) are str.
   - >-
     Extra settings kept from the connector: CVELISTV5_REPO_URL, CVELISTV5_REPO_BRANCH,
     CVELISTV5_LOCAL_PATH and CVELISTV5_HISTORY_START_YEAR (a scope on the year of the
@@ -96,5 +130,14 @@ open_questions:
     REJECTED records are returned like any other changed record (the connector skips them
     in its processor); deleted record files are not reported. Should they revoke the
     imported vulnerability?
+  - >-
+    A 30-day first run returned about 29000 ids; extracting each one downloads its blob
+    on demand from the partial clone (401 extractions took about 3 minutes), so a 30-day
+    first run would take a few hours. Should the first-run default be shorter, or blobs
+    be fetched in batches?
+  - >-
+    The x_* extensions of CNAs and ADPs (x_generator, x_redhatCweChain, x_adpType...) are
+    kept untyped: the schema allows them without describing them and the connector does
+    not read them.
   - >-
     Terms of use of the CVE records (CVE Program) are not stated in the connector.
