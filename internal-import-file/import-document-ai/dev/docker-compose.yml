@@ -35,8 +35,8 @@ services:
     networks:
       - dev-opencti
 
-  minio:
-    image: rustfs/rustfs:1.0.4
+  rustfs:
+    image: rustfs/rustfs:1.0.7
     volumes:
       # Not s3data4: the volume of the former Silo service is owned by root, and RustFS (uid 10001) cannot start on it
       - rustfsdata4:/data
@@ -81,7 +81,7 @@ services:
       - REDIS__HOSTNAME=redis
       - REDIS__PORT=6379
       - ELASTICSEARCH__URL=http://elasticsearch:9200
-      - MINIO__ENDPOINT=minio
+      - MINIO__ENDPOINT=rustfs
       - MINIO__PORT=9000
       - MINIO__USE_SSL=false
       - MINIO__ACCESS_KEY=${MINIO_ROOT_USER}
@@ -100,7 +100,7 @@ services:
     depends_on:
       - redis
       - elasticsearch
-      - minio
+      - rustfs
       - rabbitmq
     networks:
       - dev-opencti
