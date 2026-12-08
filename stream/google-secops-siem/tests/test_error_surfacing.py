@@ -16,6 +16,7 @@ from google.auth.exceptions import RefreshError
 from secops_siem_connector import SecOpsSIEMConnector
 from secops_siem_services import api_client
 from secops_siem_services.api_client import SecOpsEntitiesClient
+
 from tests.test_main import StubConnectorSettings
 
 ENTITIES = [{"metadata": {"entity_type": "IP_ADDRESS"}}]
