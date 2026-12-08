@@ -1,0 +1,16 @@
+services:
+  connector-x509-quantum-readiness:
+    image: opencti/connector-x509-quantum-readiness:latest
+    environment:
+      # Generic parameters (connection with OpenCTI)
+      - OPENCTI_URL=http://localhost
+      - OPENCTI_TOKEN=ChangeMe
+      # Common parameters for connectors of type INTERNAL_ENRICHMENT
+      - CONNECTOR_ID=ChangeMe
+      # - CONNECTOR_NAME=X509 Quantum Readiness # optional (default: 'X509 Quantum Readiness')
+      # - CONNECTOR_SCOPE=X509-Certificate # optional (default: 'X509-Certificate')
+      # - CONNECTOR_LOG_LEVEL=error # optional (default: 'error')
+      # - CONNECTOR_AUTO=true # optional, enrich every certificate when it is created (default: true)
+      # - CONNECTOR_AUTO_UPDATE=true # optional, enrich a certificate again when it is updated (default: true)
+      # - CONNECTOR_MAX_TLP=red # optional, nothing leaves OpenCTI (default: 'red')
+    restart: always
