@@ -32,6 +32,18 @@ class FlashpointConnectorConfig(BaseExternalImportConnectorConfig):
     )
 
 
+def _minutes_to_duration_period(minutes: int | str | None) -> timedelta:
+    """Convert the deprecated `flashpoint.interval` (minutes) to a duration period.
+
+    Raises:
+        ValueError: When the interval is null, so that the settings validation
+            fails with a `ConfigValidationError`.
+    """
+    if minutes is None:
+        raise ValueError("flashpoint.interval must be a number of minutes")
+    return timedelta(minutes=int(minutes))
+
+
 class FlashpointConfig(BaseConfigModel):
     """Settings specific to the Flashpoint connector."""
 
@@ -112,7 +124,7 @@ class FlashpointConfig(BaseConfigModel):
         description="The period of time to await between two runs of the connector, in minutes.",
         new_namespace="connector",
         new_namespaced_var="duration_period",
-        new_value_factory=lambda minutes: timedelta(minutes=int(minutes)),
+        new_value_factory=_minutes_to_duration_period,
     )
 
 

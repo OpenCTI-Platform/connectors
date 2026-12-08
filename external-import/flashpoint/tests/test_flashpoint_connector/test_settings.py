@@ -136,6 +136,16 @@ def test_settings_should_migrate_deprecated_interval():
     assert settings.connector.duration_period == timedelta(minutes=120)
 
 
+def test_settings_should_raise_on_null_deprecated_interval():
+    settings_dict = fake_settings_dict()
+    del settings_dict["connector"]["duration_period"]
+    settings_dict["flashpoint"]["interval"] = None
+
+    with pytest.warns(UserWarning, match="flashpoint.interval"):
+        with pytest.raises(ConfigValidationError):
+            build_settings(settings_dict)
+
+
 def test_settings_should_load_environment_variables(monkeypatch):
     monkeypatch.setenv("OPENCTI_URL", "http://test-opencti-url/")
     monkeypatch.setenv("OPENCTI_TOKEN", "test-opencti-token")
