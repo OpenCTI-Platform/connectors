@@ -2,13 +2,10 @@ import pycti
 import stix2
 import stix2.exceptions
 from api_client.models import GalaxyItem
+from connectors_sdk import DataConversionError
 
-from .common import ConverterConfig, ConverterError
+from .common import ConverterConfig
 from .utils import is_uuid
-
-
-class GalaxyConverterError(ConverterError):
-    """Custom exception for event's galaxies conversion errors."""
 
 
 class GalaxyConverter:
@@ -268,6 +265,8 @@ class GalaxyConverter:
                         stix_objects.append(region)
 
         except stix2.exceptions.STIXError as err:
-            raise GalaxyConverterError("Error while converting event's galaxy") from err
+            raise DataConversionError(
+                f"MISP galaxy {galaxy.uuid} cannot be converted: {err}"
+            ) from err
 
         return stix_objects

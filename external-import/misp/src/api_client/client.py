@@ -8,8 +8,6 @@ import urllib3
 from api_client.models import EventRestSearchListItem
 from connectors_sdk import (
     ConnectorError,
-    DataConversionError,
-    ErrorStore,
     ProviderApiAuthenticationError,
     ProviderApiAuthorizationError,
     ProviderApiConnectionError,
@@ -323,16 +321,9 @@ class MISPClient:
                         yield EventRestSearchListItem(**result)
                     except ValidationError as err:
                         event_id = result.get("Event", {}).get("id", "unknown")
-                        ErrorStore().record_error(
-                            DataConversionError(
-                                f"MISP event {event_id} is malformed, skipped: {err}"
-                            )
-                        )
-                        self._logger.warning(
-                            "MISP event is malformed, skipping it",
-                            {"event_id": event_id, "error": str(err)},
-                        )
-                        continue
+                        raise ProviderApiInvalidResponseError(
+                            f"MISP event {event_id} has an unexpected format: {err}"
+                        ) from err
 
                 current_page += 1
             except (PyMISPError, requests.exceptions.RequestException) as err:

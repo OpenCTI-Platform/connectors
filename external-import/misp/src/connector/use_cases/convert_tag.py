@@ -2,6 +2,7 @@ import pycti
 import stix2
 import stix2.exceptions
 from api_client.models import TagItem
+from connectors_sdk import DataConversionError
 from utils.threats_guesser import ThreatsGuesser
 
 from .common import (
@@ -12,13 +13,8 @@ from .common import (
     TLP_AMBER_STRICT,
     TLP_CLEAR,
     ConverterConfig,
-    ConverterError,
 )
 from .utils import is_uuid
-
-
-class TagConverterError(ConverterError):
-    """Custom exception for event's tags conversion errors."""
 
 
 class TagConverter:
@@ -462,6 +458,8 @@ class TagConverter:
                     stix_objects_names.append(sector["name"])
 
         except stix2.exceptions.STIXError as err:
-            raise TagConverterError("Error while converting event's tag") from err
+            raise DataConversionError(
+                f"MISP tag {tag.name} cannot be converted: {err}"
+            ) from err
 
         return stix_objects

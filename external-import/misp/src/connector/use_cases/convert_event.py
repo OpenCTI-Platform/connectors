@@ -6,9 +6,10 @@ import pycti
 import stix2
 import stix2.exceptions
 from api_client.models import EventRestSearchListItem, ExtendedAttributeItem
+from connectors_sdk import DataConversionError
 from pydantic import HttpUrl
 
-from .common import TLP_CLEAR, ConverterConfig, ConverterConfigError, ConverterError
+from .common import TLP_CLEAR, ConverterConfig, ConverterConfigError
 from .convert_attribute import AttributeConverter
 from .convert_event_report import EventReportConverter
 from .convert_galaxy import GalaxyConverter
@@ -60,10 +61,6 @@ def find_event_attribute(
             getattr(attribute, key, None) == value for key, value in filters.items()
         ):
             return attribute
-
-
-class EventConverterError(ConverterError):
-    """Custom exception for events conversion errors."""
 
 
 class EventConverter:
@@ -266,7 +263,9 @@ class EventConverter:
             )
             event_external_references.append(external_reference)
         except stix2.exceptions.STIXError as err:
-            raise EventConverterError("Error while converting event") from err
+            raise DataConversionError(
+                f"MISP event {event.Event.id} cannot be converted: {err}"
+            ) from err
 
         # Extract report's object refs from Event's galaxies and tags
         stix_objects = []
@@ -530,7 +529,9 @@ class EventConverter:
                 bundle_objects.append(report)
 
             except stix2.exceptions.STIXError as err:
-                raise EventConverterError("Error while converting event") from err
+                raise DataConversionError(
+                    f"MISP event {event.Event.id} cannot be converted: {err}"
+                ) from err
 
             for event_report in event.Event.EventReport or []:
                 note_stix_objects = self.event_report_converter.process(

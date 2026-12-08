@@ -5,8 +5,9 @@ from typing import TYPE_CHECKING, Any
 import pycti
 import stix2
 from api_client.models import ExtendedAttributeItem
+from connectors_sdk import DataConversionError
 
-from .common import ConverterConfig, ConverterError
+from .common import ConverterConfig
 from .convert_galaxy import GalaxyConverter
 from .convert_tag import TagConverter
 
@@ -107,18 +108,12 @@ def build_stix_pattern(observables: list[stix2.v21._Observable]) -> str:
                 objects_paths_comparisons.append(object_path_comparison)
 
     if not objects_paths_comparisons:
-        raise AttributeConverterError(
-            "Error while converting attribute to STIX pattern"
-        )
+        raise DataConversionError("Error while converting attribute to STIX pattern")
 
     # Build complete observation expression
     pattern = f"[{stix2.AndObservationExpression(objects_paths_comparisons)}]"
 
     return pattern
-
-
-class AttributeConverterError(ConverterError):
-    """Custom exception for event's attributes conversion errors."""
 
 
 class AttributeConverter:
