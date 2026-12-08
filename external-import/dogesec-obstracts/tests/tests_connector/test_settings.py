@@ -55,7 +55,6 @@ def build_settings(settings_dict: dict[str, Any]) -> ConnectorSettings:
                     "base_url": "https://api.obstracts.com/",
                     "api_key": "test-api-key",
                     "feed_ids": "feed-1,feed-2",
-                    "days_to_backfill": 90,
                 },
             },
             id="full_valid_settings_dict",
@@ -94,7 +93,6 @@ def test_settings_should_apply_defaults():
     assert settings.obstracts.include_offline is True
     assert settings.obstracts.include_dormant is True
     assert settings.obstracts.feed_ids == []
-    assert settings.obstracts.days_to_backfill == 7
 
 
 def test_settings_should_parse_feed_ids():
@@ -142,13 +140,6 @@ def test_settings_should_default_connector_id():
                 "obstracts": {},
             },
             id="missing_obstracts_api_key",
-        ),
-        pytest.param(
-            {
-                "opencti": {"url": "http://localhost:8080", "token": "test-token"},
-                "obstracts": {"api_key": "test-api-key", "days_to_backfill": "ten"},
-            },
-            id="invalid_obstracts_days_to_backfill",
         ),
     ],
 )

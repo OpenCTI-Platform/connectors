@@ -18,5 +18,4 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | OBSTRACTS_FEED_IDS | `array` |  | string |  | `[]` | Comma-separated list of Obstracts feed IDs to import. When empty, all subscribed feeds matching the feed status settings are imported. |
 | OBSTRACTS_INCLUDE_OFFLINE | `boolean` |  | boolean |  | `true` | Include subscribed feeds whose configured URL is no longer reachable. |
 | OBSTRACTS_INCLUDE_DORMANT | `boolean` |  | boolean |  | `true` | Include subscribed feeds that have stopped posting and may resume. |
-| OBSTRACTS_DAYS_TO_BACKFILL | `integer` |  | integer |  | `7` | Number of days of posts to import for a feed that has not been imported yet. Recommended maximum: 365. |
 | OBSTRACTS_INTERVAL_HOURS | `integer` |  | integer | ⛔️ | `null` | Use CONNECTOR_DURATION_PERIOD instead. |

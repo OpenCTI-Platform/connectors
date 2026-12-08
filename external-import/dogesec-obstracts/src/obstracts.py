@@ -12,6 +12,8 @@ import requests
 from pycti import OpenCTIConnectorHelper
 from settings import ConnectorSettings
 
+MAX_BACKFILL_DAYS = 60
+
 
 class ObstractsException(Exception):
     pass
@@ -26,7 +28,6 @@ class ObstractsConnector:
         self.base_url = str(self.config.obstracts.base_url).strip("/") + "/"
         self.api_key = self.config.obstracts.api_key.get_secret_value()
         self.feed_ids = self.config.obstracts.feed_ids
-        self.days_to_backfill = self.config.obstracts.days_to_backfill
 
         self.session = requests.Session()
         self.session.headers = {
@@ -56,20 +57,24 @@ class ObstractsConnector:
     def get_posts_after_last(self, feed, work_id):
         feed_id = feed["id"]
         self.helper.log_info("processing Feed(id={id}, title={title})".format_map(feed))
-        feed_state = self._get_state()["feeds"].get(
-            feed_id,
-            dict(
-                latest_post_update_time=(
-                    datetime.now(UTC) - timedelta(days=self.days_to_backfill)
-                ).isoformat()
-            ),
+        run_started = datetime.now(UTC)
+        self.current_run_time = run_started.isoformat()
+        cutoff = run_started - timedelta(days=MAX_BACKFILL_DAYS)
+        checkpoint = (
+            self._get_state()["feeds"].get(feed_id, {}).get("latest_post_update_time")
         )
-        self.current_run_time = datetime.now(UTC).isoformat()
+        updated_after = cutoff.isoformat()
+        if checkpoint:
+            checkpoint_time = datetime.fromisoformat(checkpoint)
+            if checkpoint_time.tzinfo is None:
+                checkpoint_time = checkpoint_time.replace(tzinfo=UTC)
+            if checkpoint_time >= cutoff:
+                updated_after = checkpoint_time.isoformat()
         feed_posts = self.retrieve(
             f"v1/feeds/{feed_id}/posts/",
             "posts",
             params=dict(
-                updated_after=feed_state["latest_post_update_time"],
+                updated_after=updated_after,
                 sort="datetime_added_ascending",
                 job_state="processed",
             ),

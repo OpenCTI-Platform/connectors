@@ -34,7 +34,6 @@ class StubConnectorSettings(ConnectorSettings):
                     "base_url": "https://api.obstracts.com",
                     "api_key": "test-api-key",
                     "feed_ids": "feed-1,feed-2",
-                    "days_to_backfill": 90,
                 },
             }
         )
@@ -97,7 +96,6 @@ def test_connector_is_instantiated(mock_opencti_connector_helper, monkeypatch):
     assert connector.base_url == "https://api.obstracts.com/"
     assert connector.api_key == "test-api-key"
     assert connector.feed_ids == ["feed-1", "feed-2"]
-    assert connector.days_to_backfill == 90
     assert connector.session is session
     assert session.headers == {"API-KEY": "test-api-key"}
 

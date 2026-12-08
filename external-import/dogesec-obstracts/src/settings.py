@@ -58,13 +58,6 @@ class ObstractsConfig(BaseConfigModel):
         description="Include subscribed feeds that have stopped posting and may resume.",
         default=True,
     )
-    days_to_backfill: int = Field(
-        description=(
-            "Number of days of posts to import for a feed that has not been "
-            "imported yet. Recommended maximum: 365."
-        ),
-        default=7,
-    )
     interval_hours: int | None = DeprecatedField(
         deprecated="Use 'CONNECTOR_DURATION_PERIOD' in the 'connector' section instead.",
         new_namespace="connector",

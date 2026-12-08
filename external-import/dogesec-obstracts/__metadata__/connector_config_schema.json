@@ -86,11 +86,6 @@
       "description": "Include subscribed feeds that have stopped posting and may resume.",
       "type": "boolean"
     },
-    "OBSTRACTS_DAYS_TO_BACKFILL": {
-      "default": 7,
-      "description": "Number of days of posts to import for a feed that has not been imported yet. Recommended maximum: 365.",
-      "type": "integer"
-    },
     "OBSTRACTS_INTERVAL_HOURS": {
       "default": null,
       "deprecated": true,

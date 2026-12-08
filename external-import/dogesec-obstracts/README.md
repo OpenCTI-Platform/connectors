@@ -81,7 +81,6 @@ A few notes on the Obstracts-specific settings:
 - **Feed IDs** (`OBSTRACTS_FEED_IDS`): it is recommended to leave this setting empty. When left blank, the connector downloads post content for subscribed feeds that match the feed status settings. If you only want to ingest data from specific feeds, provide a comma-separated list of feed IDs instead (for example: `a0850464-c04e-42cc-9b4f-6e8094ad90ea,87295120-5ac0-4e91-907d-32f50cd50147`).
 - **Include offline feeds** (`OBSTRACTS_INCLUDE_OFFLINE`): include subscribed feeds whose configured URL is no longer reachable. Defaults to `true`.
 - **Include dormant feeds** (`OBSTRACTS_INCLUDE_DORMANT`): include subscribed feeds that have stopped posting and may resume. Defaults to `true`.
-- **Days to backfill** (`OBSTRACTS_DAYS_TO_BACKFILL`): number of days of historical data to import, based on the `created` value of the report. It applies to every feed that has not been imported yet, including feeds subscribed to later in Obstracts. The recommended maximum is `365`.
 - **Duration period** (`CONNECTOR_DURATION_PERIOD`): the connector polls Obstracts for new posts in your subscriptions at this interval. The recommended value is `PT1H`. It replaces the deprecated `OBSTRACTS_INTERVAL_HOURS`, which is still read (in hours) when `CONNECTOR_DURATION_PERIOD` is not set.
 
 ---
@@ -108,7 +107,6 @@ services:
       - OBSTRACTS_FEED_IDS=
       - OBSTRACTS_INCLUDE_OFFLINE=true
       - OBSTRACTS_INCLUDE_DORMANT=true
-      - OBSTRACTS_DAYS_TO_BACKFILL=90
     restart: always
     depends_on:
       - opencti
@@ -239,9 +237,8 @@ All other supported STIX objects in the bundle will import successfully and rema
    - New feed subscriptions are automatically included
 
 2. **Backfill Logic**:
-   - On first run or new feed subscription, backfills historical data
-   - Recommended maximum backfill period: 365 days
-   - Configurable via `OBSTRACTS_DAYS_TO_BACKFILL`
+   - On first run or for a new subscription, requests posts updated within the last 60 days.
+   - On later runs, a newer saved checkpoint narrows that window. Older checkpoints are capped at 60 days.
 
 3. **Incremental Updates**:
    - Polls at the interval set by `CONNECTOR_DURATION_PERIOD` (default: 1 hour)

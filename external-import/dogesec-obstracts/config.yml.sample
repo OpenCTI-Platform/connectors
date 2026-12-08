@@ -15,4 +15,3 @@ obstracts:
   # feed_ids: '' # comma separated feed ids, empty for every subscribed feed
   # include_offline: true
   # include_dormant: true
-  # days_to_backfill: 7 # number of days to backfill for new feeds
