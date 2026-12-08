@@ -339,7 +339,7 @@ Log output includes:
 
 - **API Regions**: Use appropriate base URL for your CrowdStrike region
 - **Start Timestamps**: Setting to 0 imports ALL historical data (use with caution)
-- **Excluded Types**: `hash_ion`, `hash_md5`, `hash_sha1`, `hash_sha256`, `hash_sha512`, `password` and `username` are excluded by default to reduce noise; remove types from `CROWDSTRIKE_INDICATOR_EXCLUDE_TYPES` to import them again
+- **Excluded Types**: `hash_ion`, `hash_md5`, `hash_sha1`, `hash_sha256`, `hash_sha512`, `password` and `username` are excluded by default to reduce noise; remove `hash_md5`, `hash_sha1` or `hash_sha256` from `CROWDSTRIKE_INDICATOR_EXCLUDE_TYPES` to enable importing those supported hash types. The other listed types remain unsupported.
 - **TLP Marking**: Default is `amber+strict` reflecting CrowdStrike's data sensitivity
 - **Subscription Required**: Active CrowdStrike Falcon Intelligence subscription required
 
