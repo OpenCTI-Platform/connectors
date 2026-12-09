@@ -34,20 +34,17 @@ class IntrusionSetStep(BundleTransformer):
     def add_context(self, store: MemoryStore, intrusion_set: Any) -> None:
         """Add the step's objects and relationships to ``store``."""
 
-    @staticmethod
-    def _intrusion_set(store: MemoryStore) -> Any:
+    def _intrusion_set(self, store: MemoryStore) -> Any:
         found = store.query([Filter("type", "=", INTRUSION_SET)])
         if not found:
             raise ValueError("The bundle holds no intrusion set")
         return found[0]
 
-    @staticmethod
-    def _dates(intrusion_set: Any) -> dict[str, Any]:
+    def _dates(self, intrusion_set: Any) -> dict[str, Any]:
         """``created`` and ``modified`` of the objects built from the intrusion set."""
         return {"created": intrusion_set["created"], "modified": intrusion_set["modified"]}
 
-    @staticmethod
-    def _vocabulary_value(vocabulary: Iterable[str], *candidates: str | None) -> str | None:
+    def _vocabulary_value(self, vocabulary: Iterable[str], *candidates: str | None) -> str | None:
         """The first candidate that, lowercased and hyphenated, is in the vocabulary."""
         allowed = set(vocabulary)
         for candidate in candidates:
