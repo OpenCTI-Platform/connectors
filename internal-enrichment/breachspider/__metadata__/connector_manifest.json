@@ -1,0 +1,27 @@
+{
+  "title": "BreachSpider",
+  "slug": "breachspider",
+  "description": "Enriches Software observables (vendor, name, version) with the CVEs that affect that exact version, for industrial (ICS/OT) and IT products. Each CVE is linked to the Software with a `has` relationship that carries the affected version range, its source (vendor CSAF advisory, CISA ICS advisory or NVD) and the vendor's fix or mitigation, with CVSS, EPSS, CWE and CISA KEV status on the Vulnerability. Results BreachSpider cannot resolve are flagged with a note instead of being read as clean.",
+  "short_description": "Exact-version CVE applicability and vendor fixes for ICS/OT and IT software.",
+  "logo": "internal-enrichment/breachspider/__metadata__/logo.png",
+  "use_cases": [
+    "Vulnerability & Exploit Awareness"
+  ],
+  "solution_categories": [
+    "Vulnerability & Exposure Management",
+    "Enrichment & Reputation"
+  ],
+  "license_type": "Commercial",
+  "contact": "joshua@citedrelevance.com",
+  "verified": false,
+  "last_verified_date": null,
+  "playbook_supported": true,
+  "max_confidence_level": 50,
+  "support_version": ">=6.8.12",
+  "subscription_link": "https://breachspider.com/developers",
+  "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/breachspider",
+  "manager_supported": false,
+  "container_version": "rolling",
+  "container_image": "opencti/connector-breachspider",
+  "container_type": "INTERNAL_ENRICHMENT"
+}
