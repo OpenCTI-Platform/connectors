@@ -48,9 +48,12 @@ Everything you write goes in
 
 ```
 <package>/transform/
-  __init__.py
-  initial.py           native model -> bundle with the main object (+ x_temporary_*)
-  steps.py             BundleTransformers, one per group of related objects
+  __init__.py          exports the steps
+  <main_object>.py     the InitialTransformer: native model -> bundle with the
+                       main object (+ x_temporary_*)
+  base.py              the base class of the bundle steps (shared helpers)
+  <step>.py            one BundleTransformer per file, one per group of
+                       related objects (e.g. targeted_locations.py)
 <package>/provider.py  transform_chain only
 tests/fixtures/        native model records: full.json, minimal.json
 tests/test_transform.py
@@ -225,6 +228,19 @@ def convert(self, bundle: Bundle) -> Bundle:
   (`new_version`), or the bundle would carry both.
 - Loops stay fine for what is not a bundle lookup: walking the native values
   read from an `x_temporary_*` property, building the objects of a list.
+
+**One file per step, object oriented.** Each step (the initial transformer
+and every bundle step) is a class in its own file, named after what it adds.
+A step's helpers are methods of its class (`@staticmethod` when they use no
+state), never module-level functions called from the class. Helpers several
+steps need live on a base class they inherit from: `base.py` holds the base of
+every bundle step (load the store, find the main object, call an abstract
+`add_context(store, main_object)`, return the bundle; dating, relationship and
+vocabulary helpers), and steps that differ only by a few values share an
+intermediate base class with class attributes (e.g. `LocationsStep`, with
+`AddOriginLocations` and `AddTargetedLocations` setting `source` and
+`relationship_type`). Module level keeps only constants, such as the
+`x_temporary_*` names shared by the initial transformer and the steps.
 
 Write `transform_chain` in `provider.py` and nothing else there. Add
 `stix2-validator` to the `dev` dependency group of `pyproject.toml` (`uv sync`
