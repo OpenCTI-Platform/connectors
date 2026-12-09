@@ -834,10 +834,11 @@ class IndicatorConverterToStix:
         self, indicator: dict, octi_indicator: Indicator
     ) -> list:
         """Create indicators, observables and relationships for related_iocs."""
-        octi_objects = []
-        if not self.import_related_iocs:
-            return octi_objects
+        skip_related_iocs = not self.import_related_iocs
+        if skip_related_iocs:
+            return []
 
+        octi_objects = []
         parent_value = indicator.get("value")
 
         for related_ioc in self._extract_related_iocs(indicator):
