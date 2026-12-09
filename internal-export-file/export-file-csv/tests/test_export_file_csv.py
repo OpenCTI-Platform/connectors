@@ -284,6 +284,7 @@ class TestSanitizeCell:
             ("-inf", "'-inf"),
             ("+nan", "'+nan"),
             ("-1_0", "'-1_0"),
+            ("-.", "'-."),
             ("+33 6 12", "'+33 6 12"),
         ],
     )
@@ -303,7 +304,19 @@ class TestSanitizeCell:
 
     @pytest.mark.parametrize(
         "text",
-        ["-5", "+1.5", "-1e5", "", "plain = text", "a\tb", "\thello", "\n\ntext"],
+        [
+            "-5",
+            "+1.5",
+            "-.5",
+            "+.5",
+            "-5.",
+            "-1e5",
+            "",
+            "plain = text",
+            "a\tb",
+            "\thello",
+            "\n\ntext",
+        ],
     )
     def test_should_leave_cell_unchanged_when_it_is_safe(self, text):
         assert ExportFileCsv._sanitize_cell(text) == text

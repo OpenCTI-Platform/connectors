@@ -11,7 +11,7 @@ from settings import ConnectorSettings
 
 # Leading characters that spreadsheet applications treat specially.
 _SPECIAL_LEADING_CHARS = ("=", "+", "-", "@")
-_PLAIN_NUMBER = re.compile(r"[+-]?\d+(\.\d+)?([eE][+-]?\d+)?")
+_PLAIN_NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?")
 
 
 class ExportFileCsv:
