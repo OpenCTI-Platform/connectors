@@ -90,7 +90,7 @@ networks:
 
 ### Local environment
 
-Assuming that OpenCTI is deployed locally following those instructions from documentation: [Manual Installation](https://filigran.io/docs/deploy/install/docker-compose/)
+Assuming that an OpenCTI instance is available, deployed following the [OpenCTI deployment guide](https://filigran.io/docs/deploy/install/docker-compose/)
 
 For development purpose, simply run the python script locally until everything works as it should
 
