@@ -96,5 +96,9 @@ class Cvelistv5CveDataProvider(StixDataProvider[CveRecord, Cvelistv5CveSettings]
         """Full record of one CVE at the fetched branch; raise on any error."""
         return CveRecord.model_validate(self.client.read_record(id))
 
+    @property
+    def name(self) -> str:
+        return "cvelistV5 CVE records"
+
     def transform_chain(self) -> TransformChain[CveRecord]:
         raise NotImplementedError("The STIX transform of cvelistV5 CVE records is not written yet")

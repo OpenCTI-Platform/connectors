@@ -37,6 +37,10 @@ class FakeDataProvider(StixDataProvider[FakeIndicator, FakeProviderSettings]):
     def extract(self, id: str) -> FakeIndicator:
         raise NotImplementedError
 
+    @property
+    def name(self) -> str:
+        return "Fake indicators"
+
     def transform_chain(self) -> TransformChain[FakeIndicator]:
         raise NotImplementedError
 

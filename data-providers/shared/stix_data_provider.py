@@ -26,6 +26,11 @@ class PollResult(Generic[Cursor]):
 
 
 class StixDataProvider(ABC, Generic[NativeDataModel, ProviderSettings, Cursor]):
+    @property
+    @abstractmethod
+    def name(self) -> str:
+        """Display name of the provider (source and stream), for the connector."""
+
     @abstractmethod
     def poll_new_ids(self, cursor: Cursor | None) -> PollResult[Cursor]:
         """Return the ids new since ``cursor`` (``None`` on the first run)."""

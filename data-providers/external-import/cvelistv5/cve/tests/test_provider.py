@@ -206,3 +206,7 @@ def test_from_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 def test_transform_chain_is_not_implemented() -> None:
     with pytest.raises(NotImplementedError):
         provider(FakeGit()).transform_chain()
+
+
+def test_name_names_the_source_and_the_stream() -> None:
+    assert provider(FakeGit()).name == "cvelistV5 CVE records"

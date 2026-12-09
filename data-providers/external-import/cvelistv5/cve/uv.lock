@@ -143,6 +143,13 @@ requires-dist = [
     { name = "typing-extensions", specifier = ">=4.6.1,<5" },
 ]
 
+[package.metadata.requires-dev]
+dev = [
+    { name = "mypy", specifier = ">=1.15.0,<2" },
+    { name = "pytest", specifier = ">=8,<9" },
+    { name = "stix2-validator", specifier = ">=3.2,<4" },
+]
+
 [[package]]
 name = "gitdb"
 version = "4.0.12"

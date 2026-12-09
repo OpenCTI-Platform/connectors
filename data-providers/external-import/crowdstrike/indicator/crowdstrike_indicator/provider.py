@@ -154,5 +154,9 @@ class CrowdStrikeIndicatorsDataProvider(
             {**record, "resolved_actors": list(resolved.values())}
         )
 
+    @property
+    def name(self) -> str:
+        return "CrowdStrike indicators"
+
     def transform_chain(self) -> TransformChain[CrowdStrikeIndicator]:
         raise NotImplementedError("The STIX transform of CrowdStrike indicators is not written yet")
