@@ -32,7 +32,7 @@ This connector polls the Wiz GraphQL API (`issuesV2`) and converts each threat d
 
 Find all the configuration variables available here: [Connector Configurations](https://github.com/OpenCTI-Platform/connectors/blob/master/external-import/wiz-cloud/__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector. For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/).
+The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector. For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://filigran.io/docs/deploy/integrations/how-they-run/).
 
 ## Deployment
 

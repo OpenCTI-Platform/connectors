@@ -103,7 +103,7 @@ There are a number of configuration options, which are set either in `docker-com
 `config.yml` (for manual deployment).
 
 _For more information regarding the `opencti` and `connector` options, please refer to
-[OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
+[OpenCTI's documentation on connectors](https://filigran.io/docs/deploy/integrations/how-they-run/)._
 
 ### OpenCTI environment variables
 

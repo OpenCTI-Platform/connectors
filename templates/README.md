@@ -34,7 +34,7 @@ To develop and test your connector, you need a running OpenCTI instance with the
 
 ### Docker Environment
 
-Assuming that OpenCTI is deployed using Docker using the steps on the following documentation: [OpenCTI Docker Deployment](https://docs.opencti.io/latest/deployment/installation/#using-docker),
+Assuming that OpenCTI is deployed using Docker using the steps on the following documentation: [OpenCTI Docker Deployment](https://filigran.io/docs/deploy/install/docker-compose/),
 
 Since the deployment of OpenCTI connectors uses `docker-compose.yml` files, it is considered that this approach is the best option to be consistent with the deployment.
 
@@ -90,7 +90,7 @@ networks:
 
 ### Local environment
 
-Assuming that OpenCTI is deployed locally following those instructions from documentation: [Manual Installation](https://docs.opencti.io/latest/deployment/installation/#manual-installation)
+Assuming that OpenCTI is deployed locally following those instructions from documentation: [Manual Installation](https://filigran.io/docs/deploy/install/docker-compose/)
 
 For development purpose, simply run the python script locally until everything works as it should
 
@@ -546,6 +546,6 @@ _For fields not listed below with specific allowed values, any value is accepted
 
 ## Useful Resources
 
-- [Connector Development Documentation](https://docs.opencti.io/latest/development/connectors/)
-- [Deployment and setup](https://docs.opencti.io/latest/deployment/overview/)
-- [Connectors Ecosystem](https://docs.opencti.io/latest/deployment/connectors/)
+- [Connector Development Documentation](https://filigran.io/docs/develop/build/connector/)
+- [Deployment and setup](https://filigran.io/docs/opencti/concepts/architecture/)
+- [Connectors Ecosystem](https://filigran.io/docs/deploy/integrations/how-they-run/)

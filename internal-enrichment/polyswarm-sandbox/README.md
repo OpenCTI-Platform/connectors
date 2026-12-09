@@ -267,7 +267,7 @@ Apache 2.0 - See [LICENSE](LICENSE) for details.
 
 - **Sales & Quotas**: [sales@polyswarm.io](mailto:sales@polyswarm.io)
 - **PolySwarm Docs**: [docs.polyswarm.io](https://docs.polyswarm.io)
-- **OpenCTI Docs**: [docs.opencti.io](https://docs.opencti.io)
+- **OpenCTI Docs**: [filigran.io/docs/opencti](https://filigran.io/docs/opencti/)
 - **Issues**: [GitHub Issues](https://github.com/your-repo/issues)
 
 ## 🙏 Credits

@@ -195,7 +195,7 @@ def check_pycti_generate_id(ctx: ConnectorContext) -> list[CheckFinding]:
                 line=line_no,
                 suggestion=(
                     f"Use id=pycti.{type_name}.generate_id(...) for deterministic "
-                    f"deduplication. See https://docs.opencti.io/latest/usage/deduplication"
+                    f"deduplication. See https://filigran.io/docs/opencti/concepts/deduplication/"
                 ),
             ),
         )
