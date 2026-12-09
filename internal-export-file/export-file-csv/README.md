@@ -138,6 +138,10 @@ The connector is triggered through the OpenCTI export functionality:
 
 The connector converts OpenCTI entities to CSV format with dynamic column generation based on entity attributes.
 
+### Cell values
+
+So that spreadsheet applications display values as plain text, any cell starting with `=`, `+`, `-` or `@` (after leading tab, carriage-return or line-feed characters, which are dropped in that case) is prefixed with a single quote, for example `=1+1` becomes `'=1+1`. Plain numbers such as `-5` and all other cells are exported unchanged.
+
 ### Data Flow
 
 ```mermaid
