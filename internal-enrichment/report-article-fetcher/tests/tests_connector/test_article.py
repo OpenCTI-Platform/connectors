@@ -1145,3 +1145,65 @@ def test_drops_no_post_card_without_the_page_url():
     html = _cards_post(f"<section>{CARDS}</section>")
     assert _prepare(html) == html
     assert _prepare(html, RSS_REFERENCE["url"]) != html
+
+
+def test_drops_screen_reader_only_labels():
+    links = (
+        '<p><a href="https://www.linkedin.com/company/x">'
+        '<svg></svg><span class="visually-hidden">LinkedIn</span></a></p>'
+        '<p><span class="sr-only">Menu</span></p>'
+    )
+    article = extract_article(RSS_REFERENCE["url"], _cards_post(links))
+    assert "LinkedIn" not in article.text
+    assert "Menu" not in article.text
+    assert article.text.rstrip().endswith("Closing words of the article.")
+
+
+def test_drops_a_promotion_card_outside_the_article():
+    card = (
+        '<footer><article class="trial"><h3>Scanner Free Trial</h3>'
+        "<p>Get your 14-day free trial of the scanner.</p>"
+        '<a class="cta" href="/free-trial">Get Free Trial</a></article></footer>'
+    )
+    prepared = _prepare(_cards_post(card), RSS_REFERENCE["url"])
+    assert "Free Trial" not in prepared
+    assert "14-day free trial" not in prepared
+    assert "Closing words of the article." in prepared
+
+
+BLOG_POST = "https://blog.example.com/blog/akira-ransomware-vpn-appliances"
+
+
+def test_drops_a_bracketed_insert_linking_the_site_event_page():
+    insert = (
+        "<p><strong>[ Join webinar: </strong>"
+        '<a href="/events/agentic-soc"><strong>Agentic SOC</strong></a>'
+        "<strong> ]</strong></p>"
+    )
+    article = extract_article(BLOG_POST, _cards_post("", insert))
+    assert "Join webinar" not in article.text
+    assert "/events/agentic-soc" not in article.html
+    assert all(f"Paragraph {i} of the report" in article.text for i in range(20))
+
+
+@pytest.mark.parametrize(
+    "insert",
+    [
+        # Brackets around a link to another site: a citation.
+        '<p>[ Source: <a href="https://news.example.org/x">the advisory</a> ]</p>',
+        # Brackets with no link: an editor's note.
+        "<p>[ Updated on December 2 with the vendor's statement. ]</p>",
+        # Brackets around a link to another post of the blog: article content.
+        '<p>[ Read also: <a href="/blog/akira-ransomware-esxi">our ESXi post</a> ]</p>',
+    ],
+)
+def test_keeps_a_bracketed_paragraph_that_is_not_an_insert(insert):
+    html = _cards_post("", insert)
+    assert _prepare(html, BLOG_POST) == html
+
+
+def test_drops_no_bracketed_insert_on_a_page_outside_a_section():
+    # At the site root, a link to another post cannot be told from a product page.
+    insert = '<p>[ Join webinar: <a href="/events/agentic-soc">Agentic SOC</a> ]</p>'
+    html = _cards_post("", insert)
+    assert _prepare(html, RSS_REFERENCE["url"]) == html

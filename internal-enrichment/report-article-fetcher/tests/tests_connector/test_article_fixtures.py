@@ -35,6 +35,7 @@ PAGES = {
     "wiz_solarwinds": "https://www.wiz.io/blog/the-solarwinds-attack",
     "wiz_third_parties": "https://www.wiz.io/blog/"
     "82-of-companies-unknowingly-give-3rd-parties-access-to-all-their-cloud-data",
+    "reversinglabs": "https://www.reversinglabs.com/blog/ai-agents-containment",
 }
 CODE = r"<code[^>]*>(.*?)</code>"
 
@@ -246,6 +247,25 @@ def test_related_post_cards_after_the_article_are_dropped(name, last):
         for card in WIZ_CARDS:
             assert card not in text
     assert article.text.rstrip().endswith(last)
+
+
+def test_streamed_page_keeps_the_article_alone():
+    # Streamed server rendering: hidden div id="S:N" fragments, no article
+    # container. Screen-reader labels, the footer trial card and the
+    # bracketed webinar insert are not the article.
+    html = (FIXTURES / "reversinglabs.html").read_text(encoding="utf-8")
+    article = extract_article(PAGES["reversinglabs"], html)
+    lines = [line.strip() for line in article.text.splitlines() if line.strip()]
+    for label in ("LinkedIn", "Instagram", "ReversingLabs: Home", "Menu"):
+        assert label not in lines
+    for text in (article.text, article.html):
+        assert "Free Trial" not in text
+        assert "software-supply-chain-security-free-trial" not in text
+        assert "Join webinar" not in text
+    assert article.text.startswith("After AI models from both OpenAI and Anthropic")
+    assert article.text.rstrip().endswith("machine-speed governance to keep pace.")
+    # The article's own link to another post of the blog is kept.
+    assert "reversinglabs.com/blog/ai-domain-takeover-takeaway" in article.html
 
 
 def test_hunting_queries_are_code_blocks_without_a_fence():
