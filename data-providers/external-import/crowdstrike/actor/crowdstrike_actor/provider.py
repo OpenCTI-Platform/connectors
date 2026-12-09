@@ -22,6 +22,14 @@ from shared.transformer import TransformChain
 from crowdstrike_actor.client import CrowdStrikeActorsClient
 from crowdstrike_actor.models import CrowdStrikeActor
 from crowdstrike_actor.settings import CrowdStrikeActorsSettings
+from crowdstrike_actor.transform import (
+    AddAttackPatterns,
+    AddMalware,
+    AddOriginLocations,
+    AddTargetedLocations,
+    AddTargetedSectors,
+    IntrusionSetTransformer,
+)
 
 POLL_OVERLAP = timedelta(minutes=5)
 DEFAULT_LOOKBACK = timedelta(days=30)
@@ -90,4 +98,11 @@ class CrowdStrikeActorsDataProvider(
         return "CrowdStrike actors"
 
     def transform_chain(self) -> TransformChain[CrowdStrikeActor]:
-        raise NotImplementedError("The STIX transform of CrowdStrike actors is not written yet")
+        return TransformChain(
+            IntrusionSetTransformer(),
+            AddOriginLocations(),
+            AddTargetedLocations(),
+            AddTargetedSectors(),
+            AddAttackPatterns(),
+            AddMalware(),
+        )
