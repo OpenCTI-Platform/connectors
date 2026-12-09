@@ -211,7 +211,8 @@ class ObservableEnricher:
 
                 if any(
                     attribute.get("id") == "threat_actor"
-                    for attribute in linked_entity.attributes
+                    and str(attribute.get("value")).lower() == "true"
+                    for attribute in linked_entity.attributes or []
                 ):
                     if self.threat_actor_to_intrusion_set:
                         octi_objects.append(
