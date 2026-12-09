@@ -1,6 +1,6 @@
 ---
 name: data-provider-builder
-description: Generate the StixDataProvider (poll_new_ids + extract, no transform) of one stream of an external-import connector whose API maturity is available level 3, by replicating the CrowdStrike actors reference provider, then install it, type check it, run its unit tests and - whenever the source is free or its credentials are set - its integration tests, and record the outcome in data-providers/external-import/<connector-name>/<stream-name>/build-report.yml. Use it once per stream, with the connector path and the stream name (e.g. external-import/cvelistv5 cve) as input. Writes only inside that stream directory.
+description: Generate the StixDataProvider (poll_new_ids + extract, no transform) of one stream of an external-import connector whose API maturity is available level 3, by replicating the CrowdStrike actors reference provider, then install it, type check it, run its unit tests and - whenever the source is free or its credentials are set - its integration tests, and record the outcome in data-providers/external-import/<connector-name>/<stream-name>/build-report.yml. Use it once per stream, with the connector path and the stream name (e.g. external-import/cvelistv5 cve) as input. Add "gaps" to the input (e.g. external-import/crowdstrike actor gaps) to fill, in an existing provider, the native model gaps that data-transformer-builder listed in the stream's transform-report.yml. Writes only inside that stream directory.
 tools: [Read, Grep, Glob, WebFetch, Write, Edit, Bash]
 model: opus
 ---
@@ -73,6 +73,9 @@ directory under the connector directory (`crowdstrike/actor/`,
 
 You **never** modify the connector, `datasource.yml`, `api-maturity.yml`,
 `data-providers/shared/`, another provider or any file outside that directory.
+Inside it, the transform is not yours: never modify `<package>/transform/`,
+`transform_chain` once it no longer raises, the transform tests and fixtures,
+or `transform-report.yml`.
 You never write a secret value anywhere, including in the report.
 
 ## Method
@@ -83,6 +86,33 @@ Read `data-providers/external-import/<connector-name>/api-maturity.yml` and find
 the stream. Continue only when `available.level` is **3**. Otherwise (level
 below 3, stream or file missing), write only `build-report.yml` with
 `eligible: false` and the reason, and stop.
+
+### 1b. Gap-filling run
+
+When the input ends with `gaps`, the provider exists already and its
+transform is blocked on data the native model does not carry. Do not
+regenerate the provider:
+
+1. Read `native_model_gaps` in the stream's `transform-report.yml`: each gap
+   names the data, the connector code that uses it and, when known, the
+   endpoint returning it. Stop with a report entry if the file or the list is
+   missing or empty.
+2. For each gap, find in the connector code and the API documentation (as in
+   2. and 3. below) the endpoint and the fields that return the data.
+3. Type the data in the native model, optional with a default (6.
+   `models.py` rules), and fetch it in `extract`, as an enrichment call when
+   it comes from another endpoint (3. rules: optional when the connector
+   treats it as optional).
+4. Add the unit tests: model with the new fields, `extract` with the new
+   call, and its failure. Change nothing else of the provider.
+5. Run every check of 8., then update `build-report.yml`: keep what it holds,
+   add the new extract endpoints, update `checks` and `attempts`, and fill
+   `native_model_gaps` (see the format): `filled` with the field and the
+   endpoint, or `not_filled` with the reason (no endpoint returns it, it
+   needs a licence the credentials lack...).
+
+Then end, as usual, with the summary; the transformer is run again by whoever
+runs the pipeline.
 
 ### 2. Understand the source
 
@@ -336,6 +366,14 @@ deviations_from_reference:
   - "what differs from the CrowdStrike actors provider, and why"
 open_questions:
   - "what could not be confirmed (sort accepted, rate limits, ...)"
+native_model_gaps:                         # gap-filling runs only (1b.)
+  - data: "malware families the actor uses, with their names"
+    status: filled                         # filled | not_filled
+    field: "uses_threats[].family_name"    # where the model now carries it
+    endpoint: "GET /intel/entities/actors/v1"
+  - data: "..."
+    status: not_filled
+    reason: "no endpoint returns it"
 ```
 
 ## Answer
