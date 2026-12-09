@@ -27,6 +27,7 @@ class ObstractsConnector:
         self.helper = OpenCTIConnectorHelper(config=self.config.to_helper_config())
         self.base_url = str(self.config.obstracts.base_url).strip("/") + "/"
         self.api_key = self.config.obstracts.api_key.get_secret_value()
+        self.import_mode = self.config.obstracts.import_mode
         self.feed_ids = self.config.obstracts.feed_ids
 
         self.session = requests.Session()
@@ -82,7 +83,7 @@ class ObstractsConnector:
         for post in feed_posts:
             self.process_post(feed_id, post, work_id)
 
-    def process_post(self, feed_id, post: dict, work_id):
+    def process_post(self, feed_id, post: dict, work_id, *, bookmark=False):
         post_id = post["id"]
         post_title = post["title"]
         post_name = f"Post(title={repr(post_title)}, id={post_id})"
@@ -94,15 +95,20 @@ class ObstractsConnector:
                 list_key="objects",
                 params=dict(ignore_embedded_sro="true"),
             )
+            if bookmark and not objects:
+                return False
             bundle = dict(
                 type="bundle",
                 id=f"bundle--{post_id}",
                 objects=objects,
             )
             self.helper.send_stix2_bundle(json.dumps(bundle), work_id=work_id)
-            self.set_feed_state(feed_id, last_updated=post_updated)
+            if not bookmark:
+                self.set_feed_state(feed_id, last_updated=post_updated)
+            return True
         except Exception:
             self.helper.log_error("could not process post " + post_name)
+            return False
 
     def retrieve(self, path, list_key, params: dict = None):
         params = params or {}
@@ -115,14 +121,52 @@ class ObstractsConnector:
             params.update(page=params["page"] + 1)
             data = resp.json()
             total_results_count = data["total_results_count"]
-            objects.extend(data[list_key])
+            page = data[list_key]
+            if not page and len(objects) < total_results_count:
+                raise ObstractsException(f"Incomplete pagination for {path}")
+            objects.extend(page)
         self.helper.log_info(
             f"found {len(objects)} {list_key} at {path} with filters: {params}"
         )
         return objects
 
+    def import_bookmarks(self, work_id):
+        posts = self.retrieve("v1/bookmarks/", list_key="posts")
+        state = self._get_state()
+        imported = state.get("bookmarks", {})
+        current = {}
+        for post in posts:
+            feed_id = post["feed_id"]
+            if (
+                post.get("visible") is False
+                or not post.get("feed_subscribed")
+                or (self.feed_ids and feed_id not in self.feed_ids)
+            ):
+                continue
+            post_id = post["id"]
+            revision = post.get("datetime_updated")
+            if not revision:
+                self.helper.connector_logger.warning(
+                    "Bookmark has no source revision", meta={"post_id": post_id}
+                )
+                continue
+            if imported.get(post_id) == revision or self.process_post(
+                feed_id, post, work_id, bookmark=True
+            ):
+                current[post_id] = revision
+            elif post_id in imported:
+                current[post_id] = imported[post_id]
+
+        # Drop removed bookmarks so re-bookmarking can trigger an import.
+        state["bookmarks"] = current
+        self.save_run_state(state)
+
     def _run_once(self):
         self.helper.log_info("running as scheduled")
+        if self.import_mode == "bookmarks":
+            with self._run_in_work("Obstracts team bookmarks") as work_id:
+                self.import_bookmarks(work_id)
+            return
         for feed in self.list_feeds():
             feed_id = feed["id"]
             feed_title = feed["title"]
@@ -164,14 +208,16 @@ class ObstractsConnector:
         if feed_id:
             feed_state: dict = state["feeds"].setdefault(feed_id, {})
             feed_state.update(latest_post_update_time=last_updated)
+        self.save_run_state(state)
+
+    def save_run_state(self, state):
         state["last_run"] = datetime.now(UTC).isoformat()
         self.helper.last_run_datetime()
         self.helper.set_state(state)
 
     def _get_state(self) -> dict:
-        state = self.helper.get_state()
-        if not state or "feeds" not in state:
-            state = {"feeds": {}}
+        state = self.helper.get_state() or {}
+        state.setdefault("feeds", {})
         return state
 
     def run(self):

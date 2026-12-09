@@ -15,7 +15,8 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | CONNECTOR_TYPE | `const` |  | `EXTERNAL_IMPORT` |  | `"EXTERNAL_IMPORT"` |  |
 | CONNECTOR_DURATION_PERIOD | `string` |  | Format: [`duration`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) |  | `"PT1H"` | The period of time to await between two runs of the connector. |
 | OBSTRACTS_BASE_URL | `string` |  | Format: [`uri`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) |  | `"https://api.obstracts.com/"` | The URL of the Obstracts API. |
-| OBSTRACTS_FEED_IDS | `array` |  | string |  | `[]` | Comma-separated list of Obstracts feed IDs to import. When empty, all subscribed feeds matching the feed status settings are imported. |
+| OBSTRACTS_IMPORT_MODE | `string` |  | `subscriptions` `bookmarks` |  | `"subscriptions"` | Import posts from subscribed feeds or from team bookmarks. |
+| OBSTRACTS_FEED_IDS | `array` |  | string |  | `[]` | Comma-separated list of Obstracts feed IDs to import. When empty, import from all sources available in the selected mode. |
 | OBSTRACTS_INCLUDE_OFFLINE | `boolean` |  | boolean |  | `true` | Include subscribed feeds whose configured URL is no longer reachable. |
 | OBSTRACTS_INCLUDE_DORMANT | `boolean` |  | boolean |  | `true` | Include subscribed feeds that have stopped posting and may resume. |
 | OBSTRACTS_INTERVAL_HOURS | `integer` |  | integer | ⛔️ | `null` | Use CONNECTOR_DURATION_PERIOD instead. |

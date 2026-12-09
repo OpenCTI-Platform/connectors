@@ -1,6 +1,7 @@
 """OpenCTI Obstracts connector settings module."""
 
 from datetime import timedelta
+from typing import Literal
 
 from connectors_sdk import (
     BaseConfigModel,
@@ -43,10 +44,14 @@ class ObstractsConfig(BaseConfigModel):
     api_key: SecretStr = Field(
         description="The Obstracts API key used to authenticate.",
     )
+    import_mode: Literal["subscriptions", "bookmarks"] = Field(
+        description="Import posts from subscribed feeds or from team bookmarks.",
+        default="subscriptions",
+    )
     feed_ids: ListFromString = Field(
         description=(
             "Comma-separated list of Obstracts feed IDs to import. "
-            "When empty, all subscribed feeds matching the feed status settings are imported."
+            "When empty, import from all sources available in the selected mode."
         ),
         default=[],
     )

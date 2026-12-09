@@ -4,7 +4,7 @@ from unittest.mock import MagicMock
 from urllib.parse import urljoin
 
 import pytest
-from obstracts import ObstractsConnector
+from obstracts import ObstractsConnector, ObstractsException
 from pycti import OpenCTIConnectorHelper
 from settings import ConnectorSettings
 
@@ -153,3 +153,128 @@ def test_connector_api_urls_have_no_double_slash(monkeypatch, base_url):
 
     assert url == base_url.rstrip("/") + "/v1/objects/"
     assert "//" not in url.split("://", 1)[1]
+
+
+@pytest.fixture
+def bookmark_connector(monkeypatch):
+    monkeypatch.setattr("obstracts.ConnectorSettings", StubConnectorSettings)
+    helper = MagicMock()
+    helper.get_state.side_effect = lambda: (
+        helper.set_state.call_args.args[0]
+        if (helper.set_state.called)
+        else {"feeds": {"feed-1": {"latest_post_update_time": "previous"}}}
+    )
+    monkeypatch.setattr("obstracts.OpenCTIConnectorHelper", lambda **_: helper)
+    connector = ObstractsConnector()
+    connector.import_mode = "bookmarks"
+    return connector, helper
+
+
+def bookmarked_post(post_id, revision="2020-01-01T00:00:00Z", **fields):
+    return {
+        "id": post_id,
+        "feed_id": "feed-1",
+        "title": "Historical report",
+        "datetime_updated": revision,
+        "feed_subscribed": True,
+        **fields,
+    }
+
+
+def test_bookmarks_import_old_posts_update_and_rebookmark(bookmark_connector):
+    connector, helper = bookmark_connector
+    old = bookmarked_post("old")
+    rows = [
+        old,
+        bookmarked_post("denied", feed_subscribed=False),
+        bookmarked_post("filtered", feed_id="another-feed"),
+    ]
+
+    def retrieve(path, list_key, params=None):
+        if path == "v1/bookmarks/":
+            assert list_key == "posts"
+            return rows
+        assert path == "v1/feeds/feed-1/posts/old/objects/"
+        assert list_key == "objects"
+        return [{"id": "report--old", "type": "report"}]
+
+    connector.retrieve = MagicMock(side_effect=retrieve)
+    connector.list_feeds = MagicMock()
+    connector._run_once()
+    helper.send_stix2_bundle.assert_called_once()
+    assert helper.set_state.call_args.args[0]["bookmarks"] == {
+        "old": old["datetime_updated"]
+    }
+    assert helper.set_state.call_args.args[0]["feeds"]["feed-1"] == {
+        "latest_post_update_time": "previous"
+    }
+    connector.list_feeds.assert_not_called()
+
+    connector._run_once()
+    assert helper.send_stix2_bundle.call_count == 1
+    rows[0] = bookmarked_post("old", "2020-01-02T00:00:00Z")
+    connector._run_once()
+    assert helper.send_stix2_bundle.call_count == 2
+
+    rows.clear()
+    connector._run_once()
+    assert helper.set_state.call_args.args[0]["bookmarks"] == {}
+    rows.append(old)
+    connector._run_once()
+    assert helper.send_stix2_bundle.call_count == 3
+
+
+def test_failed_bookmark_import_retries_without_advancing_state(bookmark_connector):
+    connector, helper = bookmark_connector
+    old = bookmarked_post("old")
+    connector.retrieve = MagicMock(return_value=[old])
+    helper.send_stix2_bundle.side_effect = [RuntimeError("queue down"), None]
+    connector.import_bookmarks("work")
+    assert helper.set_state.call_args.args[0]["bookmarks"] == {}
+    connector.import_bookmarks("work")
+    assert helper.set_state.call_args.args[0]["bookmarks"] == {
+        "old": old["datetime_updated"]
+    }
+
+
+def test_bookmark_snapshot_reads_all_pages_and_fails_on_missing_page(
+    bookmark_connector,
+):
+    connector, helper = bookmark_connector
+    responses = [
+        {"posts": [bookmarked_post("old")], "total_results_count": 2},
+        {"posts": [], "total_results_count": 2},
+    ]
+    connector.session.get = MagicMock(
+        side_effect=[MagicMock(**{"json.return_value": row}) for row in responses]
+    )
+    with pytest.raises(ObstractsException, match="Incomplete pagination"):
+        connector.import_bookmarks("work")
+    assert connector.session.get.call_count == 2
+    helper.send_stix2_bundle.assert_not_called()
+    helper.set_state.assert_not_called()
+
+
+def test_import_mode_config_defaults_to_subscriptions():
+    config = StubConnectorSettings()
+    assert config.obstracts.import_mode == "subscriptions"
+    changed = config.obstracts.__class__.model_validate(
+        {**config.obstracts.model_dump(), "import_mode": "bookmarks"}
+    )
+    assert changed.import_mode == "bookmarks"
+
+
+def test_bookmark_without_stix_waits_for_processing(bookmark_connector):
+    connector, helper = bookmark_connector
+    old = bookmarked_post("old")
+    connector.retrieve = MagicMock(
+        side_effect=[[old], [], [old], [{"id": "report--old", "type": "report"}]]
+    )
+    connector.import_bookmarks("work")
+    helper.send_stix2_bundle.assert_not_called()
+    assert helper.set_state.call_args.args[0]["bookmarks"] == {}
+    connector.import_bookmarks("work")
+    helper.send_stix2_bundle.assert_called_once()
+    assert helper.set_state.call_args.args[0]["bookmarks"] == {
+        "old": old["datetime_updated"]
+    }

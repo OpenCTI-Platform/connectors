@@ -11,6 +11,7 @@ connector:
 
 obstracts:
   api_key: 'ChangeMe'
+  # import_mode: 'subscriptions' # use 'bookmarks' for team bookmarks
   # base_url: 'https://api.obstracts.com/'
   # feed_ids: '' # comma separated feed ids, empty for every subscribed feed
   # include_offline: true
