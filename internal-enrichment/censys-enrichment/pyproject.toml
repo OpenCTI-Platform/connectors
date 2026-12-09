@@ -9,7 +9,7 @@ dynamic = ["version"]
 requires-python = ">=3.11"
 
 dependencies = [
-    "pycti==7.261119.0",
+    "pycti==7.261207.0",
     "censys-platform~=0.16.0",
     "pydantic==2.14.4",
     "pydantic-settings~=2.16.2",
