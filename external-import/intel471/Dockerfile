@@ -1,6 +1,7 @@
 FROM python:3.12-alpine
 ENV CONNECTOR_TYPE=EXTERNAL_IMPORT
 
+COPY requirements.txt /opt/opencti-intel471/requirements.txt
 COPY src /opt/opencti-intel471
 
 # hadolint ignore=DL3003

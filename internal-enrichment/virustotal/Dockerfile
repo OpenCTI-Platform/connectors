@@ -2,6 +2,7 @@ FROM python:3.12-alpine
 ENV CONNECTOR_TYPE=INTERNAL_ENRICHMENT
 
 # Copy the worker
+COPY requirements.txt /opt/opencti-connector-virustotal/requirements.txt
 COPY src /opt/opencti-connector-virustotal/src
 WORKDIR /opt/opencti-connector-virustotal/src
 
@@ -9,7 +10,7 @@ WORKDIR /opt/opencti-connector-virustotal/src
 # hadolint ignore=DL3003
 RUN apk --no-cache upgrade && \
     apk --no-cache add git build-base libffi-dev && \
-    cd /opt/opencti-connector-virustotal/src && \
+    cd /opt/opencti-connector-virustotal && \
     pip3 install --no-cache-dir -r requirements.txt && \
     apk del git build-base libffi-dev
 

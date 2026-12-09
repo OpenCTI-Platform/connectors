@@ -17,6 +17,7 @@ RUN apk --no-cache upgrade && \
     apk --no-cache add git build-base libffi-dev libxml2-dev libxslt-dev
 
 # Copy the connector
+COPY requirements.txt /opt/opencti-connector-siberkapan/requirements.txt
 COPY src /opt/opencti-connector-siberkapan
 WORKDIR /opt/opencti-connector-siberkapan
 

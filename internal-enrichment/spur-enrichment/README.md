@@ -63,7 +63,7 @@ Create a file `config.yml` based on the provided `config.yml.sample` and replace
 Install the required Python dependencies (preferably in a virtual environment):
 
 ```shell
-pip3 install -r src/requirements.txt
+pip3 install -r requirements.txt
 ```
 
 Then, start the connector from the `src` directory:

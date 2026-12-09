@@ -1,6 +1,7 @@
 FROM python:3.12-alpine
 
 # Copy the connector source
+COPY requirements.txt /opt/opencti-connector-ismalicious/requirements.txt
 COPY src /opt/opencti-connector-ismalicious
 
 # Install Python modules

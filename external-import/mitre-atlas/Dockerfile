@@ -4,6 +4,7 @@ FROM python:3.12-alpine
 RUN apk --no-cache upgrade && \
     apk --no-cache add git build-base libffi-dev
 # Copy the connector
+COPY requirements.txt /opt/opencti-connector-mitre-atlas/requirements.txt
 COPY src /opt/opencti-connector-mitre-atlas
 WORKDIR /opt/opencti-connector-mitre-atlas
 

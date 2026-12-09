@@ -143,8 +143,8 @@ cd external-import/[CONNECTOR_NAME]
 docker compose up -build
 
 # If working locally
-cd src
 pip install -r requirements.txt
+cd src
 python main.py
 ```
 
@@ -217,8 +217,7 @@ external-import
 |   ├── template_client
 |   │   ├── __init__.py
 |   │   └── api_client.py
-|   ├── main.py
-|   └── requirements.txt
+|   └── main.py
 ├── tests
 │   ├── tests_connector
 |   │   └── test_settings.py
@@ -227,6 +226,7 @@ external-import
 |   └── test-requirements.txt
 ├── config.yml.sample
 ├── docker-compose.yml
+├── requirements.txt
 ├── Dockerfile
 ├── entrypoint.sh
 ├── README.md

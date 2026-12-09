@@ -313,8 +313,7 @@ my-connector/
 │   │   ├── __init__.py
 │   │   ├── api_client.py         # API interaction logic
 │   │   └── models.py             # Raw API response models
-│   ├── main.py                   # Entry point (wires settings/state/processors)
-│   └── requirements.txt          # Python dependencies
+│   └── main.py                   # Entry point (wires settings/state/processors)
 ├── tests/                        # Test suite
 │   ├── tests_connector/
 │   │   ├── data_processors/
@@ -325,6 +324,7 @@ my-connector/
 ├── .dockerignore             
 ├── config.yml.sample             # Sample configuration
 ├── docker-compose.yml            # Docker Compose configuration
+├── requirements.txt              # Python dependencies
 ├── Dockerfile                    # Container definition
 ├── entrypoint.sh                 # Container entry point
 └── README.md                     # Connector documentation
