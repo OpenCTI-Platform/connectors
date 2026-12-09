@@ -9,7 +9,7 @@ implementation that other providers are generated from.
 |------|----------|--------|
 | `poll_new_ids(cursor)` | `GET /intel/queries/actors/v1` (QueryIntelActorIds) | Ids of the actors modified after the cursor |
 | `extract(id)` | `GET /intel/entities/actors/v1` (GetIntelActorEntities), then `GET /intel/queries/mitre/v1` (QueryMitreAttacks) | `CrowdStrikeActor`: full record + ATT&CK technique ids |
-| `transform_chain()` | none | Not written yet: raises `NotImplementedError` |
+| `transform_chain()` | none | STIX 2.1 bundle: the intrusion set, its origin and targeted locations, targeted sectors, ATT&CK attack patterns and malware families (see [`transform-report.yml`](transform-report.yml)) |
 
 The API maturity of this stream is in [`../api-maturity.yml`](../api-maturity.yml)
 (used 2 by the connector, available 3), and its data source in

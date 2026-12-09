@@ -5,6 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from crowdstrike_actor.client import CrowdStrikeActorsClient, CrowdStrikeAPIError
+from crowdstrike_actor.models import CrowdStrikeActor
 from crowdstrike_actor.provider import (
     POLL_OVERLAP,
     CrowdStrikeActorsDataProvider,
@@ -177,9 +178,13 @@ def test_from_settings() -> None:
     assert built.start_date == datetime(2026, 1, 1, tzinfo=UTC)
 
 
-def test_transform_chain_is_not_implemented() -> None:
-    with pytest.raises(NotImplementedError):
-        provider(FakeIntel()).transform_chain()
+def test_transform_chain_gives_a_bundle() -> None:
+    actor = CrowdStrikeActor.model_validate(RECORD)
+
+    bundle = provider(FakeIntel()).transform_chain().run(actor)
+
+    assert [obj["type"] for obj in bundle.objects] == ["intrusion-set"]
+    assert bundle.objects[0]["name"] == "FANCY BEAR"
 
 
 def test_name_names_the_source_and_the_stream() -> None:
