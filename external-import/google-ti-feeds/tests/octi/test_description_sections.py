@@ -2,6 +2,7 @@
 
 from unittest.mock import MagicMock
 
+import pycti
 import pytest
 import stix2
 from connector.src.octi.description_sections import (
@@ -43,6 +44,7 @@ def test_merge_section_keeps_other_sections_and_moves_gti_last() -> None:
 def test_merge_stored_descriptions_merges_observables_and_indicators() -> None:
     domain = _domain("**GTI assessment**\n\n- verdict: malicious")
     indicator = stix2.Indicator(
+        id=pycti.Indicator.generate_id("[domain-name:value = 'evil.example.com']"),
         name="evil.example.com",
         pattern="[domain-name:value = 'evil.example.com']",
         pattern_type="stix",
@@ -74,6 +76,7 @@ def test_merge_stored_descriptions_merges_observables_and_indicators() -> None:
 
 def test_merge_stored_descriptions_skips_undescribed_and_gti_only_types() -> None:
     report = stix2.Report(
+        id=pycti.Report.generate_id("GTI report", "2026-12-01T00:00:00Z"),
         name="GTI report",
         published="2026-12-01T00:00:00Z",
         object_refs=["malware--d8d6e3b2-2b4a-4b0e-9a3b-0d1c8a5f7e21"],
@@ -88,7 +91,12 @@ def test_merge_stored_descriptions_skips_undescribed_and_gti_only_types() -> Non
 
 
 def test_merge_stored_descriptions_keeps_other_sources_on_shared_entities() -> None:
-    malware = stix2.Malware(name="Emotet", is_family=True, description="GTI text.")
+    malware = stix2.Malware(
+        id=pycti.Malware.generate_id("Emotet"),
+        name="Emotet",
+        is_family=True,
+        description="GTI text.",
+    )
     api = _api()
     api.malware.list.return_value = [
         {"standard_id": malware.id, "description": "MITRE ATT&CK text."}
