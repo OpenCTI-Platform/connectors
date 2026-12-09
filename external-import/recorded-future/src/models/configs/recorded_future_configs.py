@@ -22,7 +22,10 @@ class _ConfigLoaderRecordedFuture(ConfigBaseSettings):
     )
     initial_lookback: PositiveInt = Field(
         default=240,
-        description="Initial lookback period in hours when first running the connector.",
+        description=(
+            "Initial lookback period in hours when first running the connector "
+            "(alerts and analyst notes)."
+        ),
     )
     tlp: Literal["clear", "white", "green", "amber", "amber+strict", "red"] = Field(
         default="amber+strict",
@@ -47,7 +50,11 @@ class _ConfigLoaderRecordedFuture(ConfigBaseSettings):
     )
     last_published_notes: PositiveInt = Field(
         default=24,
-        description="Time window in hours for fetching recently published analyst notes.",
+        deprecated=True,
+        description=(
+            "Deprecated, ignored: analyst notes are now fetched from the most recent "
+            "published date already imported."
+        ),
     )
     topic: Optional[ListFromString] = Field(
         default=[

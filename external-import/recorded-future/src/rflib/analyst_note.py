@@ -1,5 +1,5 @@
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from .rf_to_stix2 import StixNote
 
@@ -9,7 +9,6 @@ class AnalystNote(threading.Thread):
         self,
         helper,
         rfapi,
-        last_published_notes_interval,
         rf_initial_lookback,
         rf_pull_signatures,
         rf_insikt_only,
@@ -25,7 +24,6 @@ class AnalystNote(threading.Thread):
         threading.Thread.__init__(self)
         self.helper = helper
         self.rfapi = rfapi
-        self.last_published_notes_interval = last_published_notes_interval
         self.rf_initial_lookback = rf_initial_lookback
         self.rf_pull_signatures = rf_pull_signatures
         self.rf_insikt_only = rf_insikt_only
@@ -40,31 +38,31 @@ class AnalystNote(threading.Thread):
             analyst_notes_include_context_entities
         )
 
+    def _get_published_since(self, current_state):
+        """Return the date from which notes are fetched, from the checkpoint or the lookback."""
+        checkpoint = current_state.get("last_analyst_notes_published")
+        if checkpoint:
+            return datetime.fromisoformat(checkpoint)
+        # Deployments upgraded from the fixed-window version only have the last run date
+        last_run = current_state.get("last_analyst_notes_run")
+        if last_run:
+            return datetime.strptime(last_run, "%Y-%m-%d %H:%M:%S").replace(
+                tzinfo=timezone.utc
+            )
+        return datetime.now(tz=timezone.utc) - timedelta(hours=self.rf_initial_lookback)
+
     def run(self):
         """
         Fetch and ingest RecordedFuture Analyst Notes
         :return:
         """
-
-        # Get the current state
-        now = datetime.now()
-        current_timestamp = int(datetime.timestamp(now))
+        now = datetime.now(tz=timezone.utc)
         current_state = self.helper.get_state() or {}
-
-        if current_state is not None and "last_analyst_notes_run" in current_state:
-            last_analyst_notes_run = current_state["last_analyst_notes_run"]
-
-            self.helper.connector_logger.info(
-                "[CONNECTOR] Connector last analyst notes run",
-                {"last_run_datetime": last_analyst_notes_run},
-            )
-            published = self.last_published_notes_interval
-        else:
-            self.helper.connector_logger.info(
-                "[CONNECTOR] Connector has never run...",
-                {"initial_lookback_hours": self.rf_initial_lookback},
-            )
-            published = self.rf_initial_lookback
+        published_since = self._get_published_since(current_state)
+        self.helper.connector_logger.info(
+            "[ANALYST NOTES] Fetching notes published since checkpoint",
+            {"published_since": published_since.isoformat()},
+        )
 
         # Friendly name will be displayed on OpenCTI platform
         friendly_name = "Recorded Future Analyst Notes"
@@ -77,35 +75,37 @@ class AnalystNote(threading.Thread):
         try:
             # Import, convert and send to OpenCTI platform Analyst Notes
             tas = self.rfapi.get_threat_actors()
-            self.convert_and_send(published, tas, work_id)
+            last_published = self.convert_and_send(published_since, tas, work_id)
         except Exception as e:
-            self.helper.connector_logger.error(str(e))
-
-        # Store the current timestamp as a last run of the connector
-        self.helper.connector_logger.debug(
-            "Getting current state and update it with last run of the connector",
-            {"current_timestamp": current_timestamp},
-        )
+            self.helper.connector_logger.exception(
+                "[ANALYST NOTES] Import failed, checkpoint not advanced",
+                {"error": str(e)},
+            )
+            self.helper.api.work.to_processed(
+                work_id, "Analyst Notes import failed", in_error=True
+            )
+            return
 
         current_state = self.helper.get_state() or {}
-        last_run_datetime = datetime.fromtimestamp(
-            current_timestamp, tz=timezone.utc
-        ).strftime("%Y-%m-%d %H:%M:%S")
-        current_state.update({"last_analyst_notes_run": last_run_datetime})
+        current_state["last_analyst_notes_run"] = now.strftime("%Y-%m-%d %H:%M:%S")
+        if last_published:
+            current_state["last_analyst_notes_published"] = last_published.isoformat()
         self.helper.set_state(state=current_state)
         message = (
-            f"{self.helper.connect_name} connector successfully run, storing last run for Analyst Notes as "
-            + str(last_run_datetime)
+            f"{self.helper.connect_name} connector successfully run, Analyst Notes checkpoint: "
+            + current_state.get(
+                "last_analyst_notes_published", current_state["last_analyst_notes_run"]
+            )
         )
         self.helper.api.work.to_processed(work_id, message)
 
-    def convert_and_send(self, published, tas, work_id):
+    def convert_and_send(self, published_since, tas, work_id):
         """
         Pulls Analyst Notes, converts to Stix2, sends to OpenCTI
-        :param published:
+        :param published_since:
         :param tas:
         :param work_id:
-        :return:
+        :return: the most recent published date among the notes sent, or None
         """
         self.helper.connector_logger.info(
             f"[ANALYST NOTES] Pull Signatures is {str(self.rf_pull_signatures)} of type "
@@ -121,7 +121,7 @@ class AnalystNote(threading.Thread):
         notes_ids = []
         for topic in self.rf_topics:
             new_notes = self.rfapi.get_analyst_notes(
-                published, self.rf_pull_signatures, self.rf_insikt_only, topic
+                published_since, self.rf_pull_signatures, self.rf_insikt_only, topic
             )
             for new_note in new_notes:
                 if new_note["id"] not in notes_ids:
@@ -131,6 +131,7 @@ class AnalystNote(threading.Thread):
         self.helper.connector_logger.info(
             f"[ANALYST NOTES] Fetched {len(notes)} Analyst notes from API"
         )
+        last_published = None
         for note in notes:
             try:
                 stix_note = StixNote(
@@ -150,17 +151,8 @@ class AnalystNote(threading.Thread):
                 elif self.analyst_notes_guess_relationships:
                     stix_note.create_relations()
                 bundle = stix_note.to_stix_bundle()
-                self.helper.connector_logger.info(
-                    "[ANALYST NOTES] Sending Bundle to server with "
-                    + str(len(bundle.objects))
-                    + " objects"
-                )
-                self.helper.send_stix2_bundle(
-                    bundle.serialize(),
-                    work_id=work_id,
-                )
             except Exception as exception:
-                self.helper.connector_logger.error(
+                self.helper.connector_logger.warning(
                     "[ANALYST NOTES] Bundle has been skipped due to exception",
                     {
                         "note_id": note.get("id"),
@@ -169,3 +161,14 @@ class AnalystNote(threading.Thread):
                     },
                 )
                 continue
+            self.helper.connector_logger.info(
+                "[ANALYST NOTES] Sending Bundle to server with "
+                + str(len(bundle.objects))
+                + " objects"
+            )
+            # A send failure fails the run, so the checkpoint does not move past this note
+            self.helper.send_stix2_bundle(bundle.serialize(), work_id=work_id)
+            published = datetime.fromisoformat(note["attributes"]["published"])
+            if last_published is None or published > last_published:
+                last_published = published
+        return last_published

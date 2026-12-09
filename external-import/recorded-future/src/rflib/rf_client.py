@@ -12,6 +12,7 @@
 import io
 import json
 import string
+from datetime import datetime
 from urllib import parse
 
 import requests
@@ -50,14 +51,14 @@ class RFClient:
 
     def get_analyst_notes(
         self,
-        published: int,
+        published_since: datetime,
         pull_signatures: bool = False,
         insikt_only: bool = True,
         topic: str = None,
     ):
         """
         Pulls Analyst Notes from API
-        :param published:
+        :param published_since: only notes published at or after this date
         :param pull_signatures:
         :param insikt_only:
         :param topic:
@@ -65,7 +66,7 @@ class RFClient:
         :return: a list of dicts of notes
         """
         note_params = {
-            "published": f"-{published}h",
+            "published": f"[{published_since.strftime('%Y-%m-%dT%H:%M:%S.%fZ')},)",
         }
         if insikt_only:
             note_params["source"] = INSIKT_SOURCE

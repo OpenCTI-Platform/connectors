@@ -63,10 +63,10 @@ There are a number of configuration options, which are set either in `docker-com
 | Parameter                               | config.yml                                     | Docker environment variable                               | Default             | Mandatory | Description                                                                 |
 |-----------------------------------------|------------------------------------------------|-----------------------------------------------------------|---------------------|-----------|-----------------------------------------------------------------------------|
 | Token                                   | recorded_future.token                          | `RECORDED_FUTURE_TOKEN`                                   |                     | Yes       | Recorded Future API token.                                                  |
-| Initial Lookback                        | recorded_future.initial_lookback               | `RECORDED_FUTURE_INITIAL_LOOKBACK`                        | 240                 | Yes       | Hours to look back on initial run.                                          |
+| Initial Lookback                        | recorded_future.initial_lookback               | `RECORDED_FUTURE_INITIAL_LOOKBACK`                        | 240                 | Yes       | Hours to look back on initial run (alerts and analyst notes).               |
 | TLP                                     | recorded_future.tlp                            | `RECORDED_FUTURE_TLP`                                     | amber+strict        | Yes       | TLP marking for imported data.                                              |
 | Pull Analyst Notes                      | recorded_future.pull_analyst_notes             | `RECORDED_FUTURE_PULL_ANALYST_NOTES`                      | true                | No        | Import analyst notes.                                                       |
-| Last Published Notes                    | recorded_future.last_published_notes           | `RECORDED_FUTURE_LAST_PUBLISHED_NOTES`                    | 24                  | Yes       | Hours of recent notes to fetch.                                             |
+| Last Published Notes                    | recorded_future.last_published_notes           | `RECORDED_FUTURE_LAST_PUBLISHED_NOTES`                    | 24                  | No        | Deprecated, ignored: see Analyst notes checkpoint below.                    |
 | Topic                                   | recorded_future.topic                          | `RECORDED_FUTURE_TOPIC`                                   |                     | No        | Filter notes by topic.                                                      |
 | Insikt Only                             | recorded_future.insikt_only                    | `RECORDED_FUTURE_INSIKT_ONLY`                             | true                | No        | Only import Insikt Group notes.                                             |
 | Pull Signatures                         | recorded_future.pull_signatures                | `RECORDED_FUTURE_PULL_SIGNATURES`                         | false               | No        | Import detection signatures.                                                |
@@ -206,6 +206,24 @@ Analyst Notes are notes which include analysis and insights from Insikt Group re
 
 For the first run of the connector, the connector will import Analyst Notes from Recorded Future's [Insikt Group research](https://www.recordedfuture.com/research).
 
+#### Analyst notes checkpoint
+
+The first run fetches the notes published in the last `initial_lookback` hours. The connector
+then stores the most recent `published` date of the notes it sent (`last_analyst_notes_published`
+in the connector state), and each following run fetches the notes published since that date,
+whatever the time elapsed between runs. The date is inclusive, so the most recent note is fetched
+again on each run until a newer one is published; report IDs are deterministic, so this creates
+no duplicate.
+
+- A run that fails (Recorded Future API error, bundle not sent) does not move the checkpoint:
+  the next run fetches the same notes again.
+- A note that fails to convert to STIX is skipped, logged at `warning` level and not fetched again.
+- A note modified after its publication keeps its `published` date and is not fetched again.
+- The checkpoint is shared by all topics: a topic added to `topic` later only gets the notes
+  published after the checkpoint.
+- A deployment upgraded from a version without this checkpoint starts from its last analyst
+  notes run.
+
 Example of connector logs:
 
 _TLP: green_
@@ -265,9 +283,8 @@ For Note entities, the following Recorded Future Entity types are supported:
 > - An indicator whose risk score is below the threshold, or which has no risk score in Recorded
 >   Future (unknown to the risk API), is not imported. As a result, a Report created in OpenCTI
 >   may contain fewer indicators than the same note shows in the Recorded Future portal.
-> - The risk score is read each time the note is processed, that is on every run while the note
->   is within the `last_published_notes` hours window (the first run uses the initial lookback).
->   After that the note is not processed again, so a later change of the score is not picked up:
+> - The risk score is read when the note is processed, which happens once (see the analyst notes
+>   checkpoint below). After that the note is not processed again, so a later change of the score is not picked up:
 >   an indicator skipped at that time is not imported afterwards from that note (see the
 >   Recorded Future
 >   [Risk History API](https://support.recordedfuture.com/hc/en-us/articles/37383892573459-Risk-History-API)
