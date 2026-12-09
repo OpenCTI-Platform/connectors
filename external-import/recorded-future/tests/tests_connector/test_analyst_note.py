@@ -1,6 +1,8 @@
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
+import pytest
+import requests
 from rflib.analyst_note import AnalystNote
 from rflib.rf_client import ANALYST_NOTES_SEARCH_ENDPOINT, RFClient
 
@@ -146,3 +148,73 @@ def test_get_analyst_notes_sends_published_since_range():
         ANALYST_NOTES_SEARCH_ENDPOINT,
         json={"published": "[2026-12-01T10:00:00.500000Z,)"},
     )
+
+
+def _search_response(note):
+    response = MagicMock()
+    response.json.return_value = {
+        "counts": {"returned": 1, "total": 1},
+        "data": [note],
+    }
+    return response
+
+
+def _http_error_response(status):
+    response = MagicMock()
+    response.status_code = status
+    response.raise_for_status.side_effect = requests.exceptions.HTTPError(
+        f"{status} error", response=response
+    )
+    return response
+
+
+# Scenario: a lookup error that will fail again (4xx) keeps the note, without events
+def test_get_analyst_notes_keeps_note_on_permanent_lookup_error():
+    client = RFClient(token="test-token", helper=MagicMock())
+    client.session = MagicMock()
+    client.session.post.side_effect = [
+        _search_response(_note("note-1", "2026-12-02T08:00:00.000Z")),
+        _http_error_response(404),
+    ]
+
+    notes = client.get_analyst_notes(datetime(2026, 12, 1, tzinfo=timezone.utc))
+
+    assert [note["id"] for note in notes] == ["note-1"]
+    assert "events" not in notes[0]
+    client.helper.connector_logger.warning.assert_called_once()
+
+
+# Scenario: a temporary lookup error (5xx, rate limit) fails the run to retry it
+@pytest.mark.parametrize("status", [500, 429])
+def test_get_analyst_notes_raises_on_temporary_lookup_error(status):
+    client = RFClient(token="test-token", helper=MagicMock())
+    client.session = MagicMock()
+    client.session.post.side_effect = [
+        _search_response(_note("note-1", "2026-12-02T08:00:00.000Z")),
+        _http_error_response(status),
+    ]
+
+    with pytest.raises(requests.exceptions.HTTPError):
+        client.get_analyst_notes(datetime(2026, 12, 1, tzinfo=timezone.utc))
+
+
+# Scenario: a detection rule that will fail again (4xx) keeps the note, without the rule
+def test_get_analyst_notes_keeps_note_on_permanent_detection_rule_error():
+    client = RFClient(token="test-token", helper=MagicMock())
+    client.session = MagicMock()
+    note = _note("note-1", "2026-12-02T08:00:00.000Z")
+    note["attributes"]["attachment"] = "rule.yar"
+    client.session.post.side_effect = [
+        _search_response(note),
+        MagicMock(),
+    ]
+    client.get_attachment = MagicMock(
+        side_effect=_http_error_response(404).raise_for_status.side_effect
+    )
+
+    notes = client.get_analyst_notes(
+        datetime(2026, 12, 1, tzinfo=timezone.utc), pull_signatures=True
+    )
+
+    assert [note["id"] for note in notes] == ["note-1"]
+    assert notes[0]["attributes"]["attachments"] == []

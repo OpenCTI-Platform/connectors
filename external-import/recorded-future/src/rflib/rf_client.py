@@ -38,6 +38,12 @@ ANALYST_NOTES_ATTACHMENT_ENDPOINT = API_BASE + "/analyst-note/attachment"
 ANALYST_NOTES_LOOKUP_ENDPOINT = API_BASE + "/analyst-note/lookup"
 
 
+def _is_permanent_error(err: requests.exceptions.HTTPError) -> bool:
+    """A client error other than a timeout or a rate limit will fail again on retry."""
+    status = err.response.status_code if err.response is not None else None
+    return status is not None and 400 <= status < 500 and status not in (408, 429)
+
+
 class RFClient:
     """class for talking to the RF API, specifically pulling analyst notes"""
 
@@ -127,6 +133,11 @@ class RFClient:
                             if "403" in str(err):
                                 msg = "[ANALYST NOTES] Your API token does not have permission to pull Detection Rules"
                                 self.helper.connector_logger.error(msg)
+                            elif _is_permanent_error(err):
+                                self.helper.connector_logger.warning(
+                                    "[ANALYST NOTES] Detection rule not available, note imported without it",
+                                    {"note_id": note["id"], "error": str(err)},
+                                )
                             else:
                                 raise err
                         except (KeyError, IndexError):
@@ -147,8 +158,17 @@ class RFClient:
                     res = self.session.post(
                         ANALYST_NOTES_LOOKUP_ENDPOINT + "/" + note["id"], json=payload
                     )
-                    res.raise_for_status()
-                    lookup_data = res.json()
+                    try:
+                        res.raise_for_status()
+                        lookup_data = res.json()
+                    except requests.exceptions.HTTPError as err:
+                        if not _is_permanent_error(err):
+                            raise
+                        self.helper.connector_logger.warning(
+                            "[ANALYST NOTES] Note lookup failed, note imported without its events",
+                            {"note_id": note["id"], "error": str(err)},
+                        )
+                        lookup_data = {}
                     if lookup_data.get("attributes") and lookup_data["attributes"].get(
                         "events"
                     ):
