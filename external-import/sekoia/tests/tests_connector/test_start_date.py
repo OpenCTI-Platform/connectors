@@ -3,9 +3,9 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
-from pydantic import ValidationError
-from src.connector.models import ConfigLoader
+from connectors_sdk import ConfigValidationError
 from src.connector.sekoia import SekoiaConnector
+from src.connector.settings import ConnectorSettings
 
 
 def _load(monkeypatch, start_date=None):
@@ -16,7 +16,7 @@ def _load(monkeypatch, start_date=None):
     monkeypatch.delenv("SEKOIA_START_DATE", raising=False)
     if start_date is not None:
         monkeypatch.setenv("SEKOIA_START_DATE", start_date)
-    return ConfigLoader().sekoia
+    return ConnectorSettings().sekoia
 
 
 def _assert_close_to_now(value: datetime, expected_delta: timedelta) -> None:
@@ -50,10 +50,11 @@ def test_iso_duration_is_relative_to_now(monkeypatch):
 
 @pytest.mark.parametrize("raw", ["not-a-date", "2023-02-31", "P"])
 def test_garbage_start_date_is_rejected(monkeypatch, raw):
-    with pytest.raises(ValidationError) as exc_info:
+    with pytest.raises(ConfigValidationError) as exc_info:
         _load(monkeypatch, raw)
 
-    assert "start_date" in str(exc_info.value)
+    # The field name is in the pydantic error, which is the cause.
+    assert "start_date" in str(exc_info.value.__cause__)
 
 
 def _connector(start_date: datetime) -> SekoiaConnector:
