@@ -1,0 +1,154 @@
+"""Keep the entities to look for in documents between two files.
+
+Listing every campaign, identity, country, malware... of the platform used to
+happen for every file, and on a large platform it can take longer than parsing
+the file. The cache lists them all once, then for each file only fetches the
+entities updated since, and lists them all again when the TTL expires.
+
+An entity deleted or merged since the last full load stays in the cache until
+the next one. The connector calls `invalidate()` when an entity it found can no
+longer be read, so that it is not matched again.
+"""
+
+import time
+from datetime import datetime, timedelta, timezone
+from typing import Callable, Dict, List, Optional, Tuple
+
+from pycti import OpenCTIConnectorHelper
+from reportimporter.entity_matcher import EntityMatcher
+from reportimporter.models import Entity, EntityConfig
+
+# Fetch again the entities updated shortly before the newest one already seen:
+# an entity can be indexed after a more recent one, and fetching it twice is
+# harmless.
+UPDATE_LOOKBACK = timedelta(minutes=1)
+
+
+def _parse_platform_date(value: str) -> Optional[datetime]:
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (AttributeError, ValueError):
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def _updated_since_filter(base_filter: Optional[Dict], since: datetime) -> Dict:
+    updated_since = {
+        "key": "updated_at",
+        "values": [since.isoformat()],
+        "operator": "gt",
+    }
+    return {
+        "mode": "and",
+        "filters": [updated_since],
+        "filterGroups": [base_filter] if base_filter else [],
+    }
+
+
+class EntityCache:
+    """The entities to look for in documents, with their matcher."""
+
+    def __init__(
+        self,
+        helper: OpenCTIConnectorHelper,
+        entity_configs: List[EntityConfig],
+        ttl: timedelta,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.helper = helper
+        self.entity_configs = entity_configs
+        self.ttl = ttl
+        self._clock = clock
+        # Config name -> standard_id -> entity
+        self._entities: Dict[str, Dict[str, Entity]] = {}
+        self._loaded_at: Optional[float] = None
+        self._newest_update: Optional[datetime] = None
+        self._snapshot: Optional[Tuple[List[Entity], EntityMatcher]] = None
+
+    def get(self) -> Tuple[List[Entity], EntityMatcher]:
+        """Return the entities to look for and their matcher, up to date."""
+        if (
+            self._loaded_at is None
+            or self.ttl <= timedelta(0)
+            or self._clock() - self._loaded_at >= self.ttl.total_seconds()
+        ):
+            self._load_all()
+        else:
+            self._load_updates()
+
+        if self._snapshot is None:
+            entities = [
+                entity
+                for config in self.entity_configs
+                for entity in self._entities.get(config.name, {}).values()
+            ]
+            self._snapshot = (entities, EntityMatcher(entities))
+        return self._snapshot
+
+    def invalidate(self, standard_id: str) -> None:
+        """Stop matching an entity that can no longer be read."""
+        for entities in self._entities.values():
+            if entities.pop(standard_id, None) is not None:
+                self._snapshot = None
+
+    def _load_all(self) -> None:
+        self._entities = {}
+        self._newest_update = None
+        for config in self.entity_configs:
+            self._entities[config.name] = {}
+            self._merge(config, self._list(config, config.filter))
+        self._loaded_at = self._clock()
+        self._snapshot = None
+        self.helper.connector_logger.info(
+            "Entities to look for loaded",
+            {"count": sum(len(entities) for entities in self._entities.values())},
+        )
+
+    def _load_updates(self) -> None:
+        if self._newest_update is None:
+            # Nothing seen yet: no date to start from, and nothing to lose by
+            # listing everything again.
+            self._load_all()
+            return
+        since = self._newest_update - UPDATE_LOOKBACK
+        updated = 0
+        for config in self.entity_configs:
+            items = self._list(config, _updated_since_filter(config.filter, since))
+            updated += len(items)
+            self._merge(config, items)
+        if updated:
+            self.helper.connector_logger.debug(
+                "Entities to look for updated", {"count": updated}
+            )
+
+    def _list(self, config: EntityConfig, filters: Optional[Dict]) -> List[Dict]:
+        try:
+            api = getattr(self.helper.api, config.stix_class)
+        except AttributeError as err:
+            raise NotImplementedError(
+                f"Selected parser format is not supported: {config.stix_class}"
+            ) from err
+        return api.list(
+            getAll=True,
+            filters=filters,
+            customAttributes=f"{config.custom_attributes}\nupdated_at",
+        )
+
+    def _merge(self, config: EntityConfig, items: List[Dict]) -> None:
+        if not items:
+            return
+        entities = self._entities.setdefault(config.name, {})
+        for item in items:
+            updated_at = _parse_platform_date(item.get("updated_at"))
+            if updated_at and (
+                self._newest_update is None or updated_at > self._newest_update
+            ):
+                self._newest_update = updated_at
+            converted = config.convert_to_entity([item], self.helper)
+            standard_id = item.get("standard_id")
+            if converted:
+                entities[standard_id] = converted[0]
+            else:
+                # Every name of the entity is now excluded: stop matching it.
+                entities.pop(standard_id, None)
+        self._snapshot = None

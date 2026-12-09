@@ -25,7 +25,8 @@ from reportimporter.constants import (
     RESULT_FORMAT_MATCH,
     RESULT_FORMAT_TYPE,
 )
-from reportimporter.models import Entity, EntityConfig, Observable
+from reportimporter.entity_cache import EntityCache
+from reportimporter.models import EntityConfig, Observable
 from reportimporter.report_parser import ReportParser
 from reportimporter.settings import ConnectorSettings
 from reportimporter.util import MyConfigParser
@@ -63,7 +64,18 @@ class ReportImporter:
         else:
             raise FileNotFoundError(f"{entity_config_file} was not found")
 
+        self.entity_cache = EntityCache(
+            self.helper,
+            self.entity_config,
+            ttl=self.config.import_document.entity_cache_ttl,
+        )
         self.file = None
+
+    def _new_parser(self) -> ReportParser:
+        entity_list, entity_matcher = self.entity_cache.get()
+        return ReportParser(
+            self.helper, entity_list, self.observable_config, entity_matcher
+        )
 
     def _process_message(self, data: Dict) -> str:
         message_start = time.perf_counter()
@@ -91,11 +103,7 @@ class ReportImporter:
     def _process_file_analysis(self, data: Dict) -> str:
         file_name = self._download_import_file(data)
 
-        # Retrieve entity set from OpenCTI
-        entity_indicators = self._collect_stix_objects(self.entity_config)
-
-        # Parse content
-        parser = ReportParser(self.helper, entity_indicators, self.observable_config)
+        parser = self._new_parser()
         # If the file ID contains "import/global", attach it as x_opencti_files in the bundle
         if "import/global" in data["file_id"]:
             file_data = open(file_name, "rb").read()
@@ -129,11 +137,7 @@ class ReportImporter:
         )
         raw_text_to_analyze = " ".join(fields_to_analyze.values())
 
-        # Retrieve entity set from OpenCTI
-        entity_indicators = self._collect_stix_objects(self.entity_config)
-
-        # Parse content
-        parser = ReportParser(self.helper, entity_indicators, self.observable_config)
+        parser = self._new_parser()
         parsed_data = parser.parse(raw_text_to_analyze)
 
         parsed_result = self._extract_elements_id(parsed_data)
@@ -222,14 +226,11 @@ class ReportImporter:
 
         # Retrieve entity set from OpenCTI
         collect_start = time.perf_counter()
-        entity_indicators = self._collect_stix_objects(self.entity_config)
+        parser = self._new_parser()
         self.helper.log_info(
-            f"[timing] Collected {len(entity_indicators)} entity indicators in "
+            f"[timing] Collected {len(parser.entity_list)} entity indicators in "
             f"{time.perf_counter() - collect_start:.2f}s"
         )
-
-        # Parse report
-        parser = ReportParser(self.helper, entity_indicators, self.observable_config)
 
         if "import/global" in data["file_id"]:
             file_data = open(file_name, "rb").read()
@@ -302,27 +303,6 @@ class ReportImporter:
 
         return file_name
 
-    def _collect_stix_objects(
-        self, entity_config_list: List[EntityConfig]
-    ) -> List[Entity]:
-        base_func = self.helper.api
-        entity_list = []
-        for entity_config in entity_config_list:
-            func_format = entity_config.stix_class
-            try:
-                custom_function = getattr(base_func, func_format)
-                entries = custom_function.list(
-                    getAll=True,
-                    filters=entity_config.filter,
-                    customAttributes=entity_config.custom_attributes,
-                )
-                entity_list += entity_config.convert_to_entity(entries, self.helper)
-            except AttributeError:
-                e = "Selected parser format is not supported: {}".format(func_format)
-                raise NotImplementedError(e)
-
-        return entity_list
-
     @staticmethod
     def _parse_config(config_file: str, file_class: Callable) -> List[BaseModel]:
         config = MyConfigParser()
@@ -363,7 +343,13 @@ class ReportImporter:
                     )
                 )
                 if len(entity_stix_bundle["objects"]) == 0:
-                    raise ValueError("Entity cannot be found or exported")
+                    # Deleted or merged since the entity cache was loaded
+                    self.helper.connector_logger.warning(
+                        "Matched entity skipped: it can no longer be read",
+                        {"id": match[RESULT_FORMAT_MATCH], "type": stix_type},
+                    )
+                    self.entity_cache.invalidate(match[RESULT_FORMAT_MATCH])
+                    continue
 
                 entity_stix = [
                     object
