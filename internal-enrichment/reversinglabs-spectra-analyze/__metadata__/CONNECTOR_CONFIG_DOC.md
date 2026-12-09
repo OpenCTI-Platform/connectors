@@ -18,8 +18,10 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | REVERSINGLABS_SPECTRA_ANALYZE_MAX_TLP | `string` |  | `TLP:WHITE` `TLP:CLEAR` `TLP:GREEN` `TLP:AMBER` `TLP:AMBER+STRICT` `TLP:RED` |  | `"TLP:AMBER"` | Maximum TLP for entity that connector can enrich |
 | REVERSINGLABS_SPECTRA_ANALYZE_SANDBOX_OS | `string` |  | `windows11` `windows10` `windows7` `macos11` `linux` |  | `"windows10"` | The platform to execute the sample on |
 | REVERSINGLABS_SPECTRA_ANALYZE_CLOUD_ANALYSIS | `boolean` |  | boolean |  | `true` | Enable cloud analysis |
+| REVERSINGLABS_SPECTRA_ANALYZE_SSL_VERIFY | `boolean` |  | boolean |  | `true` | Whether to verify the SSL certificate of the Spectra Analyze appliance. |
 | REVERSINGLABS_URL | `string` |  | string | ⛔️ |  | Use REVERSINGLABS_SPECTRA_ANALYZE_URL instead. |
 | REVERSINGLABS_TOKEN | `string` |  | string | ⛔️ |  | Use REVERSINGLABS_SPECTRA_ANALYZE_TOKEN instead. |
 | REVERSINGLABS_MAX_TLP | `string` |  | `TLP:WHITE` `TLP:CLEAR` `TLP:GREEN` `TLP:AMBER` `TLP:AMBER+STRICT` `TLP:RED` | ⛔️ | `"TLP:AMBER"` | Use REVERSINGLABS_SPECTRA_ANALYZE_MAX_TLP instead. |
 | REVERSINGLABS_SANDBOX_OS | `string` |  | `windows11` `windows10` `windows7` `macos11` `linux` | ⛔️ | `"windows10"` | Use REVERSINGLABS_SPECTRA_ANALYZE_SANDBOX_OS instead. |
 | REVERSINGLABS_CLOUD_ANALYSIS | `boolean` |  | boolean | ⛔️ | `true` | Use REVERSINGLABS_SPECTRA_ANALYZE_CLOUD_ANALYSIS instead. |
+| REVERSINGLABS_SSL_VERIFY | `boolean` |  | boolean | ⛔️ | `true` | Use REVERSINGLABS_SPECTRA_ANALYZE_SSL_VERIFY instead. |
