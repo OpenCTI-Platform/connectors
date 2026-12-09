@@ -1,6 +1,9 @@
 import threading
 from datetime import datetime, timedelta, timezone
 
+import requests
+
+from .rf_client import is_permanent_error
 from .rf_to_stix2 import StixNote
 
 
@@ -84,6 +87,13 @@ class AnalystNote(threading.Thread):
             self.helper.api.work.to_processed(
                 work_id, "Analyst Notes import failed", in_error=True
             )
+            # Keep the first lower bound, so a retry does not lose the start of the range
+            if not current_state.get("last_analyst_notes_published"):
+                current_state = self.helper.get_state() or {}
+                current_state["last_analyst_notes_published"] = (
+                    published_since.isoformat()
+                )
+                self.helper.set_state(state=current_state)
             return
 
         current_state = self.helper.get_state() or {}
@@ -152,6 +162,11 @@ class AnalystNote(threading.Thread):
                     stix_note.create_relations()
                 bundle = stix_note.to_stix_bundle()
             except Exception as exception:
+                # A temporary API error (risk score, aliases) fails the run to retry the note
+                if isinstance(
+                    exception, requests.exceptions.RequestException
+                ) and not is_permanent_error(exception):
+                    raise
                 self.helper.connector_logger.warning(
                     "[ANALYST NOTES] Bundle has been skipped due to exception",
                     {

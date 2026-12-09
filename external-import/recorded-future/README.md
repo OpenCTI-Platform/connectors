@@ -218,9 +218,10 @@ no duplicate.
 - A run that fails (Recorded Future API error, bundle not sent) does not move the checkpoint:
   the next run fetches the same notes again.
 - A note that fails to convert to STIX is skipped, logged at `warning` level and not fetched again.
-- A note whose lookup or detection rule returns a client error (4xx other than 408 or 429) is
-  imported without its events or its rule, with a `warning` log. A server error, a timeout or a
-  rate limit fails the run, which is retried.
+- A note whose lookup, PDF or detection rule returns a client error (4xx other than 408 or 429)
+  is imported without its events, its PDF or its rule, with a `warning` log. A server error, a
+  timeout or a rate limit, there or on a risk score request, fails the run, which is retried.
+- A first run that fails keeps its start date, so the retry covers the same range.
 - A note modified after its publication keeps its `published` date and is not fetched again.
 - The checkpoint is shared by all topics: a topic added to `topic` later only gets the notes
   published after the checkpoint.

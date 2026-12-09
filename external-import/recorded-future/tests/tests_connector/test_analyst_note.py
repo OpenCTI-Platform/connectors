@@ -218,3 +218,94 @@ def test_get_analyst_notes_keeps_note_on_permanent_detection_rule_error():
 
     assert [note["id"] for note in notes] == ["note-1"]
     assert notes[0]["attributes"]["attachments"] == []
+
+
+# Scenario: a failed first run keeps its lower bound, so the retry does not
+# recompute the lookback from a later time
+def test_first_run_failure_persists_lower_bound():
+    analyst_note, helper, rfapi = _build_analyst_note({})
+    rfapi.get_analyst_notes.side_effect = Exception("API down")
+
+    analyst_note.run()
+
+    saved_state = helper.set_state.call_args.kwargs["state"]
+    assert saved_state["last_analyst_notes_published"] == (
+        _published_since(rfapi).isoformat()
+    )
+
+
+# Scenario: a temporary API error during the conversion (risk score) fails the run
+# instead of skipping an older note while a newer one moves the checkpoint
+@patch("rflib.analyst_note.StixNote")
+def test_run_temporary_error_during_conversion_keeps_checkpoint(mock_stix_note):
+    notes = [
+        _note("older-risk-failing", "2026-12-02T08:00:00.000Z"),
+        _note("newer", "2026-12-03T08:00:00.000Z"),
+    ]
+    analyst_note, helper, _ = _build_analyst_note(
+        {"last_analyst_notes_published": "2026-12-01T00:00:00+00:00"}, notes
+    )
+    mock_stix_note.return_value.from_json.side_effect = [
+        _http_error_response(500).raise_for_status.side_effect,
+        None,
+    ]
+
+    analyst_note.run()
+
+    helper.set_state.assert_not_called()
+    helper.send_stix2_bundle.assert_not_called()
+
+
+# Scenario: a permanent API error during the conversion skips the note
+@patch("rflib.analyst_note.StixNote")
+def test_run_permanent_error_during_conversion_skips_note(mock_stix_note):
+    notes = [
+        _note("older-risk-failing", "2026-12-02T08:00:00.000Z"),
+        _note("newer", "2026-12-03T08:00:00.000Z"),
+    ]
+    analyst_note, helper, _ = _build_analyst_note(
+        {"last_analyst_notes_published": "2026-12-01T00:00:00+00:00"}, notes
+    )
+    mock_stix_note.return_value.from_json.side_effect = [
+        _http_error_response(400).raise_for_status.side_effect,
+        None,
+    ]
+
+    analyst_note.run()
+
+    helper.send_stix2_bundle.assert_called_once()
+    saved_state = helper.set_state.call_args.kwargs["state"]
+    assert saved_state["last_analyst_notes_published"] == "2026-12-03T08:00:00+00:00"
+
+
+def _pdf_note():
+    note = _note("note-1", "2026-12-02T08:00:00.000Z")
+    note["attributes"]["attachment"] = "report.pdf"
+    return note
+
+
+# Scenario: a PDF that will fail again (4xx) keeps the note, without the PDF
+def test_get_analyst_notes_keeps_note_on_permanent_pdf_error():
+    client = RFClient(token="test-token", helper=MagicMock())
+    client.session = MagicMock()
+    client.session.post.side_effect = [_search_response(_pdf_note()), MagicMock()]
+    client.get_analyst_note_attachment = MagicMock(
+        side_effect=_http_error_response(404).raise_for_status.side_effect
+    )
+
+    notes = client.get_analyst_notes(datetime(2026, 12, 1, tzinfo=timezone.utc))
+
+    assert notes[0]["attributes"]["attachments"] == []
+
+
+# Scenario: a temporary PDF error (5xx) fails the run to retry it
+def test_get_analyst_notes_raises_on_temporary_pdf_error():
+    client = RFClient(token="test-token", helper=MagicMock())
+    client.session = MagicMock()
+    client.session.post.side_effect = [_search_response(_pdf_note())]
+    client.get_analyst_note_attachment = MagicMock(
+        side_effect=_http_error_response(500).raise_for_status.side_effect
+    )
+
+    with pytest.raises(requests.exceptions.HTTPError):
+        client.get_analyst_notes(datetime(2026, 12, 1, tzinfo=timezone.utc))
