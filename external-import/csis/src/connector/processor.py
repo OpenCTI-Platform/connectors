@@ -6,14 +6,29 @@ from collections.abc import Generator
 from datetime import datetime, timedelta, timezone
 
 from connector.converter import Converter
+from connector.descriptions import merge_section, stored_descriptions
 from connector.settings import ConnectorSettings
 from connector.snapshot import FeedDiff, Snapshot, SnapshotStore
-from connectors_sdk import BaseDataProcessor, ProviderApiError
-from connectors_sdk.models import BaseIdentifiedObject
+from connectors_sdk import (
+    BaseDataProcessor,
+    ExternalImportConnectorState,
+    ProviderApiError,
+)
+from connectors_sdk.models import (
+    BaseIdentifiedObject,
+    DomainName,
+    Indicator,
+    IPV4Address,
+    IPV6Address,
+)
 from csis_client import CSISClient, CSISIndicatorRow
+from pycti import OpenCTIConnectorHelper
 
 # Objects per bundle; bounds memory and bundle size (~44k rows on 'advanced').
 BATCH_SIZE = 5000
+
+# Objects whose description carries the CSIS section
+DESCRIBED_TYPES = (Indicator, DomainName, IPV4Address, IPV6Address)
 
 # (feed type, NDJSON lines)
 Feed = tuple[str, list[str]]
@@ -39,6 +54,16 @@ class FeedProcessor(BaseDataProcessor[ConnectorSettings]):
         self.snapshots = snapshots
         self.full_sync_period = full_sync_period
         self._fetch_errors: list[ProviderApiError] = []
+
+    def inject_dependencies(
+        self,
+        settings: ConnectorSettings,
+        helper: OpenCTIConnectorHelper,
+        state: ExternalImportConnectorState,
+    ) -> None:
+        """Base wiring, plus the API client used to read stored descriptions."""
+        super().inject_dependencies(settings, helper, state)
+        self.api = helper.api
 
     def collect(self) -> Generator[Feed, None, None]:
         """Yield `(feed_type, lines)`; a feed that fails to download is skipped
@@ -105,11 +130,11 @@ class FeedProcessor(BaseDataProcessor[ConnectorSettings]):
                 continue
             batch.update((obj.id, obj) for obj in objects)
             if len(batch) >= BATCH_SIZE:
-                yield self.converter.bootstrap_objects + list(batch.values())
+                yield self._bundle(batch)
                 batch = {}
 
         if batch:
-            yield self.converter.bootstrap_objects + list(batch.values())
+            yield self._bundle(batch)
 
         self._save(feed_type, diff.snapshot(now))
         self.logger.info(
@@ -121,6 +146,21 @@ class FeedProcessor(BaseDataProcessor[ConnectorSettings]):
                 **diff.summary(),
             },
         )
+
+    def _bundle(
+        self, batch: dict[str, BaseIdentifiedObject]
+    ) -> list[BaseIdentifiedObject]:
+        """Author, marking and the batch, with each description merged into the
+        one stored in OpenCTI so text from other sources is kept."""
+        described = [
+            obj
+            for obj in batch.values()
+            if isinstance(obj, DESCRIBED_TYPES) and obj.description
+        ]
+        stored = stored_descriptions(self.api, described)
+        for obj in described:
+            obj.description = merge_section(stored.get(obj.id), obj.description)
+        return self.converter.bootstrap_objects + list(batch.values())
 
     def _parse_row(self, feed_type: str, line: str) -> CSISIndicatorRow | None:
         """Validated row, or None (logged) if the line is not a valid JSON row."""

@@ -110,6 +110,8 @@ For every IOC row:
 
 All objects are created by the `CSIS Cyber Data Feed (CDF)` organization and carry the configured TLP marking.
 
+The observable and indicator descriptions (feed, first seen, confidence score) go under a `### CSIS` heading. The description already in OpenCTI is read first and only that section is replaced, so text from other sources or analysts is kept.
+
 Objects are sent in bundles of about 5,000. Each bundle includes every Malware and Intrusion-Set it references, so bundles can be processed independently.
 
 ### Changes-only runs

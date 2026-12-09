@@ -7,7 +7,7 @@ import connector.processor as processor_module
 import pytest
 from connector import Converter, FeedProcessor, SnapshotStore
 from connectors_sdk import ProviderApiTimeoutError
-from connectors_sdk.models import DomainName, Malware, Relationship
+from connectors_sdk.models import DomainName, Indicator, Malware, Relationship
 from connectors_sdk.models.enums import TLPLevel
 from csis_client import CSISClient
 
@@ -22,6 +22,10 @@ def make_processor(fake_logger):
             min_confidence_score=min_confidence_score,
         )
         processor.logger = fake_logger
+        # Injected by the SDK in a run; nothing stored by default
+        processor.api = MagicMock()
+        processor.api.indicator.list.return_value = []
+        processor.api.stix_cyber_observable.list.return_value = []
         return processor
 
     return _make
@@ -160,6 +164,34 @@ def test_transform_batches_are_self_contained(
         ids = {o.id for o in bundle}
         for rel in (o for o in bundle if isinstance(o, Relationship)):
             assert rel.source.id in ids and rel.target.id in ids
+
+
+def test_transform_keeps_stored_text_from_other_sources(
+    make_processor, raw_row
+) -> None:
+    processor = make_processor(["advanced"])
+    (first,) = _transform(processor, _lines(raw_row))
+    observable = next(o for o in first if isinstance(o, DomainName))
+    indicator = next(o for o in first if isinstance(o, Indicator))
+    processor.api.stix_cyber_observable.list.return_value = [
+        {
+            "standard_id": observable.id,
+            "x_opencti_description": "Seen by another feed.\n\n### CSIS\n\nOld text.",
+        }
+    ]
+    processor.api.indicator.list.return_value = [
+        {"standard_id": indicator.id, "description": "Analyst note."}
+    ]
+
+    (bundle,) = _transform(processor, _lines(raw_row))
+
+    observable = next(o for o in bundle if isinstance(o, DomainName))
+    indicator = next(o for o in bundle if isinstance(o, Indicator))
+    assert observable.description.startswith("Seen by another feed.\n\n### CSIS\n\n")
+    assert "Old text." not in observable.description
+    assert indicator.description.startswith("Analyst note.\n\n### CSIS\n\nCSIS Cyber")
+    filters = processor.api.indicator.list.call_args.kwargs["filters"]
+    assert filters["filters"][0]["values"] == [indicator.id]
 
 
 # --- Changes-only runs (local snapshot) ---
