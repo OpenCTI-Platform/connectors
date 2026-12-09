@@ -197,12 +197,27 @@ flowchart LR
 4. Links to associated publications as Reports
 5. Excludes indicator types listed in `master_ioc_excluded_ioc_indicator_types`
 
+See [Master Report identity](#master-report-identity) for how the Report of each publication is identified.
+
 #### Master YARA Import
 
 1. Downloads Master YARA file (on specified weekday or every run)
 2. Parses YARA rules
 3. Creates YARA pattern Indicators
 4. Optionally includes related publication Reports
+
+See [Master Report identity](#master-report-identity) for how the Report of each report name is identified.
+
+#### Master Report identity
+
+OpenCTI identifies a Report by its name and its `published` date. To keep a single Report per Kaspersky publication, the Master IoC and Master YARA importers give their Reports the identity of the publication they belong to:
+
+1. When the publication name in the Master file matches a Kaspersky publication, the Report takes the exact name and `published` date of that publication. It is the same Report as the one created by the `publication` scope, and the Master IoCs and YARA rules are added to it. The names are compared ignoring case, repeated spaces and the dash or apostrophe variants (`-`, `--`, `–`, `—`, `'`, `’`). When several publications share a name, the oldest one is used.
+2. Otherwise, the Report keeps the date it was first created with: the earliest detection date (Master IoC) or `last_modified` date (Master YARA) in the file on that first run, or the run date when no rule of the report has a usable `last_modified`. The date is stored in the connector state (`master_report_published`), shared by both scopes, so dropped rows or updated rules do not create a new Report. The name is matched with the same normalization as above, so a different spelling of the same name reuses the pinned date. If a run fails after sending some Reports, the connector still stores their pinned dates (but no import checkpoint) and marks the work in error.
+
+To match the names, the Master IoC and Master YARA importers each list every Kaspersky publication once per run, and only when they have a Report to send. The publication list endpoint returns at most 1000 publications per call, so the connector splits the period since 2010 into smaller windows: about 5 calls and 15 seconds for 1800 publications.
+
+> **Note:** Master IoC and Master YARA Reports duplicated by earlier versions of the connector are not merged automatically. Merge them in OpenCTI. After the upgrade, the IoCs and rules of a publication that matches are added to the `publication` Report, and the older Master Reports stop receiving new objects.
 
 ### Relationships Created
 
@@ -220,6 +235,7 @@ The connector maintains state for incremental imports:
 |--------------------------|---------------------------------------|
 | `latest_run_timestamp`   | Last successful run timestamp         |
 | Publication timestamps   | Per-publication state for incremental |
+| `master_report_published` | `published` date of each Master IoC and Master YARA Report that matches no publication |
 
 ---
 

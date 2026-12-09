@@ -3,16 +3,16 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 from flashpoint_client import FlashpointClient, FlashpointClientError
-from flashpoint_connector.config_loader import ConfigLoader
 from flashpoint_connector.converter_to_stix import ConverterToStix
 from flashpoint_connector.indicator_converter_to_stix import IndicatorConverterToStix
+from flashpoint_connector.settings import ConnectorSettings
 from pycti import OpenCTIConnectorHelper
 from stix2.exceptions import STIXError
 
 
 class FlashpointConnector:
 
-    def __init__(self, config: ConfigLoader, helper: OpenCTIConnectorHelper):
+    def __init__(self, config: ConnectorSettings, helper: OpenCTIConnectorHelper):
         """
         Initialize the Connector with necessary configurations
         """
