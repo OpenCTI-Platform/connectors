@@ -1,7 +1,7 @@
 from connectors_sdk import (
     BaseConfigModel,
-    BaseConnectorSettings,
     BaseInternalEnrichmentConnectorConfig,
+    BaseInternalEnrichmentConnectorSettings,
     DeprecatedField,
     ListFromString,
 )
@@ -10,7 +10,7 @@ from pydantic import Field, HttpUrl, SecretStr
 
 class InternalEnrichmentConnectorConfig(BaseInternalEnrichmentConnectorConfig):
     id: str = Field(
-        description="The ID of the connector.",
+        description="A UUID v4 to identify the connector in OpenCTI.",
         default="d2d7a7e3-4cb4-4f58-94c2-7bb6d2f8f643",
     )
     name: str = Field(
@@ -57,7 +57,7 @@ class ModatConfig(BaseConfigModel):
     )
 
 
-class ConnectorSettings(BaseConnectorSettings):
+class ConnectorSettings(BaseInternalEnrichmentConnectorSettings):
     connector: InternalEnrichmentConnectorConfig = Field(
         default_factory=InternalEnrichmentConnectorConfig
     )
