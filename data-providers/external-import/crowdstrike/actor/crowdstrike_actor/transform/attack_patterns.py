@@ -25,8 +25,7 @@ class AddAttackPatterns(IntrusionSetStep):
             store.add(attack_pattern)
             self._link(store, "uses", intrusion_set, attack_pattern, intrusion_set, True)
 
-    @staticmethod
-    def _technique_ids(ttp_ids: Iterable[Any]) -> list[str]:
+    def _technique_ids(self, ttp_ids: Iterable[Any]) -> list[str]:
         """ATT&CK technique ids of ``<actor>_<tactic>_<technique>`` entries (importer.py:303)."""
         techniques: dict[str, None] = {}
         for ttp_id in ttp_ids:

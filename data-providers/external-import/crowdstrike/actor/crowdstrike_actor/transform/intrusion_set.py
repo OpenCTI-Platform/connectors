@@ -73,23 +73,20 @@ class IntrusionSetTransformer(InitialTransformer[CrowdStrikeActor]):
         )
         return Bundle(objects=[intrusion_set], allow_custom=bool(temporaries))
 
-    @staticmethod
-    def remove_html_tags(html_text: str) -> str:
+    def remove_html_tags(self, html_text: str) -> str:
         """Text content of an HTML fragment, stripped (utils/__init__.py:947)."""
         extractor = _TextExtractor()
         extractor.feed(html_text)
         extractor.close()
         return "".join(extractor.parts).strip()
 
-    @staticmethod
-    def _record_dates(actor: CrowdStrikeActor) -> tuple[datetime, datetime]:
+    def _record_dates(self, actor: CrowdStrikeActor) -> tuple[datetime, datetime]:
         """``created`` and ``modified`` of every object built from the actor."""
         modified = actor.last_modified_date
         created = actor.created_date or modified
         return min(created, modified), modified
 
-    @staticmethod
-    def _activity_dates(actor: CrowdStrikeActor) -> tuple[datetime | None, datetime | None]:
+    def _activity_dates(self, actor: CrowdStrikeActor) -> tuple[datetime | None, datetime | None]:
         """First and last seen; equal dates get 1 s apart, reversed ones swap (utils:291)."""
         first_seen, last_seen = actor.first_activity_date, actor.last_activity_date
         if first_seen is not None and last_seen is not None:
@@ -107,8 +104,7 @@ class IntrusionSetTransformer(InitialTransformer[CrowdStrikeActor]):
             return self.remove_html_tags(actor.rich_text_description) or None
         return actor.short_description or None
 
-    @staticmethod
-    def _aliases(actor: CrowdStrikeActor) -> list[str]:
+    def _aliases(self, actor: CrowdStrikeActor) -> list[str]:
         """Name without spaces and ``known_as`` entries, minus the name (builder.py:153)."""
         aliases = [actor.name.replace(" ", "")]
         for alias in (actor.known_as or "").split(","):
@@ -132,8 +128,7 @@ class IntrusionSetTransformer(InitialTransformer[CrowdStrikeActor]):
             motivations.append(stix_motivation)
         return motivations
 
-    @staticmethod
-    def _labels(actor: CrowdStrikeActor) -> list[str]:
+    def _labels(self, actor: CrowdStrikeActor) -> list[str]:
         """Raw motivation values and the actor type, deduplicated (utils:437)."""
         labels: list[str] = []
         candidates = [str(m.value or m.slug or "").strip() for m in actor.motivations]
@@ -164,14 +159,12 @@ class IntrusionSetTransformer(InitialTransformer[CrowdStrikeActor]):
         }
         return {name: value for name, value in values.items() if value}
 
-    @staticmethod
-    def _places(entities: list[SlugValue]) -> list[dict[str, str]]:
+    def _places(self, entities: list[SlugValue]) -> list[dict[str, str]]:
         return [
             {"slug": entity.slug, "value": entity.value}
             for entity in entities
             if entity.slug is not None and entity.value is not None
         ]
 
-    @staticmethod
-    def _families(threats: list[Any]) -> list[str]:
+    def _families(self, threats: list[Any]) -> list[str]:
         return list(dict.fromkeys(t.family_name for t in threats if t.family_name))
