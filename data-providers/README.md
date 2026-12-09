@@ -48,6 +48,11 @@ class PollResult(Generic[Cursor]):
 
 
 class StixDataProvider(ABC, Generic[NativeDataModel, ProviderSettings, Cursor]):
+    @property
+    @abstractmethod
+    def name(self) -> str:
+        """Display name of the provider (source and stream), for the connector."""
+
     @abstractmethod
     def poll_new_ids(self, cursor: Cursor | None) -> PollResult[Cursor]:
         """Return the ids new since ``cursor`` (``None`` on the first run)."""
@@ -118,7 +123,7 @@ This objective of narrowing the Provider perimeter to its minimum are mainly :
 
 ### `StixDataProvider` — provider specific
 
-A data provider only does three things
+A data provider only does three things, and gives its `name` to the connector
 (see [`shared/stix_data_provider.py`](shared/stix_data_provider.py)):
 
 | Step | Method | Responsibility |
@@ -131,7 +136,25 @@ In the transform chain, a *compulsory* step failing fails the item, a
 *nice-to-have* step failing is logged and skipped.
 
 A provider knows nothing about OpenCTI: its inputs are its own settings and the
-provider's API, its output is an industry standard, STIX 2.1.
+provider's API, its output is an industry standard, STIX 2.1. Its transform:
+
+- is **pure**: it reads only the native model, never the source, the clock or
+  another service. `created` and `modified` come from the native model when it
+  has them; ids are left to `stix2` (the connector rewrites them anyway);
+- builds every object with the **`stix2` library**, never as a dict;
+- outputs **standard STIX 2.1**. What STIX 2.1 cannot express goes into the
+  neutral extensions shared by every provider,
+  [`shared/EXTENSIONS.md`](shared/EXTENSIONS.md); a provider never defines its
+  own;
+- sets **no author, marking nor confidence**: the connector adds them;
+- builds the **main object first** (an intrusion set for an actor, an
+  indicator...). Data a later step of the chain needs travels on it as
+  `x_temporary_<description>` custom properties; the connector removes them.
+
+Its tests check compliance with
+`shared.stix_compliance.compliance_errors(bundle)`: the bundle without its
+`x_temporary_*` properties passes the OASIS validator and holds no custom
+property or object other than the shared extensions.
 
 ### Single Connector — generic, written once
 
@@ -140,8 +163,9 @@ Everything else belongs to the connector
 
 - loading and validating the settings (connector + provider);
 - scheduling the runs and persisting the cursor between them;
-- OpenCTI-specific post-processing: author identity, TLP marking,
-  deterministic STIX ids;
+- OpenCTI-specific post-processing: removing the `x_temporary_*`
+  properties, converting the shared extensions to OpenCTI properties and
+  types, author identity, TLP marking, deterministic STIX ids;
 - registering works, sending bundles, logging, metrics, error handling.
 
 ## Why
