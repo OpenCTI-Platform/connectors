@@ -226,3 +226,7 @@ def test_from_settings() -> None:
 def test_transform_chain_is_not_implemented() -> None:
     with pytest.raises(NotImplementedError):
         provider(FakeSession()).transform_chain()
+
+
+def test_name_names_the_source_and_the_stream() -> None:
+    assert provider(FakeSession()).name == "Rösti reports"

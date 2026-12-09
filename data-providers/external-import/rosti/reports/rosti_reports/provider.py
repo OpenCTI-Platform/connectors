@@ -106,5 +106,9 @@ class RostiReportsDataProvider(StixDataProvider[RostiReport, RostiReportsSetting
                 return iocs
             page_cursor = page.next_cursor
 
+    @property
+    def name(self) -> str:
+        return "Rösti reports"
+
     def transform_chain(self) -> TransformChain[RostiReport]:
         raise NotImplementedError("The STIX transform of Rösti reports is not written yet")

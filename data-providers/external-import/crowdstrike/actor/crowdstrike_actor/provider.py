@@ -85,5 +85,9 @@ class CrowdStrikeActorsDataProvider(
         ttp_ids = self.client.query_mitre_attacks(id)
         return CrowdStrikeActor.model_validate({**record, "ttp_ids": ttp_ids})
 
+    @property
+    def name(self) -> str:
+        return "CrowdStrike actors"
+
     def transform_chain(self) -> TransformChain[CrowdStrikeActor]:
         raise NotImplementedError("The STIX transform of CrowdStrike actors is not written yet")
