@@ -79,3 +79,10 @@ def test_fetch_certs_skips_hits_without_certificate() -> None:
     with patch("censys_platform.global_data.GlobalData.search", return_value=result):
         certs = list(client.fetch_certs(hashes={"MD5": "aaaa"}))
     assert certs == []
+
+
+def test_httpx_request_urls_are_not_logged_at_info():
+    """The Censys SDK sends the organisation id in the URL that httpx logs at INFO."""
+    import logging
+
+    assert logging.getLogger("httpx").getEffectiveLevel() >= logging.WARNING
