@@ -3337,7 +3337,21 @@
           },
           "URLHAUS_AUTH_KEY": {
             "default": null,
-            "description": "abuse.ch Auth-Key, available at https://auth.abuse.ch. Required unless `csv_url` is set.",
+            "description": "abuse.ch Auth-Key (community mode), available at https://auth.abuse.ch. Optional when Spamhaus credentials are set.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "URLHAUS_SPAMHAUS_USERNAME": {
+            "default": null,
+            "description": "Username of the Spamhaus abuse.ch API account (commercial mode), from the Spamhaus Customer Portal. Needs `spamhaus_password`.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "URLHAUS_SPAMHAUS_PASSWORD": {
+            "default": null,
+            "description": "Password of the Spamhaus abuse.ch API account (commercial mode). Needs `spamhaus_username`.",
             "format": "password",
             "type": "string",
             "writeOnly": true
@@ -3348,6 +3362,12 @@
             "format": "password",
             "type": "string",
             "writeOnly": true
+          },
+          "URLHAUS_SPAMHAUS_IMPORT_FROM": {
+            "default": "P30D",
+            "description": "With the commercial API, where the first run starts, as an ISO-8601 date or duration. Later runs start from the last imported URL.",
+            "pattern": "^(?:(?!0000|0001|9999)(?:\\d{4}-(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|\\d{4}-(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|\\d{4}-02-(?:0[1-9]|1\\d|2[0-8])|(?:\\d\\d(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29)(?:[T ](?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|[+-](?:[01]\\d|2[0-3])(?::?[0-5]\\d)?)?)?|P(?!$)(?:\\d{1,3}Y)?(?:\\d{1,3}M)?(?:\\d{1,3}W)?(?:\\d{1,4}D)?(?:T(?=\\d)(?:\\d{1,4}H)?(?:\\d{1,4}M)?(?:\\d{1,4}(?:\\.\\d+)?S)?)?)$",
+            "type": "string"
           },
           "URLHAUS_DEFAULT_X_OPENCTI_SCORE": {
             "default": 80,
@@ -21488,16 +21508,45 @@
             "format": "duration",
             "type": "string"
           },
-          "MALWAREBAZAAR_API_BASE_URL": {
-            "default": "https://mb-api.abuse.ch/api/v1/",
-            "description": "MalwareBazaar API endpoint.",
-            "type": "string"
-          },
-          "MALWAREBAZAAR_API_KEY": {
-            "description": "Your MalwareBazaar API key.",
+          "MALWAREBAZAAR_AUTH_KEY": {
+            "default": null,
+            "description": "abuse.ch Auth-Key (community mode), available at https://auth.abuse.ch. Optional when Spamhaus credentials are set.",
             "format": "password",
             "type": "string",
             "writeOnly": true
+          },
+          "MALWAREBAZAAR_SPAMHAUS_USERNAME": {
+            "default": null,
+            "description": "Username of the Spamhaus abuse.ch API account (commercial mode), from the Spamhaus Customer Portal. Needs `spamhaus_password`.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "MALWAREBAZAAR_SPAMHAUS_PASSWORD": {
+            "default": null,
+            "description": "Password of the Spamhaus abuse.ch API account (commercial mode). Needs `spamhaus_username`.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "MALWAREBAZAAR_API_BASE_URL": {
+            "default": "https://mb-api.abuse.ch/api/v1/",
+            "description": "MalwareBazaar community API endpoint (used with the Auth-Key).",
+            "type": "string"
+          },
+          "MALWAREBAZAAR_API_KEY": {
+            "default": null,
+            "deprecated": true,
+            "description": "Use MALWAREBAZAAR_AUTH_KEY instead.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "MALWAREBAZAAR_SPAMHAUS_INITIAL_LOOKBACK": {
+            "default": "PT1H",
+            "description": "How far back to look on the first run with the Spamhaus commercial API, when the connector has no checkpoint yet (ISO-8601 duration).",
+            "format": "duration",
+            "type": "string"
           },
           "MALWAREBAZAAR_TLP_LEVEL": {
             "default": "clear",
@@ -21548,8 +21597,7 @@
         },
         "required": [
           "OPENCTI_URL",
-          "OPENCTI_TOKEN",
-          "MALWAREBAZAAR_API_KEY"
+          "OPENCTI_TOKEN"
         ],
         "additionalProperties": true
       }
@@ -24919,7 +24967,23 @@
           },
           "THREATFOX_AUTH_KEY": {
             "default": null,
-            "description": "abuse.ch Auth-Key, available at https://auth.abuse.ch. Required unless `csv_url` is set.",
+            "description": "abuse.ch Auth-Key (community mode), available at https://auth.abuse.ch. Optional when Spamhaus credentials are set.",
+            "format": "password",
+            "minLength": 1,
+            "type": "string",
+            "writeOnly": true
+          },
+          "THREATFOX_SPAMHAUS_USERNAME": {
+            "default": null,
+            "description": "Username of the Spamhaus abuse.ch API account (commercial mode), from the Spamhaus Customer Portal. Needs `spamhaus_password`.",
+            "format": "password",
+            "minLength": 1,
+            "type": "string",
+            "writeOnly": true
+          },
+          "THREATFOX_SPAMHAUS_PASSWORD": {
+            "default": null,
+            "description": "Password of the Spamhaus abuse.ch API account (commercial mode). Needs `spamhaus_username`.",
             "format": "password",
             "minLength": 1,
             "type": "string",
@@ -24927,7 +24991,7 @@
           },
           "THREATFOX_CSV_URL": {
             "default": null,
-            "description": "Override of the ThreatFox CSV export URL. Defaults to https://threatfox-api.abuse.ch/v2/files/exports/<AUTH-KEY>/recent.csv, built from `auth_key`. The retired public URL (https://threatfox.abuse.ch/export/...) is ignored.",
+            "description": "Override of the ThreatFox CSV export URL. Defaults to https://threatfox-api.abuse.ch/v2/files/exports/<AUTH-KEY>/recent.csv, built from `auth_key`. Only used in community mode. The retired public URL (https://threatfox.abuse.ch/export/...) is ignored.",
             "format": "password",
             "minLength": 1,
             "type": "string",
@@ -26550,16 +26614,45 @@
             "format": "duration",
             "type": "string"
           },
+          "URLHAUS_RECENT_PAYLOADS_AUTH_KEY": {
+            "default": null,
+            "description": "abuse.ch Auth-Key (community mode), available at https://auth.abuse.ch. Optional when Spamhaus credentials are set.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "URLHAUS_RECENT_PAYLOADS_SPAMHAUS_USERNAME": {
+            "default": null,
+            "description": "Username of the Spamhaus abuse.ch API account (commercial mode), from the Spamhaus Customer Portal. Needs `spamhaus_password`.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "URLHAUS_RECENT_PAYLOADS_SPAMHAUS_PASSWORD": {
+            "default": null,
+            "description": "Password of the Spamhaus abuse.ch API account (commercial mode). Needs `spamhaus_username`.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
           "URLHAUS_RECENT_PAYLOADS_API_URL": {
             "default": "https://urlhaus-api.abuse.ch/v1/",
             "description": "The URL of the URLhaus API.",
             "type": "string"
           },
           "URLHAUS_RECENT_PAYLOADS_API_KEY": {
-            "description": "The API key for the URLhaus API.",
+            "default": null,
+            "deprecated": true,
+            "description": "Use URLHAUS_RECENT_PAYLOADS_AUTH_KEY instead.",
             "format": "password",
             "type": "string",
             "writeOnly": true
+          },
+          "URLHAUS_RECENT_PAYLOADS_IMPORT_START_DATE": {
+            "default": "P1D",
+            "description": "Spamhaus commercial API only: how far back to fetch payloads on the first run, when the connector has no checkpoint yet. ISO-8601 datetime or duration (e.g. `P1D`).",
+            "pattern": "^(?:(?!0000|0001|9999)(?:\\d{4}-(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|\\d{4}-(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|\\d{4}-02-(?:0[1-9]|1\\d|2[0-8])|(?:\\d\\d(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29)(?:[T ](?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|[+-](?:[01]\\d|2[0-3])(?::?[0-5]\\d)?)?)?|P(?!$)(?:\\d{1,3}Y)?(?:\\d{1,3}M)?(?:\\d{1,3}W)?(?:\\d{1,4}D)?(?:T(?=\\d)(?:\\d{1,4}H)?(?:\\d{1,4}M)?(?:\\d{1,4}(?:\\.\\d+)?S)?)?)$",
+            "type": "string"
           },
           "URLHAUS_RECENT_PAYLOADS_INCLUDE_FILETYPES": {
             "default": [],
@@ -26615,8 +26708,7 @@
         },
         "required": [
           "OPENCTI_URL",
-          "OPENCTI_TOKEN",
-          "URLHAUS_RECENT_PAYLOADS_API_KEY"
+          "OPENCTI_TOKEN"
         ],
         "additionalProperties": true
       }
