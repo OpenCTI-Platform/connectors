@@ -231,8 +231,10 @@ def convert(self, bundle: Bundle) -> Bundle:
 
 **One file per step, object oriented.** Each step (the initial transformer
 and every bundle step) is a class in its own file, named after what it adds.
-A step's helpers are methods of its class (`@staticmethod` when they use no
-state), never module-level functions called from the class. Helpers several
+A step's helpers are plain methods of its class, taking `self` even when
+they use no state (no `@staticmethod`, so a subclass can override any of them
+and use its class attributes), never module-level functions called from the
+class. Helpers several
 steps need live on a base class they inherit from: `base.py` holds the base of
 every bundle step (load the store, find the main object, call an abstract
 `add_context(store, main_object)`, return the bundle; dating, relationship and
