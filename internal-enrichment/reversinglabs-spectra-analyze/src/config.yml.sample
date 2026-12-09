@@ -16,3 +16,4 @@ reversinglabs:
   #max_tlp: 'TLP:AMBER'
   #sandbox_os: 'windows10'
   #cloud_analysis: true
+  #spectra_analyze_ssl_verify: true
