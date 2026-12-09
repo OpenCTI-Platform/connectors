@@ -1,43 +1,46 @@
 """Filters applied to Flashpoint indicators before their conversion to STIX."""
 
-from typing import Literal
+from enum import StrEnum
 
-IndicatorType = Literal[
-    "ipv4",
-    "ipv6",
-    "domain",
-    "url",
-    "email",
-    "file",
-    "asn",
-    "text",
-    "extracted_config",
-]
+
+class IndicatorType(StrEnum):
+    """Indicator types users filter on."""
+
+    IPV4 = "ipv4"
+    IPV6 = "ipv6"
+    DOMAIN = "domain"
+    URL = "url"
+    EMAIL = "email"
+    FILE = "file"
+    ASN = "asn"
+    TEXT = "text"
+    EXTRACTED_CONFIG = "extracted_config"
+
 
 # Every type name the API may return, mapped to the type users filter on.
 INDICATOR_TYPE_ALIASES: dict[str, IndicatorType] = {
-    "ipv4": "ipv4",
-    "ipv4-addr": "ipv4",
-    "ipv6": "ipv6",
-    "ipv6-addr": "ipv6",
-    "domain": "domain",
-    "domain-name": "domain",
-    "hostname": "domain",
-    "url": "url",
-    "email": "email",
-    "email-addr": "email",
-    "file": "file",
-    "md5": "file",
-    "sha1": "file",
-    "sha256": "file",
-    "file-md5": "file",
-    "file-sha1": "file",
-    "file-sha256": "file",
-    "file-name": "file",
-    "asn": "asn",
-    "autonomous-system": "asn",
-    "text": "text",
-    "extracted_config": "extracted_config",
+    "ipv4": IndicatorType.IPV4,
+    "ipv4-addr": IndicatorType.IPV4,
+    "ipv6": IndicatorType.IPV6,
+    "ipv6-addr": IndicatorType.IPV6,
+    "domain": IndicatorType.DOMAIN,
+    "domain-name": IndicatorType.DOMAIN,
+    "hostname": IndicatorType.DOMAIN,
+    "url": IndicatorType.URL,
+    "email": IndicatorType.EMAIL,
+    "email-addr": IndicatorType.EMAIL,
+    "file": IndicatorType.FILE,
+    "md5": IndicatorType.FILE,
+    "sha1": IndicatorType.FILE,
+    "sha256": IndicatorType.FILE,
+    "file-md5": IndicatorType.FILE,
+    "file-sha1": IndicatorType.FILE,
+    "file-sha256": IndicatorType.FILE,
+    "file-name": IndicatorType.FILE,
+    "asn": IndicatorType.ASN,
+    "autonomous-system": IndicatorType.ASN,
+    "text": IndicatorType.TEXT,
+    "extracted_config": IndicatorType.EXTRACTED_CONFIG,
 }
 
 SKIP_REASON_EXCLUDED_TYPE = "excluded_type"

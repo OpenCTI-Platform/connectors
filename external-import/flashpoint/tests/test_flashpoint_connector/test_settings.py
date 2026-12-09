@@ -3,6 +3,7 @@ from typing import Any
 
 import pytest
 from connectors_sdk import BaseExternalImportConnectorSettings, ConfigValidationError
+from flashpoint_connector.indicator_filter import IndicatorType
 from flashpoint_connector.settings import ConnectorSettings
 
 
@@ -77,7 +78,10 @@ def test_settings_should_accept_valid_input():
     assert settings.flashpoint.import_ccm_alerts is True
     assert settings.flashpoint.fresh_ccm_alerts_only is False
     assert settings.flashpoint.indicator_tlp == "TLP:CLEAR"
-    assert settings.flashpoint.indicator_exclude_types == ["ipv4", "file"]
+    assert settings.flashpoint.indicator_exclude_types == [
+        IndicatorType.IPV4,
+        IndicatorType.FILE,
+    ]
 
 
 def test_settings_should_apply_defaults():

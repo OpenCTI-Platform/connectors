@@ -2,6 +2,7 @@ import pytest
 from flashpoint_connector.indicator_filter import (
     SKIP_REASON_EXCLUDED_TYPE,
     IndicatorFilter,
+    IndicatorType,
     resolve_indicator_type,
 )
 
@@ -22,6 +23,11 @@ from flashpoint_connector.indicator_filter import (
 )
 def test_resolve_indicator_type(raw_type, expected):
     assert resolve_indicator_type(raw_type) == expected
+
+
+@pytest.mark.parametrize("indicator_type", list(IndicatorType))
+def test_resolve_indicator_type_maps_each_type_to_itself(indicator_type):
+    assert resolve_indicator_type(indicator_type.value) is indicator_type
 
 
 def test_filter_without_settings_keeps_every_indicator():
