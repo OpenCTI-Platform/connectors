@@ -42,6 +42,7 @@ from flashpoint_connector.indicator_filter import (
     IndicatorFilter,
     IndicatorType,
     Verdict,
+    resolve_verdict,
 )
 from flashpoint_connector.utils import is_domain
 from pycti import OpenCTIConnectorHelper
@@ -236,19 +237,10 @@ class IndicatorConverterToStix:
         Returns:
             int: Score in range 0-100.
         """
-        score_tiers = {
-            "informational": 60,
-            "suspicious": 80,
-            "malicious": 100,
-        }
-
-        nested_score = indicator.get("score")
-        if nested_score:
-            value = nested_score.get("value")
-            if value:
-                return score_tiers.get(value.lower(), 50)
-
-        return 50
+        verdict = resolve_verdict(indicator)
+        if verdict is None:
+            return 50
+        return verdict.score
 
     @staticmethod
     def _normalize_labels(raw_tags: list | None) -> list[str]:

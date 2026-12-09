@@ -21,6 +21,7 @@ from connectors_sdk.models import (
 )
 from connectors_sdk.models.enums import RelationshipType
 from flashpoint_connector.indicator_converter_to_stix import IndicatorConverterToStix
+from flashpoint_connector.indicator_filter import Verdict
 
 
 def _build_converter(
@@ -1417,6 +1418,11 @@ def test_resolve_score_unknown_value():
     assert score == 50
 
 
+def test_resolve_score_strips_verdict():
+    score = IndicatorConverterToStix._resolve_score({"score": {"value": " Malicious "}})
+    assert score == 100
+
+
 def test_resolve_score_no_score_key():
     score = IndicatorConverterToStix._resolve_score({})
     assert score == 50
@@ -1750,7 +1756,7 @@ def test_convert_indicator_to_stix_should_skip_related_iocs_of_excluded_types():
 
 
 def test_convert_indicator_to_stix_skips_and_counts_indicators_below_min_verdict():
-    converter = _build_converter(min_verdict="malicious")
+    converter = _build_converter(min_verdict=Verdict.MALICIOUS)
     indicator = _build_mitre_indicator()
     indicator["score"] = {"value": "suspicious"}
 

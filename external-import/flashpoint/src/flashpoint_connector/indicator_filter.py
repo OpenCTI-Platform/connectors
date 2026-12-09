@@ -1,7 +1,6 @@
 """Filters applied to Flashpoint indicators before their conversion to STIX."""
 
 from enum import StrEnum
-from typing import Literal
 
 
 class IndicatorType(StrEnum):
@@ -44,14 +43,29 @@ INDICATOR_TYPE_ALIASES: dict[str, IndicatorType] = {
     "extracted_config": IndicatorType.EXTRACTED_CONFIG,
 }
 
-Verdict = Literal["informational", "suspicious", "malicious"]
 
-# Flashpoint verdicts, from the lowest to the highest.
-VERDICT_RANKS: dict[Verdict, int] = {
-    "informational": 0,
-    "suspicious": 1,
-    "malicious": 2,
-}
+class Verdict(StrEnum):
+    """Flashpoint verdicts, defined from the lowest to the highest."""
+
+    INFORMATIONAL = "informational"
+    SUSPICIOUS = "suspicious"
+    MALICIOUS = "malicious"
+
+    @property
+    def rank(self) -> int:
+        """Position of the verdict, from 0 for the lowest."""
+        return list(Verdict).index(self)
+
+    @property
+    def score(self) -> int:
+        """OpenCTI score given to an indicator with this verdict."""
+        scores = {
+            Verdict.INFORMATIONAL: 60,
+            Verdict.SUSPICIOUS: 80,
+            Verdict.MALICIOUS: 100,
+        }
+        return scores[self]
+
 
 SKIP_REASON_EXCLUDED_TYPE = "excluded_type"
 SKIP_REASON_BELOW_MIN_VERDICT = "below_min_verdict"
@@ -85,10 +99,10 @@ def resolve_verdict(indicator: dict) -> Verdict | None:
     raw_verdict = score.get("value")
     if not isinstance(raw_verdict, str):
         return None
-    verdict = raw_verdict.strip().lower()
-    if verdict not in VERDICT_RANKS:
+    try:
+        return Verdict(raw_verdict.strip().lower())
+    except ValueError:
         return None
-    return verdict
 
 
 class IndicatorFilter:
@@ -147,7 +161,7 @@ class IndicatorFilter:
             return None
 
         indicator_type = resolve_indicator_type(indicator.get("type"))
-        if indicator_type == "extracted_config":
+        if indicator_type == IndicatorType.EXTRACTED_CONFIG:
             return None
 
         verdict = resolve_verdict(indicator)
@@ -156,7 +170,7 @@ class IndicatorFilter:
                 return None
             return SKIP_REASON_NO_VERDICT
 
-        is_below_min_verdict = VERDICT_RANKS[verdict] < VERDICT_RANKS[self.min_verdict]
+        is_below_min_verdict = verdict.rank < self.min_verdict.rank
         if is_below_min_verdict:
             return SKIP_REASON_BELOW_MIN_VERDICT
         return None

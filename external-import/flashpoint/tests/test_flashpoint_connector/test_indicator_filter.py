@@ -5,6 +5,7 @@ from flashpoint_connector.indicator_filter import (
     SKIP_REASON_NO_VERDICT,
     IndicatorFilter,
     IndicatorType,
+    Verdict,
     resolve_indicator_type,
     resolve_verdict,
 )
@@ -98,6 +99,19 @@ def test_resolve_verdict(indicator, expected):
     assert resolve_verdict(indicator) == expected
 
 
+@pytest.mark.parametrize(
+    "verdict, rank, score",
+    [
+        pytest.param(Verdict.INFORMATIONAL, 0, 60, id="informational"),
+        pytest.param(Verdict.SUSPICIOUS, 1, 80, id="suspicious"),
+        pytest.param(Verdict.MALICIOUS, 2, 100, id="malicious"),
+    ],
+)
+def test_verdict_rank_and_score(verdict, rank, score):
+    assert verdict.rank == rank
+    assert verdict.score == score
+
+
 def _indicator(verdict: str | None, indicator_type: str = "ipv4") -> dict:
     if verdict is None:
         return {"type": indicator_type}
@@ -129,7 +143,7 @@ def _indicator(verdict: str | None, indicator_type: str = "ipv4") -> dict:
     ],
 )
 def test_filter_skips_indicators_below_min_verdict(indicator, expected):
-    indicator_filter = IndicatorFilter(exclude_types=[], min_verdict="suspicious")
+    indicator_filter = IndicatorFilter(exclude_types=[], min_verdict=Verdict.SUSPICIOUS)
 
     assert indicator_filter.get_skip_reason(indicator) == expected
 
@@ -147,7 +161,7 @@ def test_filter_skips_indicators_below_min_verdict(indicator, expected):
 )
 def test_filter_keeps_indicators_without_verdict_when_asked(indicator, expected):
     indicator_filter = IndicatorFilter(
-        exclude_types=[], min_verdict="suspicious", keep_no_verdict=True
+        exclude_types=[], min_verdict=Verdict.SUSPICIOUS, keep_no_verdict=True
     )
 
     assert indicator_filter.get_skip_reason(indicator) == expected
@@ -167,7 +181,9 @@ def test_filter_without_min_verdict_ignores_verdicts(indicator):
 
 
 def test_filter_checks_the_type_before_the_verdict():
-    indicator_filter = IndicatorFilter(exclude_types=["ipv4"], min_verdict="malicious")
+    indicator_filter = IndicatorFilter(
+        exclude_types=["ipv4"], min_verdict=Verdict.MALICIOUS
+    )
 
     skip_reason = indicator_filter.get_skip_reason(_indicator("informational"))
 
