@@ -18,4 +18,21 @@ build-backend = "setuptools.build_meta"
 # importing `from shared...`, as connector.py and fake_provider do.
 [tool.setuptools]
 package-dir = { "shared" = "." }
-packages = ["shared"]
+packages = ["shared", "shared.stix_extensions"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8,<9",
+    "mypy>=1.15.0,<2",
+    "stix2-validator>=3.2,<4",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+# `shared` is this directory itself (package-dir): read it from the parent.
+mypy_path = ".."
+ignore_missing_imports = true
