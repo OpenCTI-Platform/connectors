@@ -220,8 +220,14 @@ class FeedProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
                 description=feed_indicator.description,
                 indicator_types=feed_indicator.indicator_types or None,
                 labels=labels,
-                valid_from=feed_indicator.valid_from or feed_indicator.created,
-                # `modified` is the last day the feed saw the agent on this IP.
+                # `modified` is the last day the feed saw the agent on this IP,
+                # `created` the first one. The validity starts at the last
+                # sighting: with decay enabled, OpenCTI ignores `valid_until`
+                # and computes it from `valid_from`, so the feed `valid_from`
+                # (first seen, possibly weeks ago) would create revoked
+                # indicators for agents still exposed.
+                valid_from=feed_indicator.modified,
+                # Only used by OpenCTI when indicator decay is disabled.
                 valid_until=feed_indicator.modified
                 + self.settings.offensive_agency.indicator_validity,
                 created=feed_indicator.created,

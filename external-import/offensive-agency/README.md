@@ -17,6 +17,7 @@ Table of Contents
   - [Behavior](#behavior)
     - [Data flow](#data-flow)
     - [STIX 2.1 mapping](#stix-21-mapping)
+    - [Indicator validity and decay](#indicator-validity-and-decay)
     - [Incremental runs](#incremental-runs)
   - [Known caveats](#known-caveats)
   - [Debugging](#debugging)
@@ -52,7 +53,7 @@ The connector-specific parameters are:
 | --- | --- | --- | --- |
 | `offensive_agency.api_base_url` | `OFFENSIVE_AGENCY_API_BASE_URL` | `https://www.offensive.agency/api/v1` | Base URL of the API; the feed is read at `<api_base_url>/feeds/stix.json` |
 | `offensive_agency.tlp_level` | `OFFENSIVE_AGENCY_TLP_LEVEL` | `clear` | TLP marking applied to every object (`clear`, `white`, `green`, `amber`, `amber+strict`, `red`) |
-| `offensive_agency.indicator_validity` | `OFFENSIVE_AGENCY_INDICATOR_VALIDITY` | `P30D` | Validity of an indicator after the feed last saw it (ISO 8601 duration, minimum `P1D`) |
+| `offensive_agency.indicator_validity` | `OFFENSIVE_AGENCY_INDICATOR_VALIDITY` | `P30D` | Validity of an indicator after the feed last saw it (ISO 8601 duration, minimum `P1D`); only used when indicator decay is disabled in OpenCTI |
 | `offensive_agency.create_observables` | `OFFENSIVE_AGENCY_CREATE_OBSERVABLES` | `true` | Create IPv4 observables with `based-on` relationships |
 
 The connector defaults are `CONNECTOR_NAME=Offensive Agency`,
@@ -117,7 +118,7 @@ flowchart LR
 | --- | --- | --- |
 | `identity` | Organization `offensive.agency` (author of every object) | Fixed name, description crediting ONYPHE and offensive.agency |
 | `tool` | Tool | `name`, `description`, `tool_types`, `external_references`, `created` |
-| `indicator` | Indicator | Name = the IP; `pattern` (`[ipv4-addr:value = '<ip>']`), main observable type `IPv4-Addr`, `description`, `indicator_types`, `labels` (`agent:*`, `network:*`, `co-hosted-c2`), `valid_from`, `created`, `external_references`; `valid_until` = `modified` + `indicator_validity` |
+| `indicator` | Indicator | Name = the IP; `pattern` (`[ipv4-addr:value = '<ip>']`), main observable type `IPv4-Addr`, `description`, `indicator_types`, `labels` (`agent:*`, `network:*`, `co-hosted-c2`), `created` (first seen), `external_references`; `valid_from` = `modified` (last seen); `valid_until` = `modified` + `indicator_validity` |
 | (from the indicator) | IPv4-Addr observable | `value`, `description`, `labels`, `external_references` (when `create_observables` is `true`) |
 | (from the indicator) | Relationship `based-on` | Indicator -> observable (when `create_observables` is `true`) |
 | `relationship` `indicates` | Relationship `indicates` | Indicator -> tool, `created` |
@@ -132,7 +133,18 @@ Not mapped:
 - the feed `identity` object, replaced by the connector author;
 - the indicator `confidence` (85 or 50): `connectors-sdk` models cannot set it yet, so
   OpenCTI applies the confidence level of the connector's user;
-- the indicator `name` (it names one agent while an IP can run several).
+- the indicator `name` (it names one agent while an IP can run several);
+- the indicator `valid_from` (first seen): the connector uses the last-seen date, see
+  [Indicator validity and decay](#indicator-validity-and-decay).
+
+### Indicator validity and decay
+
+With indicator decay enabled (the OpenCTI default), OpenCTI ignores the `valid_until`
+sent by a connector: the decay rule computes it from `valid_from` and the score. The feed
+`valid_from` is the first day an agent was seen on the IP, possibly weeks ago, so the
+indicators of agents still exposed would arrive already revoked. The connector therefore
+sends the last-seen date (`modified`) as `valid_from`, and keeps the first-seen date in
+`created`. `indicator_validity` only applies when decay is disabled.
 
 ### Incremental runs
 
@@ -147,7 +159,9 @@ skipped with a warning; the rest of the feed is imported.
 ## Known caveats
 
 - The feed only keeps 7 days. An IP that leaves the feed is not revoked: it expires
-  in OpenCTI `indicator_validity` after the feed last saw it.
+  in OpenCTI through the decay rule (or `indicator_validity` when decay is disabled).
+- The feed contains a few IPv6 indicators (2 out of 5,819 on 2026-12-09): they are
+  skipped with a warning.
 - The state is saved at the end of a run. If a run fails after some bundles were sent,
   the next run sends them again (no duplicates).
 - If the connector stops for more than 7 days, the indicators that entered and left the
@@ -166,5 +180,5 @@ with their ID and the reason.
 Data by ONYPHE (https://www.onyphe.io), published by offensive.agency. Free to use,
 please credit both if you redistribute it.
 
-Out of scope for this version: IPv6 and non-IP indicators (the feed has none) and the
-per-indicator confidence.
+Out of scope for this version: IPv6 and non-IP indicators, and the per-indicator
+confidence.

@@ -60,9 +60,9 @@ class OffensiveAgencyConfig(BaseConfigModel):
     indicator_validity: timedelta = Field(
         description="How long an indicator stays valid after the feed last saw the "
         "agent on its IP, as an ISO 8601 duration (e.g. `P30D` for 30 days). "
-        "The feed only keeps the last 7 days: an IP that leaves it expires in "
-        "OpenCTI once this period has passed. Minimum `P1D`, since the feed is "
-        "dated by day.",
+        "Only used when indicator decay is disabled in OpenCTI: with decay "
+        "enabled (the default), the decay rule sets the validity, starting from "
+        "the last sighting. Minimum `P1D`, since the feed is dated by day.",
         default=timedelta(days=30),
         ge=timedelta(days=1),
     )

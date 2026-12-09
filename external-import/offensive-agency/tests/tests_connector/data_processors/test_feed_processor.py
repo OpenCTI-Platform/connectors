@@ -90,7 +90,10 @@ def test_transform_should_map_the_indicator_fields(raw_feed):
     assert indicator.main_observable_type == "IPv4-Addr"
     assert indicator.indicator_types == ["anomalous-activity"]
     assert indicator.labels == ["agent:alpha", "agent:beta", "network:cloud"]
-    assert indicator.valid_from == datetime(2026, 1, 8, tzinfo=timezone.utc)
+    # Valid from the last sighting (2026-01-12), not the first one (2026-01-08):
+    # OpenCTI decay starts from valid_from
+    assert indicator.valid_from == datetime(2026, 1, 12, tzinfo=timezone.utc)
+    assert indicator.created == datetime(2026, 1, 8, tzinfo=timezone.utc)
     # Last seen on 2026-01-12, plus the default validity of 30 days
     assert indicator.valid_until == datetime(2026, 2, 11, tzinfo=timezone.utc)
     assert indicator.create_observables is False
@@ -248,12 +251,21 @@ def test_transform_should_drop_an_external_reference_with_only_a_source_name(raw
     assert indicator.external_references is None
 
 
-def test_transform_should_skip_an_indicator_that_stix_refuses(raw_feed):
-    # valid_until (modified + 1 day) before valid_from: refused by stix2
-    raw_feed["objects"][3]["valid_from"] = "2026-01-20T00:00:00.000Z"
-    processor = _processor(settings=make_settings({"indicator_validity": "P1D"}))
+def test_transform_should_skip_an_indicator_that_fails_to_convert(raw_feed):
+    real_indicator = feed_processor_module.Indicator
 
-    objects = next(processor.transform(_feed(raw_feed)))
+    def indicator_failing_on_the_first_ip(**kwargs):
+        if kwargs["name"] == "198.51.100.1":
+            raise RuntimeError("refused")
+        return real_indicator(**kwargs)
+
+    processor = _processor()
+    with patch.object(
+        feed_processor_module,
+        "Indicator",
+        side_effect=indicator_failing_on_the_first_ip,
+    ):
+        objects = next(processor.transform(_feed(raw_feed)))
 
     assert [i.name for i in _of_type(objects, Indicator)] == ["198.51.100.2"]
 

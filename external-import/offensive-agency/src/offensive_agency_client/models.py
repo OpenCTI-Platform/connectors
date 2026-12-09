@@ -52,7 +52,6 @@ class FeedIndicator(BaseModel):
     external_references: list[FeedExternalReference] = Field(default_factory=list)
     created: AwareDatetime | None = None
     modified: AwareDatetime
-    valid_from: AwareDatetime | None = None
 
     _coalesce_lists = field_validator(
         "indicator_types", "labels", "external_references", mode="before"
