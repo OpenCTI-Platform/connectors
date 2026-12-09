@@ -198,7 +198,7 @@ Those paths are of course not exclusive.
 
 ### The AI-assisted pipeline
 
-Path 2 runs as three Claude Code agents (`.claude/agents/`), each run once per
+Path 2 runs as four Claude Code agents (`.claude/agents/`), each run once per
 connector or per stream, each writing only its own output:
 
 ```
@@ -212,8 +212,13 @@ api-maturity-analyst  --> data-providers/external-import/<connector>/api-maturit
    |                       per stream, levels 0-3 (see api-maturity-levels.md), used and available
    v
 data-provider-builder --> data-providers/external-import/<connector>/<stream>/
-                           a provider package (poll_new_ids + extract), its tests,
-                           and build-report.yml with the result of every check
+   |  ^                    a provider package (poll_new_ids + extract), its tests,
+   |  |                    and build-report.yml with the result of every check
+   |  | "gaps": data the native model lacks (transform-report.yml)
+   v  |
+data-transformer-builder --> data-providers/external-import/<connector>/<stream>/
+                           <package>/transform/ (transform_chain), its tests,
+                           and transform-report.yml: mapping, gaps, checks
 ```
 
 `data-provider-builder` only takes streams rated **available 3** (ids changed
@@ -223,6 +228,25 @@ then installs the package in its own environment, type checks it, runs its unit
 tests and, when the source is free or its credentials are set in the stream's
 `.env`, its two integration tests (poll some ids, extract one). A failing
 integration test is recorded in `build-report.yml`, it does not block.
+
+`data-transformer-builder` then takes a built stream (its required checks
+passed). It reads the connector code building that stream's objects and maps
+each output to standard STIX 2.1, to a shared extension
+([`shared/EXTENSIONS.md`](shared/EXTENSIONS.md)), or leaves it to the
+connector (author, markings, OpenCTI ids); it writes the transform chain and
+its tests, compliance included. Two loops can send work back:
+
+- **Native model gaps.** When the mapping needs data the native model does not
+  carry, the transformer writes no code: it lists the gaps in
+  `transform-report.yml` (`status: blocked`). Run `data-provider-builder` on
+  the stream with `gaps` (e.g. `external-import/crowdstrike actor gaps`): it
+  extends the model and `extract`, and records each gap as filled or not in
+  `build-report.yml`. Then run the transformer again; gaps not filled become
+  dropped data.
+- **Missing extensions.** Data that neither STIX 2.1 nor a shared extension
+  can carry is dropped and listed in `missing_extensions`. Adding an extension
+  is a change of `shared/`, reviewed by a human; the transformer is then run
+  again.
 
 Each provider is a package with its own `pyproject.toml`, tested from its
 directory:
