@@ -18,7 +18,6 @@ from crowdstrike_actor.transform import (
     AddTargetedSectors,
     IntrusionSetTransformer,
 )
-from crowdstrike_actor.transform.initial import remove_html_tags
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -130,7 +129,7 @@ def test_description_falls_back_to_rich_text_then_short() -> None:
 
 
 def test_remove_html_tags_unescapes_entities() -> None:
-    assert remove_html_tags("<p>A &amp; B</p>\n") == "A & B"
+    assert IntrusionSetTransformer.remove_html_tags("<p>A &amp; B</p>\n") == "A & B"
 
 
 def test_equal_activity_dates_are_one_second_apart() -> None:
