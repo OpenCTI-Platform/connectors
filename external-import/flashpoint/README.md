@@ -89,7 +89,7 @@ docker compose up -d
 
 ### Manual Deployment
 
-Create a _config.yml_ file based on the provided _config.yml.sample_, **or** a _.env_ file based on _.env.sample_.
+At the connector root, create a _config.yml_ file based on the provided _config.yml.sample_, **or** a _.env_ file based on _.env.sample_.
 
 Replace the configuration variables (especially the "ChangeMe" variables) with the appropriate configurations for your environment.
 
