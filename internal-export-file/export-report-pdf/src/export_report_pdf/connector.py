@@ -217,9 +217,7 @@ class Connector:
                 html_string = template.render(context)
 
                 # Generate pdf from html string
-                pdf_contents = HTML(
-                    string=html_string, base_url=f"{self.current_dir}/resources"
-                ).write_pdf()
+                pdf_contents = self._render_pdf(html_string)
 
                 # Upload the output pdf
                 self.helper.log_info(f"Uploading: {file_name}")
@@ -361,9 +359,7 @@ class Connector:
         html_string = template.render(context)
 
         # Generate pdf from html string
-        pdf_contents = HTML(
-            string=html_string, base_url=f"{self.current_dir}/resources"
-        ).write_pdf()
+        pdf_contents = self._render_pdf(html_string)
 
         # Upload the output pdf
         self.helper.log_info(f"Uploading: {file_name}")
@@ -462,9 +458,7 @@ class Connector:
         html_string = template.render(context)
 
         # Generate pdf from html string
-        pdf_contents = HTML(
-            string=html_string, base_url=f"{self.current_dir}/resources"
-        ).write_pdf()
+        pdf_contents = self._render_pdf(html_string)
 
         # Upload the output pdf
         self.helper.log_info(f"Uploading: {file_name}")
@@ -563,9 +557,7 @@ class Connector:
         html_string = template.render(context)
 
         # Generate pdf from html string
-        pdf_contents = HTML(
-            string=html_string, base_url=f"{self.current_dir}/resources"
-        ).write_pdf()
+        pdf_contents = self._render_pdf(html_string)
 
         # Upload the output pdf
         self.helper.log_info(f"Uploading: {file_name}")
@@ -664,9 +656,7 @@ class Connector:
         html_string = template.render(context)
 
         # Generate pdf from html string
-        pdf_contents = HTML(
-            string=html_string, base_url=f"{self.current_dir}/resources"
-        ).write_pdf()
+        pdf_contents = self._render_pdf(html_string)
 
         # Upload the output pdf
         self.helper.log_info(f"Uploading: {file_name}")
@@ -804,9 +794,7 @@ class Connector:
         html_string = template.render(context)
 
         # Generate pdf from html string
-        pdf_contents = HTML(
-            string=html_string, base_url=f"{self.current_dir}/resources"
-        ).write_pdf()
+        pdf_contents = self._render_pdf(html_string)
 
         # Upload the output pdf
         self.helper.log_info(f"Uploading: {file_name}")
@@ -897,9 +885,7 @@ class Connector:
         )
         template = env.get_template("resources/vulnerability.html")
         html_string = template.render(context)
-        pdf_contents = HTML(
-            string=html_string, base_url=f"{self.current_dir}/resources"
-        ).write_pdf()
+        pdf_contents = self._render_pdf(html_string)
 
         # Push it back into OpenCTI
         self.helper.log_info(f"Uploading Vulnerability PDF: {file_name}")
@@ -910,6 +896,12 @@ class Connector:
             file_markings=file_markings,
             mime_type="application/pdf",
         )
+
+    def _render_pdf(self, html_string):
+        return HTML(
+            string=html_string,
+            base_url=f"{self.current_dir}/resources",
+        ).write_pdf()
 
     def _set_colors(self):
         for root, dirs, files in os.walk(self.current_dir):
