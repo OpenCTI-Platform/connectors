@@ -15,6 +15,8 @@ A provider implements the `StixDataProvider` contract
 
 ```python
 class StixDataProvider(ABC, Generic[NativeDataModel, ProviderSettings, Cursor]):
+    @property
+    def name(self) -> str: ...
     def poll_new_ids(self, cursor: Cursor | None) -> PollResult[Cursor]: ...
     def extract(self, id: str) -> NativeDataModel: ...
     def transform_chain(self) -> TransformChain[NativeDataModel]: ...
@@ -22,8 +24,13 @@ class StixDataProvider(ABC, Generic[NativeDataModel, ProviderSettings, Cursor]):
     def from_settings(cls, config: ProviderSettings) -> Self: ...
 ```
 
-You write `poll_new_ids`, `extract` and `from_settings`. `transform_chain`
-raises `NotImplementedError`: the STIX transform is out of scope.
+You write `name`, `poll_new_ids`, `extract` and `from_settings`.
+`transform_chain` raises `NotImplementedError`: the STIX transform is written
+later by the `data-transformer-builder` agent.
+
+`name` is the provider's display name, used by the connector in its logs and
+metrics: the source and the stream, as a reader knows them (`"CrowdStrike
+actors"`, `"cvelistV5 CVE records"`). It never calls the source.
 
 ## The reference
 
@@ -38,7 +45,7 @@ data-providers/external-import/crowdstrike/actor/
     settings.py             pydantic-settings, one validation_alias per variable, SecretStr secrets
     models.py               native model: typed fields, extra="allow" (type more: see 6.)
     client.py               thin wrapper over the source library: data or an exception
-    provider.py             poll_new_ids, extract, from_settings, transform_chain
+    provider.py             name, poll_new_ids, extract, from_settings, transform_chain
   tests/
     conftest.py             loads .env (no override), credentials fixture (session scope)
     fakes.py                fake source library returning canned responses
@@ -228,8 +235,8 @@ keep a date, write the risk in `open_questions`.
   pages, duplicate ids, empty page stops, error on a later page raises, next
   cursor with a frozen clock, first run with and without start date; extract
   known id, unknown id raises, optional enrichment denied, other enrichment
-  error raises, invalid record raises; `from_settings`; `transform_chain` raises
-  `NotImplementedError`.
+  error raises, invalid record raises; `from_settings`; `name` names the source
+  and the stream; `transform_chain` raises `NotImplementedError`.
 - **Integration tests** (marker `integration`), exactly two, sharing one poll
   in a module-scoped fixture:
   1. a poll from `now - 30 days` returns at least one id, without raising;
