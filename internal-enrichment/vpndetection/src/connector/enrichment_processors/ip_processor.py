@@ -178,7 +178,11 @@ class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
     def _build_infrastructures(
         self, data: IPAnswer, ip: IPV4Address | IPV6Address
     ) -> list[BaseIdentifiedObject]:
-        """One anonymization Infrastructure per named provider, which `consists-of` the address."""
+        """One anonymization Infrastructure per named provider, which `consists-of` the address.
+
+        Like the autonomous system and the country, it carries no marking: other
+        sources share its ID, and a marking would hide it from users without it.
+        """
         objects: list[BaseIdentifiedObject] = []
         names: set[str] = set()
         for field, _, title, anonymization in DETECTIONS:
@@ -193,7 +197,6 @@ class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
                 description=f"{title} provider, as named by VPNDetection.",
                 infrastructure_types=[InfrastructureType.ANONYMIZATION],
                 author=self.author,
-                markings=[self.tlp_marking],
             )
             objects += [
                 infrastructure,
@@ -210,7 +213,6 @@ class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             number=data.asn.asn,
             name=data.asn.name or None,
             author=self.author,
-            markings=[self.tlp_marking],
         )
         return [
             autonomous_system,
@@ -224,8 +226,8 @@ class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             return []
         country = Country(
             name=data.location.country_name,
+            aliases=[data.location.country] if data.location.country else None,
             author=self.author,
-            markings=[self.tlp_marking],
         )
         return [country, self._relationship(RelationshipType.LOCATED_AT, ip, country)]
 

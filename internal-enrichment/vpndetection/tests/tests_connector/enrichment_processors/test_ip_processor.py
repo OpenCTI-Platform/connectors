@@ -76,9 +76,16 @@ def test_transform_keyless_vpn(processor):
     assert (asn.number, asn.name) == (9009, "M247 Europe SRL")
     [country] = of_type(objects, Country)
     assert country.name == "Sweden"
-    types = sorted(r.type for r in of_type(objects, Relationship))
+    assert country.aliases == ["SE"]
+    # Shared entities carry no marking; what is specific to this lookup does.
+    assert asn.markings is None and country.markings is None
+    [marking] = of_type(objects, TLPMarking)
+    relationships = of_type(objects, Relationship)
+    assert all(r.markings == [marking] for r in relationships)
+    types = sorted(r.type for r in relationships)
     assert types == ["belongs-to", "located-at"]
     [note] = of_type(objects, Note)
+    assert note.markings == [marking]
     assert "| VPN | Yes |" in note.content
     assert "| Hosting | Not checked |" in note.content
     assert "| Residential proxy | Not checked |" in note.content
@@ -106,6 +113,7 @@ def test_transform_paid_tor(processor):
     assert ip.labels == ["tor", "residential-proxy", "public-proxy", "hosting"]
     [infrastructure] = of_type(objects, Infrastructure)
     assert infrastructure.name == "OnesProxy"
+    assert infrastructure.markings is None
     consists_of = [r for r in of_type(objects, Relationship) if r.type == "consists-of"]
     assert len(consists_of) == 1
     [note] = of_type(objects, Note)

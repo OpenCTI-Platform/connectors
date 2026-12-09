@@ -84,7 +84,7 @@
     },
     "VPNDETECTION_TLP_LEVEL": {
       "default": "clear",
-      "description": "TLP marking applied to the objects created by the connector.",
+      "description": "TLP marking applied to the relationships and the note the connector creates. The autonomous system, country and provider infrastructure, which other sources share, carry no marking.",
       "enum": [
         "clear",
         "white",

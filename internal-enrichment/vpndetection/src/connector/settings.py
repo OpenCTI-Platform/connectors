@@ -57,7 +57,11 @@ class VPNDetectionConfig(BaseConfigModel):
     )
     tlp_level: Literal["clear", "white", "green", "amber", "amber+strict", "red"] = (
         Field(
-            description="TLP marking applied to the objects created by the connector.",
+            description=(
+                "TLP marking applied to the relationships and the note the connector "
+                "creates. The autonomous system, country and provider infrastructure, "
+                "which other sources share, carry no marking."
+            ),
             default="clear",
         )
     )
