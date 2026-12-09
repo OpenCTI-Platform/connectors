@@ -175,6 +175,65 @@ def test_invalidated_entity_is_no_longer_matched(cache, helper):
     assert matcher.find("Emotet") == {}
 
 
+def test_entity_whose_names_are_now_all_excluded_is_dropped(helper, clock):
+    config = EntityConfig(
+        name="tool",
+        stix_class="tool",
+        fields="name\naliases",
+        exclude_values="at",
+        custom_attributes="name\naliases\nstandard_id",
+    )
+    helper.api.tool.list.return_value = [
+        _item("tool--1", "Atool", "2026-12-01T10:00:00.000Z")
+    ]
+    cache = EntityCache(helper, [config], ttl=timedelta(hours=1), clock=clock)
+    cache.get()
+    helper.api.tool.list.return_value = [
+        _item("tool--1", "at", "2026-12-02T10:00:00.000Z")
+    ]
+
+    entities, _ = cache.get()
+
+    assert entities == []
+
+
+def test_without_a_readable_update_date_lists_every_entity_again(helper, clock):
+    helper.api.malware.list.return_value = [
+        _item("malware--1", "Emotet", "not a date"),
+        _item("malware--2", "Qakbot", None),
+    ]
+    cache = EntityCache(
+        helper, [_config("malware", "malware")], ttl=timedelta(hours=1), clock=clock
+    )
+
+    entities, _ = cache.get()
+    cache.get()
+
+    # No date to fetch the updates from: the second call lists everything.
+    assert _names(entities) == ["Emotet", "Qakbot"]
+    assert helper.api.malware.list.call_count == 2
+    assert all(
+        call.kwargs["filters"] is None
+        for call in helper.api.malware.list.call_args_list
+    )
+
+
+def test_update_date_without_time_zone_is_read_as_utc(helper, clock):
+    helper.api.malware.list.return_value = [
+        _item("malware--1", "Emotet", "2026-12-01T10:00:00")
+    ]
+    cache = EntityCache(
+        helper, [_config("malware", "malware")], ttl=timedelta(hours=1), clock=clock
+    )
+    cache.get()
+
+    cache.get()
+
+    assert helper.api.malware.list.call_args.kwargs["filters"]["filters"][0][
+        "values"
+    ] == ["2026-12-01T09:59:00+00:00"]
+
+
 def test_unsupported_stix_class_is_reported(helper, clock):
     helper.api = object()
     cache = EntityCache(

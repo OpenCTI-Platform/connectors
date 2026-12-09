@@ -101,6 +101,13 @@ def test_no_entity_finds_nothing():
     assert EntityMatcher([]).find("Emotet") == {}
 
 
+def test_empty_name_is_ignored():
+    matcher = EntityMatcher([_entity("malware--1", ("", False), ("Emotet", False))])
+
+    assert matcher.find("Emotet") == {0: [("Emotet", (0, 6))]}
+    assert EntityMatcher([_entity("malware--2", ("", False))]).find("x") == {}
+
+
 @pytest.mark.parametrize("seed", range(25))
 def test_finds_what_one_regex_per_name_found(seed):
     rng = random.Random(seed)
