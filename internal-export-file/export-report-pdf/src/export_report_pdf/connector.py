@@ -15,13 +15,17 @@ from jinja2 import Environment, FileSystemLoader
 from pycti import OpenCTIConnectorHelper, StixCyberObservableTypes
 from pygal_maps_world.i18n import COUNTRIES
 from pygal_maps_world.maps import World
-from weasyprint import HTML
+from weasyprint import HTML as WeasyHTML
 from weasyprint.urls import URLFetcher
 
 CMARKGFM_OPTIONS = (
     cmarkgfmOptions.CMARK_OPT_GITHUB_PRE_LANG  # Use GitHub-style tags for code blocks
     | cmarkgfmOptions.CMARK_OPT_FOOTNOTES  # Parse footnotes
     | cmarkgfmOptions.CMARK_OPT_TABLE_PREFER_STYLE_ATTRIBUTES  # Use style attributes to align table cells
+)
+
+RESOURCES_DIR = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "resources"
 )
 
 
@@ -44,6 +48,14 @@ class ResourcesOnlyURLFetcher(URLFetcher):
             ):
                 raise ValueError(f"Not a bundled resource: {url}")
         return super().fetch(url, headers)
+
+
+class HTML(WeasyHTML):
+    """WeasyPrint HTML restricted to the bundled resources unless told otherwise."""
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("url_fetcher", ResourcesOnlyURLFetcher(RESOURCES_DIR))
+        super().__init__(*args, **kwargs)
 
 
 class Connector:
@@ -241,7 +253,9 @@ class Connector:
                 html_string = template.render(context)
 
                 # Generate pdf from html string
-                pdf_contents = self._render_pdf(html_string)
+                pdf_contents = HTML(
+                    string=html_string, base_url=f"{self.current_dir}/resources"
+                ).write_pdf()
 
                 # Upload the output pdf
                 self.helper.log_info(f"Uploading: {file_name}")
@@ -383,7 +397,9 @@ class Connector:
         html_string = template.render(context)
 
         # Generate pdf from html string
-        pdf_contents = self._render_pdf(html_string)
+        pdf_contents = HTML(
+            string=html_string, base_url=f"{self.current_dir}/resources"
+        ).write_pdf()
 
         # Upload the output pdf
         self.helper.log_info(f"Uploading: {file_name}")
@@ -482,7 +498,9 @@ class Connector:
         html_string = template.render(context)
 
         # Generate pdf from html string
-        pdf_contents = self._render_pdf(html_string)
+        pdf_contents = HTML(
+            string=html_string, base_url=f"{self.current_dir}/resources"
+        ).write_pdf()
 
         # Upload the output pdf
         self.helper.log_info(f"Uploading: {file_name}")
@@ -581,7 +599,9 @@ class Connector:
         html_string = template.render(context)
 
         # Generate pdf from html string
-        pdf_contents = self._render_pdf(html_string)
+        pdf_contents = HTML(
+            string=html_string, base_url=f"{self.current_dir}/resources"
+        ).write_pdf()
 
         # Upload the output pdf
         self.helper.log_info(f"Uploading: {file_name}")
@@ -680,7 +700,9 @@ class Connector:
         html_string = template.render(context)
 
         # Generate pdf from html string
-        pdf_contents = self._render_pdf(html_string)
+        pdf_contents = HTML(
+            string=html_string, base_url=f"{self.current_dir}/resources"
+        ).write_pdf()
 
         # Upload the output pdf
         self.helper.log_info(f"Uploading: {file_name}")
@@ -818,7 +840,9 @@ class Connector:
         html_string = template.render(context)
 
         # Generate pdf from html string
-        pdf_contents = self._render_pdf(html_string)
+        pdf_contents = HTML(
+            string=html_string, base_url=f"{self.current_dir}/resources"
+        ).write_pdf()
 
         # Upload the output pdf
         self.helper.log_info(f"Uploading: {file_name}")
@@ -909,7 +933,9 @@ class Connector:
         )
         template = env.get_template("resources/vulnerability.html")
         html_string = template.render(context)
-        pdf_contents = self._render_pdf(html_string)
+        pdf_contents = HTML(
+            string=html_string, base_url=f"{self.current_dir}/resources"
+        ).write_pdf()
 
         # Push it back into OpenCTI
         self.helper.log_info(f"Uploading Vulnerability PDF: {file_name}")
@@ -920,13 +946,6 @@ class Connector:
             file_markings=file_markings,
             mime_type="application/pdf",
         )
-
-    def _render_pdf(self, html_string):
-        return HTML(
-            string=html_string,
-            base_url=f"{self.current_dir}/resources",
-            url_fetcher=ResourcesOnlyURLFetcher(f"{self.current_dir}/resources"),
-        ).write_pdf()
 
     def _set_colors(self):
         for root, dirs, files in os.walk(self.current_dir):

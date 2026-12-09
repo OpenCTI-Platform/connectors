@@ -5,8 +5,7 @@ import threading
 from pathlib import Path
 
 import pytest
-from export_report_pdf.connector import Connector, ResourcesOnlyURLFetcher
-from export_report_pdf.settings import ConnectorSettings
+from export_report_pdf.connector import HTML, ResourcesOnlyURLFetcher
 
 
 @pytest.fixture(name="resources")
@@ -22,11 +21,6 @@ def fixture_outside_file(tmp_path: Path) -> Path:
     outside_file = tmp_path / "outside.txt"
     outside_file.write_bytes(b"outside")
     return outside_file
-
-
-@pytest.fixture(name="connector")
-def fixture_connector(mock_config, mocked_helper) -> Connector:
-    return Connector(config=ConnectorSettings(), helper=mocked_helper)
 
 
 def test_fetcher_loads_bundled_resources_and_data_urls(resources: Path) -> None:
@@ -70,7 +64,7 @@ def test_fetcher_refuses_other_locations(resources: Path, url: str) -> None:
         ResourcesOnlyURLFetcher(str(resources)).fetch(url)
 
 
-def test_render_pdf_is_self_contained(connector: Connector) -> None:
+def test_html_is_self_contained_by_default() -> None:
     hits: list[str] = []
 
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -85,10 +79,10 @@ def test_render_pdf_is_self_contained(connector: Connector) -> None:
     server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        pdf = connector._render_pdf(
-            f'<html><body><img src="http://127.0.0.1:{server.server_port}/logo.png">'
+        pdf = HTML(
+            string=f'<html><body><img src="http://127.0.0.1:{server.server_port}/logo.png">'
             "</body></html>"
-        )
+        ).write_pdf()
     finally:
         server.shutdown()
     assert pdf.startswith(b"%PDF")
