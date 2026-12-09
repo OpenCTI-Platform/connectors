@@ -32,7 +32,7 @@ Each run downloads the full snapshot of every configured feed and sends only the
 
 ### Requirements
 
-- OpenCTI Platform >= 7.261204.1
+- OpenCTI Platform >= 7.261207.0
 - A CSIS API account (OAuth2 client ID and secret) with the `https://api.csis.com/feed:read` scope
 
 ## Configuration
