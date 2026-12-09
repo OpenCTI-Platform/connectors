@@ -1676,3 +1676,38 @@ def test_pop_skipped_indicators_starts_again_from_zero():
 
     assert converter.pop_skipped_indicators() == {"excluded_type": 1}
     assert converter.pop_skipped_indicators() == {}
+
+
+def test_convert_indicator_to_stix_should_skip_related_iocs_of_excluded_types():
+    converter = _build_converter(exclude_types=["file", "ipv4"])
+    indicator = {
+        "id": "ind-related-excluded-001",
+        "type": "domain",
+        "value": "example.org",
+        "created_at": "2026-03-06T12:00:00Z",
+        "modified_at": "2026-03-06T12:00:00Z",
+        "sightings": [
+            {
+                "id": "sight-rel-excluded-001",
+                "source": "flashpoint_detection",
+                "sighted_at": "2026-03-06T11:00:00Z",
+                "related_iocs": [
+                    {
+                        "type": "sha256",
+                        "value": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                    },
+                    {"type": "IPv4", "value": "198.51.100.42"},
+                    {"type": "domain", "value": "related.example.com"},
+                ],
+            }
+        ],
+    }
+
+    octi_objects = converter.convert_indicator_to_stix(indicator)
+
+    related_indicator_names = [
+        obj.name for obj in octi_objects[1:] if isinstance(obj, Indicator)
+    ]
+    assert related_indicator_names == ["related.example.com"]
+    assert not any(isinstance(obj, (File, IPV4Address)) for obj in octi_objects)
+    assert converter.pop_skipped_indicators() == {}

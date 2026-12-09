@@ -135,7 +135,8 @@ class FlashpointConfig(BaseConfigModel):
             "Indicator types to skip, as a comma-separated list: ipv4, ipv6, "
             "domain, url, email, file, asn, text, extracted_config. Each type "
             "also covers its API aliases (e.g. 'file' covers md5, sha1 and "
-            "sha256 indicators). Empty by default: no indicator is skipped."
+            "sha256 indicators). Also applies to related IoCs. Empty by "
+            "default: no indicator is skipped."
         ),
         default=[],
     )

@@ -71,6 +71,17 @@ class IndicatorFilter:
         """
         self.exclude_types = set(exclude_types)
 
+    def is_excluded_type(self, raw_type: str | None) -> bool:
+        """Return whether a type name returned by the API is excluded.
+
+        Args:
+            raw_type: The `type` of an indicator or a related IoC.
+
+        Returns:
+            `True` when the type, or the type it is an alias of, is excluded.
+        """
+        return resolve_indicator_type(raw_type) in self.exclude_types
+
     def get_skip_reason(self, indicator: dict) -> str | None:
         """Return why an indicator is skipped.
 
@@ -80,7 +91,6 @@ class IndicatorFilter:
         Returns:
             The skip reason, or `None` when the indicator is kept.
         """
-        indicator_type = resolve_indicator_type(indicator.get("type"))
-        if indicator_type in self.exclude_types:
+        if self.is_excluded_type(indicator.get("type")):
             return SKIP_REASON_EXCLUDED_TYPE
         return None

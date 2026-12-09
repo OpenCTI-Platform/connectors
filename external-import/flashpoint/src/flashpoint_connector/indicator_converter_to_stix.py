@@ -71,7 +71,8 @@ class IndicatorConverterToStix:
                 because those lists can mix real C2s with legitimate domains.
             import_attack_patterns: Whether the MITRE ATT&CK techniques of the
                 indicator family or actor are imported.
-            exclude_types: Indicator types to skip.
+            exclude_types: Indicator types to skip, for indicators and their
+                related IoCs.
         """
         self.helper = helper
         self.import_extracted_config_domains_urls = import_extracted_config_domains_urls
@@ -837,6 +838,9 @@ class IndicatorConverterToStix:
             ioc_value = related_ioc["value"]
 
             if ioc_value == parent_value:
+                continue
+
+            if self.indicator_filter.is_excluded_type(ioc_type):
                 continue
 
             obs_def = self._resolve_observable_definition(ioc_type)
