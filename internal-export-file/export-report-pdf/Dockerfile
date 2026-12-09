@@ -26,4 +26,9 @@ RUN apk --no-cache upgrade && \
 # Expose and entrypoint
 COPY entrypoint.sh /
 RUN chmod +x /entrypoint.sh
+# Run as a non-root user; the connector writes the generated CSS files into src
+RUN adduser -D -u 10001 connector && \
+    chown -R connector /opt/opencti-connector-export-report-pdf
+USER connector
+
 ENTRYPOINT ["/entrypoint.sh"]
