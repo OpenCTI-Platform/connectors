@@ -1059,3 +1059,89 @@ def test_drops_no_trailing_block_without_the_page_url():
     html = _promo_post(promo)
     assert _prepare(html) == html
     assert _prepare(html, RSS_REFERENCE["url"]) != html
+
+
+def _card(slug: str, title: str, excerpt: str, site: str = "") -> str:
+    return (
+        f'<article class="card"><a href="{site}/{slug}"><img src="/i.png"></a>'
+        f'<a href="{site}/{slug}"><h3>{title}</h3></a>'
+        '<a href="/authors/jane">Jane Doe</a><time>December 1, 2026</time>'
+        f"<p>{excerpt}</p></article>"
+    )
+
+
+CARDS = _card(
+    "funding-round", "Our funding round", "We raised a Series B round today."
+) + _card("new-scanner", "A new scanner", "Our scanner now covers containers.")
+
+
+def _cards_post(after: str, body_extra: str = "") -> str:
+    return (
+        f"<html><head><title>{NAME}</title></head><body><h1>{NAME}</h1>"
+        "<div><article>"
+        + "".join(
+            f"<p>Paragraph {i} of the report on the ransomware campaign.</p>"
+            for i in range(20)
+        )
+        + f"{body_extra}<p>Closing words of the article.</p></article>"
+        f"<aside><p>Table of contents</p></aside></div>{after}</body></html>"
+    )
+
+
+def test_drops_the_related_post_cards_after_the_article():
+    html = _cards_post(
+        f"<section><h2>Continue reading</h2><div>{CARDS}</div></section>"
+    )
+    article = extract_article(RSS_REFERENCE["url"], html)
+    for text in (
+        "Series B",
+        "covers containers",
+        "Our funding round",
+        "Continue reading",
+    ):
+        assert text not in article.text
+    assert article.text.rstrip().endswith("Closing words of the article.")
+    assert all(f"Paragraph {i} of the report" in article.text for i in range(20))
+
+
+def test_drops_related_post_cards_listed_as_items():
+    items = "".join(
+        f'<li><a href="/post-{i}">Title of post {i}</a><p>Teaser of post {i}.</p></li>'
+        for i in range(3)
+    )
+    prepared = _prepare(_cards_post(f"<ul>{items}</ul>"), RSS_REFERENCE["url"])
+    assert "Teaser of post" not in prepared
+    assert "Closing words of the article." in prepared
+
+
+def test_keeps_a_related_reading_sentence_inside_the_article():
+    sentence = (
+        '<p>Related reading: <a href="/new-scanner">our post on the scanner</a> '
+        "explains the detection.</p>"
+    )
+    article = extract_article(RSS_REFERENCE["url"], _cards_post("", sentence))
+    assert "our post on the scanner" in article.text
+    assert "/new-scanner" in article.html
+
+
+@pytest.mark.parametrize(
+    "after",
+    [
+        # One card is not a list.
+        _card("funding-round", "Our funding round", "We raised a Series B round."),
+        # Cards of another site are not the site's own post list.
+        _card("a", "First", "One.", "https://news.example.org")
+        + _card("b", "Second", "Two.", "https://news.example.org"),
+        # A bare link per item is a menu, not a card.
+        '<ul><li><a href="/about">About</a></li><li><a href="/blog">Blog</a></li></ul>',
+    ],
+)
+def test_keeps_what_is_not_a_list_of_post_cards(after):
+    html = _cards_post(after)
+    assert _prepare(html, RSS_REFERENCE["url"]) == html
+
+
+def test_drops_no_post_card_without_the_page_url():
+    html = _cards_post(f"<section>{CARDS}</section>")
+    assert _prepare(html) == html
+    assert _prepare(html, RSS_REFERENCE["url"]) != html

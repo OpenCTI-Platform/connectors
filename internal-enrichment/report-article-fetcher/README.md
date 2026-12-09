@@ -46,6 +46,12 @@ reference).
    between them (Adobe AEM `div.cmp-text`), is gathered into one body first, so
    every block is kept in order; the page's layout attributes (`class`, `id`,
    `style`, `data-*`) are not written to the content.
+   A list of cards of the site's other posts after the article (a "Continue
+   reading" or "Related posts" section: two or more cards, each a link to
+   another page of the same site with a title, a date or a short excerpt) is
+   removed when it sits outside the element holding most of the page's text, so
+   the excerpts of unrelated posts never end the report. A "read also" link
+   inside the article body stays.
 4. **Follows the PDF report of a landing page.** Some publishers put only a
    summary at the article URL and link the report itself as a PDF ("Download
    the report", "Télécharger le rapport"). When the extracted text is shorter
