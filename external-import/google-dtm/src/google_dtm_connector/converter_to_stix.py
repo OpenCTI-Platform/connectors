@@ -19,9 +19,16 @@ class ConverterToStix:
     - generate_id() for each entity from OpenCTI pycti library except observables to create
     """
 
-    def __init__(self, helper, tlp, import_passwords: bool = True):
+    def __init__(
+        self,
+        helper,
+        tlp,
+        import_passwords: bool = True,
+        no_file_trigger_import: bool = True,
+    ):
         self.helper = helper
         self.import_passwords = import_passwords
+        self.no_file_trigger_import = no_file_trigger_import
         self.author = self.create_author()
         self.tlp_marking = self._create_tlp_marking(level=tlp.lower())
 
@@ -373,7 +380,7 @@ class ConverterToStix:
                     "name": "alert.md",
                     "data": base64_bytes,
                     "mime_type": "text/markdown",
-                    "no_trigger_import": False,
+                    "no_trigger_import": self.no_file_trigger_import,
                 }
             )
         except Exception as ex:

@@ -16,4 +16,5 @@ google_dtm:
 #  alert_type: ''
 #  alert_severity: ''
 #  import_passwords: true
+#  no_file_trigger_import: true
   

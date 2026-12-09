@@ -116,6 +116,11 @@
       "default": true,
       "description": "Whether to import plaintext passwords from Compromised Credentials alerts. When false, UserAccount observables are created without a credential and the password is redacted in the alert content.",
       "type": "boolean"
+    },
+    "GOOGLE_DTM_NO_FILE_TRIGGER_IMPORT": {
+      "default": true,
+      "description": "Whether to trigger import without file dependencies.",
+      "type": "boolean"
     }
   },
   "required": [

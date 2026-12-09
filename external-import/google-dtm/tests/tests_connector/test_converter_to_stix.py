@@ -176,6 +176,27 @@ def test_a_masked_password_is_never_stored_as_a_credential(import_passwords):
 
 
 # --------------------------------------------------------------------------
+# no_file_trigger_import: alert.md is opt-in for automatic file-import connectors
+# --------------------------------------------------------------------------
+
+
+def test_alert_attachment_does_not_trigger_import_by_default(converter):
+    stix_objects = converter.create_incident(_ACCOUNT_DISCOVERY_ALERT)
+
+    (attachment,) = _attachments(stix_objects)
+    assert attachment["no_trigger_import"] is True
+
+
+def test_alert_attachment_can_be_set_to_trigger_import():
+    converter = ConverterToStix(MagicMock(), tlp="clear", no_file_trigger_import=False)
+
+    stix_objects = converter.create_incident(_ACCOUNT_DISCOVERY_ALERT)
+
+    (attachment,) = _attachments(stix_objects)
+    assert attachment["no_trigger_import"] is False
+
+
+# --------------------------------------------------------------------------
 # Field mappings in account discovery and document alerts
 # --------------------------------------------------------------------------
 

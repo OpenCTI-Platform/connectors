@@ -19,3 +19,4 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | GOOGLE_DTM_ALERT_TYPE | `array` |  | `Compromised Credentials` `Document` `Domain Discovery` `Email` `Forum Post` `Message` `Paste` `Shop Listing` `Tweet` `Web Content` | `[]` | Comma-separated list of alert types to ingest. Leave blank to retrieve alerts of all types. |
 | GOOGLE_DTM_ALERT_SEVERITY | `array` |  | `high` `medium` `low` | `[]` | Comma-separated list of alert severities to ingest. Leave blank to retrieve alerts of all severities. |
 | GOOGLE_DTM_IMPORT_PASSWORDS | `boolean` |  | boolean | `true` | Whether to import plaintext passwords from Compromised Credentials alerts. When false, UserAccount observables are created without a credential and the password is redacted in the alert content. |
+| GOOGLE_DTM_NO_FILE_TRIGGER_IMPORT | `boolean` |  | boolean | `true` | Whether to trigger import without file dependencies. |
