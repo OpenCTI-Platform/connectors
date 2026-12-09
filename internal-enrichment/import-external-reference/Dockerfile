@@ -10,6 +10,7 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 WORKDIR /opt/opencti-connector-import-external-reference
 
 # Copy connector source
+COPY requirements.txt /opt/opencti-connector-import-external-reference/requirements.txt
 COPY src /opt/opencti-connector-import-external-reference
 
 # Update and install system dependencies

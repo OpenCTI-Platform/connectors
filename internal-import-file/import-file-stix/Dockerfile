@@ -7,6 +7,7 @@ ENV CONNECTOR_TYPE=INTERNAL_IMPORT_FILE
 ENV HOME=/opt/opencti-connector-import-file-stix
 
 # Copy the connector
+COPY requirements.txt /opt/opencti-connector-import-file-stix/requirements.txt
 COPY src /opt/opencti-connector-import-file-stix
 
 # Install Python modules

@@ -2,6 +2,7 @@ FROM python:3.12-alpine
 ENV CONNECTOR_TYPE=INTERNAL_EXPORT_FILE
 
 # Copy the worker
+COPY requirements.txt /opt/opencti-connector-export-ttps-file-navigator/requirements.txt
 COPY src /opt/opencti-connector-export-ttps-file-navigator
 
 # Install Python modules

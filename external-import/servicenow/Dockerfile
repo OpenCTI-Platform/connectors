@@ -1,6 +1,7 @@
 FROM python:3.12-alpine
 
 # Copy the connector
+COPY requirements.txt /opt/src/requirements.txt
 COPY src /opt/src
 
 # Install Python modules

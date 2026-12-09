@@ -1,6 +1,7 @@
 FROM python:3.12-alpine
 ENV CONNECTOR_TYPE=STREAM
 # Copy the connector
+COPY requirements.txt /opt/opencti-connector-pan-cortex-xdr-intel/requirements.txt
 COPY src /opt/opencti-connector-pan-cortex-xdr-intel
 WORKDIR /opt/opencti-connector-pan-cortex-xdr-intel
 

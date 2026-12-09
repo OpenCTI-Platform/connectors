@@ -2,6 +2,7 @@ FROM python:3.12-alpine
 
 ENV CONNECTOR_TYPE=EXTERNAL_IMPORT
 
+COPY requirements.txt /opt/opencti-connector-dark-web-informer/requirements.txt
 COPY src /opt/opencti-connector-dark-web-informer
 
 RUN apk --no-cache upgrade && \

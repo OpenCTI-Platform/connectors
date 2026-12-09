@@ -30,7 +30,7 @@ ENV CONNECTOR_TYPE=INTERNAL_EXPORT_FILE \
 # immutable, so installing ``git`` in one ``RUN`` and purging it in a later
 # ``RUN`` would still ship the ``git`` binaries in the published image.
 WORKDIR /opt/opencti-connector-export-file-ods
-COPY src/requirements.txt /opt/opencti-connector-export-file-ods/requirements.txt
+COPY requirements.txt /opt/opencti-connector-export-file-ods/requirements.txt
 
 # ``git`` is required because the rolling/prerelease image build rewrites
 # the ``pycti==<version>`` line in ``requirements.txt`` to a

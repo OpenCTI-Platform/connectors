@@ -5,6 +5,7 @@ RUN apk --no-cache upgrade && \
     apk --no-cache add git build-base libffi-dev libxml2-dev libxslt-dev
 
 # Copy the connector files
+COPY requirements.txt /opt/connector/requirements.txt
 COPY src /opt/connector
 WORKDIR /opt/connector
 

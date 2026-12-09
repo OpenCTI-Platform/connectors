@@ -1,6 +1,7 @@
 FROM python:3.12-alpine
 
 # Copy the connector
+COPY requirements.txt /opt/opencti-connector-crtsh/requirements.txt
 COPY src /opt/opencti-connector-crtsh
 
 # Install Python modules
