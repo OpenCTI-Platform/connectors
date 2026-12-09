@@ -177,7 +177,7 @@ Rules for every object:
   bundle holds `bundle_header([...])` (the shared identity and the definitions
   of the extensions used) once: a step adding an extension the bundle does not
   hold yet adds its definition, never a second copy of the identity or of a
-  definition (compare ids).
+  definition (adding them to the step's `MemoryStore` handles it, see below).
 - **Same behavior on bad data as the connector**: a value it skips is skipped,
   a value it logs and ignores is ignored; a step whose failure the connector
   tolerates (it catches, logs and continues) is `NICE_TO_HAVE`.
@@ -192,6 +192,39 @@ and so is every `Bundle` holding one; nothing else is custom. A step finds the
 main object in the bundle by its type, reads its `x_temporary_*` values, adds
 its objects and returns a new `Bundle` holding the previous objects plus its
 own. **Never remove** the `x_temporary_*` properties: the connector does.
+
+**Work on the bundle through a `stix2.MemoryStore`, not loops.** Never loop
+over `bundle.objects` to find, deduplicate or merge objects: load the bundle
+in a store and use its queries.
+
+```python
+from stix2 import Bundle, Filter, MemoryStore
+
+def convert(self, bundle: Bundle) -> Bundle:
+    store = MemoryStore(bundle, allow_custom=True)          # x_temporary_* kept
+    main = store.query([Filter("type", "=", "intrusion-set")])[0]
+    known = store.query([Filter("type", "=", "location"), Filter("country", "=", "US")])
+    targeted = store.related_to(main, relationship_type="targets", source_only=True)
+    store.add(bundle_header([ALIASES]))                     # no duplicate: keyed by id
+    store.add([location, relationship])
+    return Bundle(store.query(), allow_custom=True)
+```
+
+- Find objects with `store.query([Filter(...)])` (type, any property,
+  `contains` on lists) and `store.get(id)`; follow the graph with
+  `store.relationships(obj, relationship_type, source_only=True)` and
+  `store.related_to(...)`.
+- Reuse an object the bundle already holds (the same country from two
+  steps) by querying for it before building it.
+- The store deduplicates **by id only**: re-adding the header or an object
+  already there is harmless, but a relationship built again gets a new id and
+  is stored twice. Before creating a relationship, check
+  `store.relationships(...)` for one with the same type, source and target.
+- `query()` returns **every version** of an object: a step only adds new
+  objects, it never adds a new version of one the bundle holds
+  (`new_version`), or the bundle would carry both.
+- Loops stay fine for what is not a bundle lookup: walking the native values
+  read from an `x_temporary_*` property, building the objects of a list.
 
 Write `transform_chain` in `provider.py` and nothing else there. Add
 `stix2-validator` to the `dev` dependency group of `pyproject.toml` (`uv sync`
