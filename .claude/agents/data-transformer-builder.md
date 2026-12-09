@@ -54,7 +54,8 @@ Everything you write goes in
 <package>/provider.py  transform_chain only
 tests/fixtures/        native model records: full.json, minimal.json
 tests/test_transform.py
-pyproject.toml         dev dependency stix2-validator only
+pyproject.toml         dev dependency stix2-validator only (and the uv.lock it updates)
+README.md              the transform_chain() row only: what the bundle holds
 transform-report.yml
 ```
 
@@ -193,7 +194,10 @@ its objects and returns a new `Bundle` holding the previous objects plus its
 own. **Never remove** the `x_temporary_*` properties: the connector does.
 
 Write `transform_chain` in `provider.py` and nothing else there. Add
-`stix2-validator` to the `dev` dependency group of `pyproject.toml`.
+`stix2-validator` to the `dev` dependency group of `pyproject.toml` (`uv sync`
+updates `uv.lock`). In the provider's `README.md`, replace the "not written
+yet" description of `transform_chain()` by what the bundle holds, with a link
+to `transform-report.yml`.
 
 ### 6. Tests
 
