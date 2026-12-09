@@ -1,17 +1,22 @@
 """Bundle steps: the context of the intrusion set (actor/builder.py:325 build).
 
-Each step finds the intrusion set in the bundle, reads its ``x_temporary_*``
-values, and returns a new bundle with the previous objects plus its own. The
-objects it builds take the intrusion set's ``created`` and ``modified``.
+Each step loads the bundle in a ``stix2.MemoryStore``, finds the intrusion set
+and reads its ``x_temporary_*`` values, adds its objects to the store, and
+returns the store's objects as a new bundle. The objects it builds take the
+intrusion set's ``created`` and ``modified``.
+
+The store deduplicates by id only: an object found in the bundle is reused
+(queried before being built), and a relationship is added only when the store
+holds none of the same type between the same objects.
 """
 
 import re
 from collections.abc import Iterable
 from typing import Any, ClassVar
 
-from shared.stix_extensions import ALIASES, AliasesExtension, SharedExtension, bundle_header
+from shared.stix_extensions import ALIASES, AliasesExtension, bundle_header
 from shared.transformer import BundleTransformer, Criticality
-from stix2 import Bundle
+from stix2 import Bundle, Filter, MemoryStore
 from stix2.v21 import AttackPattern, ExternalReference, Identity, Location, Malware, Relationship
 from stix2.v21.vocab import INDUSTRY_SECTOR, REGION
 
@@ -25,7 +30,6 @@ from crowdstrike_actor.transform.initial import (
 )
 
 INTRUSION_SET = "intrusion-set"
-TEMPORARY_PREFIX = "x_temporary_"
 
 
 def _vocabulary_value(vocabulary: Iterable[str], *candidates: str | None) -> str | None:
@@ -39,53 +43,51 @@ def _vocabulary_value(vocabulary: Iterable[str], *candidates: str | None) -> str
     return None
 
 
-def _main_object(bundle: Bundle) -> Any:
-    for obj in bundle.objects:
-        if obj["type"] == INTRUSION_SET:
-            return obj
-    raise ValueError("The bundle holds no intrusion set")
+def _store(bundle: Bundle) -> MemoryStore:
+    """The bundle's objects in a store; ``x_temporary_*`` properties are kept."""
+    return MemoryStore(bundle, allow_custom=True)
 
 
-def _is_custom(obj: Any) -> bool:
-    return any(key.startswith(TEMPORARY_PREFIX) for key in obj)
+def _main_object(store: MemoryStore) -> Any:
+    found = store.query([Filter("type", "=", INTRUSION_SET)])
+    if not found:
+        raise ValueError("The bundle holds no intrusion set")
+    return found[0]
 
 
-def _header_objects(bundle: Bundle, extensions: Iterable[SharedExtension]) -> list[Any]:
-    """The shared identity and extension definitions the bundle does not hold yet."""
-    held = {obj["id"] for obj in bundle.objects}
-    return [obj for obj in bundle_header(extensions) if obj["id"] not in held]
+def _bundle(store: MemoryStore) -> Bundle:
+    """The store's objects as a bundle, the intrusion set's ``x_temporary_*`` included."""
+    return Bundle(objects=store.query(), allow_custom=True)
 
 
-def _extended(bundle: Bundle, objects: list[Any], extensions: Iterable[SharedExtension] = ()) -> Bundle:
-    """A new bundle: the previous objects, then the missing header, then ``objects``."""
-    if not objects:
-        return bundle
-    previous = list(bundle.objects)
-    everything = [*previous, *_header_objects(bundle, extensions), *objects]
-    return Bundle(objects=everything, allow_custom=any(_is_custom(obj) for obj in previous))
-
-
-def _relationship(
+def _link(
+    store: MemoryStore,
     relationship_type: str,
     source: Any,
     target: Any,
     dates: Any,
     with_activity: bool = False,
-) -> Relationship:
-    """A relationship dated like the intrusion set ``dates`` (utils:716)."""
+) -> None:
+    """Add a relationship dated like the intrusion set ``dates`` (utils:716),
+    unless the store holds one of this type from ``source`` to ``target``."""
+    existing = store.relationships(source, relationship_type, source_only=True)
+    if any(relationship["target_ref"] == target["id"] for relationship in existing):
+        return
     times: dict[str, Any] = {}
     if with_activity:
         times = {
             "start_time": dates.get("first_seen"),
             "stop_time": dates.get("last_seen"),
         }
-    return Relationship(
-        relationship_type=relationship_type,
-        source_ref=source["id"],
-        target_ref=target["id"],
-        created=dates["created"],
-        modified=dates["modified"],
-        **{key: value for key, value in times.items() if value is not None},
+    store.add(
+        Relationship(
+            relationship_type=relationship_type,
+            source_ref=source["id"],
+            target_ref=target["id"],
+            created=dates["created"],
+            modified=dates["modified"],
+            **{key: value for key, value in times.items() if value is not None},
+        )
     )
 
 
@@ -97,60 +99,49 @@ class _LocationsStep(BundleTransformer):
     with_activity: ClassVar[bool]
 
     def convert(self, bundle: Bundle) -> Bundle:
-        intrusion_set = _main_object(bundle)
-        entities = intrusion_set.get(self.source) or []
-        existing = {
-            _location_key(obj): obj for obj in bundle.objects if obj["type"] == "location"
-        }
-        added: list[Any] = []
-        relationships: list[Any] = []
-        for entity in entities:
+        store = _store(bundle)
+        intrusion_set = _main_object(store)
+        for entity in intrusion_set.get(self.source) or []:
             slug, value = entity.get("slug"), entity.get("value")
             if slug is None or value is None or slug == "unknown":
                 continue
-            location = _location(slug, value)
-            key = _location_key(location)
-            if key in existing:
-                location = existing[key]
-            else:
-                location = _dated(location, intrusion_set)
-                existing[key] = location
-                added.append(location)
-            relationships.append(
-                _relationship(
-                    self.relationship_type, intrusion_set, location, intrusion_set, self.with_activity
-                )
+            location = _find_or_add_location(store, slug, value, intrusion_set)
+            _link(
+                store, self.relationship_type, intrusion_set, location, intrusion_set, self.with_activity
             )
-        extensions = [ALIASES] if any("extensions" in obj for obj in added) else []
-        return _extended(bundle, [*added, *_unique(relationships)], extensions)
+        return _bundle(store)
 
 
-def _location(slug: str, value: str) -> dict[str, Any]:
-    """Properties of a region (slug longer than 2) or a country (utils:669, 688)."""
+def _find_or_add_location(store: MemoryStore, slug: str, value: str, intrusion_set: Any) -> Any:
+    """The location of a region (slug longer than 2) or a country (utils:669,
+    688): the one the store holds already, else a new one."""
     if len(slug) > 2:
         region = _vocabulary_value(REGION, slug, value) or slug
-        return {"name": value, "region": region}
-    code = slug.upper()
-    return {"name": value, "country": code, "extensions": {ALIASES.id: AliasesExtension(aliases=[code])}}
-
-
-def _location_key(location: Any) -> tuple[str, str, str]:
-    return (location["name"], location.get("region") or "", location.get("country") or "")
-
-
-def _dated(properties: dict[str, Any], intrusion_set: Any) -> Location:
-    return Location(created=intrusion_set["created"], modified=intrusion_set["modified"], **properties)
-
-
-def _unique(relationships: list[Any]) -> list[Any]:
-    """One relationship per target: a location listed twice is linked once."""
-    seen: set[str] = set()
-    unique = []
-    for relationship in relationships:
-        if relationship["target_ref"] not in seen:
-            seen.add(relationship["target_ref"])
-            unique.append(relationship)
-    return unique
+        properties: dict[str, Any] = {"name": value, "region": region}
+    else:
+        code = slug.upper()
+        properties = {
+            "name": value,
+            "country": code,
+            "extensions": {ALIASES.id: AliasesExtension(aliases=[code])},
+        }
+    key = "region" if "region" in properties else "country"
+    found = store.query(
+        [
+            Filter("type", "=", "location"),
+            Filter("name", "=", value),
+            Filter(key, "=", properties[key]),
+        ]
+    )
+    if found:
+        return found[0]
+    location = Location(
+        created=intrusion_set["created"], modified=intrusion_set["modified"], **properties
+    )
+    if key == "country":
+        store.add(bundle_header([ALIASES]))
+    store.add(location)
+    return location
 
 
 class AddOriginLocations(_LocationsStep):
@@ -173,10 +164,9 @@ class AddTargetedSectors(BundleTransformer):
     """``target_industries`` -> sectors the intrusion set ``targets`` (builder.py:236)."""
 
     def convert(self, bundle: Bundle) -> Bundle:
-        intrusion_set = _main_object(bundle)
-        names = list(dict.fromkeys(intrusion_set.get(TARGET_INDUSTRIES) or []))
-        objects: list[Any] = []
-        for name in names:
+        store = _store(bundle)
+        intrusion_set = _main_object(store)
+        for name in dict.fromkeys(intrusion_set.get(TARGET_INDUSTRIES) or []):
             sector = _vocabulary_value(INDUSTRY_SECTOR, name)
             identity = Identity(
                 name=name,
@@ -185,9 +175,9 @@ class AddTargetedSectors(BundleTransformer):
                 created=intrusion_set["created"],
                 modified=intrusion_set["modified"],
             )
-            objects.append(identity)
-            objects.append(_relationship("targets", intrusion_set, identity, intrusion_set, True))
-        return _extended(bundle, objects)
+            store.add(identity)
+            _link(store, "targets", intrusion_set, identity, intrusion_set, True)
+        return _bundle(store)
 
 
 def technique_ids(ttp_ids: Iterable[Any]) -> list[str]:
@@ -206,8 +196,8 @@ class AddAttackPatterns(BundleTransformer):
     """ATT&CK techniques -> attack patterns the intrusion set ``uses`` (importer.py:278)."""
 
     def convert(self, bundle: Bundle) -> Bundle:
-        intrusion_set = _main_object(bundle)
-        objects: list[Any] = []
+        store = _store(bundle)
+        intrusion_set = _main_object(store)
         for technique_id in technique_ids(intrusion_set.get(TTP_IDS) or []):
             attack_pattern = AttackPattern(
                 name=technique_id,
@@ -217,9 +207,9 @@ class AddAttackPatterns(BundleTransformer):
                 created=intrusion_set["created"],
                 modified=intrusion_set["modified"],
             )
-            objects.append(attack_pattern)
-            objects.append(_relationship("uses", intrusion_set, attack_pattern, intrusion_set, True))
-        return _extended(bundle, objects)
+            store.add(attack_pattern)
+            _link(store, "uses", intrusion_set, attack_pattern, intrusion_set, True)
+        return _bundle(store)
 
 
 class AddMalware(BundleTransformer):
@@ -230,7 +220,8 @@ class AddMalware(BundleTransformer):
     criticality = Criticality.NICE_TO_HAVE
 
     def convert(self, bundle: Bundle) -> Bundle:
-        intrusion_set = _main_object(bundle)
+        store = _store(bundle)
+        intrusion_set = _main_object(store)
         uses = list(intrusion_set.get(USES_THREATS) or [])
         develops = list(intrusion_set.get(DEVELOPS_THREATS) or [])
         malware: dict[str, Any] = {}
@@ -241,11 +232,9 @@ class AddMalware(BundleTransformer):
                 created=intrusion_set["created"],
                 modified=intrusion_set["modified"],
             )
-        relationships = [
-            _relationship("uses", intrusion_set, malware[family], intrusion_set, True)
-            for family in uses
-        ] + [
-            _relationship("authored-by", malware[family], intrusion_set, intrusion_set)
-            for family in develops
-        ]
-        return _extended(bundle, [*malware.values(), *relationships])
+        store.add(list(malware.values()))
+        for family in uses:
+            _link(store, "uses", intrusion_set, malware[family], intrusion_set, True)
+        for family in develops:
+            _link(store, "authored-by", malware[family], intrusion_set, intrusion_set)
+        return _bundle(store)
