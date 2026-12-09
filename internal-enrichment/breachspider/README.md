@@ -31,7 +31,7 @@ required; a free 14-day trial key is available at https://breachspider.com/devel
 ### Requirements
 
 - Python >= 3.11
-- OpenCTI Platform >= 6.8.13
+- OpenCTI Platform >= 6.8.12
 - [`pycti`](https://pypi.org/project/pycti/) library matching your OpenCTI version
 - [`connectors-sdk`](https://github.com/OpenCTI-Platform/connectors.git@master#subdirectory=connectors-sdk) library matching your OpenCTI version
 - A BreachSpider API key
@@ -48,7 +48,7 @@ For more information regarding variables, please refer to [OpenCTI's documentati
 ### Docker Deployment
 
 Before building the Docker container, you need to set the version of pycti in `requirements.txt` equal to whatever
-version of OpenCTI you're running. Example, `pycti==6.8.13`. If you don't, it will take the latest version, but
+version of OpenCTI you're running. Example, `pycti==6.8.12`. If you don't, it will take the latest version, but
 sometimes the OpenCTI SDK fails to initialize.
 
 Build a Docker Image using the provided `Dockerfile`.

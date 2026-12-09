@@ -137,3 +137,113 @@ def test_nothing_sent_when_no_cve_is_confirmed(processor, software_message):
 
 def test_transform_without_data_returns_nothing(processor, software_message):
     assert processor.transform(None, software_message) == []
+
+
+# ---- review fixes: markings, severity, ranges, note ids -------------------------------------------------------------
+
+
+def _marked_message(message, marking_ids):
+    data = message.model_dump()
+    data["stix_entity"] = {**data["stix_entity"], "object_marking_refs": marking_ids}
+    return type(message).model_validate(data)
+
+
+AMBER = "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82"
+PAP = "marking-definition--00000000-0000-4000-8000-000000000001"
+
+
+def test_subject_objects_keep_the_software_markings(processor, software_message):
+    message = _marked_message(software_message, [AMBER, PAP])
+    objs = processor.transform(_result(needs_review=True), message)
+    [rel] = [o for o in objs if isinstance(o, Relationship)]
+    [note] = [o for o in objs if isinstance(o, Note)]
+    assert [m.id for m in rel.markings] == [AMBER, PAP]
+    assert [m.id for m in note.markings] == [AMBER, PAP]
+    assert rel.to_stix2_object()["object_marking_refs"] == [AMBER, PAP]
+    # The CVE record itself is public data and stays CLEAR.
+    [vuln] = [o for o in objs if isinstance(o, Vulnerability)]
+    assert [m.level for m in vuln.markings] == ["clear"]
+
+
+def test_unresolved_note_keeps_the_software_markings(processor, software_message):
+    message = _marked_message(software_message, [AMBER])
+    objs = processor.transform(
+        _result(resolution={"status": "unresolved"}, cves=[]), message
+    )
+    [note] = [o for o in objs if isinstance(o, Note)]
+    assert [m.id for m in note.markings] == [AMBER]
+
+
+def test_unmarked_software_gives_clear(processor, software_message):
+    objs = processor.transform(_result(), software_message)
+    [rel] = [o for o in objs if isinstance(o, Relationship)]
+    assert [m.level for m in rel.markings] == ["clear"]
+
+
+@pytest.mark.parametrize(
+    "severity,expected",
+    [("Unknown", "Unknown"), ("UNKNOWN", "Unknown"), ("high", "HIGH"), ("weird", None)],
+)
+def test_severity_by_name_never_fails(processor, software_message, severity, expected):
+    raw = _result()
+    raw.cves[0].scoring.cvss.severity = severity
+    objs = processor.transform(raw, software_message)
+    [vuln] = [o for o in objs if isinstance(o, Vulnerability)]
+    assert vuln.cvss_v3_base_severity == expected
+
+
+def test_one_bad_finding_does_not_discard_the_others(
+    connector_settings, software_message
+):
+    processor = _processor(_with(connector_settings, include_unconfirmed=True))
+    original = processor._vulnerability
+
+    def flaky(f):
+        if f.cve_id == "CVE-2020-0001":
+            raise ValueError("bad")
+        return original(f)
+
+    processor._vulnerability = flaky
+    objs = processor.transform(_result(), software_message)
+    assert [o.name for o in objs if isinstance(o, Vulnerability)] == ["CVE-2024-9137"]
+
+
+def test_relationship_always_shows_the_structured_range(processor, software_message):
+    raw = _result()
+    raw.cves[0].applicability_reason = None
+    raw.cves[0].affected_range.version_end_inclusive = False
+    objs = processor.transform(raw, software_message)
+    [rel] = [o for o in objs if isinstance(o, Relationship)]
+    assert (
+        "Affected versions: from 1.0 (inclusive) up to 3.11 (exclusive)."
+        in rel.description
+    )
+
+
+def test_review_notes_are_distinct_per_software(processor, software_message):
+    other = _marked_message(software_message, [])
+    data = other.model_dump()
+    data["stix_entity"] = {
+        **data["stix_entity"],
+        "id": "software--11111111-1111-4111-8111-111111111111",
+    }
+    other = type(software_message).model_validate(data)
+    unresolved = dict(resolution={"status": "unresolved"}, cves=[])
+    [n1] = [
+        o
+        for o in processor.transform(_result(**unresolved), software_message)
+        if isinstance(o, Note)
+    ]
+    [n2] = [
+        o
+        for o in processor.transform(_result(**unresolved), other)
+        if isinstance(o, Note)
+    ]
+    assert n1.id != n2.id
+    # Deterministic: the same Software gives the same note id.
+    [n1b] = [
+        o
+        for o in processor.transform(_result(**unresolved), software_message)
+        if isinstance(o, Note)
+    ]
+    assert n1.id == n1b.id
