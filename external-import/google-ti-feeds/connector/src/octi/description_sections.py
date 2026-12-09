@@ -1,9 +1,8 @@
-"""Keep the text other sources put in the IOC descriptions this connector sets.
+"""Keep the text other sources put in the descriptions this connector sets.
 
 An ingested description replaces the stored one, so the GTI text goes under its
 own heading and the rest of the stored description is sent back unchanged.
-Only indicators and observables are merged: GTI is the source of the other
-entities it describes.
+Reports and notes are left as built: only GTI creates them.
 """
 
 import json
@@ -16,14 +15,23 @@ if TYPE_CHECKING:
 SECTION_HEADING = "### Google Threat Intelligence"
 # standard_id values per lookup query
 LOOKUP_BATCH = 500
-# STIX type -> description property; SCOs hold it as x_opencti_description
-DESCRIPTION_KEYS = {
-    "indicator": "description",
-    "ipv4-addr": "x_opencti_description",
-    "ipv6-addr": "x_opencti_description",
-    "domain-name": "x_opencti_description",
-    "url": "x_opencti_description",
-    "file": "x_opencti_description",
+# STIX type -> (OpenCTIApiClient entity attribute, description property)
+_OBSERVABLE = ("stix_cyber_observable", "x_opencti_description")
+DESCRIBED_TYPES = {
+    "indicator": ("indicator", "description"),
+    "ipv4-addr": _OBSERVABLE,
+    "ipv6-addr": _OBSERVABLE,
+    "domain-name": _OBSERVABLE,
+    "url": _OBSERVABLE,
+    "file": _OBSERVABLE,
+    "attack-pattern": ("attack_pattern", "description"),
+    "campaign": ("campaign", "description"),
+    "identity": ("identity", "description"),
+    "intrusion-set": ("intrusion_set", "description"),
+    "location": ("location", "description"),
+    "malware": ("malware", "description"),
+    "tool": ("tool", "description"),
+    "vulnerability": ("vulnerability", "description"),
 }
 
 
@@ -47,8 +55,13 @@ def strip_section(description: str | None) -> str:
 
 
 def merge_section(stored: str | None, body: str) -> str:
-    """Text outside the stored GTI section, then the GTI section with `body`."""
-    other = strip_section(stored)
+    """Text outside the stored GTI section, then the GTI section with `body`.
+
+    Stored paragraphs also found in `body` are dropped: descriptions written
+    before the heading existed hold GTI's own text unheaded.
+    """
+    ours = set(_paragraphs(body))
+    other = "\n\n".join(p for p in _paragraphs(strip_section(stored)) if p not in ours)
     section = f"{SECTION_HEADING}\n\n{body}"
     return f"{other}\n\n{section}" if other else section
 
@@ -56,7 +69,7 @@ def merge_section(stored: str | None, body: str) -> str:
 def merge_stored_descriptions(
     api: "OpenCTIApiClient", items: list[Any]
 ) -> list[dict[str, Any]]:
-    """Bundle items as dicts, IOC descriptions merged with those in OpenCTI."""
+    """Bundle items as dicts, descriptions merged with those in OpenCTI."""
     objects = [
         json.loads(item.serialize()) if hasattr(item, "serialize") else item
         for item in items
@@ -64,18 +77,25 @@ def merge_stored_descriptions(
     described = [
         obj
         for obj in objects
-        if isinstance(obj, dict) and obj.get(DESCRIPTION_KEYS.get(obj.get("type"), ""))
+        if isinstance(obj, dict)
+        and obj.get("type") in DESCRIBED_TYPES
+        and obj.get(DESCRIBED_TYPES[obj["type"]][1])
     ]
-    indicators = [obj["id"] for obj in described if obj["type"] == "indicator"]
-    observables = [obj["id"] for obj in described if obj["type"] != "indicator"]
-    stored = {
-        **_lookup(api.indicator, "description", indicators),
-        **_lookup(api.stix_cyber_observable, "x_opencti_description", observables),
-    }
+    ids: dict[tuple[str, str], list[str]] = {}
     for obj in described:
-        key = DESCRIPTION_KEYS[obj["type"]]
-        obj[key] = merge_section(stored.get(obj["id"]), obj[key])
+        ids.setdefault(DESCRIBED_TYPES[obj["type"]], []).append(obj["id"])
+    stored: dict[str, str] = {}
+    for (entity, field), entity_ids in ids.items():
+        stored.update(_lookup(getattr(api, entity), field, entity_ids))
+    for obj in described:
+        field = DESCRIBED_TYPES[obj["type"]][1]
+        obj[field] = merge_section(stored.get(obj["id"]), obj[field])
     return objects
+
+
+def _paragraphs(text: str) -> list[str]:
+    """Non-empty blank-line separated blocks, stripped."""
+    return [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
 
 
 def _lookup(entity_api: Any, field: str, ids: list[str]) -> dict[str, str]:

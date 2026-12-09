@@ -72,15 +72,39 @@ def test_merge_stored_descriptions_merges_observables_and_indicators() -> None:
     assert filters["filters"][0]["values"] == [domain.id]
 
 
-def test_merge_stored_descriptions_skips_undescribed_and_other_types() -> None:
-    malware = stix2.Malware(name="Emotet", is_family=True, description="GTI text.")
+def test_merge_stored_descriptions_skips_undescribed_and_gti_only_types() -> None:
+    report = stix2.Report(
+        name="GTI report",
+        published="2026-12-01T00:00:00Z",
+        object_refs=["malware--d8d6e3b2-2b4a-4b0e-9a3b-0d1c8a5f7e21"],
+        description="GTI summary.",
+    )
     api = _api()
 
-    merged = merge_stored_descriptions(api, [_domain(), malware])
+    merged = merge_stored_descriptions(api, [_domain(), report])
 
-    assert merged[1]["description"] == "GTI text."
-    api.indicator.list.assert_not_called()
-    api.stix_cyber_observable.list.assert_not_called()
+    assert merged[1]["description"] == "GTI summary."
+    assert not api.mock_calls
+
+
+def test_merge_stored_descriptions_keeps_other_sources_on_shared_entities() -> None:
+    malware = stix2.Malware(name="Emotet", is_family=True, description="GTI text.")
+    api = _api()
+    api.malware.list.return_value = [
+        {"standard_id": malware.id, "description": "MITRE ATT&CK text."}
+    ]
+
+    (merged,) = merge_stored_descriptions(api, [malware])
+
+    assert merged["description"] == f"MITRE ATT&CK text.\n\n{HEADING}\n\nGTI text."
+
+
+def test_merge_section_drops_gti_text_stored_without_heading() -> None:
+    stored = "MITRE ATT&CK text.\n\nGTI text."
+
+    assert merge_section(stored, "GTI text.\n\n**GTI malware details**\n\n- os") == (
+        f"MITRE ATT&CK text.\n\n{HEADING}\n\nGTI text.\n\n**GTI malware details**\n\n- os"
+    )
 
 
 def test_send_bundle_sends_merged_descriptions() -> None:

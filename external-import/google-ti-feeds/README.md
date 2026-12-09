@@ -374,7 +374,7 @@ IOC options apply to the IOCs (files, domains, URLs, IP addresses) imported by a
 | `GTI_IOC_LINK_TO_THREATS` | Link the IOCs of a report or campaign to the intrusion sets and malware of that same report or campaign (and to its campaigns, for reports). See below | `false` | `true` / `false` |
 | `GTI_INTRUSION_SET_LINK_TO_CAPABILITIES` | Link the intrusion sets of a report or campaign to the malware, tools, attack patterns and vulnerabilities of that same report or campaign. See below | `false` | `true` / `false` |
 | `GTI_REPORT_LINK_TO_MENTIONED_THREATS` | Import the threat actors, malware families, campaigns and software toolkits a report links to in its text but GTI does not list in its relationships, and link the report to them with `related-to`. See below | `false` | `true` / `false` |
-| `GTI_EXTENDED_DESCRIPTIONS` | Append the GTI details that have no dedicated OpenCTI field to the descriptions of IOCs, vulnerabilities and malware families. See below. Indicator and observable text from other sources is kept (see below); vulnerability and malware descriptions are replaced, depending on the connector confidence level | `false` | `true` / `false` |
+| `GTI_EXTENDED_DESCRIPTIONS` | Append the GTI details that have no dedicated OpenCTI field to the descriptions of IOCs, vulnerabilities and malware families. See below. Text from other sources in the descriptions is kept (see below) | `false` | `true` / `false` |
 
 Scoring strategies:
 
@@ -442,7 +442,9 @@ Details appended by `GTI_EXTENDED_DESCRIPTIONS`, as Markdown bullet lists after 
 | Vulnerability             | Available mitigations      | `available_mitigation` (workarounds are imported as notes)                                                                                                                                                                       |
 | Malware                   | GTI malware details        | `operating_systems`, `detection_names` (first 10)                                                                                                                                                                                |
 
-Indicator and observable details go under a `### Google Threat Intelligence` heading. Before each bundle is sent, the descriptions already in OpenCTI are read and only that section is replaced, so text from other sources or analysts (for example a `### CSIS` or `### ThreatFox` section) is kept.
+### Descriptions shared with other sources
+
+The GTI description of an indicator, observable, malware, intrusion set, vulnerability, attack pattern, tool, campaign, location or sector goes under a `### Google Threat Intelligence` heading. Before each bundle is sent, the descriptions already in OpenCTI are read and only that section is replaced, so text from other connectors (for example MITRE ATT&CK, or a `### CSIS` or `### ThreatFox` section) and analysts is kept. Stored paragraphs that GTI's own text repeats, such as a GTI description written before the heading existed, are dropped. Report descriptions are set as returned by GTI.
 
 ---
 
