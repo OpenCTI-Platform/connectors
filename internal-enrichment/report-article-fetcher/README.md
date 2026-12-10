@@ -30,6 +30,10 @@ reference).
 3. **Keeps the article body** with [trafilatura](https://trafilatura.readthedocs.io)
    (Apache-2.0): no menus, footers, cookie banners or comments; tables, lists,
    code and links kept.
+   Inline code a Webflow page writes `##term##` in its rich text, turned into
+   highlight spans by an inline script of the page (`/##(.*?)##/g` on
+   `.w-richtext`), is written as inline code, as the browser shows it; the
+   script is dropped. A `##` on a page without that script is content and stays.
    Sponsored ad units the publisher injects inside the article (a paid display
    callout: heading, promo text, call to action) are removed first: they are
    told by the paid-advertising tracking of their links (`utm_medium=paid*` or

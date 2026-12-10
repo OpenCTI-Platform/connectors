@@ -2005,6 +2005,59 @@ def _drop_trailing_promotion(document: lxml.etree._Element, url: str) -> int:
     return dropped
 
 
+# The Webflow inline-code highlight idiom: the server HTML writes a term as
+# "##term##" and an inline script of the page turns every such marker of the
+# rich text elements into a styled span once the page is loaded.
+_HIGHLIGHT_SCRIPT = re.compile(r"/##\(\.\*\?\)##/g")
+_HIGHLIGHT_MARKER = re.compile(r"##(.*?)##", re.DOTALL)
+_RICH_TEXT = "[contains(concat(' ', normalize-space(@class), ' '), ' w-richtext ')]"
+
+
+def _apply_highlight_markers(document: lxml.etree._Element) -> int:
+    """Do what the page's highlight script does in the browser.
+
+    Some Webflow blogs (CloudSEK) write inline code as "##crypto-js##" in
+    the server HTML, and a script replaces /##(.*?)##/g in the inner HTML of
+    each .w-richtext element with a highlight span. Without the script the
+    report kept the raw markers. When the page carries that script, the
+    same replacement is applied here on the inner HTML of each rich text
+    element, as inline <code>, and the result parsed back (a marker that
+    crosses a tag is repaired by the parser, its text kept whole); the
+    script is removed so its own regex is never taken for a marker. A page
+    without the script is left as it is: a "##" there is content.
+    """
+    scripts = [
+        script
+        for script in document.iter("script")
+        if _HIGHLIGHT_SCRIPT.search(script.text or "")
+        and "w-richtext" in (script.text or "")
+    ]
+    if not scripts:
+        return 0
+    for script in scripts:
+        _remove_keeping_tail(script)
+    replaced = 0
+    for element in document.xpath("//*" + _RICH_TEXT):
+        if element.xpath("ancestor::*" + _RICH_TEXT):
+            continue
+        inner = escape(element.text or "", quote=False) + "".join(
+            lxml.html.tostring(child, encoding="unicode") for child in element
+        )
+        rewritten, count = _HIGHLIGHT_MARKER.subn(r"<code>\1</code>", inner)
+        if not count:
+            continue
+        try:
+            fragment = lxml.html.fragment_fromstring(rewritten, create_parent="div")
+        except (lxml.etree.ParserError, ValueError):
+            continue
+        for child in list(element):
+            element.remove(child)
+        element.text = fragment.text
+        element.extend(list(fragment))
+        replaced += count
+    return replaced
+
+
 def _drop_cta_blocks(document: lxml.etree._Element) -> int:
     """Remove the blocks that name themselves a call to action.
 
@@ -3192,6 +3245,10 @@ def _prepare(html: str, url: str = "") -> str:
       scripts move into <template> placeholders): the segments are put in
       page order first, as the browser would, so the article, the footer
       and the cards get their layout back (_reassemble_streamed_segments).
+    - Inline code written "##term##" in the rich text of a Webflow page whose
+      inline script turns the markers into highlight spans in the browser
+      (CloudSEK): the report kept the raw markers. The script's replacement
+      is applied here, as inline <code> (_apply_highlight_markers).
     - Sponsored ad units inside the article (paid display callouts): their
       heading, promo text and call to action are not the article. They are
       removed first (_drop_paid_ads).
@@ -3279,6 +3336,9 @@ def _prepare(html: str, url: str = "") -> str:
     streamed = _reassemble_streamed_segments(document)
     if streamed:
         LOGGER.debug("Put %d streamed segment(s) in place", streamed)
+    highlights = _apply_highlight_markers(document)
+    if highlights:
+        LOGGER.debug("Turned %d '##term##' highlight(s) into code", highlights)
     hidden = _drop_screen_reader_text(document)
     if hidden:
         LOGGER.debug("Dropped %d screen-reader-only element(s)", hidden)
@@ -3299,6 +3359,7 @@ def _prepare(html: str, url: str = "") -> str:
         or bool(unfolded)
         or bool(anchors)
         or bool(emails)
+        or bool(highlights)
     )
     boxes = _drop_cta_blocks(document)
     if boxes:
