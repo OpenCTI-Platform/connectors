@@ -66,7 +66,9 @@ class GoogleDTMConnector:
             import_passwords=self.config.google_dtm.import_passwords,
         )
 
-    def _collect_intelligence(self, since_date) -> tuple[list[Any], Any | None]:
+    def _collect_intelligence(
+        self, since_date, is_first_run=False
+    ) -> tuple[list[Any], Any | None]:
         """
         Collect intelligence from the source and convert into STIX object
         :return: List of STIX objects
@@ -79,6 +81,13 @@ class GoogleDTMConnector:
             alert_type=self.config.google_dtm.alert_type,
             monitor_ids=self.config.google_dtm.monitor_ids,
         )
+
+        # An empty incremental poll is normal: only the first run can point at a typo
+        if is_first_run and self.config.google_dtm.monitor_ids and not dtm_alerts:
+            self.helper.connector_logger.warning(
+                "No alert returned for the configured monitor IDs, check them",
+                {"monitor_ids": self.config.google_dtm.monitor_ids},
+            )
 
         self.helper.connector_logger.info(
             f"Going to convert and ingest {len(dtm_alerts)} alerts"
@@ -110,6 +119,7 @@ class GoogleDTMConnector:
 
         work_id = None
         error_flag = False
+        is_first_run = False
 
         try:
             # Get the current state
@@ -132,6 +142,7 @@ class GoogleDTMConnector:
                 first_fetch_delta = self.config.google_dtm.import_start_date
                 first_fetch_time = datetime.now(timezone.utc) - first_fetch_delta
                 last_alert_date = first_fetch_time.strftime("%Y-%m-%dT%H:%M:%SZ")
+                is_first_run = True
 
             self.helper.connector_logger.info(
                 f"Going to fetch alerts since: {last_alert_date}"
@@ -144,7 +155,7 @@ class GoogleDTMConnector:
 
             # Performing the collection of intelligence
             stix_objects, most_recent_alert = self._collect_intelligence(
-                since_date=last_alert_date
+                since_date=last_alert_date, is_first_run=is_first_run
             )
 
             if len(stix_objects):

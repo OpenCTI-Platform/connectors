@@ -1,5 +1,6 @@
 from unittest.mock import MagicMock
 
+import requests
 from src.google_dtm_connector.client_api import GoogleDTMAPIClient
 
 
@@ -8,6 +9,15 @@ def _response(alerts, next_url=None):
     response.json.return_value = {"alerts": alerts}
     response.links = {"next": {"url": next_url}} if next_url else {}
     return response
+
+
+def _encoded_url(client):
+    call = client.session.get.call_args
+    return (
+        requests.Request("GET", call.args[0], params=call.kwargs["params"])
+        .prepare()
+        .url
+    )
 
 
 def _client(*responses):
@@ -28,10 +38,10 @@ def test_get_dtm_alerts_sends_monitor_ids_with_other_filters():
     )
 
     assert alerts == [{"id": "1"}]
-    params = client.session.get.call_args.kwargs["params"]
-    assert params["monitor_id"] == ["monitorA", "monitorB"]
-    assert params["severity"] == ["high"]
-    assert params["alert_type"] == ["Email"]
+    url = _encoded_url(client)
+    assert "monitor_id=monitorA&monitor_id=monitorB" in url
+    assert "severity=high" in url
+    assert "alert_type=Email" in url
 
 
 def test_get_dtm_alerts_without_monitor_ids_keeps_all_monitors():
@@ -44,7 +54,8 @@ def test_get_dtm_alerts_without_monitor_ids_keeps_all_monitors():
         monitor_ids=[],
     )
 
-    assert client.session.get.call_args.kwargs["params"]["monitor_id"] == []
+    # a bare `monitor_id=` returns no alert on the real API: the param must be absent
+    assert "monitor_id" not in _encoded_url(client)
 
 
 def test_get_dtm_alerts_pagination_follows_next_link():
