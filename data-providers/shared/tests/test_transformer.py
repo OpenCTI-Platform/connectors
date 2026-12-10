@@ -186,3 +186,92 @@ def test_no_header_without_extension() -> None:
     bundle = Transform(IntrusionSets(), [Countries()]).run(Actor("APT"))
 
     assert types(bundle) == ["intrusion-set"]
+
+
+# --- stix2 objects only
+
+
+class NotStix:
+    pass
+
+
+class PlainDicts(ObjectTransformer[Actor, Any]):
+    stix_type = Malware
+
+    def transform(self, item: Actor) -> Mapping[str, Any]:
+        return {name: {"type": "malware", "name": name} for name in item.uses}
+
+
+class NiceToHavePlainDicts(PlainDicts):
+    criticality = Criticality.NICE_TO_HAVE
+
+
+class WrongStixClass(PlainDicts):
+    def transform(self, item: Actor) -> Mapping[str, Any]:
+        return {name: Location(country="FR") for name in item.uses}
+
+
+class PlainDictLink(LinkTransformer[Actor]):
+    def transform(self, item: Actor, objects: StixObjects) -> list[Any]:
+        return [{"type": "relationship"}]
+
+
+@pytest.mark.parametrize("stix_type", [Relationship, NotStix, "location"])
+def test_main_must_be_a_stix2_domain_object_or_observable(stix_type: Any) -> None:
+    class Main(IntrusionSets):
+        pass
+
+    Main.stix_type = stix_type
+
+    with pytest.raises(TypeError, match="main object"):
+        Transform(Main())
+
+
+def test_an_observable_can_be_the_main_object() -> None:
+    from stix2.v21 import IPv4Address
+
+    class Address(ObjectTransformer[Actor, IPv4Address]):
+        stix_type = IPv4Address
+
+        def transform(self, item: Actor) -> Mapping[str, IPv4Address]:
+            return {item.name: IPv4Address(value="198.51.100.1")}
+
+    assert types(Transform(Address()).run(Actor("APT"))) == ["ipv4-addr"]
+
+
+@pytest.mark.parametrize("stix_type", [Relationship, NotStix])
+def test_object_transformers_build_stix2_objects_other_than_relationships(stix_type: Any) -> None:
+    class Objects(Malwares):
+        pass
+
+    Objects.stix_type = stix_type
+
+    with pytest.raises(TypeError, match="stix_type"):
+        Transform(IntrusionSets(), [Objects()])
+
+
+def test_a_plain_dict_from_a_compulsory_transformer_fails_the_element() -> None:
+    with pytest.raises(TransformError) as raised:
+        Transform(IntrusionSets(), [PlainDicts()]).run(Actor("APT", uses=["X"]))
+
+    assert "not Malware" in str(raised.value.__cause__)
+
+
+def test_a_plain_dict_from_a_nice_to_have_transformer_is_skipped() -> None:
+    bundle = Transform(IntrusionSets(), [NiceToHavePlainDicts()]).run(Actor("APT", uses=["X"]))
+
+    assert types(bundle) == ["intrusion-set"]
+
+
+def test_an_object_of_another_stix_type_fails_the_element() -> None:
+    with pytest.raises(TransformError) as raised:
+        Transform(IntrusionSets(), [WrongStixClass()]).run(Actor("APT", uses=["X"]))
+
+    assert "returned Location, not Malware" in str(raised.value.__cause__)
+
+
+def test_a_link_rule_must_return_relationships() -> None:
+    with pytest.raises(TransformError) as raised:
+        Transform(IntrusionSets(), links=[PlainDictLink()]).run(Actor("APT"))
+
+    assert "instead of a Relationship" in str(raised.value.__cause__)

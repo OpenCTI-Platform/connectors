@@ -79,12 +79,13 @@ Its transform runs in two phases
 native model directly. First the objects: the main object, then one object
 transformer per other STIX type, each returning its objects keyed by their
 native key (family name, country slug...). Then the relationships: one link
-rule per pair of object types, looking objects up by native key. Each part is
-compulsory or nice-to-have:
+rule per pair of object types, looking objects up by native key. Every object
+is a `stix2.v21` object (the main one a domain object or an observable), which
+`Transform` checks at run time. Each part is compulsory or nice-to-have:
 
 ```python
-class ObjectTransformer(ABC, Generic[NativeDataModel, StixObject]):
-    stix_type: ClassVar[type]
+class ObjectTransformer(ABC, Generic[NativeDataModel, StixObject]):  # a stix2.v21 class
+    stix_type: ClassVar[type[_STIXBase21]]
     criticality: ClassVar[Criticality] = Criticality.COMPULSORY
 
     @abstractmethod
