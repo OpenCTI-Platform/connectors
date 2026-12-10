@@ -3,7 +3,6 @@
 import logging
 from typing import ClassVar
 
-from shared.stix_extensions import INDICATOR_DETECTION, IndicatorDetectionExtension
 from shared.transformer import Criticality, StixObjectCreator
 from stix2 import EqualityComparisonExpression, ObjectPath, ObservationExpression, StringConstant
 from stix2.v21 import Indicator, KillChainPhase
@@ -54,9 +53,6 @@ class IndicatorCreator(StixObjectCreator[CrowdStrikeIndicator, Indicator]):
             indicator_types=indicator_types(item) or None,
             kill_chain_phases=self.kill_chain_phases(item) or None,
             labels=indicator_labels(item) or None,
-            extensions={
-                INDICATOR_DETECTION.id: IndicatorDetectionExtension(main_observable_type=stix_type)
-            },
         )
         return [indicator]
 
