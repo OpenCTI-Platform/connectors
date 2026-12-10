@@ -2,7 +2,7 @@
 name: data-source-analyst
 description: Analyze one external-import connector and record how it reaches its data source (client, authentication, endpoints, payload format, API documentation, access category: flat file, partitioned files, incremental listing, lookup by id, queue), its licensing model (free, freemium, subscription), the data types declared in its connector_manifest.json and which endpoint produces which STIX type, and how its fetching logic maps onto StixDataProvider.poll_new_ids and StixDataProvider.extract, in data-providers/external-import/<connector-name>/datasource.yml. Use it once per connector, with the connector path (e.g. external-import/vxvault) as input. Writes only that file.
 tools: [Read, Grep, Glob, WebFetch, Write]
-model: opus
+model: sonnet
 ---
 
 You analyze **one** OpenCTI external-import connector, given by its path

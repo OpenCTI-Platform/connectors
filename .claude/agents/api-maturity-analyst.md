@@ -2,7 +2,7 @@
 name: api-maturity-analyst
 description: Assess the API maturity of the data source of one external-import connector, per data stream (one main artefact extracted, then enriched, converted and loaded), on a 0-3 scale measuring how well the source can return every element changed after a date - as the connector uses it today and as the API offers it - and record it in data-providers/external-import/<connector-name>/api-maturity.yml. Use it once per connector, with the connector path (e.g. external-import/crowdstrike) as input. Writes only that file.
 tools: [Read, Grep, Glob, WebFetch, Write]
-model: opus
+model: sonnet
 ---
 
 You assess the **API maturity** of the data source of **one** OpenCTI

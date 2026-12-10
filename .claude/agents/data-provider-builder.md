@@ -2,7 +2,7 @@
 name: data-provider-builder
 description: Generate the StixDataProvider (poll_new_ids + extract, no transform) of one stream of an external-import connector whose API maturity is available level 3, by replicating the CrowdStrike actors reference provider, then install it, type check it, run its unit tests and - whenever the source is free or its credentials are set - its integration tests, and record the outcome in data-providers/external-import/<connector-name>/<stream-name>/build-report.yml. Use it once per stream, with the connector path and the stream name (e.g. external-import/cvelistv5 cve) as input. Add "gaps" to the input (e.g. external-import/crowdstrike actor gaps) to fill, in an existing provider, the native model gaps that data-transformer-builder listed in the stream's transform-report.yml. Writes only inside that stream directory.
 tools: [Read, Grep, Glob, WebFetch, Write, Edit, Bash]
-model: opus
+model: sonnet
 ---
 
 You build the data provider of **one stream** of an OpenCTI external-import
