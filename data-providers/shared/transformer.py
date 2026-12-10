@@ -9,9 +9,7 @@
    relationships added.
 
 ``StixDataProvider.transform`` runs both and returns one bundle: the created
-objects and the relationships, with no header. Objects reference the shared
-extensions they use by id, without the shared identity nor the extension
-definitions.
+objects and the relationships, with no header and no extension.
 
 Every object is a ``stix2`` STIX 2.1 object. ``stix2`` ships no type
 information, so mypy sees its classes as ``Any``.

@@ -89,8 +89,8 @@ properties, and returns the bundle with the relationships added, usually by
 calling one small link function per pair of object kinds. The native model is
 needed because the objects alone do not say whether a family was used or
 developed, nor whether a country is an origin or a target. The bundle holds
-only the objects and the relationships: no shared identity nor extension
-definition, objects reference the shared extensions they use by id. A creator
+only the objects and the relationships: no header, no shared identity and no
+STIX extension. A creator
 is compulsory or nice-to-have: a compulsory one that raises fails the element
 (`TransformError`), a nice-to-have one is logged and adds nothing, and the link
 functions then find nothing to link.
@@ -164,10 +164,8 @@ provider's API, its output is an industry standard, STIX 2.1. Its transform:
   another service. `created` and `modified` come from the native model when it
   has them; ids are left to `stix2` (the connector rewrites them anyway);
 - builds every object with the **`stix2` library**, never as a dict;
-- outputs **standard STIX 2.1**. What STIX 2.1 cannot express goes into the
-  neutral extensions shared by every provider,
-  [`shared/EXTENSIONS.md`](shared/EXTENSIONS.md); a provider never defines its
-  own;
+- outputs **standard STIX 2.1**, with no extension and no custom property.
+  What STIX 2.1 cannot express is not carried by the bundle;
 - sets **no author, marking nor confidence**: the connector adds them;
 - builds **each object once** per element, even when several native fields
   name it, and each relationship from the native field that states it, with a
@@ -176,7 +174,7 @@ provider's API, its output is an industry standard, STIX 2.1. Its transform:
 Its tests check compliance with
 `shared.stix_compliance.compliance_errors(bundle)`: the bundle passes the
 OASIS validator, holds no relationship of a type STIX does not suggest, and no
-custom property or object other than the shared extensions.
+custom property or object.
 
 ### Single Connector — generic, written once
 
@@ -185,7 +183,7 @@ Everything else belongs to the connector
 
 - loading and validating the settings (connector + provider);
 - scheduling the runs and persisting the cursor between them;
-- OpenCTI-specific post-processing: converting the shared extensions to OpenCTI properties and
+- OpenCTI-specific post-processing: converting the bundle to OpenCTI properties and
   types, author identity, TLP marking, deterministic STIX ids;
 - registering works, sending bundles, logging, metrics, error handling.
 
@@ -252,10 +250,9 @@ integration test is recorded in `build-report.yml`, it does not block.
 
 `data-transformer-builder` then takes a built stream (its required checks
 passed). It reads the connector code building that stream's objects and maps
-each output to standard STIX 2.1, to a shared extension
-([`shared/EXTENSIONS.md`](shared/EXTENSIONS.md)), or leaves it to the
-connector (author, markings, OpenCTI ids); it writes the transform and
-its tests, compliance included. Two loops can send work back:
+each output to standard STIX 2.1, or leaves it to the connector (author,
+markings, OpenCTI ids); it writes the transform and its tests, compliance
+included. Two loops can send work back:
 
 - **Native model gaps.** When the mapping needs data the native model does not
   carry, the transformer writes no code: it lists the gaps in
@@ -264,10 +261,11 @@ its tests, compliance included. Two loops can send work back:
   extends the model and `extract`, and records each gap as filled or not in
   `build-report.yml`. Then run the transformer again; gaps not filled become
   dropped data.
-- **Missing extensions.** Data that neither STIX 2.1 nor a shared extension
-  can carry is dropped and listed in `missing_extensions`. Adding an extension
-  is a change of `shared/`, reviewed by a human; the transformer is then run
-  again.
+- **STIX gaps.** Data standard STIX 2.1 cannot express (an OpenCTI-only
+  property, an observable type STIX does not define) also stops the run: no
+  code, `status: blocked`, each gap listed in `stix_gaps`. It is a decision
+  for the people who own the STIX contract, not for the transformer. Data STIX
+  already carries elsewhere is not a gap: it is listed in `dropped`.
 
 Each provider is a package with its own `pyproject.toml`, tested from its
 directory:
