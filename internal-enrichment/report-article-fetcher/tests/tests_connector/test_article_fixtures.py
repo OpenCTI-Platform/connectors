@@ -44,6 +44,9 @@ PAGES = {
     "how-rl-mapped-a-midnight-blizzard-linked-campaign-from-two-hashes",
     "cloudsek_azure_ad": "https://www.cloudsek.com/blog/"
     "50-000-azure-ad-users-exposed-via-unsecured-api-bevigil-uncovers-critical-flaw",
+    # Webflow rich text with "##term##" inline code and the script that
+    # turns the markers into highlight spans in the browser.
+    "cloudsek_worm": "https://www.cloudsek.com/blog/inside-a-tor-backed-supply-chain-worm",
     "cisa_icsa": "https://www.cisa.gov/news-events/ics-advisories/icsa-26-323-02",
     "cisa_icsa_csaf": "https://www.cisa.gov/news-events/ics-advisories/icsa-26-342-03",
     "checkpoint_artex": "https://research.checkpoint.com/2026/"
@@ -567,6 +570,54 @@ def test_webinar_cta_and_closing_about_section_of_an_eds_page_are_dropped():
     ):
         assert dropped not in article.text
     assert "goldcast" not in article.html
+
+
+def test_webflow_highlight_markers_become_inline_code():
+    stored = _stored("cloudsek_worm")
+    article = _article("cloudsek_worm")
+    assert "##" not in article.html
+    # The text is markdown: its headings open with "##", the markers do not.
+    assert "##" not in re.sub(r"^#+ ", "", article.text, flags=re.MULTILINE)
+    assert "##" not in stored
+    codes = [unescape(code) for code in re.findall(CODE, article.html, re.DOTALL)]
+    for term in ("crypto-js", "preinstall", "AF_ALG", "package.json"):
+        assert term in codes
+    # The marker that crosses a <strong> keeps its text whole.
+    text = re.sub(r"\s+", " ", lxml.html.fromstring(article.html).text_content())
+    assert "crypto-js → crypto-javascri" in text
+    # The script itself never reaches the content.
+    for script in ("DOMContentLoaded", "rt-highlight", "innerHTML"):
+        assert script not in article.html
+        assert script not in article.text
+
+
+def test_literal_hashes_without_the_highlight_script_are_kept():
+    html = (
+        '<html><body><div class="article-rt w-richtext">'
+        "<p>The C2 key is ##abc## and the channel is #ops.</p></div>"
+        "</body></html>"
+    )
+    assert _prepare(html) == html
+
+
+def test_highlight_script_rewrites_only_rich_text_markers():
+    html = (
+        "<html><body>"
+        '<p class="outside">keep ##raw## here</p>'
+        '<div class="article-rt w-richtext"><p>run ##npm i## then '
+        "##<strong>a.js##</strong></p>"
+        '<div class="w-embed w-script"><script>'
+        'document.querySelectorAll(".w-richtext").forEach(r => {'
+        "r.innerHTML = r.innerHTML.replace(/##(.*?)##/g, "
+        "'<span class=\"rt-highlight\">$1</span>');});"
+        "</script></div></div></body></html>"
+    )
+    document = lxml.html.fromstring(_prepare(html))
+    assert document.xpath("//script") == []
+    assert document.xpath("//p[@class='outside']")[0].text == "keep ##raw## here"
+    rich = document.xpath("//div[contains(@class, 'w-richtext')]")[0]
+    assert [code.text_content() for code in rich.iter("code")] == ["npm i", "a.js"]
+    assert "##" not in rich.text_content()
 
 
 def test_hunting_queries_are_code_blocks_without_a_fence():
