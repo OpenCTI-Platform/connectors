@@ -48,6 +48,8 @@ PAGES = {
     "cisa_icsa_csaf": "https://www.cisa.gov/news-events/ics-advisories/icsa-26-342-03",
     "checkpoint_artex": "https://research.checkpoint.com/2026/"
     "hacking-on-autopilot-inside-artex-cybercrime-campaigns/",
+    "zscaler_sections": "https://www.zscaler.com/blogs/security-research/"
+    "middle-east-conflict-fuels-opportunistic-cyber-attacks",
 }
 CODE = r"<code[^>]*>(.*?)</code>"
 
@@ -451,6 +453,24 @@ def test_hidden_subscribe_popup_and_post_date_do_not_lead_the_report():
     assert article.text.rstrip().endswith(
         "Systems in the exposed perimeter should be tested and hardened accordingly."
     )
+
+
+def test_section_anchored_by_a_social_heading_id_is_kept():
+    # Each section is a div whose id is its heading's slug: trafilatura
+    # discards an id holding "social" anywhere, so "Case 4: Fake US Social
+    # Security portal" (id case-4--fake-us-social-security-portal) was lost.
+    html = _article("zscaler_sections").html
+    order = [
+        "Case 3",
+        "Figure 4: StealC delivery flow.",
+        "Case 4: Fake US Social Security portal",
+        "cfgomma[.]com",
+        "PDQConnect",
+        "Case 5",
+    ]
+    positions = [html.find(text) for text in order]
+    assert -1 not in positions, dict(zip(order, positions))
+    assert positions == sorted(positions)
 
 
 def test_hunting_queries_are_code_blocks_without_a_fence():
