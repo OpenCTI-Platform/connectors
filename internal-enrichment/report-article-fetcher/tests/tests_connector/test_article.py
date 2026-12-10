@@ -1209,6 +1209,115 @@ def test_drops_no_bracketed_insert_on_a_page_outside_a_section():
     assert _prepare(html, RSS_REFERENCE["url"]) == html
 
 
+def _streamed_part(part: int) -> str:
+    return "".join(
+        f"<p>Part {part}, paragraph {i} of the report on the ransomware campaign.</p>"
+        for i in range(6)
+    )
+
+
+def _streamed_post(scripts: bool) -> str:
+    # React streaming: the layout holds placeholders (P:x templates and a
+    # B:0 Suspense boundary with its fallback), the content arrives after it
+    # as hidden S:x segments in reverse page order, plus a segment no
+    # placeholder takes (never rendered).
+    calls = (
+        '<script>$RS("S:3","P:3")</script>'
+        '<script>$RS("S:2","P:2")</script>'
+        '<script>$RC("B:0","S:0")</script>'
+        if scripts
+        else ""
+    )
+    return (
+        f"<html><head><title>{NAME}</title></head><body><h1>{NAME}</h1>"
+        "<main><article>"
+        '<!--$?--><template id="B:0"></template><p>Loading...</p><!--/$-->'
+        '<template id="P:2"></template>'
+        '<template id="P:3"></template>'
+        "</article></main>"
+        '<div hidden id="S:9"><p>Our scanner free trial starts today.</p></div>'
+        f'<div hidden id="S:3">{_streamed_part(3)}<p>Closing words of the article.</p></div>'
+        f'<div hidden id="S:2">{_streamed_part(2)}</div>'
+        f'<div hidden id="S:0">{_streamed_part(1)}</div>'
+        f"{calls}</body></html>"
+    )
+
+
+@pytest.mark.parametrize("scripts", [True, False])
+def test_streamed_segments_are_read_in_page_order(scripts):
+    article = extract_article(RSS_REFERENCE["url"], _streamed_post(scripts))
+    lines = [line.strip() for line in article.text.splitlines() if line.strip()]
+    assert lines[0] == "Part 1, paragraph 0 of the report on the ransomware campaign."
+    assert lines[-1] == "Closing words of the article."
+    parts = [int(line.split(",")[0].split()[1]) for line in lines[:-1]]
+    assert parts == sorted(parts) == [1] * 6 + [2] * 6 + [3] * 6
+    for text in (article.text, article.html):
+        assert "Loading..." not in text
+        assert "free trial" not in text
+
+
+def test_streamed_segment_inside_a_segment_is_put_in_place():
+    # A placeholder carried by another segment is filled once that segment
+    # is in place, whatever the order of the calls.
+    html = (
+        f"<html><head><title>{NAME}</title></head><body><main>"
+        '<template id="P:1"></template></main>'
+        f'<div hidden id="S:2">{_streamed_part(2)}</div>'
+        f'<div hidden id="S:1"><article>{_streamed_part(1)}'
+        '<template id="P:2"></template></article></div>'
+        '<script>$RS("S:2","P:2");$RS("S:1","P:1")</script>'
+        "</body></html>"
+    )
+    prepared = lxml.html.fromstring(_prepare(html))
+    assert not prepared.xpath("//template | //div[@hidden]")
+    texts = [p.text for p in prepared.iter("p")]
+    assert texts == [
+        f"Part {part}, paragraph {i} of the report on the ransomware campaign."
+        for part in (1, 2)
+        for i in range(6)
+    ]
+    assert prepared.xpath("//main/article")
+
+
+@pytest.mark.parametrize("scripts", [True, False])
+def test_streamed_table_segments_are_put_in_place(scripts):
+    # In table context the segment is the row group or the row itself, in a
+    # hidden table; its rows (or cells) replace the placeholder of the table
+    # and the emptied hidden table goes.
+    calls = '<script>$RS("S:2","P:2");$RS("S:1","P:1")</script>' if scripts else ""
+    html = (
+        f"<html><head><title>{NAME}</title></head><body><main><table><tbody>"
+        "<tr><th>Field</th><th>Value</th></tr>"
+        '<tr><td>Name</td><template id="P:1"></template></tr>'
+        '<template id="P:2"></template></tbody></table></main>'
+        '<table hidden><tr id="S:1"><td>123.exe</td></tr></table>'
+        '<table hidden><tbody id="S:2"><tr><td>Hash</td><td>be99</td></tr>'
+        "<tr><td>Size</td><td>7.7 MB</td></tr></tbody></table>"
+        f"{calls}</body></html>"
+    )
+    prepared = lxml.html.fromstring(_prepare(html))
+    assert not prepared.xpath("//template | //*[@hidden]")
+    (table,) = prepared.xpath("//table")
+    assert [
+        [cell.text for cell in row.xpath("td | th")] for row in table.xpath(".//tr")
+    ] == [
+        ["Field", "Value"],
+        ["Name", "123.exe"],
+        ["Hash", "be99"],
+        ["Size", "7.7 MB"],
+    ]
+
+
+def test_streamed_segments_without_placeholders_are_left_as_they_are():
+    # The server resolved the boundaries: hidden segments, no template.
+    html = (
+        f"<html><head><title>{NAME}</title></head><body>"
+        f'<div hidden id="S:1"><article>{_streamed_part(1)}</article></div>'
+        "</body></html>"
+    )
+    assert _prepare(html) == html
+
+
 def _banner(href: str, pitch: str = "Introducing our incubator, apply today!") -> str:
     """A clickable announcement banner: the link wraps the block and its button."""
     return (
