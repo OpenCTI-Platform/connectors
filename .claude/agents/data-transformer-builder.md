@@ -232,11 +232,14 @@ function finds each object in the bundle: the STIX properties that identify it
 written several ways, normalize it in one `base.py` function that the creator
 and the link functions both call, and say so in its docstring.
 
-**Relationship types**: keep only relationship types STIX 2.1 suggests for
-their source and target types, or the common ones (`related-to`,
-`derived-from`, `duplicate-of`); the compliance tests fail otherwise
-(validator check 202). A connector relationship of another type is dropped and
-listed in `dropped`, with the connector code building it.
+**Relationship types**: the compliance tests fail on a relationship type STIX
+2.1 does not suggest for its source and target types (validator check 202),
+except the common ones (`related-to`, `derived-from`, `duplicate-of`). When the
+connector builds a relationship of another type (`based-on` from an indicator
+to an observable, `indicates` towards a vulnerability), build it as
+`related-to` with the same source and target instead of dropping it, and list
+it in `dropped` with the connector's type, the connector code building it, and
+the `related-to` that replaces it.
 
 ### 5. Native model gaps
 
