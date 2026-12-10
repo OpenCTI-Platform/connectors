@@ -4,7 +4,6 @@ stream: actor
 eligible: true
 eligibility_reason: "build report checks passed (install, import, type_check, unit_tests)"
 status: done
-main_object: intrusion-set
 connector_code:
   - "src/crowdstrike_feeds_connector/actor/importer.py"
   - "src/crowdstrike_feeds_connector/actor/builder.py"
@@ -54,22 +53,22 @@ dropped:
   - {connector: "utils:619 sector with empty value", reason: "skipped, as the connector does"}
   - {connector: "importer.py:305-314 ttp id not a string, or third part not starting with T", reason: "skipped, as the connector does"}
   - {connector: "duplicate location / relationship to the same target", reason: "the connector's deterministic ids merge them; here each object is built once per actor, and one relationship per native entry"}
-object_transformers:                      # main object first
-  - {name: IntrusionSetTransformer, role: main, stix_type: intrusion-set, key: "actor id", native_fields: [all intrusion set fields]}
-  - {name: LocationsTransformer, stix_type: location, key: slug, native_fields: [origins, target_countries], criticality: compulsory}
-  - {name: SectorsTransformer, stix_type: identity, key: "industry name", native_fields: [target_industries], criticality: compulsory}
-  - {name: AttackPatternsTransformer, stix_type: attack-pattern, key: "technique id", native_fields: [ttp_ids], criticality: compulsory}
-  - {name: MalwareTransformer, stix_type: malware, key: "family name", native_fields: [uses_threats, develops_threats], criticality: nice_to_have}
-links:
-  - {name: LinkLocationsToIntrusionSet, relationships: ["intrusion-set originates-from location", "intrusion-set targets location"], native_fields: [origins, target_countries], criticality: compulsory}
-  - {name: LinkSectorsToIntrusionSet, relationships: ["intrusion-set targets identity"], native_fields: [target_industries], criticality: compulsory}
-  - {name: LinkAttackPatternsToIntrusionSet, relationships: ["intrusion-set uses attack-pattern"], native_fields: [ttp_ids], criticality: compulsory}
-  - {name: LinkMalwareToIntrusionSet, relationships: ["intrusion-set uses malware", "malware authored-by intrusion-set"], native_fields: [uses_threats, develops_threats], criticality: nice_to_have}
+object_creators:
+  - {name: IntrusionSetCreator, stix_type: intrusion-set, native_fields: [all intrusion set fields], criticality: compulsory}
+  - {name: LocationsCreator, stix_type: location, native_fields: [origins, target_countries], criticality: compulsory}
+  - {name: SectorsCreator, stix_type: identity, native_fields: [target_industries], criticality: compulsory}
+  - {name: AttackPatternsCreator, stix_type: attack-pattern, native_fields: [ttp_ids], criticality: compulsory}
+  - {name: MalwareCreator, stix_type: malware, native_fields: [uses_threats, develops_threats], criticality: nice_to_have}
+links:                                    # called by provider.add_relationships
+  - {name: link_locations_to_intrusion_set, relationships: ["intrusion-set originates-from location", "intrusion-set targets location"], native_fields: [origins, target_countries]}
+  - {name: link_sectors_to_intrusion_set, relationships: ["intrusion-set targets identity"], native_fields: [target_industries]}
+  - {name: link_attack_patterns_to_intrusion_set, relationships: ["intrusion-set uses attack-pattern"], native_fields: [ttp_ids]}
+  - {name: link_malware_to_intrusion_set, relationships: ["intrusion-set uses malware", "malware authored-by intrusion-set"], native_fields: [uses_threats, develops_threats]}
 native_model_gaps: []
 checks:
   install:    {result: passed}
   type_check: {result: passed}
-  unit_tests: {result: passed, detail: "78 passed, 2 deselected (integration)"}
+  unit_tests: {result: passed, detail: "80 passed, 2 deselected (integration)"}
 attempts: 1
 open_questions:
   - "The connector does not date its objects (stix2 sets created/modified to now). Here created is created_date (or last_modified_date when absent, or when later than it) and modified is last_modified_date, for the intrusion set and every object built from it."

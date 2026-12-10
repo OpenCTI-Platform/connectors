@@ -3,36 +3,28 @@
 from typing import Any
 
 from shared.stix_extensions import ALIASES, AliasesExtension
-from shared.transformer import ObjectTransformer
+from shared.transformer import StixObjectCreator
 from stix2.v21 import Location
-from stix2.v21.vocab import REGION
 
 from crowdstrike_actor.models import CrowdStrikeActor
-from crowdstrike_actor.transform.base import ActorObjects
+from crowdstrike_actor.transform.base import location_key, location_slugs, record_dates
 
 
-class LocationsTransformer(ActorObjects, ObjectTransformer[CrowdStrikeActor, Location]):
-    """Every location of the actor, origin or target, built once, keyed by its
-    CrowdStrike slug."""
+class LocationsCreator(StixObjectCreator[CrowdStrikeActor, Location]):
+    """Every location of the actor, origin or target, built once per slug."""
 
-    stix_type = Location
-
-    def transform(self, item: CrowdStrikeActor) -> dict[str, Location]:
+    def transform(self, item: CrowdStrikeActor) -> list[Location]:
         locations: dict[str, Location] = {}
         for field in ("origins", "target_countries"):
-            for slug, value in self.location_slugs(item, field):
+            for slug, value in location_slugs(item, field):
                 if slug not in locations:
-                    locations[slug] = Location(**self.record_dates(item), **self._place(slug, value))
-        return locations
+                    locations[slug] = Location(**record_dates(item), **self._place(slug, value))
+        return list(locations.values())
 
     def _place(self, slug: str, value: str) -> dict[str, Any]:
-        """A region when the slug is longer than 2 (utils:669), else a country
-        (utils:688) with its code as alias."""
-        if len(slug) > 2:
-            return {"name": value, "region": self.vocabulary_value(REGION, slug, value) or slug}
-        code = slug.upper()
-        return {
-            "name": value,
-            "country": code,
-            "extensions": {ALIASES.id: AliasesExtension(aliases=[code])},
-        }
+        """A region or a country (with its code as alias), see ``location_key``."""
+        kind, key = location_key(slug, value)
+        place: dict[str, Any] = {"name": value, kind: key}
+        if kind == "country":
+            place["extensions"] = {ALIASES.id: AliasesExtension(aliases=[key])}
+        return place

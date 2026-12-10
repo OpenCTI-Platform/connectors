@@ -1,21 +1,30 @@
 """Intrusion set ``targets`` sectors over its activity (builder.py:236)."""
 
-from shared.transformer import StixObjects
-from stix2.v21 import Identity, Relationship
+from stix2 import Bundle
+from stix2.v21 import Relationship
 
 from crowdstrike_actor.models import CrowdStrikeActor
-from crowdstrike_actor.transform.base import ActorLink
+from crowdstrike_actor.transform.base import (
+    industries,
+    intrusion_set_of,
+    objects_of_type,
+    relationship,
+)
 
 
-class LinkSectorsToIntrusionSet(ActorLink):
-    """``targets`` relationships towards the sectors."""
-
-    def transform(self, item: CrowdStrikeActor, objects: StixObjects) -> list[Relationship]:
-        relationships = []
-        for name in self.industries(item):
-            sector = objects.get(Identity, name)
-            if sector is not None:
-                relationships.append(
-                    self.relationship("targets", objects.main, sector, objects.main, True)
-                )
-        return relationships
+def link_sectors_to_intrusion_set(actor: CrowdStrikeActor, bundle: Bundle) -> list[Relationship]:
+    """``targets`` relationships towards the sectors (identities of class
+    ``class``) named by the actor's industries."""
+    intrusion_set = intrusion_set_of(bundle)
+    if intrusion_set is None:
+        return []
+    sectors = {
+        obj["name"]: obj
+        for obj in objects_of_type(bundle, "identity")
+        if obj.get("identity_class") == "class"
+    }
+    return [
+        relationship("targets", intrusion_set, sectors[name], intrusion_set, True)
+        for name in industries(actor)
+        if name in sectors
+    ]
