@@ -80,10 +80,15 @@ reference).
    domain, that PDF is fetched with the same checks as a page (public addresses
    at every hop, 20 MB at most, `application/pdf` starting with `%PDF` only).
    Only the links of the extracted article count, so the PDFs of the site's
-   menu or footer are never followed; a link whose text names the report wins
-   over another PDF. Its text, read with [pypdf](https://pypdf.readthedocs.io)
-   (BSD-3-Clause), is added after the summary as paragraphs, running headers,
-   footers and page numbers dropped, and the PDF is attached to the report.
+   menu or footer are never followed. The PDF must be presented as the page's
+   own report: its link text names it (download, report, rapport,
+   télécharger) or its file name holds the page's document id (the last path
+   segment, such as `CERTFR-2026-CTI-010`); a PDF linked under a generic
+   heading ("Recommended Practices", "Related", "Resources", "Further
+   reading") never is, and a page with no such PDF follows none. Its text,
+   read with [pypdf](https://pypdf.readthedocs.io) (BSD-3-Clause), is added
+   after the summary as paragraphs, running headers, footers and page numbers
+   dropped, and the PDF is attached to the report.
    Any failure there (too large, not a PDF, no text) keeps the summary alone,
    with a warning saying why; it never fails the enrichment.
 5. **Checks it is the article** (on a landing page, the summary and the report
