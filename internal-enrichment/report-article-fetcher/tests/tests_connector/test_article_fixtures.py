@@ -54,6 +54,8 @@ PAGES = {
     # obfuscation serves them (one wrapped in an email-protection link).
     "zscaler_cfemail": "https://www.zscaler.com/blogs/security-research/"
     "supply-chain-attacks-surge-march-2026",
+    "elastic_deimos": "https://www.elastic.co/security-labs/threat-command/"
+    "going-coast-to-coast-climbing-the-pyramid-with-the-deimos-implant",
 }
 CODE = r"<code[^>]*>(.*?)</code>"
 
@@ -484,6 +486,42 @@ def test_cloudflare_obfuscated_package_versions_are_restored():
     assert "Downgrade to axios@1.14.0 (for 1.x users) or axios@0.30.3" in html
     for version in ("axios@1.14.1", "axios@0.30.4", "plain-crypto-js@4.2.1"):
         assert version in html
+
+
+def _section(html: str, heading: str, end: str) -> str:
+    start = html.find(heading)
+    assert start != -1, heading
+    stop = html.find(end, start + len(heading))
+    assert stop != -1, end
+    return html[start:stop]
+
+
+def test_link_only_lists_of_the_article_and_their_headings_are_kept():
+    # trafilatura prunes a list made of links whatever the focus: the 10
+    # reference URLs, and the ATT&CK tactic and technique lists with the h3
+    # headings that only introduced them, were lost.
+    html = _article("elastic_deimos").html
+    references = _section(html, "<h2>References</h2>", "<h2>Indicators</h2>")
+    assert len(re.findall(r"<li>", references)) == 10
+    for url in (
+        "https://redcanary.com/blog/yellow-cockatoo",
+        "https://www.bankinfosecurity.com/how-seo-poisoning-used-to-deploy-malware-a-16882",
+    ):
+        assert f'href="{url}"' in references
+    impact = _section(html, "<h2>Impact</h2>", "<h2>Detection</h2>")
+    tactics = _section(
+        impact, "<h3>Tactics</h3>", "<h3>Techniques / Sub Techniques</h3>"
+    )
+    assert len(re.findall(r"<li>", tactics)) == 6
+    assert 'href="https://attack.mitre.org/tactics/TA0042"' in tactics
+    techniques = impact[impact.find("<h3>Techniques / Sub Techniques</h3>") :]
+    assert len(re.findall(r"<li>", techniques)) == 9
+    assert 'href="https://attack.mitre.org/techniques/T1583/003"' in techniques
+    # The prose list of the same page is kept once, as before.
+    assert html.count("<h2>Defensive Recommendations</h2>") == 1
+    assert "Maintain backups of your critical systems" in html
+    # Restored lists carry no layout attribute.
+    assert "class=" not in html and "rich-text-link" not in html
 
 
 def test_hunting_queries_are_code_blocks_without_a_fence():

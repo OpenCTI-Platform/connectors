@@ -373,6 +373,7 @@ def extract_article(url: str, html: str) -> Article | None:
     the whole extraction again for each output format).
     """
     html = _prepare(html, url)
+    link_lists = _link_lists(html, url)
     document = _extract(html, url)
     if document is None or document.body is None:
         return None
@@ -399,6 +400,9 @@ def extract_article(url: str, html: str) -> Article | None:
     # The text first: building the HTML output converts the body in place.
     text = normalize_unicode(xmltotxt(document.body, True))
     tree = convert_to_html(document.body)
+    restored = _restore_link_lists(tree, link_lists)
+    if restored:
+        LOGGER.debug("Restored %d link list(s) of the article body", restored)
     _drop_page_anchors(tree, url)
     _restore_code_elements(tree)
     _drop_empty_headings(tree)
@@ -974,6 +978,196 @@ def _fill_cell(cell: lxml.etree._Element, pieces: list) -> None:
                 cell.text = (cell.text or "") + piece
         else:
             cell.append(piece)
+
+
+# A link list: every item holds a link and the links make at least this
+# share of its text (reference lists, ATT&CK tactic or technique lists).
+_LINK_LIST_SHARE = 0.5
+# What a restored list keeps of the page's markup: the list, its links and
+# the inline formatting; any other element is unwrapped, its text kept.
+_LINK_LIST_TAGS = frozenset(
+    {"ul", "ol", "li", "a", "code", "br", "sub", "sup"}
+    | {"b", "strong", "i", "em", "u", "del", "small", "mark"}
+)
+
+
+def _squash(element: lxml.etree._Element) -> str:
+    """The element's text without any whitespace, to find the same block
+    after the extraction whatever spacing trafilatura gave it."""
+    return re.sub(r"\s+", "", "".join(element.itertext()))
+
+
+def _is_link_list(element: lxml.etree._Element, url: str) -> bool:
+    """A list of links of the article: each item holds a link to another
+    page, the links make most of its text, and most of them lead off the
+    page's own site (a list of the publisher's own pages is navigation, a
+    tag cloud or a list of its products)."""
+    children = [child for child in element if isinstance(child.tag, str)]
+    if len(children) < 2 or any(child.tag != "li" for child in children):
+        return False
+    links = [link for link in element.iter("a") if (link.get("href") or "").strip()]
+    if not links or any(
+        not any((link.get("href") or "").strip() for link in item.iter("a"))
+        for item in children
+    ):
+        return False
+    text = _length(element.text_content())
+    link_text = sum(_length(link.text_content()) for link in links)
+    if not text or link_text < _LINK_LIST_SHARE * text:
+        return False
+    outside = sum(
+        not _same_site(urljoin(url, link.get("href").strip()), url) for link in links
+    )
+    return 2 * outside > len(links)
+
+
+def _clean_link_list(element: lxml.etree._Element, url: str) -> lxml.etree._Element:
+    """A copy of the list as the report keeps it: lists, items, links
+    (absolute) and inline formatting, no layout attribute."""
+    clean = copy.deepcopy(element)
+    clean.tail = None
+    lxml.etree.strip_elements(
+        clean, lxml.etree.Comment, "script", "style", "img", with_tail=False
+    )
+    other = {
+        node.tag
+        for node in clean.iter()
+        if isinstance(node.tag, str) and node.tag not in _LINK_LIST_TAGS
+    }
+    if other:
+        lxml.etree.strip_tags(clean, *other)
+    for node in clean.iter():
+        href = (node.get("href") or "").strip() if node.tag == "a" else ""
+        node.attrib.clear()
+        if href:
+            node.set("href", urljoin(url, href))
+    return lxml.etree.fromstring(lxml.etree.tostring(clean, encoding="unicode"))
+
+
+# The blocks of an article's text: a sibling of the main article made only
+# of these is more of the article, never page chrome.
+_ARTICLE_BLOCKS = frozenset(
+    {"p", "ul", "ol", "dl", "pre", "table", "blockquote", "figure", "hr"}
+    | set(_HEADINGS)
+)
+
+
+def _link_list_scope(document: lxml.etree._Element) -> lxml.etree._Element | None:
+    """The main article with the article blocks around it.
+
+    _main_article stops at the deepest element holding most of the
+    paragraph text; a page may keep the end of the article (its last
+    sections, the references) as plain blocks beside that element. The
+    scope climbs to the parent while every sibling is such a block, and
+    stops at the first parent that also holds anything else (a sidebar, a
+    footer, a related-posts section).
+    """
+    node = _main_article(document)
+    if node is None:
+        return None
+    while True:
+        parent = node.getparent()
+        if parent is None or parent is document:
+            return node
+        if any(
+            isinstance(sibling.tag, str) and sibling.tag not in _ARTICLE_BLOCKS
+            for sibling in parent
+            if sibling is not node
+        ):
+            return node
+        node = parent
+
+
+def _link_lists(
+    html: str, url: str
+) -> list[tuple[str | None, int | None, lxml.etree._Element]]:
+    """The link lists of the main article, in page order, each with what
+    comes before it: the text of the block before it, or the index of the
+    link list right before it.
+
+    trafilatura prunes a list whose text is mostly links whatever the focus
+    (its link-density test: a short list of links, or a "link farm"), so the
+    reference lists and the ATT&CK tactic and technique lists of an article
+    were lost, with the headings that only introduced them. Only the lists
+    inside the main article (_link_list_scope) are taken: a sidebar, a
+    footer or a related-posts list outside it stays pruned.
+    """
+    try:
+        document = lxml.html.fromstring(html)
+    except (lxml.etree.ParserError, ValueError):
+        return []
+    main = _link_list_scope(document)
+    if main is None:
+        return []
+    found: list[tuple[str | None, int | None, lxml.etree._Element]] = []
+    index_of: dict[lxml.etree._Element, int] = {}
+    for element in main.iter("ul", "ol"):
+        if any(ancestor.tag in ("ul", "ol") for ancestor in element.iterancestors()):
+            continue  # a nested list goes with its parent
+        if not _is_link_list(element, url):
+            continue
+        previous = element.getprevious()
+        while previous is not None and (
+            not isinstance(previous.tag, str) or not _length(previous.text_content())
+        ):
+            previous = previous.getprevious()
+        if previous is None:
+            continue
+        index_of[element] = len(found)
+        if previous in index_of:
+            found.append((None, index_of[previous], _clean_link_list(element, url)))
+        else:
+            anchor = _squash(previous)
+            found.append((anchor, None, _clean_link_list(element, url)))
+    return found
+
+
+def _restore_link_lists(
+    tree: lxml.etree._Element,
+    link_lists: list[tuple[str | None, int | None, lxml.etree._Element]],
+) -> int:
+    """Put back the article's link lists the extraction dropped.
+
+    A list missing from the extraction goes right after the block that came
+    before it on the page (a heading, its introduction), when that block was
+    kept; a list whose block was dropped stays out. A list kept by the
+    extraction, or a block already followed by a list, is left as it is.
+    Returns the number of lists restored.
+    """
+    if not link_lists:
+        return 0
+    kept = {}
+    for element in tree.iter("ul", "ol"):
+        kept.setdefault(_squash(element), element)
+    placed: dict[int, lxml.etree._Element] = {}
+    restored = 0
+    for index, (anchor, previous, element) in enumerate(link_lists):
+        key = _squash(element)
+        if key in kept:
+            placed[index] = kept[key]
+            continue
+        if previous is not None:
+            target = placed.get(previous)
+        else:
+            target = next(
+                (
+                    block
+                    for block in tree.iter("p", *_HEADINGS)
+                    if _squash(block) == anchor
+                ),
+                None,
+            )
+        if target is None:
+            continue
+        following = target.getnext()
+        if following is not None and following.tag in ("ul", "ol"):
+            continue
+        target.addnext(element)
+        element.tail = None
+        placed[index] = element
+        kept[key] = element
+        restored += 1
+    return restored
 
 
 def _drop_empty_headings(tree: lxml.etree._Element) -> None:
