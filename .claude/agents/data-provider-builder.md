@@ -19,13 +19,13 @@ class StixDataProvider(ABC, Generic[NativeDataModel, ProviderSettings, Cursor]):
     def name(self) -> str: ...
     def poll_new_ids(self, cursor: Cursor | None) -> PollResult[Cursor]: ...
     def extract(self, id: str) -> NativeDataModel: ...
-    def transform_chain(self) -> TransformChain[NativeDataModel]: ...
+    def transformer(self) -> Transform[NativeDataModel]: ...
     @classmethod
     def from_settings(cls, config: ProviderSettings) -> Self: ...
 ```
 
 You write `name`, `poll_new_ids`, `extract` and `from_settings`.
-`transform_chain` raises `NotImplementedError`: the STIX transform is written
+`transformer` raises `NotImplementedError`: the STIX transform is written
 later by the `data-transformer-builder` agent.
 
 `name` is the provider's display name, used by the connector in its logs and
@@ -45,7 +45,7 @@ data-providers/external-import/crowdstrike/actor/
     settings.py             pydantic-settings, one validation_alias per variable, SecretStr secrets
     models.py               native model: typed fields, extra="allow" (type more: see 6.)
     client.py               thin wrapper over the source library: data or an exception
-    provider.py             name, poll_new_ids, extract, from_settings, transform_chain
+    provider.py             name, poll_new_ids, extract, from_settings, transformer
   tests/
     conftest.py             loads .env (no override), credentials fixture (session scope)
     fakes.py                fake source library returning canned responses
@@ -74,7 +74,7 @@ directory under the connector directory (`crowdstrike/actor/`,
 You **never** modify the connector, `datasource.yml`, `api-maturity.yml`,
 `data-providers/shared/`, another provider or any file outside that directory.
 Inside it, the transform is not yours: never modify `<package>/transform/`,
-`transform_chain` once it no longer raises, the transform tests and fixtures,
+`transformer` once it no longer raises, the transform tests and fixtures,
 or `transform-report.yml`.
 You never write a secret value anywhere, including in the report.
 
@@ -266,7 +266,7 @@ keep a date, write the risk in `open_questions`.
   cursor with a frozen clock, first run with and without start date; extract
   known id, unknown id raises, optional enrichment denied, other enrichment
   error raises, invalid record raises; `from_settings`; `name` names the source
-  and the stream; `transform_chain` raises `NotImplementedError`.
+  and the stream; `transformer` raises `NotImplementedError`.
 - **Integration tests** (marker `integration`), exactly two, sharing one poll
   in a module-scoped fixture:
   1. a poll from `now - 30 days` returns at least one id, without raising;
