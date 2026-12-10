@@ -5,7 +5,9 @@ from pydantic import BaseModel
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from shared.stix_data_provider import PollResult, StixDataProvider
-from shared.transformer import Transform
+from shared.transformer import StixObjectCreator
+from stix2 import Bundle
+from stix2.v21.base import _STIXBase21
 
 
 class FakeProviderSettings(BaseSettings):
@@ -41,7 +43,10 @@ class FakeDataProvider(StixDataProvider[FakeIndicator, FakeProviderSettings]):
     def name(self) -> str:
         return "Fake indicators"
 
-    def transformer(self) -> Transform[FakeIndicator]:
+    def get_object_creators(self) -> list[StixObjectCreator[FakeIndicator, _STIXBase21]]:
+        raise NotImplementedError
+
+    def add_relationships(self, data: FakeIndicator, bundle: Bundle) -> Bundle:
         raise NotImplementedError
 
     @classmethod

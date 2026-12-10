@@ -21,7 +21,9 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Self
 
 from shared.stix_data_provider import PollResult, StixDataProvider
-from shared.transformer import Transform
+from shared.transformer import StixObjectCreator
+from stix2 import Bundle
+from stix2.v21.base import _STIXBase21
 
 from crowdstrike_indicator.client import CrowdStrikeAPIError, CrowdStrikeIndicatorsClient
 from crowdstrike_indicator.models import CrowdStrikeIndicator
@@ -158,5 +160,8 @@ class CrowdStrikeIndicatorsDataProvider(
     def name(self) -> str:
         return "CrowdStrike indicators"
 
-    def transformer(self) -> Transform[CrowdStrikeIndicator]:
+    def get_object_creators(self) -> list[StixObjectCreator[CrowdStrikeIndicator, _STIXBase21]]:
+        raise NotImplementedError("The STIX transform of CrowdStrike indicators is not written yet")
+
+    def add_relationships(self, data: CrowdStrikeIndicator, bundle: Bundle) -> Bundle:
         raise NotImplementedError("The STIX transform of CrowdStrike indicators is not written yet")

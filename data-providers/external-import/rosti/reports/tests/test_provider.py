@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 import pytest
+from stix2 import Bundle
 from pydantic import ValidationError
 
 from rosti_reports.client import RostiAPIError, RostiReportsClient
@@ -223,9 +224,14 @@ def test_from_settings() -> None:
     assert built.start_date == datetime(2026, 1, 1, tzinfo=UTC)
 
 
-def test_transformer_is_not_implemented() -> None:
+def test_object_creators_are_not_implemented() -> None:
     with pytest.raises(NotImplementedError):
-        provider(FakeSession()).transformer()
+        provider(FakeSession()).get_object_creators()
+
+
+def test_add_relationships_is_not_implemented() -> None:
+    with pytest.raises(NotImplementedError):
+        provider(FakeSession()).add_relationships(None, Bundle())  # type: ignore[arg-type]
 
 
 def test_name_names_the_source_and_the_stream() -> None:
