@@ -6,21 +6,21 @@ from typing import Any
 import pytest
 from shared.stix_compliance import compliance_errors
 from shared.stix_extensions import ALIASES, SHARED_IDENTITY
-from shared.transformer import StixObjects, TransformError
+from shared.transformer import TransformError
 from stix2 import Bundle
 
 from crowdstrike_actor.models import CrowdStrikeActor
+from crowdstrike_actor.provider import CrowdStrikeActorsDataProvider
 from crowdstrike_actor.transform import (
-    AttackPatternsTransformer,
-    IntrusionSetTransformer,
-    LinkAttackPatternsToIntrusionSet,
-    LinkLocationsToIntrusionSet,
-    LinkMalwareToIntrusionSet,
-    LinkSectorsToIntrusionSet,
-    LocationsTransformer,
-    MalwareTransformer,
-    SectorsTransformer,
-    actor_transform,
+    AttackPatternsCreator,
+    IntrusionSetCreator,
+    LocationsCreator,
+    MalwareCreator,
+    SectorsCreator,
+    link_attack_patterns_to_intrusion_set,
+    link_locations_to_intrusion_set,
+    link_malware_to_intrusion_set,
+    link_sectors_to_intrusion_set,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -40,11 +40,12 @@ def actor(name: str = "full", **changes: Any) -> CrowdStrikeActor:
 
 
 def run(item: CrowdStrikeActor) -> Bundle:
-    return actor_transform().run(item)
+    provider = CrowdStrikeActorsDataProvider(client=None)  # type: ignore[arg-type]
+    return provider.transform(item)
 
 
 def intrusion_set_of(item: CrowdStrikeActor) -> Any:
-    (intrusion_set,) = IntrusionSetTransformer().transform(item).values()
+    (intrusion_set,) = IntrusionSetCreator().transform(item)
     return intrusion_set
 
 
@@ -105,11 +106,11 @@ def test_intrusion_set_properties() -> None:
     assert reference["url"] == "https://falcon.crowdstrike.com/intelligence/actors/fancy-bear/"
 
 
-def test_intrusion_set_is_keyed_by_the_actor_id_and_has_no_custom_property() -> None:
-    built = IntrusionSetTransformer().transform(actor())
+def test_intrusion_set_has_no_custom_property() -> None:
+    built = IntrusionSetCreator().transform(actor())
 
-    assert list(built) == ["12345"]
-    assert [key for key in built["12345"] if key.startswith("x_")] == []
+    assert len(built) == 1
+    assert [key for key in built[0] if key.startswith("x_")] == []
 
 
 def test_description_falls_back_to_rich_text_then_short() -> None:
@@ -121,7 +122,7 @@ def test_description_falls_back_to_rich_text_then_short() -> None:
 
 
 def test_remove_html_tags_unescapes_entities() -> None:
-    assert IntrusionSetTransformer().remove_html_tags("<p>A &amp; B</p>\n") == "A & B"
+    assert IntrusionSetCreator().remove_html_tags("<p>A &amp; B</p>\n") == "A & B"
 
 
 def test_equal_activity_dates_are_one_second_apart() -> None:
@@ -145,8 +146,6 @@ def test_created_and_modified_come_from_the_record() -> None:
     bundle = run(actor())
 
     for obj in bundle.objects:
-        if obj["id"] == SHARED_IDENTITY.id or obj["type"] == "extension-definition":
-            continue
         assert obj["created"] == CREATED
         assert obj["modified"] == MODIFIED
 
@@ -158,55 +157,78 @@ def test_created_defaults_to_the_modification_date() -> None:
     assert intrusion_set["modified"] == MODIFIED
 
 
-# --- object transformers
+# --- object creators
 
 
-def test_locations_are_built_once_keyed_by_slug() -> None:
-    locations = LocationsTransformer().transform(actor())
-
-    assert sorted(locations) == ["ru", "us", "western-europe"]
-    assert locations["ru"]["name"] == "Russian Federation"
-    assert locations["ru"]["created"] == CREATED
+def names(creator: Any, item: CrowdStrikeActor) -> list[str]:
+    return [obj["name"] for obj in creator.transform(item)]
 
 
-def test_sectors_are_keyed_by_industry() -> None:
-    assert sorted(SectorsTransformer().transform(actor())) == ["Government", "Think Tanks"]
+def test_locations_are_built_once_per_slug() -> None:
+    locations = LocationsCreator().transform(actor())
+
+    assert sorted(loc["name"] for loc in locations) == [
+        "Russian Federation",
+        "United States",
+        "Western Europe",
+    ]
+    (russia,) = [loc for loc in locations if loc["name"] == "Russian Federation"]
+    assert russia["country"] == "RU"
+    assert russia["created"] == CREATED
 
 
-def test_attack_patterns_are_keyed_by_technique_id() -> None:
-    assert sorted(AttackPatternsTransformer().transform(actor())) == ["T1059", "T1566"]
+def test_a_country_both_origin_and_target_gives_one_location() -> None:
+    item = actor(
+        "minimal",
+        origins=[{"slug": "ru", "value": "Russian Federation"}],
+        target_countries=[{"slug": "ru", "value": "Russian Federation"}],
+    )
+
+    assert names(LocationsCreator(), item) == ["Russian Federation"]
+
+
+def test_sectors_are_named_by_industry() -> None:
+    assert sorted(names(SectorsCreator(), actor())) == ["Government", "Think Tanks"]
+
+
+def test_attack_patterns_are_named_by_technique_id() -> None:
+    assert sorted(names(AttackPatternsCreator(), actor())) == ["T1059", "T1566"]
 
 
 def test_malware_used_and_developed_is_built_once() -> None:
-    malware = MalwareTransformer().transform(actor())
-
-    assert list(malware) == ["X-Agent", "Zebrocy"]
+    assert names(MalwareCreator(), actor()) == ["X-Agent", "Zebrocy"]
 
 
 @pytest.mark.parametrize(
-    "transformer",
-    [LocationsTransformer(), SectorsTransformer(), AttackPatternsTransformer(), MalwareTransformer()],
+    "creator",
+    [LocationsCreator(), SectorsCreator(), AttackPatternsCreator(), MalwareCreator()],
 )
-def test_an_object_transformer_without_data_builds_nothing(transformer: Any) -> None:
-    assert transformer.transform(actor("minimal")) == {}
+def test_an_object_creator_without_data_builds_nothing(creator: Any) -> None:
+    assert creator.transform(actor("minimal")) == []
 
 
-# --- link rules
+# --- link functions
 
 
 @pytest.mark.parametrize(
     "link",
     [
-        LinkLocationsToIntrusionSet(),
-        LinkSectorsToIntrusionSet(),
-        LinkAttackPatternsToIntrusionSet(),
-        LinkMalwareToIntrusionSet(),
+        link_locations_to_intrusion_set,
+        link_sectors_to_intrusion_set,
+        link_attack_patterns_to_intrusion_set,
+        link_malware_to_intrusion_set,
     ],
 )
-def test_a_link_rule_without_objects_links_nothing(link: Any) -> None:
-    objects = StixObjects(intrusion_set_of(actor()), {})
+def test_a_link_function_without_objects_links_nothing(link: Any) -> None:
+    bundle = Bundle(objects=[intrusion_set_of(actor())])
 
-    assert link.transform(actor(), objects) == []
+    assert link(actor(), bundle) == []
+
+
+def test_a_link_function_without_intrusion_set_links_nothing() -> None:
+    bundle = Bundle(objects=[*LocationsCreator().transform(actor())])
+
+    assert link_locations_to_intrusion_set(actor(), bundle) == []
 
 
 def test_a_country_both_origin_and_target_is_one_location() -> None:
@@ -275,7 +297,7 @@ def test_targeted_sectors() -> None:
     assert {("FANCY BEAR", "Government"), ("FANCY BEAR", "Think Tanks")} <= links(
         bundle, "targets"
     )
-    sectors = {obj["name"]: obj for obj in of_type(bundle, "identity") if obj["name"] != SHARED_IDENTITY.name}
+    sectors = {obj["name"]: obj for obj in of_type(bundle, "identity")}
     assert set(sectors) == {"Government", "Think Tanks"}
     assert sectors["Government"]["identity_class"] == "class"
     assert sectors["Government"]["sectors"] == ["government"]
@@ -314,10 +336,10 @@ def test_malware() -> None:
 
 
 def test_a_failing_nice_to_have_part_keeps_the_rest(monkeypatch: pytest.MonkeyPatch) -> None:
-    def fail(self: Any, item: CrowdStrikeActor) -> dict[str, Any]:
+    def fail(self: Any, item: CrowdStrikeActor) -> list[Any]:
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(MalwareTransformer, "transform", fail)
+    monkeypatch.setattr(MalwareCreator, "transform", fail)
 
     bundle = run(actor())
 
@@ -331,10 +353,10 @@ def test_a_failing_nice_to_have_part_keeps_the_rest(monkeypatch: pytest.MonkeyPa
 
 
 def test_a_failing_compulsory_part_fails_the_element(monkeypatch: pytest.MonkeyPatch) -> None:
-    def fail(self: Any, item: CrowdStrikeActor) -> dict[str, Any]:
+    def fail(self: Any, item: CrowdStrikeActor) -> list[Any]:
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(AttackPatternsTransformer, "transform", fail)
+    monkeypatch.setattr(AttackPatternsCreator, "transform", fail)
 
     with pytest.raises(TransformError):
         run(actor())
@@ -356,20 +378,19 @@ def test_no_author_marking_nor_confidence(name: str) -> None:
 
     assert of_type(bundle, "marking-definition") == []
     for obj in bundle.objects:
-        if obj["id"] == SHARED_IDENTITY.id or obj["type"] == "extension-definition":
-            continue
         assert "created_by_ref" not in obj
         assert "object_marking_refs" not in obj
         assert "confidence" not in obj
 
 
-def test_shared_identity_and_extension_definitions_once() -> None:
+def test_the_bundle_has_no_header() -> None:
     bundle = run(actor())
 
     ids = [obj["id"] for obj in bundle.objects]
-    assert ids.count(SHARED_IDENTITY.id) == 1
-    assert ids.count(ALIASES.id) == 1
-    assert len(of_type(bundle, "extension-definition")) == 1
+    assert SHARED_IDENTITY.id not in ids
+    assert ALIASES.id not in ids
+    assert of_type(bundle, "extension-definition") == []
+    assert [obj["id"] for obj in of_type(bundle, "location") if "extensions" in obj] != []
 
 
 def test_same_record_gives_the_same_objects() -> None:

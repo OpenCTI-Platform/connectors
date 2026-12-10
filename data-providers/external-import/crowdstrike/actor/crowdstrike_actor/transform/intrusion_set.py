@@ -4,11 +4,11 @@ import logging
 from datetime import datetime, timedelta
 from html.parser import HTMLParser
 
-from shared.transformer import ObjectTransformer
+from shared.transformer import StixObjectCreator
 from stix2.v21 import ExternalReference, IntrusionSet
 
 from crowdstrike_actor.models import CrowdStrikeActor
-from crowdstrike_actor.transform.base import ActorObjects
+from crowdstrike_actor.transform.base import record_dates
 
 LOGGER = logging.getLogger(__name__)
 
@@ -24,10 +24,8 @@ class _TextExtractor(HTMLParser):
         self.parts.append(data)
 
 
-class IntrusionSetTransformer(ActorObjects, ObjectTransformer[CrowdStrikeActor, IntrusionSet]):
-    """The actor as an intrusion set (builder.py:106, utils:513), keyed by the actor id."""
-
-    stix_type = IntrusionSet
+class IntrusionSetCreator(StixObjectCreator[CrowdStrikeActor, IntrusionSet]):
+    """The actor as an intrusion set (builder.py:106, utils:513)."""
 
     # Source name of the actor's external reference: the connector uses the
     # name of its author, the "CrowdStrike" organization (importer.py:75,
@@ -44,12 +42,12 @@ class IntrusionSetTransformer(ActorObjects, ObjectTransformer[CrowdStrikeActor, 
         "state-sponsored": "geopolitical",
     }
 
-    def transform(self, item: CrowdStrikeActor) -> dict[str, IntrusionSet]:
+    def transform(self, item: CrowdStrikeActor) -> list[IntrusionSet]:
         first_seen, last_seen = self._activity_dates(item)
         motivations = self._motivations(item)
         intrusion_set = IntrusionSet(
             name=item.name,
-            **self.record_dates(item),
+            **record_dates(item),
             description=self._description(item),
             aliases=self._aliases(item) or None,
             first_seen=first_seen,
@@ -59,7 +57,7 @@ class IntrusionSetTransformer(ActorObjects, ObjectTransformer[CrowdStrikeActor, 
             labels=self._labels(item) or None,
             external_references=self._external_references(item),
         )
-        return {str(item.id): intrusion_set}
+        return [intrusion_set]
 
     def remove_html_tags(self, html_text: str) -> str:
         """Text content of an HTML fragment, stripped (utils/__init__.py:947)."""

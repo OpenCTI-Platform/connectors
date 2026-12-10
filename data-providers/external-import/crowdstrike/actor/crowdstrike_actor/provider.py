@@ -17,12 +17,24 @@ from datetime import UTC, datetime, timedelta
 from typing import Self
 
 from shared.stix_data_provider import PollResult, StixDataProvider
-from shared.transformer import Transform
+from shared.transformer import StixObjectCreator
+from stix2 import Bundle
+from stix2.v21.base import _STIXBase21
 
 from crowdstrike_actor.client import CrowdStrikeActorsClient
 from crowdstrike_actor.models import CrowdStrikeActor
 from crowdstrike_actor.settings import CrowdStrikeActorsSettings
-from crowdstrike_actor.transform import actor_transform
+from crowdstrike_actor.transform import (
+    AttackPatternsCreator,
+    IntrusionSetCreator,
+    LocationsCreator,
+    MalwareCreator,
+    SectorsCreator,
+    link_attack_patterns_to_intrusion_set,
+    link_locations_to_intrusion_set,
+    link_malware_to_intrusion_set,
+    link_sectors_to_intrusion_set,
+)
 
 POLL_OVERLAP = timedelta(minutes=5)
 DEFAULT_LOOKBACK = timedelta(days=30)
@@ -90,5 +102,22 @@ class CrowdStrikeActorsDataProvider(
     def name(self) -> str:
         return "CrowdStrike actors"
 
-    def transformer(self) -> Transform[CrowdStrikeActor]:
-        return actor_transform()
+    def get_object_creators(
+        self,
+    ) -> list[StixObjectCreator[CrowdStrikeActor, _STIXBase21]]:
+        return [
+            IntrusionSetCreator(),
+            LocationsCreator(),
+            SectorsCreator(),
+            AttackPatternsCreator(),
+            MalwareCreator(),
+        ]
+
+    def add_relationships(self, data: CrowdStrikeActor, bundle: Bundle) -> Bundle:
+        relationships = [
+            *link_locations_to_intrusion_set(data, bundle),
+            *link_sectors_to_intrusion_set(data, bundle),
+            *link_attack_patterns_to_intrusion_set(data, bundle),
+            *link_malware_to_intrusion_set(data, bundle),
+        ]
+        return Bundle(objects=[*bundle.get("objects", []), *relationships])

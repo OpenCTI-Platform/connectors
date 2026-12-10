@@ -1,25 +1,23 @@
 """ATT&CK techniques -> attack patterns (importer.py:278)."""
 
-from shared.transformer import ObjectTransformer
+from shared.transformer import StixObjectCreator
 from stix2.v21 import AttackPattern, ExternalReference
 
 from crowdstrike_actor.models import CrowdStrikeActor
-from crowdstrike_actor.transform.base import ActorObjects
+from crowdstrike_actor.transform.base import record_dates, technique_ids
 
 
-class AttackPatternsTransformer(ActorObjects, ObjectTransformer[CrowdStrikeActor, AttackPattern]):
-    """The attack patterns of the actor's ATT&CK techniques, keyed by technique id."""
+class AttackPatternsCreator(StixObjectCreator[CrowdStrikeActor, AttackPattern]):
+    """The attack patterns of the actor's ATT&CK techniques, named by technique id."""
 
-    stix_type = AttackPattern
-
-    def transform(self, item: CrowdStrikeActor) -> dict[str, AttackPattern]:
-        return {
-            technique_id: AttackPattern(
+    def transform(self, item: CrowdStrikeActor) -> list[AttackPattern]:
+        return [
+            AttackPattern(
                 name=technique_id,
                 external_references=[
                     ExternalReference(source_name="mitre-attack", external_id=technique_id)
                 ],
-                **self.record_dates(item),
+                **record_dates(item),
             )
-            for technique_id in self.technique_ids(item)
-        }
+            for technique_id in technique_ids(item)
+        ]
