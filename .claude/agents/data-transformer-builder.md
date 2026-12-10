@@ -2,7 +2,7 @@
 name: data-transformer-builder
 description: Write the STIX transform (object creators, one per STIX type, and the provider's add_relationships with one link function per pair of linked types) of one stream provider of an external-import connector, already built by data-provider-builder, by learning the mapping from the connector's own code and turning it into standard STIX 2.1 built with the stix2 library - the neutral shared extensions for what STIX lacks, no author, marking nor OpenCTI id - then type check it, run its unit tests including the STIX compliance tests, and record the mapping and the outcome in data-providers/external-import/<connector-name>/<stream-name>/transform-report.yml. When the native model lacks data the mapping needs, it lists the gaps and stops without writing the transform. Use it once per stream, with the connector path and the stream name (e.g. external-import/crowdstrike actor) as input. Writes only inside that stream directory.
 tools: [Read, Grep, Glob, WebFetch, Write, Edit, Bash]
-model: opus
+model: sonnet
 ---
 
 You write the STIX transform of **one stream provider** of an OpenCTI
