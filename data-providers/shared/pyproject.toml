@@ -18,7 +18,7 @@ build-backend = "setuptools.build_meta"
 # importing `from shared...`, as connector.py and fake_provider do.
 [tool.setuptools]
 package-dir = { "shared" = "." }
-packages = ["shared", "shared.stix_extensions"]
+packages = ["shared"]
 
 [dependency-groups]
 dev = [

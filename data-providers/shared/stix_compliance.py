@@ -24,7 +24,7 @@ def compliance_errors(bundle: Bundle) -> list[str]:
 
     Two checks: the OASIS validator, which only warns about custom properties
     and objects, and ``stix2`` parsing without ``allow_custom``, which refuses
-    any custom property or object that is not a registered shared extension.
+    any custom property or object.
     """
     from stix2validator import ValidationOptions, validate_parsed_json
 

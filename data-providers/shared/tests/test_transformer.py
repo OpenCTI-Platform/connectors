@@ -11,7 +11,6 @@ from stix2.v21 import IntrusionSet, Location, Malware, Relationship
 from stix2.v21.base import _STIXBase21
 
 from shared.stix_data_provider import PollResult, StixDataProvider
-from shared.stix_extensions import ALIASES, SHARED_IDENTITY, AliasesExtension
 from shared.transformer import Criticality, StixObjectCreator, TransformError
 
 DATE = datetime(2026, 1, 1, tzinfo=UTC)
@@ -38,11 +37,7 @@ class Malwares(StixObjectCreator[Actor, Malware]):
 class Countries(StixObjectCreator[Actor, Location]):
     def transform(self, item: Actor) -> list[Location]:
         return [
-            Location(
-                country=code,
-                extensions={ALIASES.id: AliasesExtension(aliases=[code])},
-            )
-            for code in item.countries
+            Location(country=code) for code in item.countries
         ]
 
 
@@ -156,12 +151,9 @@ def test_failing_nice_to_have_creator_is_logged_and_adds_nothing(
     assert types(received) == ["intrusion-set"]
 
 
-def test_the_bundle_has_no_header_when_an_extension_is_used() -> None:
+def test_the_bundle_has_no_header() -> None:
     bundle = Provider(IntrusionSets(), Countries()).transform(
         Actor(name="APT", countries=["FR", "DE"])
     )
 
-    ids = [obj["id"] for obj in bundle.get("objects", [])]
-    assert SHARED_IDENTITY.id not in ids
-    assert ALIASES.id not in ids
     assert types(bundle) == ["intrusion-set", "location", "location"]
