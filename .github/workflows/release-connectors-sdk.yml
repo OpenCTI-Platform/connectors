@@ -1,4 +1,4 @@
-name: "Release connectors-sdk"
+name: "Publish connectors-sdk"
 
 run-name: >-
   ${{
