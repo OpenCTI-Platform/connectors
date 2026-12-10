@@ -4,7 +4,7 @@ import requests
 from pycti import OpenCTIConnectorHelper
 
 from .constants import SUPPORTED_PLAYBOOK_ALERT_CATEGORIES
-from .rf_client import REQUEST_TIMEOUT
+from .rf_client import RFSession
 
 
 class RecordedFutureApiError(Exception):
@@ -78,6 +78,7 @@ class RecordedFutureApiClient:
         priority_alerts_only: bool = False,
     ):
         self.x_rf_token = x_rf_token
+        self.session = RFSession({})
         self.base_url = base_url
         self.priorited_rules: list[PrioritiedRule] = []
         self.unfound_rf_rules_in_vocabularies: list[PrioritiedRule] = []
@@ -180,7 +181,7 @@ class RecordedFutureApiClient:
                 else ""
             )
 
-            response = requests.get(
+            response = self.session.get(
                 self.base_url + "v3/alerts",
                 headers={
                     "X-RFToken": self.x_rf_token,
@@ -194,7 +195,6 @@ class RecordedFutureApiClient:
                     "limit": limit,
                     "from": offset,
                 },
-                timeout=REQUEST_TIMEOUT,
             )
             response.raise_for_status()
 
@@ -283,7 +283,7 @@ class RecordedFutureApiClient:
                 ("updated", "modified"),
             ]:
                 while int(from_api) < int(alert_count):
-                    response = requests.post(
+                    response = self.session.post(
                         str(self.base_url + "playbook-alert/search"),
                         headers={
                             "X-RFToken": self.x_rf_token,
@@ -302,7 +302,6 @@ class RecordedFutureApiClient:
                             },
                             "priority": priority_matrix[priority_threshold],
                         },
-                        timeout=REQUEST_TIMEOUT,
                     )
                     # If there is an error during the request, the method raise the error
                     response.raise_for_status()
@@ -372,7 +371,7 @@ class RecordedFutureApiClient:
 
             # for vulnerability, the endpoint doesn't correspond to alert category
             if playbook_alert_summary.category == "cyber_vulnerability":
-                response = requests.post(
+                response = self.session.post(
                     str(
                         self.base_url
                         + "playbook-alert/"
@@ -385,10 +384,9 @@ class RecordedFutureApiClient:
                         "accept": "application/json",
                     },
                     json={"panels": ["status", "summary", "log"]},
-                    timeout=REQUEST_TIMEOUT,
                 )
             else:
-                response = requests.post(
+                response = self.session.post(
                     str(
                         self.base_url
                         + "playbook-alert/"
@@ -404,7 +402,6 @@ class RecordedFutureApiClient:
                     json={
                         "panels": ["status", "action", "summary", "dns", "whois", "log"]
                     },
-                    timeout=REQUEST_TIMEOUT,
                 )
 
             # If there is an error during the request, the method raise the error
@@ -433,7 +430,7 @@ class RecordedFutureApiClient:
 
     def get_image_alert(self, image_id):
         try:
-            response = requests.get(
+            response = self.session.get(
                 str(self.base_url + "v3/alerts/image"),
                 headers={
                     "X-RFToken": self.x_rf_token,
@@ -442,7 +439,6 @@ class RecordedFutureApiClient:
                     "id": str(image_id),
                 },
                 stream=True,
-                timeout=REQUEST_TIMEOUT,
             )
             if response.status_code == 200:
                 image_name = str(image_id + ".png")
@@ -531,13 +527,12 @@ class RecordedFutureApiClient:
             from_api = 0
             self.alert_count = 1
             while from_api < self.alert_count:
-                response = requests.get(
+                response = self.session.get(
                     str(self.base_url + "v2/alert/rule"),
                     headers={
                         "X-RFToken": self.x_rf_token,
                     },
                     params={"from": str(from_api), "limit": str(limit)},
-                    timeout=REQUEST_TIMEOUT,
                 )
 
                 # If there is an error during the request, the method raise the error

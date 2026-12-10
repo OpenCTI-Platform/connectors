@@ -44,7 +44,7 @@ def test_placeholder_rule_added_once_across_pages():
         _response(_rules_page(5, ["r5"])),
     ]
 
-    with patch("rflib.pyrf.requests.get", side_effect=pages) as mock_get:
+    with patch("rflib.pyrf.RFSession.get", side_effect=pages) as mock_get:
         client.get_prioritedrule_ids(limit=2)
 
     assert mock_get.call_count == 3
@@ -64,7 +64,7 @@ def test_placeholder_rule_kept_for_single_page():
     client = _client()
 
     with patch(
-        "rflib.pyrf.requests.get",
+        "rflib.pyrf.RFSession.get",
         return_value=_response(_rules_page(1, ["r1"])),
     ):
         client.get_prioritedrule_ids(limit=100)
@@ -81,7 +81,7 @@ def test_missing_counts_stops_pagination():
     client = _client()
 
     with patch(
-        "rflib.pyrf.requests.get",
+        "rflib.pyrf.RFSession.get",
         return_value=_response({"data": {"results": []}}),
     ) as mock_get:
         client.get_prioritedrule_ids(limit=100)
@@ -96,9 +96,7 @@ def test_rule_request_has_a_timeout():
     """A stalled API call must fail instead of blocking the module thread."""
     client = _client()
 
-    with patch(
-        "rflib.pyrf.requests.get", return_value=_response(_rules_page(1, ["r1"]))
-    ) as mock_get:
-        client.get_prioritedrule_ids(limit=1)
+    with patch("requests.Session.request", return_value=_response({})) as mock_request:
+        client.session.get("https://example.test")
 
-    assert mock_get.call_args.kwargs["timeout"] == REQUEST_TIMEOUT
+    assert mock_request.call_args.kwargs["timeout"] == REQUEST_TIMEOUT
