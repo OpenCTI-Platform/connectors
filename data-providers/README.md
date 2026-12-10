@@ -28,9 +28,10 @@ from typing import Generic, Self
 from pydantic import BaseModel
 from pydantic_settings import BaseSettings
 from stix2 import Bundle
+from stix2.v21.base import _STIXBase21
 from typing_extensions import TypeVar  # default= needs Python 3.13 in typing
 
-from shared.transformer import Transform
+from shared.transformer import StixObjectCreator
 
 NativeDataModel = TypeVar("NativeDataModel", bound=BaseModel)
 ProviderSettings = TypeVar("ProviderSettings", bound=BaseSettings)
@@ -62,12 +63,15 @@ class StixDataProvider(ABC, Generic[NativeDataModel, ProviderSettings, Cursor]):
         """Return the payload of ``id``, in the provider's native model."""
 
     @abstractmethod
-    def transformer(self) -> Transform[NativeDataModel]:
-        """Return the object transformers and link rules turning a native model
-        into a STIX bundle."""
+    def get_object_creators(self) -> list[StixObjectCreator[NativeDataModel, _STIXBase21]]:
+        """The object creators of the stream, one per STIX object type."""
+
+    @abstractmethod
+    def add_relationships(self, data: NativeDataModel, bundle: Bundle) -> Bundle:
+        """Return ``bundle`` with the relationships between its objects added."""
 
     def transform(self, data: NativeDataModel) -> Bundle:
-        return self.transformer().run(data)
+        """Run every creator, put their objects in one bundle, add the relationships."""
 
     @classmethod
     @abstractmethod
@@ -76,35 +80,39 @@ class StixDataProvider(ABC, Generic[NativeDataModel, ProviderSettings, Cursor]):
 
 Its transform runs in two phases
 ([`shared/transformer.py`](shared/transformer.py)), every part reading the
-native model directly. First the objects: the main object, then one object
-transformer per other STIX type, each returning its objects keyed by their
-native key (family name, country slug...). Then the relationships: one link
-rule per pair of object types, looking objects up by native key. Every object
-is a `stix2.v21` object (the main one a domain object or an observable), which
-`Transform` checks at run time. Each part is compulsory or nice-to-have:
+native model directly. First the objects: one object creator per STIX object
+type of the stream, each returning the objects of its type; creators build no
+relationship and do not depend on each other. Then the relationships: the
+provider's `add_relationships` gets the native model and the bundle of every
+created object, finds the objects to link in the bundle by STIX type and
+properties, and returns the bundle with the relationships added, usually by
+calling one small link function per pair of object kinds. The native model is
+needed because the objects alone do not say whether a family was used or
+developed, nor whether a country is an origin or a target. The bundle holds
+only the objects and the relationships: no shared identity nor extension
+definition, objects reference the shared extensions they use by id. A creator
+is compulsory or nice-to-have: a compulsory one that raises fails the element
+(`TransformError`), a nice-to-have one is logged and adds nothing, and the link
+functions then find nothing to link.
 
 ```python
-class ObjectTransformer(ABC, Generic[NativeDataModel, StixObject]):  # a stix2.v21 class
-    stix_type: ClassVar[type[_STIXBase21]]
+class StixObjectCreator(ABC, Generic[NativeDataModel, StixObject]):  # a stix2.v21 class
     criticality: ClassVar[Criticality] = Criticality.COMPULSORY
 
     @abstractmethod
-    def transform(self, item: NativeDataModel) -> Mapping[str, StixObject]: ...
-
-
-class LinkTransformer(ABC, Generic[NativeDataModel]):
-    criticality: ClassVar[Criticality] = Criticality.COMPULSORY
-
-    @abstractmethod
-    def transform(self, item: NativeDataModel, objects: StixObjects) -> list[Relationship]: ...
+    def transform(self, item: NativeDataModel) -> list[StixObject]: ...
 
 
 # e.g.
-Transform(
-    IntrusionSetTransformer(),                       # main object
-    [LocationsTransformer(), MalwareTransformer()],  # one per other STIX type
-    [LinkLocationsToIntrusionSet(), LinkMalwareToIntrusionSet()],
-)
+def get_object_creators(self) -> list[StixObjectCreator[CrowdStrikeActor, _STIXBase21]]:
+    return [IntrusionSetCreator(), LocationsCreator(), MalwareCreator()]
+
+def add_relationships(self, data: CrowdStrikeActor, bundle: Bundle) -> Bundle:
+    relationships = [
+        *link_locations_to_intrusion_set(data, bundle),
+        *link_malware_to_intrusion_set(data, bundle),
+    ]
+    return Bundle(objects=[*bundle.get("objects", []), *relationships])
 ```
 
 And the connector itself is the same few lines for every source

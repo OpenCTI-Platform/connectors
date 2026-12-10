@@ -24,7 +24,7 @@ produced it.
 from stix2 import Bundle
 from stix2.v21 import Indicator
 
-from shared.stix_extensions import SCORE, Hostname, ScoreExtension, HOSTNAME, bundle_header
+from shared.stix_extensions import SCORE, Hostname, ScoreExtension
 
 indicator = Indicator(
     pattern="[ipv4-addr:value = '198.51.100.1']",
@@ -32,11 +32,13 @@ indicator = Indicator(
     extensions={SCORE.id: ScoreExtension(score=80)},
 )
 host = Hostname(value="srv01.corp.local")
-bundle = Bundle(objects=[*bundle_header([SCORE, HOSTNAME]), indicator, host])
+bundle = Bundle(objects=[indicator, host])
 ```
 
-`bundle_header` returns the shared identity and the definitions of the
-extensions used, to put in the bundle once.
+A transform's bundle holds no header: objects reference the extensions they
+use by id, without the shared identity nor the extension definitions.
+(`bundle_header(extensions)` returns them for a consumer that needs a
+self-describing bundle; transforms do not use it.)
 
 In tests, `shared.stix_compliance.compliance_errors(bundle)` checks a bundle
 as the transform returns it: no error from the OASIS validator (default mode),
