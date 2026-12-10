@@ -1,5 +1,5 @@
 #all the dependencies
-pycti==7.261204.1
+pycti==7.261210.0
 requests~=2.33.0
 python-dotenv==1.2.4
 pyyaml==6.0.4

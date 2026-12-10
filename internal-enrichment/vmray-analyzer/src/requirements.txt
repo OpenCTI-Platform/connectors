@@ -1,2 +1,2 @@
-pycti==7.261204.1
+pycti==7.261210.0
 vmray-rest-api==6.0.0

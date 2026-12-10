@@ -44,7 +44,7 @@ Key features:
 
 ### Requirements
 
-- OpenCTI Platform >= 7.261204.1
+- OpenCTI Platform >= 7.261210.0
 - Kaspersky TIP API key
 - Network access to Kaspersky TIP API
 

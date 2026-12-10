@@ -49,6 +49,14 @@ def test_parse_handles_the_default_collectors_of_the_settings():
     assert set(endpoints) == set(CTIEndpoint)
 
 
+def test_default_collectors_only_list_real_feeds():
+    """Every name of the default is a feed: none is dropped by `_parse`."""
+    default = _default_collectors()
+
+    assert sorted(default) == sorted(e.value for e in CTIEndpoint)
+    assert len(_parse(default)) == len(default)
+
+
 def test_build_collectors_with_a_list_of_feeds():
     collectors = build_collectors(MagicMock(), feeds=["malware", "ransomware"])
 

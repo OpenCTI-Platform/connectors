@@ -931,8 +931,279 @@ def test_keeps_a_trailing_block_that_is_not_only_promotion(tail):
     assert _prepare(html, RSS_REFERENCE["url"]) == html
 
 
+CTA_TEASER = "<p><strong>Browse like no one is watching.</strong> </p>"
+CTA_PARAGRAPH = (
+    "<p>Example VPN encrypts your connection and never logs what you do, so "
+    "the next story you read does not have to feel personal. "
+    '<a href="https://www.example.com/vpn">Try it free \u2192</a> </p>'
+)
+
+
+def test_drops_the_trailing_call_to_action_pair():
+    tail = f'<hr class="wp-block-separator">{CTA_TEASER}{CTA_PARAGRAPH}'
+    article = extract_article(RSS_REFERENCE["url"], _promo_post(tail))
+    assert "Browse like no one" not in article.text
+    assert "Try it free" not in article.text
+    assert "example.com/vpn" not in article.html
+    assert "<hr" not in article.html
+    assert article.text.rstrip().endswith("Closing words of the article.")
+    assert all(f"Paragraph {i} of the report" in article.text for i in range(20))
+
+
+@pytest.mark.parametrize(
+    "anchor",
+    ["Try it free \u2192", "Get started", "INSTALL NOW", "Learn more \u00bb"],
+)
+def test_drops_a_trailing_call_to_action_paragraph(anchor):
+    tail = (
+        "<p>Our product keeps you safe while you browse the web every day. "
+        f'<a href="/browserguard">{anchor}</a></p>'
+    )
+    html = _promo_post(tail)
+    prepared = _prepare(html, RSS_REFERENCE["url"])
+    assert anchor not in prepared
+    assert "Closing words of the article." in prepared
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        # A descriptive anchor to the product page inside a long sentence.
+        "<p>Customers can check their exposure with the "
+        '<a href="https://www.example.com/vpn">privacy VPN we described last '
+        "week</a> before they travel.</p>",
+        # A call to action to an article of the publisher's own section.
+        "<p>Read the full story of the campaign on our blog. "
+        '<a href="/blog/news/2026/12/campaign">Read more \u2192</a></p>',
+        # A call to action to another site.
+        "<p>The researchers published their tool. "
+        '<a href="https://tools.example.org/scanner">Try it free \u2192</a></p>',
+        # A call to action to a deep content page of the site.
+        "<p>What is identity theft? "
+        '<a href="/cybersecurity/basics/identity-theft">Get the basics</a></p>',
+        # A file of the site (the report itself).
+        '<p>The full report. <a href="/report.pdf">DOWNLOAD</a></p>',
+    ],
+)
+def test_keeps_a_last_paragraph_that_is_not_a_call_to_action(tail):
+    html = _promo_post(tail)
+    assert _prepare(html, RSS_REFERENCE["url"]) == html
+
+
+def test_keeps_a_call_to_action_sentence_that_is_not_the_last_block():
+    html = _promo_post("", CTA_PARAGRAPH[3:-5])
+    html = html.replace("</div></article>", "<p>A last paragraph.</p></div></article>")
+    assert _prepare(html, RSS_REFERENCE["url"]) == html
+
+
+def test_keeps_a_bold_paragraph_that_does_not_lead_into_a_call_to_action():
+    html = _promo_post("", "<strong>Bold closing words of the article.</strong>")
+    assert _prepare(html, RSS_REFERENCE["url"]) == html
+
+
+PROMO_UNIT = (
+    '<hr class="wp-block-separator"><div class="wp-block-columns">'
+    '<div class="wp-block-column"><figure class="wp-block-image"><img src="/i.png">'
+    "</figure></div>"
+    '<div class="wp-block-column"><h3>Safer. Cleaner. Ad-free browsing.</h3></div>'
+    '<div class="wp-block-column"><div class="mb-button"><p class="btn-main">'
+    '<a href="https://www.example.com/browserguard">Install the guard</a></p>'
+    '</div></div></div><hr class="wp-block-separator">'
+)
+
+
+def test_drops_a_promotion_unit_in_the_middle_of_the_article():
+    html = _promo_post("").replace(
+        "<p>Paragraph 10 of", f"{PROMO_UNIT}<p>Paragraph 10 of"
+    )
+    article = extract_article(RSS_REFERENCE["url"], html)
+    assert "Safer. Cleaner." not in article.text
+    assert "Install the guard" not in article.text
+    assert "example.com/browserguard" not in article.html
+    assert "<hr" not in article.html
+    assert all(f"Paragraph {i} of the report" in article.text for i in range(20))
+
+
+@pytest.mark.parametrize(
+    "unit",
+    [
+        # A genuine short section heading followed by its own paragraph.
+        '<div class="section"><h3>Indicators</h3><p>The campaign used two '
+        "servers.</p></div>",
+        # A heading and a link to an article of the blog.
+        '<div class="related"><h3>Related</h3>'
+        '<p class="btn-main"><a href="/blog/news/2026/12/other">READ</a></p></div>',
+        # Two headings: a section of the article, not a unit.
+        '<div class="cols"><h3>First</h3><h3>Second</h3>'
+        '<p class="btn-main"><a href="/browserguard">INSTALL</a></p></div>',
+        # A paragraph of text beside the button.
+        '<div class="cols"><h3>Protect yourself</h3><p>Turn on two-factor '
+        'authentication.</p><p class="btn-main"><a href="/browserguard">'
+        "INSTALL</a></p></div>",
+    ],
+)
+def test_keeps_a_block_in_the_middle_that_is_not_a_promotion_unit(unit):
+    html = _promo_post("").replace("<p>Paragraph 10 of", f"{unit}<p>Paragraph 10 of")
+    assert _prepare(html, RSS_REFERENCE["url"]) == html
+
+
+def test_drops_no_promotion_unit_without_the_page_url():
+    html = _promo_post("").replace(
+        "<p>Paragraph 10 of", f"{PROMO_UNIT}<p>Paragraph 10 of"
+    )
+    assert _prepare(html) == html
+
+
 def test_drops_no_trailing_block_without_the_page_url():
     promo = '<p><a href="https://www.example.com/premium">Get premium</a></p>'
     html = _promo_post(promo)
     assert _prepare(html) == html
     assert _prepare(html, RSS_REFERENCE["url"]) != html
+
+
+def _card(slug: str, title: str, excerpt: str, site: str = "") -> str:
+    return (
+        f'<article class="card"><a href="{site}/{slug}"><img src="/i.png"></a>'
+        f'<a href="{site}/{slug}"><h3>{title}</h3></a>'
+        '<a href="/authors/jane">Jane Doe</a><time>December 1, 2026</time>'
+        f"<p>{excerpt}</p></article>"
+    )
+
+
+CARDS = _card(
+    "funding-round", "Our funding round", "We raised a Series B round today."
+) + _card("new-scanner", "A new scanner", "Our scanner now covers containers.")
+
+
+def _cards_post(after: str, body_extra: str = "") -> str:
+    return (
+        f"<html><head><title>{NAME}</title></head><body><h1>{NAME}</h1>"
+        "<div><article>"
+        + "".join(
+            f"<p>Paragraph {i} of the report on the ransomware campaign.</p>"
+            for i in range(20)
+        )
+        + f"{body_extra}<p>Closing words of the article.</p></article>"
+        f"<aside><p>Table of contents</p></aside></div>{after}</body></html>"
+    )
+
+
+def test_drops_the_related_post_cards_after_the_article():
+    html = _cards_post(
+        f"<section><h2>Continue reading</h2><div>{CARDS}</div></section>"
+    )
+    article = extract_article(RSS_REFERENCE["url"], html)
+    for text in (
+        "Series B",
+        "covers containers",
+        "Our funding round",
+        "Continue reading",
+    ):
+        assert text not in article.text
+    assert article.text.rstrip().endswith("Closing words of the article.")
+    assert all(f"Paragraph {i} of the report" in article.text for i in range(20))
+
+
+def test_drops_related_post_cards_listed_as_items():
+    items = "".join(
+        f'<li><a href="/post-{i}">Title of post {i}</a><p>Teaser of post {i}.</p></li>'
+        for i in range(3)
+    )
+    prepared = _prepare(_cards_post(f"<ul>{items}</ul>"), RSS_REFERENCE["url"])
+    assert "Teaser of post" not in prepared
+    assert "Closing words of the article." in prepared
+
+
+def test_keeps_a_related_reading_sentence_inside_the_article():
+    sentence = (
+        '<p>Related reading: <a href="/new-scanner">our post on the scanner</a> '
+        "explains the detection.</p>"
+    )
+    article = extract_article(RSS_REFERENCE["url"], _cards_post("", sentence))
+    assert "our post on the scanner" in article.text
+    assert "/new-scanner" in article.html
+
+
+@pytest.mark.parametrize(
+    "after",
+    [
+        # One card is not a list.
+        _card("funding-round", "Our funding round", "We raised a Series B round."),
+        # Cards of another site are not the site's own post list.
+        _card("a", "First", "One.", "https://news.example.org")
+        + _card("b", "Second", "Two.", "https://news.example.org"),
+        # A bare link per item is a menu, not a card.
+        '<ul><li><a href="/about">About</a></li><li><a href="/blog">Blog</a></li></ul>',
+    ],
+)
+def test_keeps_what_is_not_a_list_of_post_cards(after):
+    html = _cards_post(after)
+    assert _prepare(html, RSS_REFERENCE["url"]) == html
+
+
+def test_drops_no_post_card_without_the_page_url():
+    html = _cards_post(f"<section>{CARDS}</section>")
+    assert _prepare(html) == html
+    assert _prepare(html, RSS_REFERENCE["url"]) != html
+
+
+def test_drops_screen_reader_only_labels():
+    links = (
+        '<p><a href="https://www.linkedin.com/company/x">'
+        '<svg></svg><span class="visually-hidden">LinkedIn</span></a></p>'
+        '<p><span class="sr-only">Menu</span></p>'
+    )
+    article = extract_article(RSS_REFERENCE["url"], _cards_post(links))
+    assert "LinkedIn" not in article.text
+    assert "Menu" not in article.text
+    assert article.text.rstrip().endswith("Closing words of the article.")
+
+
+def test_drops_a_promotion_card_outside_the_article():
+    card = (
+        '<footer><article class="trial"><h3>Scanner Free Trial</h3>'
+        "<p>Get your 14-day free trial of the scanner.</p>"
+        '<a class="cta" href="/free-trial">Get Free Trial</a></article></footer>'
+    )
+    prepared = _prepare(_cards_post(card), RSS_REFERENCE["url"])
+    assert "Free Trial" not in prepared
+    assert "14-day free trial" not in prepared
+    assert "Closing words of the article." in prepared
+
+
+BLOG_POST = "https://blog.example.com/blog/akira-ransomware-vpn-appliances"
+
+
+def test_drops_a_bracketed_insert_linking_the_site_event_page():
+    insert = (
+        "<p><strong>[ Join webinar: </strong>"
+        '<a href="/events/agentic-soc"><strong>Agentic SOC</strong></a>'
+        "<strong> ]</strong></p>"
+    )
+    article = extract_article(BLOG_POST, _cards_post("", insert))
+    assert "Join webinar" not in article.text
+    assert "/events/agentic-soc" not in article.html
+    assert all(f"Paragraph {i} of the report" in article.text for i in range(20))
+
+
+@pytest.mark.parametrize(
+    "insert",
+    [
+        # Brackets around a link to another site: a citation.
+        '<p>[ Source: <a href="https://news.example.org/x">the advisory</a> ]</p>',
+        # Brackets with no link: an editor's note.
+        "<p>[ Updated on December 2 with the vendor's statement. ]</p>",
+        # Brackets around a link to another post of the blog: article content.
+        '<p>[ Read also: <a href="/blog/akira-ransomware-esxi">our ESXi post</a> ]</p>',
+    ],
+)
+def test_keeps_a_bracketed_paragraph_that_is_not_an_insert(insert):
+    html = _cards_post("", insert)
+    assert _prepare(html, BLOG_POST) == html
+
+
+def test_drops_no_bracketed_insert_on_a_page_outside_a_section():
+    # At the site root, a link to another post cannot be told from a product page.
+    insert = '<p>[ Join webinar: <a href="/events/agentic-soc">Agentic SOC</a> ]</p>'
+    html = _cards_post("", insert)
+    assert _prepare(html, RSS_REFERENCE["url"]) == html

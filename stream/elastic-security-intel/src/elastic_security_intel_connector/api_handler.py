@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 import requests
-from pycti import OpenCTIConnectorHelper, get_config_variable
+from pycti import OpenCTIConnectorHelper
 
 # SIEM rule severity for each minimum OpenCTI score, from the highest
 SEVERITY_THRESHOLDS = (
@@ -33,35 +33,31 @@ class ElasticApiHandler:
     def __init__(self, helper: OpenCTIConnectorHelper, config):
         self.helper = helper
         self.config = config
-        self.elastic_url = config.elastic_url.rstrip("/")
+        self.elastic_url = config.elastic_security.url.rstrip("/")
         self.headers = {
-            "Authorization": f"ApiKey {config.elastic_api_key}",
+            "Authorization": f"ApiKey {config.elastic_security.api_key.get_secret_value()}",
             "Content-Type": "application/json",
             "Accept": "application/json",
             "kbn-xsrf": "true",  # Required for Kibana API calls
         }
         self.cert = (
-            (config.elastic_client_cert, config.elastic_client_key)
-            if config.elastic_client_cert and config.elastic_client_key
+            (config.elastic_security.client_cert, config.elastic_security.client_key)
+            if config.elastic_security.client_cert
+            and config.elastic_security.client_key
             else None
         )
-        self.verify_ssl = config.elastic_verify_ssl
-        self.ca_cert = config.elastic_ca_cert
-        self.index_name = config.elastic_index_name
+        self.verify_ssl = config.elastic_security.verify_ssl
+        self.ca_cert = config.elastic_security.ca_cert
+        self.index_name = config.elastic_security.index_name
 
         # Determine OpenCTI URL for reference links ONLY (not for API connections)
         # This is used to build clickable links in Elastic documents that point back to OpenCTI
-        if config.elastic_opencti_external_url:
+        if config.elastic_security.opencti_external_url:
             # Use the explicitly configured external URL (e.g., public-facing URL)
-            self.opencti_url = config.elastic_opencti_external_url.rstrip("/")
+            self.opencti_url = config.elastic_security.opencti_external_url.rstrip("/")
         else:
             # Fall back to the internal OpenCTI API URL from opencti:url
-            self.opencti_url = get_config_variable(
-                "OPENCTI_URL",
-                ["opencti", "url"],
-                config.load,
-                default="http://localhost:4000",
-            ).rstrip("/")
+            self.opencti_url = str(config.opencti.url).rstrip("/")
 
     def _get_verify_config(self):
         """Get SSL verification configuration"""
@@ -74,11 +70,8 @@ class ElasticApiHandler:
     def _get_kibana_url(self):
         """Get Kibana URL for SIEM rule operations"""
         # Use explicitly configured Kibana URL if available
-        if (
-            hasattr(self.config, "elastic_kibana_url")
-            and self.config.elastic_kibana_url
-        ):
-            return self.config.elastic_kibana_url.rstrip("/")
+        if self.config.elastic_security.kibana_url:
+            return self.config.elastic_security.kibana_url.rstrip("/")
 
         # Otherwise, auto-convert from Elasticsearch URL
         kibana_url = self.elastic_url

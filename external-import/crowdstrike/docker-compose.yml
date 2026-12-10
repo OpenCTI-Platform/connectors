@@ -28,7 +28,7 @@ services:
       - CROWDSTRIKE_VULNERABILITY_START_TIMESTAMP= # Unix timestamp. Leave empty for default (30 days ago). BEWARE! 0 means ALL vulnerabilities!
       - CROWDSTRIKE_VULNERABILITY_IMPORT_AFFECTED_PRODUCTS=false
       - CROWDSTRIKE_INDICATOR_START_TIMESTAMP= # Unix timestamp. Leave empty for default (30 days ago). BEWARE! 0 means ALL indicators!
-      - CROWDSTRIKE_INDICATOR_EXCLUDE_TYPES=hash_ion,hash_md5,hash_sha1,password,username
+      - CROWDSTRIKE_INDICATOR_EXCLUDE_TYPES=hash_ion,hash_md5,hash_sha1,hash_sha256,hash_sha512,password,username
       - CROWDSTRIKE_INDICATOR_IP_MAX_AGE=P90D # ISO8601 Duration format. Covers both IPv4 and IPv6.
       - CROWDSTRIKE_INDICATOR_DOMAIN_MAX_AGE=P365D # ISO8601 Duration format.
       - CROWDSTRIKE_INDICATOR_URL_MAX_AGE=P60D # ISO8601 Duration format.

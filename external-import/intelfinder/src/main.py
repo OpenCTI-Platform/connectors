@@ -51,7 +51,7 @@ class IntelfinderConnector(ExternalImportConnector):
     def _collect_intelligence(self) -> []:
         """Collects intelligence from channels
 
-        Add your code depending on the use case as stated at https://docs.opencti.io/latest/development/connectors/.
+        Add your code depending on the use case as stated at https://filigran.io/docs/develop/build/connector/.
         Some sample code is provided as a guide to add a specific observable and a reference to the main object.
         Consider adding additional methods to the class to make the code more readable.
 

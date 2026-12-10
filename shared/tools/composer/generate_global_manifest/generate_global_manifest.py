@@ -1,9 +1,16 @@
-import base64
 import json
 import os
+import sys
 import traceback
 from pathlib import Path
 from typing import Generator
+
+# manifest_logo lives in the parent directory, shared with the manifest
+# fragment generator; this script is run directly, so that directory is not on
+# sys.path.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from manifest_logo import DEFAULT_LOGO_PATH  # noqa: E402
+from manifest_logo import encode_logo_to_base64 as encode_logo  # noqa: E402
 
 # ? why prefix/suffix __ ?
 __OPENCTI_CURRENT_VERSION__ = "rolling"
@@ -67,33 +74,15 @@ class ManifestGenerator:
         print(
             f"⚠️ Warning: Could not find a logo in {metadata_dir}, will use the default one."
         )
-        return "./shared/tools/composer/generate_global_manifest/connector_default_logo.png"  # default logo path
+        return str(DEFAULT_LOGO_PATH)
 
-    def encode_logo_to_base64(self, logo_path: str) -> str | None:
+    def encode_logo_to_base64(self, logo_path: str) -> str:
         """
-        Read logo file and encode it to base64 string
+        Read logo file, downscale it if needed, and encode it as a base64 data URL.
+        A logo that cannot be read stops the generation rather than leaving its
+        file path in the manifest; a logo Pillow cannot resize is embedded as is.
         """
-        with open(logo_path, "rb") as logo_file:
-            logo_data = logo_file.read()
-            # Get file extension to determine MIME type
-            file_ext = os.path.splitext(logo_path)[1].lower()
-            mime_type = {
-                ".png": "image/png",
-                ".jpg": "image/jpeg",
-                ".jpeg": "image/jpeg",
-                ".gif": "image/gif",
-                ".svg": "image/svg+xml",
-            }.get(
-                file_ext, "image/png"
-            )  # default to png
-
-            try:
-                # Encode to base64 and create data URL
-                encoded_logo = base64.b64encode(logo_data).decode("utf-8")
-                return f"data:{mime_type};base64,{encoded_logo}"
-            except Exception as e:
-                print(f"⚠️ Warning: Could not encode logo {logo_path}: {e}")
-                return None
+        return encode_logo(Path(logo_path))
 
     def get_connectors_contracts(self):
         contracts = []

@@ -1425,6 +1425,207 @@ def _promotion_block(element: lxml.etree._Element, url: str) -> bool:
     return True
 
 
+# Words a call-to-action anchor starts with ("Try it free", "Get started").
+_CTA_VERBS = frozenset(
+    {"try", "get", "install", "download", "start", "buy", "upgrade", "protect"}
+)
+# A call-to-action anchor holds at most this many words.
+_CTA_WORDS = 4
+_CTA_ARROWS = ("\u2192", "\u203a", "\u00bb")
+# A lead-in headline (a bold teaser before a call to action) is this short.
+_LEAD_IN_TEXT = 120
+# Classes of a button: Bootstrap-like btn*, WordPress wp-block-button*,
+# and the mb-button block of Malwarebytes' theme.
+_BUTTON_CLASS = re.compile(r"^(?:btn|wp-block-button|mb-button)", re.IGNORECASE)
+# Blocks an in-body promotion unit is made of.
+_UNIT_TAGS = frozenset({"div", "section", "aside"})
+
+
+def _path_segments(url: str) -> list[str]:
+    """The segments of the URL's path, an optional locale prefix removed."""
+    segments = [part for part in (urlparse(url).path or "/").split("/") if part]
+    if segments and re.fullmatch(r"[a-z]{2}(?:[-_][a-z]{2})?", segments[0], re.I):
+        segments = segments[1:]
+    return segments
+
+
+def _is_product_link(href: str, url: str) -> bool:
+    """The link points at a product or commercial page of the page's own site.
+
+    A commercial path (_is_commercial_link), or a short path (one or two
+    segments, /vpn, /browserguard) outside the article's own section (the
+    first segment of the page's path, /blog): editorial pages are under the
+    article's section or sit deeper (/cybersecurity/basics/ssn-on-dark-web).
+    """
+    href = href.strip()
+    if not href or href.startswith("#"):
+        return False
+    if _is_commercial_link(href, url):
+        return True
+    target = urljoin(url, href)
+    if not _same_site(target, url):
+        return False
+    segments = _path_segments(target)
+    if not segments or len(segments) > 2 or "." in segments[-1]:
+        # The site root, a deep content path or a file (a report's PDF).
+        return False
+    section = _path_segments(url)[:1]
+    return segments[0].lower() not in (part.lower() for part in section)
+
+
+def _is_cta_text(text: str) -> bool:
+    """The anchor text is a short call to action.
+
+    At most _CTA_WORDS words, and ending with an arrow ("Try it free →"),
+    starting with a call-to-action verb, or set in upper case ("INSTALL
+    BROWSER GUARD").
+    """
+    words = text.split()
+    if not words or len(words) > _CTA_WORDS:
+        return False
+    joined = " ".join(words)
+    if joined.endswith(_CTA_ARROWS):
+        return True
+    if words[0].lower().strip(".,:;!?") in _CTA_VERBS:
+        return True
+    return any(char.isalpha() for char in joined) and joined.upper() == joined
+
+
+def _is_button_link(link: lxml.etree._Element, block: lxml.etree._Element) -> bool:
+    """The link is a button: it or an ancestor up to block has a button class."""
+    element = link
+    while element is not None:
+        if any(
+            _BUTTON_CLASS.match(name) for name in (element.get("class") or "").split()
+        ):
+            return True
+        if element is block:
+            return False
+        element = element.getparent()
+    return False
+
+
+def _cta_links(block: lxml.etree._Element, url: str) -> list | None:
+    """The block's links when every one is a call to action, else None.
+
+    A call to action is a link to a product page of the page's own site
+    (_is_product_link) that is a button or has a short call-to-action text
+    (_is_cta_text). None also when the block has no link.
+    """
+    links = list(block.iter("a"))
+    if not links:
+        return None
+    for link in links:
+        if not _is_product_link(link.get("href") or "", url):
+            return None
+        if not (_is_button_link(link, block) or _is_cta_text(link.text_content())):
+            return None
+    return links
+
+
+def _plain_block(element: lxml.etree._Element) -> bool:
+    """Short, no h1, indicator, code, table or list: a block that holds no data."""
+    if element.tag == "h1" or any(True for _ in element.iter("h1")):
+        return False
+    if any(
+        isinstance(child.tag, str) and child.tag in _DATA_TAGS
+        for child in element.iter()
+    ):
+        return False
+    # Texts of sibling blocks apart: "browsing.</h3><p>Install" is no domain.
+    text = " ".join(element.itertext())
+    return _length(text) <= _AD_TEXT and not _has_indicator(text)
+
+
+def _cta_block(element: lxml.etree._Element, url: str, last: bool) -> bool:
+    """The element is a call to action to the publisher's products.
+
+    A plain block (_plain_block) whose links are all calls to action
+    (_cta_links). A paragraph or heading with such a link inside a longer
+    sentence ("... so the next story you read doesn't have to feel personal.
+    Try it free →") counts only when it is the last content block of the
+    article, or when the link is a button; otherwise the links must make
+    most of its text, as for _promotion_block.
+    """
+    if not _plain_block(element):
+        return False
+    links = _cta_links(element, url)
+    if links is None:
+        return False
+    if last or any(_is_button_link(link, element) for link in links):
+        return True
+    linked = sum(_length(link.text_content()) for link in links)
+    return 2 * linked >= _length(element.text_content())
+
+
+def _lead_in(element: lxml.etree._Element) -> bool:
+    """A short bold teaser paragraph with no link ("Browse like no one's watching.")."""
+    if element.tag != "p" or _has_link(element):
+        return False
+    text = _length(element.text_content())
+    if not text or text > _LEAD_IN_TEXT:
+        return False
+    bold = " ".join(
+        node.text_content()
+        for node in element.iter("strong", "b")
+        if not any(ancestor.tag in ("strong", "b") for ancestor in node.iterancestors())
+    )
+    return _length(bold) == text
+
+
+def _promotion_unit(block: lxml.etree._Element, url: str) -> bool:
+    """The block is an in-body promotion unit of the publisher.
+
+    A div, section or aside, plain (_plain_block), holding at least one call
+    to action to a product page of the page's own site (_cta_links), every
+    link being one, and nothing else but at most one heading and media: an
+    image column, a slogan heading and an "INSTALL BROWSER GUARD" button.
+    Any other text (a paragraph of the article, a quote) keeps the block.
+    """
+    if block.tag not in _UNIT_TAGS or not _plain_block(block):
+        return False
+    links = _cta_links(block, url)
+    if links is None:
+        return False
+    headings = [node for node in block.iter(*_HEADINGS)]
+    if len(headings) > 1:
+        return False
+    rest = copy.deepcopy(block)
+    for node in list(rest.iter("a", *_HEADINGS)):
+        if node.getparent() is not None:
+            node.drop_tree()
+    return not _length(rest.text_content())
+
+
+def _drop_promotion_units(document: lxml.etree._Element, url: str) -> int:
+    """Remove the publisher's promotion units from the middle of the article.
+
+    Malwarebytes puts, between two hr separators inside div.entry-content, a
+    columns block with an image, a slogan heading and a button to one of its
+    products: trafilatura kept the bare heading between two paragraphs, and
+    a bare heading cannot be told from a section heading any more. So the
+    unit is told here, while its button and container exist, by generic
+    signals (_promotion_unit), not by a list of sites: only the direct
+    children of the article container are candidates, and the hr separators
+    next to a unit go with it. Returns the number of units removed.
+    """
+    if get_fld(url, fail_silently=True) is None:
+        return 0
+    dropped = 0
+    for container in _article_containers(document):
+        if container.getroottree().getroot() is not document:
+            continue
+        for child in list(container):
+            if not isinstance(child.tag, str) or not _promotion_unit(child, url):
+                continue
+            neighbours = [child.getprevious(), child.getnext()]
+            for element in (child, *neighbours):
+                if element is not None and (element is child or element.tag == "hr"):
+                    element.drop_tree()
+            dropped += 1
+    return dropped
+
+
 def _blank(element: lxml.etree._Element) -> bool:
     """No text, link or media: a spacer of the layout."""
     return not _length(element.text_content()) and not any(
@@ -1459,6 +1660,9 @@ def _drop_trailing_promotion(document: lxml.etree._Element, url: str) -> int:
         if container.getroottree().getroot() is not document:
             continue
         removed = False
+        last = True
+        # A lead-in headline goes only with the promotion block right after it.
+        lead_in = False
         separators = []
         for child in reversed(list(container)):
             if not isinstance(child.tag, str):
@@ -1466,7 +1670,13 @@ def _drop_trailing_promotion(document: lxml.etree._Element, url: str) -> int:
             if child.tag == "hr" or _blank(child):
                 separators.append(child)
                 continue
-            if not _promotion_block(child, url):
+            promotion = _promotion_block(child, url) or _cta_block(child, url, last)
+            last = False
+            if promotion:
+                lead_in = True
+            elif lead_in and not separators and _lead_in(child):
+                lead_in = False
+            else:
                 break
             for element in (child, *separators):
                 element.drop_tree()
@@ -1479,15 +1689,245 @@ def _drop_trailing_promotion(document: lxml.etree._Element, url: str) -> int:
     return dropped
 
 
+# A post card holds at most this many characters of paragraph text (an
+# excerpt) and of text in all (title, author, date and excerpt).
+_CARD_EXCERPT = 300
+_CARD_TEXT = 600
+_CARD_TAGS = frozenset({"article", "li"})
+# What may be left of a card list's container once its cards are gone (its
+# "Continue reading" heading, a "View all" link): removed with them.
+_CARD_LEFTOVER = 80
+
+
+def _main_article(document: lxml.etree._Element) -> lxml.etree._Element | None:
+    """The deepest element holding most of the page's paragraph text."""
+    total = _paragraph_length(document)
+    if total < _BLOCK_TEXT:
+        return None
+    node = document
+    while True:
+        children = [child for child in node if isinstance(child.tag, str)]
+        best = max(children, key=_paragraph_length, default=None)
+        # A paragraph is never the article: its container is.
+        if best is None or best.tag == "p" or _paragraph_length(best) < 0.5 * total:
+            return node
+        node = best
+
+
+def _post_card(element: lxml.etree._Element, url: str) -> bool:
+    """A card of a post list: a short teaser of another page of the site.
+
+    Every link goes to another page of the same site (the post, its author),
+    one at least; a title (a heading or the link text) with a heading, an
+    excerpt or a date beside it, so a bare menu item is not a card; at most
+    a short excerpt; no table, code or form.
+    """
+    if not isinstance(element.tag, str) or element.tag not in _CARD_TAGS:
+        return False
+    if _length(element.text_content()) > _CARD_TEXT:
+        return False
+    if _paragraph_length(element) > _CARD_EXCERPT:
+        return False
+    if any(True for _ in element.iter("table", "pre", "code", "form")):
+        return False
+    links = [link for link in element.iter("a") if (link.get("href") or "").strip()]
+    if not links:
+        return False
+    page = urldefrag(url)[0].rstrip("/")
+    for link in links:
+        target = urldefrag(urljoin(url, link.get("href").strip()))[0]
+        if not _same_site(target, url) or target.rstrip("/") == page:
+            return False
+    # More than a bare link (a menu item): a title heading, an excerpt or a
+    # date, and a title.
+    teaser = any(True for _ in element.iter("h2", "h3", "h4", "h5", "h6"))
+    if not teaser and not any(True for _ in element.iter("p", "time")):
+        return False
+    return teaser or any(_length(link.text_content()) for link in links)
+
+
+def _drop_post_cards(document: lxml.etree._Element, url: str) -> int:
+    """Remove the lists of post cards that sit outside the main article.
+
+    Blogs close a post with a "Continue reading" or "Related posts" section:
+    one card per other post, its title, author, date and a one-line excerpt.
+    trafilatura (favor_recall) kept each excerpt as a last paragraph of the
+    article. A run of two or more sibling cards (_post_card), none of them
+    inside the main article (_main_article), is removed, with what is left
+    of its container (the section heading). Told by generic signals, never
+    by a list of sites; nothing inside the main article is a candidate, so a
+    "read also" link in the body stays. Returns the number of cards removed.
+    """
+    if get_fld(url, fail_silently=True) is None:
+        return 0
+    main = _main_article(document)
+    if main is None:
+        return 0
+    protected = {main, *main.iterancestors()}
+    dropped = 0
+    inside = set(main.iter())
+    for parent in list(document.iter()):
+        if not isinstance(parent.tag, str) or parent in inside:
+            continue
+        if parent.getroottree().getroot() is not document:
+            continue  # dropped with an earlier list
+        run = [
+            child
+            for child in parent
+            if child not in protected and _post_card(child, url)
+        ]
+        if len(run) < 2:
+            continue
+        for card in run:
+            card.drop_tree()
+        dropped += len(run)
+        container = parent
+        while (
+            container is not None
+            and container not in protected
+            and container.getparent() is not None
+            and _length(container.text_content()) <= _CARD_LEFTOVER
+            and not any(True for _ in container.iter("img", "picture", "table", "pre"))
+        ):
+            above = container.getparent()
+            container.drop_tree()
+            container = above
+    return dropped
+
+
+# Classes of text only screen readers get (Bootstrap, WordPress, Tailwind).
+_SCREEN_READER_CLASSES = frozenset(
+    {"visually-hidden", "sr-only", "screen-reader-text", "screen-reader-only"}
+)
+
+
+def _drop_screen_reader_text(document: lxml.etree._Element) -> int:
+    """Remove the text a page shows to screen readers only.
+
+    An icon link's label ("LinkedIn", "ReversingLabs: Home", "Menu") sits
+    in a span the page hides with a visually-hidden or sr-only class:
+    trafilatura kept each as a bare paragraph of the article. A link left
+    with no text and no media once its label is gone goes with it. Returns
+    the number of elements removed.
+    """
+    dropped = 0
+    for element in list(document.iter()):
+        if not isinstance(element.tag, str) or element.getparent() is None:
+            continue
+        if element.getroottree().getroot() is not document:
+            continue
+        classes = {name.lower() for name in (element.get("class") or "").split()}
+        if not classes & _SCREEN_READER_CLASSES:
+            continue
+        parent = element.getparent()
+        element.drop_tree()
+        dropped += 1
+        if (
+            parent.tag == "a"
+            and parent.getparent() is not None
+            and not _length(parent.text_content())
+            and not any(True for _ in parent.iter("img", "picture", "svg", "video"))
+        ):
+            parent.drop_tree()
+    return dropped
+
+
+_PROMOTION_TAGS = _UNIT_TAGS | {"article"}
+
+
+def _drop_outer_promotions(document: lxml.etree._Element, url: str) -> int:
+    """Remove the publisher's promotion cards that sit outside the article.
+
+    A footer card with a heading, a one-line pitch and a "Get Free Trial"
+    button to the publisher's own trial page: trafilatura kept it as the
+    first lines of the report on a page with no article container. A div,
+    section, aside or article outside the main article (_main_article),
+    plain (_plain_block), whose links are all calls to action to a product
+    page of the site (_cta_links), is removed. Nothing inside the main
+    article is a candidate: the in-body rules (_drop_promotion_units,
+    _drop_trailing_promotion) stay the stricter ones there. Returns the
+    number of blocks removed.
+    """
+    if get_fld(url, fail_silently=True) is None:
+        return 0
+    main = _main_article(document)
+    if main is None:
+        return 0
+    protected = {main, *main.iterancestors()}
+    inside = set(main.iter())
+    dropped = 0
+    for element in list(document.iter(*_PROMOTION_TAGS)):
+        if element in inside or element in protected:
+            continue
+        if element.getroottree().getroot() is not document:
+            continue
+        if _plain_block(element) and _cta_links(element, url) is not None:
+            element.drop_tree()
+            dropped += 1
+    return dropped
+
+
+# A bracketed insert ("[ Join webinar: ... ]") holds at most this much text.
+_INSERT_TEXT = 200
+
+
+def _drop_bracketed_inserts(document: lxml.etree._Element, url: str) -> int:
+    """Remove the bracketed inserts that point at the publisher's own pages.
+
+    "[ Join webinar: <a href=/events/...>Title</a> ]": a short paragraph
+    wrapped in square brackets whose links all go to a product or event page
+    of the page's own site, outside the article's section (_is_product_link).
+    A bracketed sentence citing another site, or with no link, is kept. The
+    page must sit in a section (/blog/post), so a link to another post can
+    be told from a link to a product or event page. Returns the number of
+    paragraphs removed.
+    """
+    if get_fld(url, fail_silently=True) is None or len(_path_segments(url)) < 2:
+        return 0
+    dropped = 0
+    for paragraph in list(document.iter("p")):
+        if paragraph.getroottree().getroot() is not document:
+            continue
+        text = re.sub(r"\s+", " ", paragraph.text_content()).strip()
+        if not (text.startswith("[") and text.endswith("]")):
+            continue
+        if len(text) > _INSERT_TEXT or _has_indicator(text):
+            continue
+        links = list(paragraph.iter("a"))
+        if links and all(
+            _is_product_link(link.get("href") or "", url) for link in links
+        ):
+            paragraph.drop_tree()
+            dropped += 1
+    return dropped
+
+
 def _prepare(html: str, url: str = "") -> str:
     """Rework the layouts that make trafilatura drop indicators.
 
     - Sponsored ad units inside the article (paid display callouts): their
       heading, promo text and call to action are not the article. They are
       removed first (_drop_paid_ads).
+    - The publisher's own promotion units in the middle of the article body
+      (an image, a slogan heading and a button to one of its products,
+      between hr separators): removed when the page's URL is known
+      (_drop_promotion_units), while the button still tells them apart.
     - The publisher's own promotion block at the end of the article body (a
-      review quote and a link to its premium page): removed when the page's
-      URL is known (_drop_trailing_promotion).
+      review quote and a link to its premium page, or a bold teaser and a
+      "Try it free" call to action): removed when the page's URL is known
+      (_drop_trailing_promotion).
+    - A list of cards of the site's other posts outside the article (a
+      "Continue reading" section: title, author, date and a one-line
+      excerpt each): trafilatura kept the excerpts as the article's last
+      paragraphs. Removed when the page's URL is known (_drop_post_cards).
+    - Text for screen readers only (visually-hidden, sr-only): an icon
+      link's label ("LinkedIn", "Menu") became a bare paragraph. Removed
+      first (_drop_screen_reader_text).
+    - A promotion card of the publisher outside the article (a footer trial
+      card: heading, pitch, "Get Free Trial" button) and a bracketed insert
+      linking its own event page ("[ Join webinar: ... ]"): removed when
+      the page's URL is known (_drop_outer_promotions,
+      _drop_bracketed_inserts).
     - Code shown by a syntax highlighter with a line-number gutter (Crayon,
       SyntaxHighlighter, Pygments, GitHub...) is a <table>: trafilatura
       kept the numbers as a column of paragraphs and each line of code as
@@ -1516,13 +1956,32 @@ def _prepare(html: str, url: str = "") -> str:
         document = lxml.html.fromstring(html)
     except (lxml.etree.ParserError, ValueError):
         return html
+    hidden = _drop_screen_reader_text(document)
+    if hidden:
+        LOGGER.debug("Dropped %d screen-reader-only element(s)", hidden)
     dropped = _drop_paid_ads(document)
     if dropped:
         LOGGER.debug("Dropped %d sponsored ad unit(s) from the page", dropped)
-    changed = _join_sibling_blocks(document) or bool(dropped)
+    changed = _join_sibling_blocks(document) or bool(dropped) or bool(hidden)
+    units = _drop_promotion_units(document, url)
+    if units:
+        LOGGER.debug("Dropped %d in-body promotion unit(s)", units)
+        changed = True
     promoted = _drop_trailing_promotion(document, url)
     if promoted:
         LOGGER.debug("Dropped %d trailing promotion block(s)", promoted)
+        changed = True
+    cards = _drop_post_cards(document, url)
+    if cards:
+        LOGGER.debug("Dropped %d post card(s) outside the article", cards)
+        changed = True
+    outer = _drop_outer_promotions(document, url)
+    if outer:
+        LOGGER.debug("Dropped %d promotion card(s) outside the article", outer)
+        changed = True
+    inserts = _drop_bracketed_inserts(document, url)
+    if inserts:
+        LOGGER.debug("Dropped %d bracketed insert(s)", inserts)
         changed = True
     changed = _pipe_tables(document) or changed
     for table in list(document.iter("table")):
