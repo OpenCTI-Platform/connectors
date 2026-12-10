@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>GhostFrame: A new ESXi Implant Linked to Settra Ransomware</title>
+    <link rel="canonical" href="https://www.recordedfuture.com/blog/ghostframe-esxi-implant-settra-ransomware">
+    <meta name="description" content="GhostFrame is a new post-exploitation framework targeting VMware ESXi environments, linked to TAG-218 and Settra ransomware.">
+    <meta property="og:title" content="GhostFrame: A new ESXi Implant Linked to Settra Ransomware">
+    <meta property="og:description" content="GhostFrame is a new post-exploitation framework targeting VMware ESXi environments, linked to TAG-218 and Settra ransomware.">
+    <meta property="og:url" content="https://www.recordedfuture.com/blog/ghostframe-esxi-implant-settra-ransomware">
+    <meta property="og:image" content="https://www.recordedfuture.com/blog/media_1a1bea306b44a6f4debd07c3bc51452bbe6282ff8.jpg?width=1200&#x26;format=pjpg&#x26;optimize=medium">
+    <meta property="og:image:secure_url" content="https://www.recordedfuture.com/blog/media_1a1bea306b44a6f4debd07c3bc51452bbe6282ff8.jpg?width=1200&#x26;format=pjpg&#x26;optimize=medium">
+    <meta property="og:image:alt" content="IT professional working on a laptop beside server racks, illustrating virtualization, virtual machines, and global threat mapping.">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="GhostFrame: A new ESXi Implant Linked to Settra Ransomware">
+    <meta name="twitter:description" content="GhostFrame is a new post-exploitation framework targeting VMware ESXi environments, linked to TAG-218 and Settra ransomware.">
+    <meta name="twitter:image" content="https://www.recordedfuture.com/blog/media_1a1bea306b44a6f4debd07c3bc51452bbe6282ff8.jpg?width=1200&#x26;format=pjpg&#x26;optimize=medium">
+    <meta name="template" content="blog">
+    <meta name="author" content="Lawrence Stowe &#x26; Jerrilee Plude">
+    <meta name="published-date" content="2026-11-10">
+    <meta name="resource-type" content="blog">
+    <meta name="resource-block" content="true">
+    <meta name="resource-block-title" content="You may also like">
+    <meta name="industry-tags" content="Government,Financial Services,Software &#x26; Services,Capital Goods,Retail,Healthcare,Energy &#x26; Utilities,Telecom / Media">
+    <meta name="threat-tags" content="Ransomware">
+    <meta name="topic-tags" content="Cybercrime">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <script nonce="L6s1jEKhZcM476tmsov/gMug" src="/scripts/purify.min.js" type="module"></script>
+    <script nonce="L6s1jEKhZcM476tmsov/gMug" src="/scripts/aem.js" type="module"></script>
+    <script nonce="L6s1jEKhZcM476tmsov/gMug" src="/scripts/scripts.js" type="module"></script>
+    <link rel="stylesheet" href="/styles/styles.css"><!-- Osano -->
+    <script nonce="L6s1jEKhZcM476tmsov/gMug" src="https://cmp.osano.com/6oqzTUIc61T629bm/c783debc-13d4-4693-92d7-bbd7727c4f8f/osano.js"></script><!--  --><!-- Anti-flicker -->
+    <script nonce="L6s1jEKhZcM476tmsov/gMug">
+  !(function (e, a, n, t) {
+    var i = e.head;
+    if (i) {
+      if (a) return;
+      var o = e.createElement('style');
+      (o.id = 'alloy-prehiding'),
+        (o.innerText = n),
+        i.appendChild(o),
+        setTimeout(function () {
+          o.parentNode && o.parentNode.removeChild(o);
+        }, t);
+    }
+  })(
+    document,
+    document.location.href.indexOf('adobe_authoring_enabled') !== -1,
+    '.target-enabled { opacity: 0 !important }',
+    3000
+  );
+</script>
+  </head>
+  <body>
+    <header></header>
+    <main>
+      <div>
+        <div class="hero-header">
+          <div>
+            <div>
+              <picture>
+                <source type="image/webp" srcset="./media_1a1bea306b44a6f4debd07c3bc51452bbe6282ff8.jpg?width=2000&#x26;format=webply&#x26;optimize=medium" media="(min-width: 600px)">
+                <source type="image/webp" srcset="./media_1a1bea306b44a6f4debd07c3bc51452bbe6282ff8.jpg?width=750&#x26;format=webply&#x26;optimize=medium">
+                <source type="image/jpeg" srcset="./media_1a1bea306b44a6f4debd07c3bc51452bbe6282ff8.jpg?width=2000&#x26;format=jpg&#x26;optimize=medium" media="(min-width: 600px)">
+                <img loading="lazy" alt="IT professional working on a laptop beside server racks, illustrating virtualization, virtual machines, and global threat mapping." src="./media_1a1bea306b44a6f4debd07c3bc51452bbe6282ff8.jpg?width=750&#x26;format=jpg&#x26;optimize=medium" width="1600" height="600">
+              </picture>
+            </div>
+          </div>
+          <div>
+            <div>
+              <h1 id="ghostframe-a-new-esxi-implant-linked-to-settra-ransomware">GhostFrame: A New ESXi Implant Linked to Settra Ransomware</h1>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <h2 id="summary">Summary</h2>
+        <p>GhostFrame is a previously undocumented post-exploitation framework that gives threat actors extensive control over compromised VMware ESXi environments. Once an attacker gains root-level access to an ESXi host, GhostFrame provides a single interface to access virtual machines running on the hypervisor, harvest credentials, execute commands, and pivot deeper into victim networks. Insikt Group identified GhostFrame being used by TAG-218, a threat activity group whose operations overlap with Settra ransomware.</p>
+        <p>GhostFrame is notable because it allows threat actors to operate from the virtualization layer, where a single compromised ESXi host can provide access to multiple virtual machines and the systems and data they contain. Insikt Group’s findings demonstrate how attackers can use compromised hypervisors as a centralized platform for post-exploitation activity, potentially expanding access across victim environments without compromising each virtual machine individually. The discovery highlights the importance of treating virtualization infrastructure as a high-value target and monitoring ESXi hosts for signs of unauthorized access and post-exploitation activity.</p>
+      </div>
+      <div>
+        <h2 id="a-new-esxi-post-exploitation-framework">A New ESXi Post-Exploitation Framework</h2>
+        <p>Insikt Group identified GhostFrame, a command-and-control (C2) and post-exploitation framework designed to operate on compromised VMware ESXi hypervisors. GhostFrame provides threat actors with a centralized interface to maintain access to ESXi hosts, execute commands, manage virtual machines (VMs), pivot through internal networks, and harvest credentials from Windows systems hosted on the hypervisor.</p>
+        <p>One notable feature is GhostFrame’s ability to operate from the virtualization layer. A single ESXi host can support multiple VMs running critical services within an organization. GhostFrame allows operators with root privileges on the hypervisor to interact with multiple hosted systems from a single point of access instead of requiring separate access to each guest system.</p>
+        <p>Analysis of GhostFrame’s recovered frontend files revealed a web-based operator panel containing two primary sections: “Sessions” and “Builder.” The builder generates an ESXi implant, while the sessions interface allows operators to monitor connected systems and access the framework’s post-exploitation capabilities.</p>
+        <div class="picture-caption">
+          <div>
+            <div data-align="center">
+              <picture>
+                <source type="image/webp" srcset="./media_1c3cf14a323a21a763536c114e766ad551733f6f2.png?width=2000&#x26;format=webply&#x26;optimize=medium" media="(min-width: 600px)">
+                <source type="image/webp" srcset="./media_1c3cf14a323a21a763536c114e766ad551733f6f2.png?width=750&#x26;format=webply&#x26;optimize=medium">
+                <source type="image/png" srcset="./media_1c3cf14a323a21a763536c114e766ad551733f6f2.png?width=2000&#x26;format=png&#x26;optimize=medium" media="(min-width: 600px)">
+                <img loading="lazy" alt="GhostFrame C2 stager builder panel showing an IP address input field and a download binary button." src="./media_1c3cf14a323a21a763536c114e766ad551733f6f2.png?width=750&#x26;format=png&#x26;optimize=medium" width="721" height="374">
+              </picture>
+            </div>
+          </div>
+          <div>
+            <div><strong>Figure 1:</strong> Reconstruction of the GhostFrame C2 panel based on recovered frontend source code (Source: Recorded Future)</div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <h2 id="implant-deployment-and-persistence">Implant Deployment and Persistence</h2>
+        <p>GhostFrame includes an integrated builder that generates an ESXi implant named <code>vmhostd-core</code>. The interface provides operators with deployment instructions, including compiling the binary, manually disabling the ESXi firewall, and executing the implant from a datastore. Operators must already have root-level access to the ESXi host to deploy and execute the implant, as the implant does not exploit a vulnerability to gain access.</p>
+        <p>Analysis of a recovered GhostFrame Executable and Linkable Format (ELF) sample revealed that the implant establishes persistence by copying itself to <code>/opt/vmhostd-core</code> and modifying the ESXi boot <code>script /etc/rc.local.d/local.sh</code>. The modified script executes the implant and repeatedly disables the ESXi firewall and the <code>execInstalledOnly</code> security control, which restricts the execution of unsigned binaries. These commands run approximately every five seconds, allowing the implant to disable the controls again if an administrator attempts to restore them. The implant also executes <code>/sbin/auto-backup.sh</code> to preserve the modified configuration across reboots. To blend into the ESXi environment, the implant appears as <code>vmhostd</code>, a name that resembles VMware’s legitimate <code>vmware-hostd</code> daemon, by modifying its process name and command-line representation.</p>
+        <h2 id="c2-communications-and-payload-execution">C2 Communications and Payload Execution</h2>
+        <p>GhostFrame’s implant uses a distinctive connection strategy to communicate with its C2 server. Rather than relying on a single destination port, the analyzed sample attempts simultaneous Transmission Control Protocol (TCP) connections across six ports: 53, 2222, 3389, 4444, 8443, and 9443. The implant uses the first successful connection for C2 communications and closes the remaining connections. If no connection succeeds within thirty seconds, it retries after a randomized delay between five and twelve seconds. This behavior can produce six near-simultaneous TCP SYN packets from an infected ESXi host to the same destination IP address, providing defenders with a potentially distinctive network detection opportunity.</p>
+        <p>Once connected, the implant functions primarily as an in-memory shellcode loader. It receives machine code from the C2 server, allocates executable memory, and executes the received payload without writing it to disk. If executable memory cannot be allocated, the implant can instead establish a conventional <code>/bin/sh</code> reverse shell.</p>
+        <h2 id="post-exploitation-capabilities">Post-Exploitation Capabilities</h2>
+        <p>In addition to maintaining access to the hypervisor, GhostFrame allows operators to interact directly with the VMs hosted on the compromised ESXi system. GhostFrame can enumerate registered VMs, display their names and power states, manipulate VM power states, and create or delete snapshots. It also supports enabling Virtual Network Computing (VNC) access to individual VMs and relaying graphical sessions through the GhostFrame C2 infrastructure to the management panel. This allows operators to interact with the guest VMs without establishing a separate direct connection to the guest system.</p>
+        <p>GhostFrame can also expose the ESXi HTML Host Client through an operator-controlled tunnel, allowing direct access to the hypervisor’s management interface from the GhostFrame panel.</p>
+        <p>For network pivots, GhostFrame includes a SOCKS5 proxy component named <code>gfsox</code>. Once <code>gfsox</code> is deployed to a compromised ESXi host, this component allows operators to route network traffic through the hypervisor, potentially reaching internal systems and services that are otherwise inaccessible from the internet.</p>
+        <p>One of GhostFrame’s more significant capabilities is its integration of multiple credential-access mechanisms. Analysis of the frontend revealed a component named <code>sdkmon</code>, which the interface describes as a credential interceptor. According to the frontend, the component can modify the ESXi service configuration and intercept authentication traffic, allowing it to capture usernames and passwords from subsequent ESXi logins.</p>
+        <p>GhostFrame also integrates VMkatz, an open-source credential-harvesting tool. The interface supports extracting credential data through VM memory snapshots, virtual disk images, combined memory and disk analysis, or recursive scanning of all VMs on a datastore. These methods are associated with NTLM hashes, WDigest credentials, Kerberos tickets, Security Account Manager (SAM) and Local Security Authority (LSA) secrets, and credential data from <code>NTDS.dit</code>.</p>
+        <p>Together, these capabilities suggest that an operator controlling an ESXi host may be able to obtain credentials from hosted Windows systems without first deploying conventional credential-stealing malware inside each VM.</p>
+        <p>GhostFrame’s combination of persistent hypervisor access, remote VM management, network pivoting, and credential harvesting makes it particularly relevant to ransomware and other financially motivated intrusion operations. Its observed use in activity associated with Settra ransomware provides an example of how the framework has been used in the wild.</p>
+        <h2 id="tag-218-from-vpn-to-hypervisor">TAG 218: From VPN To Hypervisor</h2>
+        <p>Insikt Group identified GhostFrame while monitoring the operator infrastructure behind a threat activity group it designates TAG-218, whose activity overlaps with Settra ransomware operations.</p>
+        <p>Using Recorded Future® Network Intelligence, Insikt Group observed a cluster of victim-facing servers attributed to TAG-218 targeting virtual private network (VPN) appliances across the US and Europe between late August and October 2026, predominantly SonicWall, Palo Alto Networks, and Fortinet devices. Four of the targeted organizations were subsequently published on the Settra ransomware leak site.</p>
+        <p>These victim-facing servers also connect to TAG-218 tooling, including two GhostFrame C2 servers and a MeshCentral remote monitoring and management server used for persistence that was previously <a href="https://www.huntress.com/blog/new-settra-ransomware-variant">attributed</a> to Settra intrusions by Huntress. On October 12, 2026, a victim Fortinet VPN appliance was observed beaconing to both GhostFrame and MeshCentral in the same period, placing GhostFrame within the TAG-218 intrusion chain.</p>
+        <div class="picture-caption">
+          <div>
+            <div>
+              <picture>
+                <source type="image/webp" srcset="./media_1d93a6e635fcf6a1c3996461878d76ed23bb7033b.png?width=2000&#x26;format=webply&#x26;optimize=medium" media="(min-width: 600px)">
+                <source type="image/webp" srcset="./media_1d93a6e635fcf6a1c3996461878d76ed23bb7033b.png?width=750&#x26;format=webply&#x26;optimize=medium">
+                <source type="image/png" srcset="./media_1d93a6e635fcf6a1c3996461878d76ed23bb7033b.png?width=2000&#x26;format=png&#x26;optimize=medium" media="(min-width: 600px)">
+                <img loading="lazy" alt="Network diagram illustrating TAG-218 infrastructure connecting proxy servers, VPS clusters, and C2 servers." src="./media_1d93a6e635fcf6a1c3996461878d76ed23bb7033b.png?width=750&#x26;format=png&#x26;optimize=medium" width="2048" height="1069">
+              </picture>
+            </div>
+          </div>
+          <div>
+            <div><strong>Figure 2:</strong> TAG-218 infrastructure (Source: Recorded Future)</div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <p>This activity aligns with recent reporting on CVE-2026-0257, an authentication bypass in Palo Alto Networks GlobalProtect that allows an attacker to establish a VPN session without valid credentials or multi-factor authentication. Palo Alto Networks' updated guidance <a href="https://unit42.paloaltonetworks.com/active-exploitation-of-pan-os-cve-2026-0257/">described</a> a newer post-exploitation technique in which attackers move from a compromised VPN appliance to the virtualization layer and use a custom tool to disable ESXi security controls and harvest credentials, capabilities consistent with those Insikt Group identified in GhostFrame.</p>
+        <h2 id="looking-ahead">Looking Ahead</h2>
+        <p>Insikt Group expects GhostFrame to remain relevant to financially motivated threat actors seeking to capitalize on privileged access to VMware ESXi environments. Its functionality is particularly well-suited for post-exploitation operations with root-level access to an ESXi host. The framework can provide persistence, remote administration, credential access, network pivoting, and control over multiple guest systems from a single interface.</p>
+        <p>Although Insikt Group has observed GhostFrame in association with Settra ransomware, available evidence does not establish that the framework is exclusive to Settra or identify its distribution model. GhostFrame’s ability to convert ESXi access into broader access across virtualized environments makes the framework potentially attractive to other ransomware affiliates and initial access brokers. Insikt Group therefore assesses that it is highly likely that additional financially motivated threat actors will adopt GhostFrame or similar ESXi-focused post-exploitation tooling.</p>
+        <h2 id="mitigations">Mitigations</h2>
+        <ul>
+          <li><strong>Restrict and monitor privileged access to ESXi hosts.</strong> GhostFrame requires existing root-level access to deploy and execute the implant, making protection of ESXi administrative access an important barrier to its use. Organizations should limit management access to trusted systems and investigate unexpected privileged access or changes to ESXi hosts.</li>
+          <li><strong>Monitor ESXi hosts for GhostFrame persistence and defense impairment.</strong> Defenders should investigate modifications to <code>/etc/rc.local.d/local.sh</code>, the presence of <code>/opt/vmhostd-core</code> or a <code>vmhostd</code> process, and attempts to disable the ESXi firewall or set <code>execInstalledOnly</code> to <code>0</code>. Because GhostFrame repeatedly disables these security controls, administrators should investigate the underlying persistence mechanism rather than simply re-enabling the affected settings.</li>
+          <li><strong>Monitor ESXi network traffic for GhostFrame’s distinctive C2 behavior.</strong> The analyzed implant attempts near-simultaneous connections to the same destination across TCP ports 53, 2222, 3389, 4444, 8443, and 9443, using the first successful connection for C2 communications. This connection pattern can provide defenders with a behavioral detection opportunity even if GhostFrame operators rotate C2 infrastructure.</li>
+        </ul>
+        <h2 id="indicators-of-compromise">Indicators of Compromise</h2>
+        <div class="table">
+          <div>
+            <div><strong>Indicator</strong></div>
+            <div><strong>Description</strong></div>
+          </div>
+          <div>
+            <div>193[.]5[.]65[.]114</div>
+            <div>TAG-218 MeshCentral C2</div>
+          </div>
+          <div>
+            <div>45[.]158[.]196[.]81</div>
+            <div>TAG-218 GhostFrame C2</div>
+          </div>
+          <div>
+            <div>45[.]158[.]196[.]141</div>
+            <div>TAG-218 Ghost Frame C2</div>
+          </div>
+          <div>
+            <div>a05eae6d07b82e2e5451a72266f21fbaf76486ef4920a820988de93e15353a10</div>
+            <div>GhostFrame SHA-256 Hash</div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <div class="cta">
+          <div>
+            <div data-align="center">
+              <p>Get the research from the source. Every month, Insikt Group<sup>®</sup> researchers brief a live audience on the threat actors, tools, and infrastructure they’re tracking, and answer your questions.</p>
+              <p><a href="https://recordedfuture.registration.goldcast.io/series/125d8a70-818e-4347-83d4-447885ba5702?utm_source=website&#x26;utm_medium=organic&#x26;utm_campaign=fy26-global-webinar-why-rf&#x26;utm_content=insikt">Join the Monthly Briefings</a></p>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <p><em>Insikt Group adheres to responsible disclosure procedures in conducting its research.</em></p>
+        <h2 id="about-insikt-group">About Insikt Group<sup>®</sup></h2>
+        <p><em>Recorded Future’s Insikt Group, the company’s threat research division, comprises analysts and security researchers with deep government, law enforcement, military, and intelligence agency experience. Its mission is to produce intelligence that reduces risk for customers, enables tangible outcomes, and prevents business disruption.</em></p>
+      </div>
+      <div></div>
+    </main>
+    <footer></footer>
+  </body>
+</html>
