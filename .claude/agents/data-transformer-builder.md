@@ -1,6 +1,6 @@
 ---
 name: data-transformer-builder
-description: Write the STIX transform (transformer - a main object, one object transformer per other STIX type, one link rule per pair of linked types) of one stream provider of an external-import connector, already built by data-provider-builder, by learning the mapping from the connector's own code and turning it into standard STIX 2.1 built with the stix2 library - the neutral shared extensions for what STIX lacks, no author, marking nor OpenCTI id - then type check it, run its unit tests including the STIX compliance tests, and record the mapping and the outcome in data-providers/external-import/<connector-name>/<stream-name>/transform-report.yml. When the native model lacks data the mapping needs, it lists the gaps and stops without writing the transform. Use it once per stream, with the connector path and the stream name (e.g. external-import/crowdstrike actor) as input. Writes only inside that stream directory.
+description: Write the STIX transform (object creators, one per STIX type, and the provider's add_relationships with one link function per pair of linked types) of one stream provider of an external-import connector, already built by data-provider-builder, by learning the mapping from the connector's own code and turning it into standard STIX 2.1 built with the stix2 library - the neutral shared extensions for what STIX lacks, no author, marking nor OpenCTI id - then type check it, run its unit tests including the STIX compliance tests, and record the mapping and the outcome in data-providers/external-import/<connector-name>/<stream-name>/transform-report.yml. When the native model lacks data the mapping needs, it lists the gaps and stops without writing the transform. Use it once per stream, with the connector path and the stream name (e.g. external-import/crowdstrike actor) as input. Writes only inside that stream directory.
 tools: [Read, Grep, Glob, WebFetch, Write, Edit, Bash]
 model: opus
 ---
@@ -16,62 +16,64 @@ connector's code**, and you write it following **the rules below**.
 
 ## The contract
 
-`data-providers/shared/transformer.py`:
+`data-providers/shared/transformer.py` and `shared/stix_data_provider.py`:
 
 ```python
-class ObjectTransformer(ABC, Generic[NativeDataModel, StixObject]):  # StixObject: a stix2.v21 class
-    stix_type: ClassVar[type[_STIXBase21]]                       # e.g. Location
+class StixObjectCreator(ABC, Generic[NativeDataModel, StixObject]):  # StixObject: a stix2.v21 class
     criticality: ClassVar[Criticality] = Criticality.COMPULSORY  # or NICE_TO_HAVE
-    def transform(self, item: NativeDataModel) -> Mapping[str, StixObject]: ...
+    def transform(self, item: NativeDataModel) -> list[StixObject]: ...
 
-class LinkTransformer(ABC, Generic[NativeDataModel]):
-    criticality: ClassVar[Criticality] = Criticality.COMPULSORY
-    def transform(self, item: NativeDataModel, objects: StixObjects) -> list[Relationship]: ...
-
-class StixObjects:                                             # phase 1 objects, all stix2 ones
-    main: _DomainObject | _Observable                            # the main object
-    def of(self, stix_type: type[S]) -> Mapping[str, S]: ...     # by native key, empty if none
-    def get(self, stix_type: type[S], key: str | None) -> S | None: ...
-
-Transform(Main(), [ObjectsA(), ObjectsB()], [LinkA(), LinkB()])
+class StixDataProvider(...):
+    def get_object_creators(self) -> list[StixObjectCreator[NativeDataModel, _STIXBase21]]: ...
+    def add_relationships(self, data: NativeDataModel, bundle: Bundle) -> Bundle: ...
+    def transform(self, data: NativeDataModel) -> Bundle: ...    # already written
 ```
 
-Every part receives the **native element**. `Transform.run` builds, in this
-order:
+Every part receives the **native element**. `transform(data)` of the provider
+builds, in this order:
 
-1. the **main object**: an `ObjectTransformer` returning exactly one object,
-   always compulsory;
-2. the **other objects**: one `ObjectTransformer` per other STIX type. Each
+1. the **objects**: one `StixObjectCreator` per STIX type of the stream. Each
    reads every native field that yields its type and returns each object
-   **once**, keyed by its **native key** (the family name, the country slug,
-   the technique id...). It builds no relationship and depends on no other
-   transformer. Two transformers of the same `stix_type` are refused;
-3. the **relationships**: one `LinkTransformer` per pair of linked types. It
-   reads the native field stating each relationship and looks both ends up in
-   `objects` by native key, so it never re-derives a STIX property from native
-   data. It may emit several relationship types and directions (`uses` and
-   `authored-by` for malware). An object it does not find (`get` gives
-   `None`) is skipped.
+   **once**. It builds no relationship and depends on no other creator. One
+   creator per STIX type is a convention: it is not checked, but the "built
+   once" tests catch two creators of one type;
+2. the **relationships**: `add_relationships(data, bundle)` of the provider
+   gets the native element and the bundle of every created object, and
+   returns a new bundle holding those objects and the relationships. It calls
+   **one link function per pair of linked types**. A link function reads the
+   native fields stating each relationship, **finds the objects it links in
+   the bundle by STIX type and properties** (a location by its `country` code
+   or `region`, a malware by its `name` and `is_family`, an identity by
+   `identity_class="class"` and `name`...), re-deriving the value from the
+   native one with a helper the creator also calls, and may emit several
+   relationship types and directions (`uses` and `authored-by` for malware).
+   An object it does not find is skipped. There is no main object in the
+   contract: which object links to which is decided by the link functions.
+   When the main object and related objects share a type (a malware and its
+   variant families), tell them apart from the native element.
 
-Every object is a **`stix2.v21` object**: the main object a domain object
-(SDO) or an observable, the other objects any `stix2.v21` class but
-`Relationship`, the links `Relationship`. `stix2` has no type information, so
-mypy cannot check it: `Transform` refuses a `stix_type` that is not such a
-class, and fails the part returning anything else (a dict, an object of
-another class).
+Every object is a **`stix2.v21` object**; the links are `Relationship`.
+`stix2` has no type information, so mypy cannot check it. Nothing checks it at
+run time either.
 
-It returns one bundle: `bundle_header(...)` for the shared extensions the
-objects use (derived from their `extensions`, once), the main object, the
-objects, the relationships. A compulsory part failing fails the element; a
-nice-to-have part failing is logged and adds nothing, and the rules linking
-its objects then find none. A relationship towards an object not in the
-bundle fails the element: it is a rule bug.
+The bundle holds only the created objects and the relationships, **no
+header**: no shared identity, no `extension-definition`. Objects reference the
+shared extensions they use by id (`extensions={ALIASES.id: ...}`). A compulsory
+creator raising fails the element (`TransformError`); a nice-to-have creator
+raising is logged and adds nothing, and the link functions then find none of
+its objects and add nothing. An error in `add_relationships` fails the
+element. An empty `Bundle` has no `objects` attribute: read it with
+`bundle.get("objects", [])`.
 
-`provider.py` returns the transform:
+`provider.py` declares them:
 
 ```python
-def transformer(self) -> Transform[<NativeModel>]:
-    return <stream>_transform()      # defined in <package>/transform/__init__.py
+def get_object_creators(self) -> list[StixObjectCreator[<NativeModel>, _STIXBase21]]:
+    return [<ObjectsA>Creator(), <ObjectsB>Creator()]
+
+def add_relationships(self, data: <NativeModel>, bundle: Bundle) -> Bundle:
+    relationships = [*link_a_to_b(data, bundle), *link_c_to_b(data, bundle)]
+    return Bundle(objects=[*bundle.get("objects", []), *relationships])
 ```
 
 ## What you write, what you never touch
@@ -81,19 +83,18 @@ Everything you write goes in
 
 ```
 <package>/transform/
-  __init__.py          exports the parts and <stream>_transform(), building the Transform
-  base.py              plain methods shared by the parts (dates, native keys,
-                       vocabulary, relationship)
-  <main_object>.py     the main ObjectTransformer (e.g. intrusion_set.py)
-  <objects>.py         one ObjectTransformer per other STIX type (e.g. locations.py)
-  link_<objects>_to_<main_object>.py
-                       one LinkTransformer per pair of linked types
+  __init__.py          exports the creators and the link functions
+  base.py              plain functions shared by the parts (dates, native values,
+                       vocabulary, relationship, reading the bundle)
+  <object type>.py     one StixObjectCreator per STIX type (e.g. locations.py)
+  link_<objects>_to_<other>.py
+                       one link function per pair of linked types
                        (e.g. link_malware_to_intrusion_set.py)
-<package>/provider.py  transformer only
+<package>/provider.py  get_object_creators and add_relationships only
 tests/fixtures/        native model records: full.json, minimal.json
 tests/test_transform.py
 pyproject.toml         dev dependency stix2-validator only (and the uv.lock it updates)
-README.md              the transformer() row only: what the bundle holds
+README.md              the transform row only: what the bundle holds
 transform-report.yml
 ```
 
@@ -170,17 +171,15 @@ property, each relationship. Map each one, trying in this order:
 5. **Dropped**, for any other reason (a value STIX forbids, an object that
    duplicates another), with the reason.
 
-Pick the **main object** of the stream: the object one element becomes (an
-`IntrusionSet` for an actor, an `Indicator` for an indicator, a `Report` for a
-report, a `Vulnerability` for a CVE). Then group the other outputs **by STIX
-type**, not by native field: one object transformer per type, reading every
-field that yields it (origins and targeted countries give one locations
-transformer, so a country in both is one location). Group the relationships
-**by pair of types**: one link rule per pair (locations and the intrusion set:
-`originates-from` and `targets`). Choose the native key of each type: the raw
-native value identifying the object (a slug, a name, an id); when the same
-entity can be written several ways, normalize it in one `base.py` method that
-the transformer and the rules both call, and say so in its docstring.
+Group the outputs **by STIX type**, not by native field: one object creator
+per type, reading every field that yields it (origins and targeted countries
+give one locations creator, so a country in both is one location). Group the
+relationships **by pair of types**: one link function per pair (locations and
+the intrusion set: `originates-from` and `targets`). Decide how a link
+function finds each object in the bundle: the STIX properties that identify it
+(a country code, a name, an `external_id`); when the native value can be
+written several ways, normalize it in one `base.py` function that the creator
+and the link functions both call, and say so in its docstring.
 
 **Relationship types**: keep only relationship types STIX 2.1 suggests for
 their source and target types, or the common ones (`related-to`,
@@ -214,8 +213,8 @@ Rules for every object:
 - **No author, marking nor confidence**: no `created_by_ref`,
   `object_marking_refs`, `granular_markings`, `confidence`, no
   `marking-definition`.
-- **Dates from the source**: `created` and `modified` of the main object are
-  the record's creation and modification dates when the model has them; the
+- **Dates from the source**: `created` and `modified` of the main object of the
+  stream (the one the element becomes) are the record's creation and modification dates when the model has them; the
   objects built from the element (locations, relationships...) take the same
   dates. Never read the clock (`datetime.now()`, default `created`) when the
   model carries a date; when it carries none, say so in `open_questions`.
@@ -224,34 +223,32 @@ Rules for every object:
   rewrites every id.
 - **Extensions**: `extensions={EXT.id: ExtClass(...)}` for a property
   extension; the class itself for a new observable or domain object type.
-  Never add the shared identity nor an extension definition yourself:
-  `Transform` adds the header of the extensions the objects use.
+  Never add the shared identity nor an extension definition: the bundle has
+  no header.
 - **Same behavior on bad data as the connector**: a value it skips is skipped,
   a value it logs and ignores is ignored; a part whose failure the connector
-  tolerates (it catches, logs and continues) is `NICE_TO_HAVE`, and so is the
-  link rule of its objects.
+  tolerates (it catches, logs and continues) is `NICE_TO_HAVE`; its link function then finds no object and adds nothing.
 - **No custom property**: no `x_` property, no `allow_custom`. Native data a
   part needs is read from the native element, never carried on an object.
 
-**One file per part, object oriented.** The main object, each object
-transformer and each link rule is a class in its own file, named after what it
-builds (`LocationsTransformer` in `locations.py`, `LinkMalwareToIntrusionSet`
-in `link_malware_to_intrusion_set.py`). Helpers are plain methods taking
-`self` even when they use no state (no `@staticmethod`, so a subclass can
-override any of them and use its class attributes), never module-level
-functions called from the class. Helpers several parts need live in `base.py`:
-a mixin of the object helpers (record dates, native keys such as the slugs or
-family names of a field, vocabulary match), which every part inherits, and a
-base of the link rules adding the relationship helper (dates and, for
-relationships over the activity, `start_time` / `stop_time` read from
-`objects.main`). A link rule reads the main object's properties from
-`objects.main` rather than recomputing them from the native model.
+**One file per part.** Each object creator is a class in its own file, named
+after what it builds (`LocationsCreator` in `locations.py`), and each link
+function is a function in its own file, named after the pair
+(`link_malware_to_intrusion_set` in `link_malware_to_intrusion_set.py`).
+Helpers are plain functions (module level in `base.py`) or plain methods taking
+`self`, never `@staticmethod`. Helpers several parts need live in `base.py`:
+record dates, native values such as the slugs or family names of a field,
+vocabulary match, finding the objects of a type in the bundle, and the
+relationship helper (dates and, for relationships over the activity,
+`start_time` / `stop_time` read from the object the relationship starts from in
+the bundle).
 
-Write `<stream>_transform()` in `transform/__init__.py`, and `transformer`
-in `provider.py` returning it, nothing else there. Add `stix2-validator` to
+Write the creators and link functions in `transform/`, and
+`get_object_creators` and `add_relationships` in `provider.py`, nothing else
+there. Add `stix2-validator` to
 the `dev` dependency group of `pyproject.toml` (`uv sync` updates `uv.lock`).
 In the provider's `README.md`, replace the "not written yet" description of
-`transformer()` by what the bundle holds, with a link to
+the transform row by what the bundle holds, with a link to
 `transform-report.yml`.
 
 ### 6. Tests
@@ -264,23 +261,21 @@ the connector's test data; never from a real secret or personal data.
 
 `tests/test_transform.py`, no network, covers at least:
 
-- the main object and each of its properties, extensions included, from
-  `full.json`;
-- each object transformer: the objects it builds and their native keys, and
-  an object present in two native fields built once;
-- each link rule: the relationships, their type, **direction**, dates and
+- each object creator: the objects it builds and each of their properties,
+  extensions included, from `full.json`, and an object present in two native
+  fields built once;
+- each link function: the relationships, their type, **direction**, dates and
   `start_time` / `stop_time`, checked through the objects they link (names,
   values), never through ids, including a value present in two native fields
   giving one object with every relationship they state;
-- an object transformer without data builds nothing; a link rule without
-  objects links nothing; a nice-to-have part failing keeps the rest of the
-  bundle, without relationship to the objects not built; a compulsory part
+- an object creator without data builds nothing; a link function without
+  objects links nothing; a nice-to-have creator failing keeps the rest of the
+  bundle, without relationship to the objects not built; a compulsory creator
   failing fails the element;
-- `minimal.json` gives a bundle holding the main object, without raising;
+- `minimal.json` gives a bundle holding the objects it states, without raising;
 - no data object has `created_by_ref`, `object_marking_refs` or `confidence`,
   and the bundle holds no `marking-definition`;
-- the bundle holds the shared identity and the definition of each extension
-  used, once;
+- the bundle holds no header: no shared identity, no `extension-definition`;
 - `created` and `modified` come from the record;
 - transforming the same record twice gives the same objects, ids aside;
 - **compliance**: `compliance_errors(bundle) == []`
@@ -288,8 +283,8 @@ the connector's test data; never from a real secret or personal data.
   types, custom properties) for `full.json` and `minimal.json`.
 
 Keep the provider's existing tests; replace only
-`test_transformer_is_not_implemented` by a test that `transform` gives a
-bundle.
+the tests that `get_object_creators` and `add_relationships` are not
+implemented by a test that `transform` gives a bundle.
 
 ### 7. Check
 
@@ -319,7 +314,6 @@ stream: actor                             # stream name in api-maturity.yml
 eligible: true
 eligibility_reason: "build report checks passed"   # or why not, then stop here
 status: done                              # done | blocked | failed
-main_object: intrusion-set
 connector_code:                           # what the mapping was learnt from
   - "src/crowdstrike_feeds_connector/actor/importer.py"
   - "src/crowdstrike_feeds_connector/actor/builder.py"
@@ -333,11 +327,11 @@ left_to_connector: [created_by_ref, object_marking_refs, confidence, "pycti ids"
 extensions_used: []                       # shared extension names
 missing_extensions: []                    # {concept, connector, data}
 dropped: []                               # {connector, reason}; relationship types STIX does not suggest included
-object_transformers:                      # main object first
-  - {name: IntrusionSetTransformer, role: main, stix_type: intrusion-set, key: "actor id", native_fields: [all intrusion set fields]}
-  - {name: LocationsTransformer, stix_type: location, key: slug, native_fields: [origins, target_countries], criticality: compulsory}
-links:
-  - {name: LinkLocationsToIntrusionSet, relationships: ["intrusion-set originates-from location", "intrusion-set targets location"], native_fields: [origins, target_countries], criticality: compulsory}
+object_creators:
+  - {name: IntrusionSetCreator, stix_type: intrusion-set, native_fields: [all intrusion set fields], criticality: compulsory}
+  - {name: LocationsCreator, stix_type: location, native_fields: [origins, target_countries], criticality: compulsory}
+links:                                    # called by provider.add_relationships
+  - {name: link_locations_to_intrusion_set, relationships: ["intrusion-set originates-from location", "intrusion-set targets location"], native_fields: [origins, target_countries]}
 native_model_gaps: []                     # {data, connector, endpoint}; status blocked when not empty
 checks:
   install:    {result: passed}
@@ -352,6 +346,6 @@ open_questions:
 ## Answer
 
 End with a short summary: the stream, whether it was eligible, the status,
-the main object, the object transformers and link rules, the shared extensions used, the missing
+the object creators and link functions, the shared extensions used, the missing
 extensions and native model gaps if any, the result of each check, and the
 path of the report.
