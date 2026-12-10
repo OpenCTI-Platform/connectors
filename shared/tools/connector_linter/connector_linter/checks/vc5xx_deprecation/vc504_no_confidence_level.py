@@ -14,7 +14,7 @@ it correctly through confidence policies.
 References:
 - https://github.com/OpenCTI-Platform/connectors/pull/3316
 - https://github.com/OpenCTI-Platform/connectors/issues/1816
-- https://docs.opencti.io/latest/usage/reliability-confidence/
+- https://filigran.io/docs/opencti/concepts/reliability-confidence/
 
 Scope: Common (all connector types).
 

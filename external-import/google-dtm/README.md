@@ -51,6 +51,12 @@ Priority: **YAML > .env > environment > defaults**.
 
 Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
+### Filtering by monitor
+
+`GOOGLE_DTM_MONITOR_IDS` (`monitor_ids`) restricts the import to the alerts created by the listed DTM monitors, filtered server side and combined with the alert type and severity filters. Monitor IDs can be listed with `GET /api/v3/dtm/monitors`. Leave it empty to import the alerts of all monitors.
+
+A monitor added to the list later only brings alerts from the connector's current checkpoint onwards: its older alerts are not backfilled.
+
 ## Deployment
 
 ### Docker Deployment
@@ -80,6 +86,7 @@ Configure the connector in `docker-compose.yml`:
       - GOOGLE_DTM_IMPORT_START_DATE=P10D
       - GOOGLE_DTM_ALERT_SEVERITY=
       - GOOGLE_DTM_ALERT_TYPE=
+      - GOOGLE_DTM_MONITOR_IDS=
       - GOOGLE_DTM_IMPORT_PASSWORDS=true
     restart: always
 ```

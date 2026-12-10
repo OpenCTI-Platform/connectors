@@ -39,7 +39,7 @@ https://sochain.com/dashboard and set `SOCHAIN_API_KEY`.
 ## Configuration variables
 
 _The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
-For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
+For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://filigran.io/docs/deploy/integrations/how-they-run/)._
 
 | Parameter         | config.yml        | Docker environment variable | Default                      | Description                                                                                     |
 |-------------------|-------------------|-----------------------------|------------------------------|-------------------------------------------------------------------------------------------------|
