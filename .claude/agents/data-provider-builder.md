@@ -19,14 +19,15 @@ class StixDataProvider(ABC, Generic[NativeDataModel, ProviderSettings, Cursor]):
     def name(self) -> str: ...
     def poll_new_ids(self, cursor: Cursor | None) -> PollResult[Cursor]: ...
     def extract(self, id: str) -> NativeDataModel: ...
-    def transformer(self) -> Transform[NativeDataModel]: ...
+    def get_object_creators(self) -> list[StixObjectCreator[NativeDataModel, _STIXBase21]]: ...
+    def add_relationships(self, data: NativeDataModel, bundle: Bundle) -> Bundle: ...
     @classmethod
     def from_settings(cls, config: ProviderSettings) -> Self: ...
 ```
 
 You write `name`, `poll_new_ids`, `extract` and `from_settings`.
-`transformer` raises `NotImplementedError`: the STIX transform is written
-later by the `data-transformer-builder` agent.
+`get_object_creators` and `add_relationships` raise `NotImplementedError`: the
+STIX transform is written later by the `data-transformer-builder` agent.
 
 `name` is the provider's display name, used by the connector in its logs and
 metrics: the source and the stream, as a reader knows them (`"CrowdStrike
@@ -45,7 +46,7 @@ data-providers/external-import/crowdstrike/actor/
     settings.py             pydantic-settings, one validation_alias per variable, SecretStr secrets
     models.py               native model: typed fields, extra="allow" (type more: see 6.)
     client.py               thin wrapper over the source library: data or an exception
-    provider.py             name, poll_new_ids, extract, from_settings, transformer
+    provider.py             name, poll_new_ids, extract, from_settings, get_object_creators, add_relationships
   tests/
     conftest.py             loads .env (no override), credentials fixture (session scope)
     fakes.py                fake source library returning canned responses
@@ -74,7 +75,7 @@ directory under the connector directory (`crowdstrike/actor/`,
 You **never** modify the connector, `datasource.yml`, `api-maturity.yml`,
 `data-providers/shared/`, another provider or any file outside that directory.
 Inside it, the transform is not yours: never modify `<package>/transform/`,
-`transformer` once it no longer raises, the transform tests and fixtures,
+`get_object_creators` and `add_relationships` once they no longer raise, the transform tests and fixtures,
 or `transform-report.yml`.
 You never write a secret value anywhere, including in the report.
 
@@ -266,7 +267,7 @@ keep a date, write the risk in `open_questions`.
   cursor with a frozen clock, first run with and without start date; extract
   known id, unknown id raises, optional enrichment denied, other enrichment
   error raises, invalid record raises; `from_settings`; `name` names the source
-  and the stream; `transformer` raises `NotImplementedError`.
+  and the stream; `get_object_creators` and `add_relationships` raise `NotImplementedError`.
 - **Integration tests** (marker `integration`), exactly two, sharing one poll
   in a module-scoped fixture:
   1. a poll from `now - 30 days` returns at least one id, without raising;
