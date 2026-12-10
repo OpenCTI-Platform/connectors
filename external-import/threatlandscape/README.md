@@ -109,5 +109,5 @@ python src/main.py
 ## Additional Resources
 
 - [Threat Landscape API Documentation](https://threatlandscape.io)
-- [OpenCTI Documentation](https://docs.opencti.io)
+- [OpenCTI Documentation](https://filigran.io/docs/opencti/)
 - [STIX 2.1 Specification](https://docs.oasis-open.org/cti/stix/v2.1/stix-v2.1.html)

@@ -10,7 +10,7 @@ import requests_mock
 import stix2
 from connectors_sdk.models.enums import TLPLevel
 from lamis_network.builder import LamisNetworkBuilder
-from lamis_network.client import LamisNetworkClient
+from lamis_network.client import LamisNetworkAuthError, LamisNetworkClient
 from lamis_network.connector import (
     _MARKING_ID_TO_TLP,
     LamisNetworkConnector,
@@ -69,12 +69,23 @@ def test_client_fallback_to_score_param():
         assert data["fraud_score"] == 5
 
 
-def test_client_handles_auth_error():
+@pytest.mark.parametrize("status_code", [401, 403])
+def test_client_raises_on_rejected_api_key(status_code):
+    # A rejected key must fail the work, not look like "no intelligence".
     client = LamisNetworkClient(api_key="bad_key")
     with requests_mock.Mocker() as m:
-        m.get("https://api.lamisnetwork.com/v1/ip/8.8.8.8", status_code=401)
-        data = client.get_ip_reputation("8.8.8.8")
-        assert data is None
+        m.get("https://api.lamisnetwork.com/v1/ip/8.8.8.8", status_code=status_code)
+        with pytest.raises(LamisNetworkAuthError, match="LAMIS_NETWORK_API_KEY"):
+            client.get_ip_reputation("8.8.8.8")
+
+
+def test_client_raises_on_rejected_api_key_in_score_fallback():
+    client = LamisNetworkClient(api_key="bad_key")
+    with requests_mock.Mocker() as m:
+        m.get("https://api.lamisnetwork.com/v1/ip/8.8.8.8", status_code=404)
+        m.get("https://api.lamisnetwork.com/v1/score?ip=8.8.8.8", status_code=401)
+        with pytest.raises(LamisNetworkAuthError):
+            client.get_ip_reputation("8.8.8.8")
 
 
 def test_client_handles_rate_limit():

@@ -38,14 +38,10 @@ https://sochain.com/dashboard and set `SOCHAIN_API_KEY`.
 
 ## Configuration variables
 
-_The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
-For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-| Parameter         | config.yml        | Docker environment variable | Default                      | Description                                                                                     |
-|-------------------|-------------------|-----------------------------|------------------------------|-------------------------------------------------------------------------------------------------|
-| API base URL      | `api_base_url`    | `SOCHAIN_API_BASE_URL`      | `https://sochain.com/api/v3` | SoChain API v3 base URL.                                                                        |
-| API key           | `api_key`         | `SOCHAIN_API_KEY`           | empty                        | Optional, sent as the `API-KEY` header. Get one at https://sochain.com/dashboard.               |
-| Check poisoning   | `check_poisoning` | `SOCHAIN_CHECK_POISONING`   | `true`                       | Check the address for address poisoning and add a note listing the look-alike addresses.        |
+_The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
+For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://filigran.io/docs/deploy/integrations/how-they-run/)._
 
 `CONNECTOR_AUTO` defaults to `false`, so lookups only run when you ask for them.
 Turn it on to enrich every new wallet observable; with many observables, use an

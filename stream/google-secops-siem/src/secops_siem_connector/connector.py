@@ -117,7 +117,7 @@ class SecOpsSIEMConnector:
         The method is specifically designed to handle entities of type 'Indicator' with a pattern type of 'stix'.
 
         The msg passed in the data parameter is a dictionary with the following structure as shown in
-        https://docs.opencti.io/latest/development/connectors/#additional-implementations
+        https://filigran.io/docs/develop/build/connector/
 
         :param msg:
             The message event received from the OpenCTI stream. This is expected to contain the event type

@@ -144,5 +144,5 @@ state and set `SEKOIA_START_DATE` far enough in the past to import them again.
 
 ## Other resources
 
-- [OpenCTI documentation - Connectors](https://docs.opencti.io/latest/deployment/connectors/)
+- [OpenCTI documentation - Connectors](https://filigran.io/docs/deploy/integrations/how-they-run/)
 - [Sekoia.io API documentation](https://docs.sekoia.io/developer/api/)
