@@ -9,7 +9,7 @@
 |------|----------|--------|
 | `poll_new_ids(cursor)` | `GET /reports?timestamp=…&sort=date&limit=1000&cursor=…` | Ids of the reports created or updated after the cursor |
 | `extract(id)` | `GET /reports/{id}?mitre_ids=true&cve=true&notes=true`, then every page of `GET /reports/{id}/iocs?limit=1000` (when `count.iocs > 0`) and `GET /reports/{id}/yara-rules` (when `count.yara_rules > 0` and no `hide_yara` note) | `RostiReport`: details, MITRE ids, CVEs, notes, IOCs and YARA rules |
-| `transform_chain()` | none | Not written yet: raises `NotImplementedError` |
+| `transformer()` | none | Not written yet: raises `NotImplementedError` |
 
 The API maturity of this stream is in [`../api-maturity.yml`](../api-maturity.yml)
 (used 3 by the connector, available 3), and its data source in

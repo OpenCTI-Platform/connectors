@@ -1,7 +1,7 @@
 [project]
 name = "data-providers-shared"
 version = "0.1.0"
-description = "Contract shared by the external-import data providers (StixDataProvider, TransformChain)"
+description = "Contract shared by the external-import data providers (StixDataProvider, Transform)"
 requires-python = ">=3.11, <3.13"
 dependencies = [
     "pydantic>=2.8.2,<3",

@@ -1,37 +1,25 @@
-"""ATT&CK techniques -> attack patterns the intrusion set ``uses`` (importer.py:278)."""
+"""ATT&CK techniques -> attack patterns (importer.py:278)."""
 
-from collections.abc import Iterable
-from typing import Any
-
-from stix2 import MemoryStore
+from shared.transformer import ObjectTransformer
 from stix2.v21 import AttackPattern, ExternalReference
 
-from crowdstrike_actor.transform.base import IntrusionSetStep
-from crowdstrike_actor.transform.intrusion_set import TTP_IDS
+from crowdstrike_actor.models import CrowdStrikeActor
+from crowdstrike_actor.transform.base import ActorObjects
 
 
-class AddAttackPatterns(IntrusionSetStep):
-    """Attack patterns of the ATT&CK techniques the intrusion set uses."""
+class AttackPatternsTransformer(ActorObjects, ObjectTransformer[CrowdStrikeActor, AttackPattern]):
+    """The attack patterns of the actor's ATT&CK techniques, keyed by technique id."""
 
-    def add_context(self, store: MemoryStore, intrusion_set: Any) -> None:
-        for technique_id in self._technique_ids(intrusion_set.get(TTP_IDS) or []):
-            attack_pattern = AttackPattern(
+    stix_type = AttackPattern
+
+    def transform(self, item: CrowdStrikeActor) -> dict[str, AttackPattern]:
+        return {
+            technique_id: AttackPattern(
                 name=technique_id,
                 external_references=[
                     ExternalReference(source_name="mitre-attack", external_id=technique_id)
                 ],
-                **self._dates(intrusion_set),
+                **self.record_dates(item),
             )
-            store.add(attack_pattern)
-            self._link(store, "uses", intrusion_set, attack_pattern, intrusion_set, True)
-
-    def _technique_ids(self, ttp_ids: Iterable[Any]) -> list[str]:
-        """ATT&CK technique ids of ``<actor>_<tactic>_<technique>`` entries (importer.py:303)."""
-        techniques: dict[str, None] = {}
-        for ttp_id in ttp_ids:
-            if not isinstance(ttp_id, str):
-                continue
-            parts = ttp_id.split("_")
-            if len(parts) >= 3 and parts[2].startswith("T"):
-                techniques[parts[2]] = None
-        return list(techniques)
+            for technique_id in self.technique_ids(item)
+        }

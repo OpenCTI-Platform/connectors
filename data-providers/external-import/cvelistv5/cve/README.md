@@ -17,7 +17,7 @@ the date each poll needs; a record's blob is downloaded when it is read.
 | first use | `git clone --depth 1 --filter=blob:none --no-checkout --single-branch --branch <branch> <url>` | Local clone in `CVELISTV5_LOCAL_PATH`, when the directory is missing or empty |
 | `poll_new_ids(cursor)` | `git fetch [--shallow-since=<cursor - 1 day>] origin +refs/heads/<branch>:refs/remotes/origin/<branch>`, `git rev-list -1 --before=<cursor> origin/<branch>` (the base), `git diff --name-only --no-renames --diff-filter=d <base> origin/<branch> -- cves/` | CVE ids of the record files added or modified after the cursor |
 | `extract(id)` | `git show origin/<branch>:cves/<year>/<NNxxx>/<id>.json` | `CveRecord`: the full record |
-| `transform_chain()` | none | Not written yet: raises `NotImplementedError` |
+| `transformer()` | none | Not written yet: raises `NotImplementedError` |
 
 The API maturity of this stream is in [`../api-maturity.yml`](../api-maturity.yml)
 (used 3 by the connector, available 3), and its data source in

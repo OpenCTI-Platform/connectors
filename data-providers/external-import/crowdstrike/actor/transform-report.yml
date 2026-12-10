@@ -1,4 +1,4 @@
-schema_version: 1
+schema_version: 2
 connector: crowdstrike
 stream: actor
 eligible: true
@@ -27,7 +27,7 @@ mapping:
   - {connector: "utils:695 x_opencti_aliases [country code]", stix: "location.extensions[aliases].aliases"}
   - {connector: "builder.py:344-353 originates-from (no start/stop time)", stix: "relationship originates-from intrusion-set -> location"}
   # Targeted locations (builder.py:222)
-  - {connector: "utils:1063 target_countries regions and countries", stix: "location (same rules as origins; a location already in the bundle is reused)"}
+  - {connector: "utils:1063 target_countries regions and countries", stix: "location (same rules as origins; one location per slug, origins and targets together)"}
   - {connector: "builder.py:361-370 targets (start_time first_seen, stop_time last_seen)", stix: "relationship targets intrusion-set -> location"}
   # Sectors (builder.py:236, utils:610)
   - {connector: "utils:610 create_sector (target_industries value, identity_class class)", stix: "identity(identity_class=class).name, sectors=[industry-sector-ov] when the name matches"}
@@ -53,26 +53,23 @@ dropped:
   - {connector: "utils:1072 entity with slug or value None, slug 'unknown'", reason: "skipped, as the connector does"}
   - {connector: "utils:619 sector with empty value", reason: "skipped, as the connector does"}
   - {connector: "importer.py:305-314 ttp id not a string, or third part not starting with T", reason: "skipped, as the connector does"}
-  - {connector: "duplicate location / relationship to the same target in one step", reason: "the connector's deterministic ids merge them; here one location object and one relationship per target"}
-temporary_properties:
-  - x_temporary_origins
-  - x_temporary_target_countries
-  - x_temporary_target_industries
-  - x_temporary_ttp_ids
-  - x_temporary_uses_threats
-  - x_temporary_develops_threats
-steps:
-  - {name: IntrusionSetTransformer, role: initial}
-  - {name: AddOriginLocations, criticality: compulsory}
-  - {name: AddTargetedLocations, criticality: compulsory}
-  - {name: AddTargetedSectors, criticality: compulsory}
-  - {name: AddAttackPatterns, criticality: compulsory}
-  - {name: AddMalware, criticality: nice_to_have}
+  - {connector: "duplicate location / relationship to the same target", reason: "the connector's deterministic ids merge them; here each object is built once per actor, and one relationship per native entry"}
+object_transformers:                      # main object first
+  - {name: IntrusionSetTransformer, role: main, stix_type: intrusion-set, key: "actor id", native_fields: [all intrusion set fields]}
+  - {name: LocationsTransformer, stix_type: location, key: slug, native_fields: [origins, target_countries], criticality: compulsory}
+  - {name: SectorsTransformer, stix_type: identity, key: "industry name", native_fields: [target_industries], criticality: compulsory}
+  - {name: AttackPatternsTransformer, stix_type: attack-pattern, key: "technique id", native_fields: [ttp_ids], criticality: compulsory}
+  - {name: MalwareTransformer, stix_type: malware, key: "family name", native_fields: [uses_threats, develops_threats], criticality: nice_to_have}
+links:
+  - {name: LinkLocationsToIntrusionSet, relationships: ["intrusion-set originates-from location", "intrusion-set targets location"], native_fields: [origins, target_countries], criticality: compulsory}
+  - {name: LinkSectorsToIntrusionSet, relationships: ["intrusion-set targets identity"], native_fields: [target_industries], criticality: compulsory}
+  - {name: LinkAttackPatternsToIntrusionSet, relationships: ["intrusion-set uses attack-pattern"], native_fields: [ttp_ids], criticality: compulsory}
+  - {name: LinkMalwareToIntrusionSet, relationships: ["intrusion-set uses malware", "malware authored-by intrusion-set"], native_fields: [uses_threats, develops_threats], criticality: nice_to_have}
 native_model_gaps: []
 checks:
   install:    {result: passed}
   type_check: {result: passed}
-  unit_tests: {result: passed, detail: "72 passed, 2 deselected (integration)"}
+  unit_tests: {result: passed, detail: "78 passed, 2 deselected (integration)"}
 attempts: 1
 open_questions:
   - "The connector does not date its objects (stix2 sets created/modified to now). Here created is created_date (or last_modified_date when absent, or when later than it) and modified is last_modified_date, for the intrusion set and every object built from it."

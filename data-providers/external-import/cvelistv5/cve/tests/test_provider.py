@@ -203,9 +203,9 @@ def test_from_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     assert FakeRepo.clones[0][1] == tmp_path / "clone"
 
 
-def test_transform_chain_is_not_implemented() -> None:
+def test_transformer_is_not_implemented() -> None:
     with pytest.raises(NotImplementedError):
-        provider(FakeGit()).transform_chain()
+        provider(FakeGit()).transformer()
 
 
 def test_name_names_the_source_and_the_stream() -> None:

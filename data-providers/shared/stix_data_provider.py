@@ -8,7 +8,7 @@ from pydantic_settings import BaseSettings
 from stix2 import Bundle
 from typing_extensions import TypeVar  # default= needs Python 3.13 in typing
 
-from shared.transformer import TransformChain
+from shared.transformer import Transform
 
 NativeDataModel = TypeVar("NativeDataModel", bound=BaseModel)
 ProviderSettings = TypeVar("ProviderSettings", bound=BaseSettings)
@@ -40,11 +40,12 @@ class StixDataProvider(ABC, Generic[NativeDataModel, ProviderSettings, Cursor]):
         pass
 
     @abstractmethod
-    def transform_chain(self) -> TransformChain[NativeDataModel]:
-        """Return the steps turning a native model into a STIX bundle."""
+    def transformer(self) -> Transform[NativeDataModel]:
+        """Return the object transformers and link rules turning a native model
+        into a STIX bundle."""
 
     def transform(self, data: NativeDataModel) -> Bundle:
-        return self.transform_chain().run(data)
+        return self.transformer().run(data)
 
     @classmethod
     @abstractmethod

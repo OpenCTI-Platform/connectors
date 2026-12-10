@@ -21,7 +21,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Self
 
 from shared.stix_data_provider import PollResult, StixDataProvider
-from shared.transformer import TransformChain
+from shared.transformer import Transform
 
 from crowdstrike_indicator.client import CrowdStrikeAPIError, CrowdStrikeIndicatorsClient
 from crowdstrike_indicator.models import CrowdStrikeIndicator
@@ -158,5 +158,5 @@ class CrowdStrikeIndicatorsDataProvider(
     def name(self) -> str:
         return "CrowdStrike indicators"
 
-    def transform_chain(self) -> TransformChain[CrowdStrikeIndicator]:
+    def transformer(self) -> Transform[CrowdStrikeIndicator]:
         raise NotImplementedError("The STIX transform of CrowdStrike indicators is not written yet")
