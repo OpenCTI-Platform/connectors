@@ -14,6 +14,7 @@ from connector.article import (
     _code_lines,
     _drop_empty_headings,
     _is_paid_link,
+    _open_expandable_blocks,
     _prepare,
     _restore_code_elements,
     article_match,
@@ -35,6 +36,52 @@ OTHER_REFERENCE = {"source_name": "MITRE", "url": "https://attack.mitre.org/"}
 
 def _article(text: str, title: str | None = NAME, url: str = RSS_REFERENCE["url"]):
     return Article(url=url, title=title, html=f"<p>{text}</p>", text=text)
+
+
+def test_an_expandable_box_with_content_is_unfolded():
+    document = lxml.html.fromstring(
+        "<div><h2>Vulnerabilities</h2>"
+        '<div class="etb-toggle-wrapper"><a href="#">Expand All +</a></div>'
+        '<div class="c-expandable-textbox etb">'
+        '<div class="c-expandable-textbox__title">CVE-2026-1</div>'
+        '<div class="c-expandable-textbox__body">A short summary.</div>'
+        '<div class="c-expandable-textbox-morebutton-wrapper">'
+        '<a class="c-expandable-textbox-morebutton" href="#">Read More</a></div>'
+        '<div class="c-expandable-textbox__body2"><p>Fixed in 1.2.</p></div>'
+        "</div></div>"
+    )
+    assert _open_expandable_blocks(document) == 1
+    html = lxml.html.tostring(document, encoding="unicode")
+    assert "expand" not in html.lower()
+    assert "Read More" not in html
+    assert "<h3>CVE-2026-1</h3>" in html
+    assert "<p>A short summary.</p>" in html
+    assert "Fixed in 1.2." in html
+
+
+def test_an_empty_expand_control_is_left_alone():
+    # A code viewer's "Expand Code" button: no content, nothing to unfold.
+    markup = (
+        '<div><div class="crayon-button crayon-expand-button" title="Expand Code">'
+        '<div class="crayon-button-icon"></div></div><p>Text.</p></div>'
+    )
+    document = lxml.html.fromstring(markup)
+    assert _open_expandable_blocks(document) == 0
+    assert lxml.html.tostring(document, encoding="unicode") == markup
+
+
+def test_a_repeated_product_run_of_a_box_is_dropped():
+    document = lxml.html.fromstring(
+        '<div><div class="expandable"><h4>2 Affected Products</h4>'
+        "<hr><h5>Product A</h5><p>Fix 1</p>"
+        "<hr><h5>Product B</h5><p>Fix 2</p>"
+        "<hr><h5>Product A</h5><p>Fix 1</p>"
+        "<hr><h6>Additional Metrics</h6></div></div>"
+    )
+    _open_expandable_blocks(document)
+    text = document.text_content()
+    assert text.count("Product A") == 1
+    assert "Product B" in text and "Additional Metrics" in text
 
 
 def test_finds_the_reference_written_by_the_rss_ingestion():
