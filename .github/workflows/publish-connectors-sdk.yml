@@ -1,4 +1,4 @@
-name: "Release connectors-sdk"
+name: "Publish connectors-sdk"
 
 run-name: >-
   ${{
@@ -24,7 +24,7 @@ run-name: >-
 # Authentication uses PyPI Trusted Publishing (OIDC): no API token is stored
 # in the repository. Each index must declare a trusted publisher for
 # owner `OpenCTI-Platform`, repository `connectors`, workflow
-# `release-connectors-sdk.yml` and environment `pypi` (or `testpypi`).
+# `publish-connectors-sdk.yml` and environment `pypi` (or `testpypi`).
 # The `pypi` environment should only allow the `connectors-sdk/*` release
 # tags as deployment refs, so that no branch run can reach it, even if this file is edited.
 #
@@ -48,7 +48,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-connectors-sdk-${{ github.ref }}
+  group: publish-connectors-sdk-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:

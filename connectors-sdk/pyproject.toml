@@ -60,7 +60,7 @@ doc = [
 ]
 
 [tool.poetry]
-# Placeholder: the release-connectors-sdk.yml workflow replaces it with the released version before building
+# Placeholder: the publish-connectors-sdk.yml workflow replaces it with the released version before building
 version = "0.0.0"
 packages = [{include = "connectors_sdk"}, {include = "_connectors_sdk_plugins"}]
 
