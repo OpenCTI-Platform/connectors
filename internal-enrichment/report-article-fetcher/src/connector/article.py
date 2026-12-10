@@ -1833,6 +1833,108 @@ def _drop_screen_reader_text(document: lxml.etree._Element) -> int:
 
 
 _PROMOTION_TAGS = _UNIT_TAGS | {"article"}
+# Blocks a link may wrap to make a whole banner clickable.
+_WRAPPED_TAGS = _PROMOTION_TAGS | {"p", "span", "strong"} | set(_HEADINGS)
+# The button text of a clickable banner, beside the calls to action.
+_WRAPPED_CTA = re.compile(
+    r"(?:read|learn|find out|see) more|apply(?: now| today)?|register(?: now)?",
+    re.IGNORECASE,
+)
+
+
+def _wrapped_cta_text(text: str) -> bool:
+    text = re.sub(r"\s+", " ", text).strip(" " + "".join(_CTA_ARROWS))
+    return _is_cta_text(text) or bool(_WRAPPED_CTA.fullmatch(text))
+
+
+def _wrapped_banner(link: lxml.etree._Element, url: str) -> bool:
+    """The link wraps a whole clickable banner: a block with a button of its own.
+
+    The link goes to a page of the site, wraps at least one block element,
+    holds no other link, is plain (_plain_block) and holds a button (an
+    element with a button class, _BUTTON_CLASS) or a short call-to-action
+    text (_is_cta_text, or "Read more", "Apply now").
+    """
+    href = (link.get("href") or "").strip()
+    if link.tag != "a" or not href or href.startswith("#"):
+        return False
+    if not _same_site(urljoin(url, href), url):
+        return False
+    descendants = [node for node in link.iterdescendants() if isinstance(node.tag, str)]
+    if any(node.tag == "a" for node in descendants):
+        return False
+    if not any(node.tag in _PROMOTION_TAGS for node in descendants):
+        return False
+    if not _plain_block(link):
+        return False
+    return any(
+        any(_BUTTON_CLASS.match(name) for name in (node.get("class") or "").split())
+        or (node.tag in _WRAPPED_TAGS and _wrapped_cta_text(node.text_content()))
+        for node in descendants
+    )
+
+
+def _banner_slot(link: lxml.etree._Element) -> lxml.etree._Element:
+    """The link, or the wrappers that hold it alone (a slide of a slider)."""
+    slot = link
+    while True:
+        parent = slot.getparent()
+        if parent is None or parent.getparent() is None:
+            return slot
+        children = [child for child in parent if isinstance(child.tag, str)]
+        if children != [slot] or _length(parent.text or ""):
+            return slot
+        slot = parent
+
+
+def _wrapped_promotion(link: lxml.etree._Element, url: str) -> bool:
+    """The link wraps a whole promotion block of the publisher.
+
+    <a href=/launchpad><article>pitch <div class=btn-text>Read more</div>
+    </article></a>: the link to a product page of the site (_is_product_link)
+    is the block's container, so _cta_links, which reads the links inside a
+    block, never sees it. The link wraps at least one block element, holds
+    no other link, is plain (_plain_block) and holds a button (an element
+    with a button class, _BUTTON_CLASS) or a short call-to-action text
+    (_is_cta_text, or "Read more", "Apply now") of its own.
+    """
+    if link.tag != "a" or not _is_product_link(link.get("href") or "", url):
+        return False
+    return _wrapped_banner(link, url)
+
+
+def _banner_run(link: lxml.etree._Element, url: str) -> list:
+    """The slots of the promotion banner and of its sibling banners.
+
+    A slider of announcements holds one clickable banner per slide; a slide
+    may link a post of the blog ("We raised our Series B") rather than a
+    product page. Once one banner is a promotion (_wrapped_promotion), the
+    sibling slots holding a banner of the same shape (a link with the same
+    class wrapping a banner, _wrapped_banner) go with it, so the slider
+    leaves no slide behind. A banner alone, with no promotion beside it,
+    is kept.
+    """
+    slot = _banner_slot(link)
+    parent = slot.getparent()
+    if parent is None:
+        return [slot]
+    shape = (link.get("class") or "").split()
+    run = []
+    for sibling in parent:
+        if sibling is slot:
+            run.append(slot)
+            continue
+        if not isinstance(sibling.tag, str):
+            continue
+        links = [sibling] if sibling.tag == "a" else list(sibling.iter("a"))
+        if (
+            len(links) == 1
+            and (links[0].get("class") or "").split() == shape
+            and _banner_slot(links[0]) is sibling
+            and _wrapped_banner(links[0], url)
+        ):
+            run.append(sibling)
+    return run
 
 
 def _drop_outer_promotions(document: lxml.etree._Element, url: str) -> int:
@@ -1843,8 +1945,11 @@ def _drop_outer_promotions(document: lxml.etree._Element, url: str) -> int:
     first lines of the report on a page with no article container. A div,
     section, aside or article outside the main article (_main_article),
     plain (_plain_block), whose links are all calls to action to a product
-    page of the site (_cta_links), is removed. Nothing inside the main
-    article is a candidate: the in-body rules (_drop_promotion_units,
+    page of the site (_cta_links), is removed. So is a link that wraps a
+    whole promotion block (_wrapped_promotion: a site announcement bar,
+    with the sibling banners of its slider, _banner_run). Nothing inside
+    the main article
+    is a candidate: the in-body rules (_drop_promotion_units,
     _drop_trailing_promotion) stay the stricter ones there. Returns the
     number of blocks removed.
     """
@@ -1856,12 +1961,110 @@ def _drop_outer_promotions(document: lxml.etree._Element, url: str) -> int:
     protected = {main, *main.iterancestors()}
     inside = set(main.iter())
     dropped = 0
-    for element in list(document.iter(*_PROMOTION_TAGS)):
+    for element in list(document.iter(*_PROMOTION_TAGS, "a")):
         if element in inside or element in protected:
             continue
         if element.getroottree().getroot() is not document:
             continue
+        if element.tag == "a":
+            if _wrapped_promotion(element, url):
+                for slot in _banner_run(element, url):
+                    if slot not in inside and slot not in protected:
+                        slot.drop_tree()
+                        dropped += 1
+            continue
         if _plain_block(element) and _cta_links(element, url) is not None:
+            element.drop_tree()
+            dropped += 1
+    return dropped
+
+
+# The whole text of a navigation link ("Back", "Back to blog", "All posts").
+_NAVIGATION_TEXT = re.compile(
+    r"(?:back(?: to (?:the )?[\w ]{1,30})?|home|all (?:posts|articles|blogs?|news"
+    r"|stories|resources|insights|research)|see all (?:posts|articles))",
+    re.IGNORECASE,
+)
+_NAVIGATION_MARKS = "\u2190\u2039\u00ab<\u276e\u27f5 \t\r\n\u00a0.:"
+# What a breadcrumb holds beside its links.
+_BREADCRUMB_SEPARATORS = re.compile(r"^[\s/>|\u203a\u00bb\u2022\u00b7\u2192\u25b8-]*$")
+
+
+def _is_ancestor_link(href: str, url: str) -> bool:
+    """The link points at the site root or an ancestor path of the page."""
+    href = href.strip()
+    if not href or href.startswith("#"):
+        return False
+    target = urljoin(url, href)
+    if not _same_site(target, url) or urlparse(target).query:
+        return False
+    segments = [part.lower() for part in _path_segments(target)]
+    page = [part.lower() for part in _path_segments(url)]
+    return len(segments) < len(page) and page[: len(segments)] == segments
+
+
+def _navigation_link(element: lxml.etree._Element, url: str) -> bool:
+    """A back link or a breadcrumb to the page's own section or the site root.
+
+    A link whose whole text is a navigation word (_NAVIGATION_TEXT, arrows
+    aside), or a block made only of such links and separators ("Home /
+    Blog"), every link going to the site root or an ancestor path of the
+    page (_is_ancestor_link).
+    """
+    links = [element] if element.tag == "a" else list(element.iter("a"))
+    if not links or not all(
+        _is_ancestor_link(link.get("href") or "", url) for link in links
+    ):
+        return False
+    if element.tag == "a":
+        text = re.sub(r"\s+", " ", element.text_content()).strip(_NAVIGATION_MARKS)
+        return bool(_NAVIGATION_TEXT.fullmatch(text))
+    rest = copy.deepcopy(element)
+    for link in list(rest.iter("a")):
+        if link.getparent() is not None:
+            link.drop_tree()
+    return bool(_BREADCRUMB_SEPARATORS.match(rest.text_content())) and len(links) > 1
+
+
+def _drop_navigation_links(document: lxml.etree._Element, url: str) -> int:
+    """Remove the back links and breadcrumbs that precede the article's title.
+
+    A Webflow blog post opens with <a href=/blog>Back</a> above its <h1>:
+    trafilatura (favor_recall) kept the one-word link as the report's first
+    paragraph. A navigation link or breadcrumb (_navigation_link) to the
+    site root or an ancestor path of the page is removed when it comes
+    before the title in document order: the first <h1> outside a link, or
+    the main article (_main_article) when the page has no <h1>. The title
+    sits above the block trafilatura picks, so the order is read on the
+    whole page. Nothing after the title is a candidate: a "Back" link or
+    sentence of the article body stays. Returns the number removed.
+    """
+    if get_fld(url, fail_silently=True) is None:
+        return 0
+    title = next(
+        (
+            heading
+            for heading in document.iter("h1")
+            if not any(ancestor.tag == "a" for ancestor in heading.iterancestors())
+        ),
+        None,
+    )
+    if title is None:
+        title = _main_article(document)
+        if title is None or title is document:
+            return 0
+    order = {node: index for index, node in enumerate(document.iter())}
+    start = order[title]
+    before = {*title.iterancestors()}
+    dropped = 0
+    for element in list(document.iter("a", "nav", "ol", "ul", "p", "div")):
+        if order.get(element, start) >= start or element in before:
+            continue
+        if element.getroottree().getroot() is not document:
+            continue  # dropped with an earlier block
+        if element.tag != "a" and _length(element.text_content()) > _CARD_LEFTOVER:
+            continue
+        if _navigation_link(element, url):
             element.drop_tree()
             dropped += 1
     return dropped
@@ -1927,7 +2130,13 @@ def _prepare(html: str, url: str = "") -> str:
       card: heading, pitch, "Get Free Trial" button) and a bracketed insert
       linking its own event page ("[ Join webinar: ... ]"): removed when
       the page's URL is known (_drop_outer_promotions,
-      _drop_bracketed_inserts).
+      _drop_bracketed_inserts). A link that wraps a whole promotion block
+      (a site announcement bar with a "Read more" button) goes with the
+      outer promotions.
+    - A "Back" link or a breadcrumb to the site root or the page's own
+      section, before the article's <h1>: trafilatura kept it as the first
+      paragraph. Removed when the page's URL is known
+      (_drop_navigation_links).
     - Code shown by a syntax highlighter with a line-number gutter (Crayon,
       SyntaxHighlighter, Pygments, GitHub...) is a <table>: trafilatura
       kept the numbers as a column of paragraphs and each line of code as
@@ -1978,6 +2187,10 @@ def _prepare(html: str, url: str = "") -> str:
     outer = _drop_outer_promotions(document, url)
     if outer:
         LOGGER.debug("Dropped %d promotion card(s) outside the article", outer)
+        changed = True
+    navigation = _drop_navigation_links(document, url)
+    if navigation:
+        LOGGER.debug("Dropped %d navigation link(s) before the title", navigation)
         changed = True
     inserts = _drop_bracketed_inserts(document, url)
     if inserts:

@@ -1207,3 +1207,101 @@ def test_drops_no_bracketed_insert_on_a_page_outside_a_section():
     insert = '<p>[ Join webinar: <a href="/events/agentic-soc">Agentic SOC</a> ]</p>'
     html = _cards_post("", insert)
     assert _prepare(html, RSS_REFERENCE["url"]) == html
+
+
+def _banner(href: str, pitch: str = "Introducing our incubator, apply today!") -> str:
+    """A clickable announcement banner: the link wraps the block and its button."""
+    return (
+        f'<div class="slide"><a class="banner-link" href="{href}"><article>'
+        f"<div><strong>New: </strong>{pitch}</div>"
+        '<div class="primary-button"><div class="btn-text">Read more</div></div>'
+        "</article></a></div>"
+    )
+
+
+def _titled_post(before: str, body_extra: str = "") -> str:
+    """A post whose title sits above the article, after the page chrome."""
+    return (
+        f"<html><head><title>{NAME}</title></head><body>{before}"
+        f'<section class="hero"><h1>{NAME}</h1></section>'
+        "<div><article>"
+        + "".join(
+            f"<p>Paragraph {i} of the report on the ransomware campaign.</p>"
+            for i in range(20)
+        )
+        + f"{body_extra}<p>Closing words of the article.</p></article></div>"
+        "</body></html>"
+    )
+
+
+def test_drops_a_link_wrapped_banner_outside_the_article():
+    slider = f'<div class="slider">{_banner("/launchpad")}</div>'
+    article = extract_article(BLOG_POST, _titled_post(slider))
+    for text in (article.text, article.html):
+        assert "incubator" not in text
+        assert "Read more" not in text
+        assert "/launchpad" not in text
+    assert all(f"Paragraph {i} of the report" in article.text for i in range(20))
+
+
+def test_drops_every_slide_of_a_banner_slider_with_a_promotion():
+    # The second slide links a post of the blog: it goes with the slider.
+    slider = (
+        f'<div class="slider">{_banner("/launchpad")}'
+        f'{_banner("/blog/series-b", "We raised our Series B round.")}</div>'
+    )
+    prepared = _prepare(_titled_post(slider), BLOG_POST)
+    assert "incubator" not in prepared
+    assert "Series B" not in prepared
+    assert "Closing words of the article." in prepared
+
+
+def test_keeps_a_link_wrapped_block_to_another_post_of_the_section():
+    # A clickable card of another post, with no promotion beside it.
+    html = _titled_post(_banner("/blog/akira-ransomware-esxi", "Our ESXi post."))
+    assert _prepare(html, BLOG_POST) == html
+
+
+def test_drops_a_back_link_to_the_section_before_the_title():
+    back = (
+        '<div class="main"><a class="back-btn" href="/blog"><div>Back</div></a></div>'
+    )
+    article = extract_article(BLOG_POST, _titled_post(back))
+    lines = [line.strip() for line in article.text.splitlines() if line.strip()]
+    assert "Back" not in lines
+    assert 'href="https://blog.example.com/blog"' not in article.html
+    assert all(f"Paragraph {i} of the report" in article.text for i in range(20))
+
+
+def test_drops_a_breadcrumb_before_the_title():
+    crumbs = '<nav><a href="/">Home</a> / <a href="/blog">Blog</a></nav>'
+    prepared = _prepare(_titled_post(crumbs), BLOG_POST)
+    assert "<nav>" not in prepared
+    assert f"<h1>{NAME}</h1>" in prepared
+
+
+@pytest.mark.parametrize(
+    "body_extra",
+    [
+        # A "Back" link of the article body, after the title.
+        '<p><a href="/blog">Back</a></p>',
+        # A sentence that starts with the word.
+        "<p>Back in 2024, the group first targeted VPN appliances.</p>",
+    ],
+)
+def test_keeps_a_back_link_or_sentence_inside_the_article(body_extra):
+    html = _titled_post("", body_extra)
+    assert _prepare(html, BLOG_POST) == html
+
+
+def test_keeps_a_back_link_to_another_page_before_the_title():
+    # Not the page's own section nor the site root: not a navigation link.
+    html = _titled_post('<p><a href="/research">Back</a></p>')
+    assert _prepare(html, BLOG_POST) == html
+
+
+def test_drops_no_banner_or_back_link_without_the_page_url():
+    before = _banner("/launchpad") + '<p><a href="/blog">Back</a></p>'
+    html = _titled_post(before)
+    assert _prepare(html) == html
+    assert _prepare(html, BLOG_POST) != html
