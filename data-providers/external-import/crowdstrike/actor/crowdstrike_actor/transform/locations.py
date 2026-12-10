@@ -2,7 +2,6 @@
 
 from typing import Any
 
-from shared.stix_extensions import ALIASES, AliasesExtension
 from shared.transformer import StixObjectCreator
 from stix2.v21 import Location
 
@@ -22,9 +21,6 @@ class LocationsCreator(StixObjectCreator[CrowdStrikeActor, Location]):
         return list(locations.values())
 
     def _place(self, slug: str, value: str) -> dict[str, Any]:
-        """A region or a country (with its code as alias), see ``location_key``."""
+        """A region or a country, see ``location_key``."""
         kind, key = location_key(slug, value)
-        place: dict[str, Any] = {"name": value, kind: key}
-        if kind == "country":
-            place["extensions"] = {ALIASES.id: AliasesExtension(aliases=[key])}
-        return place
+        return {"name": value, kind: key}

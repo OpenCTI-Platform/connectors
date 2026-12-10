@@ -5,7 +5,6 @@ from typing import Any
 
 import pytest
 from shared.stix_compliance import compliance_errors
-from shared.stix_extensions import ALIASES, SHARED_IDENTITY
 from shared.transformer import TransformError
 from stix2 import Bundle
 
@@ -245,7 +244,7 @@ def test_origin_locations() -> None:
     assert links(bundle, "originates-from") == {("FANCY BEAR", "Russian Federation")}
     (russia,) = [loc for loc in of_type(bundle, "location") if loc["name"] == "Russian Federation"]
     assert russia["country"] == "RU"
-    assert russia["extensions"][ALIASES.id]["aliases"] == ["RU"]
+    assert "extensions" not in russia
     (relationship,) = relationships(bundle, "originates-from", "Russian Federation")
     assert "start_time" not in relationship
 
@@ -386,11 +385,9 @@ def test_no_author_marking_nor_confidence(name: str) -> None:
 def test_the_bundle_has_no_header() -> None:
     bundle = run(actor())
 
-    ids = [obj["id"] for obj in bundle.objects]
-    assert SHARED_IDENTITY.id not in ids
-    assert ALIASES.id not in ids
     assert of_type(bundle, "extension-definition") == []
-    assert [obj["id"] for obj in of_type(bundle, "location") if "extensions" in obj] != []
+    assert all(obj.get("identity_class") == "class" for obj in of_type(bundle, "identity"))
+    assert [obj["id"] for obj in bundle.objects if "extensions" in obj] == []
 
 
 def test_same_record_gives_the_same_objects() -> None:

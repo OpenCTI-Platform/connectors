@@ -23,7 +23,6 @@ mapping:
   # Origins (builder.py:213, utils:1063)
   - {connector: "utils:669 create_region (origins, slug longer than 2) x_opencti_location_type Region", stix: "location.region (region-ov when the slug or name matches, else the slug)"}
   - {connector: "utils:688 create_country (origins, 2-letter slug) x_opencti_location_type Country", stix: "location.country (ISO 3166-1 alpha-2, upper case)"}
-  - {connector: "utils:695 x_opencti_aliases [country code]", stix: "location.extensions[aliases].aliases"}
   - {connector: "builder.py:344-353 originates-from (no start/stop time)", stix: "relationship originates-from intrusion-set -> location"}
   # Targeted locations (builder.py:222)
   - {connector: "utils:1063 target_countries regions and countries", stix: "location (same rules as origins; one location per slug, origins and targets together)"}
@@ -44,9 +43,9 @@ left_to_connector:                        # {what, connector_code}
   - {what: "object_marking_refs, TLP marking definition", connector_code: "builder.py"}
   - {what: "confidence", connector_code: "builder.py"}
   - {what: "pycti ids (IntrusionSet, Location, Identity, AttackPattern, Malware, StixCoreRelationship generate_id)", connector_code: "utils/__init__.py"}
-extensions_used: [aliases]
-missing_extensions: []
+stix_gaps: []
 dropped:
+  - {connector: "utils:695 x_opencti_aliases [country code]", reason: "the code is already the location's country property"}
   - {connector: "builder.py:197 unsupported motivation value", reason: "logged and skipped, as the connector does"}
   - {connector: "utils:1072 entity with slug or value None, slug 'unknown'", reason: "skipped, as the connector does"}
   - {connector: "utils:619 sector with empty value", reason: "skipped, as the connector does"}
