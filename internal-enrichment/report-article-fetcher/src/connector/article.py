@@ -1795,6 +1795,170 @@ def _drop_post_cards(document: lxml.etree._Element, url: str) -> int:
     return dropped
 
 
+# React streaming server rendering (Next.js app router): the content comes
+# as hidden <div id="S:x"> segments after the layout, in arrival order, and
+# inline scripts put each one in place: $RS("S:x", "P:x") replaces the
+# placeholder <template id="P:x">, $RC("B:x", "S:x") the fallback of the
+# Suspense boundary that starts at <template id="B:x">.
+_STREAMED_CALL = re.compile(
+    r"\$R([SC])\(\s*[\"']([^\"']+)[\"']\s*,\s*[\"']([^\"']+)[\"']\s*\)"
+)
+_STREAMED_ID = re.compile(r"^[SPB]:[0-9a-z]+$")
+
+
+def _streamed_pairs(
+    document: lxml.etree._Element,
+) -> list[tuple[str, str]]:
+    """The (segment id, placeholder id) pairs of a streamed page, in the
+    order the browser applies them: the $RS / $RC calls of its inline
+    scripts first, then, for a placeholder no call names (scripts removed),
+    the segment with the same suffix."""
+    pairs: list[tuple[str, str]] = []
+    for script in document.iter("script"):
+        for kind, first, second in _STREAMED_CALL.findall(script.text or ""):
+            pair = (first, second) if kind == "S" else (second, first)
+            if pair not in pairs:
+                pairs.append(pair)
+    named = {placeholder for _, placeholder in pairs}
+    for template in document.iter("template"):
+        placeholder = template.get("id") or ""
+        if placeholder[:2] in ("P:", "B:") and placeholder not in named:
+            pairs.append(("S:" + placeholder[2:], placeholder))
+    return pairs
+
+
+def _boundary_fallback(template: lxml.etree._Element) -> list:
+    """The fallback content after a Suspense boundary's <template id="B:x">,
+    up to the comment that closes the boundary (<!--/$-->)."""
+    fallback = []
+    depth = 0
+    sibling = template.getnext()
+    while sibling is not None:
+        if sibling.tag is lxml.etree.Comment:
+            data = (sibling.text or "").strip()
+            if data == "/$":
+                if depth == 0:
+                    fallback.append(sibling)
+                    return fallback
+                depth -= 1
+            elif data.startswith("$"):
+                depth += 1
+        fallback.append(sibling)
+        sibling = sibling.getnext()
+    # No closing comment: the fallback is not delimited, keep it.
+    return []
+
+
+def _remove_keeping_tail(element: lxml.etree._Element) -> None:
+    """Remove an element, its tail text kept in place."""
+    parent = element.getparent()
+    tail = element.tail or ""
+    previous = element.getprevious()
+    if tail:
+        if previous is not None:
+            previous.tail = (previous.tail or "") + tail
+        else:
+            parent.text = (parent.text or "") + tail
+    parent.remove(element)
+
+
+def _put_segment(
+    placeholder: lxml.etree._Element, segment: lxml.etree._Element
+) -> None:
+    """Replace the placeholder with the segment's content, as $RS does."""
+    parent = placeholder.getparent()
+    position = parent.index(placeholder)
+    previous = placeholder.getprevious()
+    if segment.text:
+        if previous is not None:
+            previous.tail = (previous.tail or "") + segment.text
+        else:
+            parent.text = (parent.text or "") + segment.text
+    children = list(segment)
+    tail = placeholder.tail
+    parent.remove(placeholder)
+    for offset, child in enumerate(children):
+        parent.insert(position + offset, child)
+    if tail:
+        if children:
+            children[-1].tail = (children[-1].tail or "") + tail
+        elif previous is not None:
+            previous.tail = (previous.tail or "") + tail
+        else:
+            parent.text = (parent.text or "") + tail
+    _remove_keeping_tail(segment)
+
+
+def _reassemble_streamed_segments(document: lxml.etree._Element) -> int:
+    """Put the hidden segments of a React-streamed page in place.
+
+    Parsed without its scripts, such a page is the layout with empty
+    placeholders, then every piece of content (the article, the footer
+    promotion, each icon's label, the related-post cards) as a flat hidden
+    <div id="S:x">, in arrival order: nothing tells the article from the
+    chrome. Each segment replaces its placeholder (<template id="P:x">) or
+    the fallback of its boundary (<template id="B:x"> up to <!--/$-->), as
+    the browser's $RS / $RC calls do; a segment no placeholder takes is not
+    rendered and is dropped. A page with segments but no placeholder (the
+    server resolved them) is left as it is. Returns the number of segments
+    put in place or dropped.
+    """
+    segments = {
+        element.get("id"): element
+        for element in document.xpath("//div[@hidden][starts-with(@id, 'S:')]")
+        if _STREAMED_ID.match(element.get("id") or "")
+    }
+    templates = {
+        element.get("id"): element
+        for element in document.iter("template")
+        if _STREAMED_ID.match(element.get("id") or "")
+    }
+    if not segments or not templates:
+        return 0
+    moved = 0
+    pending = _streamed_pairs(document)
+    progress = True
+    while pending and progress:
+        progress = False
+        for pair in list(pending):
+            segment_id, placeholder_id = pair
+            segment = segments.get(segment_id)
+            placeholder = templates.get(placeholder_id)
+            if segment is None or placeholder is None:
+                pending.remove(pair)
+                continue
+            if segment.getparent() is None or placeholder.getparent() is None:
+                pending.remove(pair)
+                continue
+            # A placeholder still inside a segment that is not in place yet
+            # waits for it, as in the browser.
+            if any(
+                ancestor.get("id") in segments and ancestor.get("hidden") is not None
+                for ancestor in placeholder.iterancestors("div")
+            ):
+                continue
+            if placeholder_id.startswith("B:"):
+                fallback = _boundary_fallback(placeholder)
+                if fallback:
+                    # The fallback (a spinner, a skeleton) goes, its text
+                    # included; what follows the boundary stays.
+                    placeholder.tail = None
+                    for node in fallback[:-1]:
+                        node.tail = None
+                        node.getparent().remove(node)
+                    _remove_keeping_tail(fallback[-1])
+            _put_segment(placeholder, segment)
+            del segments[segment_id]
+            pending.remove(pair)
+            moved += 1
+            progress = True
+    for segment in segments.values():
+        if segment.getparent() is not None:
+            _remove_keeping_tail(segment)
+            moved += 1
+    return moved
+
+
 # Classes of text only screen readers get (Bootstrap, WordPress, Tailwind).
 _SCREEN_READER_CLASSES = frozenset(
     {"visually-hidden", "sr-only", "screen-reader-text", "screen-reader-only"}
@@ -1905,6 +2069,10 @@ def _drop_bracketed_inserts(document: lxml.etree._Element, url: str) -> int:
 def _prepare(html: str, url: str = "") -> str:
     """Rework the layouts that make trafilatura drop indicators.
 
+    - A page streamed by React (hidden <div id="S:x"> segments that inline
+      scripts move into <template> placeholders): the segments are put in
+      page order first, as the browser would, so the article, the footer
+      and the cards get their layout back (_reassemble_streamed_segments).
     - Sponsored ad units inside the article (paid display callouts): their
       heading, promo text and call to action are not the article. They are
       removed first (_drop_paid_ads).
@@ -1956,13 +2124,21 @@ def _prepare(html: str, url: str = "") -> str:
         document = lxml.html.fromstring(html)
     except (lxml.etree.ParserError, ValueError):
         return html
+    streamed = _reassemble_streamed_segments(document)
+    if streamed:
+        LOGGER.debug("Put %d streamed segment(s) in place", streamed)
     hidden = _drop_screen_reader_text(document)
     if hidden:
         LOGGER.debug("Dropped %d screen-reader-only element(s)", hidden)
     dropped = _drop_paid_ads(document)
     if dropped:
         LOGGER.debug("Dropped %d sponsored ad unit(s) from the page", dropped)
-    changed = _join_sibling_blocks(document) or bool(dropped) or bool(hidden)
+    changed = (
+        _join_sibling_blocks(document)
+        or bool(dropped)
+        or bool(hidden)
+        or bool(streamed)
+    )
     units = _drop_promotion_units(document, url)
     if units:
         LOGGER.debug("Dropped %d in-body promotion unit(s)", units)

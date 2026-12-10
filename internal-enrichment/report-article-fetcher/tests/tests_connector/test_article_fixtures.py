@@ -36,6 +36,10 @@ PAGES = {
     "wiz_third_parties": "https://www.wiz.io/blog/"
     "82-of-companies-unknowingly-give-3rd-parties-access-to-all-their-cloud-data",
     "reversinglabs": "https://www.reversinglabs.com/blog/ai-agents-containment",
+    "reversinglabs_takeover": "https://www.reversinglabs.com/blog/"
+    "ai-domain-takeover-takeaway",
+    "reversinglabs_owasp": "https://www.reversinglabs.com/blog/"
+    "owasp-top-10-for-llm-apps-excessive-agency",
 }
 CODE = r"<code[^>]*>(.*?)</code>"
 
@@ -266,6 +270,44 @@ def test_streamed_page_keeps_the_article_alone():
     assert article.text.rstrip().endswith("machine-speed governance to keep pace.")
     # The article's own link to another post of the blog is kept.
     assert "reversinglabs.com/blog/ai-domain-takeover-takeaway" in article.html
+
+
+@pytest.mark.parametrize(
+    ("name", "first", "last"),
+    [
+        (
+            "reversinglabs",
+            "After AI models from both OpenAI and Anthropic",
+            "The attack\u2019s success hinges less on the underlying AI model",
+        ),
+        (
+            "reversinglabs_takeover",
+            "Mention offensive AI and expect the discussion",
+            "*\u2014*Jim Sherlock",
+        ),
+        (
+            "reversinglabs_owasp",
+            "The Open Worldwide Application Security Project\u2019s newest",
+            "That containment mindset is fundamentally an identity",
+        ),
+    ],
+)
+def test_streamed_pages_hold_the_article_alone(name, first, last):
+    # React streaming: the content comes as hidden S:x segments that
+    # $RS / $RC calls move into P:x / B:x placeholders. Put in page order,
+    # the article is the post's own text, without the footer trial card,
+    # the icons' screen-reader labels or the related-post cards.
+    html = (FIXTURES / f"{name}.html").read_text(encoding="utf-8")
+    article = extract_article(PAGES[name], html)
+    lines = [line.strip() for line in article.text.splitlines() if line.strip()]
+    paragraphs = [line for line in lines if not line.startswith("#")]
+    assert paragraphs[0].startswith(first)
+    assert paragraphs[-1].startswith(last)
+    for label in ("LinkedIn", "Instagram", "Menu", "ReversingLabs: Home", "Home"):
+        assert label not in lines
+    for text in (article.text, article.html):
+        assert "Free Trial" not in text
+        assert "free-trial" not in text
 
 
 def test_hunting_queries_are_code_blocks_without_a_fence():

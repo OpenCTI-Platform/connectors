@@ -59,6 +59,11 @@ reference).
    bracketed insert whose links all go to the site's own event or product pages
    ("[ Join webinar: ... ]") is removed. None of these steps relies on an
    article container, so pages rendered as streamed fragments are covered too.
+   A page streamed by React (Next.js app router: the content arrives after the
+   layout as hidden `<div id="S:x">` segments, moved into `<template id="P:x">`
+   or `<template id="B:x">` placeholders by `$RS` / `$RC` scripts) is put in
+   page order before any other step, as a browser would; a segment no
+   placeholder takes is not rendered and is dropped.
 4. **Follows the PDF report of a landing page.** Some publishers put only a
    summary at the article URL and link the report itself as a PDF ("Download
    the report", "Télécharger le rapport"). When the extracted text is shorter
