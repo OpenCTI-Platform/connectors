@@ -73,6 +73,17 @@ reference).
    article's `<h1>`; one inside the article body stays. None of these steps
    relies on an article container, so pages rendered as streamed fragments are
    covered too.
+   A block that names itself a call to action (a `div`, `section` or `aside`
+   whose class list holds `cta`, `call-to-action`, `newsletter`, `subscribe`
+   or `webinar`: a webinar teaser and its registration link), short and with
+   no table, list, code or indicator, is removed wherever it sits, whatever
+   host its links point to. A closing presentation of the team or company that
+   wrote the post (a last heading "About <Name>" followed only by short
+   paragraphs with no link, table or indicator, and the one-line italic
+   disclaimer before it) is removed; an "About the vulnerability" section, or
+   one with links, data or indicators, stays. On pages with no article
+   container (Adobe Edge Delivery Services: section `<div>`s under `<main>`),
+   the page's `<main>` is the container these trailing passes read.
    A page streamed by React (Next.js app router: the content arrives after the
    layout as hidden `<div id="S:x">` segments, moved into `<template id="P:x">`
    or `<template id="B:x">` placeholders by `$RS` / `$RC` scripts) is put in
