@@ -1804,6 +1804,13 @@ _STREAMED_CALL = re.compile(
     r"\$R([SC])\(\s*[\"']([^\"']+)[\"']\s*,\s*[\"']([^\"']+)[\"']\s*\)"
 )
 _STREAMED_ID = re.compile(r"^[SPB]:[0-9a-z]+$")
+# In table context React streams a segment as the row group or row itself,
+# wrapped in a hidden table: <table hidden><tbody id="S:x">, <tr id="S:x">.
+_STREAMED_SEGMENTS = (
+    "//div[@hidden][starts-with(@id, 'S:')]"
+    " | //table[@hidden]/*[self::tbody or self::tr or self::thead or self::tfoot"
+    " or self::colgroup or self::caption][starts-with(@id, 'S:')]"
+)
 
 
 def _streamed_pairs(
@@ -1886,7 +1893,22 @@ def _put_segment(
             previous.tail = (previous.tail or "") + tail
         else:
             parent.text = (parent.text or "") + tail
+    _remove_segment(segment)
+
+
+def _remove_segment(segment: lxml.etree._Element) -> None:
+    """Remove a segment, and the hidden table that wrapped a table segment
+    once nothing is left in it."""
+    wrapper = segment.getparent()
     _remove_keeping_tail(segment)
+    if (
+        wrapper.tag == "table"
+        and wrapper.get("hidden") is not None
+        and len(wrapper) == 0
+        and not (wrapper.text or "").strip()
+        and wrapper.getparent() is not None
+    ):
+        _remove_keeping_tail(wrapper)
 
 
 def _reassemble_streamed_segments(document: lxml.etree._Element) -> int:
@@ -1898,14 +1920,16 @@ def _reassemble_streamed_segments(document: lxml.etree._Element) -> int:
     <div id="S:x">, in arrival order: nothing tells the article from the
     chrome. Each segment replaces its placeholder (<template id="P:x">) or
     the fallback of its boundary (<template id="B:x"> up to <!--/$-->), as
-    the browser's $RS / $RC calls do; a segment no placeholder takes is not
-    rendered and is dropped. A page with segments but no placeholder (the
-    server resolved them) is left as it is. Returns the number of segments
-    put in place or dropped.
+    the browser's $RS / $RC calls do; in table context the segment is the
+    row group or row in a hidden table (<table hidden><tbody id="S:x">), its
+    rows or cells go in place and the emptied table goes. A segment no
+    placeholder takes is not rendered and is dropped. A page with segments
+    but no placeholder (the server resolved them) is left as it is. Returns
+    the number of segments put in place or dropped.
     """
     segments = {
         element.get("id"): element
-        for element in document.xpath("//div[@hidden][starts-with(@id, 'S:')]")
+        for element in document.xpath(_STREAMED_SEGMENTS)
         if _STREAMED_ID.match(element.get("id") or "")
     }
     templates = {
@@ -1933,8 +1957,8 @@ def _reassemble_streamed_segments(document: lxml.etree._Element) -> int:
             # A placeholder still inside a segment that is not in place yet
             # waits for it, as in the browser.
             if any(
-                ancestor.get("id") in segments and ancestor.get("hidden") is not None
-                for ancestor in placeholder.iterancestors("div")
+                segments.get(ancestor.get("id")) is ancestor
+                for ancestor in placeholder.iterancestors()
             ):
                 continue
             if placeholder_id.startswith("B:"):
@@ -1954,7 +1978,7 @@ def _reassemble_streamed_segments(document: lxml.etree._Element) -> int:
             progress = True
     for segment in segments.values():
         if segment.getparent() is not None:
-            _remove_keeping_tail(segment)
+            _remove_segment(segment)
             moved += 1
     return moved
 

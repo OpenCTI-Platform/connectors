@@ -1279,6 +1279,35 @@ def test_streamed_segment_inside_a_segment_is_put_in_place():
     assert prepared.xpath("//main/article")
 
 
+@pytest.mark.parametrize("scripts", [True, False])
+def test_streamed_table_segments_are_put_in_place(scripts):
+    # In table context the segment is the row group or the row itself, in a
+    # hidden table; its rows (or cells) replace the placeholder of the table
+    # and the emptied hidden table goes.
+    calls = '<script>$RS("S:2","P:2");$RS("S:1","P:1")</script>' if scripts else ""
+    html = (
+        f"<html><head><title>{NAME}</title></head><body><main><table><tbody>"
+        "<tr><th>Field</th><th>Value</th></tr>"
+        '<tr><td>Name</td><template id="P:1"></template></tr>'
+        '<template id="P:2"></template></tbody></table></main>'
+        '<table hidden><tr id="S:1"><td>123.exe</td></tr></table>'
+        '<table hidden><tbody id="S:2"><tr><td>Hash</td><td>be99</td></tr>'
+        "<tr><td>Size</td><td>7.7 MB</td></tr></tbody></table>"
+        f"{calls}</body></html>"
+    )
+    prepared = lxml.html.fromstring(_prepare(html))
+    assert not prepared.xpath("//template | //*[@hidden]")
+    (table,) = prepared.xpath("//table")
+    assert [
+        [cell.text for cell in row.xpath("td | th")] for row in table.xpath(".//tr")
+    ] == [
+        ["Field", "Value"],
+        ["Name", "123.exe"],
+        ["Hash", "be99"],
+        ["Size", "7.7 MB"],
+    ]
+
+
 def test_streamed_segments_without_placeholders_are_left_as_they_are():
     # The server resolved the boundaries: hidden segments, no template.
     html = (

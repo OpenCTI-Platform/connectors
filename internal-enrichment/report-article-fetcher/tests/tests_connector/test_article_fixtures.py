@@ -1,6 +1,6 @@
 """Code of real report pages, through the extraction and the platform import.
 
-The fixtures are the article parts of five public report pages (scripts,
+The fixtures are the article parts of public report pages (scripts,
 styles and images removed), so the tests cover the markup of the real pages
 and not only hand-built trees. Each report is checked as the platform stores
 it: the connector's HTML goes through pycti's import of a report, which
@@ -14,7 +14,7 @@ from pathlib import Path
 import lxml.etree
 import lxml.html
 import pytest
-from connector.article import extract_article
+from connector.article import _prepare, extract_article
 from pycti.utils.opencti_stix2 import OpenCTIStix2
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -40,6 +40,8 @@ PAGES = {
     "ai-domain-takeover-takeaway",
     "reversinglabs_owasp": "https://www.reversinglabs.com/blog/"
     "owasp-top-10-for-llm-apps-excessive-agency",
+    "reversinglabs_midnight_blizzard": "https://www.reversinglabs.com/blog/"
+    "how-rl-mapped-a-midnight-blizzard-linked-campaign-from-two-hashes",
 }
 CODE = r"<code[^>]*>(.*?)</code>"
 
@@ -308,6 +310,58 @@ def test_streamed_pages_hold_the_article_alone(name, first, last):
     for text in (article.text, article.html):
         assert "Free Trial" not in text
         assert "free-trial" not in text
+
+
+def test_streamed_table_segments_keep_every_row_in_order():
+    # In table context React streams the row group (<tbody id="S:x">) or the
+    # row (<tr id="S:x">) inside a hidden table, and $RS moves its rows or
+    # cells into a <template id="P:x"> of the table. Each table of the post
+    # holds all its rows, headers first, nothing left hidden or unplaced.
+    name = "reversinglabs_midnight_blizzard"
+    html = (FIXTURES / f"{name}.html").read_text(encoding="utf-8")
+    prepared = lxml.html.fromstring(_prepare(html, PAGES[name]))
+    assert not prepared.xpath("//template | //*[@hidden]")
+    article = extract_article(PAGES[name], html)
+    tables = lxml.html.fromstring(article.html).xpath("//table")
+    rows = [table.xpath(".//tr") for table in tables]
+    assert [len(table) for table in rows] == [8, 13, 6, 11, 7, 3, 4, 7, 6, 12, 29, 17]
+    for table in rows:
+        assert {cell.tag for cell in table[0].xpath("td | th")} == {"th"}
+
+    def first_column(table):
+        return [" ".join(row[0].text_content().split()) for row in table]
+
+    assert first_column(rows[0]) == [
+        "Field",
+        "SHA-256",
+        "File name in RL",
+        "Type and size",
+        "RL first seen (UTC)",
+        "RL classification",
+        "Spectra Core results",
+        "Third-party antivirus, dated",
+    ]
+    (classification,) = [
+        row for row in rows[0] if "RL classification" in row[0].text_content()
+    ]
+    assert [" ".join(cell.text_content().split()) for cell in classification[1:]] == [
+        "malicious, Win32.Trojan.Malgent",
+        "malicious, Win64.Trojan.Malgent",
+    ]
+    assert first_column(rows[3])[1:] == [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "7.1",
+        "7.2",
+        "7.3",
+    ]
+    dates = first_column(rows[1])[1:]
+    assert dates == sorted(dates)
 
 
 def test_hunting_queries_are_code_blocks_without_a_fence():
