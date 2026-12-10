@@ -2111,6 +2111,79 @@ def _neutralise_anchor_ids(document: lxml.etree._Element) -> int:
     return removed
 
 
+# Cloudflare's email obfuscation rewrites every "x@y" string of a page (an
+# address, an npm or PyPI "name@version") as a placeholder whose real text
+# is in a hex attribute or a link fragment that only a script decodes.
+_CF_EMAIL_PATH = "/cdn-cgi/l/email-protection"
+_CF_PLACEHOLDER = "[email protected]"
+
+
+def _cf_decode(encoded: str) -> str | None:
+    """Decode a Cloudflare email-protection hex string, None when malformed.
+
+    The first byte is the key; each following byte XOR the key is one byte
+    of the UTF-8 text.
+    """
+    encoded = encoded.strip()
+    if len(encoded) < 4 or len(encoded) % 2:
+        return None
+    try:
+        data = bytes.fromhex(encoded)
+        text = bytes(byte ^ data[0] for byte in data[1:]).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        return None
+    return text if text.isprintable() and text.strip() else None
+
+
+def _replace_with_text(element: lxml.etree._Element, text: str) -> None:
+    """Put text in place of the element, its tail kept."""
+    parent = element.getparent()
+    text += element.tail or ""
+    previous = element.getprevious()
+    if previous is not None:
+        previous.tail = (previous.tail or "") + text
+    else:
+        parent.text = (parent.text or "") + text
+    parent.remove(element)
+
+
+def _decode_cloudflare_emails(document: lxml.etree._Element) -> int:
+    """Restore the "x@y" strings Cloudflare's email obfuscation hid.
+
+    trafilatura keeps an element's text, not its data-* attributes, so the
+    placeholder "[email protected]" was stored instead of "axios@1.14.1".
+    - An element carrying data-cfemail (span.__cf_email__, or the older
+      a.__cf_email__) becomes its decoded text.
+    - A link to /cdn-cgi/l/email-protection is unwrapped: its text stays
+      (already decoded by the step above), or the decoded #HEX fragment
+      when the link holds only the placeholder.
+    A malformed hex value leaves the element as it is. Returns the number of
+    elements changed.
+    """
+    changed = 0
+    for element in document.xpath("//*[@data-cfemail]"):
+        if element.getparent() is None:
+            continue
+        text = _cf_decode(element.get("data-cfemail") or "")
+        if text is not None:
+            _replace_with_text(element, text)
+            changed += 1
+    for link in document.xpath("//a[@href]"):
+        href = link.get("href") or ""
+        if _CF_EMAIL_PATH not in href or link.getparent() is None:
+            continue
+        label = " ".join(link.text_content().replace("\xa0", " ").split())
+        text = _cf_decode(href.partition("#")[2])
+        if text is not None and label in ("", _CF_PLACEHOLDER):
+            _replace_with_text(link, text)
+        elif label == _CF_PLACEHOLDER:
+            continue
+        else:
+            link.drop_tag()
+        changed += 1
+    return changed
+
+
 # trafilatura discards any block whose class mentions "expand" (its
 # _MISC_CLASS_TOKENS): an accordion that folds the article's own content
 # (the per-CVE boxes of a CISA ICS advisory) was lost with its controls.
@@ -2610,6 +2683,10 @@ def _drop_unrendered_shortcodes(document: lxml.etree._Element) -> int:
 def _prepare(html: str, url: str = "") -> str:
     """Rework the layouts that make trafilatura drop indicators.
 
+    - Strings hidden by Cloudflare's email obfuscation ("[email protected]"
+      over a data-cfemail hex value or a /cdn-cgi/l/email-protection#HEX
+      link): an npm or PyPI "name@version" was lost. Each is decoded first
+      (_decode_cloudflare_emails).
     - A page streamed by React (hidden <div id="S:x"> segments that inline
       scripts move into <template> placeholders): the segments are put in
       page order first, as the browser would, so the article, the footer
@@ -2684,6 +2761,9 @@ def _prepare(html: str, url: str = "") -> str:
         document = lxml.html.fromstring(html)
     except (lxml.etree.ParserError, ValueError):
         return html
+    emails = _decode_cloudflare_emails(document)
+    if emails:
+        LOGGER.debug("Decoded %d Cloudflare-obfuscated string(s)", emails)
     streamed = _reassemble_streamed_segments(document)
     if streamed:
         LOGGER.debug("Put %d streamed segment(s) in place", streamed)
@@ -2706,6 +2786,7 @@ def _prepare(html: str, url: str = "") -> str:
         or bool(streamed)
         or bool(unfolded)
         or bool(anchors)
+        or bool(emails)
     )
     units = _drop_promotion_units(document, url)
     if units:
