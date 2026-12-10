@@ -1209,110 +1209,99 @@ def test_drops_no_bracketed_insert_on_a_page_outside_a_section():
     assert _prepare(html, RSS_REFERENCE["url"]) == html
 
 
-def _streamed_part(part: int) -> str:
-    return "".join(
-        f"<p>Part {part}, paragraph {i} of the report on the ransomware campaign.</p>"
-        for i in range(6)
-    )
-
-
-def _streamed_post(scripts: bool) -> str:
-    # React streaming: the layout holds placeholders (P:x templates and a
-    # B:0 Suspense boundary with its fallback), the content arrives after it
-    # as hidden S:x segments in reverse page order, plus a segment no
-    # placeholder takes (never rendered).
-    calls = (
-        '<script>$RS("S:3","P:3")</script>'
-        '<script>$RS("S:2","P:2")</script>'
-        '<script>$RC("B:0","S:0")</script>'
-        if scripts
-        else ""
-    )
+def _banner(href: str, pitch: str = "Introducing our incubator, apply today!") -> str:
+    """A clickable announcement banner: the link wraps the block and its button."""
     return (
-        f"<html><head><title>{NAME}</title></head><body><h1>{NAME}</h1>"
-        "<main><article>"
-        '<!--$?--><template id="B:0"></template><p>Loading...</p><!--/$-->'
-        '<template id="P:2"></template>'
-        '<template id="P:3"></template>'
-        "</article></main>"
-        '<div hidden id="S:9"><p>Our scanner free trial starts today.</p></div>'
-        f'<div hidden id="S:3">{_streamed_part(3)}<p>Closing words of the article.</p></div>'
-        f'<div hidden id="S:2">{_streamed_part(2)}</div>'
-        f'<div hidden id="S:0">{_streamed_part(1)}</div>'
-        f"{calls}</body></html>"
+        f'<div class="slide"><a class="banner-link" href="{href}"><article>'
+        f"<div><strong>New: </strong>{pitch}</div>"
+        '<div class="primary-button"><div class="btn-text">Read more</div></div>'
+        "</article></a></div>"
     )
 
 
-@pytest.mark.parametrize("scripts", [True, False])
-def test_streamed_segments_are_read_in_page_order(scripts):
-    article = extract_article(RSS_REFERENCE["url"], _streamed_post(scripts))
-    lines = [line.strip() for line in article.text.splitlines() if line.strip()]
-    assert lines[0] == "Part 1, paragraph 0 of the report on the ransomware campaign."
-    assert lines[-1] == "Closing words of the article."
-    parts = [int(line.split(",")[0].split()[1]) for line in lines[:-1]]
-    assert parts == sorted(parts) == [1] * 6 + [2] * 6 + [3] * 6
+def _titled_post(before: str, body_extra: str = "") -> str:
+    """A post whose title sits above the article, after the page chrome."""
+    return (
+        f"<html><head><title>{NAME}</title></head><body>{before}"
+        f'<section class="hero"><h1>{NAME}</h1></section>'
+        "<div><article>"
+        + "".join(
+            f"<p>Paragraph {i} of the report on the ransomware campaign.</p>"
+            for i in range(20)
+        )
+        + f"{body_extra}<p>Closing words of the article.</p></article></div>"
+        "</body></html>"
+    )
+
+
+def test_drops_a_link_wrapped_banner_outside_the_article():
+    slider = f'<div class="slider">{_banner("/launchpad")}</div>'
+    article = extract_article(BLOG_POST, _titled_post(slider))
     for text in (article.text, article.html):
-        assert "Loading..." not in text
-        assert "free trial" not in text
+        assert "incubator" not in text
+        assert "Read more" not in text
+        assert "/launchpad" not in text
+    assert all(f"Paragraph {i} of the report" in article.text for i in range(20))
 
 
-def test_streamed_segment_inside_a_segment_is_put_in_place():
-    # A placeholder carried by another segment is filled once that segment
-    # is in place, whatever the order of the calls.
-    html = (
-        f"<html><head><title>{NAME}</title></head><body><main>"
-        '<template id="P:1"></template></main>'
-        f'<div hidden id="S:2">{_streamed_part(2)}</div>'
-        f'<div hidden id="S:1"><article>{_streamed_part(1)}'
-        '<template id="P:2"></template></article></div>'
-        '<script>$RS("S:2","P:2");$RS("S:1","P:1")</script>'
-        "</body></html>"
+def test_drops_every_slide_of_a_banner_slider_with_a_promotion():
+    # The second slide links a post of the blog: it goes with the slider.
+    slider = (
+        f'<div class="slider">{_banner("/launchpad")}'
+        f'{_banner("/blog/series-b", "We raised our Series B round.")}</div>'
     )
-    prepared = lxml.html.fromstring(_prepare(html))
-    assert not prepared.xpath("//template | //div[@hidden]")
-    texts = [p.text for p in prepared.iter("p")]
-    assert texts == [
-        f"Part {part}, paragraph {i} of the report on the ransomware campaign."
-        for part in (1, 2)
-        for i in range(6)
-    ]
-    assert prepared.xpath("//main/article")
+    prepared = _prepare(_titled_post(slider), BLOG_POST)
+    assert "incubator" not in prepared
+    assert "Series B" not in prepared
+    assert "Closing words of the article." in prepared
 
 
-@pytest.mark.parametrize("scripts", [True, False])
-def test_streamed_table_segments_are_put_in_place(scripts):
-    # In table context the segment is the row group or the row itself, in a
-    # hidden table; its rows (or cells) replace the placeholder of the table
-    # and the emptied hidden table goes.
-    calls = '<script>$RS("S:2","P:2");$RS("S:1","P:1")</script>' if scripts else ""
-    html = (
-        f"<html><head><title>{NAME}</title></head><body><main><table><tbody>"
-        "<tr><th>Field</th><th>Value</th></tr>"
-        '<tr><td>Name</td><template id="P:1"></template></tr>'
-        '<template id="P:2"></template></tbody></table></main>'
-        '<table hidden><tr id="S:1"><td>123.exe</td></tr></table>'
-        '<table hidden><tbody id="S:2"><tr><td>Hash</td><td>be99</td></tr>'
-        "<tr><td>Size</td><td>7.7 MB</td></tr></tbody></table>"
-        f"{calls}</body></html>"
+def test_keeps_a_link_wrapped_block_to_another_post_of_the_section():
+    # A clickable card of another post, with no promotion beside it.
+    html = _titled_post(_banner("/blog/akira-ransomware-esxi", "Our ESXi post."))
+    assert _prepare(html, BLOG_POST) == html
+
+
+def test_drops_a_back_link_to_the_section_before_the_title():
+    back = (
+        '<div class="main"><a class="back-btn" href="/blog"><div>Back</div></a></div>'
     )
-    prepared = lxml.html.fromstring(_prepare(html))
-    assert not prepared.xpath("//template | //*[@hidden]")
-    (table,) = prepared.xpath("//table")
-    assert [
-        [cell.text for cell in row.xpath("td | th")] for row in table.xpath(".//tr")
-    ] == [
-        ["Field", "Value"],
-        ["Name", "123.exe"],
-        ["Hash", "be99"],
-        ["Size", "7.7 MB"],
-    ]
+    article = extract_article(BLOG_POST, _titled_post(back))
+    lines = [line.strip() for line in article.text.splitlines() if line.strip()]
+    assert "Back" not in lines
+    assert 'href="https://blog.example.com/blog"' not in article.html
+    assert all(f"Paragraph {i} of the report" in article.text for i in range(20))
 
 
-def test_streamed_segments_without_placeholders_are_left_as_they_are():
-    # The server resolved the boundaries: hidden segments, no template.
-    html = (
-        f"<html><head><title>{NAME}</title></head><body>"
-        f'<div hidden id="S:1"><article>{_streamed_part(1)}</article></div>'
-        "</body></html>"
-    )
+def test_drops_a_breadcrumb_before_the_title():
+    crumbs = '<nav><a href="/">Home</a> / <a href="/blog">Blog</a></nav>'
+    prepared = _prepare(_titled_post(crumbs), BLOG_POST)
+    assert "<nav>" not in prepared
+    assert f"<h1>{NAME}</h1>" in prepared
+
+
+@pytest.mark.parametrize(
+    "body_extra",
+    [
+        # A "Back" link of the article body, after the title.
+        '<p><a href="/blog">Back</a></p>',
+        # A sentence that starts with the word.
+        "<p>Back in 2024, the group first targeted VPN appliances.</p>",
+    ],
+)
+def test_keeps_a_back_link_or_sentence_inside_the_article(body_extra):
+    html = _titled_post("", body_extra)
+    assert _prepare(html, BLOG_POST) == html
+
+
+def test_keeps_a_back_link_to_another_page_before_the_title():
+    # Not the page's own section nor the site root: not a navigation link.
+    html = _titled_post('<p><a href="/research">Back</a></p>')
+    assert _prepare(html, BLOG_POST) == html
+
+
+def test_drops_no_banner_or_back_link_without_the_page_url():
+    before = _banner("/launchpad") + '<p><a href="/blog">Back</a></p>'
+    html = _titled_post(before)
     assert _prepare(html) == html
+    assert _prepare(html, BLOG_POST) != html

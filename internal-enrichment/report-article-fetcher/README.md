@@ -57,16 +57,14 @@ reference).
    the article, a publisher card whose links are all calls to action to its own
    product pages (a footer "Get Free Trial" card) is removed; inside it, a short
    bracketed insert whose links all go to the site's own event or product pages
-   ("[ Join webinar: ... ]") is removed. None of these steps relies on an
-   article container, so pages rendered as streamed fragments are covered too.
-   A page streamed by React (Next.js app router: the content arrives after the
-   layout as hidden `<div id="S:x">` segments, moved into `<template id="P:x">`
-   or `<template id="B:x">` placeholders by `$RS` / `$RC` scripts) is put in
-   page order before any other step, as a browser would; a segment no
-   placeholder takes is not rendered and is dropped. In a table the segment is
-   the row group or row itself in a hidden table (`<table hidden><tbody
-   id="S:x">`): its rows or cells go in place, so every table keeps all its
-   rows.
+   ("[ Join webinar: ... ]") is removed. A site announcement bar whose banners
+   are each wrapped in a link to a product page, with a "Read more" button, is
+   removed with every slide of its slider; a clickable card of another post,
+   alone, stays. A "Back" link or a breadcrumb to the site root or the page's
+   own section (`/blog` for `/blog/<post>`) is removed when it comes before the
+   article's `<h1>`; one inside the article body stays. None of these steps
+   relies on an article container, so pages rendered as streamed fragments are
+   covered too.
 4. **Follows the PDF report of a landing page.** Some publishers put only a
    summary at the article URL and link the report itself as a PDF ("Download
    the report", "Télécharger le rapport"). When the extracted text is shorter
