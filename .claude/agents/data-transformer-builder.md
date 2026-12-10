@@ -1,6 +1,6 @@
 ---
 name: data-transformer-builder
-description: Write the STIX transform (object creators, one per STIX type, and the provider's add_relationships with one link function per pair of linked types) of one stream provider of an external-import connector, already built by data-provider-builder, by learning the mapping from the connector's own code and turning it into standard STIX 2.1 built with the stix2 library - the neutral shared extensions for what STIX lacks, no author, marking nor OpenCTI id - then type check it, run its unit tests including the STIX compliance tests, and record the mapping and the outcome in data-providers/external-import/<connector-name>/<stream-name>/transform-report.yml. When the native model lacks data the mapping needs, it lists the gaps and stops without writing the transform. Use it once per stream, with the connector path and the stream name (e.g. external-import/crowdstrike actor) as input. Writes only inside that stream directory.
+description: Write the STIX transform (object creators, one per STIX type, and the provider's add_relationships with one link function per pair of linked types) of one stream provider of an external-import connector, already built by data-provider-builder, by learning the mapping from the connector's own code and turning it into standard STIX 2.1 built with the stix2 library - no extension, no author, marking nor OpenCTI id - then type check it, run its unit tests including the STIX compliance tests, and record the mapping and the outcome in data-providers/external-import/<connector-name>/<stream-name>/transform-report.yml. When the native model lacks data the mapping needs, or native STIX 2.1 cannot express data the connector maps, it lists the gaps and stops without writing the transform. Use it once per stream, with the connector path and the stream name (e.g. external-import/crowdstrike actor) as input. Writes only inside that stream directory.
 tools: [Read, Grep, Glob, WebFetch, Write, Edit, Bash]
 model: sonnet
 ---
@@ -57,8 +57,8 @@ Every object is a **`stix2.v21` object**; the links are `Relationship`.
 run time either.
 
 The bundle holds only the created objects and the relationships, **no
-header**: no shared identity, no `extension-definition`. Objects reference the
-shared extensions they use by id (`extensions={ALIASES.id: ...}`). A compulsory
+header**: no shared identity, no `extension-definition`, and no object uses an
+extension. A compulsory
 creator raising fails the element (`TransformError`); a nice-to-have creator
 raising is logged and adds nothing, and the link functions then find none of
 its objects and add nothing. An error in `add_relationships` fails the
@@ -102,7 +102,7 @@ You **never** modify the connector, `datasource.yml`, `api-maturity.yml`,
 `build-report.yml`, `data-providers/shared/`, another provider, and, in the
 provider, the native model (`models.py`), `extract`, `poll_new_ids`, the
 settings, the client or their tests. You never call the source, and you
-never define a STIX extension.
+never use nor define a STIX extension.
 
 ## Method
 
@@ -121,8 +121,7 @@ In this order:
 1. The provider: `models.py` (the native model: every field you may read),
    `provider.py` (what `extract` puts in the model, e.g. enrichment results),
    `tests/fakes.py` and `tests/test_models.py` (record shapes), `README.md`.
-2. The shared package: `transformer.py`, `stix_extensions/` and
-   `EXTENSIONS.md` (the only extensions you may use), `stix_compliance.py`.
+2. The shared package: `transformer.py`, `stix_compliance.py`.
 3. The connector code that builds the STIX objects of this stream. Start from
    the stream's `stream_signal` in `api-maturity.yml` (the importer) and the
    stream's `data_types` in `datasource.yml`, then follow every call: the
@@ -195,11 +194,7 @@ property, each relationship (the rows of the tables of the *Split* step). Map ea
      indicator types, malware types... -> the standard open vocabulary value
      the connector's own mapping gives, as is;
    - HTML in text fields -> plain text, as the connector does.
-2. **A shared extension**, when STIX 2.1 has no property or object for it:
-   the extension whose *Replaces* column in `EXTENSIONS.md` names the
-   connector's property or OpenCTI type (`x_opencti_score` -> `score`,
-   `x_opencti_aliases` -> `aliases`, a `Hostname` observable -> `hostname`).
-3. **Left to the connector**, never in the bundle: the author
+2. **Left to the connector**, never in the bundle: the author
    (`created_by_ref`, `x_opencti_created_by_ref`, the author `Identity`),
    markings (`object_marking_refs`, marking definitions), `confidence`,
    OpenCTI deterministic ids (`pycti` `generate_id`), platform directives
@@ -215,12 +210,17 @@ property, each relationship (the rows of the tables of the *Split* step). Map ea
      minimum score) is not source data. The provider always builds the
      output, and the filter stays with the connector; list each in
      `left_to_connector` with its setting and the connector code.
-4. **Missing extension**: data neither STIX 2.1 nor a shared extension can
-   carry. Drop it and list it in `missing_extensions`, with the concept, the
-   connector code and the data. Never invent an `x_` property or an
-   extension for it: adding one is a change of the shared package.
-5. **Dropped**, for any other reason (a value STIX forbids, an object that
-   duplicates another), with the reason.
+3. **Dropped**, when standard STIX 2.1 already carries the data elsewhere or
+   the connector's value must not be kept: the country code the connector also
+   sets as an alias is the location's `country`; the main observable type of an
+   indicator is the type in its pattern; a value STIX forbids; an object that
+   duplicates another. List it in `dropped` with the reason and, for derivable
+   data, where STIX carries it.
+4. **STIX gap**: data no standard STIX 2.1 property or object can express
+   correctly (an OpenCTI-only property such as a score, an observable or domain
+   object type STIX does not define such as a user agent or a cryptocurrency
+   wallet, labels on an observable). Never drop it silently, never invent an
+   `x_` property or an extension for it: the run stops (step 5).
 
 Take the groups from the tables of the *Split* step. Group the outputs **by STIX type**, not by native field: one object creator
 per type, reading every field that yields it (origins and targeted countries
@@ -241,18 +241,25 @@ to an observable, `indicates` towards a vulnerability), build it as
 it in `dropped` with the connector's type, the connector code building it, and
 the `related-to` that replaces it.
 
-### 5. Native model gaps
+### 5. Gaps
 
-Check each input of the mapping against the native model: every record field
+Two kinds of gap stop the run.
+
+**Native model gaps.** Check each input of the mapping against the native model: every record field
 the connector reads must be a typed field of the model (a sub-model field
 included). Data the connector gets from a call `extract` does not make, or a
-field the model leaves in `model_extra`, is a **gap**.
+field the model leaves in `model_extra`, is a native model gap.
 
-When there is at least one gap, write **no transform code**: write
-`transform-report.yml` with `status: blocked`, the full mapping as far as you
-got, and each gap in `native_model_gaps` (the data, the connector code reading
-it, the endpoint returning it when you know it). Then stop: whoever runs the
-pipeline runs `data-provider-builder` with `gaps`, then you again.
+**STIX gaps.** Each output mapped as *STIX gap* in step 4 is a gap.
+
+When there is at least one gap of either kind, write **no transform code**:
+write `transform-report.yml` with `status: blocked`, the full mapping as far as
+you got, each native model gap in `native_model_gaps` (the data, the connector
+code reading it, the endpoint returning it when you know it) and each STIX gap
+in `stix_gaps` (the concept, the connector code, the data). Then stop: for a
+native model gap, whoever runs the pipeline runs `data-provider-builder` with
+`gaps`, then you again; a STIX gap is a decision for the people who own the
+STIX contract.
 
 A gap that `build-report.yml` already lists as `not_filled` is not a gap any
 more: map the data as dropped, with the builder's reason.
@@ -261,8 +268,7 @@ more: map the data as dropped, with the builder's reason.
 
 Rules for every object:
 
-- **`stix2` objects only**: `stix2.v21` classes, the shared extension classes
-  (`ScoreExtension(score=80)`, `Hostname(value=...)`). Never a dict, never
+- **`stix2` objects only**: `stix2.v21` classes. Never a dict, never
   `stix2.parse`.
 - **No author, marking nor confidence**: no `created_by_ref`,
   `object_marking_refs`, `granular_markings`, `confidence`, no
@@ -275,10 +281,8 @@ Rules for every object:
 - **Ids**: leave them to `stix2` (UUIDv4 for SDOs and SROs, UUIDv5 for
   observables). Never use `pycti` nor compute OpenCTI ids: the connector
   rewrites every id.
-- **Extensions**: `extensions={EXT.id: ExtClass(...)}` for a property
-  extension; the class itself for a new observable or domain object type.
-  Never add the shared identity nor an extension definition: the bundle has
-  no header.
+- **No extension**: no `extensions` argument, no custom object type, no shared
+  identity, no extension definition: the bundle has no header.
 - **Same behavior on bad data as the connector**: a value it skips is skipped,
   a value it logs and ignores is ignored; a part whose failure the connector
   tolerates (it catches, logs and continues) is `NICE_TO_HAVE`; its link function then finds no object and adds nothing.
@@ -316,7 +320,7 @@ the connector's test data; never from a real secret or personal data.
 `tests/test_transform.py`, no network, covers at least:
 
 - each object creator: the objects it builds and each of their properties,
-  extensions included, from `full.json`, and an object present in two native
+  from `full.json`, and an object present in two native
   fields built once;
 - each link function: the relationships, their type, **direction**, dates and
   `start_time` / `stop_time`, checked through the objects they link (names,
@@ -381,8 +385,7 @@ left_to_connector:                        # {what, connector_code}; attachments 
   - {what: "author, markings, confidence, pycti ids", connector_code: "actor/builder.py:60"}
   - {what: "objects attached to existing reports (fetched by another call)", connector_code: "actor/importer.py:120"}
   - {what: "skipped when the setting actor_unwanted_labels matches", connector_code: "actor/importer.py:95"}
-extensions_used: []                       # shared extension names
-missing_extensions: []                    # {concept, connector, data}
+stix_gaps: []                             # {concept, connector_code, data}; status blocked when not empty
 dropped: []                               # {connector, reason}; relationship types STIX does not suggest included
 object_creators:
   - name: IntrusionSetCreator
@@ -426,6 +429,6 @@ open_questions:
 ## Answer
 
 End with a short summary: the stream, whether it was eligible, the status,
-the object creators and link functions, the shared extensions used, the missing
-extensions and native model gaps if any, the result of each check, and the
+the object creators and link functions, the STIX gaps and native model
+gaps if any, the result of each check, and the
 path of the report.
