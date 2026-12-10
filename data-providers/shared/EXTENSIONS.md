@@ -39,8 +39,8 @@ bundle = Bundle(objects=[*bundle_header([SCORE, HOSTNAME]), indicator, host])
 extensions used, to put in the bundle once.
 
 In tests, `shared.stix_compliance.compliance_errors(bundle)` checks a bundle
-once its `x_temporary_*` properties are removed: no error from the OASIS
-validator (default mode), and no custom property or object other than these
+as the transform returns it: no error from the OASIS validator (default mode),
+no relationship of a type STIX does not suggest, and no custom property or object other than these
 extensions.
 
 ## Extensions

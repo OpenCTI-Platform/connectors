@@ -1,60 +1,38 @@
-"""Base of the location steps: regions and countries from CrowdStrike entities (utils:1063)."""
+"""Origins and targeted countries -> locations (builder.py:213, 222; utils:1063)."""
 
-from typing import Any, ClassVar
+from typing import Any
 
-from shared.stix_extensions import ALIASES, AliasesExtension, bundle_header
-from stix2 import Filter, MemoryStore
+from shared.stix_extensions import ALIASES, AliasesExtension
+from shared.transformer import ObjectTransformer
 from stix2.v21 import Location
 from stix2.v21.vocab import REGION
 
-from crowdstrike_actor.transform.base import IntrusionSetStep
+from crowdstrike_actor.models import CrowdStrikeActor
+from crowdstrike_actor.transform.base import ActorObjects
 
 
-class LocationsStep(IntrusionSetStep):
-    """Links the intrusion set to the locations of one ``x_temporary_*`` list."""
+class LocationsTransformer(ActorObjects, ObjectTransformer[CrowdStrikeActor, Location]):
+    """Every location of the actor, origin or target, built once, keyed by its
+    CrowdStrike slug."""
 
-    source: ClassVar[str]
-    relationship_type: ClassVar[str]
-    with_activity: ClassVar[bool]
+    stix_type = Location
 
-    def add_context(self, store: MemoryStore, intrusion_set: Any) -> None:
-        for entity in intrusion_set.get(self.source) or []:
-            slug, value = entity.get("slug"), entity.get("value")
-            if slug is None or value is None or slug == "unknown":
-                continue
-            location = self._find_or_add_location(store, slug, value, intrusion_set)
-            self._link(
-                store, self.relationship_type, intrusion_set, location, intrusion_set, self.with_activity
-            )
+    def transform(self, item: CrowdStrikeActor) -> dict[str, Location]:
+        locations: dict[str, Location] = {}
+        for field in ("origins", "target_countries"):
+            for slug, value in self.location_slugs(item, field):
+                if slug not in locations:
+                    locations[slug] = Location(**self.record_dates(item), **self._place(slug, value))
+        return locations
 
-    def _find_or_add_location(
-        self, store: MemoryStore, slug: str, value: str, intrusion_set: Any
-    ) -> Any:
-        """The location of a region (slug longer than 2) or a country (utils:669,
-        688): the one the store holds already, else a new one."""
+    def _place(self, slug: str, value: str) -> dict[str, Any]:
+        """A region when the slug is longer than 2 (utils:669), else a country
+        (utils:688) with its code as alias."""
         if len(slug) > 2:
-            region = self._vocabulary_value(REGION, slug, value) or slug
-            properties: dict[str, Any] = {"name": value, "region": region}
-            key = "region"
-        else:
-            code = slug.upper()
-            properties = {
-                "name": value,
-                "country": code,
-                "extensions": {ALIASES.id: AliasesExtension(aliases=[code])},
-            }
-            key = "country"
-        found = store.query(
-            [
-                Filter("type", "=", "location"),
-                Filter("name", "=", value),
-                Filter(key, "=", properties[key]),
-            ]
-        )
-        if found:
-            return found[0]
-        location = Location(**self._dates(intrusion_set), **properties)
-        if key == "country":
-            store.add(bundle_header([ALIASES]))
-        store.add(location)
-        return location
+            return {"name": value, "region": self.vocabulary_value(REGION, slug, value) or slug}
+        code = slug.upper()
+        return {
+            "name": value,
+            "country": code,
+            "extensions": {ALIASES.id: AliasesExtension(aliases=[code])},
+        }

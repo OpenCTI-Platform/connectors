@@ -4,9 +4,9 @@ import json
 
 from stix2 import Bundle
 from stix2 import properties as p
-from stix2.v21 import IntrusionSet
+from stix2.v21 import IPv4Address, IntrusionSet, Location, Malware, Relationship
 
-from shared.stix_compliance import compliance_errors, strip_temporary_properties
+from shared.stix_compliance import compliance_errors
 from shared.stix_extensions import (
     DEFINITIONS_DATE,
     SHARED_IDENTITY,
@@ -82,22 +82,34 @@ def test_bundle_header_is_empty_without_extensions() -> None:
     assert bundle_header([]) == []
 
 
-def test_strip_temporary_properties_keeps_the_others() -> None:
-    payload = {
-        "type": "bundle",
-        "objects": [{"type": "x", "name": "a", "x_temporary_origins": ["fr"], "x_other": 1}],
-    }
-
-    assert strip_temporary_properties(payload)["objects"] == [
-        {"type": "x", "name": "a", "x_other": 1}
-    ]
-
-
-def test_temporary_properties_are_ignored_by_the_compliance_check() -> None:
+def test_custom_properties_fail_the_compliance_check() -> None:
     intrusion_set = IntrusionSet(name="APT", x_temporary_origins=["fr"], allow_custom=True)
     bundle = Bundle(objects=[intrusion_set], allow_custom=True)
 
-    assert compliance_errors(bundle) == []
+    assert compliance_errors(bundle) != []
+
+
+def test_suggested_relationship_type_passes() -> None:
+    intrusion_set = IntrusionSet(name="APT")
+    malware = Malware(name="X", is_family=True)
+    uses = Relationship(relationship_type="uses", source_ref=intrusion_set.id, target_ref=malware.id)
+
+    assert compliance_errors(Bundle(objects=[intrusion_set, malware, uses])) == []
+
+
+def test_non_suggested_relationship_type_fails() -> None:
+    malware = Malware(name="X", is_family=True)
+    location = Location(country="FR")
+    targets = Relationship(relationship_type="targets", source_ref=location.id, target_ref=malware.id)
+
+    errors = compliance_errors(Bundle(objects=[malware, location, targets]))
+
+    assert len(errors) == 1
+    assert "{202}" in errors[0]
+
+
+def test_observable_with_a_deterministic_id_passes() -> None:
+    assert compliance_errors(Bundle(objects=[IPv4Address(value="198.51.100.1")])) == []
 
 
 def test_other_custom_properties_fail_the_compliance_check() -> None:

@@ -6,17 +6,21 @@ from typing import Any
 import pytest
 from shared.stix_compliance import compliance_errors
 from shared.stix_extensions import ALIASES, SHARED_IDENTITY
-from shared.transformer import TransformChain, TransformChainError
+from shared.transformer import StixObjects, TransformError
 from stix2 import Bundle
 
 from crowdstrike_actor.models import CrowdStrikeActor
 from crowdstrike_actor.transform import (
-    AddAttackPatterns,
-    AddMalware,
-    AddOriginLocations,
-    AddTargetedLocations,
-    AddTargetedSectors,
+    AttackPatternsTransformer,
     IntrusionSetTransformer,
+    LinkAttackPatternsToIntrusionSet,
+    LinkLocationsToIntrusionSet,
+    LinkMalwareToIntrusionSet,
+    LinkSectorsToIntrusionSet,
+    LocationsTransformer,
+    MalwareTransformer,
+    SectorsTransformer,
+    actor_transform,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -35,19 +39,13 @@ def actor(name: str = "full", **changes: Any) -> CrowdStrikeActor:
     return CrowdStrikeActor.model_validate({**record(name), **changes})
 
 
-def chain() -> TransformChain[CrowdStrikeActor]:
-    return TransformChain(
-        IntrusionSetTransformer(),
-        AddOriginLocations(),
-        AddTargetedLocations(),
-        AddTargetedSectors(),
-        AddAttackPatterns(),
-        AddMalware(),
-    )
-
-
 def run(item: CrowdStrikeActor) -> Bundle:
-    return chain().run(item)
+    return actor_transform().run(item)
+
+
+def intrusion_set_of(item: CrowdStrikeActor) -> Any:
+    (intrusion_set,) = IntrusionSetTransformer().transform(item).values()
+    return intrusion_set
 
 
 def of_type(bundle: Bundle, stix_type: str) -> list[Any]:
@@ -91,7 +89,7 @@ def main(bundle: Bundle) -> Any:
 
 
 def test_intrusion_set_properties() -> None:
-    intrusion_set = main(IntrusionSetTransformer().convert(actor()))
+    intrusion_set = intrusion_set_of(actor())
 
     assert intrusion_set["name"] == "FANCY BEAR"
     assert intrusion_set["description"] == "An adversary targeting governments."
@@ -107,22 +105,16 @@ def test_intrusion_set_properties() -> None:
     assert reference["url"] == "https://falcon.crowdstrike.com/intelligence/actors/fancy-bear/"
 
 
-def test_intrusion_set_carries_the_data_of_the_steps() -> None:
-    intrusion_set = main(IntrusionSetTransformer().convert(actor()))
+def test_intrusion_set_is_keyed_by_the_actor_id_and_has_no_custom_property() -> None:
+    built = IntrusionSetTransformer().transform(actor())
 
-    assert intrusion_set["x_temporary_origins"] == [{"slug": "ru", "value": "Russian Federation"}]
-    assert len(intrusion_set["x_temporary_target_countries"]) == 4
-    assert intrusion_set["x_temporary_target_industries"] == ["Government", "Think Tanks"]
-    assert intrusion_set["x_temporary_ttp_ids"][0] == "fancy-bear_TA0001_T1566"
-    assert intrusion_set["x_temporary_uses_threats"] == ["X-Agent", "Zebrocy"]
-    assert intrusion_set["x_temporary_develops_threats"] == ["Zebrocy"]
+    assert list(built) == ["12345"]
+    assert [key for key in built["12345"] if key.startswith("x_")] == []
 
 
 def test_description_falls_back_to_rich_text_then_short() -> None:
-    rich = main(IntrusionSetTransformer().convert(actor(description="")))
-    short = main(
-        IntrusionSetTransformer().convert(actor(description=None, rich_text_description=None))
-    )
+    rich = intrusion_set_of(actor(description=""))
+    short = intrusion_set_of(actor(description=None, rich_text_description=None))
 
     assert rich["description"] == "An adversary targeting governments."
     assert short["description"] == "An adversary."
@@ -133,20 +125,16 @@ def test_remove_html_tags_unescapes_entities() -> None:
 
 
 def test_equal_activity_dates_are_one_second_apart() -> None:
-    intrusion_set = main(
-        IntrusionSetTransformer().convert(
-            actor(first_activity_date=1700000000, last_activity_date=1700000000)
-        )
+    intrusion_set = intrusion_set_of(
+        actor(first_activity_date=1700000000, last_activity_date=1700000000)
     )
 
     assert (intrusion_set["last_seen"] - intrusion_set["first_seen"]).total_seconds() == 1
 
 
 def test_reversed_activity_dates_are_swapped() -> None:
-    intrusion_set = main(
-        IntrusionSetTransformer().convert(
-            actor(first_activity_date=1700000000, last_activity_date=1200000000)
-        )
+    intrusion_set = intrusion_set_of(
+        actor(first_activity_date=1700000000, last_activity_date=1200000000)
     )
 
     assert intrusion_set["first_seen"] == FIRST_SEEN
@@ -170,7 +158,63 @@ def test_created_defaults_to_the_modification_date() -> None:
     assert intrusion_set["modified"] == MODIFIED
 
 
-# --- steps
+# --- object transformers
+
+
+def test_locations_are_built_once_keyed_by_slug() -> None:
+    locations = LocationsTransformer().transform(actor())
+
+    assert sorted(locations) == ["ru", "us", "western-europe"]
+    assert locations["ru"]["name"] == "Russian Federation"
+    assert locations["ru"]["created"] == CREATED
+
+
+def test_sectors_are_keyed_by_industry() -> None:
+    assert sorted(SectorsTransformer().transform(actor())) == ["Government", "Think Tanks"]
+
+
+def test_attack_patterns_are_keyed_by_technique_id() -> None:
+    assert sorted(AttackPatternsTransformer().transform(actor())) == ["T1059", "T1566"]
+
+
+def test_malware_used_and_developed_is_built_once() -> None:
+    malware = MalwareTransformer().transform(actor())
+
+    assert list(malware) == ["X-Agent", "Zebrocy"]
+
+
+@pytest.mark.parametrize(
+    "transformer",
+    [LocationsTransformer(), SectorsTransformer(), AttackPatternsTransformer(), MalwareTransformer()],
+)
+def test_an_object_transformer_without_data_builds_nothing(transformer: Any) -> None:
+    assert transformer.transform(actor("minimal")) == {}
+
+
+# --- link rules
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        LinkLocationsToIntrusionSet(),
+        LinkSectorsToIntrusionSet(),
+        LinkAttackPatternsToIntrusionSet(),
+        LinkMalwareToIntrusionSet(),
+    ],
+)
+def test_a_link_rule_without_objects_links_nothing(link: Any) -> None:
+    objects = StixObjects(intrusion_set_of(actor()), {})
+
+    assert link.transform(actor(), objects) == []
+
+
+def test_a_country_both_origin_and_target_is_one_location() -> None:
+    bundle = run(actor())
+
+    (russia,) = [loc for loc in of_type(bundle, "location") if loc["name"] == "Russian Federation"]
+    assert relationships(bundle, "originates-from", "Russian Federation")[0]["target_ref"] == russia.id
+    assert relationships(bundle, "targets", "Russian Federation")[0]["target_ref"] == russia.id
 
 
 def test_origin_locations() -> None:
@@ -262,37 +306,37 @@ def test_malware() -> None:
     assert all(obj["is_family"] for obj in malware.values())
     assert {("FANCY BEAR", "X-Agent"), ("FANCY BEAR", "Zebrocy")} <= links(bundle, "uses")
     assert links(bundle, "authored-by") == {("Zebrocy", "FANCY BEAR")}
+    (uses,) = relationships(bundle, "uses", "Zebrocy")
+    assert uses["start_time"] == FIRST_SEEN
+    (authored_by,) = [r for r in of_type(bundle, "relationship") if r["relationship_type"] == "authored-by"]
+    assert authored_by["source_ref"] == malware["Zebrocy"].id
+    assert "start_time" not in authored_by
 
 
-@pytest.mark.parametrize(
-    "step",
-    [AddOriginLocations(), AddTargetedLocations(), AddTargetedSectors(), AddAttackPatterns(), AddMalware()],
-)
-def test_a_step_without_data_adds_nothing(step: Any) -> None:
-    bundle = IntrusionSetTransformer().convert(actor("minimal"))
-
-    assert step.convert(bundle).objects == bundle.objects
-
-
-def test_a_failing_nice_to_have_step_keeps_the_main_object(monkeypatch: pytest.MonkeyPatch) -> None:
-    def fail(self: Any, bundle: Bundle) -> Bundle:
+def test_a_failing_nice_to_have_part_keeps_the_rest(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(self: Any, item: CrowdStrikeActor) -> dict[str, Any]:
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(AddMalware, "convert", fail)
+    monkeypatch.setattr(MalwareTransformer, "transform", fail)
 
     bundle = run(actor())
 
     assert main(bundle)["name"] == "FANCY BEAR"
     assert of_type(bundle, "malware") == []
+    assert links(bundle, "authored-by") == set()
+    assert of_type(bundle, "attack-pattern") != []
+    ids = set(by_id(bundle))
+    for relationship in of_type(bundle, "relationship"):
+        assert {relationship["source_ref"], relationship["target_ref"]} <= ids
 
 
-def test_a_failing_compulsory_step_fails_the_element(monkeypatch: pytest.MonkeyPatch) -> None:
-    def fail(self: Any, bundle: Bundle) -> Bundle:
+def test_a_failing_compulsory_part_fails_the_element(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(self: Any, item: CrowdStrikeActor) -> dict[str, Any]:
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(AddAttackPatterns, "convert", fail)
+    monkeypatch.setattr(AttackPatternsTransformer, "transform", fail)
 
-    with pytest.raises(TransformChainError):
+    with pytest.raises(TransformError):
         run(actor())
 
 
@@ -341,15 +385,6 @@ def test_same_record_gives_the_same_objects() -> None:
         return result
 
     assert without_ids(run(actor())) == without_ids(run(actor()))
-
-
-@pytest.mark.parametrize("name", ["full", "minimal"])
-def test_only_temporary_custom_properties(name: str) -> None:
-    bundle = run(actor(name))
-
-    for obj in bundle.objects:
-        custom = [key for key in obj if key.startswith("x_")]
-        assert all(key.startswith("x_temporary_") for key in custom), custom
 
 
 @pytest.mark.parametrize("name", ["full", "minimal"])

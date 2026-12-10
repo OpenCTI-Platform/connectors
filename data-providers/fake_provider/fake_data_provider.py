@@ -5,7 +5,7 @@ from pydantic import BaseModel
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from shared.stix_data_provider import PollResult, StixDataProvider
-from shared.transformer import TransformChain
+from shared.transformer import Transform
 
 
 class FakeProviderSettings(BaseSettings):
@@ -41,7 +41,7 @@ class FakeDataProvider(StixDataProvider[FakeIndicator, FakeProviderSettings]):
     def name(self) -> str:
         return "Fake indicators"
 
-    def transform_chain(self) -> TransformChain[FakeIndicator]:
+    def transformer(self) -> Transform[FakeIndicator]:
         raise NotImplementedError
 
     @classmethod

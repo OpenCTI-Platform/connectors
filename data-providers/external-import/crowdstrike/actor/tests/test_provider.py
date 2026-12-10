@@ -178,10 +178,10 @@ def test_from_settings() -> None:
     assert built.start_date == datetime(2026, 1, 1, tzinfo=UTC)
 
 
-def test_transform_chain_gives_a_bundle() -> None:
+def test_transformer_gives_a_bundle() -> None:
     actor = CrowdStrikeActor.model_validate(RECORD)
 
-    bundle = provider(FakeIntel()).transform_chain().run(actor)
+    bundle = provider(FakeIntel()).transform(actor)
 
     assert [obj["type"] for obj in bundle.objects] == ["intrusion-set"]
     assert bundle.objects[0]["name"] == "FANCY BEAR"

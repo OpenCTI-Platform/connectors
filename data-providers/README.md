@@ -30,7 +30,7 @@ from pydantic_settings import BaseSettings
 from stix2 import Bundle
 from typing_extensions import TypeVar  # default= needs Python 3.13 in typing
 
-from shared.transformer import TransformChain
+from shared.transformer import Transform
 
 NativeDataModel = TypeVar("NativeDataModel", bound=BaseModel)
 ProviderSettings = TypeVar("ProviderSettings", bound=BaseSettings)
@@ -62,36 +62,48 @@ class StixDataProvider(ABC, Generic[NativeDataModel, ProviderSettings, Cursor]):
         """Return the payload of ``id``, in the provider's native model."""
 
     @abstractmethod
-    def transform_chain(self) -> TransformChain[NativeDataModel]:
-        """Return the steps turning a native model into a STIX bundle."""
+    def transformer(self) -> Transform[NativeDataModel]:
+        """Return the object transformers and link rules turning a native model
+        into a STIX bundle."""
 
     def transform(self, data: NativeDataModel) -> Bundle:
-        return self.transform_chain().run(data)
+        return self.transformer().run(data)
 
     @classmethod
     @abstractmethod
     def from_settings(cls, config: ProviderSettings) -> Self: ...
 ```
 
-Its transform is a chain of small transformers
-([`shared/transformer.py`](shared/transformer.py)): one initial conversion to a
-bundle, then bundle steps, each compulsory or nice-to-have:
+Its transform runs in two phases
+([`shared/transformer.py`](shared/transformer.py)), every part reading the
+native model directly. First the objects: the main object, then one object
+transformer per other STIX type, each returning its objects keyed by their
+native key (family name, country slug...). Then the relationships: one link
+rule per pair of object types, looking objects up by native key. Each part is
+compulsory or nice-to-have:
 
 ```python
-class InitialTransformer(ABC, Generic[NativeDataModel]):
-    @abstractmethod
-    def convert(self, item: NativeDataModel) -> Bundle: ...
-
-
-class BundleTransformer(ABC):
+class ObjectTransformer(ABC, Generic[NativeDataModel, StixObject]):
+    stix_type: ClassVar[type]
     criticality: ClassVar[Criticality] = Criticality.COMPULSORY
 
     @abstractmethod
-    def convert(self, bundle: Bundle) -> Bundle: ...
+    def transform(self, item: NativeDataModel) -> Mapping[str, StixObject]: ...
+
+
+class LinkTransformer(ABC, Generic[NativeDataModel]):
+    criticality: ClassVar[Criticality] = Criticality.COMPULSORY
+
+    @abstractmethod
+    def transform(self, item: NativeDataModel, objects: StixObjects) -> list[Relationship]: ...
 
 
 # e.g.
-TransformChain(CreateIndicator(), AddObservable(), AddKillChainPhases())
+Transform(
+    IntrusionSetTransformer(),                       # main object
+    [LocationsTransformer(), MalwareTransformer()],  # one per other STIX type
+    [LinkLocationsToIntrusionSet(), LinkMalwareToIntrusionSet()],
+)
 ```
 
 And the connector itself is the same few lines for every source
@@ -132,8 +144,9 @@ A data provider only does three things, and gives its `name` to the connector
 | Extract | `extract(id)` | Retrieve the payload of one id, in the provider's `NativeDataModel` (a Pydantic model) |
 | Transform | `transform(data)` | Convert this payload into a valid STIX `Bundle` — a pure function, no API call |
 
-In the transform chain, a *compulsory* step failing fails the item, a
-*nice-to-have* step failing is logged and skipped.
+In the transform, the main object or a *compulsory* part failing fails the
+item; a *nice-to-have* part failing is logged and adds nothing, and the link
+rules find none of its objects to link.
 
 A provider knows nothing about OpenCTI: its inputs are its own settings and the
 provider's API, its output is an industry standard, STIX 2.1. Its transform:
@@ -147,14 +160,14 @@ provider's API, its output is an industry standard, STIX 2.1. Its transform:
   [`shared/EXTENSIONS.md`](shared/EXTENSIONS.md); a provider never defines its
   own;
 - sets **no author, marking nor confidence**: the connector adds them;
-- builds the **main object first** (an intrusion set for an actor, an
-  indicator...). Data a later step of the chain needs travels on it as
-  `x_temporary_<description>` custom properties; the connector removes them.
+- builds **each object once** per element, even when several native fields
+  name it, and each relationship from the native field that states it, with a
+  relationship type STIX 2.1 suggests for its source and target.
 
 Its tests check compliance with
-`shared.stix_compliance.compliance_errors(bundle)`: the bundle without its
-`x_temporary_*` properties passes the OASIS validator and holds no custom
-property or object other than the shared extensions.
+`shared.stix_compliance.compliance_errors(bundle)`: the bundle passes the
+OASIS validator, holds no relationship of a type STIX does not suggest, and no
+custom property or object other than the shared extensions.
 
 ### Single Connector — generic, written once
 
@@ -163,8 +176,7 @@ Everything else belongs to the connector
 
 - loading and validating the settings (connector + provider);
 - scheduling the runs and persisting the cursor between them;
-- OpenCTI-specific post-processing: removing the `x_temporary_*`
-  properties, converting the shared extensions to OpenCTI properties and
+- OpenCTI-specific post-processing: converting the shared extensions to OpenCTI properties and
   types, author identity, TLP marking, deterministic STIX ids;
 - registering works, sending bundles, logging, metrics, error handling.
 
@@ -217,7 +229,7 @@ data-provider-builder --> data-providers/external-import/<connector>/<stream>/
    |  | "gaps": data the native model lacks (transform-report.yml)
    v  |
 data-transformer-builder --> data-providers/external-import/<connector>/<stream>/
-                           <package>/transform/ (transform_chain), its tests,
+                           <package>/transform/ (transformer), its tests,
                            and transform-report.yml: mapping, gaps, checks
 ```
 
@@ -233,7 +245,7 @@ integration test is recorded in `build-report.yml`, it does not block.
 passed). It reads the connector code building that stream's objects and maps
 each output to standard STIX 2.1, to a shared extension
 ([`shared/EXTENSIONS.md`](shared/EXTENSIONS.md)), or leaves it to the
-connector (author, markings, OpenCTI ids); it writes the transform chain and
+connector (author, markings, OpenCTI ids); it writes the transform and
 its tests, compliance included. Two loops can send work back:
 
 - **Native model gaps.** When the mapping needs data the native model does not

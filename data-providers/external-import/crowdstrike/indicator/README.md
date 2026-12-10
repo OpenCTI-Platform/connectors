@@ -8,7 +8,7 @@
 |------|----------|--------|
 | `poll_new_ids(cursor)` | `GET /intel/queries/indicators/v1` (QueryIntelIndicatorIds) | Ids of the indicators updated after the cursor |
 | `extract(id)` | `POST /intel/entities/indicators/GET/v1` (GetIntelIndicatorEntities), then `GET /intel/combined/actors/v1` (QueryIntelActorEntities) for each actor name | `CrowdStrikeIndicator`: full record + resolved actor records |
-| `transform_chain()` | none | Not written yet: raises `NotImplementedError` |
+| `transformer()` | none | Not written yet: raises `NotImplementedError` |
 
 The API maturity of this stream is in [`../api-maturity.yml`](../api-maturity.yml)
 (used 2 by the connector, available 3), and its data source in
