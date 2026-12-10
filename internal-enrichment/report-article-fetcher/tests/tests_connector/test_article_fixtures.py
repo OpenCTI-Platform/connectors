@@ -36,6 +36,8 @@ PAGES = {
     "wiz_third_parties": "https://www.wiz.io/blog/"
     "82-of-companies-unknowingly-give-3rd-parties-access-to-all-their-cloud-data",
     "reversinglabs": "https://www.reversinglabs.com/blog/ai-agents-containment",
+    "cloudsek_azure_ad": "https://www.cloudsek.com/blog/"
+    "50-000-azure-ad-users-exposed-via-unsecured-api-bevigil-uncovers-critical-flaw",
 }
 CODE = r"<code[^>]*>(.*?)</code>"
 
@@ -266,6 +268,25 @@ def test_streamed_page_keeps_the_article_alone():
     assert article.text.rstrip().endswith("machine-speed governance to keep pace.")
     # The article's own link to another post of the blog is kept.
     assert "reversinglabs.com/blog/ai-domain-takeover-takeaway" in article.html
+
+
+def test_announcement_bar_and_back_link_before_the_title_are_dropped():
+    # Webflow template: a slider of link-wrapped announcement banners with a
+    # "Read more" button, then a "Back" link to /blog above the h1.
+    html = (FIXTURES / "cloudsek_azure_ad.html").read_text(encoding="utf-8")
+    article = extract_article(PAGES["cloudsek_azure_ad"], html)
+    assert article.html.startswith(
+        "<h1>50,000+ Azure AD Users Exposed via Unsecured API"
+    )
+    lines = [line.strip() for line in article.text.splitlines() if line.strip()]
+    assert "Back" not in lines
+    for text in (article.text, article.html):
+        assert "Introducing Cloudsek Launchpad" not in text
+        assert "Series B1" not in text
+        assert "Read more" not in text
+    assert article.text.rstrip().endswith(
+        "essential for safeguarding trust in today\u2019s interconnected world."
+    )
 
 
 def test_hunting_queries_are_code_blocks_without_a_fence():
