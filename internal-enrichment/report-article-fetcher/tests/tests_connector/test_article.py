@@ -16,6 +16,7 @@ from connector.article import (
     _drop_leading_date,
     _drop_unrendered_shortcodes,
     _is_paid_link,
+    _neutralise_anchor_ids,
     _open_expandable_blocks,
     _prepare,
     _restore_code_elements,
@@ -38,6 +39,64 @@ OTHER_REFERENCE = {"source_name": "MITRE", "url": "https://attack.mitre.org/"}
 
 def _article(text: str, title: str | None = NAME, url: str = RSS_REFERENCE["url"]):
     return Article(url=url, title=title, html=f"<p>{text}</p>", text=text)
+
+
+_SECTION_TEXT = (
+    "The operators registered a lookalike domain and served a signed "
+    "installer for a remote management tool to every visitor of the page. "
+)
+
+
+def _sectioned_page(share_bar: str = "") -> str:
+    sections = "".join(
+        f'<div class="paragraph-blog-container" id="{anchor}">'
+        f'<div class="module"><h2>{heading}</h2>'
+        f"<p>{_SECTION_TEXT * 3}{marker}</p></div></div>"
+        for anchor, heading, marker in (
+            ("case-3--fake-news-blogs", "Case 3: Fake news blogs", "third"),
+            (
+                "case-4--fake-us-social-security-portal",
+                "Case 4: Fake US Social Security portal",
+                "cfgomma[.]com",
+            ),
+            (
+                "case-5--author-of-the-toll-scam",
+                "Case 5: Author of the toll scam",
+                "fifth",
+            ),
+        )
+    )
+    return (
+        "<html><head><title>Report</title></head><body><article>"
+        f"<h1>Report</h1>{sections}{share_bar}</article></body></html>"
+    )
+
+
+def test_heading_anchor_id_with_a_discard_token_is_removed():
+    document = lxml.html.fromstring(
+        _sectioned_page(
+            '<div id="social-share"><a href="https://x.com/share">X</a></div>'
+            '<div id="author-box"><h3>About the author</h3><p>Jane</p></div>'
+        )
+    )
+    assert _neutralise_anchor_ids(document) == 2
+    ids = [element.get("id") for element in document.iter() if element.get("id")]
+    assert ids == ["case-3--fake-news-blogs", "social-share", "author-box"]
+
+
+def test_section_with_a_social_anchor_id_is_extracted_and_share_bar_dropped():
+    share_bar = (
+        '<div id="social-share"><a href="https://x.com/share">X</a>'
+        '<a href="https://www.linkedin.com/share">LinkedIn</a></div>'
+    )
+    article = extract_article(RSS_REFERENCE["url"], _sectioned_page(share_bar))
+    assert article is not None
+    order = ["Case 3", "Case 4: Fake US Social Security portal", "cfgomma[.]com"]
+    order.append("Case 5: Author of the toll scam")
+    positions = [article.html.find(text) for text in order]
+    assert -1 not in positions, dict(zip(order, positions))
+    assert positions == sorted(positions)
+    assert "LinkedIn" not in article.html
 
 
 def test_unrendered_shortcode_and_its_lone_heading_are_dropped():

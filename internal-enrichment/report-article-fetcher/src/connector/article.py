@@ -2056,6 +2056,61 @@ def _drop_screen_reader_text(document: lxml.etree._Element) -> int:
     return dropped
 
 
+# trafilatura discards any div, section, p, span or list whose id holds one
+# of these tokens anywhere (OVERALL_DISCARD_XPATH, COMMENTS_XPATH): a
+# section anchor built from its heading ("case-4--fake-us-social-security-
+# portal") was lost with the whole section.
+_DISCARD_ID = re.compile(
+    r"^shar|social|viral|newsletter|syndication|tags|sidebar|banner"
+    r"|bread-?crumb|button|author|^(?:jp-|dpsp-content)|bmdh|footer|Footer"
+    r"|share|Share|nav|Nav|menu|related|message-container|premium|^ad-"
+    r"|cookie|hidden|reader-comments|akismet|^comment[s-]"
+)
+_DISCARDED_BY_ID = ("div", "section", "p", "span", "ul", "ol", "dl")
+# A heading-derived anchor id and its heading agree on this many characters
+# at least ("intro" against "introduction" is not enough).
+_ANCHOR_SLUG = 8
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+
+
+def _heading_anchor(element: lxml.etree._Element) -> bool:
+    """The element's id is the slug of the first heading it holds."""
+    anchor = _slug(element.get("id") or "")
+    if len(anchor) < _ANCHOR_SLUG:
+        return False
+    for heading in element.iter(*_HEADINGS):
+        title = _slug(heading.text_content())
+        if len(title) < _ANCHOR_SLUG:
+            return False
+        return anchor == title or anchor.startswith(title) or title.startswith(anchor)
+    return False
+
+
+def _neutralise_anchor_ids(document: lxml.etree._Element) -> int:
+    """Drop a section's heading-derived id that trafilatura takes for chrome.
+
+    trafilatura discards a block whose id holds a token such as "social",
+    "author", "banner", "footer" or "tags" anywhere, so a section anchored
+    by its heading (<div id="case-4--fake-us-social-security-portal"> over
+    "<h2>Case 4: Fake US Social Security portal</h2>") was dropped whole,
+    indicators included. The id is removed only when it is the slug of the
+    first heading the block holds: a real share bar, sidebar or author box
+    (id="social-share", "author-box") keeps its id and is still discarded.
+    The ids are dropped after the extraction anyway
+    (_drop_layout_attributes). Returns the number of ids removed.
+    """
+    removed = 0
+    for element in document.iter(*_DISCARDED_BY_ID):
+        anchor = element.get("id")
+        if anchor and _DISCARD_ID.search(anchor) and _heading_anchor(element):
+            del element.attrib["id"]
+            removed += 1
+    return removed
+
+
 # trafilatura discards any block whose class mentions "expand" (its
 # _MISC_CLASS_TOKENS): an accordion that folds the article's own content
 # (the per-CVE boxes of a CISA ICS advisory) was lost with its controls.
@@ -2577,6 +2632,10 @@ def _prepare(html: str, url: str = "") -> str:
     - Text for screen readers only (visually-hidden, sr-only): an icon
       link's label ("LinkedIn", "Menu") became a bare paragraph. Removed
       first (_drop_screen_reader_text).
+    - A section whose anchor id is the slug of its heading and holds one of
+      trafilatura's discard tokens ("case-4--fake-us-social-security-
+      portal"): trafilatura dropped the whole section. The id is removed
+      (_neutralise_anchor_ids).
     - Accordion boxes that fold the article's own content (the per-CVE
       boxes of a CISA ICS advisory): trafilatura discards any block whose
       class mentions "expand". Each box is unfolded, its toggle controls
@@ -2631,6 +2690,9 @@ def _prepare(html: str, url: str = "") -> str:
     hidden = _drop_screen_reader_text(document)
     if hidden:
         LOGGER.debug("Dropped %d screen-reader-only element(s)", hidden)
+    anchors = _neutralise_anchor_ids(document)
+    if anchors:
+        LOGGER.debug("Removed %d heading anchor id(s) trafilatura discards", anchors)
     unfolded = _open_expandable_blocks(document)
     if unfolded:
         LOGGER.debug("Unfolded %d expandable content box(es)", unfolded)
@@ -2643,6 +2705,7 @@ def _prepare(html: str, url: str = "") -> str:
         or bool(hidden)
         or bool(streamed)
         or bool(unfolded)
+        or bool(anchors)
     )
     units = _drop_promotion_units(document, url)
     if units:
