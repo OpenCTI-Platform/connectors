@@ -124,6 +124,30 @@ def test_live_stream_recover_reaches_the_helper(recover, expected):
             "cyble_vision_writeback.import_user_ids",
             id="blank_import_user_ids",
         ),
+        pytest.param(
+            {
+                "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+                "connector": {"live_stream_id": "stream-id"},
+                "cyble_vision_writeback": {
+                    "api_token": "test-api-token",
+                    "import_user_ids": '""',
+                },
+            },
+            "cyble_vision_writeback.import_user_ids",
+            id="quoted_empty_import_user_ids",
+        ),
+        pytest.param(
+            {
+                "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+                "connector": {"live_stream_id": "stream-id"},
+                "cyble_vision_writeback": {
+                    "api_token": "test-api-token",
+                    "import_user_ids": [],
+                },
+            },
+            "cyble_vision_writeback.import_user_ids",
+            id="empty_list_import_user_ids",
+        ),
     ],
 )
 def test_settings_should_raise_when_invalid_input(settings_dict, field_name):
@@ -134,16 +158,26 @@ def test_settings_should_raise_when_invalid_input(settings_dict, field_name):
     assert field_name in str(err.value.__cause__)
 
 
-def test_import_user_ids_are_split_on_commas():
+@pytest.mark.parametrize(
+    "import_user_ids",
+    [
+        pytest.param("user-a, user-b,,", id="comma_separated_string"),
+        pytest.param(["user-a", " user-b "], id="yaml_list"),
+        pytest.param('["user-a", "user-b"]', id="json_array_string"),
+    ],
+)
+def test_import_user_ids_accept_list_inputs(import_user_ids):
     settings = _settings(
         {
             "opencti": {"url": "http://localhost:8080", "token": "test-token"},
             "connector": {"live_stream_id": "stream-id"},
             "cyble_vision_writeback": {
                 "api_token": "test-api-token",
-                "import_user_ids": "user-a, user-b,,",
+                "import_user_ids": import_user_ids,
             },
         }
     )
 
-    assert settings.cyble_vision_writeback.import_user_id_set == {"user-a", "user-b"}
+    cfg = settings.cyble_vision_writeback
+    assert cfg.import_user_ids == "user-a,user-b"
+    assert cfg.import_user_id_set == {"user-a", "user-b"}

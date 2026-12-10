@@ -11,6 +11,7 @@ from connectors_sdk import (
     BaseStreamConnectorSettings,
     ListFromString,
 )
+from connectors_sdk.settings.annotated_types import parse_comma_separated_list
 from pydantic import Field, HttpUrl, SecretStr, field_validator
 
 
@@ -63,12 +64,19 @@ class CybleVisionWritebackConfig(BaseConfigModel):
 
     # A string rather than a list: the OpenCTI catalog shows a list setting
     # only with a default, and this one must stay required in the deploy form.
-    @field_validator("import_user_ids")
+    # Input is still parsed like the SDK's ListFromString (comma-separated
+    # string, YAML list or JSON array) and stored as a clean comma-separated
+    # string.
+    @field_validator("import_user_ids", mode="before")
     @classmethod
-    def _require_import_user_ids(cls, value: str) -> str:
-        if not split_ids(value):
+    def _normalise_import_user_ids(cls, value: object) -> str:
+        if not isinstance(value, (str, list)):
+            raise ValueError("expected a comma-separated string or a list of IDs")
+        ids = [str(i).strip() for i in parse_comma_separated_list(value)]
+        ids = [i for i in ids if i]
+        if not ids:
             raise ValueError("at least one import user ID is required")
-        return value
+        return ",".join(ids)
 
     @property
     def import_user_id_set(self) -> set[str]:
