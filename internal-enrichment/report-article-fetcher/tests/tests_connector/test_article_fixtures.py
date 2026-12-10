@@ -44,6 +44,8 @@ PAGES = {
     "how-rl-mapped-a-midnight-blizzard-linked-campaign-from-two-hashes",
     "cloudsek_azure_ad": "https://www.cloudsek.com/blog/"
     "50-000-azure-ad-users-exposed-via-unsecured-api-bevigil-uncovers-critical-flaw",
+    "cisa_icsa": "https://www.cisa.gov/news-events/ics-advisories/icsa-26-323-02",
+    "cisa_icsa_csaf": "https://www.cisa.gov/news-events/ics-advisories/icsa-26-342-03",
 }
 CODE = r"<code[^>]*>(.*?)</code>"
 
@@ -383,6 +385,55 @@ def test_announcement_bar_and_back_link_before_the_title_are_dropped():
     assert article.text.rstrip().endswith(
         "essential for safeguarding trust in today\u2019s interconnected world."
     )
+
+
+def _article(name: str):
+    html = (FIXTURES / f"{name}.html").read_text(encoding="utf-8")
+    article = extract_article(PAGES[name], html)
+    assert article is not None
+    return article
+
+
+def test_expandable_cve_boxes_of_a_cisa_advisory_are_kept():
+    # Each CVE is a div.c-expandable-textbox: trafilatura discards any block
+    # whose class mentions "expand", so the Vulnerabilities section was lost.
+    html = _article("cisa_icsa").html
+    order = [
+        "<h3>Background</h3>",
+        "<h2>Vulnerabilities</h2>",
+        "<h3>CVE-2026-124281</h3>",
+        "<p>The affected product uses an unprotected firmware-update channel",
+        "<h4>3 Affected Products</h4>",
+        "<h5>Elecbrakes EB2 &lt;=3.0.4.2.0</h5>",
+        "<h6>Remediations</h6>",
+        "Elecbrakes has released updated firmware (EB2 3.0.4.4.3).",
+        "CWE-749 Exposed Dangerous Method or Function",
+        "CVSS:3.1/AV:A/AC:L/PR:N/UI:N/S:C/C:N/I:L/A:L",
+        "<h3>CVE-2026-125273</h3>",
+        "No replay or command-integrity protection.",
+        "<h2>Acknowledgments</h2>",
+    ]
+    positions = [html.find(text) for text in order]
+    assert -1 not in positions, dict(zip(order, positions))
+    assert positions == sorted(positions)
+    assert len(re.findall(r"<h3>CVE-\d{4}-\d+</h3>", html)) == 3
+    assert "Read More" not in html
+    assert "Expand All" not in html
+
+
+def test_cumulative_product_lists_of_a_csaf_advisory_are_not_repeated():
+    # 17 CVE boxes whose "Affected Products" lists repeat the rows of the
+    # boxes before them: 787 product rows on the page, 226,700 characters.
+    html = _article("cisa_icsa_csaf").html
+    boxes = re.split(r"<h3>CVE-\d{4}-\d+</h3>", html)
+    assert len(boxes) == 18
+    for box in boxes[1:]:
+        assert box.lstrip().startswith("<p>")
+        rows = re.findall(r"<h5>(.*?)</h5>", box)
+        assert rows and len(rows) <= 8
+        assert len(rows) == len(set(rows))
+    assert len(html) < 80_000
+    assert "Read More" not in html
 
 
 def test_hunting_queries_are_code_blocks_without_a_fence():

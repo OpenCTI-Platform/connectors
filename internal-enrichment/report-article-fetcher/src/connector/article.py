@@ -2020,6 +2020,172 @@ def _drop_screen_reader_text(document: lxml.etree._Element) -> int:
     return dropped
 
 
+# trafilatura discards any block whose class mentions "expand" (its
+# _MISC_CLASS_TOKENS): an accordion that folds the article's own content
+# (the per-CVE boxes of a CISA ICS advisory) was lost with its controls.
+_EXPAND_TOKEN = "expand"
+_CONTENT_TAGS = frozenset(
+    {"p", "table", "ul", "ol", "dl", "pre", "blockquote"} | set(_HEADINGS)
+)
+_TITLE_TOKENS = ("title", "head")
+# A toggle control ("Read More", "Expand All +") holds at most this many
+# characters, all of them inside its links or buttons.
+_CONTROL_TEXT = 40
+
+
+def _expandable(element: lxml.etree._Element) -> bool:
+    return isinstance(element.tag, str) and any(
+        _EXPAND_TOKEN in name.lower() for name in (element.get("class") or "").split()
+    )
+
+
+def _is_toggle(element: lxml.etree._Element) -> bool:
+    """A block holding only an in-page link or a button with a short label."""
+    text = _length(element.text_content())
+    if not text or text > _CONTROL_TEXT:
+        return False
+    if any(True for _ in element.iter(*_CONTENT_TAGS, "img", "picture", "svg")):
+        return False
+    controls = [
+        node
+        for node in element.iter("a", "button")
+        if node.tag == "button" or (node.get("href") or "#").strip().startswith("#")
+    ]
+    if element.tag in ("a", "button") and element in controls:
+        return True
+    return (
+        bool(controls)
+        and sum(_length(node.text_content()) for node in controls) == text
+        and not any(True for node in element.iter("a") if node not in controls)
+    )
+
+
+def _holds_content(element: lxml.etree._Element) -> bool:
+    if any(True for _ in element.iter(*_CONTENT_TAGS)):
+        return True
+    return bool(_length(element.text_content())) and not _is_toggle(element)
+
+
+def _heading_level(box: lxml.etree._Element, boxes: set) -> int:
+    """One level below the last heading before the box, outside any box."""
+    for heading in reversed(
+        box.xpath("preceding::*[" + " or ".join(f"self::{h}" for h in _HEADINGS) + "]")
+    ):
+        if not any(ancestor in boxes for ancestor in heading.iterancestors()):
+            return min(6, int(heading.tag[1]) + 1)
+    return 3
+
+
+def _drop_repeated_runs(box: lxml.etree._Element) -> int:
+    """Drop a run between <hr>s that repeats an earlier run of the same box.
+
+    The per-CVE product lists of a CISA advisory are cumulative: each one
+    repeats the rows (a product heading, its status and remediations) of
+    the CVEs before it. Only runs that open with a heading count.
+    """
+    seen: set = set()
+    dropped = 0
+    for container in [box, *box.iterdescendants()]:
+        if not isinstance(container.tag, str):
+            continue
+        children = [child for child in container if isinstance(child.tag, str)]
+        if sum(child.tag == "hr" for child in children) < 2:
+            continue
+        runs: list[list] = [[]]
+        for child in children:
+            if child.tag == "hr":
+                runs.append([child])
+            else:
+                runs[-1].append(child)
+        for run in runs:
+            content = [child for child in run if child.tag != "hr"]
+            if not content or content[0].tag not in _HEADINGS:
+                continue
+            key = tuple(
+                (child.tag, " ".join(child.text_content().split())) for child in content
+            )
+            if key not in seen:
+                seen.add(key)
+                continue
+            for child in run:
+                _remove_keeping_tail(child)
+            dropped += 1
+    return dropped
+
+
+def _open_expandable_blocks(document: lxml.etree._Element) -> int:
+    """Unfold the accordion boxes that hold the article's own content.
+
+    trafilatura discards every block whose class mentions "expand" as page
+    chrome. A CISA ICS advisory lays out each CVE as such a box (a title,
+    a one-line summary, a "Read More" link and the products, remediations,
+    CWE and CVSS table): the whole Vulnerabilities section was lost. For
+    each box that holds content: its toggle controls ("Read More", an
+    "Expand All" bar beside it) are removed, a bare-text title becomes a
+    heading and a bare-text body a paragraph, a product run that repeats
+    one already in the box is dropped, and the "expand" class names are
+    dropped from the box so trafilatura keeps it. An empty control (a code
+    viewer's "Expand Code" button) is left as it was. Returns the number of
+    boxes unfolded.
+    """
+    marked = [element for element in document.iter() if _expandable(element)]
+    boxes = [
+        element
+        for element in marked
+        if _holds_content(element)
+        and not any(_expandable(ancestor) for ancestor in element.iterancestors())
+    ]
+    if not boxes:
+        return 0
+    marked_set = set(marked)
+    levels = {box: _heading_level(box, marked_set) for box in boxes}
+    for box in boxes:
+        parent = box.getparent()
+        for sibling in (box.getprevious(), box.getnext()):
+            if (
+                sibling is not None
+                and sibling.getparent() is parent
+                and isinstance(sibling.tag, str)
+                and not _expandable(sibling)
+                and _is_toggle(sibling)
+            ):
+                _remove_keeping_tail(sibling)
+        for element in list(box.iterdescendants()):
+            if not isinstance(element.tag, str) or element.getparent() is None:
+                continue
+            if _is_toggle(element) and (
+                _expandable(element)
+                or any(_expandable(node) for node in element.iter())
+            ):
+                _remove_keeping_tail(element)
+                continue
+            if (
+                _expandable(element)
+                and element.tag in ("div", "span")
+                and len(element) == 0
+                and _length(element.text or "")
+            ):
+                classes = (element.get("class") or "").lower()
+                if any(token in classes for token in _TITLE_TOKENS):
+                    element.tag = f"h{levels[box]}"
+                else:
+                    element.tag = "p"
+        _drop_repeated_runs(box)
+        for element in box.iter():
+            if not _expandable(element):
+                continue
+            kept = [
+                name
+                for name in element.get("class").split()
+                if _EXPAND_TOKEN not in name.lower()
+            ]
+            if kept:
+                element.set("class", " ".join(kept))
+            else:
+                del element.attrib["class"]
+    return len(boxes)
+
+
 _PROMOTION_TAGS = _UNIT_TAGS | {"article"}
 # Blocks a link may wrap to make a whole banner clickable.
 _WRAPPED_TAGS = _PROMOTION_TAGS | {"p", "span", "strong"} | set(_HEADINGS)
@@ -2318,6 +2484,10 @@ def _prepare(html: str, url: str = "") -> str:
     - Text for screen readers only (visually-hidden, sr-only): an icon
       link's label ("LinkedIn", "Menu") became a bare paragraph. Removed
       first (_drop_screen_reader_text).
+    - Accordion boxes that fold the article's own content (the per-CVE
+      boxes of a CISA ICS advisory): trafilatura discards any block whose
+      class mentions "expand". Each box is unfolded, its toggle controls
+      removed (_open_expandable_blocks).
     - A promotion card of the publisher outside the article (a footer trial
       card: heading, pitch, "Get Free Trial" button) and a bracketed insert
       linking its own event page ("[ Join webinar: ... ]"): removed when
@@ -2363,6 +2533,9 @@ def _prepare(html: str, url: str = "") -> str:
     hidden = _drop_screen_reader_text(document)
     if hidden:
         LOGGER.debug("Dropped %d screen-reader-only element(s)", hidden)
+    unfolded = _open_expandable_blocks(document)
+    if unfolded:
+        LOGGER.debug("Unfolded %d expandable content box(es)", unfolded)
     dropped = _drop_paid_ads(document)
     if dropped:
         LOGGER.debug("Dropped %d sponsored ad unit(s) from the page", dropped)
@@ -2371,6 +2544,7 @@ def _prepare(html: str, url: str = "") -> str:
         or bool(dropped)
         or bool(hidden)
         or bool(streamed)
+        or bool(unfolded)
     )
     units = _drop_promotion_units(document, url)
     if units:
