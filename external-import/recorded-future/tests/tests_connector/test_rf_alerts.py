@@ -3,6 +3,7 @@ from unittest.mock import MagicMock, call, patch
 
 from rflib.pyrf import Alert, PrioritiedRule, RecordedFutureApiClient
 from rflib.rf_alerts import RecordedFutureAlertConnector
+from rflib.rf_client import RFSession
 
 _RULE = PrioritiedRule(
     rule_id="rule-1",
@@ -174,6 +175,7 @@ def test_triggered_param_uses_exclusive_start_and_millisecond_precision():
     client = RecordedFutureApiClient.__new__(RecordedFutureApiClient)
     client.x_rf_token = "fake-token"
     client.base_url = "https://api.recordedfuture.com/"
+    client.session = RFSession({})
     client.helper = helper
 
     fake_response = MagicMock()
@@ -202,6 +204,7 @@ def test_raw_get_alerts_sends_sort_params():
     client = RecordedFutureApiClient.__new__(RecordedFutureApiClient)
     client.x_rf_token = "fake-token"
     client.base_url = "https://api.recordedfuture.com/"
+    client.session = RFSession({})
     client.helper = helper
 
     fake_response = MagicMock()
