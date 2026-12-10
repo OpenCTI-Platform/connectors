@@ -10,14 +10,14 @@ run-name: >-
 # Builds the connectors-sdk package (sdist + wheel) and publishes it to PyPI.
 #
 # Triggers:
-#   1. Automatic: the platform release tags, the same ones that trigger
-#      release-bulk-connectors.yml, published to PyPI. The SDK ships with
-#      every platform release, and its version follows its pycti pin:
-#        7.261117.0        → 7.261117.0
-#        7.260811.0-lts.2  → 7.260811.0.2  (as pycti: `-lts.N` is not PEP 440)
-#      The tagged commit, or its parent (the release process tags a commit
-#      that only pins the connectors to the tag), must be on `master`, or on
-#      `lts/<base>` for an LTS tag, and the SDK must be identical in both.
+#   1. Automatic: a `connectors-sdk/<version>` tag, published to PyPI. The
+#      prefix keeps SDK releases apart from the platform release tags and
+#      the per-connector tags. The version is the PEP 440 version to publish
+#      and must equal the SDK's exact pycti pin:
+#        connectors-sdk/7.261117.0    → 7.261117.0
+#        connectors-sdk/7.260811.0.2  → 7.260811.0.2  (LTS, as pycti)
+#      The tagged commit must be on `master`, or on `lts/<base>` when the
+#      version has a fourth segment (7.260811.0.2 → lts/7.260811.0).
 #   2. Manual: workflow_dispatch with a version, published to TestPyPI only,
 #      from any branch, to try a release. PyPI releases go through tags.
 #
@@ -25,8 +25,8 @@ run-name: >-
 # in the repository. Each index must declare a trusted publisher for
 # owner `OpenCTI-Platform`, repository `connectors`, workflow
 # `release-connectors-sdk.yml` and environment `pypi` (or `testpypi`).
-# The `pypi` environment should only allow the release tags as deployment
-# refs, so that no branch run can reach it, even if this file is edited.
+# The `pypi` environment should only allow the `connectors-sdk/*` release
+# tags as deployment refs, so that no branch run can reach it, even if this file is edited.
 #
 # The version lives only in the tag: `tool.poetry.version` stays `0.0.0` in
 # the repository and is replaced in the CI checkout before the build.
@@ -34,9 +34,8 @@ run-name: >-
 on:
   push:
     tags:
-      # Platform CalVer tags: 7.261117.0 and 7.260811.0-lts.2. Per-connector
-      # tags (`{name}/{version}`) never match: glob `*` does not match `/`.
-      - '[0-9]*.[0-9]*.[0-9]*'
+      # SDK release tags: connectors-sdk/7.261117.0, connectors-sdk/7.260811.0.2
+      - 'connectors-sdk/[0-9]*.[0-9]*.[0-9]*'
   workflow_dispatch:
     inputs:
       version:
@@ -74,27 +73,17 @@ jobs:
         env:
           REF_NAME: ${{ github.ref_name }}
         run: |
-          if [[ "$REF_NAME" =~ ^([0-9]+\.[0-9]+\.[0-9]+)-lts\.[0-9]+$ ]]; then
+          tag_version="${REF_NAME#connectors-sdk/}"
+          if [[ "$tag_version" =~ ^([0-9]+\.[0-9]+\.[0-9]+)\.[0-9]+$ ]]; then
             branch="lts/${BASH_REMATCH[1]}"
           else
             branch="master"
           fi
           git rev-parse --verify --quiet "refs/remotes/origin/$branch" >/dev/null \
             || { echo "::error::Branch $branch not found for tag $REF_NAME"; exit 1; }
-          # The release process tags a commit that only pins the connectors to
-          # the tag, on top of the release commit: accept the tagged commit or
-          # its parent, as long as the SDK is the same in both.
-          if git merge-base --is-ancestor "$GITHUB_SHA" "origin/$branch"; then
-            base="$GITHUB_SHA"
-          elif git merge-base --is-ancestor "$GITHUB_SHA^" "origin/$branch" 2>/dev/null; then
-            base="$(git rev-parse "$GITHUB_SHA^")"
-          else
-            echo "::error::Tag $REF_NAME ($GITHUB_SHA) is not on $branch, nor is its parent"
-            exit 1
-          fi
-          git diff --quiet "$base" "$GITHUB_SHA" -- connectors-sdk \
-            || { echo "::error::Tag $REF_NAME changes connectors-sdk compared with $branch ($base)"; exit 1; }
-          echo "Tag $REF_NAME: SDK identical to $branch at $base" >> "$GITHUB_STEP_SUMMARY"
+          git merge-base --is-ancestor "$GITHUB_SHA" "origin/$branch" \
+            || { echo "::error::Tag $REF_NAME ($GITHUB_SHA) is not on $branch"; exit 1; }
+          echo "Tag $REF_NAME: commit is on $branch" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
@@ -108,13 +97,9 @@ jobs:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
           if [ "$EVENT_NAME" = "push" ]; then
-            if [[ "$REF_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              version="$REF_NAME"
-            elif [[ "$REF_NAME" =~ ^([0-9]+\.[0-9]+\.[0-9]+)-lts\.([0-9]+)$ ]]; then
-              # Same mapping as pycti: 7.260811.0-lts.2 → 7.260811.0.2
-              version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
-            else
-              echo "::error::Tag $REF_NAME is not a release tag (X.Y.Z or X.Y.Z-lts.N)"
+            version="${REF_NAME#connectors-sdk/}"
+            if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+              echo "::error::Tag $REF_NAME is not a release tag (connectors-sdk/X.Y.Z or connectors-sdk/X.Y.Z.N)"
               exit 1
             fi
             repository="pypi"
