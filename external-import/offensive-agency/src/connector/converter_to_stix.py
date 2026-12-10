@@ -256,8 +256,15 @@ class ConverterToStix:
             pattern_type="stix",
             main_observable_type=main_observable_type,
             indicator_types=["anomalous-activity"],
-            valid_from=_start_of_day(first_seen),
+            # The validity starts at the last observation: with indicator decay
+            # enabled (the OpenCTI default), the platform ignores `valid_until`
+            # and computes it from `valid_from` and the score, so the first
+            # observation (possibly weeks ago) would create indicators that are
+            # already revoked. The first observation is kept in `created`.
+            valid_from=_start_of_day(last_seen),
+            # Only used by OpenCTI when indicator decay is disabled.
             valid_until=_start_of_day(last_seen) + self._validity,
+            created=_start_of_day(first_seen),
             score=score,
             description=description,
             labels=labels,

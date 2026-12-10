@@ -82,7 +82,7 @@
     },
     "OFFENSIVE_AGENCY_INDICATOR_VALIDITY": {
       "default": "P30D",
-      "description": "Validity of the indicators after the last observation of the host or domain name, as an ISO 8601 duration.",
+      "description": "Validity of the indicators after the last observation of the host or domain name, as an ISO 8601 duration. Only used when indicator decay is disabled in OpenCTI: with decay enabled (the default), the decay rule sets the validity, starting from the last observation.",
       "format": "duration",
       "type": "string"
     }

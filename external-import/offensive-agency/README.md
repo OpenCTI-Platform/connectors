@@ -92,8 +92,7 @@ To force a new import from the start date, go to `Data management` ->
 
 On each run, the connector imports the hosts and domain names observed since
 the last imported data day (`OFFENSIVE_AGENCY_IMPORT_START_DATE` on the first
-run, the last 7 days by default). Hosts seen again are imported again, which
-moves the validity of their indicators forward.
+run, the last 7 days by default). Hosts seen again are imported again.
 
 | offensive.agency | OpenCTI |
 |---|---|
@@ -105,8 +104,13 @@ moves the validity of their indicators forward.
 
 - **Score**: 100 for a confirmed detection, 50 for a probable one (the highest
   level among the agents of the host or domain name).
-- **Validity**: an indicator is valid from the first observation until
-  `OFFENSIVE_AGENCY_INDICATOR_VALIDITY` (30 days by default) after the last one.
+- **Validity**: an indicator is valid from the last observation; the first
+  observation is kept as its creation date. With indicator decay enabled (the
+  OpenCTI default), OpenCTI ignores the `valid_until` sent by a connector and
+  computes it from `valid_from` and the score: starting from the first
+  observation, possibly weeks ago, would create indicators that are already
+  revoked. `OFFENSIVE_AGENCY_INDICATOR_VALIDITY` (30 days after the last
+  observation by default) only applies when decay is disabled.
 - **Detection level**: only confirmed detections are imported by default
   (`OFFENSIVE_AGENCY_MIN_LEVEL=confirmed`). Set it to `probable` to also import
   single-family detections.

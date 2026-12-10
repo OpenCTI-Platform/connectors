@@ -13,4 +13,4 @@ offensive_agency:
   import_start_date: 'P7D' # optional, first run only: absolute date or duration relative to now (default: 'P7D')
   min_level: 'confirmed' # optional, 'confirmed' or 'probable' (default: 'confirmed')
   import_domains: true # optional (default: true)
-  indicator_validity: 'P30D' # optional, validity after the last observation (default: 'P30D')
+  indicator_validity: 'P30D' # optional, validity after the last observation, only without decay (default: 'P30D')

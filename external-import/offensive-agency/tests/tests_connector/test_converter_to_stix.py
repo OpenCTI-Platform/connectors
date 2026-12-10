@@ -54,7 +54,10 @@ def test_convert_host_should_build_observable_indicator_and_relationships():
     assert indicator["pattern"] == "[ipv4-addr:value = '204.194.50.61']"
     assert indicator["x_opencti_main_observable_type"] == "IPv4-Addr"
     assert indicator["x_opencti_score"] == 100
-    assert indicator["valid_from"].isoformat() == "2026-11-07T00:00:00+00:00"
+    # Valid from the last observation (2026-12-05), not the first one
+    # (2026-11-07): OpenCTI decay computes the validity from valid_from.
+    assert indicator["valid_from"].isoformat() == "2026-12-05T00:00:00+00:00"
+    assert indicator["created"].isoformat() == "2026-11-07T00:00:00+00:00"
     assert indicator["valid_until"].isoformat() == "2027-01-04T00:00:00+00:00"
     assert indicator["external_references"][0]["url"] == (
         "https://www.offensive.agency/host/204.194.50.61"
@@ -136,6 +139,8 @@ def test_convert_domain_should_resolve_to_its_ips():
     assert domain["resolves_to_refs"] == [ip["id"]]
     assert indicator["pattern"] == "[domain-name:value = 'y42.teamwhitehat.com']"
     assert indicator["x_opencti_score"] == 100
+    assert indicator["valid_from"].isoformat() == "2026-12-06T00:00:00+00:00"
+    assert indicator["created"].isoformat() == "2026-12-06T00:00:00+00:00"
     assert by_type(stix_objects, "tool")[0]["name"] == "ARTEX"
     assert relationship_types(stix_objects) == ["based-on", "indicates", "related-to"]
 
