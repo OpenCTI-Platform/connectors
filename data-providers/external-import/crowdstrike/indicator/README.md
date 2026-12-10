@@ -8,7 +8,7 @@
 |------|----------|--------|
 | `poll_new_ids(cursor)` | `GET /intel/queries/indicators/v1` (QueryIntelIndicatorIds) | Ids of the indicators updated after the cursor |
 | `extract(id)` | `POST /intel/entities/indicators/GET/v1` (GetIntelIndicatorEntities), then `GET /intel/combined/actors/v1` (QueryIntelActorEntities) for each actor name | `CrowdStrikeIndicator`: full record + resolved actor records |
-| `get_object_creators()`, `add_relationships(data, bundle)` | none | Not written yet: raise `NotImplementedError` |
+| `transform(data)` | none | STIX 2.1 bundle: the indicator (STIX pattern on its value), its observable, the intrusion sets of its resolved actors, the malware families of its labels, its vulnerabilities and targeted sectors, then the relationships from the indicator (see [`transform-report.yml`](transform-report.yml)) |
 
 The API maturity of this stream is in [`../api-maturity.yml`](../api-maturity.yml)
 (used 2 by the connector, available 3), and its data source in
