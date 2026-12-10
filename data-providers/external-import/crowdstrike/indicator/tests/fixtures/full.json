@@ -1,0 +1,77 @@
+{
+  "id": "domain_evil.example",
+  "indicator": "evil.example",
+  "last_updated": 1765000100,
+  "_marker": "1765000100abc",
+  "type": "domain",
+  "published_date": 1765000000,
+  "deleted": false,
+  "malicious_confidence": "high",
+  "labels": [
+    {"name": "MaliciousConfidence/High", "created_on": 1765000000, "last_valid_on": 1765000100},
+    {"name": "Malware/X-Agent", "created_on": 1765000000, "last_valid_on": 1765000100},
+    {"name": "malware/x-agent", "created_on": 1765000000, "last_valid_on": 1765000100},
+    {"name": "Malware/Emotet", "created_on": 1765000000, "last_valid_on": 1765000100},
+    {"name": "Mitre ATTCK/Command and Control/Data Obfuscation", "created_on": 1765000000, "last_valid_on": 1765000100},
+    {"name": "Actor/FANCYBEAR", "created_on": 1765000000, "last_valid_on": 1765000100},
+    {"name": "ThreatType/Botnet", "created_on": 1765000000, "last_valid_on": 1765000100},
+    {"name": "KillChain/C2", "created_on": 1765000000, "last_valid_on": 1765000100}
+  ],
+  "threat_types": ["Criminal"],
+  "domain_types": ["ActorControlled"],
+  "ip_address_types": ["criminal"],
+  "actors": ["FANCYBEAR"],
+  "kill_chains": ["C2", "Delivery", "Unknown"],
+  "targets": ["Government", "Retail Banking", "Government"],
+  "vulnerabilities": ["CVE-2023-1234", "CVE-2024-0001", "CVE-2023-1234"],
+  "malware_families": ["X-Agent"],
+  "reports": ["CSIT-23001"],
+  "relations": [
+    {
+      "id": "ip_address_192.0.2.1",
+      "indicator": "192.0.2.1",
+      "type": "ip_address",
+      "created_date": 1765000000,
+      "last_valid_date": 1765000100
+    }
+  ],
+  "resolved_actors": [
+    {
+      "id": 12345,
+      "name": "FANCY BEAR",
+      "slug": "fancy-bear",
+      "url": "https://falcon.crowdstrike.com/intelligence/actors/fancy-bear/",
+      "description": "An adversary.",
+      "short_description": "Short.",
+      "known_as": "APT28, Sofacy",
+      "aliases": ["Sednit"],
+      "first_activity_date": 1200000000,
+      "last_activity_date": 1700000000,
+      "last_modified_date": 1765000000,
+      "motivations": [
+        {"id": 1, "slug": "state-sponsored", "value": "State-Sponsored"},
+        {"id": 2, "slug": "espionage", "value": "Espionage"}
+      ],
+      "objectives": [{"id": 3, "slug": "espionage", "value": "Espionage"}],
+      "rich_text_description": "<p>An adversary.</p>",
+      "actor_type": "targeted",
+      "created_date": 1400000000,
+      "active": true,
+      "notify_users": false,
+      "status": "active",
+      "animal_classifier": "BEAR",
+      "origins": [{"id": 4, "slug": "ru", "value": "Russian Federation"}],
+      "target_countries": [{"id": 5, "slug": "us", "value": "United States"}],
+      "target_industries": [{"id": 6, "slug": "government", "value": "Government"}],
+      "target_regions": [{"id": 7, "slug": "europe", "value": "Europe"}],
+      "capability": {"id": 8, "slug": "above-average", "value": "Above Average"},
+      "capabilities": [{"id": 9, "slug": "backdoor", "value": "Backdoor"}],
+      "kill_chain": {"delivery": "Spear phishing"},
+      "ecrime_kill_chain": {"victims": "Many"},
+      "image": {"url": "https://example.com/image.png"},
+      "thumbnail": {"url": "https://example.com/thumb.png"},
+      "uses_threats": [{"family_name": "X-Agent"}],
+      "develops_threats": [{"family_name": "X-Tunnel"}]
+    }
+  ]
+}

@@ -28,6 +28,18 @@ from stix2.v21.base import _STIXBase21
 from crowdstrike_indicator.client import CrowdStrikeAPIError, CrowdStrikeIndicatorsClient
 from crowdstrike_indicator.models import CrowdStrikeIndicator
 from crowdstrike_indicator.settings import CrowdStrikeIndicatorsSettings
+from crowdstrike_indicator.transform import (
+    IndicatorCreator,
+    IntrusionSetsCreator,
+    MalwareCreator,
+    ObservableCreator,
+    SectorsCreator,
+    VulnerabilitiesCreator,
+    link_intrusion_sets_to_indicator,
+    link_malware_to_indicator,
+    link_observable_to_indicator,
+    link_vulnerabilities_to_indicator,
+)
 
 POLL_OVERLAP = timedelta(minutes=5)
 DEFAULT_LOOKBACK = timedelta(days=30)
@@ -161,7 +173,20 @@ class CrowdStrikeIndicatorsDataProvider(
         return "CrowdStrike indicators"
 
     def get_object_creators(self) -> list[StixObjectCreator[CrowdStrikeIndicator, _STIXBase21]]:
-        raise NotImplementedError("The STIX transform of CrowdStrike indicators is not written yet")
+        return [
+            IndicatorCreator(),
+            ObservableCreator(),
+            IntrusionSetsCreator(),
+            MalwareCreator(),
+            VulnerabilitiesCreator(),
+            SectorsCreator(),
+        ]
 
     def add_relationships(self, data: CrowdStrikeIndicator, bundle: Bundle) -> Bundle:
-        raise NotImplementedError("The STIX transform of CrowdStrike indicators is not written yet")
+        relationships = [
+            *link_observable_to_indicator(data, bundle),
+            *link_intrusion_sets_to_indicator(data, bundle),
+            *link_malware_to_indicator(data, bundle),
+            *link_vulnerabilities_to_indicator(data, bundle),
+        ]
+        return Bundle(objects=[*bundle.get("objects", []), *relationships])

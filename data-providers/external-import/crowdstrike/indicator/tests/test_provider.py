@@ -5,6 +5,7 @@ import pytest
 from stix2 import Bundle
 from pydantic import ValidationError
 
+from crowdstrike_indicator.models import CrowdStrikeIndicator
 from crowdstrike_indicator.client import CrowdStrikeAPIError, CrowdStrikeIndicatorsClient
 from crowdstrike_indicator.provider import (
     POLL_OVERLAP,
@@ -260,14 +261,13 @@ def test_from_settings() -> None:
     assert built.exclude_types == ["password"]
 
 
-def test_object_creators_are_not_implemented() -> None:
-    with pytest.raises(NotImplementedError):
-        provider(FakeIntel()).get_object_creators()
+def test_transform_gives_a_bundle() -> None:
+    record = {**RECORD, "type": "domain", "published_date": 1765000000}
 
+    bundle = provider(FakeIntel()).transform(CrowdStrikeIndicator.model_validate(record))
 
-def test_add_relationships_is_not_implemented() -> None:
-    with pytest.raises(NotImplementedError):
-        provider(FakeIntel()).add_relationships(None, Bundle())  # type: ignore[arg-type]
+    assert isinstance(bundle, Bundle)
+    assert {obj["type"] for obj in bundle.objects} == {"indicator", "domain-name", "relationship"}
 
 
 def test_name_names_the_source_and_the_stream() -> None:
