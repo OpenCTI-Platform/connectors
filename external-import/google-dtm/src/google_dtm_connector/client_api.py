@@ -37,11 +37,14 @@ class GoogleDTMAPIClient:
             )
             return None
 
-    def get_dtm_alerts(self, since_date, alert_severity, alert_type) -> list[Any]:
+    def get_dtm_alerts(
+        self, since_date, alert_severity, alert_type, monitor_ids
+    ) -> list[Any]:
         """
         :param since_date:
         :param alert_severity:
         :param alert_type:
+        :param monitor_ids:
         :return:
         """
         alerts = []
@@ -52,6 +55,7 @@ class GoogleDTMAPIClient:
             "size": 25,
             "severity": alert_severity,
             "alert_type": alert_type,
+            "monitor_id": monitor_ids,
             "order": "asc",
         }
         dtm_alerts_url = self.base_url + "/alerts"
@@ -63,6 +67,7 @@ class GoogleDTMAPIClient:
                 "since": since_date,
                 "severity": alert_severity,
                 "alert_type": alert_type,
+                "monitor_ids": monitor_ids,
             },
         )
         while has_more:
