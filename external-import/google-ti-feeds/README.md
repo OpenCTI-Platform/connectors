@@ -236,6 +236,7 @@ All sub-entities are converted to STIX 2.1 objects and linked to the parent Vuln
 | `GTI_VULNERABILITY_ORIGINS`        | Filter by origin                                                                   | `["google threat intelligence"]` | [See available values](https://gtidocs.virustotal.com/docs/threat-intelligence-objects-modifiers-values)                     |
 | `GTI_VULNERABILITY_EXTRA_FILTERS`  | Optional list of additional filters to add to query when fetching vulnerabilities  | `[]`                             | [See available filters](https://gtidocs.virustotal.com/reference/list-collections#allowed-filters-by-object-collection_type) |
 | `GTI_VULNERABILITY_SUBENTITIES`    | Comma-separated list of sub-entity types to fetch and link for each vulnerability. An empty value disables sub-entity fetching entirely, which can help reduce API quota usage. | `["malware_families", "attack_techniques", "threat_actors"]` | `malware_families`, `attack_techniques`, `threat_actors`, `campaigns`, `reports`, `domains`, `files`, `urls`, `ip_addresses` |
+| `GTI_VULNERABILITY_ASSESSMENT_LABELS` | Add the Mandiant assessment of each vulnerability as labels (risk rating, priority, exploit availability, exploitation state), e.g. `gti-risk-rating:high`. See the [vulnerability attribute mapping](#vulnerability-gti-vulnerability). | `false` | `true`, `false` |
 
 ### 6. Software Toolkits
 
@@ -512,8 +513,9 @@ These relationships are **only produced when the Campaigns collection is enabled
 |-----------------------------------------|--------------------------------------|--------------------------------------------------|
 | `name`                                  | `name`                               | The CVE identifier (e.g., CVE-2024-1234)         |
 | `description`                           | `description`                        | Full text description of the vulnerability       |
-| `creation_date`                         | `created`                            | UTC timestamp of object creation                 |
-| `last_modification_date`                | `modified`                           | UTC timestamp of last modification               |
+| `date_of_disclosure`                    | `created`                            | Public disclosure date, shown as "Original creation date" in OpenCTI |
+| `creation_date`                         | `created`                            | Fallback when GTI has no disclosure date: date GTI started tracking the CVE |
+| `last_modification_date`                | `modified`                           | UTC timestamp of last modification, never before `created` |
 | `cvss.cvssv3_x.base_score`              | `x_opencti_base_score`               | CVSS v3.x base score                             |
 | `cvss.cvssv3_x.vector`                  | `x_opencti_cvss_vector_string`       | CVSS v3.x vector string (normalized to 3.1)      |
 | `cvss.cvssv3_x.temporal_score`          | `x_opencti_cvss_temporal_score`      | CVSS v3.x temporal score                         |
@@ -528,6 +530,15 @@ These relationships are **only produced when the Campaigns collection is enabled
 | `cwe.id`                                | `x_opencti_cwe`                      | CWE identifier                                   |
 | `tags_details`                          | `labels`                             | From `tags_details[].value`                      |
 | `sources`                               | `external_references`                | Source URLs and GTI VirusTotal link              |
+| `risk_rating`                           | `labels`                             | `gti-risk-rating:<value>`, only with `GTI_VULNERABILITY_ASSESSMENT_LABELS=true` |
+| `priority`                              | `labels`                             | `gti-priority:<value>`, only with `GTI_VULNERABILITY_ASSESSMENT_LABELS=true` |
+| `exploit_availability`                  | `labels`                             | `gti-exploit-availability:<value>`, only with `GTI_VULNERABILITY_ASSESSMENT_LABELS=true` |
+| `exploitation_state`                    | `labels`                             | `gti-exploitation-state:<value>`, only with `GTI_VULNERABILITY_ASSESSMENT_LABELS=true` |
+
+Assessment values are lower-cased and spaces become dashes: `Publicly Available` gives `gti-exploit-availability:publicly-available`. Empty values add no label.
+
+> [!NOTE]
+> When several sources send the same vulnerability, OpenCTI keeps the oldest `created` date. The GTI disclosure date is usually the oldest one, so it also replaces the date set by an earlier version of this connector (GTI creation date) or by the CVE connector (NVD publication date). Vulnerabilities already in OpenCTI are only corrected when the connector imports them again.
 
 #### First-level entities produced (composite mapping)
 
