@@ -110,6 +110,73 @@ def test_the_link_that_says_report_wins_over_an_earlier_pdf():
     )
 
 
+CISA = "https://www.cisa.gov/news-events/ics-advisories/icsa-26-328-03"
+
+
+def test_a_cisa_ics_advisory_follows_no_recommended_practices_pdf():
+    # The advisory links two same-site guides in the "Recommended Practices"
+    # paragraph every CISA ICS advisory carries; neither is its report (#8934).
+    html = (FIXTURES / "cisa-ics-advisory.html").read_text(encoding="utf-8")
+    article = extract_article(CISA, html)
+    assert article is not None
+    assert "Defense_in_Depth" in article.html
+    assert find_report_pdf(article, CISA) is None
+
+
+def test_a_pdf_with_a_neutral_link_and_an_unrelated_name_is_not_followed():
+    article = Article(
+        url=CERTFR,
+        title=NAME,
+        html='<p>See the <a href="/files/guide_2016.pdf">industry guidance</a>.</p>',
+        text="x",
+    )
+    assert find_report_pdf(article, CERTFR) is None
+
+
+def test_a_pdf_named_after_the_page_document_is_followed_whatever_its_link():
+    article = Article(
+        url=CERTFR,
+        title=NAME,
+        html='<p><a href="/files/guide.pdf">Guide</a></p>'
+        '<p><a href="/uploads/CERTFR-2026-CTI-010.pdf">PDF</a></p>',
+        text="x",
+    )
+    assert find_report_pdf(article, CERTFR) == CERTFR_PDF
+
+
+def test_full_alone_does_not_make_a_link_the_report():
+    article = Article(
+        url=CERTFR,
+        title=NAME,
+        html='<p><a href="/files/products.pdf">the full list of products</a></p>',
+        text="x",
+    )
+    assert find_report_pdf(article, CERTFR) is None
+
+
+@pytest.mark.parametrize("heading", ["Recommended Practices", "Related", "Resources"])
+def test_a_report_link_under_a_boilerplate_heading_is_not_followed(heading):
+    article = Article(
+        url=CERTFR,
+        title=NAME,
+        html=f"<h2>Summary</h2><p>Text.</p><h2>{heading}</h2>"
+        '<p><a href="/files/annual.pdf">Download our annual report</a></p>',
+        text="x",
+    )
+    assert find_report_pdf(article, CERTFR) is None
+
+
+def test_a_report_link_after_the_boilerplate_section_is_followed():
+    article = Article(
+        url=CERTFR,
+        title=NAME,
+        html='<h2>Related</h2><h3>More</h3><p><a href="/a.pdf">Report</a></p>'
+        '<h2>Download</h2><p><a href="/b.pdf">Download the report</a></p>',
+        text="x",
+    )
+    assert find_report_pdf(article, CERTFR) == ("https://www.cert.cyber.gouv.fr/b.pdf")
+
+
 def test_the_text_of_the_pdf_is_paragraphs_without_running_headers():
     html, text = pdf_to_html(PDF)
     assert HEADER not in text and FOOTER not in text

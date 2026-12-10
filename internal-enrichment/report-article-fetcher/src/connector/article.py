@@ -55,7 +55,8 @@ _BLOCKED_MARKERS = (
 _HTML_TYPES = ("text/html", "application/xhtml+xml")
 _PDF_TYPES = ("application/pdf",)
 # Words that say a link is the report itself: "Download the report",
-# "Télécharger le rapport", "Full report (PDF)".
+# "Télécharger le rapport", "Full report (PDF)". Each is matched at the start
+# of a word; "full" alone is not one ("the full list of products").
 _REPORT_WORDS = (
     "download",
     "report",
@@ -64,8 +65,20 @@ _REPORT_WORDS = (
     "telecharger",
     "whitepaper",
     "white paper",
-    "full",
+    "full version",
+    "full text",
 )
+_REPORT_WORD = re.compile(
+    r"\b(?:" + "|".join(re.escape(word) for word in _REPORT_WORDS) + ")"
+)
+# Headings of the generic reading a page repeats on every article (CISA ICS
+# advisories: "Recommended Practices"): a PDF linked under one is never the
+# page's own report.
+_BOILERPLATE_HEADING = re.compile(
+    r"^(?:recommended practices?|related\b|resources\b|further reading"
+    r"|additional resources|see also)"
+)
+_HEADING_TAGS = {f"h{level}": level for level in range(1, 7)}
 # A stub page that only redirects: <meta http-equiv="refresh" content="0;URL='...'">
 _META_REFRESH = re.compile(
     r"<meta[^>]+http-equiv=[\"']?refresh[^>]+url=['\"]?([^'\">\s]+)", re.IGNORECASE
@@ -426,22 +439,59 @@ def _same_site(url: str, page_url: str) -> bool:
     return first is not None and first == get_fld(page_url, fail_silently=True)
 
 
+def _document_id(page_url: str) -> str | None:
+    """The id of the document a page shows: its last path segment, when it
+    holds a digit (CERTFR-2026-CTI-010 in /cti/CERTFR-2026-CTI-010/), so a
+    generic slug (/news/, /advisories/) is never one."""
+    segment = unquote(urlparse(page_url).path.rstrip("/").rsplit("/", 1)[-1])
+    segment = segment.rsplit(".", 1)[0].strip().lower()
+    if len(segment) < 4 or not any(char.isdigit() for char in segment):
+        return None
+    return segment
+
+
+def _report_links(tree) -> list:
+    """The links of the article in page order, those under a boilerplate
+    heading ("Recommended Practices", "Related", "Resources") left out up to
+    the next heading of the same or a higher level."""
+    links = []
+    skipped_level = None
+    for element in tree.iter():
+        if not isinstance(element.tag, str):
+            continue
+        level = _HEADING_TAGS.get(element.tag)
+        if level is not None:
+            if skipped_level is not None and level <= skipped_level:
+                skipped_level = None
+            if skipped_level is None and _BOILERPLATE_HEADING.match(
+                " ".join(element.text_content().split()).lower()
+            ):
+                skipped_level = level
+            continue
+        if element.tag == "a" and skipped_level is None:
+            links.append(element)
+    return links
+
+
 def find_report_pdf(article: Article, page_url: str) -> str | None:
     """The PDF report a landing page links, or None.
 
     Only the links of the extracted article are read: the extraction has
     already dropped the page's header, navigation and footer, where sites
     link their own PDFs (a security policy, terms of use). The PDF must be
-    on the page's registrable domain. When the article links several, the
-    first whose text says it is the report (download, report, rapport,
-    télécharger) wins, else the first one.
+    on the page's registrable domain and presented as the page's own
+    report: its link text says so (download, report, rapport, télécharger),
+    or its file name holds the page's document id. A link under a
+    boilerplate heading ("Recommended Practices", "Related") is never one,
+    and a page whose PDFs are none of these follows no PDF.
     """
     try:
         tree = lxml.html.fragment_fromstring(article.html, create_parent="div")
     except (lxml.etree.ParserError, ValueError):
         return None
-    candidates = []
-    for link in tree.iter("a"):
+    document_id = _document_id(page_url)
+    by_name = None
+    for link in _report_links(tree):
         href = urljoin(page_url, (link.get("href") or "").strip())
         parsed = urlparse(href)
         if parsed.scheme not in ("http", "https"):
@@ -450,11 +500,12 @@ def find_report_pdf(article: Article, page_url: str) -> str | None:
             continue
         if not _same_site(href, page_url):
             continue
-        candidates.append((urldefrag(href)[0], link.text_content().lower()))
-    for href, text in candidates:
-        if any(word in text for word in _REPORT_WORDS):
+        href = urldefrag(href)[0]
+        if _REPORT_WORD.search(link.text_content().lower()):
             return href
-    return candidates[0][0] if candidates else None
+        if by_name is None and document_id and document_id in pdf_name(href).lower():
+            by_name = href
+    return by_name
 
 
 def pdf_name(url: str) -> str:
