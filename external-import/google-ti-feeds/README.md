@@ -513,8 +513,7 @@ These relationships are **only produced when the Campaigns collection is enabled
 |-----------------------------------------|--------------------------------------|--------------------------------------------------|
 | `name`                                  | `name`                               | The CVE identifier (e.g., CVE-2024-1234)         |
 | `description`                           | `description`                        | Full text description of the vulnerability       |
-| `date_of_disclosure`                    | `created`                            | Public disclosure date, shown as "Original creation date" in OpenCTI |
-| `creation_date`                         | `created`                            | Fallback when GTI has no disclosure date: date GTI started tracking the CVE |
+| `date_of_disclosure`, else `creation_date` | `created`                       | Public disclosure date, shown as "Original creation date" in OpenCTI. When GTI has no usable disclosure date, the date GTI started tracking the CVE |
 | `last_modification_date`                | `modified`                           | UTC timestamp of last modification, never before `created` |
 | `cvss.cvssv3_x.base_score`              | `x_opencti_base_score`               | CVSS v3.x base score                             |
 | `cvss.cvssv3_x.vector`                  | `x_opencti_cvss_vector_string`       | CVSS v3.x vector string (normalized to 3.1)      |
