@@ -244,3 +244,23 @@ def test_settings_should_prefer_connector_max_tlp_over_deprecated_modat_max_tlp(
 
     # Then: The new key wins
     assert settings.connector.max_tlp == TLPLevel.GREEN
+
+
+@pytest.mark.parametrize("api_key", ["", "   "])
+def test_settings_should_reject_a_blank_api_key_with_a_clear_message(api_key):
+    """A blank key is refused at startup and the message names the variable."""
+
+    class FakeConnectorSettings(ConnectorSettings):
+        @classmethod
+        def _load_config_dict(cls, _, handler) -> dict[str, Any]:
+            return handler(
+                {
+                    "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+                    "connector": {"id": "connector-id"},
+                    "modat": {"api_key": api_key},
+                }
+            )
+
+    with pytest.raises(ConfigValidationError) as err:
+        FakeConnectorSettings()
+    assert "MODAT_API_KEY must not be empty" in str(err.value.__cause__)
