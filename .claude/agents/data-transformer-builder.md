@@ -19,8 +19,8 @@ connector's code**, and you write it following **the rules below**.
 `data-providers/shared/transformer.py`:
 
 ```python
-class ObjectTransformer(ABC, Generic[NativeDataModel, StixObject]):
-    stix_type: ClassVar[type]                                    # e.g. Location
+class ObjectTransformer(ABC, Generic[NativeDataModel, StixObject]):  # StixObject: a stix2.v21 class
+    stix_type: ClassVar[type[_STIXBase21]]                       # e.g. Location
     criticality: ClassVar[Criticality] = Criticality.COMPULSORY  # or NICE_TO_HAVE
     def transform(self, item: NativeDataModel) -> Mapping[str, StixObject]: ...
 
@@ -28,10 +28,10 @@ class LinkTransformer(ABC, Generic[NativeDataModel]):
     criticality: ClassVar[Criticality] = Criticality.COMPULSORY
     def transform(self, item: NativeDataModel, objects: StixObjects) -> list[Relationship]: ...
 
-class StixObjects:
-    main: Any                                                    # the main object
-    def of(self, stix_type) -> Mapping[str, ...]: ...            # by native key, empty if none
-    def get(self, stix_type, key) -> ... | None: ...
+class StixObjects:                                             # phase 1 objects, all stix2 ones
+    main: _DomainObject | _Observable                            # the main object
+    def of(self, stix_type: type[S]) -> Mapping[str, S]: ...     # by native key, empty if none
+    def get(self, stix_type: type[S], key: str | None) -> S | None: ...
 
 Transform(Main(), [ObjectsA(), ObjectsB()], [LinkA(), LinkB()])
 ```
@@ -52,6 +52,13 @@ order:
    data. It may emit several relationship types and directions (`uses` and
    `authored-by` for malware). An object it does not find (`get` gives
    `None`) is skipped.
+
+Every object is a **`stix2.v21` object**: the main object a domain object
+(SDO) or an observable, the other objects any `stix2.v21` class but
+`Relationship`, the links `Relationship`. `stix2` has no type information, so
+mypy cannot check it: `Transform` refuses a `stix_type` that is not such a
+class, and fails the part returning anything else (a dict, an object of
+another class).
 
 It returns one bundle: `bundle_header(...)` for the shared extensions the
 objects use (derived from their `extensions`, once), the main object, the

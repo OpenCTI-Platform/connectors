@@ -13,9 +13,10 @@ from datetime import datetime
 from typing import Any
 
 from shared.transformer import LinkTransformer
-from stix2.v21 import Relationship
+from stix2.v21 import IntrusionSet, Relationship
+from stix2.v21.base import _STIXBase21
 
-from crowdstrike_actor.models import CrowdStrikeActor
+from crowdstrike_actor.models import CrowdStrikeActor, ThreatFamily
 
 
 class ActorObjects:
@@ -64,7 +65,7 @@ class ActorObjects:
                 techniques[parts[2]] = None
         return list(techniques)
 
-    def families(self, threats: Iterable[Any]) -> list[str]:
+    def families(self, threats: Iterable[ThreatFamily]) -> list[str]:
         """Malware family names of ``threats``, once each: the native key of a malware."""
         return list(dict.fromkeys(t.family_name for t in threats if t.family_name))
 
@@ -75,9 +76,9 @@ class ActorLink(ActorObjects, LinkTransformer[CrowdStrikeActor]):
     def relationship(
         self,
         relationship_type: str,
-        source: Any,
-        target: Any,
-        intrusion_set: Any,
+        source: _STIXBase21,
+        target: _STIXBase21,
+        intrusion_set: IntrusionSet,
         with_activity: bool = False,
     ) -> Relationship:
         """A relationship dated like ``intrusion_set`` (utils:716)."""
