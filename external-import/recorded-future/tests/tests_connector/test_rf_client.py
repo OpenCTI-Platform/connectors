@@ -134,3 +134,11 @@ def test_session_retries_5xx_then_raises_http_error():
     assert 503 in retry.status_forcelist
     assert retry.raise_on_status is False
     assert retry.respect_retry_after_header is False
+
+
+# Scenario: the entitlement check goes through the session, so it has a timeout
+def test_check_vul_entitlement_uses_the_session():
+    client = _build_client()
+
+    assert client.check_vul_entitlement() is True
+    client.session.head.assert_called_once()

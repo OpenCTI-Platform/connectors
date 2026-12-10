@@ -360,7 +360,7 @@ class RFClient:
 
     def check_vul_entitlement(self):
         try:
-            response = requests.head(VULNERABILITY_RISKLIST, headers=self.headers)
+            response = self.session.head(VULNERABILITY_RISKLIST)
             response.raise_for_status()
             self.helper.connector_logger.info(
                 "[CHECK VULN ENTITLEMENT] User has access to the Vulnerability module"
