@@ -50,6 +50,10 @@ PAGES = {
     "hacking-on-autopilot-inside-artex-cybercrime-campaigns/",
     "zscaler_sections": "https://www.zscaler.com/blogs/security-research/"
     "middle-east-conflict-fuels-opportunistic-cyber-attacks",
+    # The live page with its 13 "name@version" strings as Cloudflare's email
+    # obfuscation serves them (one wrapped in an email-protection link).
+    "zscaler_cfemail": "https://www.zscaler.com/blogs/security-research/"
+    "supply-chain-attacks-surge-march-2026",
 }
 CODE = r"<code[^>]*>(.*?)</code>"
 
@@ -471,6 +475,15 @@ def test_section_anchored_by_a_social_heading_id_is_kept():
     positions = [html.find(text) for text in order]
     assert -1 not in positions, dict(zip(order, positions))
     assert positions == sorted(positions)
+
+
+def test_cloudflare_obfuscated_package_versions_are_restored():
+    html = _stored("zscaler_cfemail")
+    assert "protected]" not in html
+    assert "email-protection" not in html
+    assert "Downgrade to axios@1.14.0 (for 1.x users) or axios@0.30.3" in html
+    for version in ("axios@1.14.1", "axios@0.30.4", "plain-crypto-js@4.2.1"):
+        assert version in html
 
 
 def test_hunting_queries_are_code_blocks_without_a_fence():

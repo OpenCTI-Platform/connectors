@@ -11,7 +11,9 @@ import pytest
 from connector.article import (
     Article,
     FetchError,
+    _cf_decode,
     _code_lines,
+    _decode_cloudflare_emails,
     _drop_empty_headings,
     _drop_leading_date,
     _drop_unrendered_shortcodes,
@@ -97,6 +99,104 @@ def test_section_with_a_social_anchor_id_is_extracted_and_share_bar_dropped():
     assert -1 not in positions, dict(zip(order, positions))
     assert positions == sorted(positions)
     assert "LinkedIn" not in article.html
+
+
+def _cf_encode(text: str, key: int = 0x5A) -> str:
+    """Encode text the way Cloudflare's email obfuscation does."""
+    return f"{key:02x}" + "".join(f"{byte ^ key:02x}" for byte in text.encode())
+
+
+_CF_LINK = '<a href="/cdn-cgi/l/email-protection#{fragment}">{label}</a>'
+_CF_SPAN = (
+    '<span class="__cf_email__" data-cfemail="{encoded}">'
+    "[email&#160;protected]</span>"
+)
+
+
+def _cf_page(sentence: str) -> str:
+    filler = "<p>" + _SECTION_TEXT * 3 + "</p>"
+    return (
+        "<html><head><title>Report</title></head><body><article>"
+        f"<h1>Report</h1>{filler}<p>{sentence}</p>{filler}</article></body></html>"
+    )
+
+
+def test_decodes_a_cloudflare_hex_string():
+    assert _cf_decode(_cf_encode("axios@1.14.1")) == "axios@1.14.1"
+    assert _cf_decode(_cf_encode("plain-crypto-js@4.2.1", 0xC3)) == (
+        "plain-crypto-js@4.2.1"
+    )
+
+
+@pytest.mark.parametrize("encoded", ["", "5a", "5a3", "zz3b2a", "5a5a", "5a9a"])
+def test_a_malformed_cloudflare_hex_string_decodes_to_none(encoded):
+    assert _cf_decode(encoded) is None
+
+
+@pytest.mark.parametrize(
+    "markup",
+    [
+        # The link around the span (the usual Cloudflare rewrite).
+        _CF_LINK.format(
+            fragment=_cf_encode("axios@1.14.1", 0x21),
+            label=_CF_SPAN.format(encoded=_cf_encode("axios@1.14.1")),
+        ),
+        # A bare span outside a link.
+        _CF_SPAN.format(encoded=_cf_encode("axios@1.14.1")),
+        # A link whose only data is the #HEX fragment.
+        _CF_LINK.format(
+            fragment=_cf_encode("axios@1.14.1"), label="[email&#160;protected]"
+        ),
+        # The older form: the link itself carries data-cfemail.
+        '<a class="__cf_email__" href="/cdn-cgi/l/email-protection" '
+        f'data-cfemail="{_cf_encode("axios@1.14.1")}">[email&#160;protected]</a>',
+    ],
+)
+def test_cloudflare_obfuscated_version_is_restored(markup):
+    sentence = f"Downgrade to {markup} (for 1.x users) now."
+    article = extract_article(RSS_REFERENCE["url"], _cf_page(sentence))
+    assert article is not None
+    assert "Downgrade to axios@1.14.1 (for 1.x users) now." in article.html
+    assert "protected]" not in article.html
+    assert "email-protection" not in article.html
+
+
+def test_two_cloudflare_strings_in_one_sentence_keep_their_order():
+    sentence = (
+        "Downgrade to "
+        + _CF_SPAN.format(encoded=_cf_encode("axios@1.14.0"))
+        + " or "
+        + _CF_SPAN.format(encoded=_cf_encode("axios@0.30.3", 0x7E))
+        + "."
+    )
+    document = lxml.html.fromstring(f"<div><p>{sentence}</p></div>")
+    assert _decode_cloudflare_emails(document) == 2
+    assert document.text_content() == "Downgrade to axios@1.14.0 or axios@0.30.3."
+
+
+@pytest.mark.parametrize("encoded", ["5a3", "not-hex!", ""])
+def test_a_malformed_cloudflare_value_is_left_alone(encoded):
+    markup = (
+        f"<div><p>Use {_CF_LINK.format(fragment=encoded, label=_CF_SPAN.format(encoded=encoded))}"
+        " today.</p></div>"
+    )
+    document = lxml.html.fromstring(markup)
+    assert _decode_cloudflare_emails(document) == 0
+    assert "protected]" in document.text_content()
+    article = extract_article(
+        RSS_REFERENCE["url"], _cf_page(f"Use {_CF_SPAN.format(encoded=encoded)}.")
+    )
+    assert article is not None
+
+
+def test_an_email_protection_link_with_real_text_is_unwrapped():
+    document = lxml.html.fromstring(
+        '<div><p>Write to <a href="/cdn-cgi/l/email-protection#zz">'
+        "<b>security</b> team</a> today.</p></div>"
+    )
+    assert _decode_cloudflare_emails(document) == 1
+    assert not document.xpath("//a")
+    assert document.text_content() == "Write to security team today."
 
 
 def test_unrendered_shortcode_and_its_lone_heading_are_dropped():
