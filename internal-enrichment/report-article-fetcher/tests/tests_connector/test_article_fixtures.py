@@ -56,6 +56,9 @@ PAGES = {
     "supply-chain-attacks-surge-march-2026",
     "elastic_deimos": "https://www.elastic.co/security-labs/threat-command/"
     "going-coast-to-coast-climbing-the-pyramid-with-the-deimos-implant",
+    # Adobe Edge Delivery Services: the indicator table is a div.table grid.
+    "recordedfuture_ghostframe": "https://www.recordedfuture.com/blog/"
+    "ghostframe-esxi-implant-settra-ransomware",
 }
 CODE = r"<code[^>]*>(.*?)</code>"
 
@@ -522,6 +525,28 @@ def test_link_only_lists_of_the_article_and_their_headings_are_kept():
     assert "Maintain backups of your critical systems" in html
     # Restored lists carry no layout attribute.
     assert "class=" not in html and "rich-text-link" not in html
+
+
+def test_div_grid_indicator_table_keeps_every_row():
+    # The "Indicators of Compromise" table is a div.table of row divs:
+    # trafilatura kept the bold header cells as paragraphs and dropped the
+    # 4 data rows, the 3 IPs and the SHA-256 with them.
+    article = _article("recordedfuture_ghostframe")
+    section = _section(article.html, "<h2>Indicators of Compromise</h2>", "</table>")
+    table = lxml.html.fromstring(section + "</table>").xpath("//table")[0]
+    rows = table.xpath(".//tr")
+    assert len(rows) == 5
+    assert [cell.tag for cell in rows[0]] == ["th", "th"]
+    for value in (
+        "193[.]5[.]65[.]114",
+        "45[.]158[.]196[.]81",
+        "45[.]158[.]196[.]141",
+        "a05eae6d07b82e2e5451a72266f21fbaf76486ef4920a820988de93e15353a10",
+    ):
+        assert value in section
+        # The text is markdown: a defanged "[.]" is written escaped.
+        assert value.replace("[", "\\[").replace("]", "\\]") in article.text
+    assert "<p><strong>Indicator</strong></p>" not in article.html
 
 
 def test_hunting_queries_are_code_blocks_without_a_fence():

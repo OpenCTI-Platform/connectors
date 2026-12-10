@@ -14,6 +14,7 @@ from connector.article import (
     _cf_decode,
     _code_lines,
     _decode_cloudflare_emails,
+    _div_tables,
     _drop_empty_headings,
     _drop_leading_date,
     _drop_unrendered_shortcodes,
@@ -1804,3 +1805,89 @@ def test_drops_no_banner_or_back_link_without_the_page_url():
     html = _titled_post(before)
     assert _prepare(html) == html
     assert _prepare(html, BLOG_POST) != html
+
+
+def _div_grid(rows: list[list[str]], classes: str = "table") -> str:
+    """An Adobe Edge Delivery Services table: a div of row divs of cell divs."""
+    return (
+        f'<div class="{classes}">'
+        + "".join(
+            "<div>" + "".join(f"<div>{cell}</div>" for cell in row) + "</div>"
+            for row in rows
+        )
+        + "</div>"
+    )
+
+
+IOC_GRID = [
+    ["<strong>Indicator</strong>", "<strong>Description</strong>"],
+    ["193[.]5[.]65[.]114", "TAG-218 MeshCentral C2"],
+    ["45[.]158[.]196[.]81", "TAG-218 GhostFrame C2"],
+    [
+        "a05eae6d07b82e2e5451a72266f21fbaf76486ef4920a820988de93e15353a10",
+        "GhostFrame SHA-256 Hash",
+    ],
+]
+
+
+def test_div_grid_table_keeps_every_row():
+    article = extract_article(RSS_REFERENCE["url"], _post(_div_grid(IOC_GRID)))
+    table = lxml.html.fromstring(article.html).xpath("//table")
+    assert len(table) == 1
+    rows = table[0].xpath(".//tr")
+    assert len(rows) == 4
+    assert [cell.text_content() for cell in rows[0]] == ["Indicator", "Description"]
+    assert all(cell.tag == "th" for cell in rows[0])
+    assert all(cell.tag == "td" for row in rows[1:] for cell in row)
+    for value in ("193[.]5[.]65[.]114", "45[.]158[.]196[.]81", "a05eae6d07b82e2e"):
+        assert value in article.html
+        # The text is markdown: a defanged "[.]" is written escaped.
+        assert value.replace("[", "\\[").replace("]", "\\]") in article.text
+    assert "Closing words of the article." in article.text
+
+
+def test_div_grid_without_bold_header_has_no_header_row():
+    document = lxml.html.fromstring(
+        "<div>" + _div_grid([["a", "b"], ["c", "d"]], "table striped") + "</div>"
+    )
+    assert _div_tables(document) == 1
+    assert document.xpath("//th") == []
+    assert len(document.xpath("//table/tr/td")) == 4
+    assert document.xpath("//table/@class") == []
+
+
+@pytest.mark.parametrize(
+    "grid",
+    [
+        # Not a table block: an ordinary layout div of divs.
+        _div_grid([["a", "b"], ["c", "d"]], "columns"),
+        # A class holding the word, not the block name.
+        _div_grid([["a", "b"], ["c", "d"]], "table-of-contents"),
+        # One row only.
+        _div_grid([["a", "b"]]),
+        # One cell per row.
+        _div_grid([["a"], ["b"]]),
+        # Rows of different lengths.
+        _div_grid([["a", "b"], ["c", "d", "e"]]),
+        # A row that is not a div of cell divs.
+        '<div class="table"><div><div>a</div><div>b</div></div><p>c</p></div>',
+        '<div class="table"><div><div>a</div><p>b</p></div><div><div>c</div>'
+        "<div>d</div></div></div>",
+        # Cells holding a code block.
+        _div_grid([["<pre><code>x = 1</code></pre>", "a"], ["b", "c"]]),
+    ],
+)
+def test_div_grid_that_is_not_a_table_is_left_alone(grid):
+    document = lxml.html.fromstring(f"<div>{grid}</div>")
+    assert _div_tables(document) == 0
+    assert document.xpath("//table") == []
+
+
+def test_div_table_with_a_code_block_stays_a_code_block():
+    code = "rule ghostframe { condition: true }"
+    grid = (
+        f'<div class="table"><div><div><pre><code>{code}</code></pre></div></div></div>'
+    )
+    article = extract_article(RSS_REFERENCE["url"], _post(grid))
+    assert re.search(rf"<pre><code[^>]*>{re.escape(code)}</code></pre>", article.html)
+    assert "<table>" not in article.html

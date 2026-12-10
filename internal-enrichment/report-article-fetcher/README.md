@@ -35,10 +35,13 @@ reference).
    told by the paid-advertising tracking of their links (`utm_medium=paid*` or
    `utm_source=display_network`), on any site. Links with another medium
    (`3rd-party`, `referral`...) are article content and stay.
-   Three layouts that would lose indicators are reworked first: tables nested in
+   Four layouts that would lose indicators are reworked first: tables nested in
    wrapper `<div>`s (Google Docs exports) are lifted out, the `embed` classes
-   around tables (Webflow) are dropped, and indicators listed one per `<div>`
-   become a list.
+   around tables (Webflow) are dropped, indicators listed one per `<div>`
+   become a list, and a table written as a grid of `<div>`s (Adobe Edge
+   Delivery Services `div.table`: row divs of cell divs, same cell count in
+   every row) becomes a `<table>`, its first row a header row when every cell
+   of it is bold.
    Lists made of links inside the article (a list of reference URLs, ATT&CK
    tactic or technique lists), which trafilatura prunes as link farms, are put
    back after the heading or paragraph that introduced them, with their links;

@@ -2925,6 +2925,81 @@ def _drop_unrendered_shortcodes(document: lxml.etree._Element) -> int:
     return dropped
 
 
+def _bold_cell(cell: lxml.etree._Element) -> bool:
+    """The cell's whole text is one <strong> or <b>, as a header cell."""
+    children = [child for child in cell if isinstance(child.tag, str)]
+    if len(children) != 1 or children[0].tag not in ("strong", "b"):
+        return False
+    if (cell.text or "").strip() or (children[0].tail or "").strip():
+        return False
+    text = _squash(cell)
+    return bool(text) and text == _squash(children[0])
+
+
+def _grid_rows(container: lxml.etree._Element) -> list | None:
+    """The rows and cells of a div grid laid out as a table, else None.
+
+    A grid is a div whose class list holds "table" (the block name of Adobe
+    Edge Delivery Services), with at least 2 rows: every child a div whose
+    children are all divs (the cells), at least 2 cells per row and the same
+    count in every row, no loose text between them. A grid whose cells hold
+    a code block or a table is left alone: a one-cell code grid already
+    comes out as a code block.
+    """
+    if "table" not in (container.get("class") or "").split():
+        return None
+    if (container.text or "").strip() or container.xpath("ancestor::table"):
+        return None
+    rows = [row for row in container if isinstance(row.tag, str)]
+    if len(rows) < 2:
+        return None
+    grid = []
+    for row in rows:
+        if row.tag != "div" or (row.text or "").strip() or (row.tail or "").strip():
+            return None
+        cells = [cell for cell in row if isinstance(cell.tag, str)]
+        if len(cells) < 2 or any(
+            cell.tag != "div" or (cell.tail or "").strip() for cell in cells
+        ):
+            return None
+        if grid and len(cells) != len(grid[0][1]):
+            return None
+        grid.append((row, cells))
+    if container.xpath(".//pre | .//table"):
+        return None
+    return grid
+
+
+def _div_tables(document: lxml.etree._Element) -> int:
+    """Turn the div grids laid out as tables into <table> elements.
+
+    Adobe Edge Delivery Services pages (Recorded Future) write a table as a
+    div.table of row divs, each a div of cell divs. trafilatura took each
+    short cell for page chrome and dropped every data row: the header row
+    alone survived, its cells as bold paragraphs, and the indicators (IPs,
+    hashes) of an "Indicators of Compromise" table were lost. Each grid
+    (_grid_rows) becomes a <table>, each row a <tr>, each cell a <td>; the
+    first row is a header row (<th>) when every one of its cells is bold.
+    Returns the number of tables written.
+    """
+    written = 0
+    for container in list(document.iter("div")):
+        grid = _grid_rows(container)
+        if grid is None:
+            continue
+        container.tag = "table"
+        container.attrib.clear()
+        header = all(_bold_cell(cell) for cell in grid[0][1])
+        for index, (row, cells) in enumerate(grid):
+            row.tag = "tr"
+            row.attrib.clear()
+            for cell in cells:
+                cell.tag = "th" if header and index == 0 else "td"
+                cell.attrib.clear()
+        written += 1
+    return written
+
+
 def _prepare(html: str, url: str = "") -> str:
     """Rework the layouts that make trafilatura drop indicators.
 
@@ -2983,6 +3058,10 @@ def _prepare(html: str, url: str = "") -> str:
       kept the numbers as a column of paragraphs and each line of code as
       a paragraph of its own, indentation lost. Each such table becomes a
       single <pre><code> block of its code lines.
+    - A table written as a grid of divs (Adobe Edge Delivery Services'
+      div.table, Recorded Future): trafilatura kept the bold header cells as
+      paragraphs and dropped every data row, indicators included. Each grid
+      becomes a <table> (_div_tables).
     - Tables inside a chain of <div>s that only wrap them (Google Docs
       exports): trafilatura drops tables that deep, and the indicators of
       the Google Threat Intelligence posts were lost that way. Each table
@@ -3062,6 +3141,10 @@ def _prepare(html: str, url: str = "") -> str:
         LOGGER.debug("Dropped %d unrendered shortcode(s)", shortcodes)
         changed = True
     changed = _pipe_tables(document) or changed
+    grids = _div_tables(document)
+    if grids:
+        LOGGER.debug("Turned %d div grid(s) into tables", grids)
+        changed = True
     for table in list(document.iter("table")):
         if table.getparent() is None or table.xpath("ancestor::table"):
             continue
