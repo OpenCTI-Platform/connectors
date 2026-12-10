@@ -1,6 +1,7 @@
 from unittest.mock import MagicMock, patch
 
 from rflib.pyrf import RecordedFutureApiClient
+from rflib.rf_client import REQUEST_TIMEOUT
 
 PLACEHOLDER_RULE_ID = "Fake-Id-Playbook-Alert"
 
@@ -89,3 +90,15 @@ def test_missing_counts_stops_pagination():
     client.helper.connector_logger.error.assert_called_once_with(
         "Response does not contain mandatory <counts> field"
     )
+
+
+def test_rule_request_has_a_timeout():
+    """A stalled API call must fail instead of blocking the module thread."""
+    client = _client()
+
+    with patch(
+        "rflib.pyrf.requests.get", return_value=_response(_rules_page(1, ["r1"]))
+    ) as mock_get:
+        client.get_prioritedrule_ids(limit=1)
+
+    assert mock_get.call_args.kwargs["timeout"] == REQUEST_TIMEOUT

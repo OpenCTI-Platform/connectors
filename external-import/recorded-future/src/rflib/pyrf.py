@@ -4,6 +4,7 @@ import requests
 from pycti import OpenCTIConnectorHelper
 
 from .constants import SUPPORTED_PLAYBOOK_ALERT_CATEGORIES
+from .rf_client import REQUEST_TIMEOUT
 
 
 class RecordedFutureApiError(Exception):
@@ -193,6 +194,7 @@ class RecordedFutureApiClient:
                     "limit": limit,
                     "from": offset,
                 },
+                timeout=REQUEST_TIMEOUT,
             )
             response.raise_for_status()
 
@@ -300,6 +302,7 @@ class RecordedFutureApiClient:
                             },
                             "priority": priority_matrix[priority_threshold],
                         },
+                        timeout=REQUEST_TIMEOUT,
                     )
                     # If there is an error during the request, the method raise the error
                     response.raise_for_status()
@@ -382,6 +385,7 @@ class RecordedFutureApiClient:
                         "accept": "application/json",
                     },
                     json={"panels": ["status", "summary", "log"]},
+                    timeout=REQUEST_TIMEOUT,
                 )
             else:
                 response = requests.post(
@@ -400,6 +404,7 @@ class RecordedFutureApiClient:
                     json={
                         "panels": ["status", "action", "summary", "dns", "whois", "log"]
                     },
+                    timeout=REQUEST_TIMEOUT,
                 )
 
             # If there is an error during the request, the method raise the error
@@ -437,6 +442,7 @@ class RecordedFutureApiClient:
                     "id": str(image_id),
                 },
                 stream=True,
+                timeout=REQUEST_TIMEOUT,
             )
             if response.status_code == 200:
                 image_name = str(image_id + ".png")
@@ -531,6 +537,7 @@ class RecordedFutureApiClient:
                         "X-RFToken": self.x_rf_token,
                     },
                     params={"from": str(from_api), "limit": str(limit)},
+                    timeout=REQUEST_TIMEOUT,
                 )
 
                 # If there is an error during the request, the method raise the error

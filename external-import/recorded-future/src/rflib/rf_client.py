@@ -16,6 +16,8 @@ from urllib import parse
 
 import requests
 import requests.exceptions
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 API_BASE = "https://api.recordedfuture.com"
 CONNECT_BASE = API_BASE + "/v2"
@@ -36,6 +38,31 @@ ANALYST_NOTES_SEARCH_ENDPOINT = API_BASE + "/analyst-note/search"
 ANALYST_NOTES_ATTACHMENT_ENDPOINT = API_BASE + "/analyst-note/attachment"
 ANALYST_NOTES_LOOKUP_ENDPOINT = API_BASE + "/analyst-note/lookup"
 
+# (connect, read) in seconds; a stalled call must fail instead of freezing the run
+REQUEST_TIMEOUT = (10, 60)
+FUSION_TIMEOUT = (10, 600)  # fusion files are large
+
+
+class RFSession(requests.Session):
+    """Session with a default timeout and a retry with backoff on 429 and 5xx"""
+
+    def __init__(self, headers):
+        super().__init__()
+        self.headers.update(headers)
+        retry = Retry(
+            total=3,
+            backoff_factor=2,
+            status_forcelist=(429, 500, 502, 503, 504),
+            allowed_methods=None,
+            raise_on_status=False,  # callers expect HTTPError from raise_for_status
+            respect_retry_after_header=False,  # a long Retry-After would stall the thread
+        )
+        self.mount("https://", HTTPAdapter(max_retries=retry))
+
+    def request(self, *args, **kwargs):
+        kwargs.setdefault("timeout", REQUEST_TIMEOUT)
+        return super().request(*args, **kwargs)
+
 
 class RFClient:
     """class for talking to the RF API, specifically pulling analyst notes"""
@@ -44,8 +71,7 @@ class RFClient:
         """Inits function"""
         self.token = token
         self.headers = {"X-RFToken": token, "User-Agent": header}
-        self.session = requests.Session()
-        self.session.headers.update(self.headers)
+        self.session = RFSession(self.headers)
         self.helper = helper
 
     def get_analyst_notes(
@@ -212,9 +238,9 @@ class RFClient:
         Returns
             The body of the file as a string
         """
-        self.session = requests.Session()
-        self.session.headers.update(self.headers)
-        res = self.session.get(FUSION_FILE_BASE, params={"path": path})
+        res = self.session.get(
+            FUSION_FILE_BASE, params={"path": path}, timeout=FUSION_TIMEOUT
+        )
         res.raise_for_status()
         return res.text
 

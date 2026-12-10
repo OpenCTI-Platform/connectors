@@ -1,7 +1,14 @@
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import requests
-from rflib.rf_client import ENTITY_MATCH_PATH, LINKS_PATH, RFClient
+from rflib.rf_client import (
+    ENTITY_MATCH_PATH,
+    FUSION_TIMEOUT,
+    LINKS_PATH,
+    REQUEST_TIMEOUT,
+    RFClient,
+    RFSession,
+)
 
 
 def _build_client():
@@ -106,3 +113,24 @@ def test_get_entity_aliases_returns_empty_list_on_error():
 
     assert client.get_entity_aliases("entity-3") == []
     client.helper.connector_logger.warning.assert_called_once()
+
+
+# Scenario: every call of the client session gets a timeout, fusion files a longer one
+def test_session_applies_default_timeout_and_fusion_override():
+    client = RFClient(token="test-token", helper=MagicMock())
+
+    with patch("requests.Session.request") as mock_request:
+        client.session.get("https://example.test")
+        assert mock_request.call_args.kwargs["timeout"] == REQUEST_TIMEOUT
+        client.get_fusion_file("/some/path")
+        assert mock_request.call_args.kwargs["timeout"] == FUSION_TIMEOUT
+
+
+# Scenario: a persistent 5xx is retried, then surfaces as HTTPError for the callers
+def test_session_retries_5xx_then_raises_http_error():
+    session = RFSession({})
+    retry = session.get_adapter("https://api.recordedfuture.com").max_retries
+
+    assert 503 in retry.status_forcelist
+    assert retry.raise_on_status is False
+    assert retry.respect_retry_after_header is False
