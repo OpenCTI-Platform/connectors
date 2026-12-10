@@ -549,6 +549,26 @@ def test_div_grid_indicator_table_keeps_every_row():
     assert "<p><strong>Indicator</strong></p>" not in article.html
 
 
+def test_webinar_cta_and_closing_about_section_of_an_eds_page_are_dropped():
+    # After the IoC table, <main> holds a div.cta (a webinar teaser and a
+    # "Join the Monthly Briefings" link to goldcast.io) and an "About Insikt
+    # Group" section after a responsible-disclosure line.
+    article = _article("recordedfuture_ghostframe")
+    for kept in ("Looking Ahead", "Mitigations", "Indicators of Compromise"):
+        assert kept in article.text
+    assert "a05eae6d07b82e2e5451a72266f21fbaf76486ef4920a820988de93e15353a10" in (
+        article.text
+    )
+    for dropped in (
+        "Join the Monthly Briefings",
+        "Get the research from the source",
+        "About Insikt Group",
+        "responsible disclosure",
+    ):
+        assert dropped not in article.text
+    assert "goldcast" not in article.html
+
+
 def test_hunting_queries_are_code_blocks_without_a_fence():
     blocks = _blocks(_stored("php2shell"))
     assert len(blocks) == 2

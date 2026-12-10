@@ -1706,9 +1706,30 @@ def _promotion_block(element: lxml.etree._Element, url: str) -> bool:
     return True
 
 
-# Words a call-to-action anchor starts with ("Try it free", "Get started").
+# Words a call-to-action anchor starts with ("Try it free", "Get started",
+# "Join the Monthly Briefings", "Register now").
 _CTA_VERBS = frozenset(
-    {"try", "get", "install", "download", "start", "buy", "upgrade", "protect"}
+    {
+        "try",
+        "get",
+        "install",
+        "download",
+        "start",
+        "buy",
+        "upgrade",
+        "protect",
+        "join",
+        "register",
+        "subscribe",
+        "sign",
+        "watch",
+    }
+)
+# Class tokens a block names itself a call to action with (Adobe Edge
+# Delivery Services' div.cta, a newsletter or webinar box): whole tokens of
+# the class list, so "subscribe-form-wp" or "typography-cta" do not count.
+_CTA_CLASSES = frozenset(
+    {"cta", "call-to-action", "newsletter", "subscribe", "webinar"}
 )
 # A call-to-action anchor holds at most this many words.
 _CTA_WORDS = 4
@@ -1921,6 +1942,20 @@ def _article_containers(document: lxml.etree._Element) -> list:
     )
 
 
+def _trailing_containers(document: lxml.etree._Element) -> list:
+    """The elements whose last children end the article.
+
+    The article containers (_article_containers), or else the page's single
+    <main>: Adobe Edge Delivery Services pages lay the article out as
+    classless section <div>s right under <main>.
+    """
+    containers = _article_containers(document)
+    if containers:
+        return containers
+    mains = document.xpath("//main")
+    return mains if len(mains) == 1 else []
+
+
 def _drop_trailing_promotion(document: lxml.etree._Element, url: str) -> int:
     """Remove the publisher's promotion blocks that end the article body.
 
@@ -1937,7 +1972,7 @@ def _drop_trailing_promotion(document: lxml.etree._Element, url: str) -> int:
     if get_fld(url, fail_silently=True) is None:
         return 0
     dropped = 0
-    for container in _article_containers(document):
+    for container in _trailing_containers(document):
         if container.getroottree().getroot() is not document:
             continue
         removed = False
@@ -1967,6 +2002,152 @@ def _drop_trailing_promotion(document: lxml.etree._Element, url: str) -> int:
         if removed:
             for separator in separators:
                 separator.drop_tree()
+    return dropped
+
+
+def _drop_cta_blocks(document: lxml.etree._Element) -> int:
+    """Remove the blocks that name themselves a call to action.
+
+    Adobe Edge Delivery Services pages (Recorded Future) close the article
+    with a div.cta: a webinar teaser and a "Join the Monthly Briefings" link
+    to a third-party registration host. The link-based passes (_cta_links)
+    accept only links to a product page of the page's own site, so the box
+    was kept as the article's last lines. Here the class is the signal: a
+    div, section or aside whose class list holds a call-to-action token
+    (_CTA_CLASSES), plain (_plain_block: short, no data tag, no indicator)
+    and holding at least one link, is removed wherever it sits, whatever
+    host its links point to. Returns the number of blocks removed.
+    """
+    dropped = 0
+    for element in list(document.iter(*_UNIT_TAGS)):
+        if element.getroottree().getroot() is not document or element is document:
+            continue
+        tokens = {name.lower() for name in (element.get("class") or "").split()}
+        if not tokens & _CTA_CLASSES:
+            continue
+        if not _has_link(element) or not _plain_block(element):
+            continue
+        element.drop_tree()
+        dropped += 1
+    return dropped
+
+
+# Words after "About" that make a heading part of the article ("About the
+# vulnerability"), not a closing presentation of the publisher.
+_ABOUT_DETERMINERS = frozenset(
+    {"the", "this", "these", "that", "those", "a", "an", "its", "their"}
+)
+
+
+def _about_heading(element: lxml.etree._Element) -> bool:
+    """A heading presenting a team or company: "About Insikt Group".
+
+    "About" followed by a capitalised name, not by a determiner ("About the
+    vulnerability", "About This Campaign" are sections of the article).
+    """
+    if element.tag not in _HEADINGS or element.tag == "h1":
+        return False
+    words = element.text_content().split()
+    if len(words) < 2 or words[0].lower() != "about":
+        return False
+    subject = words[1].strip("\"'\u201c\u2018")
+    return subject[:1].isupper() and subject.lower() not in _ABOUT_DETERMINERS
+
+
+def _boilerplate_paragraph(element: lxml.etree._Element) -> bool:
+    """A paragraph with no link, data tag or indicator."""
+    if element.tag != "p" or _has_link(element):
+        return False
+    if any(
+        isinstance(child.tag, str) and child.tag in _DATA_TAGS
+        for child in element.iter()
+    ):
+        return False
+    return not _has_indicator(element.text_content())
+
+
+def _emphasised_line(element: lxml.etree._Element) -> bool:
+    """A short paragraph set wholly in italics, with no link (a disclaimer)."""
+    if not _boilerplate_paragraph(element):
+        return False
+    text = _length(element.text_content())
+    if not text or text > _LEAD_IN_TEXT:
+        return False
+    italic = " ".join(
+        node.text_content()
+        for node in element.iter("em", "i")
+        if not any(ancestor.tag in ("em", "i") for ancestor in node.iterancestors())
+    )
+    return _length(italic) == text
+
+
+def _following(
+    element: lxml.etree._Element, container: lxml.etree._Element
+) -> list | None:
+    """Everything after element up to the end of container, in page order.
+
+    The following siblings of element and of each of its ancestors below
+    container. None when loose text sits between them.
+    """
+    nodes = []
+    node = element
+    while node is not container:
+        if (node.tail or "").strip():
+            return None
+        for sibling in node.itersiblings():
+            if isinstance(sibling.tag, str):
+                nodes.append(sibling)
+            if (sibling.tail or "").strip():
+                return None
+        node = node.getparent()
+        if node is None:
+            return None
+    return nodes
+
+
+def _drop_trailing_about(document: lxml.etree._Element) -> int:
+    """Remove the closing "About <team or company>" boilerplate.
+
+    Research blogs end each post with a presentation of the team that wrote
+    it ("About Insikt Group", a short italic paragraph), sometimes after a
+    one-line disclaimer ("... adheres to responsible disclosure
+    procedures"): trafilatura kept it as the article's last section. The
+    last heading of the article container (_trailing_containers) goes, with
+    the paragraphs after it, when it presents a team or company
+    (_about_heading) and nothing but paragraphs with no link, data tag or
+    indicator follows it, at most _AD_TEXT characters in all; a short
+    italic line right before it goes with it. A section of the article
+    titled "About ..." with a link, a table, a list or an indicator stays.
+    Returns the number of sections removed.
+    """
+    dropped = 0
+    for container in _trailing_containers(document):
+        if container.getroottree().getroot() is not document:
+            continue
+        headings = list(container.iter(*_HEADINGS))
+        if not headings or not _about_heading(headings[-1]):
+            continue
+        heading = headings[-1]
+        following = _following(heading, container)
+        if following is None:
+            continue
+        paragraphs = []
+        for node in following:
+            if node.tag == "hr" or _blank(node):
+                continue
+            if not _boilerplate_paragraph(node):
+                break
+            paragraphs.append(node)
+        else:
+            text = sum(_length(node.text_content()) for node in paragraphs)
+            if not paragraphs or text > _AD_TEXT:
+                continue
+            previous = heading.getprevious()
+            if previous is not None and _emphasised_line(previous):
+                paragraphs.append(previous)
+            for node in (heading, *paragraphs):
+                node.drop_tree()
+            dropped += 1
     return dropped
 
 
@@ -3014,6 +3195,13 @@ def _prepare(html: str, url: str = "") -> str:
     - Sponsored ad units inside the article (paid display callouts): their
       heading, promo text and call to action are not the article. They are
       removed first (_drop_paid_ads).
+    - Blocks that name themselves a call to action (a div.cta, a newsletter
+      or webinar box: a teaser and a registration link, Adobe Edge Delivery
+      Services): removed wherever they sit, whatever host their links point
+      to (_drop_cta_blocks).
+    - A closing presentation of the team or company that wrote the post
+      ("About Insikt Group" and a short paragraph, after a one-line
+      disclaimer): removed when it ends the article (_drop_trailing_about).
     - The publisher's own promotion units in the middle of the article body
       (an image, a slogan heading and a button to one of its products,
       between hr separators): removed when the page's URL is known
@@ -3112,6 +3300,10 @@ def _prepare(html: str, url: str = "") -> str:
         or bool(anchors)
         or bool(emails)
     )
+    boxes = _drop_cta_blocks(document)
+    if boxes:
+        LOGGER.debug("Dropped %d call-to-action block(s)", boxes)
+        changed = True
     units = _drop_promotion_units(document, url)
     if units:
         LOGGER.debug("Dropped %d in-body promotion unit(s)", units)
@@ -3119,6 +3311,10 @@ def _prepare(html: str, url: str = "") -> str:
     promoted = _drop_trailing_promotion(document, url)
     if promoted:
         LOGGER.debug("Dropped %d trailing promotion block(s)", promoted)
+        changed = True
+    about = _drop_trailing_about(document)
+    if about:
+        LOGGER.debug("Dropped %d closing 'About' section(s)", about)
         changed = True
     cards = _drop_post_cards(document, url)
     if cards:

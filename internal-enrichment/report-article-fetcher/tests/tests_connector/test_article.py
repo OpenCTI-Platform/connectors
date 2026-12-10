@@ -1891,3 +1891,120 @@ def test_div_table_with_a_code_block_stays_a_code_block():
     article = extract_article(RSS_REFERENCE["url"], _post(grid))
     assert re.search(rf"<pre><code[^>]*>{re.escape(code)}</code></pre>", article.html)
     assert "<table>" not in article.html
+
+
+EDS_POST = "https://www.example.com/blog/esxi-implant"
+EDS_WEBINAR = (
+    "https://example.registration.goldcast.io/series/1"
+    "?utm_source=website&utm_campaign=webinar"
+)
+
+
+def _eds_post(*tail: str) -> str:
+    """An Adobe Edge Delivery Services page: classless section divs in <main>."""
+    sections = "".join(
+        f"<div><h2>Section {i}</h2>"
+        + "".join(
+            f"<p>Paragraph {i}.{j} of the report on the ESXi implant, its "
+            "loader, its persistence and the infrastructure of its operators.</p>"
+            for j in range(4)
+        )
+        + "</div>"
+        for i in range(5)
+    )
+    return (
+        "<html><head><title>ESXi implant</title></head><body><header></header>"
+        f"<main><div><h1>ESXi implant</h1></div>{sections}{''.join(tail)}"
+        "<div></div></main><footer></footer></body></html>"
+    )
+
+
+WEBINAR_CTA = (
+    '<div><div class="cta"><div><div data-align="center">'
+    "<p>Get the research from the source. Every month, our researchers brief "
+    "a live audience on the threat actors they track.</p>"
+    f'<p><a href="{EDS_WEBINAR}">Join the Monthly Briefings</a></p>'
+    "</div></div></div></div>"
+)
+ABOUT_TEAM = (
+    "<div><p><em>The team adheres to responsible disclosure procedures.</em></p>"
+    "<h2>About Threat Research Group</h2>"
+    "<p><em>The company's threat research division comprises analysts and "
+    "security researchers with government experience.</em></p></div>"
+)
+
+
+def test_drops_a_cta_block_and_the_closing_about_section_of_an_eds_page():
+    article = extract_article(EDS_POST, _eds_post(WEBINAR_CTA, ABOUT_TEAM))
+    assert "Join the Monthly Briefings" not in article.text
+    assert "Get the research from the source" not in article.text
+    assert "About Threat Research Group" not in article.text
+    assert "responsible disclosure" not in article.text
+    assert "goldcast" not in article.html
+    assert all(f"Paragraph {i}.3 of the report" in article.text for i in range(5))
+
+
+def test_drops_a_cta_block_in_the_middle_of_the_article():
+    html = _eds_post().replace("<h2>Section 2</h2>", WEBINAR_CTA + "<h2>Section 2</h2>")
+    prepared = _prepare(html, EDS_POST)
+    assert "Join the Monthly Briefings" not in prepared
+    assert "Paragraph 2.0 of the report" in prepared
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        # A cta class around data: an indicator is never a call to action.
+        '<div class="cta"><p>Block 203.0.113.7 now. '
+        f'<a href="{EDS_WEBINAR}">Register</a></p></div>',
+        # A cta class around a list.
+        '<div class="cta"><ul><li>One</li><li>Two</li></ul>'
+        f'<a href="{EDS_WEBINAR}">Register</a></div>',
+        # A cta class with no link: nothing to call to.
+        '<div class="cta"><p>The operators rotate their servers weekly.</p></div>',
+        # A class that only contains a token ("subscribe-form-wp").
+        '<div class="subscribe-form-wp"><p>Stay informed.</p>'
+        f'<a href="{EDS_WEBINAR}">Subscribe</a></div>',
+    ],
+)
+def test_keeps_a_block_that_is_not_a_call_to_action(block):
+    html = _eds_post(f"<div>{block}</div>")
+    document = lxml.html.fromstring(_prepare(html, EDS_POST))
+    assert len(document.xpath("//main/div")) == 8
+    assert lxml.html.fromstring(block).text_content().split()[0] in (
+        document.text_content()
+    )
+
+
+def test_keeps_a_webinar_cited_in_a_paragraph_of_the_article():
+    sentence = (
+        "<div><p>The vendor detailed the campaign in a "
+        f'<a href="{EDS_WEBINAR}">webinar on the ESXi implant</a> held in '
+        "November, with the operators' servers and their loader.</p></div>"
+    )
+    article = extract_article(EDS_POST, _eds_post(sentence))
+    assert "webinar on the ESXi implant" in article.text
+
+
+@pytest.mark.parametrize(
+    "section",
+    [
+        # An "About" section of the article: a determiner after "About".
+        "<div><h2>About the vulnerability</h2><p>The flaw lets an attacker "
+        "bypass the authentication of the management interface.</p></div>",
+        # A capitalised subject followed by an indicator.
+        "<div><h2>About GhostFrame</h2><p>The implant connects to "
+        "198.51.100.24 on several ports at once.</p></div>",
+        # Followed by a link.
+        "<div><h2>About Insikt Group</h2><p>Read the "
+        '<a href="https://www.example.com/research">research</a> of the team.'
+        "</p></div>",
+        # Followed by a table.
+        "<div><h2>About CVE-2026-0257</h2><table><tr><td>CVSS</td>"
+        "<td>9.8</td></tr></table></div>",
+    ],
+)
+def test_keeps_an_about_section_that_is_article_content(section):
+    html = _eds_post(section)
+    heading = lxml.html.fromstring(section).xpath("//h2")[0].text_content()
+    assert heading in _prepare(html, EDS_POST)
