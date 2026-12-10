@@ -131,15 +131,56 @@ In this order:
    its type, each property and the record field it comes from, each
    relationship (type, source, target, `start_time` / `stop_time`), and what
    the connector does on bad data (skips the value, logs and continues,
-   raises).
+   raises). The connector often builds both in one function: the next step
+   separates them.
 4. When a value's STIX vocabulary or property is unclear, the STIX 2.1
    specification (https://docs.oasis-open.org/cti/stix/v2.1/os/stix-v2.1-os.html):
    object properties and open vocabularies.
 
-### 3. Inventory and map
+### 3. Split
+
+The connector interleaves what creates objects and what creates relationships
+(one function builds an observable, an indicator and the `based-on` between
+them; a loop builds malware and, filtering them by name, their `uses`). Before
+mapping, separate them, in your working notes, in two tables.
+
+**Objects**: one row per object built.
+
+| STIX type | native fields it reads | connector function |
+|-----------|------------------------|--------------------|
+
+**Relationships**: one row per relationship built.
+
+| type | source type | target type | deciding native field | connector function | source found by | target found by |
+|------|-------------|-------------|-----------------------|--------------------|-----------------|-----------------|
+
+- To find the **deciding native field**, follow the arguments of each
+  relationship call back to the record: the list a loop iterates, the filter
+  that selects the objects (`malware.name in family_names` decides the
+  `authored-by` of the families an actor develops), or the condition that
+  guards it. The link function reads that native field.
+- **Found by** gives the STIX properties that identify the source and the
+  target among the objects the creators built (`type=indicator`, a `name`, a
+  `country` code, `external_references.external_id`).
+- When the connector relates "every object of a list" (`indicates` towards
+  `intrusion_sets + malwares + vulnerabilities + attack_patterns` at once),
+  the deciding fields are the native fields yielding **each** target list:
+  write one row, and later one link function, per pair (indicator-intrusion
+  set, indicator-malware...), never one for the whole list.
+- A relationship built next to its objects (`based-on` inside the function
+  creating the observable and the indicator) goes in the relationships table
+  all the same: the object creators build no relationship.
+- A relationship whose end the connector builds from nothing the element
+  carries (an object fetched by another call) is not in the tables: it is left
+  to the connector (rules of *Inventory and map*).
+
+The tables go in the report (`object_creators` with `connector_code`, `links`
+with `decided_by`, `source_found_by`, `target_found_by`, `connector_code`).
+
+### 4. Inventory and map
 
 List **every output** of the connector for one element: each object, each
-property, each relationship. Map each one, trying in this order:
+property, each relationship (the rows of the tables of the *Split* step). Map each one, trying in this order:
 
 1. **Standard STIX 2.1**, a property or an object:
    - `x_opencti_location_type` -> the `region` (`region-ov`), `country`
@@ -163,7 +204,17 @@ property, each relationship. Map each one, trying in this order:
    markings (`object_marking_refs`, marking definitions), `confidence`,
    OpenCTI deterministic ids (`pycti` `generate_id`), platform directives
    (`x_opencti_create_indicator`, `x_opencti_create_observables`,
-   `x_opencti_workflow_id`, `x_opencti_report_status`...).
+   `x_opencti_workflow_id`, `x_opencti_report_status`...), and also:
+   - **attachments outside the element**: objects the connector adds to
+     records it fetches by another call (the `object_refs` it adds to existing
+     reports, a note on an object already in the platform). The provider
+     builds nothing of it; list it in `left_to_connector` with the connector
+     code doing it;
+   - **filters on connector settings**: what the connector skips because of
+     its configuration (a type of output disabled, an unwanted label, a
+     minimum score) is not source data. The provider always builds the
+     output, and the filter stays with the connector; list each in
+     `left_to_connector` with its setting and the connector code.
 4. **Missing extension**: data neither STIX 2.1 nor a shared extension can
    carry. Drop it and list it in `missing_extensions`, with the concept, the
    connector code and the data. Never invent an `x_` property or an
@@ -171,7 +222,7 @@ property, each relationship. Map each one, trying in this order:
 5. **Dropped**, for any other reason (a value STIX forbids, an object that
    duplicates another), with the reason.
 
-Group the outputs **by STIX type**, not by native field: one object creator
+Take the groups from the tables of the *Split* step. Group the outputs **by STIX type**, not by native field: one object creator
 per type, reading every field that yields it (origins and targeted countries
 give one locations creator, so a country in both is one location). Group the
 relationships **by pair of types**: one link function per pair (locations and
@@ -187,7 +238,7 @@ their source and target types, or the common ones (`related-to`,
 (validator check 202). A connector relationship of another type is dropped and
 listed in `dropped`, with the connector code building it.
 
-### 4. Native model gaps
+### 5. Native model gaps
 
 Check each input of the mapping against the native model: every record field
 the connector reads must be a typed field of the model (a sub-model field
@@ -203,7 +254,7 @@ pipeline runs `data-provider-builder` with `gaps`, then you again.
 A gap that `build-report.yml` already lists as `not_filled` is not a gap any
 more: map the data as dropped, with the builder's reason.
 
-### 5. Write the transform
+### 6. Write the transform
 
 Rules for every object:
 
@@ -251,7 +302,7 @@ In the provider's `README.md`, replace the "not written yet" description of
 the transform row by what the bundle holds, with a link to
 `transform-report.yml`.
 
-### 6. Tests
+### 7. Tests
 
 `tests/fixtures/full.json` is a record of the native model with **every typed
 field** set, nested sub-models included; `tests/fixtures/minimal.json` holds
@@ -286,7 +337,7 @@ Keep the provider's existing tests; replace only
 the tests that `get_object_creators` and `add_relationships` are not
 implemented by a test that `transform` gives a bundle.
 
-### 7. Check
+### 8. Check
 
 Run from the stream directory, with `uv`:
 
@@ -301,14 +352,14 @@ checks again from that one. At most **3 fix attempts per check**; after the
 third failure, stop and record the last error. Never weaken a compliance test,
 never add `allow_custom` or an `x_` property to make one pass.
 
-### 8. Report
+### 9. Report
 
 Write `transform-report.yml` in the stream directory, whatever the outcome.
 
 ## transform-report.yml format
 
 ```yaml
-schema_version: 2
+schema_version: 3
 connector: crowdstrike                    # connector directory name
 stream: actor                             # stream name in api-maturity.yml
 eligible: true
@@ -323,15 +374,41 @@ mapping:                                  # one entry per connector output
   - {connector: "utils:669 x_opencti_location_type", stix: "location.region"}
   - {connector: "utils:422 x_mitre_id", stix: "attack-pattern.external_references[mitre-attack]"}
   - {connector: "utils:533 aliases", stix: "intrusion-set.aliases"}
-left_to_connector: [created_by_ref, object_marking_refs, confidence, "pycti ids"]
+left_to_connector:                        # {what, connector_code}; attachments outside the element and settings filters included
+  - {what: "author, markings, confidence, pycti ids", connector_code: "actor/builder.py:60"}
+  - {what: "objects attached to existing reports (fetched by another call)", connector_code: "actor/importer.py:120"}
+  - {what: "skipped when the setting actor_unwanted_labels matches", connector_code: "actor/importer.py:95"}
 extensions_used: []                       # shared extension names
 missing_extensions: []                    # {concept, connector, data}
 dropped: []                               # {connector, reason}; relationship types STIX does not suggest included
 object_creators:
-  - {name: IntrusionSetCreator, stix_type: intrusion-set, native_fields: [all intrusion set fields], criticality: compulsory}
-  - {name: LocationsCreator, stix_type: location, native_fields: [origins, target_countries], criticality: compulsory}
+  - name: IntrusionSetCreator
+    stix_type: intrusion-set
+    native_fields: [all intrusion set fields]
+    connector_code: "actor/builder.py:120"
+    criticality: compulsory
+  - name: LocationsCreator
+    stix_type: location
+    native_fields: [origins, target_countries]
+    connector_code: "actor/builder.py:210"
+    criticality: compulsory
 links:                                    # called by provider.add_relationships
-  - {name: link_locations_to_intrusion_set, relationships: ["intrusion-set originates-from location", "intrusion-set targets location"], native_fields: [origins, target_countries]}
+  - name: link_locations_to_intrusion_set
+    relationships:
+      - type: originates-from
+        source: "intrusion-set"
+        target: "location"
+        decided_by: [origins]                          # native fields deciding the relationship
+        source_found_by: ["type=intrusion-set"]        # STIX properties finding the end in the bundle
+        target_found_by: ["type=location", "country"]
+        connector_code: "actor/builder.py:210"
+      - type: targets
+        source: "intrusion-set"
+        target: "location"
+        decided_by: [target_countries]
+        source_found_by: ["type=intrusion-set"]
+        target_found_by: ["type=location", "country"]
+        connector_code: "actor/builder.py:230"
 native_model_gaps: []                     # {data, connector, endpoint}; status blocked when not empty
 checks:
   install:    {result: passed}
