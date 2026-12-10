@@ -13,7 +13,7 @@ from manifest_logo import DEFAULT_LOGO_PATH  # noqa: E402
 from manifest_logo import encode_logo_to_base64 as encode_logo  # noqa: E402
 
 # ? why prefix/suffix __ ?
-__OPENCTI_CURRENT_VERSION__ = "rolling"
+__OPENCTI_CURRENT_VERSION__ = "7.261210.0"
 __CONNECTOR_METADATA_DIRECTORY__ = "__metadata__"
 __CONNECTOR_MANIFEST_FILENAME__ = "connector_manifest.json"
 __CONNECTOR_CONFIG_JSON_SCHEMA_FILENAME__ = "connector_config_schema.json"
