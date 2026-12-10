@@ -1,3 +1,4 @@
+import logging
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime
@@ -6,9 +7,12 @@ from typing import Generic, Self
 from pydantic import BaseModel
 from pydantic_settings import BaseSettings
 from stix2 import Bundle
+from stix2.v21.base import _STIXBase21
 from typing_extensions import TypeVar  # default= needs Python 3.13 in typing
 
-from shared.transformer import Transform
+from shared.transformer import Criticality, StixObjectCreator, TransformError
+
+LOGGER = logging.getLogger(__name__)
 
 NativeDataModel = TypeVar("NativeDataModel", bound=BaseModel)
 ProviderSettings = TypeVar("ProviderSettings", bound=BaseSettings)
@@ -40,12 +44,34 @@ class StixDataProvider(ABC, Generic[NativeDataModel, ProviderSettings, Cursor]):
         pass
 
     @abstractmethod
-    def transformer(self) -> Transform[NativeDataModel]:
-        """Return the object transformers and link rules turning a native model
-        into a STIX bundle."""
+    def get_object_creators(
+        self,
+    ) -> list[StixObjectCreator[NativeDataModel, _STIXBase21]]:
+        """The object creators of the stream, one per STIX object type."""
+
+    @abstractmethod
+    def add_relationships(self, data: NativeDataModel, bundle: Bundle) -> Bundle:
+        """Return ``bundle`` with the relationships between its objects added.
+
+        ``data`` is the native model: the objects alone do not say whether a
+        family was used or developed, nor whether a country is an origin or a
+        target."""
 
     def transform(self, data: NativeDataModel) -> Bundle:
-        return self.transformer().run(data)
+        """Build the objects of every creator, then add their relationships.
+
+        A compulsory creator that raises fails the element (``TransformError``);
+        a nice-to-have one is logged and adds nothing."""
+        objects: list[_STIXBase21] = []
+        for creator in self.get_object_creators():
+            name = type(creator).__name__
+            try:
+                objects.extend(creator.transform(data))
+            except Exception as error:
+                if creator.criticality is Criticality.COMPULSORY:
+                    raise TransformError(f"Compulsory {name} failed") from error
+                LOGGER.warning("Nice-to-have %s failed, skipped", name, exc_info=error)
+        return self.add_relationships(data, Bundle(objects=objects))
 
     @classmethod
     @abstractmethod
