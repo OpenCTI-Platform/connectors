@@ -13,6 +13,8 @@ from connector.article import (
     FetchError,
     _code_lines,
     _drop_empty_headings,
+    _drop_leading_date,
+    _drop_unrendered_shortcodes,
     _is_paid_link,
     _open_expandable_blocks,
     _prepare,
@@ -36,6 +38,81 @@ OTHER_REFERENCE = {"source_name": "MITRE", "url": "https://attack.mitre.org/"}
 
 def _article(text: str, title: str | None = NAME, url: str = RSS_REFERENCE["url"]):
     return Article(url=url, title=title, html=f"<p>{text}</p>", text=text)
+
+
+def test_unrendered_shortcode_and_its_lone_heading_are_dropped():
+    document = lxml.html.fromstring(
+        "<html><body><article><h1>Title</h1><p>Body text.</p></article>"
+        '<footer>Footer</footer><div class="popup"><div class="form">'
+        "<h2>SUBSCRIBE TO REPORTS</h2>"
+        "<p>[contact-form-7 id=\u201d26727\u2033 "
+        "title=\u201dSUBSCRIBE TO REPORTS\u201d]</p>"
+        "</div></div></body></html>"
+    )
+    assert _drop_unrendered_shortcodes(document) == 1
+    html = lxml.html.tostring(document, encoding="unicode")
+    assert "SUBSCRIBE" not in html
+    assert "contact-form-7" not in html
+    assert "<h1>Title</h1><p>Body text.</p>" in html
+
+
+def test_shortcode_beside_article_text_keeps_the_heading():
+    document = lxml.html.fromstring(
+        "<html><body><div><h2>Contact</h2><p>Write to us.</p>"
+        '<p>[gallery ids="1,2"]</p></div></body></html>'
+    )
+    assert _drop_unrendered_shortcodes(document) == 1
+    html = lxml.html.tostring(document, encoding="unicode")
+    assert "<h2>Contact</h2><p>Write to us.</p>" in html
+    assert "gallery" not in html
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[1] reference to the vendor advisory",
+        "[1]",
+        "hxxp[:]//evil[.]example/payload",
+        "[ Join webinar: Threat briefing ]",
+        "[redacted]",
+        '[url="hxxp://198.51.100[.]7/a"]',
+    ],
+)
+def test_bracketed_article_text_is_not_a_shortcode(text):
+    document = lxml.html.fromstring(
+        f"<html><body><div><h2>Indicators</h2><p>{text}</p></div></body></html>"
+    )
+    assert _drop_unrendered_shortcodes(document) == 0
+    assert "<h2>Indicators</h2>" in lxml.html.tostring(document, encoding="unicode")
+
+
+@pytest.mark.parametrize(
+    "date",
+    ["\n\t\tNovember 3, 2026\t\t", "3 Nov 2026", "2026-11-03", "Sept. 4th, 2026"],
+)
+def test_leading_date_paragraph_is_dropped(date):
+    body = lxml.etree.fromstring("<body><p/><p>Key points.</p></body>")
+    body[0].text = date
+    _drop_leading_date(body)
+    assert lxml.etree.tostring(body, encoding="unicode") == (
+        "<body><p>Key points.</p></body>"
+    )
+
+
+def test_date_after_the_first_block_or_in_a_sentence_is_kept():
+    body = lxml.etree.fromstring(
+        "<body><p>On November 3, 2026 the actor struck.</p>"
+        "<p>November 4, 2026</p></body>"
+    )
+    before = lxml.etree.tostring(body, encoding="unicode")
+    _drop_leading_date(body)
+    assert lxml.etree.tostring(body, encoding="unicode") == before
+    heading_first = lxml.etree.fromstring(
+        "<body><head>Timeline</head><p>November 3, 2026</p></body>"
+    )
+    before = lxml.etree.tostring(heading_first, encoding="unicode")
+    _drop_leading_date(heading_first)
+    assert lxml.etree.tostring(heading_first, encoding="unicode") == before
 
 
 def test_an_expandable_box_with_content_is_unfolded():

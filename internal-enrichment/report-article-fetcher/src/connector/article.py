@@ -382,6 +382,7 @@ def extract_article(url: str, html: str) -> Article | None:
                 ):
                     retry.title = document.title
                     document = retry
+    _drop_leading_date(document.body)
     # The text first: building the HTML output converts the body in place.
     text = normalize_unicode(xmltotxt(document.body, True))
     tree = convert_to_html(document.body)
@@ -953,6 +954,41 @@ def _drop_empty_headings(tree: lxml.etree._Element) -> None:
         heading.text = None
         del heading[:]
         _unwrap(heading)
+
+
+_MONTH = (
+    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?"
+    r"|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?"
+)
+# The whole text of a post date block: "November 3, 2026", "3 Nov 2026",
+# "2026-11-03", "11/03/2026".
+_DATE_LINE = re.compile(
+    rf"^(?:{_MONTH}\s+\d{{1,2}}(?:st|nd|rd|th)?,?\s+\d{{4}}"
+    rf"|\d{{1,2}}(?:st|nd|rd|th)?\s+{_MONTH},?\s+\d{{4}}"
+    r"|\d{4}-\d{2}-\d{2}|\d{1,2}[/.]\d{1,2}[/.]\d{4})$",
+    re.IGNORECASE,
+)
+
+
+def _drop_leading_date(body: lxml.etree._Element) -> None:
+    """Drop the report's first paragraph when it is only a date.
+
+    The post date block next to the title (a <div class="date"> padded with
+    tabs) became the first paragraph of the report: the date is the report's
+    own publication date, not article text. Only the first block with text
+    is a candidate, so a date line inside the article (a timeline) stays.
+    """
+    for element in body.iter():
+        if element is body:
+            if (body.text or "").strip():
+                return
+            continue
+        text = re.sub(r"\s+", " ", "".join(element.itertext())).strip()
+        if not text:
+            continue
+        if element.tag == "p" and _DATE_LINE.match(text):
+            _remove_keeping_tail(element)
+        return
 
 
 def _flow(element: lxml.etree._Element, root: bool = True):
@@ -2459,6 +2495,63 @@ def _drop_bracketed_inserts(document: lxml.etree._Element, url: str) -> int:
     return dropped
 
 
+# The whole text of a CMS shortcode the page never rendered: a tag name and at
+# least one name=value attribute in square brackets ('[contact-form-7
+# id="26727" title="..."]'), the quotes straight or typographic as WordPress
+# writes them. A bracketed number ("[1]"), a defanged indicator ("[.]",
+# "hxxp[:]//...") or a bracketed sentence has no such attribute.
+_SHORTCODE = re.compile(
+    r"^\[[a-z][\w-]*(?:\s+[\w-]+\s*=\s*[\"'\u2018\u2019\u201c\u201d\u2033][^\]]*)+\]$",
+    re.IGNORECASE,
+)
+
+
+def _is_shortcode(element: lxml.etree._Element) -> bool:
+    """The paragraph's whole text is an unrendered shortcode (_SHORTCODE)."""
+    if len(element):
+        return False
+    text = re.sub(r"\s+", " ", element.text_content()).strip()
+    return bool(_SHORTCODE.match(text)) and not _has_indicator(text)
+
+
+def _drop_unrendered_shortcodes(document: lxml.etree._Element) -> int:
+    """Remove the paragraphs that hold only a CMS shortcode, and their heading.
+
+    A WordPress newsletter popup after the footer (hidden until opened): a
+    heading and a paragraph whose whole text is the shortcode of a form
+    plugin that never rendered it ('[contact-form-7 id=... title=...]').
+    trafilatura (favor_recall) kept both as the first lines of the report.
+    Such a paragraph (_is_shortcode) is removed wherever it sits: it is
+    never article text. A heading is removed with it when the shortcodes
+    were all its container held beside headings, so the heading is left
+    with nothing under it. Returns the number of paragraphs removed.
+    """
+    dropped = 0
+    for paragraph in list(document.iter("p")):
+        if paragraph.getroottree().getroot() is not document:
+            continue
+        if not _is_shortcode(paragraph):
+            continue
+        parent = paragraph.getparent()
+        siblings = list(parent) if parent is not None else []
+        rest = [
+            sibling
+            for sibling in siblings
+            if isinstance(sibling.tag, str) and not _is_shortcode(sibling)
+        ]
+        if (
+            rest
+            and all(sibling.tag in _HEADINGS for sibling in rest)
+            and not (parent.text or "").strip()
+            and not any((sibling.tail or "").strip() for sibling in siblings)
+        ):
+            for heading in rest:
+                _remove_keeping_tail(heading)
+        _remove_keeping_tail(paragraph)
+        dropped += 1
+    return dropped
+
+
 def _prepare(html: str, url: str = "") -> str:
     """Rework the layouts that make trafilatura drop indicators.
 
@@ -2495,6 +2588,11 @@ def _prepare(html: str, url: str = "") -> str:
       _drop_bracketed_inserts). A link that wraps a whole promotion block
       (a site announcement bar with a "Read more" button) goes with the
       outer promotions.
+    - A paragraph that is only a CMS shortcode the page never rendered (a
+      hidden newsletter popup after the footer: a heading and
+      '[contact-form-7 id=... title=...]'), with the heading it leaves
+      alone: trafilatura kept them at the top of the report
+      (_drop_unrendered_shortcodes).
     - A "Back" link or a breadcrumb to the site root or the page's own
       section, before the article's <h1>: trafilatura kept it as the first
       paragraph. Removed when the page's URL is known
@@ -2569,6 +2667,10 @@ def _prepare(html: str, url: str = "") -> str:
     inserts = _drop_bracketed_inserts(document, url)
     if inserts:
         LOGGER.debug("Dropped %d bracketed insert(s)", inserts)
+        changed = True
+    shortcodes = _drop_unrendered_shortcodes(document)
+    if shortcodes:
+        LOGGER.debug("Dropped %d unrendered shortcode(s)", shortcodes)
         changed = True
     changed = _pipe_tables(document) or changed
     for table in list(document.iter("table")):

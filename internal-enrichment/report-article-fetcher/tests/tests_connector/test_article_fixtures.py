@@ -46,6 +46,8 @@ PAGES = {
     "50-000-azure-ad-users-exposed-via-unsecured-api-bevigil-uncovers-critical-flaw",
     "cisa_icsa": "https://www.cisa.gov/news-events/ics-advisories/icsa-26-323-02",
     "cisa_icsa_csaf": "https://www.cisa.gov/news-events/ics-advisories/icsa-26-342-03",
+    "checkpoint_artex": "https://research.checkpoint.com/2026/"
+    "hacking-on-autopilot-inside-artex-cybercrime-campaigns/",
 }
 CODE = r"<code[^>]*>(.*?)</code>"
 
@@ -434,6 +436,21 @@ def test_cumulative_product_lists_of_a_csaf_advisory_are_not_repeated():
         assert len(rows) == len(set(rows))
     assert len(html) < 80_000
     assert "Read More" not in html
+
+
+def test_hidden_subscribe_popup_and_post_date_do_not_lead_the_report():
+    # WordPress page with no article container: a newsletter popup after the
+    # footer (a heading and an unrendered [contact-form-7 ...] shortcode) and
+    # the post date block next to the title led the report body.
+    article = _article("checkpoint_artex")
+    assert article.html.startswith("<ul>\n<li>\n<strong>Agentic hacking platforms")
+    for text in (article.text, article.html):
+        assert "SUBSCRIBE TO CYBER INTELLIGENCE REPORTS" not in text
+        assert "contact-form-7" not in text
+        assert "November 5, 2026" not in text
+    assert article.text.rstrip().endswith(
+        "Systems in the exposed perimeter should be tested and hardened accordingly."
+    )
 
 
 def test_hunting_queries_are_code_blocks_without_a_fence():
