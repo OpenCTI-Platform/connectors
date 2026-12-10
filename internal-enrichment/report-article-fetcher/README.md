@@ -39,6 +39,11 @@ reference).
    wrapper `<div>`s (Google Docs exports) are lifted out, the `embed` classes
    around tables (Webflow) are dropped, and indicators listed one per `<div>`
    become a list.
+   Lists made of links inside the article (a list of reference URLs, ATT&CK
+   tactic or technique lists), which trafilatura prunes as link farms, are put
+   back after the heading or paragraph that introduced them, with their links;
+   a link list outside the article, or one whose links mostly stay on the
+   publisher's own site (navigation, tags, its products), stays out.
    In-page anchors (`<a id>` or `<a name>` before a heading, links to `#part`
    of the page) are unwrapped, their text kept, and the body is written with
    HTML rules, so no empty link is left open in the report's content.

@@ -17,6 +17,7 @@ from connector.article import (
     _drop_empty_headings,
     _drop_leading_date,
     _drop_unrendered_shortcodes,
+    _is_link_list,
     _is_paid_link,
     _neutralise_anchor_ids,
     _open_expandable_blocks,
@@ -72,6 +73,112 @@ def _sectioned_page(share_bar: str = "") -> str:
         "<html><head><title>Report</title></head><body><article>"
         f"<h1>Report</h1>{sections}{share_bar}</article></body></html>"
     )
+
+
+_LINK_PAGE_URL = "https://blog.example.com/akira-ransomware-vpn-appliances"
+
+
+def _link_items(*hrefs: str) -> str:
+    return "".join(
+        f'<li><a class="link" href="{href}">{href}</a></li>' for href in hrefs
+    )
+
+
+_REFERENCES = (
+    "https://redcanary.com/blog/yellow-cockatoo",
+    "https://www.crowdstrike.com/blog/solarmarker-backdoor-analysis",
+    "https://blog.morphisec.com/jupyter-infostealer-backdoor",
+    "https://squiblydoo.blog/2021/06/20/mars-deimos-part-two",
+    "https://www.bankinfosecurity.com/seo-poisoning-deploys-malware",
+)
+
+
+def _link_list_page(aside: str = "") -> str:
+    return (
+        "<html><head><title>Report</title></head><body><main><article>"
+        f"<h1>Report</h1><p>{_SECTION_TEXT * 4}</p>"
+        "<h2>Impact</h2><p>The intrusion sets use these tactics.</p>"
+        "<h3>Tactics</h3><ul>"
+        + _link_items(
+            "https://attack.mitre.org/tactics/TA0001",
+            "https://attack.mitre.org/tactics/TA0002",
+            "https://attack.mitre.org/tactics/TA0005",
+        )
+        + f"</ul><h2>Analysis</h2><p>{_SECTION_TEXT * 4}</p>"
+        "<h2>References</h2><p>The following research was referenced:</p>"
+        "<ul>" + _link_items(*_REFERENCES) + "</ul>"
+        f"<h2>Indicators</h2><p>{_SECTION_TEXT}</p>"
+        f"</article>{aside}</main></body></html>"
+    )
+
+
+def test_link_lists_of_the_article_are_kept_with_their_headings():
+    article = extract_article(_LINK_PAGE_URL, _link_list_page())
+    html = article.html
+    assert "<h3>Tactics</h3>" in html
+    for href in ("https://attack.mitre.org/tactics/TA0005", *_REFERENCES):
+        assert f'href="{href}"' in html
+    # In place: the tactics under their heading, the references before the
+    # next section.
+    assert (
+        html.find("<h3>Tactics</h3>")
+        < html.find("TA0001")
+        < html.find("<h2>Analysis</h2>")
+    )
+    assert (
+        html.find("<h2>References</h2>")
+        < html.find("yellow-cockatoo")
+        < html.find("<h2>Indicators</h2>")
+    )
+    assert html.count("yellow-cockatoo") == 2  # href and text, once
+    assert "class=" not in html
+
+
+def test_a_link_list_outside_the_article_stays_out():
+    aside = (
+        "<aside><h2>Elsewhere on the web</h2><ul>"
+        + _link_items(
+            "https://news.example.org/one",
+            "https://news.example.net/two",
+            "https://news.example.io/three",
+        )
+        + "</ul></aside>"
+    )
+    html = extract_article(_LINK_PAGE_URL, _link_list_page(aside)).html
+    assert "news.example" not in html
+
+
+@pytest.mark.parametrize(
+    "items, kept",
+    [
+        # Links to other sites: a reference list.
+        (_link_items(*_REFERENCES[:3]), True),
+        # The publisher's own pages: navigation or a tag cloud.
+        (
+            _link_items(
+                "https://blog.example.com/tag/ransomware",
+                "https://blog.example.com/tag/vpn",
+                "/tag/akira",
+            ),
+            False,
+        ),
+        # Prose with a link in it: not a link list.
+        (
+            "<li>Review the detection logic with <a href='https://a.example.org/x'>"
+            "Sysmon</a> and apply it to every endpoint of the network.</li>"
+            "<li>Keep offline backups of the critical systems for a quick "
+            "recovery, as <a href='https://b.example.org/y'>the guide</a> says.</li>",
+            False,
+        ),
+        # An item without a link: not a link list.
+        (_link_items(*_REFERENCES[:2]) + "<li>Internal notes</li>", False),
+        # A single item is no list.
+        (_link_items(_REFERENCES[0]), False),
+    ],
+)
+def test_tells_a_link_list(items, kept):
+    element = lxml.html.fragment_fromstring(f"<ul>{items}</ul>")
+    assert _is_link_list(element, _LINK_PAGE_URL) is kept
 
 
 def test_heading_anchor_id_with_a_discard_token_is_removed():
