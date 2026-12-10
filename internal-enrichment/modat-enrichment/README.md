@@ -14,9 +14,6 @@ The Modat Enrichment connector enriches `IPv4-Addr` observables in OpenCTI with 
   - [Installation](#installation)
     - [Requirements](#requirements)
   - [Configuration variables](#configuration-variables)
-    - [OpenCTI environment variables](#opencti-environment-variables)
-    - [Base connector environment variables](#base-connector-environment-variables)
-    - [Connector extra parameters environment variables](#connector-extra-parameters-environment-variables)
   - [Deployment](#deployment)
     - [Docker Deployment](#docker-deployment)
     - [Manual Deployment](#manual-deployment)
@@ -45,37 +42,12 @@ This connector integrates Modat Magnify with OpenCTI to enrich `IPv4-Addr` obser
 
 ## Configuration variables
 
-There are a number of configuration options, which are set either in `docker-compose.yml` (for Docker), in a `.env` file, or in `config.yml` (for manual deployment). The sample configuration is available in `config.yml.sample`.
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-### OpenCTI environment variables
+_The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
+For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
 
-| Parameter     | config.yml | Docker environment variable | Mandatory | Description                                          |
-|---------------|------------|-----------------------------|-----------|------------------------------------------------------|
-| OpenCTI URL   | `url`      | `OPENCTI_URL`               | Yes       | The URL of the OpenCTI platform.                     |
-| OpenCTI Token | `token`    | `OPENCTI_TOKEN`             | Yes       | The default admin token set in the OpenCTI platform. |
-
-### Base connector environment variables
-
-| Parameter       | config.yml         | Docker environment variable | Default                                | Mandatory | Description                                                                |
-|-----------------|--------------------|-----------------------------|----------------------------------------|-----------|----------------------------------------------------------------------------|
-| Connector Type  | `connector.type`   | `CONNECTOR_TYPE`            | `INTERNAL_ENRICHMENT`                  | Yes       | Should always be `INTERNAL_ENRICHMENT` for this connector.                 |
-| Connector ID    | `connector.id`     | `CONNECTOR_ID`              | `d2d7a7e3-4cb4-4f58-94c2-7bb6d2f8f643` | No        | A unique `UUIDv4` identifier for this connector instance.                  |
-| Connector Name  | `connector.name`   | `CONNECTOR_NAME`            | `Modat Enrichment`                     | No        | Name of the connector.                                                     |
-| Connector Scope | `connector.scope`  | `CONNECTOR_SCOPE`           | `IPv4-Addr`                            | No        | The scope of observables the connector enriches.                           |
-| Log Level       | `connector.log_level` | `CONNECTOR_LOG_LEVEL`    | `info`                                 | No        | Determines the verbosity of the logs: `debug`, `info`, `warn`, or `error`. |
-| Auto Mode       | `connector.auto`   | `CONNECTOR_AUTO`            | `false`                                | No        | Enables or disables automatic enrichment of observables.                   |
-| Max TLP         | `connector.max_tlp` | `CONNECTOR_MAX_TLP`        | `TLP:AMBER`                            | No        | Maximum TLP of the observable that the connector is allowed to enrich. Replaces the deprecated `MODAT_MAX_TLP`. |
-
-### Connector extra parameters environment variables
-
-| Parameter               | config.yml                     | Docker environment variable     | Default                          | Mandatory | Description                                                                                       |
-|-------------------------|--------------------------------|---------------------------------|----------------------------------|-----------|---------------------------------------------------------------------------------------------------|
-| API Base URL            | `modat.api_base_url`           | `MODAT_API_BASE_URL`            | `https://api.magnify.modat.io`   | No        | Modat API base URL.                                                                               |
-| API Key                 | `modat.api_key`                | `MODAT_API_KEY`                 |                                  | Yes       | Your Modat API key. Sent as a `Bearer` token (the `Bearer ` prefix is added automatically).       |
-| Default Score           | `modat.default_score`          | `MODAT_DEFAULT_SCORE`           | `50`                             | No        | Score applied to the enriched observable and to the objects created from it.                      |
-| Create Note             | `modat.create_note`            | `MODAT_CREATE_NOTE`             | `true`                           | No        | Create a single Note summarizing the host record (overview, services, domains, optional CVEs).    |
-| Include CVEs            | `modat.include_cves`           | `MODAT_INCLUDE_CVES`            | `false`                          | No        | When `true`, include CVE data in the note and create STIX `Vulnerability` objects. Disabled by default because Modat-reported CVEs are not validated. |
-| Max Services in Summary | `modat.max_services_in_summary`| `MODAT_MAX_SERVICES_IN_SUMMARY` | `25`                             | No        | Cap on the number of services rendered in the summary note. STIX object creation is not capped.   |
+`MODAT_MAX_TLP` is deprecated: use `CONNECTOR_MAX_TLP` instead. The Modat API key is sent in the `Authorization` header as a `Bearer` token (the `Bearer ` prefix is added automatically).
 
 ## Deployment
 
@@ -98,7 +70,6 @@ Configure the connector in `docker-compose.yml`:
       - CONNECTOR_ID=ChangeMe_UUID4
       - CONNECTOR_NAME=Modat Enrichment
       - CONNECTOR_SCOPE=IPv4-Addr
-      - CONNECTOR_TYPE=INTERNAL_ENRICHMENT
       - CONNECTOR_AUTO=false
       - CONNECTOR_LOG_LEVEL=error
       - CONNECTOR_MAX_TLP=TLP:AMBER
@@ -119,7 +90,7 @@ docker compose up -d
 
 ### Manual Deployment
 
-1. Copy `config.yml.sample` to `config.yml` and configure it with your credentials.
+1. Copy `config.yml.sample` to `config.yml` (in the connector's root directory) and configure it with your credentials.
 
 2. Install dependencies:
 
