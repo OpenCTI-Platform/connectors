@@ -20,7 +20,9 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Self
 
 from shared.stix_data_provider import PollResult, StixDataProvider
-from shared.transformer import Transform
+from shared.transformer import StixObjectCreator
+from stix2 import Bundle
+from stix2.v21.base import _STIXBase21
 
 from rosti_reports.client import RostiReportsClient
 from rosti_reports.models import RostiReport
@@ -110,5 +112,8 @@ class RostiReportsDataProvider(StixDataProvider[RostiReport, RostiReportsSetting
     def name(self) -> str:
         return "Rösti reports"
 
-    def transformer(self) -> Transform[RostiReport]:
+    def get_object_creators(self) -> list[StixObjectCreator[RostiReport, _STIXBase21]]:
+        raise NotImplementedError("The STIX transform of Rösti reports is not written yet")
+
+    def add_relationships(self, data: RostiReport, bundle: Bundle) -> Bundle:
         raise NotImplementedError("The STIX transform of Rösti reports is not written yet")

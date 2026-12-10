@@ -24,7 +24,9 @@ from datetime import UTC, datetime, timedelta
 from typing import Self
 
 from shared.stix_data_provider import PollResult, StixDataProvider
-from shared.transformer import Transform
+from shared.transformer import StixObjectCreator
+from stix2 import Bundle
+from stix2.v21.base import _STIXBase21
 
 from cvelistv5_cve.client import Cvelistv5CveClient, parse_record_path
 from cvelistv5_cve.models import CveRecord
@@ -100,5 +102,8 @@ class Cvelistv5CveDataProvider(StixDataProvider[CveRecord, Cvelistv5CveSettings]
     def name(self) -> str:
         return "cvelistV5 CVE records"
 
-    def transformer(self) -> Transform[CveRecord]:
+    def get_object_creators(self) -> list[StixObjectCreator[CveRecord, _STIXBase21]]:
+        raise NotImplementedError("The STIX transform of cvelistV5 CVE records is not written yet")
+
+    def add_relationships(self, data: CveRecord, bundle: Bundle) -> Bundle:
         raise NotImplementedError("The STIX transform of cvelistV5 CVE records is not written yet")

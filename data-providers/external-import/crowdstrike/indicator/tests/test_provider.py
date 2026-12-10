@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from stix2 import Bundle
 from pydantic import ValidationError
 
 from crowdstrike_indicator.client import CrowdStrikeAPIError, CrowdStrikeIndicatorsClient
@@ -259,9 +260,14 @@ def test_from_settings() -> None:
     assert built.exclude_types == ["password"]
 
 
-def test_transformer_is_not_implemented() -> None:
+def test_object_creators_are_not_implemented() -> None:
     with pytest.raises(NotImplementedError):
-        provider(FakeIntel()).transformer()
+        provider(FakeIntel()).get_object_creators()
+
+
+def test_add_relationships_is_not_implemented() -> None:
+    with pytest.raises(NotImplementedError):
+        provider(FakeIntel()).add_relationships(None, Bundle())  # type: ignore[arg-type]
 
 
 def test_name_names_the_source_and_the_stream() -> None:
