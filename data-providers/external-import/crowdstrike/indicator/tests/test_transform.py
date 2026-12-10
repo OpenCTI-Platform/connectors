@@ -5,7 +5,6 @@ from typing import Any
 
 import pytest
 from shared.stix_compliance import compliance_errors
-from shared.stix_extensions import INDICATOR_DETECTION, OBSERVABLE_COMMON, SHARED_IDENTITY
 from shared.transformer import TransformError
 from stix2 import Bundle
 
@@ -106,9 +105,7 @@ def test_indicator_from_full_record() -> None:
     ]
     # Normalized label names, promoted ones (malware, ATT&CK, actor, threat type) removed.
     assert stix_indicator["labels"] == ["Malicious Confidence/High", "Kill Chain/C2"]
-    detection = stix_indicator["extensions"][INDICATOR_DETECTION.id]
-    assert detection["main_observable_type"] == "domain-name"
-    assert "detection" not in detection
+    assert "extensions" not in stix_indicator
     assert "x_opencti_score" not in stix_indicator
 
 
@@ -150,15 +147,8 @@ def test_observable_from_full_record() -> None:
 
     assert observable["type"] == "domain-name"
     assert observable["value"] == "evil.example"
-    common = observable["extensions"][OBSERVABLE_COMMON.id]
-    assert common["labels"] == ["Malicious Confidence/High", "Kill Chain/C2"]
-    assert "x_opencti_score" not in observable
-
-
-def test_observable_without_labels_has_no_extension() -> None:
-    (observable,) = ObservableCreator().transform(indicator(labels=[]))
-
     assert "extensions" not in observable
+    assert "x_opencti_score" not in observable
 
 
 OBSERVABLES = [
@@ -176,9 +166,6 @@ OBSERVABLES = [
     ("ip_address_block", "2001:db8::/32", "ipv6-addr", "[ipv6-addr:value = '2001:db8::/32']"),
     ("mutex_name", "Global\\evil", "mutex", "[mutex:name = 'Global\\\\evil']"),
     ("url", "http://evil.example/a", "url", "[url:value = 'http://evil.example/a']"),
-    ("user_agent", "EvilBot/1.0", "user-agent", "[user-agent:value = 'EvilBot/1.0']"),
-    ("bitcoin_address", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "cryptocurrency-wallet", "[cryptocurrency-wallet:value = '1BoatSLRHtKNngkdXEeobR76b53LETtpyT']"),
-    ("coin_address", "0xabc", "cryptocurrency-wallet", "[cryptocurrency-wallet:value = '0xabc']"),
 ]  # fmt: skip
 
 
@@ -191,7 +178,7 @@ def test_each_indicator_type(cs_type: str, value: str, stix_type: str, pattern: 
     (observable,) = [obj for obj in objects(bundle) if obj["type"] == stix_type]
     (stix_indicator,) = of_type(bundle, "indicator")
     assert stix_indicator["pattern"] == pattern
-    assert stix_indicator["extensions"][INDICATOR_DETECTION.id]["main_observable_type"] == stix_type
+    assert "extensions" not in stix_indicator
     assert links(bundle, "related-to") >= {(value, stix_type)}
     assert compliance_errors(bundle) == []
 
@@ -222,7 +209,9 @@ def test_invalid_ip_builds_neither_indicator_nor_observable() -> None:
     assert of_type(bundle, "relationship") == []
 
 
-@pytest.mark.parametrize("cs_type", ["password", "username", None])
+@pytest.mark.parametrize(
+    "cs_type", ["password", "username", "user_agent", "bitcoin_address", "coin_address", None]
+)
 def test_unsupported_type_builds_nothing(cs_type: str | None) -> None:
     item = indicator(type=cs_type)
 
@@ -519,7 +508,7 @@ def test_no_header() -> None:
     bundle = run(indicator())
 
     assert of_type(bundle, "extension-definition") == []
-    assert all(obj["id"] != SHARED_IDENTITY.id for obj in objects(bundle))
+    assert [obj for obj in objects(bundle) if "extensions" in obj] == []
 
 
 def test_dates_come_from_the_record() -> None:

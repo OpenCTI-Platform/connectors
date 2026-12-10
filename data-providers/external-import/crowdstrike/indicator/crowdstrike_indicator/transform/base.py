@@ -28,7 +28,9 @@ from stix2.v21.base import _STIXBase21
 from crowdstrike_indicator.models import CrowdStrikeIndicator
 
 # CrowdStrike indicator type -> kind of observable (builder.py:91-125). Types
-# absent here have no observable nor pattern: the connector skips them.
+# absent here have no observable nor pattern: the connector skips them, and so
+# does the transform for the types STIX 2.1 does not define (user_agent,
+# bitcoin_address, coin_address: STIX gaps, see transform-report.yml).
 OBSERVABLE_KINDS = {
     "domain": "domain-name",
     "email_address": "email-addr",
@@ -42,9 +44,6 @@ OBSERVABLE_KINDS = {
     "ip_address_block": "ip-address-block",
     "mutex_name": "mutex",
     "url": "url",
-    "user_agent": "user-agent",
-    "bitcoin_address": "cryptocurrency-wallet",
-    "coin_address": "cryptocurrency-wallet",
 }
 
 HASH_KINDS = ("MD5", "SHA-1", "SHA-256")

@@ -23,7 +23,6 @@ mapping:
   - {connector: "builder.py:160 kill_chains -> CS_KILL_CHAIN_TO_LOCKHEED_MARTIN_CYBER_KILL_CHAIN", stix: "indicator.kill_chain_phases[lockheed-martin-cyber-kill-chain]"}
   - {connector: "importer.py:622 + builder.py:337 labels (normalized names, promoted prefixes removed, else every name)", stix: "indicator.labels"}
   - {connector: "importer.py:643-666 threat_types (else Threat Type/ labels) + domain_types + ip_address_types", stix: "indicator.indicator_types (values as is, open vocabulary)"}
-  - {connector: "builder.py:456 x_opencti_main_observable_type", stix: "indicator.extensions[indicator-detection].main_observable_type (the STIX type, e.g. domain-name)"}
   # Observable (builder.py:346, utils/observables.py)
   - {connector: "builder.py:91 type domain", stix: "domain-name.value"}
   - {connector: "builder.py:91 type email_address", stix: "email-addr.value"}
@@ -33,9 +32,6 @@ mapping:
   - {connector: "builder.py:91 type ip_address, ip_address_block", stix: "ipv4-addr.value / ipv6-addr.value (by IP version; CIDR for blocks)"}
   - {connector: "builder.py:91 type mutex_name", stix: "mutex.name"}
   - {connector: "builder.py:91 type url", stix: "url.value"}
-  - {connector: "builder.py:91 type user_agent (CustomObservableUserAgent)", stix: "user-agent.value (shared extension)"}
-  - {connector: "builder.py:91 type bitcoin_address, coin_address (CustomObservableCryptocurrencyWallet)", stix: "cryptocurrency-wallet.value (shared extension)"}
-  - {connector: "observables.py:37 x_opencti_labels", stix: "<observable>.extensions[observable-common].labels"}
   # Intrusion sets (builder.py:502, related_actors/builder.py:133)
   - {connector: "related_actors/builder.py:151 name", stix: "intrusion-set.name"}
   - {connector: "related_actors/builder.py:156 description or short_description", stix: "intrusion-set.description"}
@@ -60,16 +56,19 @@ left_to_connector:
   - {what: "object_marking_refs, TLP marking definition", connector_code: "builder.py:499"}
   - {what: "confidence (connector confidence level; malicious_confidence mapped to confidence at importer.py:689 is never read by the builder)", connector_code: "builder.py:138, importer.py:688-694"}
   - {what: "pycti ids (Indicator, Malware, Vulnerability, Identity, IntrusionSet, StixCoreRelationship generate_id)", connector_code: "utils/__init__.py"}
-  - {what: "x_opencti_score of the indicator and the observable: from the labels and the score settings (default_x_opencti_score, indicator_low/medium/high_score and *_labels); the labels stay on both objects", connector_code: "builder.py:388 _determine_score_by_labels, importer.py:725-731"}
+  - {what: "x_opencti_score of the indicator and the observable: from the labels and the score settings (default_x_opencti_score, indicator_low/medium/high_score and *_labels); the labels stay on the indicator", connector_code: "builder.py:388 _determine_score_by_labels, importer.py:725-731"}
   - {what: "indicator skipped when a label is in the setting indicator_unwanted_labels", connector_code: "builder.py:304-316"}
   - {what: "observable or indicator not built when the setting create_observables / create_indicators is off", connector_code: "builder.py:294, 349, 423"}
   - {what: "intrusion sets built only when the setting CROWDSTRIKE_SCOPES holds actor", connector_code: "builder.py:503, importer.py:696"}
   - {what: "indicator skipped when published_date is older than the setting indicator_*_max_age of its type", connector_code: "importer.py:578 _is_indicator_too_old"}
   - {what: "object_refs returned for reports (create_object_refs), unused by the indicator importer", connector_code: "builder.py:592"}
   - {what: "objects of several indicators batched in one bundle (500 indicators)", connector_code: "importer.py:554-576"}
-extensions_used: [indicator-detection, observable-common, user-agent, cryptocurrency-wallet]
-missing_extensions: []
+stix_gaps:
+  - {concept: "labels on an observable (STIX 2.1 SCOs have no labels property; the indicator keeps them)", connector_code: "observables.py:37 x_opencti_labels", data: "indicator labels"}
+  - {concept: "user-agent observable (type STIX 2.1 does not define)", connector_code: "builder.py:118, utils/observables.py:238 CustomObservableUserAgent", data: "indicators of type user_agent: no indicator nor observable is built"}
+  - {concept: "cryptocurrency-wallet observable (type STIX 2.1 does not define)", connector_code: "builder.py:123-124, utils/observables.py:183 CustomObservableCryptocurrencyWallet", data: "indicators of type bitcoin_address and coin_address: no indicator nor observable is built"}
 dropped:
+  - {connector: "builder.py:456 x_opencti_main_observable_type", reason: "the STIX type of the indicator's main observable is the object type its pattern states"}
   - {connector: "builder.py:328 based-on indicator -> observable (create_based_on_relationships)", reason: "STIX 2.1 suggests based-on from an indicator towards observed-data only (check 202); built as related-to indicator -> observable instead"}
   - {connector: "builder.py:582 indicates indicator -> vulnerability (create_indicates_relationships)", reason: "STIX 2.1 does not suggest indicates towards a vulnerability (check 202); built as related-to indicator -> vulnerability instead"}
   - {connector: "builder.py:205 attack patterns of the Mitre ATTCK/<tactic>/<technique> labels, and their indicates", reason: "native model gap not filled (build-report.yml): the MITRE technique id needs the ATT&CK dataset lookup; no attack pattern is built, as the connector does when the dataset is unavailable (builder.py:222-232)"}
@@ -85,8 +84,8 @@ object_creators:
     connector_code: "builder.py:417, utils:1129, utils/indicators.py"
     criticality: nice_to_have
   - name: ObservableCreator
-    stix_type: "domain-name | email-addr | email-message | file | ipv4-addr | ipv6-addr | mutex | url | user-agent | cryptocurrency-wallet"
-    native_fields: [indicator, type, labels]
+    stix_type: "domain-name | email-addr | email-message | file | ipv4-addr | ipv6-addr | mutex | url"
+    native_fields: [indicator, type]
     connector_code: "builder.py:346, utils/observables.py"
     criticality: nice_to_have
   - name: IntrusionSetsCreator
@@ -156,8 +155,7 @@ open_questions:
   - "Non-suggested relationship types are built as related-to (based-on to the observable, indicates to vulnerabilities), following the latest data-transformer-builder rule (commit e3dab19014); the rule in this run's instructions said to drop them."
   - "Sectors are built but linked to nothing: the connector defines _create_targets_relationships but never calls it (builder.py:263). Should the indicator target them?"
   - "A record without type or with an unsupported type gives an empty bundle (the connector discards it; a missing type even raises KeyError there). minimal.json therefore gives an empty bundle, and shared.stix_compliance.compliance_errors raises KeyError on an empty bundle: compliance is checked on minimal.json with a type instead."
-  - "The score (x_opencti_score) is left to the connector because it depends on settings; the score extension could carry it if the provider applied the connector's default label thresholds (High 80, Medium 60, Low 40, default 50)."
-  - "main_observable_type carries the STIX type (domain-name, ipv4-addr, file...) as the extension describes, not the OpenCTI type the connector sets (Domain-Name, IPv4-Addr, StixFile...)."
+  - "The score (x_opencti_score) is left to the connector because it depends on settings; STIX 2.1 has no score property, so it is not carried by the bundle."
   - "Label names are normalized as the connector does (camel case split): MaliciousConfidence/High becomes 'Malicious Confidence/High', and a family label such as Malware/PlugX would give the malware 'Plug X'."
   - "Intrusion sets, malware, vulnerabilities and sectors take the indicator's dates (published_date, last_updated) although they are shared entities; the connector leaves them undated (stix2 sets now). The actor record's own created_date / last_modified_date are not used."
   - "primary_motivation / secondary_motivations keep CrowdStrike's raw values (State-Sponsored...), as the related-actor builder does, unlike the actor stream which maps them to attack-motivation-ov."
