@@ -4,6 +4,8 @@ import logging
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Optional
 
+from connector.src.octi.description_sections import merge_stored_descriptions
+
 if TYPE_CHECKING:
     from logging import Logger
 
@@ -194,12 +196,16 @@ class WorkManager:
     def send_bundle(self, work_id: str, bundle: Any) -> None:
         """Send a bundle to OpenCTI.
 
+        IOC descriptions are first merged with the ones stored in OpenCTI, so
+        text from other sources is kept.
+
         Args:
             work_id (str): The ID of the work.
             bundle (dict): The bundle to send.
 
         """
-        bundle_json = self._helper.stix2_create_bundle(bundle)
+        objects = merge_stored_descriptions(self._helper.api, bundle)
+        bundle_json = self._helper.stix2_create_bundle(objects)
         bundles_sent = self._helper.send_stix2_bundle(
             bundle=bundle_json,
             work_id=work_id,
