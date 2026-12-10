@@ -65,6 +65,14 @@ reference).
    article's `<h1>`; one inside the article body stays. None of these steps
    relies on an article container, so pages rendered as streamed fragments are
    covered too.
+   A page streamed by React (Next.js app router: the content arrives after the
+   layout as hidden `<div id="S:x">` segments, moved into `<template id="P:x">`
+   or `<template id="B:x">` placeholders by `$RS` / `$RC` scripts) is put in
+   page order before any other step, as a browser would; a segment no
+   placeholder takes is not rendered and is dropped. In a table the segment is
+   the row group or row itself in a hidden table (`<table hidden><tbody
+   id="S:x">`): its rows or cells go in place, so every table keeps all its
+   rows.
 4. **Follows the PDF report of a landing page.** Some publishers put only a
    summary at the article URL and link the report itself as a PDF ("Download
    the report", "Télécharger le rapport"). When the extracted text is shorter
