@@ -56,3 +56,7 @@ open_questions:
   - "Is last_updated set when CrowdStrike indexes the change (server-side), as assumed for the 5-minute overlap? The _marker prefix equals last_updated on real records, which suggests it is."
   - "Rate limits of the Intel API are not documented in the connector; FalconPy does not retry by default and neither does this client. One extract costs 1 call plus 1 per new actor name."
   - "The actor cache never expires: an actor renamed or updated after its first resolution keeps its old record until the provider restarts (as in the connector)."
+native_model_gaps:
+  - data: "MITRE ATT&CK technique id (T####) of each `Mitre ATTCK/<tactic>/<technique>` label, looked up by technique name in the MITRE ATT&CK Enterprise dataset"
+    status: not_filled
+    reason: "decided not to fill: no attack pattern is built, as the connector does when the dataset fails to load (importer.py:627-637, utils/attack_lookup.py)"
