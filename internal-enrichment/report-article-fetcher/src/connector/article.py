@@ -2590,6 +2590,152 @@ def _neutralise_anchor_ids(document: lxml.etree._Element) -> int:
     return removed
 
 
+# A utility-CSS variant class (Tailwind "prose-figcaption:text-gray-dark",
+# "md:prose-lg"): a state or media prefix, a colon, a style. It never names
+# what the element is, but its words are matched by trafilatura's discard
+# rules like any class ("caption", "footer", "share" anywhere in @class).
+_VARIANT_CLASS = re.compile(r"^[^:\s]+:\S+$")
+# The empty layout elements a heading may hold before its text; the
+# in-page anchor <a id> beside them goes with them.
+_HEADING_FILLERS = ("div", "span")
+
+
+def _drop_variant_classes(document: lxml.etree._Element) -> int:
+    """Drop the utility-CSS variant classes of every element.
+
+    A Tailwind "prose" article body styles its captions, code and quotes
+    from the container (class="prose prose-figcaption:text-gray-dark ..."):
+    trafilatura reads "caption" in the class and discards the whole body as
+    a caption, so its main extractor kept only the post's subtitle and the
+    readability fallback took over (Wiz blog). A variant class is a style,
+    never a name, so dropping it changes nothing for a page that has none.
+    The classes are dropped after the extraction anyway
+    (_drop_layout_attributes). Returns the number of elements changed.
+    """
+    changed = 0
+    for element in document.iter():
+        if not isinstance(element.tag, str) or ":" not in (element.get("class") or ""):
+            continue
+        classes = element.get("class").split()
+        kept = [name for name in classes if not _VARIANT_CLASS.match(name)]
+        if len(kept) != len(classes):
+            element.set("class", " ".join(kept))
+            changed += 1
+    return changed
+
+
+def _clean_heading_fillers(document: lxml.etree._Element) -> int:
+    """Remove the empty elements a heading holds before or around its text.
+
+    <h1><div class=""></div><a id="summary-44"></a>Summary</h1>: the
+    readability fallback rewrites the empty <div> as a block <p> inside the
+    heading, and the heading was then flattened to bare text between
+    paragraphs. An empty <div> or <span> (no text, no child) inside a
+    heading carries nothing: it is removed, its tail kept, with the empty
+    in-page anchors (<a> without text, child or href) of the same heading,
+    so the heading holds only its inline text. A heading with an anchor
+    alone is left as it is: both extractors keep it, and _drop_page_anchors
+    unwraps the anchor after the extraction. Returns the number removed.
+    """
+
+    def empty(element: lxml.etree._Element) -> bool:
+        return len(element) == 0 and not (element.text or "").strip()
+
+    removed = 0
+    for heading in document.iter(*_HEADINGS):
+        children = list(heading)
+        if not any(c.tag in _HEADING_FILLERS and empty(c) for c in children):
+            continue
+        for element in children:
+            if not empty(element):
+                continue
+            if element.tag in _HEADING_FILLERS or (
+                element.tag == "a" and element.get("href") is None
+            ):
+                _remove_keeping_tail(element)
+                removed += 1
+    return removed
+
+
+# A link to one of the site's tag pages (/blog/tag/research, /tags/apt).
+_TAG_PATH = re.compile(r"/(?:tag|tags)/[^/]+/?$")
+# The label a tag list may carry beside its links ("Tags", "Tags:").
+_TAG_LABEL = re.compile(r"^(?:tags?|topics?)\s*:?$", re.IGNORECASE)
+
+
+def _tag_list_label(element: lxml.etree._Element) -> str | None:
+    """The label of an element that holds only tag links and a label.
+
+    "" when it holds tag links alone, None when it holds anything else.
+    """
+    links = list(element.iter("a"))
+    if not links or not all(
+        _TAG_PATH.search(urlparse(link.get("href") or "").path) for link in links
+    ):
+        return None
+    rest = element.text_content()
+    for link in links:
+        rest = rest.replace(link.text_content(), " ", 1)
+    rest = rest.strip()
+    if rest and not _TAG_LABEL.match(rest):
+        return None
+    return rest
+
+
+def _drop_tag_lists(document: lxml.etree._Element) -> int:
+    """Remove the post's list of tags ("Tags #Research") at the article end.
+
+    The tags block of a blog post (a "Tags" label and links to the site's
+    tag pages) sits inside the <article>: trafilatura dropped the label and
+    kept the links as the report's last paragraph ("#Research"). The
+    largest element that holds only tag links and a label is removed when
+    it carries the label or is a list of them: a tag link inside the
+    article's own text or table ("Vulnerabilities discussed: CVE-...")
+    is content and stays. Returns the number of tag lists removed.
+    """
+    removed = 0
+    for link in list(document.iter("a")):
+        # A link of a tag list removed with an earlier link is gone already.
+        if document not in link.iterancestors() or _tag_list_label(link) is None:
+            continue
+        block, label = link, ""
+        for ancestor in link.iterancestors():
+            if ancestor.tag in ("body", "html", "article", "main"):
+                break
+            found = _tag_list_label(ancestor)
+            if found is None:
+                break
+            block, label = ancestor, found
+        if not label and block.tag not in ("ul", "ol"):
+            continue
+        _remove_keeping_tail(block)
+        removed += 1
+    return removed
+
+
+def _unwrap_list_paragraphs(document: lxml.etree._Element) -> int:
+    """Unwrap the single <p> that is the whole content of a list item.
+
+    <ul><li><p>prose <a href>link</a>.</p></li>...</ul>: the readability
+    fallback's conditional cleaning drops such a list whole (a paragraph
+    and a link in every item), prose and links included. <li><p>x</p></li>
+    becomes <li>x</li>, which both extractors keep. An item that holds
+    anything else next to its paragraph is left alone. Returns the number
+    of paragraphs unwrapped.
+    """
+    unwrapped = 0
+    for item in list(document.iter("li")):
+        if (
+            len(item) == 1
+            and item[0].tag == "p"
+            and not (item.text or "").strip()
+            and not (item[0].tail or "").strip()
+        ):
+            item[0].drop_tag()
+            unwrapped += 1
+    return unwrapped
+
+
 # Cloudflare's email obfuscation rewrites every "x@y" string of a page (an
 # address, an npm or PyPI "name@version") as a placeholder whose real text
 # is in a hex attribute or a link fragment that only a script decodes.
@@ -3282,6 +3428,20 @@ def _prepare(html: str, url: str = "") -> str:
       boxes of a CISA ICS advisory): trafilatura discards any block whose
       class mentions "expand". Each box is unfolded, its toggle controls
       removed (_open_expandable_blocks).
+    - A Tailwind "prose" article body styled with variant classes
+      ("prose-figcaption:text-gray-dark"): trafilatura read "caption" in
+      the class and discarded the whole body, then fell back to readability
+      (Wiz blog). The variant classes are dropped (_drop_variant_classes).
+    - Empty layout elements and in-page anchors at the start of a heading
+      (<h1><div></div><a id="x"></a>Summary</h1>): the readability fallback
+      turned the <div> into a <p> and the heading lost its tag. They are
+      removed (_clean_heading_fillers).
+    - List items whose whole content is one paragraph with a link
+      (<li><p>prose <a>link</a></p></li>): the readability fallback dropped
+      the whole list. The paragraph is unwrapped (_unwrap_list_paragraphs).
+    - The post's tag list ("Tags" and links to the site's tag pages) inside
+      the <article>: trafilatura kept "#Research" as the last paragraph once
+      it extracted such a body. Removed (_drop_tag_lists).
     - A promotion card of the publisher outside the article (a footer trial
       card: heading, pitch, "Get Free Trial" button) and a bracketed insert
       linking its own event page ("[ Join webinar: ... ]"): removed when
@@ -3348,6 +3508,18 @@ def _prepare(html: str, url: str = "") -> str:
     unfolded = _open_expandable_blocks(document)
     if unfolded:
         LOGGER.debug("Unfolded %d expandable content box(es)", unfolded)
+    variants = _drop_variant_classes(document)
+    if variants:
+        LOGGER.debug("Dropped the variant classes of %d element(s)", variants)
+    fillers = _clean_heading_fillers(document)
+    if fillers:
+        LOGGER.debug("Removed %d empty element(s) inside headings", fillers)
+    items = _unwrap_list_paragraphs(document)
+    if items:
+        LOGGER.debug("Unwrapped %d list item paragraph(s)", items)
+    tags = _drop_tag_lists(document)
+    if tags:
+        LOGGER.debug("Dropped %d tag list(s)", tags)
     dropped = _drop_paid_ads(document)
     if dropped:
         LOGGER.debug("Dropped %d sponsored ad unit(s) from the page", dropped)
@@ -3358,6 +3530,10 @@ def _prepare(html: str, url: str = "") -> str:
         or bool(streamed)
         or bool(unfolded)
         or bool(anchors)
+        or bool(variants)
+        or bool(fillers)
+        or bool(items)
+        or bool(tags)
         or bool(emails)
         or bool(highlights)
     )
