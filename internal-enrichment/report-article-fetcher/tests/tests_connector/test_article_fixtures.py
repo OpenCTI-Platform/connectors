@@ -35,6 +35,10 @@ PAGES = {
     "wiz_solarwinds": "https://www.wiz.io/blog/the-solarwinds-attack",
     "wiz_third_parties": "https://www.wiz.io/blog/"
     "82-of-companies-unknowingly-give-3rd-parties-access-to-all-their-cloud-data",
+    # Tailwind "prose" body: in-body headings open with an empty div and an
+    # anchor, prose lists wrap each item in a paragraph with a link.
+    "wiz_vuln_pain": "https://www.wiz.io/blog/"
+    "eight-questions-to-measure-vulnerability-remediation-pain",
     "reversinglabs": "https://www.reversinglabs.com/blog/ai-agents-containment",
     "reversinglabs_takeover": "https://www.reversinglabs.com/blog/"
     "ai-domain-takeover-takeaway",
@@ -258,7 +262,7 @@ WIZ_CARDS = (
     [
         (
             "wiz_solarwinds",
-            "work with our cloud security experts to understand the impact!",
+            "Reach out to our team at [research@wiz.io](mailto:research@wiz.io)",
         ),
         (
             "wiz_third_parties",
@@ -272,7 +276,8 @@ def test_related_post_cards_after_the_article_are_dropped(name, last):
     for text in (article.text, article.html):
         for card in WIZ_CARDS:
             assert card not in text
-    assert article.text.rstrip().endswith(last)
+    # The page's own no-break spaces are kept: the words are compared.
+    assert article.text.replace("\xa0", " ").rstrip().endswith(last)
 
 
 def test_streamed_page_keeps_the_article_alone():
@@ -625,3 +630,90 @@ def test_hunting_queries_are_code_blocks_without_a_fence():
     assert len(blocks) == 2
     assert all(block.startswith("// Description:") for block in blocks)
     assert not any(block.rstrip().endswith("`") for block in blocks)
+
+
+WIZ_HEADINGS = (
+    ("h1", "A few words on vulnerability response"),
+    ("h3", "#1 – How much time do defenders have to respond to the vulnerability?"),
+    (
+        "h3",
+        "#2 – How hard is it to know if a product is affected by the vulnerability?",
+    ),
+    (
+        "h3",
+        "#3 – How hard is it to determine whether an instance of the affected"
+        " product is vulnerable?",
+    ),
+    (
+        "h3",
+        "#4 – How hard is it to figure out if a specific instance is actually exploitable?",
+    ),
+    ("h3", "#5 – How likely is a fix to break functionality?"),
+    ("h3", "#6 – How hard is it to apply a fix?"),
+    ("h3", "#7 – How effective is the available fix in the long-term?"),
+    ("h3", "#8 – What is the direct monetary cost of applying a fix?"),
+    ("h1", "Summary"),
+)
+
+
+def test_prose_body_headings_keep_their_tag():
+    article = _article("wiz_vuln_pain")
+    document = lxml.html.fromstring(article.html)
+    headings = [
+        (heading.tag, re.sub(r"\s+", " ", heading.text_content()).strip())
+        for heading in document.iter("h1", "h2", "h3", "h4", "h5", "h6")
+    ]
+    for heading in WIZ_HEADINGS:
+        assert heading in headings
+    # No heading text is left as a bare paragraph between blocks.
+    assert "</p>Summary" not in article.html
+    # The whole body is kept: the main extractor reads it, not the fallback.
+    assert "A few weeks ago I saw" in article.text
+    assert "written by Wiz Research" in article.text
+
+
+def test_prose_list_items_with_links_are_kept():
+    article = _article("wiz_vuln_pain")
+    document = lxml.html.fromstring(article.html)
+    items = [
+        item
+        for item in document.iter("li")
+        if "When manually replacing specific binaries" in item.text_content()
+    ]
+    assert len(items) == 1
+    listing = items[0].getparent()
+    assert listing.tag == "ul"
+    texts = [item.text_content() for item in listing]
+    assert any("hotpatching or micropatching" in text for text in texts)
+    links = [link.get("href") for link in listing.iter("a")]
+    assert "https://www.wiz.io/blog/cve-2023-34362" in links
+    assert any("micropatching" in (link or "") for link in links)
+    # The post's tag list is not the article's last paragraph.
+    assert "#Research" not in article.text
+
+
+def test_empty_heading_fillers_and_list_paragraphs_are_unwrapped():
+    html = (
+        "<html><body><article>"
+        '<h2><div class=""></div><a id="part-1"></a>Part one</h2>'
+        '<h3><a id="only-anchor"></a>Anchor alone</h3>'
+        '<ul><li><p>see <a href="https://a.example/x">x</a>.</p></li>'
+        "<li><p>one</p><p>two</p></li></ul>"
+        '<div class="prose prose-figcaption:text-gray-dark md:prose-lg">'
+        "<p>body</p></div>"
+        '<div><span>Tags</span><a href="/blog/tag/apt">#APT</a></div>'
+        '<p>CVE <a href="/tag/cve-1/">CVE-1</a> is discussed.</p>'
+        "</article></body></html>"
+    )
+    document = lxml.html.fromstring(_prepare(html))
+    assert lxml.html.tostring(document.xpath("//h2")[0], encoding="unicode") == (
+        "<h2>Part one</h2>"
+    )
+    # A heading with an anchor alone keeps it: _drop_page_anchors unwraps it.
+    assert document.xpath("//h3/a")
+    items = document.xpath("//li")
+    assert items[0].xpath("p") == [] and items[0].xpath("a")
+    assert len(items[1].xpath("p")) == 2
+    assert document.xpath("//div[@class='prose']")
+    assert "#APT" not in document.text_content()
+    assert document.xpath("//p/a[text()='CVE-1']")

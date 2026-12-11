@@ -34,6 +34,10 @@ reference).
    highlight spans by an inline script of the page (`/##(.*?)##/g` on
    `.w-richtext`), is written as inline code, as the browser shows it; the
    script is dropped. A `##` on a page without that script is content and stays.
+   A Tailwind `prose` article body keeps its headings and its prose lists:
+   the utility variant classes (`prose-figcaption:...`), the empty layout
+   elements opening a heading and the paragraph wrapping a list item are
+   removed before the extraction, and the post's tag list is dropped.
    Sponsored ad units the publisher injects inside the article (a paid display
    callout: heading, promo text, call to action) are removed first: they are
    told by the paid-advertising tracking of their links (`utm_medium=paid*` or
