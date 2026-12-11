@@ -246,6 +246,10 @@ def test_extract_invalid_record_raises() -> None:
 # --- construction and transform
 
 
+def test_get_settings_type() -> None:
+    assert CrowdStrikeIndicatorsDataProvider.get_settings_type() is CrowdStrikeIndicatorsSettings
+
+
 def test_from_settings() -> None:
     settings = CrowdStrikeIndicatorsSettings(
         client_id="an-id",
