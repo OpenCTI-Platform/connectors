@@ -212,6 +212,10 @@ def test_extract_invalid_ioc_raises() -> None:
 # --- construction and transform
 
 
+def test_get_settings_type() -> None:
+    assert RostiReportsDataProvider.get_settings_type() is RostiReportsSettings
+
+
 def test_from_settings() -> None:
     settings = RostiReportsSettings(
         api_key="a-key", reports_start_date=datetime(2026, 1, 1, tzinfo=UTC)
