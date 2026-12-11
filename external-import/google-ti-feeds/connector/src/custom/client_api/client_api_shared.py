@@ -4,8 +4,13 @@ import logging
 from typing import Any
 
 from connector.src.custom.client_api.client_api_base import BaseClientAPI
+from connector.src.utils.api_engine.exceptions.api_http_error import ApiHttpError
 
 LOG_PREFIX = "[FetcherShared]"
+# GTI answers 403 "Invalid relationship" when the API key's licence does not
+# cover a relationship for a collection type. The answer does not change during
+# a run, so the relationship is not requested again.
+FORBIDDEN_STATUS = 403
 
 
 class ClientAPIShared(BaseClientAPI):
@@ -20,6 +25,8 @@ class ClientAPIShared(BaseClientAPI):
     ):
         """Initialize Shared Client API."""
         super().__init__(config, logger, api_client, fetcher_factory)
+        # (collection type, sub-entity type) pairs GTI refused during this run
+        self._refused_relationships: set[tuple[str, str]] = set()
 
     async def fetch_subentities(
         self, entity_name: str, entity_id: str, subentity_types: list[str]
@@ -42,7 +49,10 @@ class ClientAPIShared(BaseClientAPI):
             "relationships", base_url=self.config.api_url.unicode_string()
         )
         try:
+            collection_type = self._collection_type(entity_id)
             for subentity_type in subentity_types:
+                if (collection_type, subentity_type) in self._refused_relationships:
+                    continue
                 all_entities: list[Any] = []
 
                 params = {
@@ -68,14 +78,30 @@ class ClientAPIShared(BaseClientAPI):
                             all_entities.append(page_data)
 
                 except Exception as e:
-                    self.logger.debug(
-                        "Error fetching relationships",
-                        {
-                            "prefix": LOG_PREFIX,
-                            "subentity_type": subentity_type,
-                            "error": str(e),
-                        },
-                    )
+                    http_error = self._http_error(e)
+                    if http_error and http_error.status_code == FORBIDDEN_STATUS:
+                        self._refused_relationships.add(
+                            (collection_type, subentity_type)
+                        )
+                        self.logger.warning(
+                            "GTI refused a relationship, likely not covered by the "
+                            "API key licence: it is skipped for the rest of the run",
+                            {
+                                "prefix": LOG_PREFIX,
+                                "collection_type": collection_type,
+                                "subentity_type": subentity_type,
+                                "error": str(http_error),
+                            },
+                        )
+                    else:
+                        self.logger.debug(
+                            "Error fetching relationships",
+                            {
+                                "prefix": LOG_PREFIX,
+                                "subentity_type": subentity_type,
+                                "error": str(e),
+                            },
+                        )
 
                 if all_entities:
                     typed_entities = self._deserialize_subentities(
@@ -124,6 +150,21 @@ class ClientAPIShared(BaseClientAPI):
                 },
             )
             return subentities
+
+    @staticmethod
+    def _collection_type(entity_id: str) -> str:
+        """Return the collection type of a GTI id, e.g. 'vulnerability' for 'vulnerability--cve-2025-1'."""
+        return entity_id.split("--", 1)[0]
+
+    @staticmethod
+    def _http_error(error: BaseException) -> ApiHttpError | None:
+        """Return the HTTP error behind a fetch error, if any."""
+        current: BaseException | None = error
+        while current is not None:
+            if isinstance(current, ApiHttpError):
+                return current
+            current = current.__cause__ or current.__context__
+        return None
 
     def _deserialize_subentities(
         self, subentity_type: str, entities: list[Any]

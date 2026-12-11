@@ -237,6 +237,9 @@ All sub-entities are converted to STIX 2.1 objects and linked to the parent Vuln
 | `GTI_VULNERABILITY_EXTRA_FILTERS`  | Optional list of additional filters to add to query when fetching vulnerabilities  | `[]`                             | [See available filters](https://gtidocs.virustotal.com/reference/list-collections#allowed-filters-by-object-collection_type) |
 | `GTI_VULNERABILITY_SUBENTITIES`    | Comma-separated list of sub-entity types to fetch and link for each vulnerability. An empty value disables sub-entity fetching entirely, which can help reduce API quota usage. | `["malware_families", "attack_techniques", "threat_actors"]` | `malware_families`, `attack_techniques`, `threat_actors`, `campaigns`, `reports`, `domains`, `files`, `urls`, `ip_addresses` |
 
+> [!NOTE]
+> Some GTI licences do not cover every relationship. When GTI answers `403 Invalid relationship` for a sub-entity type, the connector logs one warning and stops requesting that type for that collection type until the end of the run. To avoid the call entirely, remove the type from the `GTI_<COLLECTION>_SUBENTITIES` setting.
+
 ### 6. Software Toolkits
 
 Fetches Google TI **[Software Toolkits](https://gtidocs.virustotal.com/reference/software-toolkit-object)** from the [GTI Collections API](https://gtidocs.virustotal.com/reference/list-collections).
