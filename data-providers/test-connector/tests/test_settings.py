@@ -7,12 +7,6 @@ from shared.config import load_config
 from test_connector.settings import ToolSettings
 
 
-@pytest.fixture(autouse=True)
-def no_tool_variables(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("TEST_CONNECTOR_OUTPUT_DIR", raising=False)
-    monkeypatch.delenv("TEST_CONNECTOR_LOG_LEVEL", raising=False)
-
-
 def test_defaults() -> None:
     settings = load_config(ToolSettings)
 
