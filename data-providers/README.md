@@ -237,7 +237,7 @@ data-provider-builder --> data-providers/external-import/<connector>/<stream>/
    v  |
 data-transformer-builder --> data-providers/external-import/<connector>/<stream>/
                            <package>/transform/ (transformer), its tests,
-                           and transform-report.yml: mapping, gaps, checks
+                           and transform-report.yml: mapping, discrepancies, checks
 ```
 
 `data-provider-builder` only takes streams rated **available 3** (ids changed
@@ -261,11 +261,16 @@ included. Two loops can send work back:
   extends the model and `extract`, and records each gap as filled or not in
   `build-report.yml`. Then run the transformer again; gaps not filled become
   dropped data.
-- **STIX gaps.** Data standard STIX 2.1 cannot express (an OpenCTI-only
-  property, an observable type STIX does not define) also stops the run: no
-  code, `status: blocked`, each gap listed in `stix_gaps`. It is a decision
-  for the people who own the STIX contract, not for the transformer. Data STIX
-  already carries elsewhere is not a gap: it is listed in `dropped`.
+- **Discrepancies with STIX.** Data standard STIX 2.1 cannot express (an
+  OpenCTI-only property, an observable type STIX does not define, a
+  relationship type STIX does not suggest) does not stop the run. It is
+  carried as an external reference (`source_name` = original field,
+  `description` = value) or, failing that, a label, when the object has one;
+  an observable property or an undefined object type is not carried; an
+  unsuggested relationship type becomes `related-to`. Each case is listed in
+  `discrepancies` in `transform-report.yml`: this is where the distance between
+  OpenCTI STIX and standard STIX is measured. Data STIX already carries
+  elsewhere is not a discrepancy: it is listed in `dropped`.
 
 Each provider is a package with its own `pyproject.toml`, tested from its
 directory:
