@@ -253,6 +253,15 @@ keep a date, write the risk in `open_questions`.
 - `pyproject.toml`: copy the reference and change the name, the description,
   the dependencies, the package and the marker description. Keep
   `data-providers-shared` as a local editable path source and `mypy_path`.
+  Add the entry point of the provider, in the group `stix_data_providers`,
+  next to `[tool.setuptools]`:
+  ```toml
+  [project.entry-points."stix_data_providers"]
+  <connector>-<stream> = "<package>.provider:<ProviderClass>"
+  ```
+  The name is the connector and the stream in lower case with hyphens
+  (`crowdstrike-actor`, `cvelistv5-cve`), unique among the providers; the value is
+  the provider class in `provider.py`.
 - `README.md`: endpoints, polling rules, settings, test commands, as in the
   reference.
 
