@@ -184,6 +184,10 @@ def test_extract_invalid_record_raises() -> None:
 # --- construction and transform
 
 
+def test_get_settings_type() -> None:
+    assert Cvelistv5CveDataProvider.get_settings_type() is Cvelistv5CveSettings
+
+
 def test_from_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     FakeRepo.clones.clear()
     monkeypatch.setattr(client_module, "Repo", FakeRepo)
