@@ -20,4 +20,5 @@ services:
       - GOOGLE_DTM_ALERT_TYPE=
       - GOOGLE_DTM_MONITOR_IDS=
       - GOOGLE_DTM_IMPORT_PASSWORDS=true
+      - GOOGLE_DTM_NO_FILE_TRIGGER_IMPORT=true
     restart: always

@@ -64,6 +64,7 @@ class GoogleDTMConnector:
             self.helper,
             tlp=self.config.google_dtm.tlp,
             import_passwords=self.config.google_dtm.import_passwords,
+            no_file_trigger_import=self.config.google_dtm.no_file_trigger_import,
         )
 
     def _collect_intelligence(

@@ -88,6 +88,7 @@ Configure the connector in `docker-compose.yml`:
       - GOOGLE_DTM_ALERT_TYPE=
       - GOOGLE_DTM_MONITOR_IDS=
       - GOOGLE_DTM_IMPORT_PASSWORDS=true
+      - GOOGLE_DTM_NO_FILE_TRIGGER_IMPORT=true
     restart: always
 ```
 
@@ -130,6 +131,10 @@ The connector imports Google DTM alerts as Incidents and Observables (Domain, UR
 When a Compromised Credentials alert contains an unmasked password, the connector stores it by default as the `credential` of the `User Account` observable and in the `alert.md` file attached to the Incident.
 
 Set `GOOGLE_DTM_IMPORT_PASSWORDS=false` to keep ingesting these alerts without the password: the `User Account` observable is created without a `credential`, and the `Password` line of `alert.md` reads `[redacted]`. The login, email, service URL, domain and source file observables are unchanged, so the credential exposure context stays available for triage and correlation.
+
+### alert.md and automatic file-import connectors
+
+Each Incident gets an `alert.md` file attachment with the full alert content (metadata, source information, body or raw text). By default (`GOOGLE_DTM_NO_FILE_TRIGGER_IMPORT=true`) this file is marked so that automatic file-import connectors (e.g. ImportDocument) skip it, since one such file per alert can congest those connectors. Set `GOOGLE_DTM_NO_FILE_TRIGGER_IMPORT=false` to let them pick it up.
 
 ## Debugging
 

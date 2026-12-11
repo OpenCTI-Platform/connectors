@@ -20,3 +20,4 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | GOOGLE_DTM_ALERT_SEVERITY | `array` |  | `high` `medium` `low` | `[]` | Comma-separated list of alert severities to ingest. Leave blank to retrieve alerts of all severities. |
 | GOOGLE_DTM_MONITOR_IDS | `array` |  | string | `[]` | Comma-separated list of DTM monitor IDs to ingest alerts from. Leave blank to retrieve alerts of all monitors. A monitor added later only brings alerts from the connector's current checkpoint onwards: its older alerts are not backfilled. |
 | GOOGLE_DTM_IMPORT_PASSWORDS | `boolean` |  | boolean | `true` | Whether to import plaintext passwords from Compromised Credentials alerts. When false, UserAccount observables are created without a credential and the password is redacted in the alert content. |
+| GOOGLE_DTM_NO_FILE_TRIGGER_IMPORT | `boolean` |  | boolean | `true` | Whether to trigger import without file dependencies. |
