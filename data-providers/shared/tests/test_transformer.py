@@ -6,6 +6,7 @@ from typing import Any, ClassVar, Self
 
 import pytest
 from pydantic import BaseModel
+from pydantic_settings import BaseSettings
 from stix2 import Bundle
 from stix2.v21 import IntrusionSet, Location, Malware, Relationship
 from stix2.v21.base import _STIXBase21
@@ -67,6 +68,10 @@ class Provider(StixDataProvider[Actor, Any, datetime]):
 
     def extract(self, id: str) -> Actor:
         raise NotImplementedError
+
+    @classmethod
+    def get_settings_type(cls) -> type[Any]:
+        return BaseSettings
 
     @classmethod
     def from_settings(cls, config: Any) -> Self:
