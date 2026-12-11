@@ -26,6 +26,9 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools]
 packages = ["crowdstrike_indicator"]
 
+[project.entry-points."stix_data_providers"]
+crowdstrike-indicator = "crowdstrike_indicator.provider:CrowdStrikeIndicatorsDataProvider"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [
