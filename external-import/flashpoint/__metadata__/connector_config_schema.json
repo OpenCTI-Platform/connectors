@@ -160,6 +160,11 @@
       },
       "type": "array"
     },
+    "FLASHPOINT_INDICATOR_IMPORT_RELATED_IOCS": {
+      "default": true,
+      "description": "Whether to import the related IoCs of indicators (with a related-to relationship to the indicator) or not.",
+      "type": "boolean"
+    },
     "FLASHPOINT_INTERVAL": {
       "default": null,
       "deprecated": true,

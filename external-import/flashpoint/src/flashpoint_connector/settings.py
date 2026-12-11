@@ -140,6 +140,13 @@ class FlashpointConfig(BaseConfigModel):
         ),
         default=[],
     )
+    indicator_import_related_iocs: bool = Field(
+        description=(
+            "Whether to import the related IoCs of indicators (with a "
+            "related-to relationship to the indicator) or not."
+        ),
+        default=True,
+    )
 
     interval: int | None = DeprecatedField(
         deprecated="Use 'CONNECTOR_DURATION_PERIOD' in the 'connector' section instead.",

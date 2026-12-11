@@ -27,6 +27,7 @@ def _build_converter(
     import_extracted_config_domains_urls: bool = False,
     import_attack_patterns: bool = True,
     exclude_types: list[str] | None = None,
+    import_related_iocs: bool = True,
 ) -> IndicatorConverterToStix:
     helper = Mock()
     helper.connector_logger = Mock()
@@ -35,6 +36,7 @@ def _build_converter(
         import_extracted_config_domains_urls=import_extracted_config_domains_urls,
         import_attack_patterns=import_attack_patterns,
         exclude_types=exclude_types,
+        import_related_iocs=import_related_iocs,
     )
 
 
@@ -671,6 +673,36 @@ def test_convert_indicator_to_stix_should_create_related_iocs_with_related_to():
         if isinstance(obj, DomainName) and obj.value == "related.example.com"
     ]
     assert len(domain_objects) == 1
+
+
+def test_convert_indicator_to_stix_should_not_import_related_iocs_when_disabled():
+    converter = _build_converter(import_related_iocs=False)
+    indicator = {
+        "id": "ind-related-disabled-001",
+        "type": "domain",
+        "value": "example.org",
+        "created_at": "2026-03-06T12:00:00Z",
+        "modified_at": "2026-03-06T12:00:00Z",
+        "sightings": [
+            {
+                "id": "sight-rel-disabled-001",
+                "source": "flashpoint_detection",
+                "sighted_at": "2026-03-06T11:00:00Z",
+                "related_iocs": [
+                    {"type": "domain", "value": "related.example.com"},
+                ],
+            }
+        ],
+    }
+
+    octi_objects = converter.convert_indicator_to_stix(indicator)
+
+    assert octi_objects[0].name == "example.org"
+    assert not any(isinstance(obj, Indicator) for obj in octi_objects[1:])
+    assert not any(
+        isinstance(obj, Relationship) and obj.type == RelationshipType.RELATED_TO
+        for obj in octi_objects
+    )
 
 
 def test_convert_indicator_to_stix_should_ignore_extracted_config_related_ioc():
