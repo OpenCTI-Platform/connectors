@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from importlib.metadata import entry_points
 from typing import Any
 
 import pytest
@@ -167,6 +168,12 @@ def test_extract_invalid_record_raises() -> None:
 
 def test_get_settings_type() -> None:
     assert CrowdStrikeActorsDataProvider.get_settings_type() is CrowdStrikeActorsSettings
+
+
+def test_entry_point() -> None:
+    [entry] = entry_points(group="stix_data_providers", name="crowdstrike-actor")
+
+    assert entry.load() is CrowdStrikeActorsDataProvider
 
 
 def test_from_settings() -> None:

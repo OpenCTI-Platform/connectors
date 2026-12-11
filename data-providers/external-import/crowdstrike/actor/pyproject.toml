@@ -26,6 +26,9 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools]
 packages = ["crowdstrike_actor"]
 
+[project.entry-points."stix_data_providers"]
+crowdstrike-actor = "crowdstrike_actor.provider:CrowdStrikeActorsDataProvider"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [
