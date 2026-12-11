@@ -50,5 +50,9 @@ class FakeDataProvider(StixDataProvider[FakeIndicator, FakeProviderSettings]):
         raise NotImplementedError
 
     @classmethod
+    def get_settings_type(cls) -> type[FakeProviderSettings]:
+        return FakeProviderSettings
+
+    @classmethod
     def from_settings(cls, config: FakeProviderSettings) -> Self:
         raise NotImplementedError
