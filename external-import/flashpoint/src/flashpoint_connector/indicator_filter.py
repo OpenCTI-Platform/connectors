@@ -43,7 +43,33 @@ INDICATOR_TYPE_ALIASES: dict[str, IndicatorType] = {
     "extracted_config": IndicatorType.EXTRACTED_CONFIG,
 }
 
+
+class Verdict(StrEnum):
+    """Flashpoint verdicts, defined from the lowest to the highest."""
+
+    INFORMATIONAL = "informational"
+    SUSPICIOUS = "suspicious"
+    MALICIOUS = "malicious"
+
+    @property
+    def rank(self) -> int:
+        """Position of the verdict, from 0 for the lowest."""
+        return list(Verdict).index(self)
+
+    @property
+    def score(self) -> int:
+        """OpenCTI score given to an indicator with this verdict."""
+        scores = {
+            Verdict.INFORMATIONAL: 60,
+            Verdict.SUSPICIOUS: 80,
+            Verdict.MALICIOUS: 100,
+        }
+        return scores[self]
+
+
 SKIP_REASON_EXCLUDED_TYPE = "excluded_type"
+SKIP_REASON_BELOW_MIN_VERDICT = "below_min_verdict"
+SKIP_REASON_NO_VERDICT = "no_verdict"
 
 
 def resolve_indicator_type(raw_type: str | None) -> IndicatorType | None:
@@ -60,16 +86,46 @@ def resolve_indicator_type(raw_type: str | None) -> IndicatorType | None:
     return INDICATOR_TYPE_ALIASES.get(raw_type.strip().lower())
 
 
+def resolve_verdict(indicator: dict) -> Verdict | None:
+    """Return the Flashpoint verdict of an indicator.
+
+    Args:
+        indicator: Raw Flashpoint indicator payload.
+
+    Returns:
+        The verdict, or `None` when it is missing or unknown.
+    """
+    score = indicator.get("score") or {}
+    raw_verdict = score.get("value")
+    if not isinstance(raw_verdict, str):
+        return None
+    try:
+        return Verdict(raw_verdict.strip().lower())
+    except ValueError:
+        return None
+
+
 class IndicatorFilter:
     """Decide which indicators are skipped, based on the connector settings."""
 
-    def __init__(self, exclude_types: list[IndicatorType]) -> None:
+    def __init__(
+        self,
+        exclude_types: list[IndicatorType],
+        min_verdict: Verdict | None = None,
+        keep_no_verdict: bool = False,
+    ) -> None:
         """Initialize the filter.
 
         Args:
             exclude_types: Indicator types to skip.
+            min_verdict: Lowest verdict kept. No indicator is skipped for its
+                verdict when it is `None`.
+            keep_no_verdict: Whether indicators without a verdict are kept when
+                `min_verdict` is set.
         """
         self.exclude_types = set(exclude_types)
+        self.min_verdict = min_verdict
+        self.keep_no_verdict = keep_no_verdict
 
     def is_excluded_type(self, raw_type: str | None) -> bool:
         """Return whether a type name returned by the API is excluded.
@@ -93,4 +149,28 @@ class IndicatorFilter:
         """
         if self.is_excluded_type(indicator.get("type")):
             return SKIP_REASON_EXCLUDED_TYPE
+        return self._get_verdict_skip_reason(indicator)
+
+    def _get_verdict_skip_reason(self, indicator: dict) -> str | None:
+        """Return why an indicator is skipped for its verdict.
+
+        `extracted_config` indicators are never skipped for their verdict:
+        Flashpoint gives them all the lowest one.
+        """
+        if self.min_verdict is None:
+            return None
+
+        indicator_type = resolve_indicator_type(indicator.get("type"))
+        if indicator_type == IndicatorType.EXTRACTED_CONFIG:
+            return None
+
+        verdict = resolve_verdict(indicator)
+        if verdict is None:
+            if self.keep_no_verdict:
+                return None
+            return SKIP_REASON_NO_VERDICT
+
+        is_below_min_verdict = verdict.rank < self.min_verdict.rank
+        if is_below_min_verdict:
+            return SKIP_REASON_BELOW_MIN_VERDICT
         return None

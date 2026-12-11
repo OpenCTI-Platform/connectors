@@ -38,7 +38,12 @@ from flashpoint_connector.extracted_config import (
     extract_parameters,
     parse_extracted_config,
 )
-from flashpoint_connector.indicator_filter import IndicatorFilter, IndicatorType
+from flashpoint_connector.indicator_filter import (
+    IndicatorFilter,
+    IndicatorType,
+    Verdict,
+    resolve_verdict,
+)
 from flashpoint_connector.utils import is_domain
 from pycti import OpenCTIConnectorHelper
 
@@ -61,6 +66,8 @@ class IndicatorConverterToStix:
         import_attack_patterns: bool = True,
         exclude_types: list[IndicatorType] | None = None,
         import_related_iocs: bool = True,
+        min_verdict: Verdict | None = None,
+        keep_no_verdict: bool = False,
     ):
         """Initialize converter dependencies and default marking.
 
@@ -76,11 +83,19 @@ class IndicatorConverterToStix:
                 related IoCs.
             import_related_iocs: Whether the related IoCs of an indicator are
                 imported.
+            min_verdict: Lowest Flashpoint verdict kept. No indicator is
+                skipped for its verdict when it is `None`.
+            keep_no_verdict: Whether indicators without a verdict are kept when
+                `min_verdict` is set.
         """
         self.helper = helper
         self.import_extracted_config_domains_urls = import_extracted_config_domains_urls
         self.import_attack_patterns = import_attack_patterns
-        self.indicator_filter = IndicatorFilter(exclude_types=exclude_types or [])
+        self.indicator_filter = IndicatorFilter(
+            exclude_types=exclude_types or [],
+            min_verdict=min_verdict,
+            keep_no_verdict=keep_no_verdict,
+        )
         self._skipped_indicators: Counter[str] = Counter()
         self.import_related_iocs = import_related_iocs
         self.author = self._create_author()
@@ -222,19 +237,10 @@ class IndicatorConverterToStix:
         Returns:
             int: Score in range 0-100.
         """
-        score_tiers = {
-            "informational": 60,
-            "suspicious": 80,
-            "malicious": 100,
-        }
-
-        nested_score = indicator.get("score")
-        if nested_score:
-            value = nested_score.get("value")
-            if value:
-                return score_tiers.get(value.lower(), 50)
-
-        return 50
+        verdict = resolve_verdict(indicator)
+        if verdict is None:
+            return 50
+        return verdict.score
 
     @staticmethod
     def _normalize_labels(raw_tags: list | None) -> list[str]:
