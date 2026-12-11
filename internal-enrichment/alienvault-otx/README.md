@@ -2,7 +2,8 @@
 
 > **Status: under development (epic [#8537](https://github.com/OpenCTI-Platform/connectors/issues/8537)).**
 > The connector looks the observable up in AlienVault OTX, adds an external reference to its OTX
-> page and attaches a summary note to it, but it does **not create the country sightings yet**: they
+> page, attaches a summary note to it and, for IPv4 addresses, adds the Country and City locations,
+> but it does **not create the country sightings yet**: they
 > are added by the next sub-issue of the epic. The configuration described here is the one of the
 > final connector.
 
@@ -32,8 +33,9 @@ which imports the pulses you subscribed to. This connector works on demand, on o
 For an IPv4 address, a domain name or a URL, it adds:
 
 - an external reference to the OTX indicator page;
-- a summary note (OTX reputation and geolocation for IPv4 addresses, and the tags, malware families,
+- a summary note (OTX reputation for IPv4 addresses, and the tags, malware families,
   MITRE ATT&CK IDs and targeted industries of the pulses that contain the indicator);
+- for an IPv4 address, a `Country` and a `City` with `located-at` relationships;
 - _(not implemented yet)_ sightings from the countries reported by OTX.
 
 ## Installation
@@ -140,6 +142,7 @@ Whatever the trigger, the connector processes each entity in this order:
    `hostname` section, because OTX files subdomains (such as `www.example.com`) under it.
    No second call is made when the `domain` call is rejected (HTTP 400) or answers 404.
 4. **Enrichment**: the observable is enriched, and the summary note is attached to it, when OTX knows it.
+   For an IPv4 address, the Country and City locations and the `located-at` relationships are added too.
    The note is built from the answer of the `general` lookup: no other call is made.
 
 In a playbook, the connector always sends the bundle it received back, unchanged when it skips the
@@ -169,7 +172,26 @@ For a known indicator, the connector sends:
   [AlienVault external import connector](../../external-import/alienvault/README.md) (same name, same
   STIX id);
 - the `TLP:CLEAR` marking definition;
-- the summary note, described below.
+- the summary note, described below;
+- for an IPv4 address only, the locations that OTX gives, described below.
+
+#### Locations (IPv4 addresses only)
+
+| OTX field      | OpenCTI entity | Notes                                                                         |
+|----------------|----------------|-------------------------------------------------------------------------------|
+| `country_name` | `Country`      | The same country name gives the same STIX id as in the AlienVault external import connector (which uses the pulse `targeted_countries` names, possibly spelled differently). |
+| `city`         | `City`         | The id depends on the name only: same-name cities in different countries are one entity. |
+| `region`       | none           | Ignored.                                                                      |
+
+The connector also creates these `located-at` relationships, when both ends exist:
+
+- `IPv4-Addr` to `Country`;
+- `IPv4-Addr` to `City`;
+- `City` to `Country`.
+
+A field that OTX does not return gives no entity and no relationship. The locations have the author
+`AlienVault` and the `TLP:CLEAR` marking, and carry no date, so a new enrichment updates the same
+objects instead of creating new ones. Domain names and URLs get no location.
 
 #### Summary note
 
@@ -181,7 +203,6 @@ content:
 | Section               | Content                                                                                            |
 |-----------------------|----------------------------------------------------------------------------------------------------|
 | `General`             | `Type`: the OTX section that answered (`IPv4`, `domain`, `hostname` or `url`). `OTX reputation`: IPv4 addresses only, when OTX gives one (a reputation of `0` is shown). |
-| `Geolocation`         | IPv4 addresses only: the `City`, `Region` and `Country` that OTX has.                              |
 | `Tags`                | The tags of the pulses that contain the indicator.                                                 |
 | `Malware families`    | The malware families of those pulses.                                                              |
 | `MITRE ATT&CK IDs`    | The ATT&CK technique IDs of those pulses (`T1027`).                                                |
@@ -194,10 +215,6 @@ Example, for an IPv4 address:
 
 - **Type**: IPv4
 - **OTX reputation**: 0
-
-## Geolocation
-
-- **Country**: Netherlands
 
 ## Tags
 
