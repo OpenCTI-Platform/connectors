@@ -10,6 +10,7 @@ from stix2 import Bundle
 
 from shared.stix_data_provider import StixDataProvider
 from cli_test_connector.logs import error_line
+from cli_test_connector.output import utc_now
 
 LOGGER = logging.getLogger(__name__)
 
@@ -30,11 +31,13 @@ class RunResult:
 def run(
     provider: StixDataProvider[Any, Any, Any],
     since: datetime,
-    sink: Callable[[Bundle], object],
+    sink: Callable[[Bundle, datetime], object],
     limit: int | None = None,
+    clock: Callable[[], datetime] = utc_now,
 ) -> RunResult:
     """Poll once from ``since``, then extract, transform and hand each bundle to ``sink``,
-    for the first ``limit`` ids. A failing id is logged with its id and counted, and the
+    for the first ``limit`` ids, with the time at which the extract of that id started (read
+    from ``clock`` once per id). A failing id is logged with its id and counted, and the
     run goes on. A failing poll raises."""
     poll = provider.poll_new_ids(since)
     LOGGER.info(
@@ -44,13 +47,14 @@ def run(
     ids = poll.ids if limit is None else poll.ids[:limit]
     result = RunResult(polled=len(poll.ids))
     for position, id in enumerate(ids, start=1):
+        started = clock()
         LOGGER.info("Extract %d/%d %s", position, len(ids), id)
         try:
             native = provider.extract(id)
             LOGGER.info("Transform %s", id)
             bundle = provider.transform(native)
             LOGGER.debug("%s transformed into %d objects", id, len(bundle.objects or []))
-            sink(bundle)
+            sink(bundle, started)
         except Exception as error:
             result.failed += 1
             LOGGER.error("Element %s failed, skipped: %s", id, error_line(error))

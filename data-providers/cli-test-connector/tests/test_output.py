@@ -16,7 +16,7 @@ def bundle(name: str = "Fake") -> Bundle:
 
 
 def test_file_name_is_the_utc_time_and_the_bundle_id(tmp_path: Path) -> None:
-    written = BundleWriter(tmp_path, "fake", clock=lambda: NOW).write(bundle())
+    written = BundleWriter(tmp_path, "fake").write(bundle(), NOW)
 
     assert NAME.match(written.name), written.name
     assert written.parent == tmp_path / "fake"
@@ -25,14 +25,14 @@ def test_file_name_is_the_utc_time_and_the_bundle_id(tmp_path: Path) -> None:
 def test_bundle_id_in_the_name_is_the_id_in_the_file(tmp_path: Path) -> None:
     sent = bundle()
 
-    written = BundleWriter(tmp_path, "fake", clock=lambda: NOW).write(sent)
+    written = BundleWriter(tmp_path, "fake").write(sent, NOW)
 
     assert written.name.endswith(f"-{sent.id}.json")
     assert json.loads(written.read_text(encoding="utf-8"))["id"] == sent.id
 
 
 def test_file_is_a_valid_json_stix_bundle(tmp_path: Path) -> None:
-    written = BundleWriter(tmp_path, "fake", clock=lambda: NOW).write(bundle("Fake A"))
+    written = BundleWriter(tmp_path, "fake").write(bundle("Fake A"), NOW)
 
     content = json.loads(written.read_text(encoding="utf-8"))
 
@@ -41,8 +41,8 @@ def test_file_is_a_valid_json_stix_bundle(tmp_path: Path) -> None:
 
 
 def test_two_providers_write_in_two_folders(tmp_path: Path) -> None:
-    first = BundleWriter(tmp_path, "first", clock=lambda: NOW).write(bundle())
-    second = BundleWriter(tmp_path, "second", clock=lambda: NOW).write(bundle())
+    first = BundleWriter(tmp_path, "first").write(bundle(), NOW)
+    second = BundleWriter(tmp_path, "second").write(bundle(), NOW)
 
     assert first.parent == tmp_path / "first"
     assert second.parent == tmp_path / "second"
@@ -51,7 +51,7 @@ def test_two_providers_write_in_two_folders(tmp_path: Path) -> None:
 def test_missing_folder_is_created(tmp_path: Path) -> None:
     output = tmp_path / "missing" / "output"
 
-    written = BundleWriter(output, "fake", clock=lambda: NOW).write(bundle())
+    written = BundleWriter(output, "fake").write(bundle(), NOW)
 
     assert written.is_file()
     assert written.parent == output / "fake"

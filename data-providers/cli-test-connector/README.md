@@ -66,7 +66,7 @@ Each bundle is one file, in a folder per provider:
 data-providers/cli-test-connector/output/<provider>/<YYYYMMDDTHHMMSSZ>-<bundle id>.json
 ```
 
-The date and time are the UTC time of the write. The file holds the bundle, as
+The date and time are the UTC time at which the extract of that element started. The file holds the bundle, as
 pretty-printed STIX 2.1 JSON, and its bundle id is the one in its name. The `output/`
 folder is git-ignored by the tool's own `.gitignore`.
 
