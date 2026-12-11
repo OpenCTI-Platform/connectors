@@ -61,3 +61,18 @@ def test_filter_keeps_types_not_excluded(indicator):
     indicator_filter = IndicatorFilter(exclude_types=["ipv4", "file"])
 
     assert indicator_filter.get_skip_reason(indicator) is None
+
+
+@pytest.mark.parametrize(
+    "raw_type, expected",
+    [
+        pytest.param("ipv4", True, id="excluded_type"),
+        pytest.param("SHA1", True, id="alias_of_excluded_type"),
+        pytest.param("url", False, id="other_type"),
+        pytest.param(None, False, id="missing_type"),
+    ],
+)
+def test_is_excluded_type(raw_type, expected):
+    indicator_filter = IndicatorFilter(exclude_types=["ipv4", "file"])
+
+    assert indicator_filter.is_excluded_type(raw_type) is expected
