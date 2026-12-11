@@ -2613,6 +2613,89 @@ def _reassemble_streamed_segments(document: lxml.etree._Element) -> int:
     return moved
 
 
+# Classes a page hides a block with until a script or a breakpoint shows it
+# (Webflow's hide combo class and its conditional visibility, Bootstrap,
+# Tailwind).
+_HIDDEN_CLASSES = frozenset({"hide", "hidden", "w-condition-invisible"})
+# A responsive display class shows a block the base class hides
+# (Tailwind's "hidden md:block").
+_SHOWN_AT_BREAKPOINT = re.compile(
+    r"^[a-z0-9-]+:(?:block|flex|grid|inline|inline-block|inline-flex|table|contents)$"
+)
+_HIDDEN_STYLE = re.compile(
+    r"(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\s*(?:!important\s*)?(?:;|$)",
+    re.IGNORECASE,
+)
+
+
+def _is_hidden(element: lxml.etree._Element) -> bool:
+    """The page hides the element: a hidden attribute, aria-hidden="true",
+    an inline display:none or visibility:hidden, or a hide class."""
+    if element.get("hidden") is not None:
+        return True
+    if (element.get("aria-hidden") or "").strip().lower() == "true":
+        return True
+    if _HIDDEN_STYLE.search(element.get("style") or ""):
+        return True
+    classes = (element.get("class") or "").split()
+    return any(name.lower() in _HIDDEN_CLASSES for name in classes) and not any(
+        _SHOWN_AT_BREAKPOINT.match(name.lower()) for name in classes
+    )
+
+
+def _streamed(element: lxml.etree._Element) -> bool:
+    """A segment of a React-streamed page, or the hidden table holding one:
+    _reassemble_streamed_segments owns them."""
+    if _STREAMED_ID.match(element.get("id") or ""):
+        return True
+    return element.tag == "table" and any(
+        _STREAMED_ID.match(child.get("id") or "")
+        for child in element
+        if isinstance(child.tag, str)
+    )
+
+
+def _drop_hidden_blocks(document: lxml.etree._Element) -> int:
+    """Remove the blocks the page does not show.
+
+    Every Darktrace blog page carries the full text of the newest post in a
+    "Continue reading" block the page hides (div.contiuned-blog-post-wrap
+    .hide): it held more paragraph text than the article, so _main_article
+    took it for the article and the report got another post's body. A block
+    with a hidden attribute, aria-hidden="true", an inline display:none or
+    visibility:hidden, or a hide class (hide, hidden, w-condition-invisible;
+    not when a responsive class shows it, "hidden md:block") is removed
+    before the main content is chosen. The streamed segments of a React page
+    (_streamed) are left to _reassemble_streamed_segments, and a block
+    holding the page's <h1> is kept: a page hidden until a script reveals it
+    is still the article. Returns the number of blocks removed.
+    """
+    dropped = 0
+    for element in list(document.iter()):
+        if not isinstance(element.tag, str) or element.tag in ("html", "body"):
+            continue
+        if element.getparent() is None or not _attached(element, document):
+            continue
+        if not _is_hidden(element) or _streamed(element):
+            continue
+        if any(True for _ in element.iter("h1")):
+            continue
+        _remove_keeping_tail(element)
+        dropped += 1
+    return dropped
+
+
+def _attached(element: lxml.etree._Element, document: lxml.etree._Element) -> bool:
+    """The element is still in the document: lxml keeps a removed element on
+    its document, so getroottree() does not tell."""
+    if element is document:
+        return True
+    root = element
+    for root in element.iterancestors():
+        pass
+    return root is document
+
+
 # Classes of text only screen readers get (Bootstrap, WordPress, Tailwind).
 _SCREEN_READER_CLASSES = frozenset(
     {"visually-hidden", "sr-only", "screen-reader-text", "screen-reader-only"}
@@ -3222,12 +3305,18 @@ def _drop_outer_promotions(document: lxml.etree._Element, url: str) -> int:
     for element in list(document.iter(*_PROMOTION_TAGS, "a")):
         if element in inside or element in protected:
             continue
-        if element.getroottree().getroot() is not document:
+        # A banner of a run already removed with an earlier one of its slider
+        # is no longer in the document (drop_tree of it raised).
+        if not _attached(element, document):
             continue
         if element.tag == "a":
             if _wrapped_promotion(element, url):
                 for slot in _banner_run(element, url):
-                    if slot not in inside and slot not in protected:
+                    if (
+                        slot not in inside
+                        and slot not in protected
+                        and _attached(slot, document)
+                    ):
                         slot.drop_tree()
                         dropped += 1
             continue
@@ -3636,6 +3725,11 @@ def _prepare(html: str, url: str = "") -> str:
       "Continue reading" section: title, author, date and a one-line
       excerpt each): trafilatura kept the excerpts as the article's last
       paragraphs. Removed when the page's URL is known (_drop_post_cards).
+    - Blocks the page hides (a hidden attribute, aria-hidden, an inline
+      display:none or visibility:hidden, a hide class): Darktrace's hidden
+      "Continue reading" block holds another post whole and was taken for
+      the article. Removed right after the streamed segments are in place
+      (_drop_hidden_blocks).
     - Text for screen readers only (visually-hidden, sr-only): an icon
       link's label ("LinkedIn", "Menu") became a bare paragraph. Removed
       first (_drop_screen_reader_text).
@@ -3724,6 +3818,9 @@ def _prepare(html: str, url: str = "") -> str:
     streamed = _reassemble_streamed_segments(document)
     if streamed:
         LOGGER.debug("Put %d streamed segment(s) in place", streamed)
+    invisible = _drop_hidden_blocks(document)
+    if invisible:
+        LOGGER.debug("Dropped %d block(s) the page hides", invisible)
     highlights = _apply_highlight_markers(document)
     if highlights:
         LOGGER.debug("Turned %d '##term##' highlight(s) into code", highlights)
@@ -3758,6 +3855,7 @@ def _prepare(html: str, url: str = "") -> str:
         _join_sibling_blocks(document)
         or bool(dropped)
         or bool(hidden)
+        or bool(invisible)
         or bool(streamed)
         or bool(unfolded)
         or bool(anchors)
