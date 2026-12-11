@@ -3,7 +3,6 @@ opencti:
   token: 'ChangeMe'
 
 connector:
-  type: 'EXTERNAL_IMPORT'
   id: 'ChangeMe'
   name: 'OpenCTI Stream' # optional (default: 'OpenCTI Stream')
   scope: 'opencti-stream' # required
