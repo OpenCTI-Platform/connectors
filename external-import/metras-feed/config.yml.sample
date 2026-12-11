@@ -3,19 +3,19 @@ opencti:
   token: 'ChangeMe'
 
 connector:
-  id: 'ChangeMe'  # UUIDv4
-  name: 'Metras-Feed'
-  scope: 'Metras'
-  log_level: 'error'
-  duration_period: 'PT1H'  # ISO-8601: poll interval
+  id: 'ChangeMe'
+  #name: 'Metras-Feed' # Optional (default: 'Metras-Feed')
+  #scope: 'Metras' # Optional (default: ['Metras'])
+  #log_level: 'error' # Optional (default: 'error')
+  #duration_period: 'PT1H' # Optional (default: 'PT1H'), ISO-8601 interval between two runs
 
 metras:
-  api_base_url: 'https://api.metras.sa/api'
+  #api_base_url: 'https://api.metras.sa/api' # Optional (default: 'https://api.metras.sa/api')
   api_key: 'ChangeMe'
-  verify_ssl: true
-  import_alerts: true
-  import_binaries: true
-  import_endpoints: true
-  binary_malicious_only: true   # only banned/unsigned binaries
-  page_size: 50
-  tlp_level: 'amber'
+  #verify_ssl: true # Optional (default: true)
+  #import_alerts: true # Optional (default: true)
+  #import_binaries: true # Optional (default: true)
+  #import_endpoints: true # Optional (default: true)
+  #binary_malicious_only: true # Optional (default: true), only banned/unsigned binaries
+  #page_size: 50 # Optional (default: 50)
+  #tlp_level: 'amber' # Optional (default: 'amber'), available values: 'clear', 'white', 'green', 'amber', 'amber+strict', 'red'
