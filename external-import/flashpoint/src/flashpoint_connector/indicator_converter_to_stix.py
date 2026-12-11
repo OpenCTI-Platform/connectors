@@ -69,6 +69,7 @@ class IndicatorConverterToStix:
         min_verdict: Verdict | None = None,
         keep_no_verdict: bool = False,
         max_age: timedelta | None = None,
+        require_attribution: bool = False,
     ):
         """Initialize converter dependencies and default marking.
 
@@ -90,6 +91,8 @@ class IndicatorConverterToStix:
                 `min_verdict` is set.
             max_age: Skip indicators last seen longer ago than this duration.
                 No indicator is skipped for its age when it is `None`.
+            require_attribution: Whether to skip indicators not attributed to
+                an actor or a malware.
         """
         self.helper = helper
         self.import_extracted_config_domains_urls = import_extracted_config_domains_urls
@@ -99,6 +102,7 @@ class IndicatorConverterToStix:
             min_verdict=min_verdict,
             keep_no_verdict=keep_no_verdict,
             max_age=max_age,
+            require_attribution=require_attribution,
         )
         self._skipped_indicators: Counter[str] = Counter()
         self.import_related_iocs = import_related_iocs

@@ -64,6 +64,7 @@ These settings reduce the volume of indicators imported from the Technical Intel
 - When `FLASHPOINT_INDICATOR_IMPORT_RELATED_IOCS` is `false`, no indicator, observable or `related-to` relationship is created for related IoCs.
 - `FLASHPOINT_INDICATOR_MIN_VERDICT`: an unknown verdict counts as no verdict. `extracted_config` indicators are never skipped for their verdict, because Flashpoint gives them all `informational`: use `FLASHPOINT_INDICATOR_EXCLUDE_TYPES` to skip them.
 - `FLASHPOINT_INDICATOR_MAX_AGE` must be a positive duration. The age is computed at the time of the run.
+- `FLASHPOINT_INDICATOR_REQUIRE_ATTRIBUTION`: a tag without a name (`malware:` or `actor:` alone) does not count.
 
 ## Deployment
 

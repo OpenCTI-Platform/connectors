@@ -25,6 +25,7 @@ def _build_config():
     config.flashpoint.indicator_min_verdict = None
     config.flashpoint.indicator_keep_no_verdict = False
     config.flashpoint.indicator_max_age = None
+    config.flashpoint.indicator_require_attribution = False
     config.connector.duration_period.total_seconds.return_value = 3600
     return config
 
@@ -350,6 +351,7 @@ def test_connector_passes_filter_settings_to_indicator_converter():
     config.flashpoint.indicator_min_verdict = "malicious"
     config.flashpoint.indicator_keep_no_verdict = True
     config.flashpoint.indicator_max_age = timedelta(days=90)
+    config.flashpoint.indicator_require_attribution = True
     connector = _build_connector(config=config)
 
     indicator_filter = connector.indicator_converter_to_stix.indicator_filter
@@ -357,6 +359,7 @@ def test_connector_passes_filter_settings_to_indicator_converter():
     assert indicator_filter.min_verdict == "malicious"
     assert indicator_filter.keep_no_verdict is True
     assert indicator_filter.max_age == timedelta(days=90)
+    assert indicator_filter.require_attribution is True
 
 
 def test_import_indicators_logs_skipped_indicators():

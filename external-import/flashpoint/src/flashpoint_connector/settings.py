@@ -205,6 +205,14 @@ class FlashpointConfig(BaseConfigModel):
         ),
         default=None,
     )
+    indicator_require_attribution: bool = Field(
+        description=(
+            "Whether to keep only indicators with at least one 'malware:' or "
+            "'actor:' tag on their sightings, i.e. attributed to a malware "
+            "family or a threat actor."
+        ),
+        default=False,
+    )
 
     interval: int | None = DeprecatedField(
         deprecated="Use 'CONNECTOR_DURATION_PERIOD' in the 'connector' section instead.",

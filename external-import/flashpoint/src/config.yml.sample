@@ -33,6 +33,7 @@ flashpoint:
   #indicator_min_verdict: 'suspicious' # see README
   indicator_keep_no_verdict: false
   #indicator_max_age: 'P90D' # see README
+  indicator_require_attribution: false
   import_extracted_config_domains_urls: false # may create false positives, see README
   import_indicator_attack_patterns: true
   import_alerts: true

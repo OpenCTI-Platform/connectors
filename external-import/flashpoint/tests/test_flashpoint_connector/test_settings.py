@@ -41,6 +41,7 @@ def fake_settings_dict() -> dict[str, dict[str, Any]]:
             "indicator_min_verdict": "Suspicious",
             "indicator_keep_no_verdict": True,
             "indicator_max_age": "P90D",
+            "indicator_require_attribution": True,
         },
     }
 
@@ -90,6 +91,7 @@ def test_settings_should_accept_valid_input():
     assert settings.flashpoint.indicator_min_verdict == "suspicious"
     assert settings.flashpoint.indicator_keep_no_verdict is True
     assert settings.flashpoint.indicator_max_age == timedelta(days=90)
+    assert settings.flashpoint.indicator_require_attribution is True
 
 
 def test_settings_should_apply_defaults():
@@ -123,6 +125,7 @@ def test_settings_should_apply_defaults():
     assert settings.flashpoint.indicator_min_verdict is None
     assert settings.flashpoint.indicator_keep_no_verdict is False
     assert settings.flashpoint.indicator_max_age is None
+    assert settings.flashpoint.indicator_require_attribution is False
 
 
 @pytest.mark.parametrize(

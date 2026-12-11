@@ -33,6 +33,7 @@ def _build_converter(
     min_verdict: str | None = None,
     keep_no_verdict: bool = False,
     max_age: timedelta | None = None,
+    require_attribution: bool = False,
 ) -> IndicatorConverterToStix:
     helper = Mock()
     helper.connector_logger = Mock()
@@ -45,6 +46,7 @@ def _build_converter(
         min_verdict=min_verdict,
         keep_no_verdict=keep_no_verdict,
         max_age=max_age,
+        require_attribution=require_attribution,
     )
 
 
@@ -1774,3 +1776,11 @@ def test_convert_indicator_to_stix_skips_and_counts_indicators_too_old():
 
     assert converter.convert_indicator_to_stix(indicator) == []
     assert converter.pop_skipped_indicators() == {"too_old": 1}
+
+
+def test_convert_indicator_to_stix_skips_and_counts_indicators_without_attribution():
+    converter = _build_converter(require_attribution=True)
+    indicator = _build_mitre_indicator(tags=["source:osint"])
+
+    assert converter.convert_indicator_to_stix(indicator) == []
+    assert converter.pop_skipped_indicators() == {"no_attribution": 1}
