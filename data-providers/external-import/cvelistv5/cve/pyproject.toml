@@ -13,6 +13,7 @@ dev = [
     "pytest>=8,<9",
     "mypy>=1.15.0,<2",
     "python-dotenv>=1.0,<2",
+    "stix2-validator>=3.2,<4",
 ]
 
 [tool.uv.sources]

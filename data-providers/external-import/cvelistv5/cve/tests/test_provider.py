@@ -2,7 +2,6 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from stix2 import Bundle
 from pydantic import ValidationError
 
 from cvelistv5_cve import client as client_module
@@ -204,14 +203,11 @@ def test_from_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     assert FakeRepo.clones[0][1] == tmp_path / "clone"
 
 
-def test_object_creators_are_not_implemented() -> None:
-    with pytest.raises(NotImplementedError):
-        provider(FakeGit()).get_object_creators()
+def test_transform_gives_a_bundle() -> None:
+    from cvelistv5_cve.models import CveRecord
 
-
-def test_add_relationships_is_not_implemented() -> None:
-    with pytest.raises(NotImplementedError):
-        provider(FakeGit()).add_relationships(None, Bundle())  # type: ignore[arg-type]
+    bundle = provider(FakeGit()).transform(CveRecord.model_validate(record()))
+    assert [obj["type"] for obj in bundle["objects"]] == ["vulnerability"]
 
 
 def test_name_names_the_source_and_the_stream() -> None:

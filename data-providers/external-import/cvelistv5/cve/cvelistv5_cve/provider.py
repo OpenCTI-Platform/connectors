@@ -31,6 +31,15 @@ from stix2.v21.base import _STIXBase21
 from cvelistv5_cve.client import Cvelistv5CveClient, parse_record_path
 from cvelistv5_cve.models import CveRecord
 from cvelistv5_cve.settings import Cvelistv5CveSettings
+from cvelistv5_cve.transform import (
+    IdentitiesCreator,
+    NotesCreator,
+    SoftwareCreator,
+    VulnerabilityCreator,
+    link_notes_to_vulnerability,
+    link_software_to_identity,
+    link_software_to_vulnerability,
+)
 
 POLL_OVERLAP = timedelta(minutes=5)
 DEFAULT_LOOKBACK = timedelta(days=30)
@@ -103,7 +112,14 @@ class Cvelistv5CveDataProvider(StixDataProvider[CveRecord, Cvelistv5CveSettings]
         return "cvelistV5 CVE records"
 
     def get_object_creators(self) -> list[StixObjectCreator[CveRecord, _STIXBase21]]:
-        raise NotImplementedError("The STIX transform of cvelistV5 CVE records is not written yet")
+        return [VulnerabilityCreator(), IdentitiesCreator(), SoftwareCreator(), NotesCreator()]
 
     def add_relationships(self, data: CveRecord, bundle: Bundle) -> Bundle:
-        raise NotImplementedError("The STIX transform of cvelistV5 CVE records is not written yet")
+        relationships = [
+            *link_software_to_vulnerability(data, bundle),
+            *link_software_to_identity(data, bundle),
+        ]
+        notes = link_notes_to_vulnerability(data, bundle)  # replace the creator's notes
+        replaced = {note["id"] for note in notes}
+        objects = [obj for obj in bundle.get("objects", []) if obj["id"] not in replaced]
+        return Bundle(objects=[*objects, *notes, *relationships])
