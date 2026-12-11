@@ -89,25 +89,25 @@ docker compose up -d
 
 ### Manual Deployment
 
-Create a _config.yml_ file based on the provided _config.yml.sample_, **or** a _.env_ file based on _.env.sample_.
+At the connector root, create a _config.yml_ file based on the provided _config.yml.sample_, **or** a _.env_ file based on _.env.sample_.
 
 Replace the configuration variables (especially the "ChangeMe" variables) with the appropriate configurations for your environment.
 
-Install the required Python dependencies (preferably in a virtual environment):
+Install the required Python dependencies from the `src` directory (preferably in a virtual environment):
 
 ```shell
 pip install -r requirements.txt
 ```
 
-Then, start the connector from the /src directory:
+Then, start the connector from the `src` directory:
 
 ```shell
-python flashpoint.py
+python main.py
 ```
 
 ## Usage
 
-After installation, the connector requires minimal interaction and should update automatically at a regular interval specified in your _docker-compose.yml_ or _config.yml/.env_ under `FLASHPOINT_DURATION_PERIOD`.
+After installation, the connector requires minimal interaction and should update automatically at a regular interval specified in your _docker-compose.yml_ or _config.yml/.env_ under `CONNECTOR_DURATION_PERIOD` (`connector.duration_period` in _config.yml_).
 
 To force an immediate download of a new batch of entities, navigate to:
 

@@ -95,9 +95,12 @@ class FlashpointConnector:
             self.helper.send_stix2_bundle(
                 serialized_bundle,
                 work_id=work_id,
+                cleanup_inconsistent_bundle=True,
             )
         except Exception as ex:
-            self.helper.log_error(f"An error occurred while sending STIX bundle: {ex}")
+            self.helper.connector_logger.error(
+                "An error occurred while sending STIX bundle", meta={"error": str(ex)}
+            )
 
     def _import_reports(self, start_date: datetime) -> None:
         """
@@ -166,7 +169,9 @@ class FlashpointConnector:
                         result
                     )
                     bundle = self.helper.stix2_create_bundle(stix_objects)
-                    self.helper.send_stix2_bundle(bundle, work_id=work_id)
+                    self.helper.send_stix2_bundle(
+                        bundle, work_id=work_id, cleanup_inconsistent_bundle=True
+                    )
                 except Exception as err:
                     message = f"An error occurred while converting document.id: {str(result.get('id', ''))}, error: {err}"
                     self.helper.connector_logger.error(message)
@@ -285,7 +290,10 @@ class FlashpointConnector:
                     )
                     self._set_state(current_state)
             except Exception as e:
-                self.helper.log_error(str(e))
+                self.helper.connector_logger.error(
+                    "An error occurred while importing indicators",
+                    meta={"error": str(e)},
+                )
 
             skipped_indicators = (
                 self.indicator_converter_to_stix.pop_skipped_indicators()
@@ -356,8 +364,9 @@ class FlashpointConnector:
             try:
                 # common useful alert information
                 if alert.get("source", None) is None:
-                    self.helper.log_warning(
-                        "Invalid alert data format, alert doesn't contains a 'source' field, skipping it"
+                    self.helper.connector_logger.warning(
+                        "Alert without a 'source' field, skipping it",
+                        meta={"alert_id": alert.get("id")},
                     )
                     continue
 
@@ -454,8 +463,12 @@ class FlashpointConnector:
                         )
 
                     else:
-                        self.helper.log_warning(
-                            f"Unable to process alert data source format: {alert.get('source')}, skipping it"
+                        self.helper.connector_logger.warning(
+                            "Unknown alert source, skipping it",
+                            meta={
+                                "alert_id": alert.get("id"),
+                                "source": alert.get("source"),
+                            },
                         )
                         continue
 
@@ -507,6 +520,7 @@ class FlashpointConnector:
                     bundles_sent = self.helper.send_stix2_bundle(
                         bundle=bundle,
                         work_id=work_id,
+                        cleanup_inconsistent_bundle=True,
                     )
 
                     self.helper.connector_logger.info(

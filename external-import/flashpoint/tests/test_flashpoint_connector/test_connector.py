@@ -35,8 +35,6 @@ def _build_helper():
     helper.connect_id = "test-connector-id"
     helper.connect_name = "Flashpoint"
     helper.connector_logger = Mock()
-    helper.log_error = Mock()
-    helper.log_warning = Mock()
     helper.get_state.return_value = {}
     helper.set_state = Mock()
     helper.force_ping = Mock()
@@ -135,7 +133,7 @@ def test_send_bundle_success():
     connector = _build_connector(helper=helper)
     connector._send_bundle("work-1", '{"type":"bundle"}')
     helper.send_stix2_bundle.assert_called_once_with(
-        '{"type":"bundle"}', work_id="work-1"
+        '{"type":"bundle"}', work_id="work-1", cleanup_inconsistent_bundle=True
     )
 
 
@@ -144,7 +142,9 @@ def test_send_bundle_handles_exception():
     helper.send_stix2_bundle.side_effect = RuntimeError("send failed")
     connector = _build_connector(helper=helper)
     connector._send_bundle("work-1", '{"type":"bundle"}')
-    helper.log_error.assert_called_once()
+    helper.connector_logger.error.assert_called_once_with(
+        "An error occurred while sending STIX bundle", meta={"error": "send failed"}
+    )
 
 
 # --- _import_reports ---
@@ -316,7 +316,9 @@ def test_import_indicators_page_error():
 
     connector._import_indicators(datetime(2026, 1, 1, tzinfo=timezone.utc))
 
-    helper.log_error.assert_called()
+    helper.connector_logger.error.assert_called_once_with(
+        "An error occurred while importing indicators", meta={"error": "API error"}
+    )
 
 
 def test_import_indicators_per_page_state_update():
@@ -615,7 +617,10 @@ def test_import_alerts_unknown_source_skipped():
 
     connector._import_alerts(datetime(2026, 1, 1, tzinfo=timezone.utc))
 
-    helper.log_warning.assert_called()
+    helper.connector_logger.warning.assert_called_once_with(
+        "Unknown alert source, skipping it",
+        meta={"alert_id": "alert-4", "source": "unknown_source"},
+    )
 
 
 def test_import_alerts_no_source_skipped():
@@ -625,7 +630,9 @@ def test_import_alerts_no_source_skipped():
 
     connector._import_alerts(datetime(2026, 1, 1, tzinfo=timezone.utc))
 
-    helper.log_warning.assert_called()
+    helper.connector_logger.warning.assert_called_once_with(
+        "Alert without a 'source' field, skipping it", meta={"alert_id": "alert-5"}
+    )
 
 
 def test_import_alerts_fetch_error():
