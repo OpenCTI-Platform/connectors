@@ -277,7 +277,7 @@ keep a date, write the risk in `open_questions`.
   pages, duplicate ids, empty page stops, error on a later page raises, next
   cursor with a frozen clock, first run with and without start date; extract
   known id, unknown id raises, optional enrichment denied, other enrichment
-  error raises, invalid record raises; `get_settings_type` returns the settings class with no environment set, next to `from_settings`; `name` names the source
+  error raises, invalid record raises; `get_settings_type` returns the settings class with no environment set, next to `from_settings`; the entry point `<connector>-<stream>` of `stix_data_providers` loads the provider class (`importlib.metadata`, no network, no environment variable); `name` names the source
   and the stream; `get_object_creators` and `add_relationships` raise `NotImplementedError`.
 - **Integration tests** (marker `integration`), exactly two, sharing one poll
   in a module-scoped fixture:
