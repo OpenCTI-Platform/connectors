@@ -3,14 +3,18 @@ from typing import Literal, Optional
 
 from connectors_sdk import (
     BaseConfigModel,
-    BaseConnectorSettings,
     BaseExternalImportConnectorConfig,
+    BaseExternalImportConnectorSettings,
     ListFromString,
 )
 from pydantic import Field, HttpUrl, SecretStr
 
 
 class ExternalImportConnectorConfig(BaseExternalImportConnectorConfig):
+    id: str = Field(
+        description="A UUID v4 to identify the connector in OpenCTI.",
+        default="251e8030-7462-4161-8ec7-0c0e77b6aa6b",
+    )
     name: str = Field(
         description="The name of the connector.",
         default="GreedyBear",
@@ -135,7 +139,7 @@ class GreedyBearConfig(BaseConfigModel):
     )
 
 
-class ConnectorSettings(BaseConnectorSettings):
+class ConnectorSettings(BaseExternalImportConnectorSettings):
     """
     Root settings model.
     Section name 'greedybear' maps to env prefix GREEDYBEAR_

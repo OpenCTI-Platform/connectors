@@ -14,9 +14,6 @@ The GreedyBear connector imports honeypot threat intelligence from a [GreedyBear
   - [Installation](#installation)
     - [Requirements](#requirements)
   - [Configuration variables](#configuration-variables)
-    - [OpenCTI environment variables](#opencti-environment-variables)
-    - [Base connector environment variables](#base-connector-environment-variables)
-    - [Connector extra parameters environment variables](#connector-extra-parameters-environment-variables)
   - [Deployment](#deployment)
     - [Docker Deployment](#docker-deployment)
     - [Manual Deployment](#manual-deployment)
@@ -41,46 +38,9 @@ An API key is optional. Without one the connector reads the public standard feed
 
 ## Configuration variables
 
-There are a number of configuration options, which are set either in `docker-compose.yml` (for Docker) or in `config.yml` (for manual deployment).
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-### OpenCTI environment variables
-
-| Parameter     | config.yml | Docker environment variable | Mandatory | Description                                          |
-|---------------|------------|-----------------------------|-----------|------------------------------------------------------|
-| OpenCTI URL   | url        | `OPENCTI_URL`               | Yes       | The URL of the OpenCTI platform.                     |
-| OpenCTI Token | token      | `OPENCTI_TOKEN`             | Yes       | The default admin token set in the OpenCTI platform. |
-
-### Base connector environment variables
-
-| Parameter       | config.yml      | Docker environment variable | Default    | Mandatory | Description                                                                |
-|-----------------|-----------------|-----------------------------|------------|-----------|----------------------------------------------------------------------------|
-| Connector ID    | id              | `CONNECTOR_ID`              |            | Yes       | A unique `UUIDv4` identifier for this connector instance.                  |
-| Connector Name  | name            | `CONNECTOR_NAME`            | GreedyBear | No        | Name of the connector.                                                     |
-| Connector Scope | scope           | `CONNECTOR_SCOPE`           | IPv4-Addr,IPv6-Addr,Domain-Name,Autonomous-System,Location,Infrastructure | No | The scope of data the connector imports. |
-| Log Level       | log_level       | `CONNECTOR_LOG_LEVEL`       | error      | No        | Determines the verbosity of the logs: `debug`, `info`, `warn`, or `error`.|
-| Duration Period | duration_period | `CONNECTOR_DURATION_PERIOD` | PT6H       | No        | Interval between two runs, as an ISO 8601 duration (for example `PT6H`).   |
-
-### Connector extra parameters environment variables
-
-| Parameter              | config.yml             | Docker environment variable         | Default           | Mandatory | Description                                                                          |
-|------------------------|------------------------|-------------------------------------|-------------------|-----------|--------------------------------------------------------------------------------------|
-| API base URL           | api_base_url           | `GREEDYBEAR_API_BASE_URL`           |                   | Yes       | Base URL of your GreedyBear instance.                                                |
-| API key                | api_key                | `GREEDYBEAR_API_KEY`                |                   | No        | DRF token for the authenticated feeds. Omit to use only the public standard feed.    |
-| TLP level              | tlp_level              | `GREEDYBEAR_TLP_LEVEL`              | green             | No        | TLP marking for imported entities (`clear`, `white`, `green`, `amber`, `amber+strict`, `red`). |
-| Operator name          | operator_name          | `GREEDYBEAR_OPERATOR_NAME`          | Honeypot Operator | No        | Organization shown as the author of the imported data.                               |
-| Operator description   | operator_description   | `GREEDYBEAR_OPERATOR_DESCRIPTION`   |                   | No        | Description of the honeypot operator.                                                |
-| Operator URL           | operator_url           | `GREEDYBEAR_OPERATOR_URL`           |                   | No        | URL of the honeypot operator.                                                        |
-| Feed type              | feed_type              | `GREEDYBEAR_FEED_TYPE`              | all               | No        | Honeypot feed filter (`all` or a comma-separated list of honeypot names).            |
-| Attack type            | attack_type            | `GREEDYBEAR_ATTACK_TYPE`            | all               | No        | Attack type filter (`all`, `scanner`, `payload_request`).                            |
-| IoC type               | ioc_type               | `GREEDYBEAR_IOC_TYPE`              | all               | No        | IoC type filter (`all`, `ip`, `domain`).                                             |
-| Prioritize             | prioritize             | `GREEDYBEAR_PRIORITIZE`            | recent            | No        | Standard feed ordering, used only as a fallback (`recent`, `persistent`, `likely_to_recur`, `most_expected_hits`). |
-| Include mass scanners  | include_mass_scanners  | `GREEDYBEAR_INCLUDE_MASS_SCANNERS` | false             | No        | Include indicators flagged as mass scanners.                                         |
-| Include Tor exit nodes | include_tor_exit_nodes | `GREEDYBEAR_INCLUDE_TOR_EXIT_NODES`| true              | No        | Include indicators flagged as Tor exit nodes.                                        |
-| Max age                | max_age                | `GREEDYBEAR_MAX_AGE`               | 3                 | No        | Maximum age of entries in days (advanced feed).                                      |
-| Feed size              | feed_size              | `GREEDYBEAR_FEED_SIZE`             | 5000              | No        | Maximum number of indicators per run.                                                |
-| Min score              | min_score              | `GREEDYBEAR_MIN_SCORE`             |                   | No        | Minimum recurrence probability between 0.0 and 1.0. No filter when unset.            |
-| Create indicators      | create_indicators      | `GREEDYBEAR_CREATE_INDICATORS`     | true              | No        | Create a STIX Indicator for every observable.                                        |
-| Deep enrich            | deep_enrich            | `GREEDYBEAR_DEEP_ENRICH`           | false             | No        | Run a per-indicator enrichment call to add the destination ports, the days-seen count and FireHOL categories. Adds one API call per indicator. |
+The settings are read from environment variables (`docker-compose.yml`) or from a `config.yml` file (manual deployment). `GREEDYBEAR_API_BASE_URL` is the only connector-specific required value; `GREEDYBEAR_API_KEY` is optional and enables the authenticated feeds.
 
 ## Deployment
 
