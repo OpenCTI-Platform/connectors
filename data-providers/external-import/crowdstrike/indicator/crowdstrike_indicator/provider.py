@@ -102,6 +102,10 @@ class CrowdStrikeIndicatorsDataProvider(
         self._actors_by_name: dict[str, dict[str, Any] | None] = {}
 
     @classmethod
+    def get_settings_type(cls) -> type[CrowdStrikeIndicatorsSettings]:
+        return CrowdStrikeIndicatorsSettings
+
+    @classmethod
     def from_settings(cls, config: CrowdStrikeIndicatorsSettings) -> Self:
         client = CrowdStrikeIndicatorsClient.connect(
             client_id=config.client_id.get_secret_value(),
