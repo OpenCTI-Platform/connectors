@@ -1,5 +1,6 @@
 """MITRE ATLAS connector module."""
 
+import json
 import ssl
 import sys
 import time
@@ -48,6 +49,25 @@ class MitreAtlas:
             self.helper.log_error(f"Error retrieving url {url}: {urllib_error}")
         return None
 
+    @staticmethod
+    def prefer_atlas_ids(serialized_bundle: str) -> str:
+        """
+        Set `x_mitre_id` from the `mitre-atlas` external reference.
+
+        Some ATLAS objects also carry a `mitre-attack` reference. pycti takes the
+        last `mitre-*` reference as `x_mitre_id`, which would give them the
+        ATT&CK id and merge them into ATT&CK objects.
+        """
+        bundle = json.loads(serialized_bundle)
+        for obj in bundle.get("objects", []):
+            if obj.get("type") not in ("attack-pattern", "course-of-action"):
+                continue
+            for ref in obj.get("external_references", []):
+                if ref.get("source_name") == "mitre-atlas" and ref.get("external_id"):
+                    obj["x_mitre_id"] = ref["external_id"]
+                    break
+        return json.dumps(bundle)
+
     def process_data(self):
         try:
             timestamp = int(time.time())
@@ -74,7 +94,8 @@ class MitreAtlas:
                 and len(self.mitre_atlas_file_url) > 0
             ):
                 atlas_data = self.retrieve_data(self.mitre_atlas_file_url)
-                self.send_bundle(work_id, atlas_data)
+                if atlas_data:
+                    self.send_bundle(work_id, self.prefer_atlas_ids(atlas_data))
             message = "Connector successfully run, storing last_run as " + str(
                 timestamp
             )

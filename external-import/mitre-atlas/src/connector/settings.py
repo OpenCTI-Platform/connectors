@@ -29,8 +29,12 @@ class ExternalImportConnectorConfig(BaseExternalImportConnectorConfig):
         default=[
             "identity",
             "attack-pattern",
+            "campaign",
             "course-of-action",
+            "intrusion-set",
+            "malware",
             "relationship",
+            "tool",
             "x-mitre-collection",
             "x-mitre-matrix",
             "x-mitre-tactic",
@@ -49,7 +53,7 @@ class MitreAtlasConfig(BaseConfigModel):
 
     url: str = Field(
         description="The URL of the MITRE ATLAS file to import.",
-        default="https://raw.githubusercontent.com/mitre-atlas/atlas-navigator-data/main/dist/stix-atlas.json",
+        default="https://github.com/mitre-atlas/atlas-data/releases/latest/download/stix-atlas.json",
     )
 
 
