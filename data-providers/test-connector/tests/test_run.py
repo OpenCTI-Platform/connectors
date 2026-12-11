@@ -1,0 +1,89 @@
+from collections.abc import Callable
+from datetime import UTC, datetime
+
+import pytest
+from stix2 import Bundle
+
+from test_connector.run import run
+from tests.fakes import FakeProvider
+
+SINCE = datetime(2026, 12, 1, tzinfo=UTC)
+
+
+def names(bundles: list[Bundle]) -> list[str]:
+    return [bundle.objects[0]["name"] for bundle in bundles]
+
+
+def collect() -> tuple[list[Bundle], Callable[[Bundle], None]]:
+    bundles: list[Bundle] = []
+
+    def sink(bundle: Bundle) -> None:
+        bundles.append(bundle)
+
+    return bundles, sink
+
+
+def test_every_id_is_extracted_transformed_and_handed_over_in_order() -> None:
+    bundles, sink = collect()
+    provider = FakeProvider(ids=["a", "b", "c"])
+
+    result = run(provider, SINCE, sink)
+
+    assert names(bundles) == ["Fake a", "Fake b", "Fake c"]
+    assert (result.polled, result.written, result.failed, result.exit_code) == (3, 3, 0, 0)
+    assert provider.cursors == [SINCE]
+
+
+def test_failing_extract_is_logged_with_its_id_and_the_run_goes_on(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    bundles, sink = collect()
+    provider = FakeProvider(ids=["a", "b", "c"], failing_extract=frozenset({"b"}))
+
+    result = run(provider, SINCE, sink)
+
+    assert names(bundles) == ["Fake a", "Fake c"]
+    assert (result.written, result.failed, result.exit_code) == (2, 1, 1)
+    assert "Element b failed" in caplog.text
+
+
+def test_failing_transform_is_handled_as_a_failed_id(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    bundles, sink = collect()
+    provider = FakeProvider(ids=["a", "b", "c"], failing_transform=frozenset({"b"}))
+
+    result = run(provider, SINCE, sink)
+
+    assert names(bundles) == ["Fake a", "Fake c"]
+    assert (result.written, result.failed) == (2, 1)
+    assert "Element b failed" in caplog.text
+
+
+def test_limit_stops_after_that_many_ids() -> None:
+    bundles, sink = collect()
+    provider = FakeProvider(ids=["a", "b", "c", "d", "e"])
+
+    result = run(provider, SINCE, sink, limit=2)
+
+    assert provider.extracted == ["a", "b"]
+    assert names(bundles) == ["Fake a", "Fake b"]
+    assert (result.polled, result.written, result.exit_code) == (5, 2, 0)
+
+
+def test_empty_poll_hands_over_nothing() -> None:
+    bundles, sink = collect()
+
+    result = run(FakeProvider(ids=[]), SINCE, sink)
+
+    assert bundles == []
+    assert (result.polled, result.written, result.failed, result.exit_code) == (0, 0, 0, 0)
+
+
+def test_failing_poll_raises_and_hands_over_nothing() -> None:
+    bundles, sink = collect()
+
+    with pytest.raises(RuntimeError, match="poll failed"):
+        run(FakeProvider(ids=["a"], fail_poll=True), SINCE, sink)
+
+    assert bundles == []
