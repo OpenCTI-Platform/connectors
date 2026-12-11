@@ -148,6 +148,18 @@ def test_live_stream_recover_reaches_the_helper(recover, expected):
             "cyble_vision_writeback.import_user_ids",
             id="empty_list_import_user_ids",
         ),
+        pytest.param(
+            {
+                "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+                "connector": {"live_stream_id": "stream-id"},
+                "cyble_vision_writeback": {
+                    "api_token": "test-api-token",
+                    "import_user_ids": 123,
+                },
+            },
+            "cyble_vision_writeback.import_user_ids",
+            id="non_string_import_user_ids",
+        ),
     ],
 )
 def test_settings_should_raise_when_invalid_input(settings_dict, field_name):
