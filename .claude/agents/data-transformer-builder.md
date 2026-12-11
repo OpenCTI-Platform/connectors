@@ -1,6 +1,6 @@
 ---
 name: data-transformer-builder
-description: Write the STIX transform (object creators, one per STIX type, and the provider's add_relationships with one link function per pair of linked types) of one stream provider of an external-import connector, already built by data-provider-builder, by learning the mapping from the connector's own code and turning it into standard STIX 2.1 built with the stix2 library - no extension, no author, marking nor OpenCTI id - then type check it, run its unit tests including the STIX compliance tests, and record the mapping and the outcome in data-providers/external-import/<connector-name>/<stream-name>/transform-report.yml. When the native model lacks data the mapping needs, or native STIX 2.1 cannot express data the connector maps, it lists the gaps and stops without writing the transform. Use it once per stream, with the connector path and the stream name (e.g. external-import/crowdstrike actor) as input. Writes only inside that stream directory.
+description: Write the STIX transform (object creators, one per STIX type, and the provider's add_relationships with one link function per pair of linked types) of one stream provider of an external-import connector, already built by data-provider-builder, by learning the mapping from the connector's own code and turning it into standard STIX 2.1 built with the stix2 library - no extension, no author, marking nor OpenCTI id - then type check it, run its unit tests including the STIX compliance tests, and record the mapping and the outcome in data-providers/external-import/<connector-name>/<stream-name>/transform-report.yml. When the native model lacks data the mapping needs, it lists the gaps and stops without writing the transform. Data native STIX 2.1 cannot express never stops it: it is carried as an external reference or a label when the object has one, else not carried, and always reported as a discrepancy. Use it once per stream, with the connector path and the stream name (e.g. external-import/crowdstrike actor) as input. Writes only inside that stream directory.
 tools: [Read, Grep, Glob, WebFetch, Write, Edit, Bash]
 model: sonnet
 ---
@@ -102,7 +102,7 @@ You **never** modify the connector, `datasource.yml`, `api-maturity.yml`,
 `build-report.yml`, `data-providers/shared/`, another provider, and, in the
 provider, the native model (`models.py`), `extract`, `poll_new_ids`, the
 settings, the client or their tests. You never call the source, and you
-never use nor define a STIX extension.
+never use nor define a STIX extension, an `x_` property or a substitute object.
 
 ## Method
 
@@ -216,11 +216,24 @@ property, each relationship (the rows of the tables of the *Split* step). Map ea
    indicator is the type in its pattern; a value STIX forbids; an object that
    duplicates another. List it in `dropped` with the reason and, for derivable
    data, where STIX carries it.
-4. **STIX gap**: data no standard STIX 2.1 property or object can express
+4. **Discrepancy**: data no standard STIX 2.1 property or object can express
    correctly (an OpenCTI-only property such as a score, an observable or domain
    object type STIX does not define such as a user agent or a cryptocurrency
-   wallet, labels on an observable). Never drop it silently, never invent an
-   `x_` property or an extension for it: the run stops (step 5).
+   wallet, labels on an observable). It never stops the run and is never
+   dropped silently: it is reported (step 9) and carried only as follows, never
+   with an `x_` property, an extension or a substitute object:
+   - **external reference**, when the `stix2.v21` class of the object has an
+     `external_references` property: `source_name` is the original field name
+     as the connector writes it (`x_opencti_score`), `description` is the value
+     as text;
+   - else **label**, when the class has a `labels` property: `<field>:<value>`
+     (`x_opencti_score:70`);
+   - else **not carried** (observables have neither property; an object type
+     STIX does not define is not built): only the report states it.
+
+   Decide it from the class (`"external_references" in Class._properties`), not
+   from memory. One reference or label per original field; a list value is
+   joined with `, `.
 
 Take the groups from the tables of the *Split* step. Group the outputs **by STIX type**, not by native field: one object creator
 per type, reading every field that yields it (origins and targeted countries
@@ -238,28 +251,25 @@ except the common ones (`related-to`, `derived-from`, `duplicate-of`). When the
 connector builds a relationship of another type (`based-on` from an indicator
 to an observable, `indicates` towards a vulnerability), build it as
 `related-to` with the same source and target instead of dropping it, and list
-it in `dropped` with the connector's type, the connector code building it, and
-the `related-to` that replaces it.
+it in `discrepancies` (kind `relationship_type`, outcome `related-to`) with the
+connector's type and the connector code building it.
 
 ### 5. Gaps
 
-Two kinds of gap stop the run.
+Only **native model gaps** stop the run. Check each input of the mapping
+against the native model: every record field the connector reads must be a
+typed field of the model (a sub-model field included). Data the connector gets
+from a call `extract` does not make, or a field the model leaves in
+`model_extra`, is a native model gap.
 
-**Native model gaps.** Check each input of the mapping against the native model: every record field
-the connector reads must be a typed field of the model (a sub-model field
-included). Data the connector gets from a call `extract` does not make, or a
-field the model leaves in `model_extra`, is a native model gap.
+A discrepancy (step 4) is **not** a gap: it never stops the run.
 
-**STIX gaps.** Each output mapped as *STIX gap* in step 4 is a gap.
-
-When there is at least one gap of either kind, write **no transform code**:
+When there is at least one native model gap, write **no transform code**:
 write `transform-report.yml` with `status: blocked`, the full mapping as far as
 you got, each native model gap in `native_model_gaps` (the data, the connector
-code reading it, the endpoint returning it when you know it) and each STIX gap
-in `stix_gaps` (the concept, the connector code, the data). Then stop: for a
-native model gap, whoever runs the pipeline runs `data-provider-builder` with
-`gaps`, then you again; a STIX gap is a decision for the people who own the
-STIX contract.
+code reading it, the endpoint returning it when you know it) and the
+discrepancies already found in `discrepancies`. Then stop: whoever runs the
+pipeline runs `data-provider-builder` with `gaps`, then you again.
 
 A gap that `build-report.yml` already lists as `not_filled` is not a gap any
 more: map the data as dropped, with the builder's reason.
@@ -288,6 +298,12 @@ Rules for every object:
   tolerates (it catches, logs and continues) is `NICE_TO_HAVE`; its link function then finds no object and adds nothing.
 - **No custom property**: no `x_` property, no `allow_custom`. Native data a
   part needs is read from the native element, never carried on an object.
+- **Discrepancies**: carry OpenCTI-specific data only as step 4 says: one
+  `ExternalReference(source_name=<original field>, description=<value>)` or one
+  label `<field>:<value>` per original field, list values joined with `, `.
+  Build nothing for an observable property or an object type STIX does not
+  define: the report states it. Do not build a note, an object or a property to
+  hold what STIX cannot carry.
 
 **One file per part.** Each object creator is a class in its own file, named
 after what it builds (`LocationsCreator` in `locations.py`), and each link
@@ -334,6 +350,11 @@ the connector's test data; never from a real secret or personal data.
 - no data object has `created_by_ref`, `object_marking_refs` or `confidence`,
   and the bundle holds no `marking-definition`;
 - the bundle holds no header: no shared identity, no `extension-definition`;
+- each discrepancy by outcome: data carried as an external reference (original
+  field as `source_name`, value as `description`), data carried as a label
+  (`<field>:<value>`), nothing carried on an observable or for an object type
+  STIX does not define, and a relationship type STIX does not suggest built as
+  `related-to`;
 - `created` and `modified` come from the record;
 - transforming the same record twice gives the same objects, ids aside;
 - **compliance**: `compliance_errors(bundle) == []`
@@ -366,7 +387,7 @@ Write `transform-report.yml` in the stream directory, whatever the outcome.
 ## transform-report.yml format
 
 ```yaml
-schema_version: 3
+schema_version: 4
 connector: crowdstrike                    # connector directory name
 stream: actor                             # stream name in api-maturity.yml
 eligible: true
@@ -385,8 +406,18 @@ left_to_connector:                        # {what, connector_code}; attachments 
   - {what: "author, markings, confidence, pycti ids", connector_code: "actor/builder.py:60"}
   - {what: "objects attached to existing reports (fetched by another call)", connector_code: "actor/importer.py:120"}
   - {what: "skipped when the setting actor_unwanted_labels matches", connector_code: "actor/importer.py:95"}
-stix_gaps: []                             # {concept, connector_code, data}; status blocked when not empty
-dropped: []                               # {connector, reason}; relationship types STIX does not suggest included
+discrepancies:                            # every difference with standard STIX 2.1; [] when none; never blocks
+  - kind: opencti_property                # opencti_property | opencti_object_type | relationship_type
+    connector: "x_opencti_score"          # original field or type, as the connector writes it
+    data: "score from the risk level of the indicator"
+    connector_code: "converter.py:271"
+    outcome: external_references          # external_references | labels | related-to | not_carried
+  - kind: opencti_object_type
+    connector: "CustomObservableUserAgent"
+    data: "IOC type user-agent"
+    connector_code: "converter.py:412"
+    outcome: not_carried
+dropped: []                               # {connector, reason}; data STIX already carries elsewhere or duplicates
 object_creators:
   - name: IntrusionSetCreator
     stix_type: intrusion-set
@@ -429,6 +460,7 @@ open_questions:
 ## Answer
 
 End with a short summary: the stream, whether it was eligible, the status,
-the object creators and link functions, the STIX gaps and native model
-gaps if any, the result of each check, and the
-path of the report.
+the object creators and link functions, the number of discrepancies per
+outcome (`external_references`, `labels`, `related-to`, `not_carried`), the
+native model gaps if any, the result of each check, and the path of the
+report.
