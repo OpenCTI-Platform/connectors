@@ -1,0 +1,18 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  id: 'ChangeMe'
+  name: 'IP2Location.io' # optional (default: 'IP2Location.io')
+  scope: 'IPv4-Addr,IPv6-Addr' # optional (default: 'IPv4-Addr,IPv6-Addr')
+  log_level: 'error' # optional (default: 'error')
+  auto: false # optional (default: false), every lookup counts against the IP2Location.io plan quota
+  max_tlp: 'amber' # optional, highest TLP of the IP addresses sent to IP2Location.io, available values: 'clear', 'white', 'green', 'amber', 'amber+strict', 'red' (default: 'amber')
+
+ip2location:
+  api_key: 'ChangeMe'
+  api_base_url: 'https://api.ip2location.io' # optional (default: 'https://api.ip2location.io')
+  tlp_level: 'clear' # optional, marking of the relationships and the note the connector creates, available values: 'clear', 'white', 'green', 'amber', 'amber+strict', 'red' (default: 'clear')
+  create_labels: true # optional (default: true), proxy, VPN, Tor, hosting and threat labels on the IP address
+  create_note: true # optional (default: true), note with region, time zone, usage type, proxy details and fraud score
