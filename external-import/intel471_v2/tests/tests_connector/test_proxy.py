@@ -98,10 +98,6 @@ def test_proxy_credentials_are_sent_as_proxy_authorization(backend_name):
     assert _proxy_credentials(pool_manager) == "user:pass"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="get_client() sends percent-encoded proxy credentials without decoding them",
-)
 @pytest.mark.parametrize("backend_name", BACKENDS)
 def test_percent_encoded_proxy_credentials_are_decoded(backend_name):
     # A password with `@`, `:`, `/`, `#` or `%` must be percent-encoded in the URL

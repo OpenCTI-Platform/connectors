@@ -2,6 +2,7 @@
 
   + Upgrade `verity471[stix]` to version [1.3.2](https://github.com/intel471/verity471-python/releases/tag/v1.3.2), which maps report locations and sectors ([#5037](https://github.com/OpenCTI-Platform/connectors/issues/5037)): victims' countries, regions and sectors, and the countries and regions a report is about, are ingested as `Location` (countries with ISO codes) and sector `Identity` entities named as in OpenCTI's reference datasets, so they merge with them. Victims are linked to their country (`located-at`) and sector (`part-of`), and in breach alerts the actor `targets` each victim and its country and sector, which feeds the targeted countries and sectors views
   + With the same upgrade, an indicator Intel 471 revokes is now revoked in OpenCTI, also when OpenCTI already has it
+  + Fix proxy authentication failing when the proxy username or password contains a character that must be percent-encoded in `INTEL471_PROXY` (`@`, `:`, `/`, `#`, `%`): the credentials are now decoded before they are sent
   + Skip indicators that have already expired during the initial import ([#9006](https://github.com/OpenCTI-Platform/connectors/issues/9006)) (a run that starts without a stored cursor). Later runs send every indicator, so updates and revocations still get through
 
 # v2.4.1
