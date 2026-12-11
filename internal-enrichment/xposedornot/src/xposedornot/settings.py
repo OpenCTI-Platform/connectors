@@ -1,11 +1,11 @@
-"""Typed connector settings (connectors-sdk BaseConnectorSettings)."""
+"""Typed connector settings (connectors-sdk BaseInternalEnrichmentConnectorSettings)."""
 
 from typing import Literal
 
 from connectors_sdk import (
     BaseConfigModel,
-    BaseConnectorSettings,
     BaseInternalEnrichmentConnectorConfig,
+    BaseInternalEnrichmentConnectorSettings,
     ListFromString,
 )
 from pydantic import Field, HttpUrl, SecretStr, field_validator
@@ -108,7 +108,7 @@ class XposedOrNotConfig(BaseConfigModel):
         return value
 
 
-class ConnectorSettings(BaseConnectorSettings):
+class ConnectorSettings(BaseInternalEnrichmentConnectorSettings):
     connector: InternalEnrichmentConnectorConfig = Field(
         default_factory=InternalEnrichmentConnectorConfig
     )

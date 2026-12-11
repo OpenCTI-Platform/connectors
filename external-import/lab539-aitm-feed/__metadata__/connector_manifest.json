@@ -21,6 +21,7 @@
   "subscription_link": "https://www.aitmfeed.com/subscribe",
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/lab539-aitm-feed",
   "manager_supported": false,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-lab539-aitm-feed",
   "container_type": "EXTERNAL_IMPORT"

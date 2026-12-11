@@ -11,7 +11,7 @@ from pycti import OpenCTIConnectorHelper
 
 
 class ObservableTLPTooHighError(ValueError):
-    """The observable's TLP is above `max_tlp_level`: it must not leave OpenCTI."""
+    """The observable's TLP is above `connector.max_tlp`: it must not leave OpenCTI."""
 
 
 class IPGeolocationConnector:
@@ -54,8 +54,8 @@ class IPGeolocationConnector:
         return data["entity_id"].split("--")[0].lower() in scopes
 
     def _check_tlp(self, opencti_entity: dict) -> None:
-        """Refuse an observable whose TLP is above `max_tlp_level`."""
-        max_tlp = self.config.ipgeolocation.max_tlp_level
+        """Refuse an observable whose TLP is above `connector.max_tlp`."""
+        max_tlp = self.config.connector.max_tlp
         for marking in opencti_entity.get("objectMarking") or []:
             if marking.get("definition_type") != "TLP":
                 continue

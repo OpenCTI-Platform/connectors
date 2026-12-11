@@ -11,9 +11,18 @@ import pytest
 from connector.article import (
     Article,
     FetchError,
+    _cf_decode,
     _code_lines,
+    _decode_cloudflare_emails,
+    _div_tables,
     _drop_empty_headings,
+    _drop_leading_date,
+    _drop_unrendered_shortcodes,
+    _is_link_list,
     _is_paid_link,
+    _neutralise_anchor_ids,
+    _open_expandable_blocks,
+    _prepare,
     _restore_code_elements,
     article_match,
     check_public_url,
@@ -34,6 +43,389 @@ OTHER_REFERENCE = {"source_name": "MITRE", "url": "https://attack.mitre.org/"}
 
 def _article(text: str, title: str | None = NAME, url: str = RSS_REFERENCE["url"]):
     return Article(url=url, title=title, html=f"<p>{text}</p>", text=text)
+
+
+_SECTION_TEXT = (
+    "The operators registered a lookalike domain and served a signed "
+    "installer for a remote management tool to every visitor of the page. "
+)
+
+
+def _sectioned_page(share_bar: str = "") -> str:
+    sections = "".join(
+        f'<div class="paragraph-blog-container" id="{anchor}">'
+        f'<div class="module"><h2>{heading}</h2>'
+        f"<p>{_SECTION_TEXT * 3}{marker}</p></div></div>"
+        for anchor, heading, marker in (
+            ("case-3--fake-news-blogs", "Case 3: Fake news blogs", "third"),
+            (
+                "case-4--fake-us-social-security-portal",
+                "Case 4: Fake US Social Security portal",
+                "cfgomma[.]com",
+            ),
+            (
+                "case-5--author-of-the-toll-scam",
+                "Case 5: Author of the toll scam",
+                "fifth",
+            ),
+        )
+    )
+    return (
+        "<html><head><title>Report</title></head><body><article>"
+        f"<h1>Report</h1>{sections}{share_bar}</article></body></html>"
+    )
+
+
+_LINK_PAGE_URL = "https://blog.example.com/akira-ransomware-vpn-appliances"
+
+
+def _link_items(*hrefs: str) -> str:
+    return "".join(
+        f'<li><a class="link" href="{href}">{href}</a></li>' for href in hrefs
+    )
+
+
+_REFERENCES = (
+    "https://redcanary.com/blog/yellow-cockatoo",
+    "https://www.crowdstrike.com/blog/solarmarker-backdoor-analysis",
+    "https://blog.morphisec.com/jupyter-infostealer-backdoor",
+    "https://squiblydoo.blog/2021/06/20/mars-deimos-part-two",
+    "https://www.bankinfosecurity.com/seo-poisoning-deploys-malware",
+)
+
+
+def _link_list_page(aside: str = "") -> str:
+    return (
+        "<html><head><title>Report</title></head><body><main><article>"
+        f"<h1>Report</h1><p>{_SECTION_TEXT * 4}</p>"
+        "<h2>Impact</h2><p>The intrusion sets use these tactics.</p>"
+        "<h3>Tactics</h3><ul>"
+        + _link_items(
+            "https://attack.mitre.org/tactics/TA0001",
+            "https://attack.mitre.org/tactics/TA0002",
+            "https://attack.mitre.org/tactics/TA0005",
+        )
+        + f"</ul><h2>Analysis</h2><p>{_SECTION_TEXT * 4}</p>"
+        "<h2>References</h2><p>The following research was referenced:</p>"
+        "<ul>" + _link_items(*_REFERENCES) + "</ul>"
+        f"<h2>Indicators</h2><p>{_SECTION_TEXT}</p>"
+        f"</article>{aside}</main></body></html>"
+    )
+
+
+def test_link_lists_of_the_article_are_kept_with_their_headings():
+    article = extract_article(_LINK_PAGE_URL, _link_list_page())
+    html = article.html
+    assert "<h3>Tactics</h3>" in html
+    for href in ("https://attack.mitre.org/tactics/TA0005", *_REFERENCES):
+        assert f'href="{href}"' in html
+    # In place: the tactics under their heading, the references before the
+    # next section.
+    assert (
+        html.find("<h3>Tactics</h3>")
+        < html.find("TA0001")
+        < html.find("<h2>Analysis</h2>")
+    )
+    assert (
+        html.find("<h2>References</h2>")
+        < html.find("yellow-cockatoo")
+        < html.find("<h2>Indicators</h2>")
+    )
+    assert html.count("yellow-cockatoo") == 2  # href and text, once
+    assert "class=" not in html
+
+
+def test_a_link_list_outside_the_article_stays_out():
+    aside = (
+        "<aside><h2>Elsewhere on the web</h2><ul>"
+        + _link_items(
+            "https://news.example.org/one",
+            "https://news.example.net/two",
+            "https://news.example.io/three",
+        )
+        + "</ul></aside>"
+    )
+    html = extract_article(_LINK_PAGE_URL, _link_list_page(aside)).html
+    assert "news.example" not in html
+
+
+@pytest.mark.parametrize(
+    "items, kept",
+    [
+        # Links to other sites: a reference list.
+        (_link_items(*_REFERENCES[:3]), True),
+        # The publisher's own pages: navigation or a tag cloud.
+        (
+            _link_items(
+                "https://blog.example.com/tag/ransomware",
+                "https://blog.example.com/tag/vpn",
+                "/tag/akira",
+            ),
+            False,
+        ),
+        # Prose with a link in it: not a link list.
+        (
+            "<li>Review the detection logic with <a href='https://a.example.org/x'>"
+            "Sysmon</a> and apply it to every endpoint of the network.</li>"
+            "<li>Keep offline backups of the critical systems for a quick "
+            "recovery, as <a href='https://b.example.org/y'>the guide</a> says.</li>",
+            False,
+        ),
+        # An item without a link: not a link list.
+        (_link_items(*_REFERENCES[:2]) + "<li>Internal notes</li>", False),
+        # A single item is no list.
+        (_link_items(_REFERENCES[0]), False),
+    ],
+)
+def test_tells_a_link_list(items, kept):
+    element = lxml.html.fragment_fromstring(f"<ul>{items}</ul>")
+    assert _is_link_list(element, _LINK_PAGE_URL) is kept
+
+
+def test_heading_anchor_id_with_a_discard_token_is_removed():
+    document = lxml.html.fromstring(
+        _sectioned_page(
+            '<div id="social-share"><a href="https://x.com/share">X</a></div>'
+            '<div id="author-box"><h3>About the author</h3><p>Jane</p></div>'
+        )
+    )
+    assert _neutralise_anchor_ids(document) == 2
+    ids = [element.get("id") for element in document.iter() if element.get("id")]
+    assert ids == ["case-3--fake-news-blogs", "social-share", "author-box"]
+
+
+def test_section_with_a_social_anchor_id_is_extracted_and_share_bar_dropped():
+    share_bar = (
+        '<div id="social-share"><a href="https://x.com/share">X</a>'
+        '<a href="https://www.linkedin.com/share">LinkedIn</a></div>'
+    )
+    article = extract_article(RSS_REFERENCE["url"], _sectioned_page(share_bar))
+    assert article is not None
+    order = ["Case 3", "Case 4: Fake US Social Security portal", "cfgomma[.]com"]
+    order.append("Case 5: Author of the toll scam")
+    positions = [article.html.find(text) for text in order]
+    assert -1 not in positions, dict(zip(order, positions))
+    assert positions == sorted(positions)
+    assert "LinkedIn" not in article.html
+
+
+def _cf_encode(text: str, key: int = 0x5A) -> str:
+    """Encode text the way Cloudflare's email obfuscation does."""
+    return f"{key:02x}" + "".join(f"{byte ^ key:02x}" for byte in text.encode())
+
+
+_CF_LINK = '<a href="/cdn-cgi/l/email-protection#{fragment}">{label}</a>'
+_CF_SPAN = (
+    '<span class="__cf_email__" data-cfemail="{encoded}">'
+    "[email&#160;protected]</span>"
+)
+
+
+def _cf_page(sentence: str) -> str:
+    filler = "<p>" + _SECTION_TEXT * 3 + "</p>"
+    return (
+        "<html><head><title>Report</title></head><body><article>"
+        f"<h1>Report</h1>{filler}<p>{sentence}</p>{filler}</article></body></html>"
+    )
+
+
+def test_decodes_a_cloudflare_hex_string():
+    assert _cf_decode(_cf_encode("axios@1.14.1")) == "axios@1.14.1"
+    assert _cf_decode(_cf_encode("plain-crypto-js@4.2.1", 0xC3)) == (
+        "plain-crypto-js@4.2.1"
+    )
+
+
+@pytest.mark.parametrize("encoded", ["", "5a", "5a3", "zz3b2a", "5a5a", "5a9a"])
+def test_a_malformed_cloudflare_hex_string_decodes_to_none(encoded):
+    assert _cf_decode(encoded) is None
+
+
+@pytest.mark.parametrize(
+    "markup",
+    [
+        # The link around the span (the usual Cloudflare rewrite).
+        _CF_LINK.format(
+            fragment=_cf_encode("axios@1.14.1", 0x21),
+            label=_CF_SPAN.format(encoded=_cf_encode("axios@1.14.1")),
+        ),
+        # A bare span outside a link.
+        _CF_SPAN.format(encoded=_cf_encode("axios@1.14.1")),
+        # A link whose only data is the #HEX fragment.
+        _CF_LINK.format(
+            fragment=_cf_encode("axios@1.14.1"), label="[email&#160;protected]"
+        ),
+        # The older form: the link itself carries data-cfemail.
+        '<a class="__cf_email__" href="/cdn-cgi/l/email-protection" '
+        f'data-cfemail="{_cf_encode("axios@1.14.1")}">[email&#160;protected]</a>',
+    ],
+)
+def test_cloudflare_obfuscated_version_is_restored(markup):
+    sentence = f"Downgrade to {markup} (for 1.x users) now."
+    article = extract_article(RSS_REFERENCE["url"], _cf_page(sentence))
+    assert article is not None
+    assert "Downgrade to axios@1.14.1 (for 1.x users) now." in article.html
+    assert "protected]" not in article.html
+    assert "email-protection" not in article.html
+
+
+def test_two_cloudflare_strings_in_one_sentence_keep_their_order():
+    sentence = (
+        "Downgrade to "
+        + _CF_SPAN.format(encoded=_cf_encode("axios@1.14.0"))
+        + " or "
+        + _CF_SPAN.format(encoded=_cf_encode("axios@0.30.3", 0x7E))
+        + "."
+    )
+    document = lxml.html.fromstring(f"<div><p>{sentence}</p></div>")
+    assert _decode_cloudflare_emails(document) == 2
+    assert document.text_content() == "Downgrade to axios@1.14.0 or axios@0.30.3."
+
+
+@pytest.mark.parametrize("encoded", ["5a3", "not-hex!", ""])
+def test_a_malformed_cloudflare_value_is_left_alone(encoded):
+    markup = (
+        f"<div><p>Use {_CF_LINK.format(fragment=encoded, label=_CF_SPAN.format(encoded=encoded))}"
+        " today.</p></div>"
+    )
+    document = lxml.html.fromstring(markup)
+    assert _decode_cloudflare_emails(document) == 0
+    assert "protected]" in document.text_content()
+    article = extract_article(
+        RSS_REFERENCE["url"], _cf_page(f"Use {_CF_SPAN.format(encoded=encoded)}.")
+    )
+    assert article is not None
+
+
+def test_an_email_protection_link_with_real_text_is_unwrapped():
+    document = lxml.html.fromstring(
+        '<div><p>Write to <a href="/cdn-cgi/l/email-protection#zz">'
+        "<b>security</b> team</a> today.</p></div>"
+    )
+    assert _decode_cloudflare_emails(document) == 1
+    assert not document.xpath("//a")
+    assert document.text_content() == "Write to security team today."
+
+
+def test_unrendered_shortcode_and_its_lone_heading_are_dropped():
+    document = lxml.html.fromstring(
+        "<html><body><article><h1>Title</h1><p>Body text.</p></article>"
+        '<footer>Footer</footer><div class="popup"><div class="form">'
+        "<h2>SUBSCRIBE TO REPORTS</h2>"
+        "<p>[contact-form-7 id=\u201d26727\u2033 "
+        "title=\u201dSUBSCRIBE TO REPORTS\u201d]</p>"
+        "</div></div></body></html>"
+    )
+    assert _drop_unrendered_shortcodes(document) == 1
+    html = lxml.html.tostring(document, encoding="unicode")
+    assert "SUBSCRIBE" not in html
+    assert "contact-form-7" not in html
+    assert "<h1>Title</h1><p>Body text.</p>" in html
+
+
+def test_shortcode_beside_article_text_keeps_the_heading():
+    document = lxml.html.fromstring(
+        "<html><body><div><h2>Contact</h2><p>Write to us.</p>"
+        '<p>[gallery ids="1,2"]</p></div></body></html>'
+    )
+    assert _drop_unrendered_shortcodes(document) == 1
+    html = lxml.html.tostring(document, encoding="unicode")
+    assert "<h2>Contact</h2><p>Write to us.</p>" in html
+    assert "gallery" not in html
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[1] reference to the vendor advisory",
+        "[1]",
+        "hxxp[:]//evil[.]example/payload",
+        "[ Join webinar: Threat briefing ]",
+        "[redacted]",
+        '[url="hxxp://198.51.100[.]7/a"]',
+    ],
+)
+def test_bracketed_article_text_is_not_a_shortcode(text):
+    document = lxml.html.fromstring(
+        f"<html><body><div><h2>Indicators</h2><p>{text}</p></div></body></html>"
+    )
+    assert _drop_unrendered_shortcodes(document) == 0
+    assert "<h2>Indicators</h2>" in lxml.html.tostring(document, encoding="unicode")
+
+
+@pytest.mark.parametrize(
+    "date",
+    ["\n\t\tNovember 3, 2026\t\t", "3 Nov 2026", "2026-11-03", "Sept. 4th, 2026"],
+)
+def test_leading_date_paragraph_is_dropped(date):
+    body = lxml.etree.fromstring("<body><p/><p>Key points.</p></body>")
+    body[0].text = date
+    _drop_leading_date(body)
+    assert lxml.etree.tostring(body, encoding="unicode") == (
+        "<body><p>Key points.</p></body>"
+    )
+
+
+def test_date_after_the_first_block_or_in_a_sentence_is_kept():
+    body = lxml.etree.fromstring(
+        "<body><p>On November 3, 2026 the actor struck.</p>"
+        "<p>November 4, 2026</p></body>"
+    )
+    before = lxml.etree.tostring(body, encoding="unicode")
+    _drop_leading_date(body)
+    assert lxml.etree.tostring(body, encoding="unicode") == before
+    heading_first = lxml.etree.fromstring(
+        "<body><head>Timeline</head><p>November 3, 2026</p></body>"
+    )
+    before = lxml.etree.tostring(heading_first, encoding="unicode")
+    _drop_leading_date(heading_first)
+    assert lxml.etree.tostring(heading_first, encoding="unicode") == before
+
+
+def test_an_expandable_box_with_content_is_unfolded():
+    document = lxml.html.fromstring(
+        "<div><h2>Vulnerabilities</h2>"
+        '<div class="etb-toggle-wrapper"><a href="#">Expand All +</a></div>'
+        '<div class="c-expandable-textbox etb">'
+        '<div class="c-expandable-textbox__title">CVE-2026-1</div>'
+        '<div class="c-expandable-textbox__body">A short summary.</div>'
+        '<div class="c-expandable-textbox-morebutton-wrapper">'
+        '<a class="c-expandable-textbox-morebutton" href="#">Read More</a></div>'
+        '<div class="c-expandable-textbox__body2"><p>Fixed in 1.2.</p></div>'
+        "</div></div>"
+    )
+    assert _open_expandable_blocks(document) == 1
+    html = lxml.html.tostring(document, encoding="unicode")
+    assert "expand" not in html.lower()
+    assert "Read More" not in html
+    assert "<h3>CVE-2026-1</h3>" in html
+    assert "<p>A short summary.</p>" in html
+    assert "Fixed in 1.2." in html
+
+
+def test_an_empty_expand_control_is_left_alone():
+    # A code viewer's "Expand Code" button: no content, nothing to unfold.
+    markup = (
+        '<div><div class="crayon-button crayon-expand-button" title="Expand Code">'
+        '<div class="crayon-button-icon"></div></div><p>Text.</p></div>'
+    )
+    document = lxml.html.fromstring(markup)
+    assert _open_expandable_blocks(document) == 0
+    assert lxml.html.tostring(document, encoding="unicode") == markup
+
+
+def test_a_repeated_product_run_of_a_box_is_dropped():
+    document = lxml.html.fromstring(
+        '<div><div class="expandable"><h4>2 Affected Products</h4>'
+        "<hr><h5>Product A</h5><p>Fix 1</p>"
+        "<hr><h5>Product B</h5><p>Fix 2</p>"
+        "<hr><h5>Product A</h5><p>Fix 1</p>"
+        "<hr><h6>Additional Metrics</h6></div></div>"
+    )
+    _open_expandable_blocks(document)
+    text = document.text_content()
+    assert text.count("Product A") == 1
+    assert "Product B" in text and "Additional Metrics" in text
 
 
 def test_finds_the_reference_written_by_the_rss_ingestion():
@@ -855,3 +1247,764 @@ def test_keeps_an_article_paragraph_that_holds_a_paid_link():
     article = extract_article(RSS_REFERENCE["url"], _ad_post("", closing))
     assert "malvertising campaign" in article.text
     assert "on several news sites." in article.text
+
+
+REVIEW = "https://reviews.example.net/software/example-antivirus-review/"
+
+
+def _promo_post(tail: str, closing: str = "Closing words of the article.") -> str:
+    return (
+        f"<html><head><title>{NAME}</title></head><body><h1>{NAME}</h1>"
+        '<article><div class="entry-content">'
+        + "".join(
+            f"<p>Paragraph {i} of the report on the ransomware campaign.</p>"
+            for i in range(20)
+        )
+        + f"<p>{closing}</p>{tail}</div></article></body></html>"
+    )
+
+
+def test_drops_the_publisher_promotion_block_that_ends_the_article():
+    promo = (
+        '<hr class="separator"><div class="columns">'
+        f'<div class="column"><figure><a href="{REVIEW}"></a></figure></div>'
+        '<div class="column"><h3>"One of the best suites on the planet."</h3>'
+        f'<p>According to Reviews. <a href="{REVIEW}">Read their review</a> '
+        '<a href="https://www.example.com/premium">Get premium</a></p></div>'
+        '<div class="column"></div></div><hr class="separator">'
+    )
+    article = extract_article(RSS_REFERENCE["url"], _promo_post(promo))
+    assert "best suites" not in article.text
+    assert "Read their review" not in article.text
+    assert "example.com/premium" not in article.html
+    assert "reviews.example.net" not in article.html
+    assert "<hr" not in article.html
+    assert article.text.rstrip().endswith("Closing words of the article.")
+    assert all(f"Paragraph {i} of the report" in article.text for i in range(20))
+
+
+def test_keeps_a_last_paragraph_citing_the_publisher_product_page():
+    closing = (
+        "Customers of the vendor can check their exposure with the "
+        '<a href="https://www.example.com/products/scanner">scanner</a> '
+        "described in the advisory before patching."
+    )
+    article = extract_article(RSS_REFERENCE["url"], _promo_post("", closing))
+    assert "before patching." in article.text
+    assert "example.com/products/scanner" in article.html
+
+
+def test_keeps_a_promotion_like_block_in_the_middle_of_the_article():
+    promo = '<p><a href="https://www.example.com/premium">Get premium</a></p>'
+    html = _promo_post("").replace("<p>Paragraph 10 of", f"{promo}<p>Paragraph 10 of")
+    # trafilatura drops a link-only line by itself: _prepare must keep it.
+    assert "Get premium" in _prepare(html, RSS_REFERENCE["url"])
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        # A link to another site that is not a review of the publisher.
+        '<p><a href="https://www.example.com/premium">Get premium</a> '
+        '<a href="https://partner.example.org/blog/post">partner</a></p>',
+        # An indicator inside.
+        '<p><a href="https://www.example.com/download">Download</a> '
+        "192.168.10.20</p>",
+        # A list inside.
+        '<div><ul><li><a href="https://www.example.com/pricing">Pricing</a>'
+        "</li></ul></div>",
+        # Only a review link, no commercial page of the site.
+        f'<p><a href="{REVIEW}">Read the review</a></p>',
+    ],
+)
+def test_keeps_a_trailing_block_that_is_not_only_promotion(tail):
+    html = _promo_post(tail)
+    assert _prepare(html, RSS_REFERENCE["url"]) == html
+
+
+CTA_TEASER = "<p><strong>Browse like no one is watching.</strong> </p>"
+CTA_PARAGRAPH = (
+    "<p>Example VPN encrypts your connection and never logs what you do, so "
+    "the next story you read does not have to feel personal. "
+    '<a href="https://www.example.com/vpn">Try it free \u2192</a> </p>'
+)
+
+
+def test_drops_the_trailing_call_to_action_pair():
+    tail = f'<hr class="wp-block-separator">{CTA_TEASER}{CTA_PARAGRAPH}'
+    article = extract_article(RSS_REFERENCE["url"], _promo_post(tail))
+    assert "Browse like no one" not in article.text
+    assert "Try it free" not in article.text
+    assert "example.com/vpn" not in article.html
+    assert "<hr" not in article.html
+    assert article.text.rstrip().endswith("Closing words of the article.")
+    assert all(f"Paragraph {i} of the report" in article.text for i in range(20))
+
+
+@pytest.mark.parametrize(
+    "anchor",
+    ["Try it free \u2192", "Get started", "INSTALL NOW", "Learn more \u00bb"],
+)
+def test_drops_a_trailing_call_to_action_paragraph(anchor):
+    tail = (
+        "<p>Our product keeps you safe while you browse the web every day. "
+        f'<a href="/browserguard">{anchor}</a></p>'
+    )
+    html = _promo_post(tail)
+    prepared = _prepare(html, RSS_REFERENCE["url"])
+    assert anchor not in prepared
+    assert "Closing words of the article." in prepared
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        # A descriptive anchor to the product page inside a long sentence.
+        "<p>Customers can check their exposure with the "
+        '<a href="https://www.example.com/vpn">privacy VPN we described last '
+        "week</a> before they travel.</p>",
+        # A call to action to an article of the publisher's own section.
+        "<p>Read the full story of the campaign on our blog. "
+        '<a href="/blog/news/2026/12/campaign">Read more \u2192</a></p>',
+        # A call to action to another site.
+        "<p>The researchers published their tool. "
+        '<a href="https://tools.example.org/scanner">Try it free \u2192</a></p>',
+        # A call to action to a deep content page of the site.
+        "<p>What is identity theft? "
+        '<a href="/cybersecurity/basics/identity-theft">Get the basics</a></p>',
+        # A file of the site (the report itself).
+        '<p>The full report. <a href="/report.pdf">DOWNLOAD</a></p>',
+    ],
+)
+def test_keeps_a_last_paragraph_that_is_not_a_call_to_action(tail):
+    html = _promo_post(tail)
+    assert _prepare(html, RSS_REFERENCE["url"]) == html
+
+
+def test_keeps_a_call_to_action_sentence_that_is_not_the_last_block():
+    html = _promo_post("", CTA_PARAGRAPH[3:-5])
+    html = html.replace("</div></article>", "<p>A last paragraph.</p></div></article>")
+    assert _prepare(html, RSS_REFERENCE["url"]) == html
+
+
+def test_keeps_a_bold_paragraph_that_does_not_lead_into_a_call_to_action():
+    html = _promo_post("", "<strong>Bold closing words of the article.</strong>")
+    assert _prepare(html, RSS_REFERENCE["url"]) == html
+
+
+PROMO_UNIT = (
+    '<hr class="wp-block-separator"><div class="wp-block-columns">'
+    '<div class="wp-block-column"><figure class="wp-block-image"><img src="/i.png">'
+    "</figure></div>"
+    '<div class="wp-block-column"><h3>Safer. Cleaner. Ad-free browsing.</h3></div>'
+    '<div class="wp-block-column"><div class="mb-button"><p class="btn-main">'
+    '<a href="https://www.example.com/browserguard">Install the guard</a></p>'
+    '</div></div></div><hr class="wp-block-separator">'
+)
+
+
+def test_drops_a_promotion_unit_in_the_middle_of_the_article():
+    html = _promo_post("").replace(
+        "<p>Paragraph 10 of", f"{PROMO_UNIT}<p>Paragraph 10 of"
+    )
+    article = extract_article(RSS_REFERENCE["url"], html)
+    assert "Safer. Cleaner." not in article.text
+    assert "Install the guard" not in article.text
+    assert "example.com/browserguard" not in article.html
+    assert "<hr" not in article.html
+    assert all(f"Paragraph {i} of the report" in article.text for i in range(20))
+
+
+@pytest.mark.parametrize(
+    "unit",
+    [
+        # A genuine short section heading followed by its own paragraph.
+        '<div class="section"><h3>Indicators</h3><p>The campaign used two '
+        "servers.</p></div>",
+        # A heading and a link to an article of the blog.
+        '<div class="related"><h3>Related</h3>'
+        '<p class="btn-main"><a href="/blog/news/2026/12/other">READ</a></p></div>',
+        # Two headings: a section of the article, not a unit.
+        '<div class="cols"><h3>First</h3><h3>Second</h3>'
+        '<p class="btn-main"><a href="/browserguard">INSTALL</a></p></div>',
+        # A paragraph of text beside the button.
+        '<div class="cols"><h3>Protect yourself</h3><p>Turn on two-factor '
+        'authentication.</p><p class="btn-main"><a href="/browserguard">'
+        "INSTALL</a></p></div>",
+    ],
+)
+def test_keeps_a_block_in_the_middle_that_is_not_a_promotion_unit(unit):
+    html = _promo_post("").replace("<p>Paragraph 10 of", f"{unit}<p>Paragraph 10 of")
+    assert _prepare(html, RSS_REFERENCE["url"]) == html
+
+
+def test_drops_no_promotion_unit_without_the_page_url():
+    html = _promo_post("").replace(
+        "<p>Paragraph 10 of", f"{PROMO_UNIT}<p>Paragraph 10 of"
+    )
+    assert _prepare(html) == html
+
+
+def test_drops_no_trailing_block_without_the_page_url():
+    promo = '<p><a href="https://www.example.com/premium">Get premium</a></p>'
+    html = _promo_post(promo)
+    assert _prepare(html) == html
+    assert _prepare(html, RSS_REFERENCE["url"]) != html
+
+
+def _card(slug: str, title: str, excerpt: str, site: str = "") -> str:
+    return (
+        f'<article class="card"><a href="{site}/{slug}"><img src="/i.png"></a>'
+        f'<a href="{site}/{slug}"><h3>{title}</h3></a>'
+        '<a href="/authors/jane">Jane Doe</a><time>December 1, 2026</time>'
+        f"<p>{excerpt}</p></article>"
+    )
+
+
+CARDS = _card(
+    "funding-round", "Our funding round", "We raised a Series B round today."
+) + _card("new-scanner", "A new scanner", "Our scanner now covers containers.")
+
+
+def _cards_post(after: str, body_extra: str = "") -> str:
+    return (
+        f"<html><head><title>{NAME}</title></head><body><h1>{NAME}</h1>"
+        "<div><article>"
+        + "".join(
+            f"<p>Paragraph {i} of the report on the ransomware campaign.</p>"
+            for i in range(20)
+        )
+        + f"{body_extra}<p>Closing words of the article.</p></article>"
+        f"<aside><p>Table of contents</p></aside></div>{after}</body></html>"
+    )
+
+
+def test_drops_the_related_post_cards_after_the_article():
+    html = _cards_post(
+        f"<section><h2>Continue reading</h2><div>{CARDS}</div></section>"
+    )
+    article = extract_article(RSS_REFERENCE["url"], html)
+    for text in (
+        "Series B",
+        "covers containers",
+        "Our funding round",
+        "Continue reading",
+    ):
+        assert text not in article.text
+    assert article.text.rstrip().endswith("Closing words of the article.")
+    assert all(f"Paragraph {i} of the report" in article.text for i in range(20))
+
+
+def test_drops_related_post_cards_listed_as_items():
+    items = "".join(
+        f'<li><a href="/post-{i}">Title of post {i}</a><p>Teaser of post {i}.</p></li>'
+        for i in range(3)
+    )
+    prepared = _prepare(_cards_post(f"<ul>{items}</ul>"), RSS_REFERENCE["url"])
+    assert "Teaser of post" not in prepared
+    assert "Closing words of the article." in prepared
+
+
+def test_keeps_a_related_reading_sentence_inside_the_article():
+    sentence = (
+        '<p>Related reading: <a href="/new-scanner">our post on the scanner</a> '
+        "explains the detection.</p>"
+    )
+    article = extract_article(RSS_REFERENCE["url"], _cards_post("", sentence))
+    assert "our post on the scanner" in article.text
+    assert "/new-scanner" in article.html
+
+
+@pytest.mark.parametrize(
+    "after",
+    [
+        # One card is not a list.
+        _card("funding-round", "Our funding round", "We raised a Series B round."),
+        # Cards of another site are not the site's own post list.
+        _card("a", "First", "One.", "https://news.example.org")
+        + _card("b", "Second", "Two.", "https://news.example.org"),
+        # A bare link per item is a menu, not a card.
+        '<ul><li><a href="/about">About</a></li><li><a href="/blog">Blog</a></li></ul>',
+    ],
+)
+def test_keeps_what_is_not_a_list_of_post_cards(after):
+    html = _cards_post(after)
+    assert _prepare(html, RSS_REFERENCE["url"]) == html
+
+
+def test_drops_no_post_card_without_the_page_url():
+    html = _cards_post(f"<section>{CARDS}</section>")
+    assert _prepare(html) == html
+    assert _prepare(html, RSS_REFERENCE["url"]) != html
+
+
+def test_drops_screen_reader_only_labels():
+    links = (
+        '<p><a href="https://www.linkedin.com/company/x">'
+        '<svg></svg><span class="visually-hidden">LinkedIn</span></a></p>'
+        '<p><span class="sr-only">Menu</span></p>'
+    )
+    article = extract_article(RSS_REFERENCE["url"], _cards_post(links))
+    assert "LinkedIn" not in article.text
+    assert "Menu" not in article.text
+    assert article.text.rstrip().endswith("Closing words of the article.")
+
+
+def test_drops_a_promotion_card_outside_the_article():
+    card = (
+        '<footer><article class="trial"><h3>Scanner Free Trial</h3>'
+        "<p>Get your 14-day free trial of the scanner.</p>"
+        '<a class="cta" href="/free-trial">Get Free Trial</a></article></footer>'
+    )
+    prepared = _prepare(_cards_post(card), RSS_REFERENCE["url"])
+    assert "Free Trial" not in prepared
+    assert "14-day free trial" not in prepared
+    assert "Closing words of the article." in prepared
+
+
+BLOG_POST = "https://blog.example.com/blog/akira-ransomware-vpn-appliances"
+
+
+def test_drops_a_bracketed_insert_linking_the_site_event_page():
+    insert = (
+        "<p><strong>[ Join webinar: </strong>"
+        '<a href="/events/agentic-soc"><strong>Agentic SOC</strong></a>'
+        "<strong> ]</strong></p>"
+    )
+    article = extract_article(BLOG_POST, _cards_post("", insert))
+    assert "Join webinar" not in article.text
+    assert "/events/agentic-soc" not in article.html
+    assert all(f"Paragraph {i} of the report" in article.text for i in range(20))
+
+
+@pytest.mark.parametrize(
+    "insert",
+    [
+        # Brackets around a link to another site: a citation.
+        '<p>[ Source: <a href="https://news.example.org/x">the advisory</a> ]</p>',
+        # Brackets with no link: an editor's note.
+        "<p>[ Updated on December 2 with the vendor's statement. ]</p>",
+        # Brackets around a link to another post of the blog: article content.
+        '<p>[ Read also: <a href="/blog/akira-ransomware-esxi">our ESXi post</a> ]</p>',
+    ],
+)
+def test_keeps_a_bracketed_paragraph_that_is_not_an_insert(insert):
+    html = _cards_post("", insert)
+    assert _prepare(html, BLOG_POST) == html
+
+
+def test_drops_no_bracketed_insert_on_a_page_outside_a_section():
+    # At the site root, a link to another post cannot be told from a product page.
+    insert = '<p>[ Join webinar: <a href="/events/agentic-soc">Agentic SOC</a> ]</p>'
+    html = _cards_post("", insert)
+    assert _prepare(html, RSS_REFERENCE["url"]) == html
+
+
+def _streamed_part(part: int) -> str:
+    return "".join(
+        f"<p>Part {part}, paragraph {i} of the report on the ransomware campaign.</p>"
+        for i in range(6)
+    )
+
+
+def _streamed_post(scripts: bool) -> str:
+    # React streaming: the layout holds placeholders (P:x templates and a
+    # B:0 Suspense boundary with its fallback), the content arrives after it
+    # as hidden S:x segments in reverse page order, plus a segment no
+    # placeholder takes (never rendered).
+    calls = (
+        '<script>$RS("S:3","P:3")</script>'
+        '<script>$RS("S:2","P:2")</script>'
+        '<script>$RC("B:0","S:0")</script>'
+        if scripts
+        else ""
+    )
+    return (
+        f"<html><head><title>{NAME}</title></head><body><h1>{NAME}</h1>"
+        "<main><article>"
+        '<!--$?--><template id="B:0"></template><p>Loading...</p><!--/$-->'
+        '<template id="P:2"></template>'
+        '<template id="P:3"></template>'
+        "</article></main>"
+        '<div hidden id="S:9"><p>Our scanner free trial starts today.</p></div>'
+        f'<div hidden id="S:3">{_streamed_part(3)}<p>Closing words of the article.</p></div>'
+        f'<div hidden id="S:2">{_streamed_part(2)}</div>'
+        f'<div hidden id="S:0">{_streamed_part(1)}</div>'
+        f"{calls}</body></html>"
+    )
+
+
+@pytest.mark.parametrize("scripts", [True, False])
+def test_streamed_segments_are_read_in_page_order(scripts):
+    article = extract_article(RSS_REFERENCE["url"], _streamed_post(scripts))
+    lines = [line.strip() for line in article.text.splitlines() if line.strip()]
+    assert lines[0] == "Part 1, paragraph 0 of the report on the ransomware campaign."
+    assert lines[-1] == "Closing words of the article."
+    parts = [int(line.split(",")[0].split()[1]) for line in lines[:-1]]
+    assert parts == sorted(parts) == [1] * 6 + [2] * 6 + [3] * 6
+    for text in (article.text, article.html):
+        assert "Loading..." not in text
+        assert "free trial" not in text
+
+
+def test_streamed_segment_inside_a_segment_is_put_in_place():
+    # A placeholder carried by another segment is filled once that segment
+    # is in place, whatever the order of the calls.
+    html = (
+        f"<html><head><title>{NAME}</title></head><body><main>"
+        '<template id="P:1"></template></main>'
+        f'<div hidden id="S:2">{_streamed_part(2)}</div>'
+        f'<div hidden id="S:1"><article>{_streamed_part(1)}'
+        '<template id="P:2"></template></article></div>'
+        '<script>$RS("S:2","P:2");$RS("S:1","P:1")</script>'
+        "</body></html>"
+    )
+    prepared = lxml.html.fromstring(_prepare(html))
+    assert not prepared.xpath("//template | //div[@hidden]")
+    texts = [p.text for p in prepared.iter("p")]
+    assert texts == [
+        f"Part {part}, paragraph {i} of the report on the ransomware campaign."
+        for part in (1, 2)
+        for i in range(6)
+    ]
+    assert prepared.xpath("//main/article")
+
+
+@pytest.mark.parametrize("scripts", [True, False])
+def test_streamed_table_segments_are_put_in_place(scripts):
+    # In table context the segment is the row group or the row itself, in a
+    # hidden table; its rows (or cells) replace the placeholder of the table
+    # and the emptied hidden table goes.
+    calls = '<script>$RS("S:2","P:2");$RS("S:1","P:1")</script>' if scripts else ""
+    html = (
+        f"<html><head><title>{NAME}</title></head><body><main><table><tbody>"
+        "<tr><th>Field</th><th>Value</th></tr>"
+        '<tr><td>Name</td><template id="P:1"></template></tr>'
+        '<template id="P:2"></template></tbody></table></main>'
+        '<table hidden><tr id="S:1"><td>123.exe</td></tr></table>'
+        '<table hidden><tbody id="S:2"><tr><td>Hash</td><td>be99</td></tr>'
+        "<tr><td>Size</td><td>7.7 MB</td></tr></tbody></table>"
+        f"{calls}</body></html>"
+    )
+    prepared = lxml.html.fromstring(_prepare(html))
+    assert not prepared.xpath("//template | //*[@hidden]")
+    (table,) = prepared.xpath("//table")
+    assert [
+        [cell.text for cell in row.xpath("td | th")] for row in table.xpath(".//tr")
+    ] == [
+        ["Field", "Value"],
+        ["Name", "123.exe"],
+        ["Hash", "be99"],
+        ["Size", "7.7 MB"],
+    ]
+
+
+def test_streamed_segments_without_placeholders_are_left_as_they_are():
+    # The server resolved the boundaries: hidden segments, no template.
+    html = (
+        f"<html><head><title>{NAME}</title></head><body>"
+        f'<div hidden id="S:1"><article>{_streamed_part(1)}</article></div>'
+        "</body></html>"
+    )
+    assert _prepare(html) == html
+
+
+def _banner(href: str, pitch: str = "Introducing our incubator, apply today!") -> str:
+    """A clickable announcement banner: the link wraps the block and its button."""
+    return (
+        f'<div class="slide"><a class="banner-link" href="{href}"><article>'
+        f"<div><strong>New: </strong>{pitch}</div>"
+        '<div class="primary-button"><div class="btn-text">Read more</div></div>'
+        "</article></a></div>"
+    )
+
+
+def _titled_post(before: str, body_extra: str = "") -> str:
+    """A post whose title sits above the article, after the page chrome."""
+    return (
+        f"<html><head><title>{NAME}</title></head><body>{before}"
+        f'<section class="hero"><h1>{NAME}</h1></section>'
+        "<div><article>"
+        + "".join(
+            f"<p>Paragraph {i} of the report on the ransomware campaign.</p>"
+            for i in range(20)
+        )
+        + f"{body_extra}<p>Closing words of the article.</p></article></div>"
+        "</body></html>"
+    )
+
+
+def test_drops_a_link_wrapped_banner_outside_the_article():
+    slider = f'<div class="slider">{_banner("/launchpad")}</div>'
+    article = extract_article(BLOG_POST, _titled_post(slider))
+    for text in (article.text, article.html):
+        assert "incubator" not in text
+        assert "Read more" not in text
+        assert "/launchpad" not in text
+    assert all(f"Paragraph {i} of the report" in article.text for i in range(20))
+
+
+def test_drops_every_slide_of_a_banner_slider_with_a_promotion():
+    # The second slide links a post of the blog: it goes with the slider.
+    slider = (
+        f'<div class="slider">{_banner("/launchpad")}'
+        f'{_banner("/blog/series-b", "We raised our Series B round.")}</div>'
+    )
+    prepared = _prepare(_titled_post(slider), BLOG_POST)
+    assert "incubator" not in prepared
+    assert "Series B" not in prepared
+    assert "Closing words of the article." in prepared
+
+
+def test_keeps_a_link_wrapped_block_to_another_post_of_the_section():
+    # A clickable card of another post, with no promotion beside it.
+    html = _titled_post(_banner("/blog/akira-ransomware-esxi", "Our ESXi post."))
+    assert _prepare(html, BLOG_POST) == html
+
+
+def test_drops_a_back_link_to_the_section_before_the_title():
+    back = (
+        '<div class="main"><a class="back-btn" href="/blog"><div>Back</div></a></div>'
+    )
+    article = extract_article(BLOG_POST, _titled_post(back))
+    lines = [line.strip() for line in article.text.splitlines() if line.strip()]
+    assert "Back" not in lines
+    assert 'href="https://blog.example.com/blog"' not in article.html
+    assert all(f"Paragraph {i} of the report" in article.text for i in range(20))
+
+
+def test_drops_a_breadcrumb_before_the_title():
+    crumbs = '<nav><a href="/">Home</a> / <a href="/blog">Blog</a></nav>'
+    prepared = _prepare(_titled_post(crumbs), BLOG_POST)
+    assert "<nav>" not in prepared
+    assert f"<h1>{NAME}</h1>" in prepared
+
+
+@pytest.mark.parametrize(
+    "body_extra",
+    [
+        # A "Back" link of the article body, after the title.
+        '<p><a href="/blog">Back</a></p>',
+        # A sentence that starts with the word.
+        "<p>Back in 2024, the group first targeted VPN appliances.</p>",
+    ],
+)
+def test_keeps_a_back_link_or_sentence_inside_the_article(body_extra):
+    html = _titled_post("", body_extra)
+    assert _prepare(html, BLOG_POST) == html
+
+
+def test_keeps_a_back_link_to_another_page_before_the_title():
+    # Not the page's own section nor the site root: not a navigation link.
+    html = _titled_post('<p><a href="/research">Back</a></p>')
+    assert _prepare(html, BLOG_POST) == html
+
+
+def test_drops_no_banner_or_back_link_without_the_page_url():
+    before = _banner("/launchpad") + '<p><a href="/blog">Back</a></p>'
+    html = _titled_post(before)
+    assert _prepare(html) == html
+    assert _prepare(html, BLOG_POST) != html
+
+
+def _div_grid(rows: list[list[str]], classes: str = "table") -> str:
+    """An Adobe Edge Delivery Services table: a div of row divs of cell divs."""
+    return (
+        f'<div class="{classes}">'
+        + "".join(
+            "<div>" + "".join(f"<div>{cell}</div>" for cell in row) + "</div>"
+            for row in rows
+        )
+        + "</div>"
+    )
+
+
+IOC_GRID = [
+    ["<strong>Indicator</strong>", "<strong>Description</strong>"],
+    ["193[.]5[.]65[.]114", "TAG-218 MeshCentral C2"],
+    ["45[.]158[.]196[.]81", "TAG-218 GhostFrame C2"],
+    [
+        "a05eae6d07b82e2e5451a72266f21fbaf76486ef4920a820988de93e15353a10",
+        "GhostFrame SHA-256 Hash",
+    ],
+]
+
+
+def test_div_grid_table_keeps_every_row():
+    article = extract_article(RSS_REFERENCE["url"], _post(_div_grid(IOC_GRID)))
+    table = lxml.html.fromstring(article.html).xpath("//table")
+    assert len(table) == 1
+    rows = table[0].xpath(".//tr")
+    assert len(rows) == 4
+    assert [cell.text_content() for cell in rows[0]] == ["Indicator", "Description"]
+    assert all(cell.tag == "th" for cell in rows[0])
+    assert all(cell.tag == "td" for row in rows[1:] for cell in row)
+    for value in ("193[.]5[.]65[.]114", "45[.]158[.]196[.]81", "a05eae6d07b82e2e"):
+        assert value in article.html
+        # The text is markdown: a defanged "[.]" is written escaped.
+        assert value.replace("[", "\\[").replace("]", "\\]") in article.text
+    assert "Closing words of the article." in article.text
+
+
+def test_div_grid_without_bold_header_has_no_header_row():
+    document = lxml.html.fromstring(
+        "<div>" + _div_grid([["a", "b"], ["c", "d"]], "table striped") + "</div>"
+    )
+    assert _div_tables(document) == 1
+    assert document.xpath("//th") == []
+    assert len(document.xpath("//table/tr/td")) == 4
+    assert document.xpath("//table/@class") == []
+
+
+@pytest.mark.parametrize(
+    "grid",
+    [
+        # Not a table block: an ordinary layout div of divs.
+        _div_grid([["a", "b"], ["c", "d"]], "columns"),
+        # A class holding the word, not the block name.
+        _div_grid([["a", "b"], ["c", "d"]], "table-of-contents"),
+        # One row only.
+        _div_grid([["a", "b"]]),
+        # One cell per row.
+        _div_grid([["a"], ["b"]]),
+        # Rows of different lengths.
+        _div_grid([["a", "b"], ["c", "d", "e"]]),
+        # A row that is not a div of cell divs.
+        '<div class="table"><div><div>a</div><div>b</div></div><p>c</p></div>',
+        '<div class="table"><div><div>a</div><p>b</p></div><div><div>c</div>'
+        "<div>d</div></div></div>",
+        # Cells holding a code block.
+        _div_grid([["<pre><code>x = 1</code></pre>", "a"], ["b", "c"]]),
+    ],
+)
+def test_div_grid_that_is_not_a_table_is_left_alone(grid):
+    document = lxml.html.fromstring(f"<div>{grid}</div>")
+    assert _div_tables(document) == 0
+    assert document.xpath("//table") == []
+
+
+def test_div_table_with_a_code_block_stays_a_code_block():
+    code = "rule ghostframe { condition: true }"
+    grid = (
+        f'<div class="table"><div><div><pre><code>{code}</code></pre></div></div></div>'
+    )
+    article = extract_article(RSS_REFERENCE["url"], _post(grid))
+    assert re.search(rf"<pre><code[^>]*>{re.escape(code)}</code></pre>", article.html)
+    assert "<table>" not in article.html
+
+
+EDS_POST = "https://www.example.com/blog/esxi-implant"
+EDS_WEBINAR = (
+    "https://example.registration.goldcast.io/series/1"
+    "?utm_source=website&utm_campaign=webinar"
+)
+
+
+def _eds_post(*tail: str) -> str:
+    """An Adobe Edge Delivery Services page: classless section divs in <main>."""
+    sections = "".join(
+        f"<div><h2>Section {i}</h2>"
+        + "".join(
+            f"<p>Paragraph {i}.{j} of the report on the ESXi implant, its "
+            "loader, its persistence and the infrastructure of its operators.</p>"
+            for j in range(4)
+        )
+        + "</div>"
+        for i in range(5)
+    )
+    return (
+        "<html><head><title>ESXi implant</title></head><body><header></header>"
+        f"<main><div><h1>ESXi implant</h1></div>{sections}{''.join(tail)}"
+        "<div></div></main><footer></footer></body></html>"
+    )
+
+
+WEBINAR_CTA = (
+    '<div><div class="cta"><div><div data-align="center">'
+    "<p>Get the research from the source. Every month, our researchers brief "
+    "a live audience on the threat actors they track.</p>"
+    f'<p><a href="{EDS_WEBINAR}">Join the Monthly Briefings</a></p>'
+    "</div></div></div></div>"
+)
+ABOUT_TEAM = (
+    "<div><p><em>The team adheres to responsible disclosure procedures.</em></p>"
+    "<h2>About Threat Research Group</h2>"
+    "<p><em>The company's threat research division comprises analysts and "
+    "security researchers with government experience.</em></p></div>"
+)
+
+
+def test_drops_a_cta_block_and_the_closing_about_section_of_an_eds_page():
+    article = extract_article(EDS_POST, _eds_post(WEBINAR_CTA, ABOUT_TEAM))
+    assert "Join the Monthly Briefings" not in article.text
+    assert "Get the research from the source" not in article.text
+    assert "About Threat Research Group" not in article.text
+    assert "responsible disclosure" not in article.text
+    assert "goldcast" not in article.html
+    assert all(f"Paragraph {i}.3 of the report" in article.text for i in range(5))
+
+
+def test_drops_a_cta_block_in_the_middle_of_the_article():
+    html = _eds_post().replace("<h2>Section 2</h2>", WEBINAR_CTA + "<h2>Section 2</h2>")
+    prepared = _prepare(html, EDS_POST)
+    assert "Join the Monthly Briefings" not in prepared
+    assert "Paragraph 2.0 of the report" in prepared
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        # A cta class around data: an indicator is never a call to action.
+        '<div class="cta"><p>Block 203.0.113.7 now. '
+        f'<a href="{EDS_WEBINAR}">Register</a></p></div>',
+        # A cta class around a list.
+        '<div class="cta"><ul><li>One</li><li>Two</li></ul>'
+        f'<a href="{EDS_WEBINAR}">Register</a></div>',
+        # A cta class with no link: nothing to call to.
+        '<div class="cta"><p>The operators rotate their servers weekly.</p></div>',
+        # A class that only contains a token ("subscribe-form-wp").
+        '<div class="subscribe-form-wp"><p>Stay informed.</p>'
+        f'<a href="{EDS_WEBINAR}">Subscribe</a></div>',
+    ],
+)
+def test_keeps_a_block_that_is_not_a_call_to_action(block):
+    html = _eds_post(f"<div>{block}</div>")
+    document = lxml.html.fromstring(_prepare(html, EDS_POST))
+    assert len(document.xpath("//main/div")) == 8
+    assert lxml.html.fromstring(block).text_content().split()[0] in (
+        document.text_content()
+    )
+
+
+def test_keeps_a_webinar_cited_in_a_paragraph_of_the_article():
+    sentence = (
+        "<div><p>The vendor detailed the campaign in a "
+        f'<a href="{EDS_WEBINAR}">webinar on the ESXi implant</a> held in '
+        "November, with the operators' servers and their loader.</p></div>"
+    )
+    article = extract_article(EDS_POST, _eds_post(sentence))
+    assert "webinar on the ESXi implant" in article.text
+
+
+@pytest.mark.parametrize(
+    "section",
+    [
+        # An "About" section of the article: a determiner after "About".
+        "<div><h2>About the vulnerability</h2><p>The flaw lets an attacker "
+        "bypass the authentication of the management interface.</p></div>",
+        # A capitalised subject followed by an indicator.
+        "<div><h2>About GhostFrame</h2><p>The implant connects to "
+        "198.51.100.24 on several ports at once.</p></div>",
+        # Followed by a link.
+        "<div><h2>About Insikt Group</h2><p>Read the "
+        '<a href="https://www.example.com/research">research</a> of the team.'
+        "</p></div>",
+        # Followed by a table.
+        "<div><h2>About CVE-2026-0257</h2><table><tr><td>CVSS</td>"
+        "<td>9.8</td></tr></table></div>",
+    ],
+)
+def test_keeps_an_about_section_that_is_article_content(section):
+    html = _eds_post(section)
+    heading = lxml.html.fromstring(section).xpath("//h2")[0].text_content()
+    assert heading in _prepare(html, EDS_POST)

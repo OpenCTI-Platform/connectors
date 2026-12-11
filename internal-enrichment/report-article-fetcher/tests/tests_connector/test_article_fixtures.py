@@ -1,6 +1,6 @@
 """Code of real report pages, through the extraction and the platform import.
 
-The fixtures are the article parts of five public report pages (scripts,
+The fixtures are the article parts of public report pages (scripts,
 styles and images removed), so the tests cover the markup of the real pages
 and not only hand-built trees. Each report is checked as the platform stores
 it: the connector's HTML goes through pycti's import of a report, which
@@ -14,7 +14,7 @@ from pathlib import Path
 import lxml.etree
 import lxml.html
 import pytest
-from connector.article import extract_article
+from connector.article import _prepare, extract_article
 from pycti.utils.opencti_stix2 import OpenCTIStix2
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -28,6 +28,40 @@ PAGES = {
     "rapid7": "https://www.rapid7.com/blog/post/em-patch-tuesday-november-2026",
     "bleepingcomputer": "https://www.bleepingcomputer.com/news/security/"
     "tsmc-employee-data-breach-linked-to-cloud-provider/",
+    "malwarebytes": "https://www.malwarebytes.com/blog/bugs/2026/11/"
+    "java4shell-a-critical-flaw-with-a-narrow-reach",
+    "malwarebytes_cta": "https://www.malwarebytes.com/blog/privacy/2026/12/"
+    "your-bank-may-have-sent-your-ssn-to-reddit-and-x",
+    "wiz_solarwinds": "https://www.wiz.io/blog/the-solarwinds-attack",
+    "wiz_third_parties": "https://www.wiz.io/blog/"
+    "82-of-companies-unknowingly-give-3rd-parties-access-to-all-their-cloud-data",
+    "reversinglabs": "https://www.reversinglabs.com/blog/ai-agents-containment",
+    "reversinglabs_takeover": "https://www.reversinglabs.com/blog/"
+    "ai-domain-takeover-takeaway",
+    "reversinglabs_owasp": "https://www.reversinglabs.com/blog/"
+    "owasp-top-10-for-llm-apps-excessive-agency",
+    "reversinglabs_midnight_blizzard": "https://www.reversinglabs.com/blog/"
+    "how-rl-mapped-a-midnight-blizzard-linked-campaign-from-two-hashes",
+    "cloudsek_azure_ad": "https://www.cloudsek.com/blog/"
+    "50-000-azure-ad-users-exposed-via-unsecured-api-bevigil-uncovers-critical-flaw",
+    # Webflow rich text with "##term##" inline code and the script that
+    # turns the markers into highlight spans in the browser.
+    "cloudsek_worm": "https://www.cloudsek.com/blog/inside-a-tor-backed-supply-chain-worm",
+    "cisa_icsa": "https://www.cisa.gov/news-events/ics-advisories/icsa-26-323-02",
+    "cisa_icsa_csaf": "https://www.cisa.gov/news-events/ics-advisories/icsa-26-342-03",
+    "checkpoint_artex": "https://research.checkpoint.com/2026/"
+    "hacking-on-autopilot-inside-artex-cybercrime-campaigns/",
+    "zscaler_sections": "https://www.zscaler.com/blogs/security-research/"
+    "middle-east-conflict-fuels-opportunistic-cyber-attacks",
+    # The live page with its 13 "name@version" strings as Cloudflare's email
+    # obfuscation serves them (one wrapped in an email-protection link).
+    "zscaler_cfemail": "https://www.zscaler.com/blogs/security-research/"
+    "supply-chain-attacks-surge-march-2026",
+    "elastic_deimos": "https://www.elastic.co/security-labs/threat-command/"
+    "going-coast-to-coast-climbing-the-pyramid-with-the-deimos-implant",
+    # Adobe Edge Delivery Services: the indicator table is a div.table grid.
+    "recordedfuture_ghostframe": "https://www.recordedfuture.com/blog/"
+    "ghostframe-esxi-implant-settra-ransomware",
 }
 CODE = r"<code[^>]*>(.*?)</code>"
 
@@ -165,6 +199,425 @@ def test_sponsored_ad_unit_inside_the_article_body_is_dropped():
     text = re.sub(r"\s+", " ", lxml.html.fromstring(article.html).text_content())
     for paragraph in paragraphs:
         assert paragraph in text
+
+
+def test_publisher_promotion_block_at_the_end_of_the_article_is_dropped():
+    html = (FIXTURES / "malwarebytes.html").read_text(encoding="utf-8")
+    article = extract_article(PAGES["malwarebytes"], html)
+    for text in (article.text, article.html):
+        assert "CNET" not in text
+        assert "best cybersecurity suites" not in text
+        assert "malwarebytes.com/premium" not in text
+        assert "cnet.com" not in text
+    assert article.text.rstrip().endswith("paths to remote code execution.")
+    assert not re.search(r"<hr[^>]*>\s*$", article.html)
+    # The article's own links to the publisher's blog are kept.
+    assert "malwarebytes.com/blog/news/2025/11/how-cvss-v4-0-works" in article.html
+    assert "Technical details" in article.text
+
+
+def test_publisher_call_to_action_and_promotion_unit_are_dropped():
+    html = (FIXTURES / "malwarebytes_cta.html").read_text(encoding="utf-8")
+    article = extract_article(PAGES["malwarebytes_cta"], html)
+    for text in (article.text, article.html):
+        assert "Browse like no one" not in text
+        assert "Try it free" not in text
+        assert "malwarebytes.com/vpn" not in text
+        assert "Safer. Cleaner. Ad-free browsing." not in text
+        assert "INSTALL BROWSER GUARD" not in text
+    assert article.text.rstrip().endswith("need to check what those trackers collect.")
+    assert not re.search(r"<hr[^>]*>\s*$", article.html)
+    # The paragraphs around the promotion unit are kept, in order.
+    text = re.sub(r"\s+", " ", article.text)
+    before = text.index("The culprit: the use of third-party trackers")
+    after = text.index("The researchers notified all eight institutions")
+    assert before < after
+    # A link to the product page inside a sentence of the article is kept.
+    assert "tracker-blocking browser extension" in article.text
+    assert "malwarebytes.com/browserguard" in article.html
+    # So are the section heading and the article's own links.
+    assert "How to stay safe" in article.text
+    assert "malwarebytes.com/cybersecurity/basics/ssn-on-dark-web" in article.html
+
+
+# The excerpts and titles of the "Continue reading" cards of the two pages.
+WIZ_CARDS = (
+    "Series A funding round led by Index Ventures",
+    "Software vendors can now share which vulnerabilities",
+    "With an estimated 90% of cloud workloads running Linux",
+    "SolarWinds attack explained by Wiz CTO",
+    "Wiz comes out of stealth",
+    "Introducing Wiz Vulnerability Intel Exchange",
+    "Recent Linux sudo vulnerability",
+    "Continue reading",
+)
+
+
+@pytest.mark.parametrize(
+    ("name", "last"),
+    [
+        (
+            "wiz_solarwinds",
+            "work with our cloud security experts to understand the impact!",
+        ),
+        (
+            "wiz_third_parties",
+            "find me on Twitter [@ShirTamari](https://twitter.com/ShirTamari)",
+        ),
+    ],
+)
+def test_related_post_cards_after_the_article_are_dropped(name, last):
+    html = (FIXTURES / f"{name}.html").read_text(encoding="utf-8")
+    article = extract_article(PAGES[name], html)
+    for text in (article.text, article.html):
+        for card in WIZ_CARDS:
+            assert card not in text
+    assert article.text.rstrip().endswith(last)
+
+
+def test_streamed_page_keeps_the_article_alone():
+    # Streamed server rendering: hidden div id="S:N" fragments, no article
+    # container. Screen-reader labels, the footer trial card and the
+    # bracketed webinar insert are not the article.
+    html = (FIXTURES / "reversinglabs.html").read_text(encoding="utf-8")
+    article = extract_article(PAGES["reversinglabs"], html)
+    lines = [line.strip() for line in article.text.splitlines() if line.strip()]
+    for label in ("LinkedIn", "Instagram", "ReversingLabs: Home", "Menu"):
+        assert label not in lines
+    for text in (article.text, article.html):
+        assert "Free Trial" not in text
+        assert "software-supply-chain-security-free-trial" not in text
+        assert "Join webinar" not in text
+    assert article.text.startswith("After AI models from both OpenAI and Anthropic")
+    assert article.text.rstrip().endswith("machine-speed governance to keep pace.")
+    # The article's own link to another post of the blog is kept.
+    assert "reversinglabs.com/blog/ai-domain-takeover-takeaway" in article.html
+
+
+@pytest.mark.parametrize(
+    ("name", "first", "last"),
+    [
+        (
+            "reversinglabs",
+            "After AI models from both OpenAI and Anthropic",
+            "The attack\u2019s success hinges less on the underlying AI model",
+        ),
+        (
+            "reversinglabs_takeover",
+            "Mention offensive AI and expect the discussion",
+            "*\u2014*Jim Sherlock",
+        ),
+        (
+            "reversinglabs_owasp",
+            "The Open Worldwide Application Security Project\u2019s newest",
+            "That containment mindset is fundamentally an identity",
+        ),
+    ],
+)
+def test_streamed_pages_hold_the_article_alone(name, first, last):
+    # React streaming: the content comes as hidden S:x segments that
+    # $RS / $RC calls move into P:x / B:x placeholders. Put in page order,
+    # the article is the post's own text, without the footer trial card,
+    # the icons' screen-reader labels or the related-post cards.
+    html = (FIXTURES / f"{name}.html").read_text(encoding="utf-8")
+    article = extract_article(PAGES[name], html)
+    lines = [line.strip() for line in article.text.splitlines() if line.strip()]
+    paragraphs = [line for line in lines if not line.startswith("#")]
+    assert paragraphs[0].startswith(first)
+    assert paragraphs[-1].startswith(last)
+    for label in ("LinkedIn", "Instagram", "Menu", "ReversingLabs: Home", "Home"):
+        assert label not in lines
+    for text in (article.text, article.html):
+        assert "Free Trial" not in text
+        assert "free-trial" not in text
+
+
+def test_streamed_table_segments_keep_every_row_in_order():
+    # In table context React streams the row group (<tbody id="S:x">) or the
+    # row (<tr id="S:x">) inside a hidden table, and $RS moves its rows or
+    # cells into a <template id="P:x"> of the table. Each table of the post
+    # holds all its rows, headers first, nothing left hidden or unplaced.
+    name = "reversinglabs_midnight_blizzard"
+    html = (FIXTURES / f"{name}.html").read_text(encoding="utf-8")
+    prepared = lxml.html.fromstring(_prepare(html, PAGES[name]))
+    assert not prepared.xpath("//template | //*[@hidden]")
+    article = extract_article(PAGES[name], html)
+    tables = lxml.html.fromstring(article.html).xpath("//table")
+    rows = [table.xpath(".//tr") for table in tables]
+    assert [len(table) for table in rows] == [8, 13, 6, 11, 7, 3, 4, 7, 6, 12, 29, 17]
+    for table in rows:
+        assert {cell.tag for cell in table[0].xpath("td | th")} == {"th"}
+
+    def first_column(table):
+        return [" ".join(row[0].text_content().split()) for row in table]
+
+    assert first_column(rows[0]) == [
+        "Field",
+        "SHA-256",
+        "File name in RL",
+        "Type and size",
+        "RL first seen (UTC)",
+        "RL classification",
+        "Spectra Core results",
+        "Third-party antivirus, dated",
+    ]
+    (classification,) = [
+        row for row in rows[0] if "RL classification" in row[0].text_content()
+    ]
+    assert [" ".join(cell.text_content().split()) for cell in classification[1:]] == [
+        "malicious, Win32.Trojan.Malgent",
+        "malicious, Win64.Trojan.Malgent",
+    ]
+    assert first_column(rows[3])[1:] == [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "7.1",
+        "7.2",
+        "7.3",
+    ]
+    dates = first_column(rows[1])[1:]
+    assert dates == sorted(dates)
+
+
+def test_announcement_bar_and_back_link_before_the_title_are_dropped():
+    # Webflow template: a slider of link-wrapped announcement banners with a
+    # "Read more" button, then a "Back" link to /blog above the h1.
+    html = (FIXTURES / "cloudsek_azure_ad.html").read_text(encoding="utf-8")
+    article = extract_article(PAGES["cloudsek_azure_ad"], html)
+    assert article.html.startswith(
+        "<h1>50,000+ Azure AD Users Exposed via Unsecured API"
+    )
+    lines = [line.strip() for line in article.text.splitlines() if line.strip()]
+    assert "Back" not in lines
+    for text in (article.text, article.html):
+        assert "Introducing Cloudsek Launchpad" not in text
+        assert "Series B1" not in text
+        assert "Read more" not in text
+    assert article.text.rstrip().endswith(
+        "essential for safeguarding trust in today\u2019s interconnected world."
+    )
+
+
+def _article(name: str):
+    html = (FIXTURES / f"{name}.html").read_text(encoding="utf-8")
+    article = extract_article(PAGES[name], html)
+    assert article is not None
+    return article
+
+
+def test_expandable_cve_boxes_of_a_cisa_advisory_are_kept():
+    # Each CVE is a div.c-expandable-textbox: trafilatura discards any block
+    # whose class mentions "expand", so the Vulnerabilities section was lost.
+    html = _article("cisa_icsa").html
+    order = [
+        "<h3>Background</h3>",
+        "<h2>Vulnerabilities</h2>",
+        "<h3>CVE-2026-124281</h3>",
+        "<p>The affected product uses an unprotected firmware-update channel",
+        "<h4>3 Affected Products</h4>",
+        "<h5>Elecbrakes EB2 &lt;=3.0.4.2.0</h5>",
+        "<h6>Remediations</h6>",
+        "Elecbrakes has released updated firmware (EB2 3.0.4.4.3).",
+        "CWE-749 Exposed Dangerous Method or Function",
+        "CVSS:3.1/AV:A/AC:L/PR:N/UI:N/S:C/C:N/I:L/A:L",
+        "<h3>CVE-2026-125273</h3>",
+        "No replay or command-integrity protection.",
+        "<h2>Acknowledgments</h2>",
+    ]
+    positions = [html.find(text) for text in order]
+    assert -1 not in positions, dict(zip(order, positions))
+    assert positions == sorted(positions)
+    assert len(re.findall(r"<h3>CVE-\d{4}-\d+</h3>", html)) == 3
+    assert "Read More" not in html
+    assert "Expand All" not in html
+
+
+def test_cumulative_product_lists_of_a_csaf_advisory_are_not_repeated():
+    # 17 CVE boxes whose "Affected Products" lists repeat the rows of the
+    # boxes before them: 787 product rows on the page, 226,700 characters.
+    html = _article("cisa_icsa_csaf").html
+    boxes = re.split(r"<h3>CVE-\d{4}-\d+</h3>", html)
+    assert len(boxes) == 18
+    for box in boxes[1:]:
+        assert box.lstrip().startswith("<p>")
+        rows = re.findall(r"<h5>(.*?)</h5>", box)
+        assert rows and len(rows) <= 8
+        assert len(rows) == len(set(rows))
+    assert len(html) < 80_000
+    assert "Read More" not in html
+
+
+def test_hidden_subscribe_popup_and_post_date_do_not_lead_the_report():
+    # WordPress page with no article container: a newsletter popup after the
+    # footer (a heading and an unrendered [contact-form-7 ...] shortcode) and
+    # the post date block next to the title led the report body.
+    article = _article("checkpoint_artex")
+    assert article.html.startswith("<ul>\n<li>\n<strong>Agentic hacking platforms")
+    for text in (article.text, article.html):
+        assert "SUBSCRIBE TO CYBER INTELLIGENCE REPORTS" not in text
+        assert "contact-form-7" not in text
+        assert "November 5, 2026" not in text
+    assert article.text.rstrip().endswith(
+        "Systems in the exposed perimeter should be tested and hardened accordingly."
+    )
+
+
+def test_section_anchored_by_a_social_heading_id_is_kept():
+    # Each section is a div whose id is its heading's slug: trafilatura
+    # discards an id holding "social" anywhere, so "Case 4: Fake US Social
+    # Security portal" (id case-4--fake-us-social-security-portal) was lost.
+    html = _article("zscaler_sections").html
+    order = [
+        "Case 3",
+        "Figure 4: StealC delivery flow.",
+        "Case 4: Fake US Social Security portal",
+        "cfgomma[.]com",
+        "PDQConnect",
+        "Case 5",
+    ]
+    positions = [html.find(text) for text in order]
+    assert -1 not in positions, dict(zip(order, positions))
+    assert positions == sorted(positions)
+
+
+def test_cloudflare_obfuscated_package_versions_are_restored():
+    html = _stored("zscaler_cfemail")
+    assert "protected]" not in html
+    assert "email-protection" not in html
+    assert "Downgrade to axios@1.14.0 (for 1.x users) or axios@0.30.3" in html
+    for version in ("axios@1.14.1", "axios@0.30.4", "plain-crypto-js@4.2.1"):
+        assert version in html
+
+
+def _section(html: str, heading: str, end: str) -> str:
+    start = html.find(heading)
+    assert start != -1, heading
+    stop = html.find(end, start + len(heading))
+    assert stop != -1, end
+    return html[start:stop]
+
+
+def test_link_only_lists_of_the_article_and_their_headings_are_kept():
+    # trafilatura prunes a list made of links whatever the focus: the 10
+    # reference URLs, and the ATT&CK tactic and technique lists with the h3
+    # headings that only introduced them, were lost.
+    html = _article("elastic_deimos").html
+    references = _section(html, "<h2>References</h2>", "<h2>Indicators</h2>")
+    assert len(re.findall(r"<li>", references)) == 10
+    for url in (
+        "https://redcanary.com/blog/yellow-cockatoo",
+        "https://www.bankinfosecurity.com/how-seo-poisoning-used-to-deploy-malware-a-16882",
+    ):
+        assert f'href="{url}"' in references
+    impact = _section(html, "<h2>Impact</h2>", "<h2>Detection</h2>")
+    tactics = _section(
+        impact, "<h3>Tactics</h3>", "<h3>Techniques / Sub Techniques</h3>"
+    )
+    assert len(re.findall(r"<li>", tactics)) == 6
+    assert 'href="https://attack.mitre.org/tactics/TA0042"' in tactics
+    techniques = impact[impact.find("<h3>Techniques / Sub Techniques</h3>") :]
+    assert len(re.findall(r"<li>", techniques)) == 9
+    assert 'href="https://attack.mitre.org/techniques/T1583/003"' in techniques
+    # The prose list of the same page is kept once, as before.
+    assert html.count("<h2>Defensive Recommendations</h2>") == 1
+    assert "Maintain backups of your critical systems" in html
+    # Restored lists carry no layout attribute.
+    assert "class=" not in html and "rich-text-link" not in html
+
+
+def test_div_grid_indicator_table_keeps_every_row():
+    # The "Indicators of Compromise" table is a div.table of row divs:
+    # trafilatura kept the bold header cells as paragraphs and dropped the
+    # 4 data rows, the 3 IPs and the SHA-256 with them.
+    article = _article("recordedfuture_ghostframe")
+    section = _section(article.html, "<h2>Indicators of Compromise</h2>", "</table>")
+    table = lxml.html.fromstring(section + "</table>").xpath("//table")[0]
+    rows = table.xpath(".//tr")
+    assert len(rows) == 5
+    assert [cell.tag for cell in rows[0]] == ["th", "th"]
+    for value in (
+        "193[.]5[.]65[.]114",
+        "45[.]158[.]196[.]81",
+        "45[.]158[.]196[.]141",
+        "a05eae6d07b82e2e5451a72266f21fbaf76486ef4920a820988de93e15353a10",
+    ):
+        assert value in section
+        # The text is markdown: a defanged "[.]" is written escaped.
+        assert value.replace("[", "\\[").replace("]", "\\]") in article.text
+    assert "<p><strong>Indicator</strong></p>" not in article.html
+
+
+def test_webinar_cta_and_closing_about_section_of_an_eds_page_are_dropped():
+    # After the IoC table, <main> holds a div.cta (a webinar teaser and a
+    # "Join the Monthly Briefings" link to goldcast.io) and an "About Insikt
+    # Group" section after a responsible-disclosure line.
+    article = _article("recordedfuture_ghostframe")
+    for kept in ("Looking Ahead", "Mitigations", "Indicators of Compromise"):
+        assert kept in article.text
+    assert "a05eae6d07b82e2e5451a72266f21fbaf76486ef4920a820988de93e15353a10" in (
+        article.text
+    )
+    for dropped in (
+        "Join the Monthly Briefings",
+        "Get the research from the source",
+        "About Insikt Group",
+        "responsible disclosure",
+    ):
+        assert dropped not in article.text
+    assert "goldcast" not in article.html
+
+
+def test_webflow_highlight_markers_become_inline_code():
+    stored = _stored("cloudsek_worm")
+    article = _article("cloudsek_worm")
+    assert "##" not in article.html
+    # The text is markdown: its headings open with "##", the markers do not.
+    assert "##" not in re.sub(r"^#+ ", "", article.text, flags=re.MULTILINE)
+    assert "##" not in stored
+    codes = [unescape(code) for code in re.findall(CODE, article.html, re.DOTALL)]
+    for term in ("crypto-js", "preinstall", "AF_ALG", "package.json"):
+        assert term in codes
+    # The marker that crosses a <strong> keeps its text whole.
+    text = re.sub(r"\s+", " ", lxml.html.fromstring(article.html).text_content())
+    assert "crypto-js → crypto-javascri" in text
+    # The script itself never reaches the content.
+    for script in ("DOMContentLoaded", "rt-highlight", "innerHTML"):
+        assert script not in article.html
+        assert script not in article.text
+
+
+def test_literal_hashes_without_the_highlight_script_are_kept():
+    html = (
+        '<html><body><div class="article-rt w-richtext">'
+        "<p>The C2 key is ##abc## and the channel is #ops.</p></div>"
+        "</body></html>"
+    )
+    assert _prepare(html) == html
+
+
+def test_highlight_script_rewrites_only_rich_text_markers():
+    html = (
+        "<html><body>"
+        '<p class="outside">keep ##raw## here</p>'
+        '<div class="article-rt w-richtext"><p>run ##npm i## then '
+        "##<strong>a.js##</strong></p>"
+        '<div class="w-embed w-script"><script>'
+        'document.querySelectorAll(".w-richtext").forEach(r => {'
+        "r.innerHTML = r.innerHTML.replace(/##(.*?)##/g, "
+        "'<span class=\"rt-highlight\">$1</span>');});"
+        "</script></div></div></body></html>"
+    )
+    document = lxml.html.fromstring(_prepare(html))
+    assert document.xpath("//script") == []
+    assert document.xpath("//p[@class='outside']")[0].text == "keep ##raw## here"
+    rich = document.xpath("//div[contains(@class, 'w-richtext')]")[0]
+    assert [code.text_content() for code in rich.iter("code")] == ["npm i", "a.js"]
+    assert "##" not in rich.text_content()
 
 
 def test_hunting_queries_are_code_blocks_without_a_fence():

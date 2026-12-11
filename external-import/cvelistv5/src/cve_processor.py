@@ -26,11 +26,38 @@ SECTIONS_TO_NOTES = {
 }
 # Version values that never name a concrete fixed release.
 NON_VERSION_VALUES = {"", "0", "*", "-", "n/a", "unspecified", "unknown"}
+# Placeholder values CNAs write in vendor, product and version fields when the
+# real value is unknown; compared on the stripped, lower-cased value.
+PLACEHOLDER_VALUES = {
+    "",
+    "-",
+    "n/a",
+    "na",
+    "unknown",
+    "unspecified",
+    "not applicable",
+}
 # Version types whose values are not software releases (commit identifiers).
 NON_RELEASE_VERSION_TYPES = {"git"}
 # CVSS version keys used when searching metrics lists.
 CVSS_V3_VERSIONS = ("cvssV3_1", "cvssV3_0")
 CVSS_V4_VERSIONS = ("cvssV4_0",)
+
+
+def is_placeholder(value: Any) -> bool:
+    """Return True when a vendor, product or version value names nothing."""
+    if value is None:
+        return True
+    if not isinstance(value, str):
+        return False
+    return value.strip().lower() in PLACEHOLDER_VALUES
+
+
+def clean_value(value: Any) -> str | None:
+    """Return the stripped value, or None for a placeholder."""
+    if is_placeholder(value) or not isinstance(value, str):
+        return None
+    return value.strip()
 
 
 class CVEProcessor:
@@ -120,30 +147,42 @@ class CVEProcessor:
 
         return stix_objects
 
+    @staticmethod
+    def _product_name(product: dict[str, Any]) -> str | None:
+        """Return the product name, or None when it is absent or a placeholder."""
+        return clean_value(product.get("product")) or clean_value(
+            product.get("packageName")
+        )
+
     def _build_affected_objects(
         self, product: dict[str, Any], vulnerability: stix2.Vulnerability
     ) -> list[Any]:
-        product_name = product.get("product") or product.get("packageName")
+        # A placeholder product ("n/a", "unknown", ...) names no software: emitting
+        # one would create a single shared Software linked to every such CVE.
+        product_name = self._product_name(product)
         if not product_name:
             return []
 
-        vendor_name = product.get("vendor") or "Unknown"
-        software_vendor = stix2.Identity(
-            id=Identity.generate_id(vendor_name, "organization"),
-            name=vendor_name,
-            identity_class="organization",
-            description="Software Vendor",
-            created_by_ref=self.author["id"],
-            custom_properties={"x_opencti_organization_type": "vendor"},
-            allow_custom=True,
-        )
-
-        stix_objects: list[Any] = [software_vendor]
+        # A placeholder or missing vendor gives no vendor Identity at all.
+        vendor_name = clean_value(product.get("vendor"))
+        software_vendor: stix2.Identity | None = None
+        stix_objects: list[Any] = []
+        if vendor_name:
+            software_vendor = stix2.Identity(
+                id=Identity.generate_id(vendor_name, "organization"),
+                name=vendor_name,
+                identity_class="organization",
+                description="Software Vendor",
+                created_by_ref=self.author["id"],
+                custom_properties={"x_opencti_organization_type": "vendor"},
+                allow_custom=True,
+            )
+            stix_objects.append(software_vendor)
 
         cpes = product.get("cpes") or []
         if cpes:
             for cpe in cpes:
-                version_value = self._extract_cpe_version(cpe)
+                version_value = clean_value(self._extract_cpe_version(cpe)) or ""
                 stix_objects.extend(
                     self._create_affected_software(
                         product_name,
@@ -161,10 +200,12 @@ class CVEProcessor:
         for version in product.get("versions") or []:
             if version.get("status") != "affected":
                 continue
-            version_value = self._format_version(version)
+            version_value = clean_value(self._format_version(version)) or ""
+            # A placeholder version is dropped from the name (unspecified).
+            name_version = clean_value(version.get("version")) or ""
             stix_objects.extend(
                 self._create_affected_software(
-                    f"{product_name} {version.get('version', '')}".strip(),
+                    f"{product_name} {name_version}".strip(),
                     version_value,
                     software_vendor,
                     vulnerability,
@@ -178,10 +219,10 @@ class CVEProcessor:
     def _build_remediating_objects(
         self,
         product: dict[str, Any],
-        vendor: stix2.Identity,
+        vendor: stix2.Identity | None,
         vulnerability: stix2.Vulnerability,
     ) -> list[Any]:
-        product_name = product.get("product") or product.get("packageName")
+        product_name = self._product_name(product)
         if not product_name:
             return []
         stix_objects: list[Any] = []
@@ -213,6 +254,7 @@ class CVEProcessor:
             return (
                 isinstance(value, str)
                 and value.strip().lower() not in NON_VERSION_VALUES
+                and not is_placeholder(value)
                 and "*" not in value
             )
 
@@ -240,13 +282,13 @@ class CVEProcessor:
         self,
         name: str,
         version: str,
-        vendor: stix2.Identity,
+        vendor: stix2.Identity | None,
         vulnerability: stix2.Vulnerability,
     ) -> list[Any]:
         software = stix2.Software(
             name=name,
             version=version,
-            vendor=vendor.name,
+            vendor=vendor.name if vendor else None,
             custom_properties={"x_opencti_created_by_ref": self.author["id"]},
             allow_custom=True,
         )
@@ -260,29 +302,44 @@ class CVEProcessor:
             created_by_ref=self.author["id"],
             allow_custom=True,
         )
-        software_vendor_relationship = stix2.Relationship(
-            id=StixCoreRelationship.generate_id("related-to", software.id, vendor.id),
-            relationship_type="related-to",
-            description="This software is maintained by",
-            source_ref=software.id,
-            target_ref=vendor.id,
-            created_by_ref=self.author["id"],
-            allow_custom=True,
-        )
-        return [software, remediates_relationship, software_vendor_relationship]
+        return [
+            software,
+            remediates_relationship,
+            *self._vendor_relationship(software, vendor),
+        ]
+
+    def _vendor_relationship(
+        self, software: stix2.Software, vendor: stix2.Identity | None
+    ) -> list[Any]:
+        """Return the software-to-vendor relationship, none without a vendor."""
+        if vendor is None:
+            return []
+        return [
+            stix2.Relationship(
+                id=StixCoreRelationship.generate_id(
+                    "related-to", software.id, vendor.id
+                ),
+                relationship_type="related-to",
+                description="This software is maintained by",
+                source_ref=software.id,
+                target_ref=vendor.id,
+                created_by_ref=self.author["id"],
+                allow_custom=True,
+            )
+        ]
 
     def _create_affected_software(
         self,
         name: str,
         version: str,
-        vendor: stix2.Identity,
+        vendor: stix2.Identity | None,
         vulnerability: stix2.Vulnerability,
         cpe: str = "",
     ) -> list[Any]:
         software = stix2.Software(
             name=name,
             version=version or "unspecified",
-            vendor=vendor.name,
+            vendor=vendor.name if vendor else None,
             cpe=cpe or None,
             custom_properties={"x_opencti_created_by_ref": self.author["id"]},
             allow_custom=True,
@@ -297,17 +354,11 @@ class CVEProcessor:
             allow_custom=True,
         )
 
-        software_vendor_relationship = stix2.Relationship(
-            id=StixCoreRelationship.generate_id("related-to", software.id, vendor.id),
-            relationship_type="related-to",
-            description="This software is maintained by",
-            source_ref=software.id,
-            target_ref=vendor.id,
-            created_by_ref=self.author["id"],
-            allow_custom=True,
-        )
-
-        return [software, vulnerability_relationship, software_vendor_relationship]
+        return [
+            software,
+            vulnerability_relationship,
+            *self._vendor_relationship(software, vendor),
+        ]
 
     def _create_related_notes(
         self,

@@ -21,6 +21,7 @@
   "subscription_link": "https://dnslytics.com/api",
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/dnslytics",
   "manager_supported": true,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-dnslytics",
   "container_type": "INTERNAL_ENRICHMENT"

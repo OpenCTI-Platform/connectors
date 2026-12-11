@@ -30,15 +30,27 @@ reference).
 3. **Keeps the article body** with [trafilatura](https://trafilatura.readthedocs.io)
    (Apache-2.0): no menus, footers, cookie banners or comments; tables, lists,
    code and links kept.
+   Inline code a Webflow page writes `##term##` in its rich text, turned into
+   highlight spans by an inline script of the page (`/##(.*?)##/g` on
+   `.w-richtext`), is written as inline code, as the browser shows it; the
+   script is dropped. A `##` on a page without that script is content and stays.
    Sponsored ad units the publisher injects inside the article (a paid display
    callout: heading, promo text, call to action) are removed first: they are
    told by the paid-advertising tracking of their links (`utm_medium=paid*` or
    `utm_source=display_network`), on any site. Links with another medium
    (`3rd-party`, `referral`...) are article content and stay.
-   Three layouts that would lose indicators are reworked first: tables nested in
+   Four layouts that would lose indicators are reworked first: tables nested in
    wrapper `<div>`s (Google Docs exports) are lifted out, the `embed` classes
-   around tables (Webflow) are dropped, and indicators listed one per `<div>`
-   become a list.
+   around tables (Webflow) are dropped, indicators listed one per `<div>`
+   become a list, and a table written as a grid of `<div>`s (Adobe Edge
+   Delivery Services `div.table`: row divs of cell divs, same cell count in
+   every row) becomes a `<table>`, its first row a header row when every cell
+   of it is bold.
+   Lists made of links inside the article (a list of reference URLs, ATT&CK
+   tactic or technique lists), which trafilatura prunes as link farms, are put
+   back after the heading or paragraph that introduced them, with their links;
+   a link list outside the article, or one whose links mostly stay on the
+   publisher's own site (navigation, tags, its products), stays out.
    In-page anchors (`<a id>` or `<a name>` before a heading, links to `#part`
    of the page) are unwrapped, their text kept, and the body is written with
    HTML rules, so no empty link is left open in the report's content.
@@ -46,6 +58,44 @@ reference).
    between them (Adobe AEM `div.cmp-text`), is gathered into one body first, so
    every block is kept in order; the page's layout attributes (`class`, `id`,
    `style`, `data-*`) are not written to the content.
+   A list of cards of the site's other posts after the article (a "Continue
+   reading" or "Related posts" section: two or more cards, each a link to
+   another page of the same site with a title, a date or a short excerpt) is
+   removed when it sits outside the element holding most of the page's text, so
+   the excerpts of unrelated posts never end the report. A "read also" link
+   inside the article body stays.
+   Text for screen readers only (`visually-hidden`, `sr-only` classes: the
+   label of an icon link such as "LinkedIn" or "Menu") is removed first. Outside
+   the article, a publisher card whose links are all calls to action to its own
+   product pages (a footer "Get Free Trial" card) is removed; inside it, a short
+   bracketed insert whose links all go to the site's own event or product pages
+   ("[ Join webinar: ... ]") is removed. A site announcement bar whose banners
+   are each wrapped in a link to a product page, with a "Read more" button, is
+   removed with every slide of its slider; a clickable card of another post,
+   alone, stays. A "Back" link or a breadcrumb to the site root or the page's
+   own section (`/blog` for `/blog/<post>`) is removed when it comes before the
+   article's `<h1>`; one inside the article body stays. None of these steps
+   relies on an article container, so pages rendered as streamed fragments are
+   covered too.
+   A block that names itself a call to action (a `div`, `section` or `aside`
+   whose class list holds `cta`, `call-to-action`, `newsletter`, `subscribe`
+   or `webinar`: a webinar teaser and its registration link), short and with
+   no table, list, code or indicator, is removed wherever it sits, whatever
+   host its links point to. A closing presentation of the team or company that
+   wrote the post (a last heading "About <Name>" followed only by short
+   paragraphs with no link, table or indicator, and the one-line italic
+   disclaimer before it) is removed; an "About the vulnerability" section, or
+   one with links, data or indicators, stays. On pages with no article
+   container (Adobe Edge Delivery Services: section `<div>`s under `<main>`),
+   the page's `<main>` is the container these trailing passes read.
+   A page streamed by React (Next.js app router: the content arrives after the
+   layout as hidden `<div id="S:x">` segments, moved into `<template id="P:x">`
+   or `<template id="B:x">` placeholders by `$RS` / `$RC` scripts) is put in
+   page order before any other step, as a browser would; a segment no
+   placeholder takes is not rendered and is dropped. In a table the segment is
+   the row group or row itself in a hidden table (`<table hidden><tbody
+   id="S:x">`): its rows or cells go in place, so every table keeps all its
+   rows.
 4. **Follows the PDF report of a landing page.** Some publishers put only a
    summary at the article URL and link the report itself as a PDF ("Download
    the report", "Télécharger le rapport"). When the extracted text is shorter
@@ -53,10 +103,15 @@ reference).
    domain, that PDF is fetched with the same checks as a page (public addresses
    at every hop, 20 MB at most, `application/pdf` starting with `%PDF` only).
    Only the links of the extracted article count, so the PDFs of the site's
-   menu or footer are never followed; a link whose text names the report wins
-   over another PDF. Its text, read with [pypdf](https://pypdf.readthedocs.io)
-   (BSD-3-Clause), is added after the summary as paragraphs, running headers,
-   footers and page numbers dropped, and the PDF is attached to the report.
+   menu or footer are never followed. The PDF must be presented as the page's
+   own report: its link text names it (download, report, rapport,
+   télécharger) or its file name holds the page's document id (the last path
+   segment, such as `CERTFR-2026-CTI-010`); a PDF linked under a generic
+   heading ("Recommended Practices", "Related", "Resources", "Further
+   reading") never is, and a page with no such PDF follows none. Its text,
+   read with [pypdf](https://pypdf.readthedocs.io) (BSD-3-Clause), is added
+   after the summary as paragraphs, running headers, footers and page numbers
+   dropped, and the PDF is attached to the report.
    Any failure there (too large, not a PDF, no text) keeps the summary alone,
    with a warning saying why; it never fails the enrichment.
 5. **Checks it is the article** (on a landing page, the summary and the report

@@ -1,0 +1,1218 @@
+
+<!DOCTYPE html>
+
+<html class="no-js" dir="ltr" lang="en" prefix="og: https://ogp.me/ns#">
+<head>
+<meta charset="utf-8"/>
+
+<meta content="Cybersecurity and Infrastructure Security Agency CISA" property="og:site_name"/>
+<meta content="website" property="og:type"/>
+<meta content="https://www.cisa.gov/news-events/ics-advisories/icsa-26-323-02" property="og:url"/>
+<meta content="Elecbrakes EB2, VM1, ELBC2000 | CISA" property="og:title"/>
+<meta content="Drupal 11 (https://www.drupal.org)" name="Generator"/>
+<meta content="width" name="MobileOptimized"/>
+<meta content="true" name="HandheldFriendly"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+
+<title>Elecbrakes EB2, VM1, ELBC2000 | CISA</title>
+
+
+
+
+
+
+
+
+</head>
+<body class="path-node not-front node-page node-page--node-type-advisory" id="top">
+<div class="c-skiplinks">
+<a class="c-skiplinks__link u-visually-hidden u-focusable" href="#main">Skip to main content</a>
+</div>
+
+<div class="dialog-off-canvas-main-canvas" data-off-canvas-main-canvas="">
+<div class="l-site-container">
+<section aria-label="Official government website" class="usa-banner">
+<div class="usa-accordion"> <header class="usa-banner__header">
+<div class="usa-banner__inner">
+<div class="grid-col-auto">
+
+</div>
+<div class="grid-col-fill tablet:grid-col-auto">
+<p class="usa-banner__header-text">An official website of the United States government</p>
+<p aria-hidden="true" class="usa-banner__header-action">Here’s how you know</p></div>
+<button aria-controls="gov-banner" aria-expanded="false" class="usa-accordion__button usa-banner__button">
+<span class="usa-banner__button-text">Here’s how you know</span>
+</button>
+</div>
+</header>
+<div class="usa-banner__content usa-accordion__content" id="gov-banner">
+<div class="grid-row grid-gap-lg">
+<div class="usa-banner__guidance tablet:grid-col-6">
+
+<div class="usa-media-block__body">
+<p>
+<strong>Official websites use .gov</strong>
+<br/> A <strong>.gov</strong> website belongs to an official government organization in the United States.
+              </p>
+</div>
+</div>
+<div class="usa-banner__guidance tablet:grid-col-6">
+
+<div class="usa-media-block__body">
+<p>
+<strong>Secure .gov websites use HTTPS</strong>
+<br/> A <strong>lock</strong> (<span class="icon-lock"></span>) or <strong>https://</strong> means you’ve safely connected to the .gov website. Share sensitive information only on official, secure websites.
+              </p>
+</div>
+</div>
+</div>
+</div>
+</div>
+</section>
+<div class="usa-overlay"></div>
+<header class="usa-header usa-header--extended" role="banner">
+<div class="c-global-header-btns c-global-btns c-block c-block--provider-block-content c-block--id-block-content83069f9f-34fc-4d54-86ec-936a204f8088" id="block-globalbuttons">
+<div class="l-constrain c-block__content">
+<div class="c-field c-field--name-body c-field--type-text-with-summary c-field--label-hidden">
+<div class="c-field__content"><p><a class="c-button c-button--basic c-button--gray" href="/staying-secure-large-scale-events">Staying Secure at Events</a><a class="c-button c-button--basic c-button--blue c-button--green60" href="/resources-tools/resources/free-cybersecurity-services-and-tools" title="Free Cyber Services">no-cost Cyber Services</a><a class="c-button c-button--basic c-button--teal" href="/kev">KEV Catalog</a><a class="c-button c-button--report" href="/report">Report A Cyber Issue</a> </p></div></div>
+</div>
+</div>
+</header>
+<div class="usa-navbar">
+<div class="l-constrain">
+<div class="usa-navbar__row">
+<div class="c-block c-site-header">
+<div class="l-constrain">
+<div class="c-block__content">
+<div class="c-block c-block--provider-block-content c-block--id-block-contentbc4e6844-86b4-4e20-b163-a73bda3d1d76" id="block-guswds-cisaheaderblock">
+<div class="c-block__content">
+<div class="c-field c-field--name-body c-field--type-text-with-summary c-field--label-hidden">
+<div class="c-field__content"><a href="/"></a></div></div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="c-block c-site-header-mobile">
+<div class="l-constrain">
+<div class="c-block__content">
+<div class="c-block c-block--provider-block-content c-block--id-block-content283396c9-cd36-4ce3-b1e2-9b5576ab4f50" id="block-guswds-cisaheaderblockmobile">
+<div class="c-block__content">
+<div class="c-field c-field--name-body c-field--type-text-with-summary c-field--label-hidden">
+<div class="c-field__content"><a href="/"></a></div></div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="usa-navbar__search">
+<div class="usa-navbar__search-header">
+<p>Search</p>
+</div>
+<div class="usa-search">
+
+<div class="gcse-searchbox-only" data-resultsurl="/search"> </div>
+</div>
+</div>
+<button class="mobile-menu-button usa-menu-btn">Menu</button>
+</div>
+</div>
+</div>
+<div class="c-block c-tagline-mobile">
+<div class="l-constrain">
+<div class="c-block__content">
+<div class="c-block c-block--provider-block-content c-block--id-block-contentc8d12e9d-7e48-4708-90c1-563609c4b566" id="block-guswds-mobiletaglinecontainer">
+<div class="c-block__content">
+<div class="c-field c-field--name-body c-field--type-text-with-summary c-field--label-hidden">
+<div class="c-field__content"><p><center></center></p></div></div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<nav aria-label="Primary navigation" class="usa-nav" role="navigation">
+<div class="usa-nav__inner l-constrain">
+<div class="usa-nav__row">
+<button class="usa-nav__close">Close</button>
+<div class="usa-search">
+
+<div class="gcse-searchbox-only" data-resultsurl="/search"> </div>
+</div>
+<ul class="usa-nav__primary usa-accordion">
+<li class="usa-nav__primary-item topics">
+<button aria-controls="basic-mega-nav-section-1" aria-expanded="false" class="usa-accordion__button usa-nav__link">
+<span>Topics</span>
+</button>
+<div class="usa-nav__submenu usa-megamenu" hidden="" id="basic-mega-nav-section-1">
+<div class="usa-megamenu__parent-link">
+<a href="/topics">Topics</a>
+</div>
+<div class="usa-megamenu__menu-items">
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/topics/cybersecurity-best-practices">
+<span>Cybersecurity Best Practices</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/topics/cyber-threats-and-response">
+<span>Cyber Threats and Response</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/topics/critical-infrastructure-security-and-resilience">
+<span>Critical Infrastructure Security and Resilience</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/topics/election-security">
+<span>Election Security</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/topics/emergency-communications">
+<span>Emergency Communications</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/topics/industrial-control-systems">
+<span>Industrial Control Systems</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/topics/partnerships-and-collaboration">
+<span>Partnerships and Collaboration</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/topics/physical-security">
+<span>Physical Security</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/topics/risk-management">
+<span>Risk Management</span>
+</a>
+</div>
+</div>
+</div>
+<div class="c-menu-feature-links">
+<div class="c-menu-feature-links__title">
+<a href="/audiences">        How can we help?
+      </a> </div>
+<div class="c-menu-feature-links__content"><a href="/topics/government">Government</a><a href="/topics/educational-institutions">Educational Institutions</a><a href="/topics/industry">Industry</a><a href="/topics/state-local-tribal-and-territorial">State, Local, Tribal, and Territorial</a><a href="/topics/individuals-and-families">Individuals and Families</a><a href="/topics/small-and-medium-businesses">Small and Medium Businesses</a><a href="/audiences/find-help-locally">Find Help Locally</a><a href="/audiences/faith-based-community">Faith-Based Community</a><a href="/audiences/executives">Executives</a><a href="/audiences/high-risk-communities">High-Risk Communities</a></div>
+</div>
+</div>
+</li>
+<li class="usa-nav__primary-item spotlight">
+<a class="usa-nav__link" href="/spotlight">
+<span>Spotlight</span>
+</a>
+</li>
+<li class="usa-nav__primary-item resources--tools">
+<button aria-controls="basic-mega-nav-section-3" aria-expanded="false" class="usa-accordion__button usa-nav__link">
+<span>Resources &amp; Tools</span>
+</button>
+<div class="usa-nav__submenu usa-megamenu" hidden="" id="basic-mega-nav-section-3">
+<div class="usa-megamenu__parent-link">
+<a href="/resources-tools">Resources &amp; Tools</a>
+</div>
+<div class="usa-megamenu__menu-items">
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/resources-tools/all-resources-tools">
+<span>All Resources &amp; Tools</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/resources-tools/services">
+<span>Services</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/resources-tools/programs">
+<span>Programs</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/resources-tools/resources">
+<span>Resources</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/resources-tools/training">
+<span>Training</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/resources-tools/groups">
+<span>Groups</span>
+</a>
+</div>
+</div>
+</div>
+</div>
+</li>
+<li class="usa-nav__primary-item news--events">
+<button aria-controls="basic-mega-nav-section-4" aria-expanded="false" class="usa-accordion__button usa-nav__link usa-current">
+<span>News &amp; Events</span>
+</button>
+<div class="usa-nav__submenu usa-megamenu" hidden="" id="basic-mega-nav-section-4">
+<div class="usa-megamenu__parent-link">
+<a href="/news-events">News &amp; Events</a>
+</div>
+<div class="usa-megamenu__menu-items">
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/news-events/directives">
+<span>Directives</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/news-events/news">
+<span>News</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/news-events/events">
+<span>Events</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/news-events/cybersecurity-advisories">
+<span>Cybersecurity Alerts &amp; Advisories</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/news-events/request-speaker">
+<span>Request a CISA Speaker</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/news-events/congressional-testimony">
+<span>Congressional Testimony</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/news-events/cisa-conferences">
+<span>CISA Conferences</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/cisa-live">
+<span>CISA Live!</span>
+</a>
+</div>
+</div>
+</div>
+</div>
+</li>
+<li class="usa-nav__primary-item careers">
+<button aria-controls="basic-mega-nav-section-5" aria-expanded="false" class="usa-accordion__button usa-nav__link">
+<span>Careers</span>
+</button>
+<div class="usa-nav__submenu usa-megamenu" hidden="" id="basic-mega-nav-section-5">
+<div class="usa-megamenu__parent-link">
+<a href="/careers">Careers</a>
+</div>
+<div class="usa-megamenu__menu-items">
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/careers/benefits-perks">
+<span>Benefits &amp; Perks</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/careers/hiring-and-recruitment">
+<span>Hiring and Recruitment</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/careers/new-employee-orientation-and-onboarding">
+<span>New Employee Orientation &amp; Onboarding</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/careers/students-recent-graduates-employment-opportunities">
+<span>Students &amp; Recent Graduates</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/careers/veteran-and-military-spouse-employment-opportunities">
+<span>Veteran and Military Spouses</span>
+</a>
+</div>
+</div>
+</div>
+</div>
+</li>
+<li class="usa-nav__primary-item about">
+<button aria-controls="basic-mega-nav-section-6" aria-expanded="false" class="usa-accordion__button usa-nav__link">
+<span>About</span>
+</button>
+<div class="usa-nav__submenu usa-megamenu" hidden="" id="basic-mega-nav-section-6">
+<div class="usa-megamenu__parent-link">
+<a href="/about">About</a>
+</div>
+<div class="usa-megamenu__menu-items">
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/about/divisions-offices">
+<span>Divisions &amp; Offices</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/about/regions">
+<span>Regions</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/about/leadership">
+<span>Leadership</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/about/doing-business-cisa">
+<span>Doing Business with CISA</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/site-links">
+<span>Site Links</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/cisa-github">
+<span>CISA GitHub</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/about/cisa-central">
+<span>CISA Central</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/about/contact-us">
+<span>Contact Us </span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/about/contact-us/subscribe-updates-cisa">
+<span>Subscribe</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/about/transparency-and-accountability">
+<span>Transparency and Accountability</span>
+</a>
+</div>
+</div>
+<div class="usa-col">
+<div class="usa-nav__submenu-item">
+<a href="/about/policies-plans">
+<span>Policies &amp; Plans</span>
+</a>
+</div>
+</div>
+</div>
+</div>
+</li>
+</ul>
+<div class="c-block c-global-menu-btns c-global-btns">
+<div class="c-block__content">
+<div class="c-field c-field--name-body c-field--type-text-with-summary c-field--label-hidden">
+<div class="c-field__content"><p><a class="c-button c-button--basic c-button--gray" href="/staying-secure-large-scale-events">Staying Secure at Events</a><a class="c-button c-button--basic c-button--blue c-button--green60" href="/resources-tools/resources/free-cybersecurity-services-and-tools" title="Free Cyber Services">no-cost Cyber Services</a><a class="c-button c-button--basic c-button--teal" href="/kev">KEV Catalog</a><a class="c-button c-button--report" href="/report">Report A Cyber Issue</a> </p></div></div>
+</div>
+</div>
+</div>
+</div>
+</nav>
+<div class="l-breadcrumb">
+<div class="l-constrain">
+<div class="l-breadcrumb__row">
+<nav aria-labelledby="breadcrumb-label" class="c-breadcrumb" role="navigation">
+<div class="l-constrain">
+<div class="c-breadcrumb__title u-visually-hidden" id="breadcrumb-label">Breadcrumb</div>
+<ol class="c-breadcrumb__list">
+<li class="c-breadcrumb__item">
+<a class="c-breadcrumb__link" href="/">Home</a>
+</li>
+<li class="c-breadcrumb__item">
+<a class="c-breadcrumb__link" href="/news-events">News &amp; Events</a>
+</li>
+<li class="c-breadcrumb__item">
+<a class="c-breadcrumb__link" href="/news-events/ics-advisories">ICS Advisories</a>
+</li>
+<li class="c-breadcrumb__item">
+<span aria-current="page">
+              Elecbrakes EB2, VM1, ELBC2000
+            </span>
+</li>
+</ol>
+</div>
+</nav>
+<div class="c-block c-block--social-share c-block--provider-better-social-sharing-buttons c-block--id-social-sharing-buttons-block" id="block-bettersocialsharingbuttons">
+<div class="c-block__content">
+<div class="c-block__row">
+<span>Share:</span>
+<div style="display: none"></div>
+<div class="social-sharing-buttons">
+<a aria-label="Share to Facebook (opens in a new window)" class="social-sharing-buttons-button share-facebook" href="https://www.facebook.com/sharer/sharer.php?u=https://www.cisa.gov/news-events/ics-advisories/icsa-26-323-02&amp;title=Elecbrakes%20EB2%2C%20VM1%2C%20ELBC2000" rel="noopener" target="_blank" title="Share to Facebook">
+
+<span class="social-sharing-buttons-visually-hidden">
+    Opens in a new window
+  </span>
+</a>
+<a aria-label="Share to X (opens in a new window)" class="social-sharing-buttons-button share-x" href="https://twitter.com/intent/tweet?text=Elecbrakes%20EB2%2C%20VM1%2C%20ELBC2000+https://www.cisa.gov/news-events/ics-advisories/icsa-26-323-02" rel="noopener" target="_blank" title="Share to X">
+
+<span class="social-sharing-buttons-visually-hidden">
+    Opens in a new window
+  </span>
+</a>
+<a aria-label="Share to LinkedIn (opens in a new window)" class="social-sharing-buttons-button share-linkedin" href="https://www.linkedin.com/sharing/share-offsite/?url=https://www.cisa.gov/news-events/ics-advisories/icsa-26-323-02" rel="noopener" target="_blank" title="Share to LinkedIn">
+
+<span class="social-sharing-buttons-visually-hidden">
+    Opens in a new window
+  </span>
+</a>
+<a aria-label="Share by email" class="social-sharing-buttons-button share-email" href="mailto:?subject=Elecbrakes%20EB2%2C%20VM1%2C%20ELBC2000&amp;body=https://www.cisa.gov/news-events/ics-advisories/icsa-26-323-02" rel="noopener" target="_blank" title="Share by email">
+
+</a>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<main class="c-main" id="main" role="main" tabindex="-1">
+<div class="l-content">
+<div class="is-promoted l-full">
+<div class="l-full__header">
+<div class="c-page-title">
+<div class="c-page-title__inner l-constrain">
+<div class="c-page-title__row">
+<div>
+<div class="c-page-title__content">
+<div class="c-page-title__meta">ICS Advisory</div>
+<h1 class="c-page-title__title">
+<span>Elecbrakes EB2, VM1, ELBC2000</span>
+</h1>
+<div class="c-page-title__fields">
+<div class="c-field c-field--name-field-release-date c-field--type-datetime c-field--label-above">
+<div class="c-field__label">Release Date</div><div class="c-field__content"><time datetime="2026-11-19T12:00:00Z">November 19, 2026</time></div></div>
+<div class="c-field c-field--name-field-alert-code c-field--type-string c-field--label-above">
+<div class="c-field__label">Alert Code</div><div class="c-field__content">ICSA-26-323-02</div></div>
+</div>
+<div class="c-page-title__topic">
+<div class="c-topic__label">
+								Related topics:
+							</div>
+<div class="c-top__topics">
+<a href="/topics/industrial-control-systems/industrial-control-system-vulnerabilities">Industrial Control System Vulnerabilities</a>
+										,
+																																																							<a href="/topics/industrial-control-systems">Industrial Control Systems</a>
+</div>
+</div>
+</div>
+<div class="c-page-title__decoration"></div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="l-full__main">
+<div class="l-page-section l-page-section--rich-text csaf-imported">
+<div class="l-constrain">
+<div class="l-page-section__content">
+<p><a href="https://github.com/cisagov/CSAF/blob/develop/csaf_files/OT/white/2026/icsa-26-323-02.json"><strong>View CSAF</strong></a></p>
+<h2>Summary</h2>
+<p><strong>Successful exploitation of these vulnerabilities could allow an attacker to gain control of the brakes of a trailer, modify the firmware, disable the brake lights, modify the brake conditions or disable other critical safety features.</strong></p>
+<p>The following versions of Elecbrakes EB2, VM1, ELBC2000 are affected:</p>
+<ul>
+<li>EB2 &lt;=3.0.4.2.0 (CVE-2026-124281, CVE-2026-125273, CVE-2026-96805)</li>
+<li>ELBC2000 vers:all/* (CVE-2026-124281, CVE-2026-125273, CVE-2026-96805)</li>
+<li>VM1 &lt;1.3.4.2.1 (CVE-2026-124281, CVE-2026-125273, CVE-2026-96805)</li>
+</ul>
+<div class="csaf-table">
+<table class="tablesaw tablesaw-stack" data-tablesaw-minimap="" data-tablesaw-mode="stack">
+<thead>
+<tr>
+<th data-tablesaw-priority="persist" role="columnheader">CVSS</th>
+<th role="columnheader">Vendor</th>
+<th role="columnheader">Equipment</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>v3 9.6</td>
+<td>Elecbrakes</td>
+<td>EB2</td>
+</tr>
+</tbody>
+</table>
+<table class="tablesaw tablesaw-stack" data-tablesaw-minimap="" data-tablesaw-mode="stack">
+<thead>
+<tr>
+<th data-tablesaw-priority="persist" role="columnheader">3 Vulnerabilities</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Exposed Dangerous Method or Function, Authentication Bypass by Capture-replay, Missing Authentication for Critical Function</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>Background</h3>
+<ul>
+<li><strong>Critical Infrastructure Sectors: </strong>Transportation Systems</li>
+<li><strong>Countries/Areas Deployed: </strong>Australia, New Zealand</li>
+<li><strong>Company Headquarters Location: </strong>Australia</li>
+</ul>
+<hr/>
+<h2>Vulnerabilities</h2>
+<div class="icsa-etb-toggle-wrapper"><a class="icsa-etb-toggle-all" href="#">Expand All +</a></div>
+<div class="c-expandable-textbox icsa-etb">
+<div class="c-expandable-textbox__title">CVE-2026-124281</div>
+<div class="c-expandable-textbox__body">The affected product uses an unprotected firmware-update channel, which may allow for unauthorized firmware modification.</div>
+<div class="c-expandable-textbox-morebutton-wrapper"><a class="c-expandable-textbox-morebutton" href="#">Read More</a></div>
+<div class="c-expandable-textbox__body2">
+<h4>3 Affected Products</h4>
+<hr/>
+<h5>Elecbrakes EB2 &lt;=3.0.4.2.0</h5>
+<div>
+<p>Product Status: known_affected</p>
+</div>
+<h6>Remediations</h6>
+<div>
+<p><strong>Vendor fix</strong><br/>Elecbrakes has released updated firmware (EB2 3.0.4.4.3). Users should open the Elecbrakes app and install the firmware update.</p>
+</div>
+<hr/>
+<h5>Elecbrakes VM1 &lt;1.3.4.2.1</h5>
+<div>
+<p>Product Status: known_affected</p>
+</div>
+<h6>Remediations</h6>
+<div>
+<p><strong>Vendor fix</strong><br/>Elecbrakes has released updated firmware (VM1 1.3.4.2.1). Users should open the Elecbrakes app and install the firmware update.</p>
+</div>
+<hr/>
+<h5>Elecbrakes ELBC2000 vers:all/*</h5>
+<div>
+<p>Product Status: known_affected</p>
+</div>
+<h6>Remediations</h6>
+<div>
+<p><strong>None available</strong><br/>This device is the predecessor to the EB2 and the VM1 and is no longer sold. The vendor is determining how to address these vulnerabilities for this particular controller.</p>
+</div>
+<hr/>
+<h6>Additional Metrics</h6>
+<p><strong>Relevant CWE:</strong> <a href="https://cwe.mitre.org/data/definitions/749.html">CWE-749 Exposed Dangerous Method or Function</a></p>
+<div class="csaf-table csaf-metrics-table">
+<table class="tablesaw tablesaw-stack" data-tablesaw-minimap="" data-tablesaw-mode="stack">
+<thead>
+<tr>
+<th data-tablesaw-priority="persist" role="columnheader">CVSS Version</th>
+<th role="columnheader">Base Score</th>
+<th role="columnheader">Base Severity</th>
+<th role="columnheader">Vector String</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3.1</td>
+<td>6.1</td>
+<td>MEDIUM</td>
+<td><a href="https://www.first.org/cvss/calculator/3.1#CVSS:3.1/AV:A/AC:L/PR:N/UI:N/S:C/C:N/I:L/A:L">CVSS:3.1/AV:A/AC:L/PR:N/UI:N/S:C/C:N/I:L/A:L</a></td>
+</tr>
+<tr>
+<td>4.0</td>
+<td>5.3</td>
+<td>MEDIUM</td>
+<td><a href="https://www.first.org/cvss/calculator/4.0#CVSS:4.0/AV:A/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:L/SC:N/SI:L/SA:L">CVSS:4.0/AV:A/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:L/SC:N/SI:L/SA:L</a></td>
+</tr>
+</tbody>
+</table>
+</div>
+<hr/>
+<p><a href="https://www.cve.org/CVERecord?id=CVE-2026-124281">View CVE Details</a></p>
+</div>
+</div>
+<div class="c-expandable-textbox icsa-etb">
+<div class="c-expandable-textbox__title">CVE-2026-125273</div>
+<div class="c-expandable-textbox__body">No replay or command-integrity protection. Commands lack sequence numbers, nonces, or session tokens; captured commands can be replayed, and the last command persists across sessions.</div>
+<div class="c-expandable-textbox-morebutton-wrapper"><a class="c-expandable-textbox-morebutton" href="#">Read More</a></div>
+<div class="c-expandable-textbox__body2">
+<h4>6 Affected Products</h4>
+<hr/>
+<h5>Elecbrakes EB2 &lt;=3.0.4.2.0</h5>
+<div>
+<p>Product Status: known_affected</p>
+</div>
+<h6>Remediations</h6>
+<div>
+<p><strong>Vendor fix</strong><br/>Elecbrakes has released updated firmware (EB2 3.0.4.4.3). Users should open the Elecbrakes app and install the firmware update.</p>
+</div>
+<hr/>
+<h5>Elecbrakes VM1 &lt;1.3.4.2.1</h5>
+<div>
+<p>Product Status: known_affected</p>
+</div>
+<h6>Remediations</h6>
+<div>
+<p><strong>Vendor fix</strong><br/>Elecbrakes has released updated firmware (VM1 1.3.4.2.1). Users should open the Elecbrakes app and install the firmware update.</p>
+</div>
+<hr/>
+<h5>Elecbrakes ELBC2000 vers:all/*</h5>
+<div>
+<p>Product Status: known_affected</p>
+</div>
+<h6>Remediations</h6>
+<div>
+<p><strong>None available</strong><br/>This device is the predecessor to the EB2 and the VM1 and is no longer sold. The vendor is determining how to address these vulnerabilities for this particular controller.</p>
+</div>
+<hr/>
+<h5>Elecbrakes EB2 &lt;=3.0.4.2.0</h5>
+<div>
+<p>Product Status: known_affected</p>
+</div>
+<h6>Remediations</h6>
+<div>
+<p><strong>Vendor fix</strong><br/>Elecbrakes has released updated firmware (EB2 3.0.4.4.3). Users should open the Elecbrakes app and install the firmware update.</p>
+</div>
+<hr/>
+<h5>Elecbrakes ELBC2000 vers:all/*</h5>
+<div>
+<p>Product Status: known_affected</p>
+</div>
+<h6>Remediations</h6>
+<div>
+<p><strong>None available</strong><br/>This device is the predecessor to the EB2 and the VM1 and is no longer sold. The vendor is determining how to address these vulnerabilities for this particular controller.</p>
+</div>
+<hr/>
+<h5>Elecbrakes VM1 &lt;1.3.4.2.1</h5>
+<div>
+<p>Product Status: known_affected</p>
+</div>
+<h6>Remediations</h6>
+<div>
+<p><strong>Vendor fix</strong><br/>Elecbrakes has released updated firmware (VM1 1.3.4.2.1). Users should open the Elecbrakes app and install the firmware update.</p>
+</div>
+<hr/>
+<h6>Additional Metrics</h6>
+<p><strong>Relevant CWE:</strong> <a href="https://cwe.mitre.org/data/definitions/294.html">CWE-294 Authentication Bypass by Capture-replay</a></p>
+<div class="csaf-table csaf-metrics-table">
+<table class="tablesaw tablesaw-stack" data-tablesaw-minimap="" data-tablesaw-mode="stack">
+<thead>
+<tr>
+<th data-tablesaw-priority="persist" role="columnheader">CVSS Version</th>
+<th role="columnheader">Base Score</th>
+<th role="columnheader">Base Severity</th>
+<th role="columnheader">Vector String</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3.1</td>
+<td>9.6</td>
+<td>CRITICAL</td>
+<td><a href="https://www.first.org/cvss/calculator/3.1#CVSS:3.1/AV:A/AC:L/PR:N/UI:N/S:C/C:L/I:H/A:H">CVSS:3.1/AV:A/AC:L/PR:N/UI:N/S:C/C:L/I:H/A:H</a></td>
+</tr>
+<tr>
+<td>4.0</td>
+<td>8.5</td>
+<td>HIGH</td>
+<td><a href="https://www.first.org/cvss/calculator/4.0#CVSS:4.0/AV:A/AC:L/AT:N/PR:N/UI:N/VC:L/VI:H/VA:H/SC:L/SI:H/SA:H/S:P">CVSS:4.0/AV:A/AC:L/AT:N/PR:N/UI:N/VC:L/VI:H/VA:H/SC:L/SI:H/SA:H/S:P</a></td>
+</tr>
+</tbody>
+</table>
+</div>
+<hr/>
+<p><a href="https://www.cve.org/CVERecord?id=CVE-2026-125273">View CVE Details</a></p>
+</div>
+</div>
+<div class="c-expandable-textbox icsa-etb">
+<div class="c-expandable-textbox__title">CVE-2026-96805</div>
+<div class="c-expandable-textbox__body">The affected product has an unauthenticated command injection, which may allow an in-range BLE device to gain access to write to the control interface and influence braking with no authentication or pairing.</div>
+<div class="c-expandable-textbox-morebutton-wrapper"><a class="c-expandable-textbox-morebutton" href="#">Read More</a></div>
+<div class="c-expandable-textbox__body2">
+<h4>9 Affected Products</h4>
+<hr/>
+<h5>Elecbrakes EB2 &lt;=3.0.4.2.0</h5>
+<div>
+<p>Product Status: known_affected</p>
+</div>
+<h6>Remediations</h6>
+<div>
+<p><strong>Vendor fix</strong><br/>Elecbrakes has released updated firmware (EB2 3.0.4.4.3). Users should open the Elecbrakes app and install the firmware update.</p>
+</div>
+<hr/>
+<h5>Elecbrakes VM1 &lt;1.3.4.2.1</h5>
+<div>
+<p>Product Status: known_affected</p>
+</div>
+<h6>Remediations</h6>
+<div>
+<p><strong>Vendor fix</strong><br/>Elecbrakes has released updated firmware (VM1 1.3.4.2.1). Users should open the Elecbrakes app and install the firmware update.</p>
+</div>
+<hr/>
+<h5>Elecbrakes ELBC2000 vers:all/*</h5>
+<div>
+<p>Product Status: known_affected</p>
+</div>
+<h6>Remediations</h6>
+<div>
+<p><strong>None available</strong><br/>This device is the predecessor to the EB2 and the VM1 and is no longer sold. The vendor is determining how to address these vulnerabilities for this particular controller.</p>
+</div>
+<hr/>
+<h5>Elecbrakes EB2 &lt;=3.0.4.2.0</h5>
+<div>
+<p>Product Status: known_affected</p>
+</div>
+<h6>Remediations</h6>
+<div>
+<p><strong>Vendor fix</strong><br/>Elecbrakes has released updated firmware (EB2 3.0.4.4.3). Users should open the Elecbrakes app and install the firmware update.</p>
+</div>
+<hr/>
+<h5>Elecbrakes ELBC2000 vers:all/*</h5>
+<div>
+<p>Product Status: known_affected</p>
+</div>
+<h6>Remediations</h6>
+<div>
+<p><strong>None available</strong><br/>This device is the predecessor to the EB2 and the VM1 and is no longer sold. The vendor is determining how to address these vulnerabilities for this particular controller.</p>
+</div>
+<hr/>
+<h5>Elecbrakes VM1 &lt;1.3.4.2.1</h5>
+<div>
+<p>Product Status: known_affected</p>
+</div>
+<h6>Remediations</h6>
+<div>
+<p><strong>Vendor fix</strong><br/>Elecbrakes has released updated firmware (VM1 1.3.4.2.1). Users should open the Elecbrakes app and install the firmware update.</p>
+</div>
+<hr/>
+<h5>Elecbrakes ELBC2000 vers:all/*</h5>
+<div>
+<p>Product Status: known_affected</p>
+</div>
+<h6>Remediations</h6>
+<div>
+<p><strong>None available</strong><br/>This device is the predecessor to the EB2 and the VM1 and is no longer sold. The vendor is determining how to address these vulnerabilities for this particular controller.</p>
+</div>
+<hr/>
+<h5>Elecbrakes EB2 &lt;=3.0.4.2.0</h5>
+<div>
+<p>Product Status: known_affected</p>
+</div>
+<h6>Remediations</h6>
+<div>
+<p><strong>Vendor fix</strong><br/>Elecbrakes has released updated firmware (EB2 3.0.4.4.3). Users should open the Elecbrakes app and install the firmware update.</p>
+</div>
+<hr/>
+<h5>Elecbrakes VM1 &lt;1.3.4.2.1</h5>
+<div>
+<p>Product Status: known_affected</p>
+</div>
+<h6>Remediations</h6>
+<div>
+<p><strong>Vendor fix</strong><br/>Elecbrakes has released updated firmware (VM1 1.3.4.2.1). Users should open the Elecbrakes app and install the firmware update.</p>
+</div>
+<hr/>
+<h6>Additional Metrics</h6>
+<p><strong>Relevant CWE:</strong> <a href="https://cwe.mitre.org/data/definitions/306.html">CWE-306 Missing Authentication for Critical Function</a></p>
+<div class="csaf-table csaf-metrics-table">
+<table class="tablesaw tablesaw-stack" data-tablesaw-minimap="" data-tablesaw-mode="stack">
+<thead>
+<tr>
+<th data-tablesaw-priority="persist" role="columnheader">CVSS Version</th>
+<th role="columnheader">Base Score</th>
+<th role="columnheader">Base Severity</th>
+<th role="columnheader">Vector String</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3.1</td>
+<td>9.6</td>
+<td>CRITICAL</td>
+<td><a href="https://www.first.org/cvss/calculator/3.1#CVSS:3.1/AV:A/AC:L/PR:N/UI:N/S:C/C:L/I:H/A:H">CVSS:3.1/AV:A/AC:L/PR:N/UI:N/S:C/C:L/I:H/A:H</a></td>
+</tr>
+<tr>
+<td>4.0</td>
+<td>8.5</td>
+<td>HIGH</td>
+<td><a href="https://www.first.org/cvss/calculator/4.0#CVSS:4.0/AV:A/AC:L/AT:N/PR:N/UI:N/VC:L/VI:H/VA:H/SC:N/SI:H/SA:H/S:P">CVSS:4.0/AV:A/AC:L/AT:N/PR:N/UI:N/VC:L/VI:H/VA:H/SC:N/SI:H/SA:H/S:P</a></td>
+</tr>
+</tbody>
+</table>
+</div>
+<hr/>
+<p><a href="https://www.cve.org/CVERecord?id=CVE-2026-96805">View CVE Details</a></p>
+</div>
+</div>
+<hr/>
+<h2>Acknowledgments</h2>
+<ul>
+<li>Patrick Forck and Jeremy McCarthy of Element Digital reported these vulnerabilities to CISA.</li>
+</ul>
+<hr/>
+<h2>Recommended Practices</h2>
+<p>CISA recommends users take defensive measures to minimize the risk of exploitation of these vulnerabilities.</p>
+<ul type="disc">
+<li>Minimize network exposure for all control system devices and/or systems, ensuring they are <a href="https://www.cisa.gov/uscert/ics/alerts/ICS-ALERT-10-301-01">not accessible from the internet</a>.</li>
+<li>Locate control system networks and remote devices behind firewalls and isolating them from business networks.</li>
+<li>When remote access is required, use more secure methods, such as Virtual Private Networks (VPNs), recognizing VPNs may have vulnerabilities and should be updated to the most current version available. Also recognize VPN is only as secure as the connected devices.</li>
+</ul>
+<p>CISA reminds organizations to perform proper impact analysis and risk assessment prior to deploying defensive measures.</p>
+<p>CISA also provides a section for <a href="https://www.cisa.gov/resources-tools/resources/ics-recommended-practices">control systems security recommended practices</a> on the ICS webpage on <a href="https://www.cisa.gov/topics/industrial-control-systems">cisa.gov/ics</a>. Several CISA products detailing cyber defense best practices are available for reading and download, including <a href="https://www.cisa.gov/sites/default/files/recommended_practices/NCCIC_ICS-CERT_Defense_in_Depth_2016_S508C.pdf">Improving Industrial Control Systems Cybersecurity with Defense-in-Depth Strategies</a>.</p>
+<p>CISA encourages organizations to implement recommended cybersecurity strategies for <a href="https://www.cisa.gov/sites/default/files/publications/Cybersecurity_Best_Practices_for_Industrial_Control_Systems.pdf">proactive defense of ICS assets</a>.</p>
+<p>Additional mitigation guidance and recommended practices are publicly available on the ICS webpage at <a href="https://www.cisa.gov/topics/industrial-control-systems">cisa.gov/ics</a> in the technical information paper, <a href="https://www.cisa.gov/news-events/news/targeted-cyber-intrusion-detection-and-mitigation-strategies-update-b">ICS-TIP-12-146-01B--Targeted Cyber Intrusion Detection and Mitigation Strategies</a>.</p>
+<p>Organizations observing suspected malicious activity should follow established internal procedures and report findings to CISA for tracking and correlation against other incidents.</p>
+<p>CISA also recommends users take the following measures to protect themselves from social engineering attacks:</p>
+<ul type="disc">
+<li>Do not click web links or open attachments in unsolicited email messages.</li>
+<li>Refer to <a href="https://www.cisa.gov/secure-our-world/teach-employees-avoid-phishing">Recognizing and Avoiding Email Scams</a> for more information on avoiding email scams.</li>
+<li>Refer to <a href="https://www.cisa.gov/news-events/news/avoiding-social-engineering-and-phishing-attacks">Avoiding Social Engineering and Phishing Attacks</a> for more information on social engineering attacks.</li>
+</ul>
+<p>No known public exploitation specifically targeting these vulnerabilities has been reported to CISA at this time.</p>
+<hr/>
+<h2>Revision History</h2>
+<ul>
+<li><strong>Initial Release Date: </strong>2026-11-19</li>
+</ul>
+<table class="tablesaw tablesaw-stack" data-tablesaw-minimap="" data-tablesaw-mode="stack">
+<thead>
+<tr>
+<th data-tablesaw-priority="persist" role="columnheader">Date</th>
+<th role="columnheader">Revision</th>
+<th role="columnheader">Summary</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2026-11-19</td>
+<td>1</td>
+<td>Initial Publication</td>
+</tr>
+</tbody>
+</table>
+<hr/>
+<h2>Legal Notice and Terms of Use</h2>
+</div>
+</div>
+</div>
+<div class="l-constrain l-page-section--rich-text">
+<div class="l-page-section__content">
+<div class="c-field c-field--name-body c-field--type-text-with-summary c-field--label-hidden">
+<div class="c-field__content"><p>This product is provided subject to this <a href="/notification" rel="nofollow noopener" target="_blank" title="Follow link">Notification</a> and this <a href="/privacy-policy" rel="nofollow noopener" target="_blank" title="Follow link">Privacy &amp; Use</a> policy.</p></div></div>
+</div>
+</div>
+</div>
+<div class="l-full__footer">
+<div class="l-page-section l-page-section--tags l-page-section--rich-text">
+<div class="l-constrain">
+<div class="l-page-section__content">
+<h3>Tags</h3>
+<div class="c-field">
+<strong>Sector</strong>:
+                                                                                                                                                                                                                                                                                                                                                <a href="/topics/critical-infrastructure-security-and-resilience/critical-infrastructure-sectors/transportation-systems-sector" hreflang="en">Transportation Systems Sector</a>
+</div>
+<div class="c-field">
+<strong>Topics</strong>:
+                                                                                                                                                                                                                                                                                                                                                <a href="/topics/industrial-control-systems/industrial-control-system-vulnerabilities">Industrial Control System Vulnerabilities</a>,
+                                        <a href="/topics/industrial-control-systems">Industrial Control Systems</a>
+</div>
+</div>
+</div>
+</div>
+<div class="l-constrain">
+<div class="l-page-section--rich-text">
+<div class="l-page-section__content">
+<div class="c-product-survey l-page-section--tags l-page-section--rich-text">
+<div class="c-product-survey__top-bar"></div>
+<div class="c-product-survey__content-area">
+<div class="c-product-survey__icon"></div>
+<div class="c-product-survey__text-area">
+<h2>Please share your thoughts</h2>
+<p>We recently updated our anonymous <a href="https://cisasurvey.gov1.qualtrics.com/jfe/form/SV_9n4TtB8uttUPaM6?product=https://www.cisa.gov/news-events/ics-advisories/icsa-26-323-02" target="_blank">product survey</a>; we welcome your feedback.</p>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="c-view c-view--detail-page-related-content c-view--display-block_2 view js-view-dom-id-3efb695aaf5652e93ae3a3336f5aeffb28a4854c38bdf9e883da34808d5593ed c-collection c-collection--blue c-collection--two-column">
+<div class="l-constrain">
+<div class="c-collection__row">
+<div class="c-collection__content">
+<h2 class="c-collection__title"><span class="c-collection__title-wrap">Related Advisories</span></h2>
+</div>
+<div class="c-collection__cards">
+<article class="is-promoted c-teaser c-teaser--horizontal" role="article">
+<div class="c-teaser__row">
+<div class="c-teaser__content">
+<div class="c-teaser__eyebrow">
+<div class="c-teaser__date"><time datetime="2026-12-10T12:00:00Z">Dec 10, 2026</time>
+</div>
+<div class="c-teaser__meta">ICS Advisory | ICSA-26-344-03</div>
+</div>
+<h3 class="c-teaser__title">
+<a href="/news-events/ics-advisories/icsa-26-344-03" target="_self">
+<span>Dynon SkyView HDX EFIS</span>
+</a> </h3>
+</div>
+</div>
+</article>
+<article class="is-promoted c-teaser c-teaser--horizontal" role="article">
+<div class="c-teaser__row">
+<div class="c-teaser__content">
+<div class="c-teaser__eyebrow">
+<div class="c-teaser__date"><time datetime="2026-12-10T12:00:00Z">Dec 10, 2026</time>
+</div>
+<div class="c-teaser__meta">ICS Advisory | ICSA-26-344-04</div>
+</div>
+<h3 class="c-teaser__title">
+<a href="/news-events/ics-advisories/icsa-26-344-04" target="_self">
+<span>Sungrow Logger1000A</span>
+</a> </h3>
+</div>
+</div>
+</article>
+<article class="is-promoted c-teaser c-teaser--horizontal" role="article">
+<div class="c-teaser__row">
+<div class="c-teaser__content">
+<div class="c-teaser__eyebrow">
+<div class="c-teaser__date"><time datetime="2026-12-10T12:00:00Z">Dec 10, 2026</time>
+</div>
+<div class="c-teaser__meta">ICS Advisory | ICSA-26-344-01</div>
+</div>
+<h3 class="c-teaser__title">
+<a href="/news-events/ics-advisories/icsa-26-344-01" target="_self">
+<span>Cirrus Link Solutions, LLC. MQTT Engine module for Inductive Automation Ignition</span>
+</a> </h3>
+</div>
+</div>
+</article>
+<article class="is-promoted c-teaser c-teaser--horizontal" role="article">
+<div class="c-teaser__row">
+<div class="c-teaser__content">
+<div class="c-teaser__eyebrow">
+<div class="c-teaser__date"><time datetime="2026-12-10T12:00:00Z">Dec 10, 2026</time>
+</div>
+<div class="c-teaser__meta">ICS Advisory | ICSA-26-344-02</div>
+</div>
+<h3 class="c-teaser__title">
+<a href="/news-events/ics-advisories/icsa-26-344-02" target="_self">
+<span>CyberPower Systems PowerPanel Business Edition (PPBE)</span>
+</a> </h3>
+</div>
+</div>
+</article>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</main>
+<footer class="usa-footer usa-footer--slim" role="contentinfo">
+<div class="usa-footer__return-to-top">
+<div class="l-constrain">
+<a href="#top">Return to top</a>
+</div>
+</div>
+<div class="usa-footer__upper">
+<div class="l-constrain">
+<ul class="c-menu c-menu--footer-main">
+<li class="c-menu__item">
+<a aria-current="false" class="c-menu__link js-top-level" data-drupal-link-system-path="node/7329" href="/topics">Topics</a>
+</li>
+<li class="c-menu__item">
+<a aria-current="false" class="c-menu__link js-top-level" data-drupal-link-system-path="node/7330" href="/spotlight">Spotlight</a>
+</li>
+<li class="c-menu__item">
+<a aria-current="false" class="c-menu__link js-top-level" data-drupal-link-system-path="node/7331" href="/resources-tools">Resources &amp; Tools</a>
+</li>
+<li class="c-menu__item is-active-trail">
+<a aria-current="false" class="c-menu__link js-top-level is-active-trail" data-drupal-link-system-path="node/7332" href="/news-events">News &amp; Events</a>
+</li>
+<li class="c-menu__item">
+<a aria-current="false" class="c-menu__link js-top-level" data-drupal-link-system-path="node/7323" href="/careers">Careers</a>
+</li>
+<li class="c-menu__item">
+<a aria-current="false" class="c-menu__link js-top-level" data-drupal-link-system-path="node/6944" href="/about">About</a>
+</li>
+</ul>
+</div>
+</div>
+<div class="usa-footer__main">
+<div class="l-constrain">
+<div class="usa-footer__main-row">
+<div class="usa-footer__brand">
+<a class="c-site-name c-site-name--footer" href="/" rel="home" title="Go to the Cybersecurity &amp; Infrastructure Security Agency homepage">
+<span class="c-site-name__text">Cybersecurity &amp; Infrastructure Security Agency</span>
+</a> </div>
+<div class="usa-footer__contact">
+<ul class="c-menu c-menu--social">
+<li class="c-menu__item">
+<a aria-current="false" class="c-menu__link--facebook c-menu__link js-top-level" href="https://www.facebook.com/CISA">Facebook</a>
+</li>
+<li class="c-menu__item">
+<a aria-current="false" class="c-menu__link--twitter c-menu__link js-top-level" href="https://x.com/CISAgov">X</a>
+</li>
+<li class="c-menu__item">
+<a aria-current="false" class="c-menu__link--linkedin c-menu__link js-top-level" href="https://www.linkedin.com/company/cybersecurity-and-infrastructure-security-agency">LinkedIn</a>
+</li>
+<li class="c-menu__item">
+<a aria-current="false" class="c-menu__link--youtube c-menu__link js-top-level" href="https://www.youtube.com/@cisagov">YouTube</a>
+</li>
+<li class="c-menu__item">
+<a aria-current="false" class="c-menu__link--instagram c-menu__link js-top-level" href="https://www.instagram.com/cisagov">Instagram</a>
+</li>
+<li class="c-menu__item">
+<a aria-current="false" class="c-menu__link--rss c-menu__link js-top-level" href="/subscribe-updates-cisa">RSS</a>
+</li>
+</ul>
+<div class="usa-footer__contact-info">
+<span>CISA Central</span>
+<a href="tel:1-844-Say-CISA">1-844-Say-CISA</a>
+<a href="mailto:contact@cisa.dhs.gov">contact@cisa.dhs.gov</a>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="usa-footer__lower">
+<div class="l-constrain">
+<div class="usa-footer__lower-row">
+<div class="usa-footer__lower-left">
+<div class="c-dhs-logo">
+<div class="c-dhs-logo__seal">DHS Seal</div>
+<div class="c-dhs-logo__content">
+<div class="c-dhs-logo__url">CISA.gov</div>
+<div class="c-dhs-logo__text">An official website of the U.S. Department of Homeland Security</div>
+</div>
+</div>
+<ul class="c-menu c-menu--footer">
+<li class="c-menu__item">
+<a aria-current="false" class="c-menu__link js-top-level" data-drupal-link-system-path="node/6944" href="/about" title="About CISA">About CISA</a>
+</li>
+<li class="c-menu__item">
+<a aria-current="false" class="c-menu__link js-top-level" href="https://www.dhs.gov/performance-financial-reports" title="Budget and Performance">Budget and Performance</a>
+</li>
+<li class="c-menu__item">
+<a aria-current="false" class="c-menu__link js-top-level" href="https://www.dhs.gov" title="Department of Homeland Security">DHS.gov</a>
+</li>
+<li class="c-menu__item">
+<a aria-current="false" class="c-menu__link js-top-level" href="https://www.dhs.gov/foia" title="FOIA Requests">FOIA Requests</a>
+</li>
+<li class="c-menu__item">
+<a aria-current="false" class="c-menu__link js-top-level" href="/no-fear-act" title="No FEAR Act Reporting">No FEAR Act</a>
+</li>
+<li class="c-menu__item">
+<a aria-current="false" class="c-menu__link js-top-level" href="https://www.oig.dhs.gov/" title="Office of Inspector General">Office of Inspector General</a>
+</li>
+<li class="c-menu__item">
+<a aria-current="false" class="c-menu__link js-top-level" data-drupal-link-system-path="node/16115" href="/privacy-policy" title="Privacy Policy">Privacy Policy</a>
+</li>
+<li class="c-menu__item">
+<a aria-current="false" class="c-menu__link js-top-level" href="https://public.govdelivery.com/accounts/USDHSCISA/subscriber/new?topic_id=USDHSCISA_138" title="Subscribe to Email Updates">Subscribe</a>
+</li>
+<li class="c-menu__item">
+<a aria-current="false" class="c-menu__link js-top-level" href="https://www.whitehouse.gov/" title="The White House">The White House</a>
+</li>
+<li class="c-menu__item">
+<a aria-current="false" class="c-menu__link js-top-level" href="https://www.usa.gov/" title="USA.gov">USA.gov</a>
+</li>
+<li class="c-menu__item">
+<a aria-current="false" class="c-menu__link js-top-level" data-drupal-link-system-path="forms/feedback" href="/forms/feedback" title="Website Feedback">Website Feedback</a>
+</li>
+</ul>
+</div>
+<div class="usa-footer__lower-right">
+
+</div>
+</div>
+</div>
+</div>
+</footer>
+
+</div>
+</div>
+
+
+
+
+
+
+</body>
+</html>

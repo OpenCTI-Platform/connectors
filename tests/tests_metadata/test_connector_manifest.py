@@ -71,6 +71,7 @@ def test_connectors_manifests_are_valid(manifest_path: str):
     - subscription_link: string or None (required key, nullable value)
     - source_code: Github URL (required)
     - manager_supported: bool (required)
+    - error_observability: bool (required)
     - container_version: string (required)
     - container_image: string with correct prefix (required)
     - container_type: correct type of connector (required)
@@ -111,6 +112,11 @@ def test_connectors_manifests_are_valid(manifest_path: str):
     )
     assert is_valid_source_code(connector_manifest["source_code"])
     assert is_boolean(connector_manifest["manager_supported"])
+    assert "error_observability" in connector_manifest, (
+        f"{manifest_path} must declare `error_observability` "
+        "(`false` unless the connector reports its run errors to OpenCTI)"
+    )
+    assert is_boolean(connector_manifest["error_observability"])
     assert is_valid_str(connector_manifest["container_version"])
     assert is_valid_container_image(connector_manifest["container_image"])
     assert is_valid_container_type(connector_manifest["container_type"])

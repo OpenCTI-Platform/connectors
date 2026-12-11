@@ -110,7 +110,7 @@ class Connector:
         """
         Processing the import request
         The data passed in the data parameter is a dictionary with the following structure as shown in
-        https://docs.opencti.io/latest/development/connectors/#additional-implementations
+        https://filigran.io/docs/develop/build/connector/
         """
 
         file: OpenCTIFileObject = download_import_file(self.helper, data)
