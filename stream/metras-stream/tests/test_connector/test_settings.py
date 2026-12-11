@@ -1,7 +1,35 @@
 """Settings (config-model) tests for the Metras Stream connector."""
 
-from connector.settings import MetrasConfig
+import pytest
+from connector.settings import ConnectorSettings, MetrasConfig
+from connectors_sdk import BaseStreamConnectorSettings
 from pydantic import SecretStr
+
+
+@pytest.fixture
+def stream_env(monkeypatch):
+    monkeypatch.setenv("OPENCTI_URL", "http://localhost:8080")
+    monkeypatch.setenv("OPENCTI_TOKEN", "test-token")
+    monkeypatch.setenv("CONNECTOR_LIVE_STREAM_ID", "live-stream-id")
+    monkeypatch.setenv("METRAS_API_KEY", "test-api-key")
+
+
+def test_settings_inherit_stream_base():
+    assert issubclass(ConnectorSettings, BaseStreamConnectorSettings)
+
+
+def test_settings_from_env(stream_env):
+    settings = ConnectorSettings()
+    assert settings.connector.type == "STREAM"
+    assert settings.connector.live_stream_id == "live-stream-id"
+    assert settings.connector.name == "Metras-Stream"
+    assert settings.metras.api_key.get_secret_value() == "test-api-key"
+
+
+def test_helper_config_sets_stream_type(stream_env):
+    helper_config = ConnectorSettings().to_helper_config()
+    assert helper_config["connector"]["type"] == "STREAM"
+    assert helper_config["connector"]["live_stream_id"] == "live-stream-id"
 
 
 def test_api_key_is_secret():
