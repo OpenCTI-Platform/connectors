@@ -77,3 +77,8 @@ class StixDataProvider(ABC, Generic[NativeDataModel, ProviderSettings, Cursor]):
     @abstractmethod
     def from_settings(cls, config: ProviderSettings) -> Self:
         raise NotImplementedError
+
+    @classmethod
+    @abstractmethod
+    def get_settings_type(cls) -> type[ProviderSettings]:
+        """The settings class that ``from_settings`` takes, read without building."""
