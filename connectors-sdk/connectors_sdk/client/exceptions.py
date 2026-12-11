@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any
@@ -71,7 +72,7 @@ class ApiRateLimitError(ApiClientError):
         self.retry_after = retry_after
 
     @staticmethod
-    def parse_retry_after(headers: dict[str, str]) -> float | None:
+    def parse_retry_after(headers: Mapping[str, str]) -> float | None:
         """Extract Retry-After value in seconds from response headers.
 
         Handles both delta-seconds and HTTP-date formats per RFC 9110.

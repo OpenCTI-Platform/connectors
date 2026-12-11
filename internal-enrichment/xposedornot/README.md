@@ -37,41 +37,17 @@ This internal-enrichment connector enriches `Email-Addr` observables with that e
 
 ### Requirements
 
-- OpenCTI Platform >= 7.261127.0
+- OpenCTI Platform >= 7.261210.0
 - No XposedOrNot account or API key needed (optional key for higher volume)
 
 ## Configuration variables
 
-Configuration is set either in `docker-compose.yml` (for Docker), a `.env` file, or `config.yml` (for manual deployment). The generated reference lives in [`__metadata__/CONNECTOR_CONFIG_DOC.md`](__metadata__/CONNECTOR_CONFIG_DOC.md).
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-### OpenCTI environment variables
+_The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
+For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
 
-| Parameter     | config.yml | Docker environment variable | Mandatory | Description                                          |
-|---------------|------------|-----------------------------|-----------|------------------------------------------------------|
-| OpenCTI URL   | url        | `OPENCTI_URL`               | Yes       | The URL of the OpenCTI platform.                     |
-| OpenCTI Token | token      | `OPENCTI_TOKEN`             | Yes       | The default admin token set in the OpenCTI platform. |
-
-### Base connector environment variables
-
-| Parameter       | config.yml | Docker environment variable | Default                                | Mandatory | Description                                                                                                                      |
-|-----------------|------------|-----------------------------|----------------------------------------|-----------|----------------------------------------------------------------------------------------------------------------------------------|
-| Connector ID    | id         | `CONNECTOR_ID`              | `c6b0f5f2-c47e-4d49-92a9-10371b40f5d8` | No        | A unique `UUIDv4` identifier for this connector instance. Set your own when running more than one.                               |
-| Connector Name  | name       | `CONNECTOR_NAME`            | `XposedOrNot`                          | No        | Name of the connector.                                                                                                           |
-| Connector Scope | scope      | `CONNECTOR_SCOPE`           | `Email-Addr`                           | No        | Observable types to enrich. Only `Email-Addr` is supported; anything else is rejected at startup.                                |
-| Connector Type  | type       | `CONNECTOR_TYPE`            | `INTERNAL_ENRICHMENT`                  | Yes       | Should always be `INTERNAL_ENRICHMENT` for this connector.                                                                       |
-| Log Level       | log_level  | `CONNECTOR_LOG_LEVEL`       | `error`                                | No        | Verbosity of the logs: `debug`, `info`, `warn` or `error`.                                                                       |
-| Auto Mode       | auto       | `CONNECTOR_AUTO`            | `false`                                | No        | Automatic enrichment of observables. The keyless API allows 2 requests/second and 25/hour per IP; keep manual, or configure an API key first. |
-| Max TLP         | max_tlp    | `CONNECTOR_MAX_TLP`         | `amber`                                | No        | Maximum TLP of an observable the connector may enrich: `clear`, `white`, `green`, `amber`, `amber+strict` or `red`. The email address is sent to the XposedOrNot API, so this gates what may leave the platform. |
-
-### Connector extra parameters environment variables
-
-| Parameter         | config.yml                    | Docker environment variable     | Default                       | Mandatory | Description                                                                                                                                                      |
-|-------------------|-------------------------------|---------------------------------|-------------------------------|-----------|------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| API key           | xposedornot.api_key           | `XPOSEDORNOT_API_KEY`           | *(empty)*                     | No        | Optional key from [console.xposedornot.com](https://console.xposedornot.com). Switches to the Plus API with higher limits. The connector is fully functional without it. |
-| Base URL          | xposedornot.api_base_url      | `XPOSEDORNOT_API_BASE_URL`      | `https://api.xposedornot.com` | No        | Base URL of the free community API. Must be `https://`; plain `http://` is rejected at startup because the email address travels to this endpoint. No effect when an API key is set. |
-| TLP level         | xposedornot.tlp_level         | `XPOSEDORNOT_TLP_LEVEL`         | `amber`                       | No        | TLP marking applied to the summary note: `clear`, `white`, `green`, `amber`, `amber+strict` or `red`. `white` is the deprecated alias of `clear`.               |
-| Update score      | xposedornot.update_score      | `XPOSEDORNOT_UPDATE_SCORE`      | `false`                       | No        | Write the XposedOrNot risk score to the observable's score. See [Score semantics](#score-semantics). Off by default; set to `true` to write it.                  |
-| Max note breaches | xposedornot.max_note_breaches | `XPOSEDORNOT_MAX_NOTE_BREACHES` | `50`                          | No        | How many breaches the summary note tabulates, newest first; a line names how many more were found. `0` renders every breach.                                     |
+The XposedOrNot API key is optional: leave `XPOSEDORNOT_API_KEY` unset to use the free keyless community API (2 requests/second and 25/hour per IP), so keep `CONNECTOR_AUTO=false` or configure a key first. `XPOSEDORNOT_API_BASE_URL` must use `https://`, because the email address travels to this endpoint.
 
 ## Deployment
 

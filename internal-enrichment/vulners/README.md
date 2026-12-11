@@ -73,34 +73,12 @@ header). Getting one takes a couple of minutes:
 
 ## Configuration variables
 
-There are a number of configuration options, which are set either in `docker-compose.yml`
-(for Docker) or in `config.yml` (for manual deployment).
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-### OpenCTI environment variables
+_The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
+For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
 
-| Parameter     | config.yml | Docker environment variable | Mandatory | Description                                          |
-|---------------|------------|-----------------------------|-----------|------------------------------------------------------|
-| OpenCTI URL   | url        | `OPENCTI_URL`               | Yes       | The URL of the OpenCTI platform.                     |
-| OpenCTI Token | token      | `OPENCTI_TOKEN`             | Yes       | The default admin token set in the OpenCTI platform. |
-
-### Base connector environment variables
-
-| Parameter       | config.yml | Docker environment variable | Default             | Mandatory | Description                                                                 |
-|-----------------|------------|-----------------------------|---------------------|-----------|-----------------------------------------------------------------------------|
-| Connector ID    | id         | `CONNECTOR_ID`              | /                   | Yes       | A unique `UUIDv4` identifier for this connector instance.                   |
-| Connector Name  | name       | `CONNECTOR_NAME`            | Vulners             | No        | Name of the connector.                                                       |
-| Connector Scope | scope      | `CONNECTOR_SCOPE`           | Vulnerability       | No        | Should be `Vulnerability` for this connector.                                |
-| Connector Type  | type       | `CONNECTOR_TYPE`            | INTERNAL_ENRICHMENT | Yes       | Should always be `INTERNAL_ENRICHMENT` for this connector.                   |
-| Log Level       | log_level  | `CONNECTOR_LOG_LEVEL`       | error               | No        | Determines the verbosity of the logs: `debug`, `info`, `warn`, or `error`.   |
-| Auto Mode       | auto       | `CONNECTOR_AUTO`            | false               | No        | Enables or disables automatic enrichment of vulnerabilities.                 |
-| Max TLP         | max_tlp    | `CONNECTOR_MAX_TLP`         | TLP:AMBER           | No        | Maximum TLP level the connector is allowed to enrich (`TLP:CLEAR` … `TLP:RED`). Replaces the deprecated `VULNERS_MAX_TLP_LEVEL`. |
-
-### Connector extra parameters environment variables
-
-| Parameter     | config.yml            | Docker environment variable | Default             | Mandatory | Description                                                                     |
-|---------------|-----------------------|-----------------------------|---------------------|-----------|---------------------------------------------------------------------------------|
-| API Key       | vulners.api_key       | `VULNERS_API_KEY`           | /                   | Yes       | Your Vulners API key (see [Get a Vulners API key](#get-a-vulners-api-key)).      |
-| API Base URL  | vulners.api_base_url  | `VULNERS_API_BASE_URL`      | https://vulners.com | No        | Vulners API base URL.                                                            |
+`VULNERS_API_KEY` is required (see [Get a Vulners API key](#get-a-vulners-api-key)). `CONNECTOR_MAX_TLP` replaces the deprecated `VULNERS_MAX_TLP_LEVEL`.
 
 ## Deployment
 
@@ -121,7 +99,6 @@ Configure the connector in `docker-compose.yml`:
       - OPENCTI_URL=http://localhost:8080
       - OPENCTI_TOKEN=ChangeMe
       - CONNECTOR_ID=ChangeMe            # a fresh UUIDv4
-      - CONNECTOR_TYPE=INTERNAL_ENRICHMENT
       - CONNECTOR_NAME=Vulners
       - CONNECTOR_SCOPE=Vulnerability
       - CONNECTOR_AUTO=true

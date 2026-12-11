@@ -3,6 +3,7 @@
 | Status | Date | Comment |
 |--------|------|---------|
 | Filigran Verified | -    | -       |
+| Error Observability | 2026-12-03 | Partial |
 
 The Microsoft Sentinel Intel connector streams OpenCTI indicators to Microsoft Sentinel using the Upload Indicators API for threat intelligence integration.
 
@@ -42,7 +43,7 @@ Key features:
 
 ### Requirements
 
-- OpenCTI Platform >= 7.261127.0
+- OpenCTI Platform >= 7.261210.0
 - Azure subscription with Microsoft Sentinel
 - Azure AD Application or Managed Identity with appropriate permissions
 
@@ -197,6 +198,20 @@ graph LR
 | create     | Creates indicator in Microsoft Sentinel      |
 | update     | Updates indicator in Microsoft Sentinel      |
 | delete     | Removes indicator via Management API         |
+
+### Error Handling
+
+Errors are reported to OpenCTI and shown on the connector page.
+
+| Error                                                                     | Behavior                                                                                                |
+|---------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------|
+| Sentinel API error (authentication, permission, rate limit, 5xx, network) | The connector stops on the failing event, which is processed again when the connector restarts.         |
+| Object rejected by Sentinel (invalid STIX)                                | Logged as a warning with the reasons Sentinel gives. The other objects are sent and the stream goes on. |
+| Indicator already deleted from Sentinel (404 on the delete)               | Logged as a warning and skipped, since processing the event again would fail the same way.              |
+| Unreadable event                                                          | Logged and skipped.                                                                                     |
+| Indicator to delete not found in Sentinel                                 | Logged as a warning and skipped.                                                                        |
+
+In batch mode (`MICROSOFT_SENTINEL_INTEL_BATCH_MODE=true`), a Sentinel API error does not stop the connector: it is logged, reported to OpenCTI, and the failed batch, including its deletions, is not sent again.
 
 ### Deletion Requirements
 

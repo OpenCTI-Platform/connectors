@@ -39,6 +39,8 @@ rf:
   risklist_related_entities: 'Malware,Threat Actor,MitreAttackIdentifier'
   pull_threat_maps: False # optional - Pull Threat Actors and Malware maps
   interval: 1 # Interval in hours for pulling data
+  # threat_maps_links_sources: 'insikt' # Limits the search based on the source type: technical links, links from Insikt notes or both.
+  # Leave an empty string or add 'technical,insikt' to fetch all. Allowed: 'technical' or 'insikt'.
 
 alert:
   enable: False # required

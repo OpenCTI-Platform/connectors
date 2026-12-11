@@ -1,10 +1,14 @@
-"""Tests for the connector settings (connectors-sdk BaseConnectorSettings)."""
+"""Tests for the connector settings (connectors-sdk BaseInternalEnrichmentConnectorSettings)."""
 
 from typing import Any
 
 import pytest
 from connector import ConnectorSettings
-from connectors_sdk import BaseConfigModel, ConfigValidationError
+from connectors_sdk import (
+    BaseConfigModel,
+    BaseInternalEnrichmentConnectorSettings,
+    ConfigValidationError,
+)
 
 OPENCTI = {"url": "http://localhost:8080", "token": "test-token"}
 
@@ -37,6 +41,15 @@ def test_minimal_settings_use_the_defaults():
     assert settings.netapi.update_score is False
     assert settings.netapi.score == 80
     assert settings.netapi.tlp_level == "clear"
+
+
+def test_settings_are_internal_enrichment_settings():
+    """The catalog reads the connector type from the settings class, not from `CONNECTOR_TYPE`."""
+    settings = make_settings({"opencti": OPENCTI, "connector": {"id": "connector-id"}})
+
+    assert isinstance(settings, BaseInternalEnrichmentConnectorSettings)
+    assert settings.connector.type == "INTERNAL_ENRICHMENT"
+    assert settings.to_helper_config()["connector"]["type"] == "INTERNAL_ENRICHMENT"
 
 
 def test_full_settings_are_accepted():

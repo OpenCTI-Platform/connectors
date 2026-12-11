@@ -670,7 +670,7 @@ Describe how the connector behaves, what it does, when it runs, etc.
 ## Additional Resources
 
 - [External API Documentation](https://...)
-- [OpenCTI Documentation](https://docs.opencti.io)
+- [OpenCTI Documentation](https://filigran.io/docs/opencti/)
 ```
 
 ### Inline Documentation
@@ -889,13 +889,13 @@ class MyConnector:
 | `support_version`      | Minimum OpenCTI version                  | No       |
 | `subscription_link`    | Link to service subscription             | No       |
 | `source_code`          | GitHub source URL                        | No       |
-| `error_observability`  | Reports run errors to OpenCTI (`false` by default) | No       |
+| `error_observability`  | Reports run errors to OpenCTI (`false` until it does) | Yes      |
 | `container_image`      | Docker image name                        | Yes      |
 | `container_type`       | Connector type                           | Yes      |
 
 ### Error Observability
 
-`error_observability` tells the catalog whether the connector reports its run errors to OpenCTI. Keep it `false` until the connector does, and set it to `true` in the pull request that makes it report them. The README of a connector that sets it to `true` also declares the level in its status table, with the date of the change:
+`error_observability` tells the catalog whether the connector reports its run errors to OpenCTI. Every manifest must declare it. Keep it `false` until the connector does, and set it to `true` in the pull request that makes it report them. The README of a connector that sets it to `true` also declares the level in its status table, with the date of the change:
 
 ```markdown
 | Status | Date | Comment |
