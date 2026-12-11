@@ -73,6 +73,10 @@ class Cvelistv5CveDataProvider(StixDataProvider[CveRecord, Cvelistv5CveSettings]
         self.now = now
 
     @classmethod
+    def get_settings_type(cls) -> type[Cvelistv5CveSettings]:
+        return Cvelistv5CveSettings
+
+    @classmethod
     def from_settings(cls, config: Cvelistv5CveSettings) -> Self:
         client = Cvelistv5CveClient.connect(
             repo_url=config.repo_url,
