@@ -26,6 +26,9 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools]
 packages = ["cvelistv5_cve"]
 
+[project.entry-points."stix_data_providers"]
+cvelistv5-cve = "cvelistv5_cve.provider:Cvelistv5CveDataProvider"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [

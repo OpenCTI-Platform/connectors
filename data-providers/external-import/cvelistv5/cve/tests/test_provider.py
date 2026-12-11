@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from importlib.metadata import entry_points
 from pathlib import Path
 
 import pytest
@@ -186,6 +187,12 @@ def test_extract_invalid_record_raises() -> None:
 
 def test_get_settings_type() -> None:
     assert Cvelistv5CveDataProvider.get_settings_type() is Cvelistv5CveSettings
+
+
+def test_entry_point() -> None:
+    [entry] = entry_points(group="stix_data_providers", name="cvelistv5-cve")
+
+    assert entry.load() is Cvelistv5CveDataProvider
 
 
 def test_from_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
