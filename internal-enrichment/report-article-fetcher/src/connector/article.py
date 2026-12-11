@@ -1078,12 +1078,45 @@ def _link_list_scope(document: lxml.etree._Element) -> lxml.etree._Element | Non
         node = parent
 
 
+# A link list introduced by a heading: the text of the block before that
+# heading, and a copy of the heading, to put both back when the extraction
+# dropped the heading too.
+_HeadingFallback = tuple[str, lxml.etree._Element] | None
+
+
+def _previous_block(element: lxml.etree._Element) -> lxml.etree._Element | None:
+    """The closest sibling before the element that holds some text."""
+    previous = element.getprevious()
+    while previous is not None and (
+        not isinstance(previous.tag, str) or not _length(previous.text_content())
+    ):
+        previous = previous.getprevious()
+    return previous
+
+
+def _heading_fallback(heading: lxml.etree._Element) -> _HeadingFallback:
+    """The block before a heading that introduces a link list, and a clean
+    copy of the heading (an h1 inside the article is a section heading: it
+    is written h2, the article title being the report's name)."""
+    if heading.tag not in _HEADINGS:
+        return None
+    before = _previous_block(heading)
+    if before is None or not _squash(before):
+        return None
+    clean = lxml.etree.Element("h2" if heading.tag == "h1" else heading.tag)
+    clean.text = " ".join(heading.text_content().split())
+    if not clean.text:
+        return None
+    return _squash(before), clean
+
+
 def _link_lists(
     html: str, url: str
-) -> list[tuple[str | None, int | None, lxml.etree._Element]]:
+) -> list[tuple[str | None, int | None, lxml.etree._Element, _HeadingFallback]]:
     """The link lists of the main article, in page order, each with what
     comes before it: the text of the block before it, or the index of the
-    link list right before it.
+    link list right before it; and, when that block is a heading, the
+    heading itself with the text of the block before it.
 
     trafilatura prunes a list whose text is mostly links whatever the focus
     (its link-density test: a short list of links, or a "link farm"), so the
@@ -1099,38 +1132,55 @@ def _link_lists(
     main = _link_list_scope(document)
     if main is None:
         return []
-    found: list[tuple[str | None, int | None, lxml.etree._Element]] = []
+    found: list[
+        tuple[str | None, int | None, lxml.etree._Element, _HeadingFallback]
+    ] = []
     index_of: dict[lxml.etree._Element, int] = {}
     for element in main.iter("ul", "ol"):
         if any(ancestor.tag in ("ul", "ol") for ancestor in element.iterancestors()):
             continue  # a nested list goes with its parent
         if not _is_link_list(element, url):
             continue
-        previous = element.getprevious()
-        while previous is not None and (
-            not isinstance(previous.tag, str) or not _length(previous.text_content())
-        ):
-            previous = previous.getprevious()
+        previous = _previous_block(element)
         if previous is None:
             continue
         index_of[element] = len(found)
         if previous in index_of:
-            found.append((None, index_of[previous], _clean_link_list(element, url)))
+            found.append(
+                (None, index_of[previous], _clean_link_list(element, url), None)
+            )
         else:
             anchor = _squash(previous)
-            found.append((anchor, None, _clean_link_list(element, url)))
+            found.append(
+                (
+                    anchor,
+                    None,
+                    _clean_link_list(element, url),
+                    _heading_fallback(previous),
+                )
+            )
     return found
+
+
+# The blocks a restored heading may follow: the last block of the section
+# before it (a paragraph, a list, a table, a code block, a quote).
+_SECTION_ENDS = ("p", "ul", "ol", "table", "pre", "blockquote", *_HEADINGS)
 
 
 def _restore_link_lists(
     tree: lxml.etree._Element,
-    link_lists: list[tuple[str | None, int | None, lxml.etree._Element]],
+    link_lists: list[
+        tuple[str | None, int | None, lxml.etree._Element, _HeadingFallback]
+    ],
 ) -> int:
     """Put back the article's link lists the extraction dropped.
 
     A list missing from the extraction goes right after the block that came
     before it on the page (a heading, its introduction), when that block was
-    kept; a list whose block was dropped stays out. A list kept by the
+    kept. When that block is a heading the extraction dropped too (a closing
+    "References" h1 after a large table), the heading and its list go back
+    together after the block that came before the heading, when that block
+    was kept. A list whose blocks were dropped stays out. A list kept by the
     extraction, or a block already followed by a list, is left as it is.
     Returns the number of lists restored.
     """
@@ -1141,7 +1191,7 @@ def _restore_link_lists(
         kept.setdefault(_squash(element), element)
     placed: dict[int, lxml.etree._Element] = {}
     restored = 0
-    for index, (anchor, previous, element) in enumerate(link_lists):
+    for index, (anchor, previous, element, fallback) in enumerate(link_lists):
         key = _squash(element)
         if key in kept:
             placed[index] = kept[key]
@@ -1157,6 +1207,8 @@ def _restore_link_lists(
                 ),
                 None,
             )
+        if target is None and fallback is not None:
+            target = _restore_heading(tree, *fallback)
         if target is None:
             continue
         following = target.getnext()
@@ -1167,6 +1219,35 @@ def _restore_link_lists(
         placed[index] = element
         kept[key] = element
         restored += 1
+    return restored
+
+
+def _restore_heading(
+    tree: lxml.etree._Element, before: str, heading: lxml.etree._Element
+) -> lxml.etree._Element | None:
+    """Put a dropped heading back after the block that came before it on
+    the page, when that block was kept and is the last of its section (no
+    heading follows it already). Returns the heading put back, or None."""
+    block = next(
+        (
+            block
+            for block in tree.iter(*_SECTION_ENDS)
+            if not any(
+                ancestor.tag in _SECTION_ENDS for ancestor in block.iterancestors()
+            )
+            and _squash(block) == before
+        ),
+        None,
+    )
+    if block is None:
+        return None
+    following = block.getnext()
+    if following is not None and following.tag in _HEADINGS:
+        return None
+    restored = copy.deepcopy(heading)
+    restored.tail = block.tail
+    block.tail = None
+    block.addnext(restored)
     return restored
 
 
