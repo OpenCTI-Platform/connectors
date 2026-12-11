@@ -40,6 +40,7 @@ def fake_settings_dict() -> dict[str, dict[str, Any]]:
             "indicator_import_related_iocs": False,
             "indicator_min_verdict": "Suspicious",
             "indicator_keep_no_verdict": True,
+            "indicator_max_age": "P90D",
         },
     }
 
@@ -88,6 +89,7 @@ def test_settings_should_accept_valid_input():
     assert settings.flashpoint.indicator_import_related_iocs is False
     assert settings.flashpoint.indicator_min_verdict == "suspicious"
     assert settings.flashpoint.indicator_keep_no_verdict is True
+    assert settings.flashpoint.indicator_max_age == timedelta(days=90)
 
 
 def test_settings_should_apply_defaults():
@@ -120,6 +122,7 @@ def test_settings_should_apply_defaults():
     assert settings.flashpoint.indicator_import_related_iocs is True
     assert settings.flashpoint.indicator_min_verdict is None
     assert settings.flashpoint.indicator_keep_no_verdict is False
+    assert settings.flashpoint.indicator_max_age is None
 
 
 @pytest.mark.parametrize(
@@ -137,6 +140,8 @@ def test_settings_should_apply_defaults():
         pytest.param(
             "flashpoint", "indicator_min_verdict", "high", id="unknown_verdict"
         ),
+        pytest.param("flashpoint", "indicator_max_age", "90", id="not_a_duration"),
+        pytest.param("flashpoint", "indicator_max_age", "PT0S", id="zero_duration"),
     ],
 )
 def test_settings_should_raise_on_invalid_input(section, field, value):
@@ -200,3 +205,12 @@ def test_settings_should_read_an_empty_min_verdict_as_not_set():
     settings = build_settings(settings_dict)
 
     assert settings.flashpoint.indicator_min_verdict is None
+
+
+def test_settings_should_read_an_empty_max_age_as_not_set():
+    settings_dict = fake_settings_dict()
+    settings_dict["flashpoint"]["indicator_max_age"] = ""
+
+    settings = build_settings(settings_dict)
+
+    assert settings.flashpoint.indicator_max_age is None

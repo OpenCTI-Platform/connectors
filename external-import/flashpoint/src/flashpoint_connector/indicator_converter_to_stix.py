@@ -1,7 +1,7 @@
 import html
 import re
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import stix2
 from connectors_sdk.models import (
@@ -68,6 +68,7 @@ class IndicatorConverterToStix:
         import_related_iocs: bool = True,
         min_verdict: Verdict | None = None,
         keep_no_verdict: bool = False,
+        max_age: timedelta | None = None,
     ):
         """Initialize converter dependencies and default marking.
 
@@ -87,6 +88,8 @@ class IndicatorConverterToStix:
                 skipped for its verdict when it is `None`.
             keep_no_verdict: Whether indicators without a verdict are kept when
                 `min_verdict` is set.
+            max_age: Skip indicators last seen longer ago than this duration.
+                No indicator is skipped for its age when it is `None`.
         """
         self.helper = helper
         self.import_extracted_config_domains_urls = import_extracted_config_domains_urls
@@ -95,6 +98,7 @@ class IndicatorConverterToStix:
             exclude_types=exclude_types or [],
             min_verdict=min_verdict,
             keep_no_verdict=keep_no_verdict,
+            max_age=max_age,
         )
         self._skipped_indicators: Counter[str] = Counter()
         self.import_related_iocs = import_related_iocs

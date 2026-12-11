@@ -1,3 +1,4 @@
+from datetime import timedelta
 from unittest.mock import Mock
 
 import pytest
@@ -31,6 +32,7 @@ def _build_converter(
     import_related_iocs: bool = True,
     min_verdict: str | None = None,
     keep_no_verdict: bool = False,
+    max_age: timedelta | None = None,
 ) -> IndicatorConverterToStix:
     helper = Mock()
     helper.connector_logger = Mock()
@@ -42,6 +44,7 @@ def _build_converter(
         import_related_iocs=import_related_iocs,
         min_verdict=min_verdict,
         keep_no_verdict=keep_no_verdict,
+        max_age=max_age,
     )
 
 
@@ -1762,3 +1765,12 @@ def test_convert_indicator_to_stix_skips_and_counts_indicators_below_min_verdict
 
     assert converter.convert_indicator_to_stix(indicator) == []
     assert converter.pop_skipped_indicators() == {"below_min_verdict": 1}
+
+
+def test_convert_indicator_to_stix_skips_and_counts_indicators_too_old():
+    converter = _build_converter(max_age=timedelta(days=90))
+    indicator = _build_mitre_indicator()
+    indicator["last_seen_at"] = "2020-01-01T00:00:00Z"
+
+    assert converter.convert_indicator_to_stix(indicator) == []
+    assert converter.pop_skipped_indicators() == {"too_old": 1}
