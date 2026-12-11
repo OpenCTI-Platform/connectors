@@ -3,17 +3,16 @@ opencti:
   token: 'ChangeMe'
 
 connector:
-  type: 'EXTERNAL_IMPORT'
   id: 'ChangeMe'
-  name: 'CYFIRMA' # optional (default: 'CYFIRMA')
-  scope: 'ChangeMe'
-  log_level: 'error' # optional (default: 'error')
-  duration_period: 'PT1H' #  # optional, interval in ISO-8601 format between two runs of the connector (default: 'PT1H')
+  #name: 'CYFIRMA' # Optional (default: 'CYFIRMA')
+  #scope: 'cyfirma' # Optional (default: ['cyfirma'])
+  #log_level: 'error' # Optional (default: 'error')
+  #duration_period: 'PT1H' # Optional, interval in ISO-8601 format between two runs of the connector (default: 'PT1H')
 
 cyfirma:
   api_base_url: 'ChangeMe'
   api_key: 'ChangeMe'
-  tlp_level: 'clear' # optional, available values: 'clear', 'white', 'green', 'amber', 'amber+strict', 'red' (default: 'clear')
-  tailored_iocs: true # optional (default: true)
-  look_back_days: 3 # optional (default: 3)
-  tailored_vulnerabilities: true # optional (default: true)
+  #tlp_level: 'clear' # Optional, available values: 'clear', 'white', 'green', 'amber', 'amber+strict', 'red' (default: 'clear')
+  #tailored_iocs: true # Optional (default: true)
+  #look_back_days: 7 # Optional, between 1 and 7 (default: 7)
+  #tailored_vulnerabilities: true # Optional (default: true)
