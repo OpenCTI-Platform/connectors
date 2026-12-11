@@ -51,7 +51,9 @@ cp data-providers/external-import/crowdstrike/actor/.env.sample .env
 The tool's own parameters are read from the same file, under their own names
 (see [`.env.sample`](.env.sample)):
 
-- `TEST_CONNECTOR_OUTPUT_DIR`: where the bundles are written (default `output/`).
+- `TEST_CONNECTOR_OUTPUT_DIR`: where the bundles are written. Default: `output/` in this
+  tool's folder (`data-providers/test-connector/output/`), whatever the directory the tool
+  is run from. A relative value is relative to the current directory.
 - `TEST_CONNECTOR_LOG_LEVEL`: `DEBUG`, `INFO` (default), `WARNING` or `ERROR`.
 
 Secrets are never logged.
@@ -61,12 +63,12 @@ Secrets are never logged.
 Each bundle is one file, in a folder per provider:
 
 ```
-output/<provider>/<YYYYMMDDTHHMMSSZ>-<bundle id>.json
+data-providers/test-connector/output/<provider>/<YYYYMMDDTHHMMSSZ>-<bundle id>.json
 ```
 
 The date and time are the UTC time of the write. The file holds the bundle, as
 pretty-printed STIX 2.1 JSON, and its bundle id is the one in its name. The `output/`
-folder is git-ignored.
+folder is git-ignored by the tool's own `.gitignore`.
 
 ## Log
 

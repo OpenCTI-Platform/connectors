@@ -10,8 +10,31 @@ from test_connector.settings import ToolSettings
 def test_defaults() -> None:
     settings = load_config(ToolSettings)
 
-    assert settings.output_dir == Path("output")
     assert settings.log_level == "INFO"
+
+
+def test_default_output_is_the_output_folder_of_the_tool(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    output = load_config(ToolSettings).output_dir
+
+    assert output.is_absolute()
+    assert output.parts[-2:] == ("test-connector", "output")
+
+
+def test_default_output_is_the_same_from_any_working_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+
+    monkeypatch.chdir(first)
+    from_first = load_config(ToolSettings).output_dir
+    monkeypatch.chdir(second)
+    from_second = load_config(ToolSettings).output_dir
+
+    assert from_first == from_second
 
 
 def test_values_from_the_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
