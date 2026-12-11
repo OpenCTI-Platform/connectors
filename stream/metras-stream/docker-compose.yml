@@ -6,16 +6,16 @@ services:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
       - CONNECTOR_ID=ChangeMe
-      - CONNECTOR_NAME=Metras-Stream
-      - CONNECTOR_SCOPE=Metras
-      - CONNECTOR_LOG_LEVEL=error
       - CONNECTOR_LIVE_STREAM_ID=ChangeMe
-      - CONNECTOR_LIVE_STREAM_LISTEN_DELETE=true
-      - CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES=true
-      - METRAS_API_BASE_URL=https://api.metras.sa/api
+      #- CONNECTOR_NAME=Metras-Stream # Optional (default: 'Metras-Stream')
+      #- CONNECTOR_SCOPE=Metras # Optional (default: ['Metras'])
+      #- CONNECTOR_LOG_LEVEL=error # Optional (default: 'error')
+      #- CONNECTOR_LIVE_STREAM_LISTEN_DELETE=true # Optional (default: true)
+      #- CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES=true # Optional (default: true)
       - METRAS_API_KEY=ChangeMe
-      - METRAS_VERIFY_SSL=true
-      - METRAS_BLOCKLIST_ACTION=ALERT
-      - METRAS_BLOCKLIST_PLATFORM=windows
-      - METRAS_BLOCKLIST_SEVERITY=Medium
+      #- METRAS_API_BASE_URL=https://api.metras.sa/api # Optional (default: 'https://api.metras.sa/api')
+      #- METRAS_VERIFY_SSL=true # Optional (default: true)
+      #- METRAS_BLOCKLIST_ACTION=ALERT # Optional (default: 'ALERT'), ALERT | BLOCK
+      #- METRAS_BLOCKLIST_PLATFORM=windows # Optional (default: 'windows'), windows | linux | darwin
+      #- METRAS_BLOCKLIST_SEVERITY=Medium # Optional (default: 'Medium'), Informational | Low | Medium | High | Critical
     restart: always
