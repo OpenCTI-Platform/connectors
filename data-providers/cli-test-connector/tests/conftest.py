@@ -8,8 +8,8 @@ import pytest
 ENVIRONMENT_NAMES = [
     "FAKE_API_KEY",
     "FAKE_LABEL",
-    "TEST_CONNECTOR_OUTPUT_DIR",
-    "TEST_CONNECTOR_LOG_LEVEL",
+    "CLI_TEST_CONNECTOR_OUTPUT_DIR",
+    "CLI_TEST_CONNECTOR_LOG_LEVEL",
 ]
 
 
@@ -26,7 +26,7 @@ def clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 def clean_tool_logger() -> Iterator[None]:
     # configure_logging adds a handler bound to the stderr of the test: remove it after.
     yield
-    logger = logging.getLogger("test_connector")
+    logger = logging.getLogger("cli_test_connector")
     for handler in list(logger.handlers):
         logger.removeHandler(handler)
     logger.setLevel(logging.NOTSET)

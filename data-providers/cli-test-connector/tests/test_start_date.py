@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from test_connector.start_date import InvalidStartDateError, parse_start_date
+from cli_test_connector.start_date import InvalidStartDateError, parse_start_date
 
 
 def test_date_and_time_with_z_suffix() -> None:

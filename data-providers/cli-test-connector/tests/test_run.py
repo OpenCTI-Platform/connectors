@@ -6,8 +6,8 @@ from pathlib import Path
 import pytest
 from stix2 import Bundle
 
-from test_connector.output import BundleWriter
-from test_connector.run import run
+from cli_test_connector.output import BundleWriter
+from cli_test_connector.run import run
 from tests.fakes import FakeProvider
 
 SINCE = datetime(2026, 12, 1, tzinfo=UTC)
@@ -94,13 +94,13 @@ def test_failing_poll_raises_and_hands_over_nothing() -> None:
 
 
 def logged(caplog: pytest.LogCaptureFixture) -> list[str]:
-    return [record.getMessage() for record in caplog.records if record.name.startswith("test_connector")]
+    return [record.getMessage() for record in caplog.records if record.name.startswith("cli_test_connector")]
 
 
 def test_two_id_run_logs_each_step_in_order(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.INFO, logger="test_connector")
+    caplog.set_level(logging.INFO, logger="cli_test_connector")
     writer = BundleWriter(tmp_path, "fake", clock=lambda: NOW)
 
     run(FakeProvider(ids=["a", "b"]), SINCE, writer.write)
@@ -116,7 +116,7 @@ def test_two_id_run_logs_each_step_in_order(
 
 
 def test_info_level_has_no_detail(caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.INFO, logger="test_connector")
+    caplog.set_level(logging.INFO, logger="cli_test_connector")
 
     run(FakeProvider(ids=["a"]), SINCE, collect()[1])
 
@@ -125,7 +125,7 @@ def test_info_level_has_no_detail(caplog: pytest.LogCaptureFixture) -> None:
 
 
 def test_debug_level_adds_the_detail(caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.DEBUG, logger="test_connector")
+    caplog.set_level(logging.DEBUG, logger="cli_test_connector")
 
     run(FakeProvider(ids=["a"]), SINCE, collect()[1])
 
@@ -139,7 +139,7 @@ def errors(caplog: pytest.LogCaptureFixture) -> list[str]:
 
 
 def test_failing_id_is_one_error_line_with_no_traceback(caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.INFO, logger="test_connector")
+    caplog.set_level(logging.INFO, logger="cli_test_connector")
 
     run(FakeProvider(ids=["a", "b"], failing_extract=frozenset({"b"})), SINCE, collect()[1])
 
@@ -148,7 +148,7 @@ def test_failing_id_is_one_error_line_with_no_traceback(caplog: pytest.LogCaptur
 
 
 def test_failing_id_traceback_appears_at_debug(caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.DEBUG, logger="test_connector")
+    caplog.set_level(logging.DEBUG, logger="cli_test_connector")
 
     run(FakeProvider(ids=["b"], failing_extract=frozenset({"b"})), SINCE, collect()[1])
 

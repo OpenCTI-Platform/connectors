@@ -317,17 +317,17 @@ once.
 
 ## Running a provider end to end
 
-`data-providers/test-connector/` runs one installed provider from a start date,
+`data-providers/cli-test-connector/` runs one installed provider from a start date,
 writes each bundle as a JSON file and logs each step, with no OpenCTI and no
 state. Install the provider with `--with-editable` and name it by its entry point:
 
 ```shell
-uv run --no-project --with-editable data-providers/test-connector \
+uv run --no-project --with-editable data-providers/cli-test-connector \
   --with-editable data-providers/external-import/vulnerability-lookup/vulnerability \
-  test-connector vulnerability-lookup-vulnerability --since 2026-12-01 --limit 2
+  cli-test-connector vulnerability-lookup-vulnerability --since 2026-12-01 --limit 2
 ```
 
-See [`test-connector/README.md`](test-connector/README.md) for the settings (one
+See [`cli-test-connector/README.md`](cli-test-connector/README.md) for the settings (one
 `.env` in the current directory), the output layout and the exit codes.
 
 ## Testing strategy

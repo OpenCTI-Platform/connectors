@@ -5,7 +5,7 @@ from pathlib import Path
 
 from stix2 import Bundle, Identity
 
-from test_connector.output import BundleWriter
+from cli_test_connector.output import BundleWriter
 
 NOW = datetime(2026, 12, 11, 10, 15, 30, tzinfo=UTC)
 NAME = re.compile(r"^20261211T101530Z-bundle--[0-9a-f-]{36}\.json$")

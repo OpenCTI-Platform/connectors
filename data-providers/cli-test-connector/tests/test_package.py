@@ -4,4 +4,4 @@ from importlib import import_module
 
 
 def test_package_imports() -> None:
-    assert import_module("test_connector").__name__ == "test_connector"
+    assert import_module("cli_test_connector").__name__ == "cli_test_connector"

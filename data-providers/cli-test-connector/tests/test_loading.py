@@ -4,13 +4,13 @@ from pathlib import Path
 import pytest
 
 from shared.config import load_config
-from test_connector.loading import (
+from cli_test_connector.loading import (
     EnvFileMissingError,
     SettingsError,
     build_provider,
     load_env_file,
 )
-from test_connector.settings import ToolSettings
+from cli_test_connector.settings import ToolSettings
 from tests.fakes import FakeProvider
 
 
@@ -82,8 +82,8 @@ def test_tool_parameters_come_from_the_same_file_without_changing_the_provider(
     given = tmp_path / "given.env"
     given.write_text(
         "FAKE_API_KEY=key\n"
-        "TEST_CONNECTOR_OUTPUT_DIR=/some/output\n"
-        "TEST_CONNECTOR_LOG_LEVEL=DEBUG\n"
+        "CLI_TEST_CONNECTOR_OUTPUT_DIR=/some/output\n"
+        "CLI_TEST_CONNECTOR_LOG_LEVEL=DEBUG\n"
     )
 
     load_env_file(given)

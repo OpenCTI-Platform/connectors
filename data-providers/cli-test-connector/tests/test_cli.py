@@ -5,8 +5,8 @@ from typing import Any
 
 import pytest
 
-from test_connector import cli
-from test_connector.cli import build_parser, main
+from cli_test_connector import cli
+from cli_test_connector.cli import build_parser, main
 from tests.fakes import FakeProvider
 
 FAKE = EntryPoint(name="fake-provider", value="tests.fakes:FakeProvider", group="stix_data_providers")
@@ -35,7 +35,7 @@ def run_source(
     provider: type[FakeProvider],
 ) -> int:
     out = tmp_path / "out"
-    (tmp_path / ".env").write_text(f"FAKE_API_KEY=key\nTEST_CONNECTOR_OUTPUT_DIR={out}\n")
+    (tmp_path / ".env").write_text(f"FAKE_API_KEY=key\nCLI_TEST_CONNECTOR_OUTPUT_DIR={out}\n")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(cli, "installed_entry_points", lambda: [FAKE])
     monkeypatch.setattr(cli, "find_provider_class", lambda name, found: provider)
@@ -87,7 +87,7 @@ def test_unknown_provider_stops_before_any_settings_are_read(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".env").write_text("FAKE_API_KEY=key\n")
-    caplog.set_level(logging.INFO, logger="test_connector")
+    caplog.set_level(logging.INFO, logger="cli_test_connector")
 
     assert main(["missing", "--since", "2026-12-01"]) == 2
 
@@ -99,7 +99,7 @@ def test_unknown_provider_stops_before_any_settings_are_read(
 def test_invalid_date_is_reported_with_exit_code_2(
     installed: None, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.INFO, logger="test_connector")
+    caplog.set_level(logging.INFO, logger="cli_test_connector")
 
     assert main(["fake-provider", "--since", "yesterday"]) == 2
 
@@ -120,7 +120,7 @@ def test_missing_settings_exit_with_2_and_name_the_variable(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    caplog.set_level(logging.INFO, logger="test_connector")
+    caplog.set_level(logging.INFO, logger="cli_test_connector")
 
     assert main(["fake-provider", "--since", "2026-12-01"]) == 2
 
@@ -179,7 +179,7 @@ def error_messages(caplog: pytest.LogCaptureFixture) -> list[str]:
 def test_provider_that_cannot_be_built_stops_with_one_line_and_no_poll(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.INFO, logger="test_connector")
+    caplog.set_level(logging.INFO, logger="cli_test_connector")
 
     code = run_with(monkeypatch, tmp_path, Unbuildable)
 
@@ -194,7 +194,7 @@ def test_provider_that_cannot_be_built_stops_with_one_line_and_no_poll(
 def test_build_traceback_appears_at_debug(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    monkeypatch.setenv("TEST_CONNECTOR_LOG_LEVEL", "DEBUG")
+    monkeypatch.setenv("CLI_TEST_CONNECTOR_LOG_LEVEL", "DEBUG")
 
     code = run_with(monkeypatch, tmp_path, Unbuildable)
 
@@ -206,7 +206,7 @@ def test_build_traceback_appears_at_debug(
 def test_poll_failure_is_one_line_and_exits_1(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.INFO, logger="test_connector")
+    caplog.set_level(logging.INFO, logger="cli_test_connector")
 
     code = run_with(monkeypatch, tmp_path, source_provider(fail_poll=True))
 
