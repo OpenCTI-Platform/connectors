@@ -1,0 +1,25 @@
+{
+  "records": [
+    {
+      "host": "www.example.com",
+      "timeline": [
+        {
+          "ip": "192.0.2.20",
+          "asn": 64500,
+          "asnname": "EXAMPLE-AS"
+        },
+        {
+          "ip": "192.0.2.21",
+          "asn": null
+        },
+        {
+          "ip": null
+        }
+      ]
+    },
+    {
+      "host": null,
+      "timeline": []
+    }
+  ]
+}
