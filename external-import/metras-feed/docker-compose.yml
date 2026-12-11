@@ -5,18 +5,20 @@ services:
     environment:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
+      # Common parameters for connectors of type EXTERNAL_IMPORT
       - CONNECTOR_ID=ChangeMe
-      - CONNECTOR_NAME=Metras-Feed
-      - CONNECTOR_SCOPE=Metras
-      - CONNECTOR_LOG_LEVEL=error
-      - CONNECTOR_DURATION_PERIOD=PT1H
-      - METRAS_API_BASE_URL=https://api.metras.sa/api
+      #- CONNECTOR_NAME=Metras-Feed # Optional (default: 'Metras-Feed')
+      #- CONNECTOR_SCOPE=Metras # Optional (default: ['Metras'])
+      #- CONNECTOR_LOG_LEVEL=error # Optional (default: 'error')
+      #- CONNECTOR_DURATION_PERIOD=PT1H # Optional (default: 'PT1H')
+      # Custom parameters for connector-metras-feed
+      #- METRAS_API_BASE_URL=https://api.metras.sa/api # Optional (default: 'https://api.metras.sa/api')
       - METRAS_API_KEY=ChangeMe
-      - METRAS_VERIFY_SSL=true
-      - METRAS_IMPORT_ALERTS=true
-      - METRAS_IMPORT_BINARIES=true
-      - METRAS_IMPORT_ENDPOINTS=true
-      - METRAS_BINARY_MALICIOUS_ONLY=true
-      - METRAS_PAGE_SIZE=50
-      - METRAS_TLP_LEVEL=amber
+      #- METRAS_VERIFY_SSL=true # Optional (default: true)
+      #- METRAS_IMPORT_ALERTS=true # Optional (default: true)
+      #- METRAS_IMPORT_BINARIES=true # Optional (default: true)
+      #- METRAS_IMPORT_ENDPOINTS=true # Optional (default: true)
+      #- METRAS_BINARY_MALICIOUS_ONLY=true # Optional (default: true)
+      #- METRAS_PAGE_SIZE=50 # Optional (default: 50)
+      #- METRAS_TLP_LEVEL=amber # Optional (default: 'amber')
     restart: always
