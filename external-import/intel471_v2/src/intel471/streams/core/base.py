@@ -96,6 +96,9 @@ class Intel471Stream(ABC):
 
     def get_bundles(self) -> Iterator[Bundle]:
         cursor = self._get_cursor()
+        # Decided once per run: the cursors saved while this run pages through the
+        # stream don't end the backfill.
+        backfill = cursor is None
         offsets = self._get_offsets()
         with self.client_wrapper.module.ApiClient(
             self.client_wrapper.config
@@ -140,6 +143,7 @@ class Intel471Stream(ABC):
                     settings_kwargs = {
                         "ioc_opencti_score": self.ioc_score,
                         "report_full_content": True,
+                        **self._extra_stix_settings(backfill),
                     }
                     # Verity471's STIXMapperSettings gates the cleartext credential
                     # password; Titan's has no such field. The one connector setting
@@ -175,6 +179,13 @@ class Intel471Stream(ABC):
                     continue
                 self._update_cursor(cursor)
                 break
+
+    def _extra_stix_settings(self, backfill: bool) -> dict:
+        """
+        Stream-specific `STIXMapperSettings` kwargs. `backfill` is True on a run that
+        started without a stored cursor, i.e. the initial history import.
+        """
+        return {}
 
     def _is_unentitled_report_type(self, exc: Exception) -> bool:
         """
