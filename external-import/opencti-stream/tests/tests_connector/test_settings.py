@@ -230,6 +230,18 @@ def test_include_files_accepts_configured_value():
     assert settings.stream.include_files is True
 
 
+def test_settings_should_default_scope_when_omitted():
+    """`connector.scope` MUST default to `["opencti-stream"]` when omitted."""
+    settings = _build_settings(
+        {
+            "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+            "connector": {"id": "connector-id", "live_stream_id": "live"},
+        }
+    )
+
+    assert settings.connector.scope == ["opencti-stream"]
+
+
 def test_settings_are_external_import_settings():
     """The catalog reads the connector type from the settings class, not from `CONNECTOR_TYPE`."""
 

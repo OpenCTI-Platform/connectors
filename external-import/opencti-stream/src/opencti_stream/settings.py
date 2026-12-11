@@ -4,6 +4,7 @@ from connectors_sdk import (
     BaseConfigModel,
     BaseExternalImportConnectorConfig,
     BaseExternalImportConnectorSettings,
+    ListFromString,
 )
 from pydantic import Field, HttpUrl, SecretStr
 
@@ -25,6 +26,10 @@ class ExternalImportConnectorConfig(BaseExternalImportConnectorConfig):
     name: str = Field(
         description="The name of the connector.",
         default="OpenCTI Stream",
+    )
+    scope: ListFromString = Field(
+        description="The scope of the connector.",
+        default=["opencti-stream"],
     )
     duration_period: timedelta = Field(
         description=(

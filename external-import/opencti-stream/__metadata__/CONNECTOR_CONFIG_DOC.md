@@ -8,9 +8,9 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | -------- | ---- | -------- | --------------- | ------- | ----------- |
 | OPENCTI_URL | `string` | ✅ | Format: [`uri`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) |  | The base URL of the OpenCTI instance. |
 | OPENCTI_TOKEN | `string` | ✅ | Format: [`password`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) |  | The API token to connect to OpenCTI. |
-| CONNECTOR_SCOPE | `array` | ✅ | string |  | The scope of the connector, e.g. 'indicator, vulnerability'. |
 | CONNECTOR_LIVE_STREAM_ID | `string` | ✅ | string |  | The OpenCTI live stream to subscribe to. Use 'live' for the global live stream, 'raw' for the raw stream, or the UUID of a stream collection. |
 | CONNECTOR_NAME | `string` |  | string | `"OpenCTI Stream"` | The name of the connector. |
+| CONNECTOR_SCOPE | `array` |  | string | `["opencti-stream"]` | The scope of the connector. |
 | CONNECTOR_LOG_LEVEL | `string` |  | `debug` `info` `warn` `warning` `error` | `"error"` | The minimum level of logs to display. |
 | CONNECTOR_TYPE | `const` |  | `EXTERNAL_IMPORT` | `"EXTERNAL_IMPORT"` |  |
 | CONNECTOR_DURATION_PERIOD | `string` |  | Format: [`duration`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) | `"PT1M"` | Period between scheduled health checks of the SSE consumer thread. The thread itself runs continuously; this only controls how often the watchdog verifies it is alive and restarts it if it has died. |
