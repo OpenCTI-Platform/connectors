@@ -132,3 +132,25 @@ def test_debug_level_adds_the_detail(caplog: pytest.LogCaptureFixture) -> None:
     messages = logged(caplog)
     assert "Ids polled: ['a']" in messages
     assert "a transformed into 1 objects" in messages
+
+
+def errors(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+
+
+def test_failing_id_is_one_error_line_with_no_traceback(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="test_connector")
+
+    run(FakeProvider(ids=["a", "b"], failing_extract=frozenset({"b"})), SINCE, collect()[1])
+
+    assert errors(caplog) == ["Element b failed, skipped: RuntimeError: extract failed for b"]
+    assert "Traceback" not in caplog.text
+
+
+def test_failing_id_traceback_appears_at_debug(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG, logger="test_connector")
+
+    run(FakeProvider(ids=["b"], failing_extract=frozenset({"b"})), SINCE, collect()[1])
+
+    assert len(errors(caplog)) == 1
+    assert "Traceback" in caplog.text

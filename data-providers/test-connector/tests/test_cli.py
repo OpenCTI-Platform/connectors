@@ -152,3 +152,66 @@ def test_failing_poll_exits_1_and_writes_nothing(
 
     assert code == 1
     assert not (tmp_path / "out").exists()
+
+
+class Unbuildable(FakeProvider):
+    """Building it fails for a reason other than a setting, as a folder it cannot create."""
+
+    @classmethod
+    def from_settings(cls, config: Any) -> "Unbuildable":
+        raise PermissionError("cannot create /opt/cvelistV5")
+
+
+def run_with(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, provider: type[FakeProvider]
+) -> int:
+    (tmp_path / ".env").write_text("FAKE_API_KEY=key\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli, "installed_entry_points", lambda: [FAKE])
+    monkeypatch.setattr(cli, "find_provider_class", lambda name, found: provider)
+    return main(["fake-provider", "--since", "2026-12-01"])
+
+
+def error_messages(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+
+
+def test_provider_that_cannot_be_built_stops_with_one_line_and_no_poll(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="test_connector")
+
+    code = run_with(monkeypatch, tmp_path, Unbuildable)
+
+    assert code == 2
+    assert error_messages(caplog) == [
+        "Could not build the provider: PermissionError: cannot create /opt/cvelistV5"
+    ]
+    assert "Traceback" not in caplog.text
+    assert "Poll from" not in caplog.text
+
+
+def test_build_traceback_appears_at_debug(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("TEST_CONNECTOR_LOG_LEVEL", "DEBUG")
+
+    code = run_with(monkeypatch, tmp_path, Unbuildable)
+
+    assert code == 2
+    assert len(error_messages(caplog)) == 1
+    assert "Traceback" in caplog.text
+
+
+def test_poll_failure_is_one_line_and_exits_1(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="test_connector")
+
+    code = run_with(monkeypatch, tmp_path, source_provider(fail_poll=True))
+
+    assert code == 1
+    assert error_messages(caplog) == [
+        "The poll failed, no file written: RuntimeError: poll failed"
+    ]
+    assert "Traceback" not in caplog.text
