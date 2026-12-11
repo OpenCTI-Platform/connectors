@@ -188,6 +188,7 @@ def connector():
     connector.identity = {
         "standard_id": "identity--1d4d8a1e-5b0a-5a39-9a62-5d1e0b6c0a11"
     }
+    connector.identity_id = connector.identity["standard_id"]
     connector.threatfox_csv_url = (
         "https://threatfox-api.abuse.ch/v2/files/exports/community-key/recent.csv"
     )
@@ -199,6 +200,8 @@ def connector():
     connector.x_opencti_score_domain = None
     connector.x_opencti_score_url = None
     connector.x_opencti_score_hash = None
+    # No per-type override: scores come from the confidence level
+    connector._score_override_by_type = {}
     connector.spamhaus_client = FakeSpamhausClient()
     connector.community_fallback = True
     connector.download_csv = MagicMock(return_value=iter([]))
@@ -263,6 +266,8 @@ class TestCommercialImport:
             "domain-name",
             "indicator",
             "malware",
+            # based-on, indicates and observable related-to malware
+            "relationship",
             "relationship",
             "relationship",
         ]
