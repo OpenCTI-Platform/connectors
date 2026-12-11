@@ -18,10 +18,10 @@ def names(bundles: list[Bundle]) -> list[str]:
     return [bundle.objects[0]["name"] for bundle in bundles]
 
 
-def collect() -> tuple[list[Bundle], Callable[[Bundle], None]]:
+def collect() -> tuple[list[Bundle], Callable[[Bundle, datetime], None]]:
     bundles: list[Bundle] = []
 
-    def sink(bundle: Bundle) -> None:
+    def sink(bundle: Bundle, started: datetime) -> None:
         bundles.append(bundle)
 
     return bundles, sink
@@ -101,9 +101,9 @@ def test_two_id_run_logs_each_step_in_order(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.INFO, logger="cli_test_connector")
-    writer = BundleWriter(tmp_path, "fake", clock=lambda: NOW)
+    writer = BundleWriter(tmp_path, "fake")
 
-    run(FakeProvider(ids=["a", "b"]), SINCE, writer.write)
+    run(FakeProvider(ids=["a", "b"]), SINCE, writer.write, clock=lambda: NOW)
 
     messages = logged(caplog)
     assert [message.split()[0] for message in messages] == [
@@ -154,3 +154,32 @@ def test_failing_id_traceback_appears_at_debug(caplog: pytest.LogCaptureFixture)
 
     assert len(errors(caplog)) == 1
     assert "Traceback" in caplog.text
+
+
+def ticking(*times: datetime) -> Callable[[], datetime]:
+    remaining = iter(times)
+    return lambda: next(remaining)
+
+
+def test_each_id_gets_the_time_at_which_its_extract_started() -> None:
+    first = datetime(2026, 12, 11, 10, 0, 1, tzinfo=UTC)
+    second = datetime(2026, 12, 11, 10, 0, 7, tzinfo=UTC)
+    started: list[datetime] = []
+
+    def sink(bundle: Bundle, at: datetime) -> None:
+        started.append(at)
+
+    run(FakeProvider(ids=["a", "b"]), SINCE, sink, clock=ticking(first, second))
+
+    assert started == [first, second]
+
+
+def test_bundle_file_name_carries_the_time_of_the_extract_not_of_the_write(tmp_path: Path) -> None:
+    first = datetime(2026, 12, 11, 10, 0, 1, tzinfo=UTC)
+    second = datetime(2026, 12, 11, 10, 0, 7, tzinfo=UTC)
+    writer = BundleWriter(tmp_path, "fake")
+
+    run(FakeProvider(ids=["a", "b"]), SINCE, writer.write, clock=ticking(first, second))
+
+    stamps = sorted(path.name.split("-bundle--")[0] for path in (tmp_path / "fake").glob("*.json"))
+    assert stamps == ["20261211T100001Z", "20261211T100007Z"]
