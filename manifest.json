@@ -1885,12 +1885,11 @@
               "exploits",
               "malware",
               "phishing",
-              "scanned_after",
               "ransomware",
               "vulnerabilities",
               "botnet"
             ],
-            "description": "Comma-separated list of ZeroFox CTI feeds to collect. When unset, all available feeds are collected.Available values are:  'c2-domains', 'exploits', 'malware', 'phishing', 'scanned_after', 'ransomware', 'vulnerabilities', 'botnet'. ",
+            "description": "Comma-separated list of ZeroFox CTI feeds to collect. When unset, all available feeds are collected.Available values are:  'c2-domains', 'exploits', 'malware', 'phishing', 'ransomware', 'vulnerabilities', 'botnet'. ",
             "items": {
               "type": "string"
             },
@@ -3338,7 +3337,21 @@
           },
           "URLHAUS_AUTH_KEY": {
             "default": null,
-            "description": "abuse.ch Auth-Key, available at https://auth.abuse.ch. Required unless `csv_url` is set.",
+            "description": "abuse.ch Auth-Key (community mode), available at https://auth.abuse.ch. Optional when Spamhaus credentials are set.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "URLHAUS_SPAMHAUS_USERNAME": {
+            "default": null,
+            "description": "Username of the Spamhaus abuse.ch API account (commercial mode), from the Spamhaus Customer Portal. Needs `spamhaus_password`.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "URLHAUS_SPAMHAUS_PASSWORD": {
+            "default": null,
+            "description": "Password of the Spamhaus abuse.ch API account (commercial mode). Needs `spamhaus_username`.",
             "format": "password",
             "type": "string",
             "writeOnly": true
@@ -3349,6 +3362,12 @@
             "format": "password",
             "type": "string",
             "writeOnly": true
+          },
+          "URLHAUS_SPAMHAUS_IMPORT_FROM": {
+            "default": "P30D",
+            "description": "With the commercial API, where the first run starts, as an ISO-8601 date or duration. Later runs start from the last imported URL.",
+            "pattern": "^(?:(?!0000|0001|9999)(?:\\d{4}-(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|\\d{4}-(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|\\d{4}-02-(?:0[1-9]|1\\d|2[0-8])|(?:\\d\\d(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29)(?:[T ](?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|[+-](?:[01]\\d|2[0-3])(?::?[0-5]\\d)?)?)?|P(?!$)(?:\\d{1,3}Y)?(?:\\d{1,3}M)?(?:\\d{1,3}W)?(?:\\d{1,4}D)?(?:T(?=\\d)(?:\\d{1,4}H)?(?:\\d{1,4}M)?(?:\\d{1,4}(?:\\.\\d+)?S)?)?)$",
+            "type": "string"
           },
           "URLHAUS_DEFAULT_X_OPENCTI_SCORE": {
             "default": 80,
@@ -6098,21 +6117,21 @@
         "type": "object",
         "properties": {
           "OPENCTI_URL": {
-            "description": "The OpenCTI platform URL.",
+            "description": "The base URL of the OpenCTI instance.",
             "format": "uri",
             "maxLength": 2083,
             "minLength": 1,
             "type": "string"
           },
           "OPENCTI_TOKEN": {
-            "description": "The token of the user who represents the connector in the OpenCTI platform.",
-            "minLength": 1,
-            "type": "string"
+            "description": "The API token to connect to OpenCTI.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
           },
           "CONNECTOR_NAME": {
             "default": "SEKOIA.IO",
             "description": "Name of the connector.",
-            "minLength": 1,
             "type": "string"
           },
           "CONNECTOR_SCOPE": {
@@ -6133,20 +6152,13 @@
             ],
             "description": "The scope or type of data the connector is importing, either a MIME type or Stix Object (for information only).",
             "items": {
-              "minLength": 1,
               "type": "string"
             },
             "type": "array"
           },
-          "CONNECTOR_TYPE": {
-            "const": "EXTERNAL_IMPORT",
-            "default": "EXTERNAL_IMPORT",
-            "description": "Should always be set to EXTERNAL_IMPORT for this connector.",
-            "type": "string"
-          },
           "CONNECTOR_LOG_LEVEL": {
             "default": "error",
-            "description": "Determines the verbosity of the logs.",
+            "description": "The minimum level of logs to display.",
             "enum": [
               "debug",
               "info",
@@ -6156,8 +6168,13 @@
             ],
             "type": "string"
           },
+          "CONNECTOR_TYPE": {
+            "const": "EXTERNAL_IMPORT",
+            "default": "EXTERNAL_IMPORT",
+            "type": "string"
+          },
           "CONNECTOR_DURATION_PERIOD": {
-            "default": "PT60S",
+            "default": "PT1M",
             "description": "Duration between two scheduled runs of the connector (ISO 8601 format).",
             "format": "duration",
             "type": "string"
@@ -6165,20 +6182,17 @@
           "SEKOIA_API_KEY": {
             "description": "API key used to authenticate requests to the Sekoia service.",
             "format": "password",
-            "minLength": 1,
             "type": "string",
             "writeOnly": true
           },
           "SEKOIA_BASE_URL": {
             "default": "https://api.sekoia.io",
             "description": "Base URL for accessing the Sekoia API.",
-            "minLength": 1,
             "type": "string"
           },
           "SEKOIA_COLLECTION": {
             "default": "d6092c37-d8d7-45c3-8aff-c4dc26030608",
             "description": "Allows you to specify the collection to query in order to retrieve or manage indicators of compromise.",
-            "minLength": 1,
             "type": "string"
           },
           "SEKOIA_START_DATE": {
@@ -15670,13 +15684,36 @@
             "format": "duration",
             "type": "string"
           },
+          "MALWAREBAZAAR_RECENT_ADDITIONS_AUTH_KEY": {
+            "default": null,
+            "description": "abuse.ch Auth-Key (community mode), available at https://auth.abuse.ch. Optional when Spamhaus credentials are set.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "MALWAREBAZAAR_RECENT_ADDITIONS_SPAMHAUS_USERNAME": {
+            "default": null,
+            "description": "Username of the Spamhaus abuse.ch API account (commercial mode), from the Spamhaus Customer Portal. Needs `spamhaus_password`.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "MALWAREBAZAAR_RECENT_ADDITIONS_SPAMHAUS_PASSWORD": {
+            "default": null,
+            "description": "Password of the Spamhaus abuse.ch API account (commercial mode). Needs `spamhaus_username`.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
           "MALWAREBAZAAR_RECENT_ADDITIONS_API_URL": {
             "default": "https://mb-api.abuse.ch/api/v1/",
             "description": "The URL of the MalwareBazaar API.",
             "type": "string"
           },
           "MALWAREBAZAAR_RECENT_ADDITIONS_API_KEY": {
-            "description": "The API key for MalwareBazaar API.",
+            "default": null,
+            "deprecated": true,
+            "description": "Use MALWAREBAZAAR_RECENT_ADDITIONS_AUTH_KEY instead.",
             "format": "password",
             "type": "string",
             "writeOnly": true
@@ -15718,8 +15755,7 @@
         },
         "required": [
           "OPENCTI_URL",
-          "OPENCTI_TOKEN",
-          "MALWAREBAZAAR_RECENT_ADDITIONS_API_KEY"
+          "OPENCTI_TOKEN"
         ],
         "additionalProperties": true
       }
@@ -17025,6 +17061,14 @@
                 "medium",
                 "low"
               ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "GOOGLE_DTM_MONITOR_IDS": {
+            "default": [],
+            "description": "Comma-separated list of DTM monitor IDs to ingest alerts from. Leave blank to retrieve alerts of all monitors. A monitor added later only brings alerts from the connector's current checkpoint onwards: its older alerts are not backfilled.",
+            "items": {
               "type": "string"
             },
             "type": "array"
@@ -21494,16 +21538,45 @@
             "format": "duration",
             "type": "string"
           },
-          "MALWAREBAZAAR_API_BASE_URL": {
-            "default": "https://mb-api.abuse.ch/api/v1/",
-            "description": "MalwareBazaar API endpoint.",
-            "type": "string"
-          },
-          "MALWAREBAZAAR_API_KEY": {
-            "description": "Your MalwareBazaar API key.",
+          "MALWAREBAZAAR_AUTH_KEY": {
+            "default": null,
+            "description": "abuse.ch Auth-Key (community mode), available at https://auth.abuse.ch. Optional when Spamhaus credentials are set.",
             "format": "password",
             "type": "string",
             "writeOnly": true
+          },
+          "MALWAREBAZAAR_SPAMHAUS_USERNAME": {
+            "default": null,
+            "description": "Username of the Spamhaus abuse.ch API account (commercial mode), from the Spamhaus Customer Portal. Needs `spamhaus_password`.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "MALWAREBAZAAR_SPAMHAUS_PASSWORD": {
+            "default": null,
+            "description": "Password of the Spamhaus abuse.ch API account (commercial mode). Needs `spamhaus_username`.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "MALWAREBAZAAR_API_BASE_URL": {
+            "default": "https://mb-api.abuse.ch/api/v1/",
+            "description": "MalwareBazaar community API endpoint (used with the Auth-Key).",
+            "type": "string"
+          },
+          "MALWAREBAZAAR_API_KEY": {
+            "default": null,
+            "deprecated": true,
+            "description": "Use MALWAREBAZAAR_AUTH_KEY instead.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "MALWAREBAZAAR_SPAMHAUS_INITIAL_LOOKBACK": {
+            "default": "PT1H",
+            "description": "How far back to look on the first run with the Spamhaus commercial API, when the connector has no checkpoint yet (ISO-8601 duration).",
+            "format": "duration",
+            "type": "string"
           },
           "MALWAREBAZAAR_TLP_LEVEL": {
             "default": "clear",
@@ -21554,8 +21627,7 @@
         },
         "required": [
           "OPENCTI_URL",
-          "OPENCTI_TOKEN",
-          "MALWAREBAZAAR_API_KEY"
+          "OPENCTI_TOKEN"
         ],
         "additionalProperties": true
       }
@@ -24925,7 +24997,23 @@
           },
           "THREATFOX_AUTH_KEY": {
             "default": null,
-            "description": "abuse.ch Auth-Key, available at https://auth.abuse.ch. Required unless `csv_url` is set.",
+            "description": "abuse.ch Auth-Key (community mode), available at https://auth.abuse.ch. Optional when Spamhaus credentials are set.",
+            "format": "password",
+            "minLength": 1,
+            "type": "string",
+            "writeOnly": true
+          },
+          "THREATFOX_SPAMHAUS_USERNAME": {
+            "default": null,
+            "description": "Username of the Spamhaus abuse.ch API account (commercial mode), from the Spamhaus Customer Portal. Needs `spamhaus_password`.",
+            "format": "password",
+            "minLength": 1,
+            "type": "string",
+            "writeOnly": true
+          },
+          "THREATFOX_SPAMHAUS_PASSWORD": {
+            "default": null,
+            "description": "Password of the Spamhaus abuse.ch API account (commercial mode). Needs `spamhaus_username`.",
             "format": "password",
             "minLength": 1,
             "type": "string",
@@ -24933,7 +25021,7 @@
           },
           "THREATFOX_CSV_URL": {
             "default": null,
-            "description": "Override of the ThreatFox CSV export URL. Defaults to https://threatfox-api.abuse.ch/v2/files/exports/<AUTH-KEY>/recent.csv, built from `auth_key`. The retired public URL (https://threatfox.abuse.ch/export/...) is ignored.",
+            "description": "Override of the ThreatFox CSV export URL. Defaults to https://threatfox-api.abuse.ch/v2/files/exports/<AUTH-KEY>/recent.csv, built from `auth_key`. Only used in community mode. The retired public URL (https://threatfox.abuse.ch/export/...) is ignored.",
             "format": "password",
             "minLength": 1,
             "type": "string",
@@ -26556,16 +26644,45 @@
             "format": "duration",
             "type": "string"
           },
+          "URLHAUS_RECENT_PAYLOADS_AUTH_KEY": {
+            "default": null,
+            "description": "abuse.ch Auth-Key (community mode), available at https://auth.abuse.ch. Optional when Spamhaus credentials are set.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "URLHAUS_RECENT_PAYLOADS_SPAMHAUS_USERNAME": {
+            "default": null,
+            "description": "Username of the Spamhaus abuse.ch API account (commercial mode), from the Spamhaus Customer Portal. Needs `spamhaus_password`.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "URLHAUS_RECENT_PAYLOADS_SPAMHAUS_PASSWORD": {
+            "default": null,
+            "description": "Password of the Spamhaus abuse.ch API account (commercial mode). Needs `spamhaus_username`.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
           "URLHAUS_RECENT_PAYLOADS_API_URL": {
             "default": "https://urlhaus-api.abuse.ch/v1/",
             "description": "The URL of the URLhaus API.",
             "type": "string"
           },
           "URLHAUS_RECENT_PAYLOADS_API_KEY": {
-            "description": "The API key for the URLhaus API.",
+            "default": null,
+            "deprecated": true,
+            "description": "Use URLHAUS_RECENT_PAYLOADS_AUTH_KEY instead.",
             "format": "password",
             "type": "string",
             "writeOnly": true
+          },
+          "URLHAUS_RECENT_PAYLOADS_IMPORT_START_DATE": {
+            "default": "P1D",
+            "description": "Spamhaus commercial API only: how far back to fetch payloads on the first run, when the connector has no checkpoint yet. ISO-8601 datetime or duration (e.g. `P1D`).",
+            "pattern": "^(?:(?!0000|0001|9999)(?:\\d{4}-(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|\\d{4}-(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|\\d{4}-02-(?:0[1-9]|1\\d|2[0-8])|(?:\\d\\d(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29)(?:[T ](?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|[+-](?:[01]\\d|2[0-3])(?::?[0-5]\\d)?)?)?|P(?!$)(?:\\d{1,3}Y)?(?:\\d{1,3}M)?(?:\\d{1,3}W)?(?:\\d{1,4}D)?(?:T(?=\\d)(?:\\d{1,4}H)?(?:\\d{1,4}M)?(?:\\d{1,4}(?:\\.\\d+)?S)?)?)$",
+            "type": "string"
           },
           "URLHAUS_RECENT_PAYLOADS_INCLUDE_FILETYPES": {
             "default": [],
@@ -26621,8 +26738,7 @@
         },
         "required": [
           "OPENCTI_URL",
-          "OPENCTI_TOKEN",
-          "URLHAUS_RECENT_PAYLOADS_API_KEY"
+          "OPENCTI_TOKEN"
         ],
         "additionalProperties": true
       }
@@ -26790,11 +26906,122 @@
       "support_version": ">=7.260722.0",
       "subscription_link": "https://macadress.com/",
       "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/macadress",
-      "manager_supported": false,
+      "manager_supported": true,
       "error_observability": false,
       "container_version": "rolling",
       "container_image": "opencti/connector-macadress",
-      "container_type": "INTERNAL_ENRICHMENT"
+      "container_type": "INTERNAL_ENRICHMENT",
+      "config_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://www.filigran.io/connectors/macadress_config.schema.json",
+        "type": "object",
+        "properties": {
+          "OPENCTI_URL": {
+            "description": "The base URL of the OpenCTI instance.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "OPENCTI_TOKEN": {
+            "description": "The API token to connect to OpenCTI.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "CONNECTOR_NAME": {
+            "default": "macadress.com",
+            "description": "The name of the connector.",
+            "type": "string"
+          },
+          "CONNECTOR_SCOPE": {
+            "default": [
+              "mac-addr"
+            ],
+            "description": "The scope of the connector.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "CONNECTOR_LOG_LEVEL": {
+            "default": "error",
+            "description": "The minimum level of logs to display.",
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "warning",
+              "error"
+            ],
+            "type": "string"
+          },
+          "CONNECTOR_TYPE": {
+            "const": "INTERNAL_ENRICHMENT",
+            "default": "INTERNAL_ENRICHMENT",
+            "type": "string"
+          },
+          "CONNECTOR_AUTO": {
+            "default": false,
+            "description": "Whether the connector should run automatically when an entity is created or updated.",
+            "type": "boolean"
+          },
+          "CONNECTOR_MAX_TLP": {
+            "description": "The highest TLP of the entities the connector is allowed to enrich. Entities marked with a higher TLP are skipped and never sent to the external source.",
+            "enum": [
+              "clear",
+              "white",
+              "green",
+              "amber",
+              "amber+strict",
+              "red"
+            ],
+            "type": "string",
+            "default": "amber"
+          },
+          "MACADRESS_API_BASE_URL": {
+            "default": "https://api.macadress.com",
+            "description": "macadress.com API base URL.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "MACADRESS_API_KEY": {
+            "description": "macadress.com API key (Bearer token, starts with 'mk_').",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "MACADRESS_MAX_TLP": {
+            "default": null,
+            "deprecated": true,
+            "description": "Use CONNECTOR_MAX_TLP instead.",
+            "type": "string"
+          },
+          "MACADRESS_DEFAULT_SCORE": {
+            "default": 30,
+            "description": "Score to apply on the enriched observable.",
+            "type": "integer"
+          },
+          "MACADRESS_CREATE_NOTE": {
+            "default": true,
+            "description": "Create a note holding the full MAC address analysis summary.",
+            "type": "boolean"
+          },
+          "MACADRESS_CREATE_VENDOR_IDENTITY": {
+            "default": true,
+            "description": "Create an Organization identity for the IEEE-registered vendor and link the observable to it with a related-to relationship.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "OPENCTI_URL",
+          "OPENCTI_TOKEN",
+          "MACADRESS_API_KEY"
+        ],
+        "additionalProperties": true
+      }
     },
     {
       "title": "Host.io",
@@ -28522,7 +28749,7 @@
       "support_version": ">=7.261023.1",
       "subscription_link": "https://console.xposedornot.com",
       "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/xposedornot",
-      "manager_supported": false,
+      "manager_supported": true,
       "error_observability": false,
       "container_version": "rolling",
       "container_image": "opencti/connector-xposedornot",
@@ -28666,7 +28893,7 @@
       "support_version": ">=7.261016.0",
       "subscription_link": null,
       "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/netapi",
-      "manager_supported": false,
+      "manager_supported": true,
       "error_observability": false,
       "container_version": "rolling",
       "container_image": "opencti/connector-netapi",
@@ -28851,7 +29078,7 @@
       "support_version": ">=6.8.12",
       "subscription_link": "https://scanmalware.com",
       "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/scanmalware-enrichment",
-      "manager_supported": false,
+      "manager_supported": true,
       "error_observability": false,
       "container_version": "rolling",
       "container_image": "opencti/connector-scanmalware-enrichment",
@@ -28915,6 +29142,19 @@
             "description": "Whether the connector should run automatically when an entity is created or updated.",
             "type": "boolean"
           },
+          "CONNECTOR_MAX_TLP": {
+            "description": "The highest TLP of the entities the connector is allowed to enrich. Entities marked with a higher TLP are skipped and never sent to the external source.",
+            "enum": [
+              "clear",
+              "white",
+              "green",
+              "amber",
+              "amber+strict",
+              "red"
+            ],
+            "type": "string",
+            "default": "amber+strict"
+          },
           "SCANMALWARE_ENRICHMENT_API_BASE_URL": {
             "default": "https://scanmalware.com/",
             "description": "ScanMalware API base URL.",
@@ -28931,21 +29171,14 @@
             "writeOnly": true
           },
           "SCANMALWARE_ENRICHMENT_MAX_TLP_LEVEL": {
-            "default": "amber+strict",
-            "description": "Max TLP level of the entities to enrich.",
-            "enum": [
-              "clear",
-              "white",
-              "green",
-              "amber",
-              "amber+strict",
-              "red"
-            ],
+            "default": null,
+            "deprecated": true,
+            "description": "Use CONNECTOR_MAX_TLP instead.",
             "type": "string"
           },
           "SCANMALWARE_ENRICHMENT_MAX_TLP_LEVEL_FOR_SUBMISSION": {
             "default": "clear",
-            "description": "Max TLP level of an observable whose URL may be submitted for a new scan. Submitting publishes the URL to a third-party archive, so this is deliberately stricter than `max_tlp_level`, which only governs reading.",
+            "description": "Max TLP level of an observable whose URL may be submitted for a new scan. Submitting publishes the URL to a third-party archive, so this is deliberately stricter than `connector.max_tlp`, which only governs reading.",
             "enum": [
               "clear",
               "white",
@@ -30012,11 +30245,127 @@
       "support_version": ">=6.8.12",
       "subscription_link": "https://magnify.modat.io/",
       "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/modat-enrichment",
-      "manager_supported": false,
+      "manager_supported": true,
       "error_observability": false,
       "container_version": "rolling",
       "container_image": "opencti/connector-modat-enrichment",
-      "container_type": "INTERNAL_ENRICHMENT"
+      "container_type": "INTERNAL_ENRICHMENT",
+      "config_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://www.filigran.io/connectors/modat-enrichment_config.schema.json",
+        "type": "object",
+        "properties": {
+          "OPENCTI_URL": {
+            "description": "The base URL of the OpenCTI instance.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "OPENCTI_TOKEN": {
+            "description": "The API token to connect to OpenCTI.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "CONNECTOR_NAME": {
+            "default": "Modat Enrichment",
+            "description": "The name of the connector.",
+            "type": "string"
+          },
+          "CONNECTOR_SCOPE": {
+            "default": [
+              "ipv4-addr"
+            ],
+            "description": "The scope of the connector.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "CONNECTOR_LOG_LEVEL": {
+            "default": "error",
+            "description": "The minimum level of logs to display.",
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "warning",
+              "error"
+            ],
+            "type": "string"
+          },
+          "CONNECTOR_TYPE": {
+            "const": "INTERNAL_ENRICHMENT",
+            "default": "INTERNAL_ENRICHMENT",
+            "type": "string"
+          },
+          "CONNECTOR_AUTO": {
+            "default": false,
+            "description": "Whether the connector should run automatically when an entity is created or updated.",
+            "type": "boolean"
+          },
+          "CONNECTOR_MAX_TLP": {
+            "description": "The highest TLP of the entities the connector is allowed to enrich. Entities marked with a higher TLP are skipped and never sent to the external source.",
+            "enum": [
+              "clear",
+              "white",
+              "green",
+              "amber",
+              "amber+strict",
+              "red"
+            ],
+            "type": "string",
+            "default": "amber"
+          },
+          "MODAT_API_BASE_URL": {
+            "default": "https://api.magnify.modat.io",
+            "description": "Modat API base URL.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "MODAT_API_KEY": {
+            "description": "Modat API key.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "MODAT_MAX_TLP": {
+            "default": null,
+            "deprecated": true,
+            "description": "Use CONNECTOR_MAX_TLP instead.",
+            "type": "string"
+          },
+          "MODAT_DEFAULT_SCORE": {
+            "default": 50,
+            "description": "Score to apply on the enriched observable.",
+            "type": "integer"
+          },
+          "MODAT_CREATE_NOTE": {
+            "default": true,
+            "description": "Create a note with raw Modat response summary.",
+            "type": "boolean"
+          },
+          "MODAT_INCLUDE_CVES": {
+            "default": false,
+            "description": "Include CVE data from Modat (top-level and per-service) in the summary note and create STIX Vulnerability objects. Disabled by default because Modat-reported CVEs are not validated.",
+            "type": "boolean"
+          },
+          "MODAT_MAX_SERVICES_IN_SUMMARY": {
+            "default": 25,
+            "description": "Maximum number of services rendered in the summary note.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "OPENCTI_URL",
+          "OPENCTI_TOKEN",
+          "MODAT_API_KEY"
+        ],
+        "additionalProperties": true
+      }
     },
     {
       "title": "Metras Enrichment Connector",
@@ -30039,11 +30388,134 @@
       "support_version": ">=7.260722.0",
       "subscription_link": null,
       "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/metras-enrichment",
-      "manager_supported": false,
+      "manager_supported": true,
       "error_observability": false,
       "container_version": "rolling",
       "container_image": "opencti/connector-metras-enrichment",
-      "container_type": "INTERNAL_ENRICHMENT"
+      "container_type": "INTERNAL_ENRICHMENT",
+      "config_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://www.filigran.io/connectors/metras-enrichment_config.schema.json",
+        "type": "object",
+        "properties": {
+          "OPENCTI_URL": {
+            "description": "The base URL of the OpenCTI instance.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "OPENCTI_TOKEN": {
+            "description": "The API token to connect to OpenCTI.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "CONNECTOR_NAME": {
+            "default": "Metras-Enrichment",
+            "description": "The name of the connector.",
+            "examples": [
+              "Metras-Enrichment"
+            ],
+            "type": "string"
+          },
+          "CONNECTOR_SCOPE": {
+            "default": [
+              "IPv4-Addr",
+              "StixFile"
+            ],
+            "description": "Entity types this connector enriches.",
+            "examples": [
+              [
+                "IPv4-Addr",
+                "StixFile"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "CONNECTOR_LOG_LEVEL": {
+            "default": "error",
+            "description": "The minimum level of logs to display.",
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "warning",
+              "error"
+            ],
+            "type": "string"
+          },
+          "CONNECTOR_TYPE": {
+            "const": "INTERNAL_ENRICHMENT",
+            "default": "INTERNAL_ENRICHMENT",
+            "type": "string"
+          },
+          "CONNECTOR_AUTO": {
+            "default": false,
+            "description": "Automatically enrich entities when they are created.",
+            "examples": [
+              false
+            ],
+            "type": "boolean"
+          },
+          "CONNECTOR_MAX_TLP": {
+            "description": "The highest TLP of the entities the connector is allowed to enrich. Entities marked with a higher TLP are skipped and never sent to the external source.",
+            "enum": [
+              "clear",
+              "white",
+              "green",
+              "amber",
+              "amber+strict",
+              "red"
+            ],
+            "type": "string",
+            "default": "amber+strict"
+          },
+          "METRAS_API_BASE_URL": {
+            "default": "https://api.metras.sa/api",
+            "description": "Base URL of the Metras API.",
+            "examples": [
+              "https://api.metras.sa/api"
+            ],
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "METRAS_API_KEY": {
+            "description": "Metras API key (X-API-KEY header).",
+            "examples": [
+              "ChangeMe"
+            ],
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "METRAS_VERIFY_SSL": {
+            "default": true,
+            "description": "Verify TLS certificates.",
+            "examples": [
+              true
+            ],
+            "type": "boolean"
+          },
+          "METRAS_MAX_TLP": {
+            "default": null,
+            "deprecated": true,
+            "description": "Use CONNECTOR_MAX_TLP instead.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "OPENCTI_URL",
+          "OPENCTI_TOKEN",
+          "METRAS_API_KEY"
+        ],
+        "additionalProperties": true
+      }
     },
     {
       "title": "Spur Enrichment",
@@ -30364,11 +30836,170 @@
       "support_version": ">=7.261016.0",
       "subscription_link": "https://ipgeolocation.io/pricing.html",
       "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/ipgeolocation",
-      "manager_supported": false,
+      "manager_supported": true,
       "error_observability": false,
       "container_version": "rolling",
       "container_image": "opencti/connector-ipgeolocation",
-      "container_type": "INTERNAL_ENRICHMENT"
+      "container_type": "INTERNAL_ENRICHMENT",
+      "config_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://www.filigran.io/connectors/ipgeolocation_config.schema.json",
+        "type": "object",
+        "properties": {
+          "OPENCTI_URL": {
+            "description": "The base URL of the OpenCTI instance.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "OPENCTI_TOKEN": {
+            "description": "The API token to connect to OpenCTI.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "CONNECTOR_NAME": {
+            "default": "IPGeolocation.io",
+            "description": "The name of the connector.",
+            "type": "string"
+          },
+          "CONNECTOR_SCOPE": {
+            "default": [
+              "IPv4-Addr",
+              "IPv6-Addr"
+            ],
+            "description": "The observable types the connector enriches.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "CONNECTOR_LOG_LEVEL": {
+            "default": "error",
+            "description": "The minimum level of logs to display.",
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "warning",
+              "error"
+            ],
+            "type": "string"
+          },
+          "CONNECTOR_TYPE": {
+            "const": "INTERNAL_ENRICHMENT",
+            "default": "INTERNAL_ENRICHMENT",
+            "type": "string"
+          },
+          "CONNECTOR_AUTO": {
+            "default": false,
+            "description": "Enrich new observables automatically. Every lookup spends API credits, so this is off by default.",
+            "type": "boolean"
+          },
+          "CONNECTOR_MAX_TLP": {
+            "description": "The highest TLP of the entities the connector is allowed to enrich. Entities marked with a higher TLP are skipped and never sent to the external source.",
+            "enum": [
+              "clear",
+              "white",
+              "green",
+              "amber",
+              "amber+strict",
+              "red"
+            ],
+            "type": "string",
+            "default": "amber+strict"
+          },
+          "IPGEOLOCATION_API_KEY": {
+            "description": "IPGeolocation.io API key.",
+            "format": "password",
+            "minLength": 1,
+            "type": "string",
+            "writeOnly": true
+          },
+          "IPGEOLOCATION_API_BASE_URL": {
+            "default": "https://api.ipgeolocation.io",
+            "description": "IPGeolocation.io API base URL.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "IPGEOLOCATION_TIMEOUT": {
+            "default": 30,
+            "description": "HTTP request timeout in seconds.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "IPGEOLOCATION_INCLUDE_SECURITY": {
+            "default": true,
+            "description": "Request the security module: threat score and VPN, proxy, Tor, relay, bot, spam and attacker flags (paid plans, 2 extra credits).",
+            "type": "boolean"
+          },
+          "IPGEOLOCATION_INCLUDE_ABUSE": {
+            "default": true,
+            "description": "Request the abuse contact module (paid plans, 1 extra credit).",
+            "type": "boolean"
+          },
+          "IPGEOLOCATION_INCLUDE_HOSTNAME": {
+            "default": true,
+            "description": "Request the hostname of the IP address (paid plans, no extra credit).",
+            "type": "boolean"
+          },
+          "IPGEOLOCATION_MAX_TLP_LEVEL": {
+            "default": null,
+            "deprecated": true,
+            "description": "Use CONNECTOR_MAX_TLP instead.",
+            "type": "string"
+          },
+          "IPGEOLOCATION_TLP_LEVEL": {
+            "default": "clear",
+            "description": "TLP marking applied to the objects the connector creates.",
+            "enum": [
+              "clear",
+              "white",
+              "green",
+              "amber",
+              "amber+strict",
+              "red"
+            ],
+            "type": "string"
+          },
+          "IPGEOLOCATION_CREATE_LABELS": {
+            "default": true,
+            "description": "Add labels to the observable, such as `vpn`, `tor` or `risk:high`.",
+            "type": "boolean"
+          },
+          "IPGEOLOCATION_CREATE_RELATIONSHIPS": {
+            "default": true,
+            "description": "Link the observable to its country, city, autonomous system and organizations.",
+            "type": "boolean"
+          },
+          "IPGEOLOCATION_CREATE_INDICATOR": {
+            "default": false,
+            "description": "Create a STIX indicator when the risk score reaches `indicator_threshold`. Off by default: indicators often feed detection tools.",
+            "type": "boolean"
+          },
+          "IPGEOLOCATION_INDICATOR_THRESHOLD": {
+            "default": 50,
+            "description": "Risk score (0-100) from which an indicator is created.",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "IPGEOLOCATION_CREATE_NOTE": {
+            "default": true,
+            "description": "Attach a note with the full enrichment report to the observable.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "OPENCTI_URL",
+          "OPENCTI_TOKEN",
+          "IPGEOLOCATION_API_KEY"
+        ],
+        "additionalProperties": true
+      }
     },
     {
       "title": "RST Noise Control",
@@ -30666,11 +31297,106 @@
       "support_version": ">=6.8.12",
       "subscription_link": "https://sochain.com/pricing",
       "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/sochain",
-      "manager_supported": false,
+      "manager_supported": true,
       "error_observability": false,
       "container_version": "rolling",
       "container_image": "opencti/connector-sochain",
-      "container_type": "INTERNAL_ENRICHMENT"
+      "container_type": "INTERNAL_ENRICHMENT",
+      "config_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://www.filigran.io/connectors/sochain_config.schema.json",
+        "type": "object",
+        "properties": {
+          "OPENCTI_URL": {
+            "description": "The base URL of the OpenCTI instance.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "OPENCTI_TOKEN": {
+            "description": "The API token to connect to OpenCTI.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "CONNECTOR_NAME": {
+            "default": "SoChain",
+            "description": "The name of the connector.",
+            "type": "string"
+          },
+          "CONNECTOR_SCOPE": {
+            "default": [
+              "Cryptocurrency-Wallet"
+            ],
+            "description": "The scope of the connector.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "CONNECTOR_LOG_LEVEL": {
+            "default": "error",
+            "description": "The minimum level of logs to display.",
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "warning",
+              "error"
+            ],
+            "type": "string"
+          },
+          "CONNECTOR_TYPE": {
+            "const": "INTERNAL_ENRICHMENT",
+            "default": "INTERNAL_ENRICHMENT",
+            "type": "string"
+          },
+          "CONNECTOR_AUTO": {
+            "default": false,
+            "description": "Whether the connector should run automatically when an entity is created or updated.",
+            "type": "boolean"
+          },
+          "CONNECTOR_MAX_TLP": {
+            "description": "The highest TLP of the entities the connector is allowed to enrich. Entities marked with a higher TLP are skipped and never sent to the external source.",
+            "enum": [
+              "clear",
+              "white",
+              "green",
+              "amber",
+              "amber+strict",
+              "red"
+            ],
+            "type": "string",
+            "default": "amber"
+          },
+          "SOCHAIN_API_BASE_URL": {
+            "default": "https://sochain.com/api/v3",
+            "description": "SoChain API v3 base URL.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "SOCHAIN_API_KEY": {
+            "default": null,
+            "description": "Optional SoChain API key, sent as the API-KEY header. Without one, lookups are limited to 2,500 a day per IP. Get a key at https://sochain.com/dashboard.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "SOCHAIN_CHECK_POISONING": {
+            "default": true,
+            "description": "Check whether the address was targeted by address poisoning, and add a note listing the look-alike addresses.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "OPENCTI_URL",
+          "OPENCTI_TOKEN"
+        ],
+        "additionalProperties": true
+      }
     },
     {
       "title": "Orion Malware",
@@ -31419,10 +32145,9 @@
             "type": "boolean"
           },
           "HYGIENE_MAX_WORKERS": {
-            "default": 100,
-            "description": "Maximum number of worker threads for parallel processing. Set to 1 for sequential processing (old behavior).",
-            "maximum": 500,
-            "minimum": 1,
+            "default": null,
+            "deprecated": true,
+            "description": "Deprecated and ignored. Messages are processed one at a time, so that their errors are reported in OpenCTI.",
             "type": "integer"
           }
         },
@@ -31455,7 +32180,7 @@
       "subscription_link": null,
       "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/import-external-reference",
       "manager_supported": true,
-      "error_observability": false,
+      "error_observability": true,
       "container_version": "rolling",
       "container_image": "opencti/connector-import-external-reference",
       "container_type": "INTERNAL_ENRICHMENT",
@@ -31547,9 +32272,9 @@
             "type": "integer"
           },
           "IMPORT_EXTERNAL_REFERENCE_BROWSER_WORKER_COUNT": {
-            "default": 4,
-            "description": "Number of browser worker threads to use.",
-            "exclusiveMinimum": 0,
+            "default": null,
+            "deprecated": true,
+            "description": "Deprecated, no effect: the connector handles one external reference at a time.",
             "type": "integer"
           },
           "IMPORT_EXTERNAL_REFERENCE_MAX_DOWNLOAD_SIZE": {
@@ -31706,7 +32431,7 @@
       "support_version": ">=6.8.12",
       "subscription_link": "https://vulners.com",
       "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/vulners",
-      "manager_supported": false,
+      "manager_supported": true,
       "error_observability": false,
       "container_version": "rolling",
       "container_image": "opencti/connector-vulners",
@@ -31725,7 +32450,9 @@
           },
           "OPENCTI_TOKEN": {
             "description": "The API token to connect to OpenCTI.",
-            "type": "string"
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
           },
           "CONNECTOR_NAME": {
             "default": "Vulners",
@@ -31764,6 +32491,19 @@
             "description": "Whether the connector should run automatically when an entity is created or updated.",
             "type": "boolean"
           },
+          "CONNECTOR_MAX_TLP": {
+            "description": "The highest TLP of the entities the connector is allowed to enrich. Entities marked with a higher TLP are skipped and never sent to the external source.",
+            "enum": [
+              "clear",
+              "white",
+              "green",
+              "amber",
+              "amber+strict",
+              "red"
+            ],
+            "type": "string",
+            "default": "amber"
+          },
           "VULNERS_API_KEY": {
             "description": "Vulners API key. Get one at https://vulners.com",
             "format": "password",
@@ -31776,16 +32516,9 @@
             "type": "string"
           },
           "VULNERS_MAX_TLP_LEVEL": {
-            "default": "TLP:AMBER",
-            "description": "Maximum TLP level of the entities the connector is allowed to enrich.",
-            "enum": [
-              "TLP:CLEAR",
-              "TLP:WHITE",
-              "TLP:GREEN",
-              "TLP:AMBER",
-              "TLP:AMBER+STRICT",
-              "TLP:RED"
-            ],
+            "default": null,
+            "deprecated": true,
+            "description": "Use CONNECTOR_MAX_TLP instead.",
             "type": "string"
           }
         },
@@ -34065,11 +34798,145 @@
       "support_version": ">=5.12.20",
       "subscription_link": null,
       "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/lamis-network",
-      "manager_supported": false,
+      "manager_supported": true,
       "error_observability": false,
       "container_version": "rolling",
       "container_image": "opencti/connector-lamis-network",
-      "container_type": "INTERNAL_ENRICHMENT"
+      "container_type": "INTERNAL_ENRICHMENT",
+      "config_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://www.filigran.io/connectors/lamis-network_config.schema.json",
+        "type": "object",
+        "properties": {
+          "OPENCTI_URL": {
+            "description": "The base URL of the OpenCTI instance.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "OPENCTI_TOKEN": {
+            "description": "The API token to connect to OpenCTI.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "CONNECTOR_NAME": {
+            "default": "Lamis Network IP Intelligence",
+            "description": "The name of the connector.",
+            "type": "string"
+          },
+          "CONNECTOR_SCOPE": {
+            "default": [
+              "IPv4-Addr",
+              "IPv6-Addr"
+            ],
+            "description": "Supported observable entity types.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "CONNECTOR_LOG_LEVEL": {
+            "default": "error",
+            "description": "The minimum level of logs to display.",
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "warning",
+              "error"
+            ],
+            "type": "string"
+          },
+          "CONNECTOR_TYPE": {
+            "const": "INTERNAL_ENRICHMENT",
+            "default": "INTERNAL_ENRICHMENT",
+            "type": "string"
+          },
+          "CONNECTOR_AUTO": {
+            "default": false,
+            "description": "Whether the connector should automatically enrich incoming observables.",
+            "type": "boolean"
+          },
+          "CONNECTOR_MAX_TLP": {
+            "description": "The highest TLP of the entities the connector is allowed to enrich. Entities marked with a higher TLP are skipped and never sent to the external source.",
+            "enum": [
+              "clear",
+              "white",
+              "green",
+              "amber",
+              "amber+strict",
+              "red"
+            ],
+            "type": "string",
+            "default": "amber"
+          },
+          "LAMIS_NETWORK_API_KEY": {
+            "description": "Lamis Network API key for authentication.",
+            "format": "password",
+            "minLength": 1,
+            "type": "string",
+            "writeOnly": true
+          },
+          "LAMIS_NETWORK_API_URL": {
+            "default": "https://api.lamisnetwork.com",
+            "description": "Lamis Network API base URL.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "LAMIS_NETWORK_TIMEOUT": {
+            "default": 10,
+            "description": "HTTP request timeout in seconds.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "LAMIS_NETWORK_SUSPICIOUS_THRESHOLD": {
+            "default": 75,
+            "description": "Fraud score threshold (0-100) above which observable is tagged suspicious.",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "LAMIS_NETWORK_CREATE_INDICATOR": {
+            "default": true,
+            "description": "Whether to generate high-risk STIX Indicators.",
+            "type": "boolean"
+          },
+          "LAMIS_NETWORK_ADD_RELATIONSHIPS": {
+            "default": true,
+            "description": "Whether to create belongs-to and located-at STIX relationships.",
+            "type": "boolean"
+          },
+          "LAMIS_NETWORK_DEFAULT_TLP": {
+            "default": "TLP:CLEAR",
+            "description": "Default TLP marking applied when observable carries no explicit marking.",
+            "enum": [
+              "TLP:CLEAR",
+              "TLP:WHITE",
+              "TLP:GREEN",
+              "TLP:AMBER",
+              "TLP:AMBER+STRICT",
+              "TLP:RED"
+            ],
+            "type": "string"
+          },
+          "LAMIS_NETWORK_MAX_TLP": {
+            "default": null,
+            "deprecated": true,
+            "description": "Use CONNECTOR_MAX_TLP instead.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "OPENCTI_URL",
+          "OPENCTI_TOKEN",
+          "LAMIS_NETWORK_API_KEY"
+        ],
+        "additionalProperties": true
+      }
     },
     {
       "title": "Team Cymru Scout",
@@ -35513,6 +36380,139 @@
           "OPENCTI_URL",
           "OPENCTI_TOKEN",
           "VIRUSTOTAL_TOKEN"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "title": "VPNDetection",
+      "slug": "vpndetection",
+      "description": "Enrich IPv4 and IPv6 observables on demand with VPNDetection. Each enrichment labels the address with what it is (VPN, privacy relay, Tor node, residential, datacenter, mobile or public proxy, hosting, CDN, bot), creates an anonymization Infrastructure for each VPN or proxy provider named, links the address to its autonomous system and country, and attaches a note with every detection, its confidence and the date it was last seen. It works without an API key, unlimited; a free key keeps the VPN flag, and a paid key adds the proxy, hosting, CDN and bot detections, the providers and the organization.",
+      "short_description": "Enrich IP addresses with VPNDetection: VPN, privacy relay, Tor, proxy, hosting, CDN and bot detection, with the provider behind each, the autonomous system and the country. Works with no API key.",
+      "logo": "data:image/png;base64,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",
+      "use_cases": [
+        "Fraud, Financial Crime & Cryptocurrency Monitoring",
+        "Infrastructure & Attack Surface Visibility"
+      ],
+      "solution_categories": [
+        "Enrichment & Reputation",
+        "Network Security"
+      ],
+      "license_type": "Commercial",
+      "contact": "support@vpndetection.io",
+      "verified": false,
+      "last_verified_date": null,
+      "playbook_supported": true,
+      "max_confidence_level": 50,
+      "support_version": ">=6.8.12",
+      "subscription_link": "https://vpndetection.io/pricing",
+      "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/vpndetection",
+      "manager_supported": false,
+      "error_observability": false,
+      "container_version": "rolling",
+      "container_image": "opencti/connector-vpndetection",
+      "container_type": "INTERNAL_ENRICHMENT",
+      "config_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://www.filigran.io/connectors/vpndetection_config.schema.json",
+        "type": "object",
+        "properties": {
+          "OPENCTI_URL": {
+            "description": "The base URL of the OpenCTI instance.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "OPENCTI_TOKEN": {
+            "description": "The API token to connect to OpenCTI.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "CONNECTOR_NAME": {
+            "default": "VPNDetection",
+            "description": "The name of the connector.",
+            "type": "string"
+          },
+          "CONNECTOR_SCOPE": {
+            "default": [
+              "IPv4-Addr",
+              "IPv6-Addr"
+            ],
+            "description": "The OpenCTI entity types the connector enriches.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "CONNECTOR_LOG_LEVEL": {
+            "default": "error",
+            "description": "The minimum level of logs to display.",
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "warning",
+              "error"
+            ],
+            "type": "string"
+          },
+          "CONNECTOR_TYPE": {
+            "const": "INTERNAL_ENRICHMENT",
+            "default": "INTERNAL_ENRICHMENT",
+            "type": "string"
+          },
+          "CONNECTOR_AUTO": {
+            "default": false,
+            "description": "Whether the connector should run automatically when an entity is created or updated.",
+            "type": "boolean"
+          },
+          "CONNECTOR_MAX_TLP": {
+            "description": "The highest TLP of the entities the connector is allowed to enrich. Entities marked with a higher TLP are skipped and never sent to VPNDetection.",
+            "enum": [
+              "clear",
+              "white",
+              "green",
+              "amber",
+              "amber+strict",
+              "red"
+            ],
+            "type": "string",
+            "default": "green"
+          },
+          "VPNDETECTION_API_BASE_URL": {
+            "default": "https://api.vpndetection.io/",
+            "description": "VPNDetection API base URL.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "VPNDETECTION_API_KEY": {
+            "default": null,
+            "description": "Optional VPNDetection API key (https://vpndetection.io/pricing). The connector works without one, unlimited, but the VPN flag then goes after your first lookups: a free key keeps it, and a paid key adds the proxy, hosting, CDN and bot flags, the providers and the organization (terms: https://vpndetection.io/terms, privacy: https://vpndetection.io/privacy).",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "VPNDETECTION_TLP_LEVEL": {
+            "default": "clear",
+            "description": "TLP marking applied to the relationships and the note the connector creates. The autonomous system, country and provider infrastructure, which other sources share, carry no marking.",
+            "enum": [
+              "clear",
+              "white",
+              "green",
+              "amber",
+              "amber+strict",
+              "red"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "OPENCTI_URL",
+          "OPENCTI_TOKEN"
         ],
         "additionalProperties": true
       }

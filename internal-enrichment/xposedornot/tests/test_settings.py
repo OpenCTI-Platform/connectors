@@ -1,4 +1,5 @@
 import pytest
+from connectors_sdk import BaseInternalEnrichmentConnectorSettings
 from connectors_sdk.settings.exceptions import ConfigValidationError
 from src.xposedornot.settings import ConnectorSettings
 
@@ -39,6 +40,14 @@ def test_defaults_are_the_documented_ones(monkeypatch):
     assert settings.xposedornot.max_note_breaches == 50
     assert settings.xposedornot.update_score is False
     assert settings.to_helper_config()["connector"]["type"] == "INTERNAL_ENRICHMENT"
+
+
+def test_settings_are_internal_enrichment_settings(monkeypatch):
+    """The catalog reads the connector type from the settings class, not from `CONNECTOR_TYPE`."""
+    monkeypatch.delenv("CONNECTOR_TYPE", raising=False)
+    settings = settings_from_env(monkeypatch)
+    assert isinstance(settings, BaseInternalEnrichmentConnectorSettings)
+    assert settings.connector.type == "INTERNAL_ENRICHMENT"
 
 
 def test_environment_overrides_are_read(monkeypatch):

@@ -34,7 +34,7 @@ In order to install this connector, a subscription to [Orange Cyberdefense Datal
 Other prerequisites for using this connector includes:
 - An operational OpenCTI on-prem or SaaS instance.
 - An OpenCTI API token with write permissions.
-  - As highlighted [in the official documentation regarding connectors](https://docs.opencti.io/latest/deployment/connectors/), a **dedicated** user account for each connector is recommended.
+  - As highlighted [in the official documentation regarding connectors](https://filigran.io/docs/deploy/integrations/how-they-run/), a **dedicated** user account for each connector is recommended.
   - With sufficient permissions, an user's API Token can be found in: _Gear Icon_ > Security > Users > _User details_.
 - An active **Managed Threat Intelligence** (Datalake) subscription.
 - A valid Datalake API "long term" token.

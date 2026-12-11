@@ -602,8 +602,8 @@ flake8 --ignore=E,W .
 
 ### Resources
 
-- **OpenCTI Documentation**: [https://docs.opencti.io](https://docs.opencti.io)
-- **Connector Development Docs**: [https://docs.opencti.io/latest/development/connectors](https://docs.opencti.io/latest/development/connectors)
+- **OpenCTI Documentation**: [https://filigran.io/docs/opencti/](https://filigran.io/docs/opencti/)
+- **Connector Development Docs**: [https://filigran.io/docs/develop/build/connector/](https://filigran.io/docs/develop/build/connector/)
 - **STIX 2.1 Specification**: [https://docs.oasis-open.org/cti/stix/v2.1/stix-v2.1.html](https://docs.oasis-open.org/cti/stix/v2.1/stix-v2.1.html)
 - **OpenCTI Ecosystem**: [https://hub.filigran.io/cybersecurity-solutions/open-cti-integrations](https://hub.filigran.io/cybersecurity-solutions/open-cti-integrations)
 - **Connectors SDK Documentation**: [connectors-sdk README](./connectors-sdk/README.md)

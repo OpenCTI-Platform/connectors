@@ -114,7 +114,7 @@ class VulnersConnector:
         Process an enrichment message for a Vulnerability.
 
         :param data: Message payload as documented in
-            https://docs.opencti.io/latest/development/connectors/
+            https://filigran.io/docs/develop/build/connector/
         :return: A short status string.
         """
         stix_entity: dict[str, Any] | None = data.get("stix_entity")
