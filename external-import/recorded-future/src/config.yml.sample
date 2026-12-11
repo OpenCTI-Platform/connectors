@@ -14,7 +14,6 @@ rf:
   token: 'ChangeMe' # Required
   initial_lookback: 240 # Required, in hours
   pull_analyst_notes: True
-  last_published_notes: 24 # Required, in hours
   tlp: amber+strict
   topic: 'VTrvnW,g1KBGI,ZjnoP0,aDKkpk,TXSFt5,UrMRnT,TXSFt3,wJv-Gk' # optional / Corresponds to Yara Rule, Sigma Rule, Snort Rule, TTP Instance, Validated Intelligence Event, Informational, Threat Lead, Vulnerability Intelligence
   insikt_only: True # optional
