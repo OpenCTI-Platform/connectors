@@ -82,6 +82,10 @@ class RostiReportsDataProvider(StixDataProvider[RostiReport, RostiReportsSetting
         self.now = now
 
     @classmethod
+    def get_settings_type(cls) -> type[RostiReportsSettings]:
+        return RostiReportsSettings
+
+    @classmethod
     def from_settings(cls, config: RostiReportsSettings) -> Self:
         client = RostiReportsClient.connect(
             api_key=config.api_key.get_secret_value(),
