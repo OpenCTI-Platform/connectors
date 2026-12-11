@@ -23,9 +23,11 @@ class StixDataProvider(ABC, Generic[NativeDataModel, ProviderSettings, Cursor]):
     def add_relationships(self, data: NativeDataModel, bundle: Bundle) -> Bundle: ...
     @classmethod
     def from_settings(cls, config: ProviderSettings) -> Self: ...
+    @classmethod
+    def get_settings_type(cls) -> type[ProviderSettings]: ...
 ```
 
-You write `name`, `poll_new_ids`, `extract` and `from_settings`.
+You write `name`, `poll_new_ids`, `extract`, `from_settings` and `get_settings_type`.
 `get_object_creators` and `add_relationships` raise `NotImplementedError`: the
 STIX transform is written later by the `data-transformer-builder` agent.
 
@@ -46,7 +48,7 @@ data-providers/external-import/crowdstrike/actor/
     settings.py             pydantic-settings, one validation_alias per variable, SecretStr secrets
     models.py               native model: typed fields, extra="allow" (type more: see 6.)
     client.py               thin wrapper over the source library: data or an exception
-    provider.py             name, poll_new_ids, extract, from_settings, get_object_creators, add_relationships
+    provider.py             name, poll_new_ids, extract, get_settings_type, from_settings, get_object_creators, add_relationships
   tests/
     conftest.py             loads .env (no override), credentials fixture (session scope)
     fakes.py                fake source library returning canned responses
