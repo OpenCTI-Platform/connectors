@@ -36,7 +36,7 @@ class RateLimit:
         return f"{self.limit}/{self.period}"
 
 
-class _RateLimitAdapter(_ClassLoggerMixin, HTTPAdapter):  # type: ignore[misc]
+class _RateLimitAdapter(_ClassLoggerMixin, HTTPAdapter):  # type: ignore[misc,unused-ignore]
     """HTTPAdapter that enforces a proactive rate limit before every send.
 
     This applies to each attempt including urllib3 retries, ensuring we never
@@ -67,13 +67,26 @@ class _RateLimitAdapter(_ClassLoggerMixin, HTTPAdapter):  # type: ignore[misc]
         super().__init__(**kwargs)
 
     def send(
-        self, request: requests.PreparedRequest, **kwargs: Any
+        self,
+        request: requests.PreparedRequest,
+        stream: Any = False,
+        timeout: Any = None,
+        verify: Any = True,
+        cert: Any = None,
+        proxies: Any = None,
     ) -> requests.Response:
         """Check rate limit before sending the request."""
         if self._limiter and self._rate_limit_item:
             if not self._limiter.hit(self._rate_limit_item, self._rate_limit_key):
                 self._wait_or_raise()
-        return super().send(request, **kwargs)
+        return super().send(
+            request,
+            stream=stream,
+            timeout=timeout,
+            verify=verify,
+            cert=cert,
+            proxies=proxies,
+        )
 
     def _wait_or_raise(self) -> None:
         """Either raise ApiRateLimitError or sleep until a token is available."""

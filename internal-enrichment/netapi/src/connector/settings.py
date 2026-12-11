@@ -1,16 +1,18 @@
-"""Typed settings of the NetAPI connector (connectors-sdk BaseConnectorSettings)."""
+"""Typed settings of the NetAPI connector (connectors-sdk BaseInternalEnrichmentConnectorSettings)."""
 
 from typing import Literal
 
 from connectors_sdk import (
     BaseConfigModel,
-    BaseConnectorSettings,
     BaseInternalEnrichmentConnectorConfig,
+    BaseInternalEnrichmentConnectorSettings,
     ListFromString,
 )
 from pydantic import Field, HttpUrl, SecretStr, field_validator
 
-SUPPORTED_SCOPE_ENTITY_TYPES = frozenset({"Domain-Name", "Hostname", "Url"})
+SUPPORTED_SCOPE_ENTITY_TYPES = frozenset(
+    {"Domain-Name", "Hostname", "IPv4-Addr", "Url"}
+)
 TLPLevel = Literal["clear", "white", "green", "amber", "amber+strict", "red"]
 
 
@@ -28,7 +30,7 @@ class InternalEnrichmentConnectorConfig(BaseInternalEnrichmentConnectorConfig):
     )
     scope: ListFromString = Field(
         description="The observable types the connector enriches.",
-        default=["Domain-Name", "Hostname", "Url"],
+        default=["Domain-Name", "Hostname", "IPv4-Addr", "Url"],
     )
     auto: bool = Field(
         description=(
@@ -100,7 +102,7 @@ class NetAPIConfig(BaseConfigModel):
     )
 
 
-class ConnectorSettings(BaseConnectorSettings):
+class ConnectorSettings(BaseInternalEnrichmentConnectorSettings):
     """Settings of the NetAPI connector, read from environment variables or `config.yml`."""
 
     connector: InternalEnrichmentConnectorConfig = Field(

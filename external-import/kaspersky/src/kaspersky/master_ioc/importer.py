@@ -2,12 +2,13 @@
 
 import itertools
 from datetime import datetime
-from typing import Any, List, Mapping, Optional, Set, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 
 from kaspersky.client import KasperskyClient
 from kaspersky.importer import BaseImporter
 from kaspersky.master_ioc.builder import IndicatorGroupBundleBuilder
 from kaspersky.models import OpenIOCCSV, OpenIOCCSVIndicator
+from kaspersky.report_identity import ReportIdentity, ReportIdentityResolver
 from kaspersky.utils import (
     convert_openioc_csv_to_openioc_csv_model,
     datetime_to_timestamp,
@@ -24,6 +25,9 @@ class MasterIOCImporter(BaseImporter):
     """Kaspersky Master IOC importer."""
 
     _LATEST_MASTER_IOC_TIMESTAMP = "latest_master_ioc_timestamp"
+    # Shared with the Master YARA importer, so both scopes give the same date to
+    # a report that matches no publication.
+    _MASTER_REPORT_PUBLISHED = "master_report_published"
 
     def __init__(
         self,
@@ -33,14 +37,13 @@ class MasterIOCImporter(BaseImporter):
         tlp_marking: MarkingDefinition,
         create_observables: bool,
         create_indicators: bool,
-        update_existing_data: bool,
         master_ioc_fetch_weekday: Optional[int],
         master_ioc_excluded_ioc_indicator_types: Set[str],
         master_ioc_report_type: str,
         master_ioc_report_status: int,
     ) -> None:
         """Initialize Kaspersky Master IOC importer."""
-        super().__init__(helper, client, author, tlp_marking, update_existing_data)
+        super().__init__(helper, client, author, tlp_marking)
 
         self.create_observables = create_observables
         self.create_indicators = create_indicators
@@ -58,10 +61,7 @@ class MasterIOCImporter(BaseImporter):
 
     def run(self, state: Mapping[str, Any]) -> Mapping[str, Any]:
         """Run importer."""
-        self._info(
-            "Running Kaspersky Master IOC importer (update data: {0})...",
-            self.update_existing_data,
-        )
+        self._info("Running Kaspersky Master IOC importer...")
 
         latest_master_ioc_timestamp = state.get(self._LATEST_MASTER_IOC_TIMESTAMP)
         if latest_master_ioc_timestamp is None:
@@ -80,6 +80,13 @@ class MasterIOCImporter(BaseImporter):
                 return self._create_state(latest_master_ioc_datetime)
 
         openioc_csv = self._fetch_master_ioc()
+
+        earliest_detection_dates = self._get_earliest_detection_dates(
+            openioc_csv.indicators
+        )
+        report_identity_resolver = ReportIdentityResolver(
+            self.helper, self.client, state.get(self._MASTER_REPORT_PUBLISHED)
+        )
 
         indicators = openioc_csv.indicators
         indicator_count = len(indicators)
@@ -108,7 +115,15 @@ class MasterIOCImporter(BaseImporter):
         failed_count = 0
 
         for indicator_group in grouped_indicators:
-            result = self._process_indicator_group(indicator_group)
+            report_identity = report_identity_resolver.resolve(
+                indicator_group[0], earliest_detection_dates[indicator_group[0]]
+            )
+            # The bundle is sent before the state is stored: keep the pinned
+            # dates if the run fails later.
+            self.recoverable_state = {
+                self._MASTER_REPORT_PUBLISHED: report_identity_resolver.pinned_dates
+            }
+            result = self._process_indicator_group(indicator_group, report_identity)
             if not result:
                 failed_count += 1
 
@@ -120,7 +135,9 @@ class MasterIOCImporter(BaseImporter):
             group_count,
         )
 
-        return self._create_state(datetime_utc_now())
+        state = dict(self._create_state(datetime_utc_now()))
+        state[self._MASTER_REPORT_PUBLISHED] = report_identity_resolver.pinned_dates
+        return state
 
     @classmethod
     def _create_state(cls, latest_datetime: Optional[datetime]) -> Mapping[str, Any]:
@@ -206,12 +223,29 @@ class MasterIOCImporter(BaseImporter):
             groups.append((key, list(group)))
         return groups
 
+    @staticmethod
+    def _get_earliest_detection_dates(
+        indicators: List[OpenIOCCSVIndicator],
+    ) -> Mapping[str, datetime]:
+        earliest_detection_dates: Dict[str, datetime] = {}
+        for indicator in indicators:
+            publication = indicator.publication
+            detection_date = indicator.detection_date
+            current = earliest_detection_dates.get(publication)
+            if current is None or detection_date < current:
+                earliest_detection_dates[publication] = detection_date
+        return earliest_detection_dates
+
     def _process_indicator_group(
-        self, indicator_group: Tuple[str, List[OpenIOCCSVIndicator]]
+        self,
+        indicator_group: Tuple[str, List[OpenIOCCSVIndicator]],
+        report_identity: ReportIdentity,
     ) -> bool:
         self._info("Processing indicator group {0}...", indicator_group[0])
 
-        indicator_group_bundle = self._create_indicator_group_bundle(indicator_group)
+        indicator_group_bundle = self._create_indicator_group_bundle(
+            indicator_group, report_identity
+        )
         if indicator_group_bundle is None:
             return False
 
@@ -224,7 +258,9 @@ class MasterIOCImporter(BaseImporter):
         return True
 
     def _create_indicator_group_bundle(
-        self, indicator_group: Tuple[str, List[OpenIOCCSVIndicator]]
+        self,
+        indicator_group: Tuple[str, List[OpenIOCCSVIndicator]],
+        report_identity: ReportIdentity,
     ) -> Optional[Bundle]:
         author = self.author
         source_name = self._source_name()
@@ -246,6 +282,8 @@ class MasterIOCImporter(BaseImporter):
             confidence_level,
             report_type,
             report_status,
+            report_identity.published,
+            report_name=report_identity.name,
         )
 
         try:

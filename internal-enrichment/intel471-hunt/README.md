@@ -92,7 +92,7 @@ The full `/es/query` parameter specification is published at
 ### Requirements
 
 - Python >= 3.11
-- OpenCTI Platform >= 7.261103.0
+- OpenCTI Platform >= 7.261210.0
 - [`pycti`](https://pypi.org/project/pycti/) library matching your OpenCTI version
 - [`connectors-sdk`](https://github.com/OpenCTI-Platform/connectors/tree/master/connectors-sdk) library matching your OpenCTI version
 - An Intel 471 Hunter subscription and API key (see above)
@@ -103,7 +103,7 @@ There are a number of configuration options, which are set either in `docker-com
 `config.yml` (for manual deployment).
 
 _For more information regarding the `opencti` and `connector` options, please refer to
-[OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
+[OpenCTI's documentation on connectors](https://filigran.io/docs/deploy/integrations/how-they-run/)._
 
 ### OpenCTI environment variables
 

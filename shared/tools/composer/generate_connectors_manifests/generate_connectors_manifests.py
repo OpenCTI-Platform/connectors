@@ -81,6 +81,7 @@ class ConnectorManifest:
     subscription_link: str | None = None
     source_code: str
     manager_supported: bool = False
+    error_observability: bool = False
     container_version: str = "rolling"
     container_image: str
     container_type: Literal[
@@ -429,6 +430,11 @@ class ConnectorManifestBuilder:
             manager_supported=(
                 manifest_data.get("manager_supported")
                 if isinstance(manifest_data.get("manager_supported"), bool)
+                else False
+            ),
+            error_observability=(
+                manifest_data.get("error_observability")
+                if isinstance(manifest_data.get("error_observability"), bool)
                 else False
             ),
         )

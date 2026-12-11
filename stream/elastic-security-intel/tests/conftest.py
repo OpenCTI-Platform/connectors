@@ -2,6 +2,7 @@ import os
 import sys
 
 import pytest
+from pydantic import SecretStr
 
 sys.path.append(os.path.join(os.path.dirname(__file__), "..", "src"))
 
@@ -22,17 +23,26 @@ class FakeHelper:
     connector_logger = FakeLogger()
 
 
+class FakeOpenCTIConfig:
+    url = "http://opencti.test"
+
+
+class FakeElasticSecurityConfig:
+    url = ELASTIC_URL
+    api_key = SecretStr("dummy")
+    client_cert = None
+    client_key = None
+    ca_cert = None
+    verify_ssl = False
+    index_name = INDEX_NAME
+    kibana_url = None
+    opencti_external_url = "http://opencti.test"
+    batch_size = 100
+
+
 class FakeConfig:
-    load = {}
-    elastic_url = ELASTIC_URL
-    elastic_api_key = "dummy"
-    elastic_client_cert = None
-    elastic_client_key = None
-    elastic_ca_cert = None
-    elastic_verify_ssl = False
-    elastic_index_name = INDEX_NAME
-    elastic_kibana_url = None
-    elastic_opencti_external_url = "http://opencti.test"
+    opencti = FakeOpenCTIConfig()
+    elastic_security = FakeElasticSecurityConfig()
 
 
 @pytest.fixture

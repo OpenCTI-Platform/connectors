@@ -50,6 +50,61 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError
             ["a"],
             id="leading_and_trailing_commas",
         ),
+        pytest.param(
+            '""',
+            [],
+            id="empty_double_quotes",  # quotes kept literally -> empty list
+        ),
+        pytest.param(
+            "''",
+            [],
+            id="empty_single_quotes",
+        ),
+        pytest.param(
+            ' "" ',
+            [],
+            id="empty_quotes_with_whitespaces",
+        ),
+        pytest.param(
+            'a,"",c',
+            ["a", "c"],
+            id="empty_quotes_between_commas",
+        ),
+        pytest.param(
+            '"a","b"',
+            ['"a"', '"b"'],
+            id="quoted_items_kept_unchanged",
+        ),
+        pytest.param(
+            "\"'",
+            ["\"'"],
+            id="mismatched_quotes_kept_unchanged",
+        ),
+        pytest.param(
+            '["X509-Certificate"]',
+            ["X509-Certificate"],
+            id="json_array_of_one_string",  # array default sent as JSON by a catalog deploy
+        ),
+        pytest.param(
+            ' ["a", " b ", ""] ',
+            ["a", "b"],
+            id="json_array_with_whitespaces_and_empty_item",
+        ),
+        pytest.param(
+            "[]",
+            [],
+            id="empty_json_array",
+        ),
+        pytest.param(
+            "[a,b]",
+            ["[a", "b]"],
+            id="invalid_json_array_split_on_commas",
+        ),
+        pytest.param(
+            "[1, 2]",
+            ["[1", "2]"],
+            id="json_array_of_non_strings_split_on_commas",
+        ),
     ],
 )
 def test_parse_comma_separated_list_handles_string(

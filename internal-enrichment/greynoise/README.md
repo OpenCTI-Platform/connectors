@@ -57,7 +57,7 @@ This internal enrichment connector queries the GreyNoise API for IPv4 addresses 
 Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
 _The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
-For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
+For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://filigran.io/docs/deploy/integrations/how-they-run/)._
 
 ---
 
@@ -187,7 +187,7 @@ Enable debug logging by setting `CONNECTOR_LOG_LEVEL=debug` to see detailed conn
 - STIX bundle generation details
 
 Common issues:
-- **Invalid API Key**: Ensure you have an valid API key
+- **Invalid API Key**: Ensure you have a valid API key
 - **Rate Limit Error**: Ensure the connector is set to manual enrichment and only enrich within the weekly limits allowed for Free Tier users
 - **TLP Restrictions**: Check that observable TLP does not exceed `CONNECTOR_MAX_TLP` (replaces the deprecated `GREYNOISE_MAX_TLP`)
 

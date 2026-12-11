@@ -38,7 +38,7 @@ the current layout, so read it before creating or restructuring a connector.
 │   └── logo.png
 ├── src/
 │   ├── connector/
-│   │   ├── settings.py              Pydantic config (connectors-sdk BaseConnectorSettings)
+│   │   ├── settings.py              Pydantic config (connectors-sdk Base<Type>ConnectorSettings)
 │   │   └── ...
 │   ├── main.py                      Entry point
 │   └── requirements.txt
@@ -64,7 +64,12 @@ Older connectors still use `get_config_variable`, a monolithic single file or
   duplicate entity in OpenCTI on every run, and the STIX ID pylint job fails
   the PR.
 - **Configuration goes through Pydantic settings** in `src/connector/settings.py`,
-  built on `connectors_sdk.BaseConnectorSettings`. Values come from environment
+  built on `connectors_sdk.BaseConnectorSettings`. New connectors use the
+  subclass for their type, as in `templates/<type>/`
+  (`BaseExternalImportConnectorSettings`, `BaseInternalEnrichmentConnectorSettings`,
+  `BaseStreamConnectorSettings`, `BaseInternalImportFileConnectorSettings` or
+  `BaseInternalExportFileConnectorSettings`); `ExternalImportConnector`
+  requires `BaseExternalImportConnectorSettings`. Values come from environment
   variables or `config.yml`. Mark secrets as `SecretStr`.
 - **New external-import connectors** use `connectors_sdk.ExternalImportConnector`
   with data processors (`collect()` then `transform()`) and a `ConnectorState`.
@@ -138,25 +143,57 @@ Details: `docs/02-external-import-specifications.md`.
 
 ### Internal-enrichment connectors
 
-- Check the entity scope from the `data["entity_id"]` prefix against
-  `helper.connect_scope`.
-- Check the TLP with `helper.check_max_tlp(entity_tlp, max_tlp)` before any
-  external API call. Both values must be in `TLP:XXX` form: pycti raises
-  `KeyError` on `"amber+strict"`.
+New connectors use `connectors_sdk.InternalEnrichmentConnector` with one or
+more `BaseEnrichmentProcessor`. The base class checks the scope and the TLP,
+picks the processor and sends the bundle (exactly one per playbook message).
+Start from `templates/internal-enrichment/` (processors in
+`src/connector/enrichment_processors/`); `internal-enrichment/spur-enrichment`
+is a complete example.
+
+- A processor declares `handled_entity_types` (OpenCTI types such as
+  `IPv4-Addr` or `StixFile`, not STIX types) and implements `collect(message)`
+  (network, no STIX) and `transform(data, message)` (STIX, no network). Build
+  the client, author and marking in `post_init()`. Override `can_process()`
+  only to filter within a type: exactly one processor must accept an entity.
+- Never check the scope or the TLP, create the helper, call `listen()`,
+  `stix2_create_bundle()` or `send_stix2_bundle()`, or create a work in
+  connector code: the base class does it. Keep no per-message state on
+  `self`, and never modify the `EnrichmentMessage` in place.
+- `transform()` returns the author and the marking with the new objects, and
+  `[]` when there is nothing to add. Never return `message.stix_objects`: the
+  base class adds them.
+- To enrich the entity itself, return it rebuilt with the same id (same
+  value), with only the new fields and without author or markings. OpenCTI
+  merges it with the stored entity: never merge properties in the connector.
+  To only link to the entity, use `Reference(id=message.stix_entity.id)`.
+- When the source does not know the entity, `collect()` returns an empty
+  value. On a source failure it raises `DataRetrievalError` (`from err`).
 - The max TLP is `settings.connector.max_tlp` (`CONNECTOR_MAX_TLP`), a
-  `TLPLevel` from `BaseInternalEnrichmentConnectorConfig`. Pass it to
-  `check_max_tlp` as `f"TLP:{settings.connector.max_tlp.upper()}"`. Never
-  add a max TLP setting to the connector's own section. To change its
-  default, override it as `max_tlp: TLPLevel = Field(default=TLPLevel.AMBER_STRICT)`.
-- When the message comes from a playbook (`data.get("event_type")` is falsy)
-  and the entity is out of scope, send `data["stix_objects"]` back unchanged.
-  Otherwise the playbook stalls.
-- Set `playbook_compatible=True` on the helper and `"playbook_supported": true`
-  in the manifest only when every code path sends a bundle, and keep the
-  original `stix_objects` in it.
+  `TLPLevel` from `BaseInternalEnrichmentConnectorConfig`. Never add a max
+  TLP setting to the connector's own section. To change its default,
+  override it as `max_tlp: TLPLevel = Field(default=TLPLevel.AMBER_STRICT)`.
+- Set `"playbook_supported": true` in the manifest.
+- Keep `CONNECTOR_AUTO` at `false` (the default) for paid or quota-limited
+  sources.
+
+Legacy connectors (own helper and `helper.listen()` callback):
+
+- Check the scope on the OpenCTI type, with
+  `InternalEnrichmentConnector.is_entity_in_scope(data["enrichment_entity"]["entity_type"], settings.connector.scope)`.
+  The `entity_id` prefix fails for `StixFile` (`file--`).
+- Check the TLP before any external API call with
+  `InternalEnrichmentConnector.is_entity_tlp_allowed(tlp_levels, settings.connector.max_tlp)`.
+  Never build `TLP:XXX` by hand for pycti's `check_max_tlp()`, which raises
+  `KeyError` on `"amber+strict"`.
+- When the message comes from a playbook (`data.get("event_type")` is falsy),
+  every code path (out of scope, TLP refused, no data, error) sends exactly
+  one bundle containing the original `data["stix_objects"]`. Otherwise the
+  playbook stalls. Only then set `playbook_compatible=True` on the helper and
+  `"playbook_supported": true` in the manifest.
 - Send results only through `stix2_create_bundle()` and `send_stix2_bundle()`.
   Direct API writes skip confidence checks and deduplication.
-- Default `CONNECTOR_AUTO` to `false` for paid or quota-limited sources.
+- To move one to the base class, follow
+  `connectors-sdk/docs/HOW_TO_Migrate_an_enrichment_connector.md`.
 
 Details: `docs/03-internal-enrichment-specifications.md`.
 
@@ -220,13 +257,21 @@ Manifest rules (`__metadata__/connector_manifest.json`):
 
 Legacy connectors (`get_config_variable`, `config.yml` loading) are migrated
 in place by the procedure in
-`.claude/skills/connector-manager-supported-migration/references/procedure.md`:
+`.claude/skills/connector-manager-supported-migration/SKILL.md`:
 Pydantic settings wired into the existing code, manifest flag, generated
 schema and tests, one commit per step, no restructuring. Tools that load
-skills and agents from `.claude/` (Claude Code, GitHub Copilot) pick up the
-`connector-manager-supported-migration` skill and the
-`connector-manager-supported-migrator` agent. With other tools, follow the
-procedure file directly.
+skills from `.claude/` (Claude Code, GitHub Copilot) pick it up as a skill.
+With other tools, follow that file directly: the procedure is tool-neutral,
+and only its "Run modes" section (several connectors in parallel) needs a tool
+that launches subagents.
+
+## Deprecating a connector
+
+There is no formal ceremony yet. Follow `docs/06-connector-deprecation-process.md`.
+In short: mark the manifest `title`, `description` and `short_description`,
+add a runtime warning, a README banner and a `DEPRECATION.md`, and leave the
+connector's behaviour and configuration unchanged. Use a `[PLACEHOLDER]` token
+for any date, replacement or contact that is not known. Never invent them.
 
 ## Validation commands
 
@@ -274,6 +319,11 @@ Things to know about `run_test.sh`:
   subdirectory) at `RELEASE_REF` (default `master`), and installs the local
   `connectors-sdk` when the connector depends on it. A test that passes with
   the pinned pycti can still fail here.
+- It blocks network access with `pytest-socket`: only localhost and Unix
+  sockets are allowed, and any other connection raises
+  `SocketConnectBlockedError`. Mock every external API call (constructors and
+  startup checks included). A test that really needs a host opts in with
+  `@pytest.mark.allow_hosts([...])`.
 - Coverage and JUnit output go to `test_outputs/`.
 
 Changes to `connectors-sdk/` must keep 100% test coverage
@@ -291,20 +341,47 @@ mise run gs external-import/myconnector
 ```
 
 `gs` is the `generate_config_schema` mise task (`.mise/tasks/`); it takes the
-connector path and does not prompt. The equivalent `make` targets
+connector path and does not prompt. The `make` targets
 (`connector_config_schema`, `connectors_config_schemas`, `connector_manifest`,
 `connectors_manifests`, `global_manifest`) prompt for the connector folder
 name, so they need piped answers: `printf 'myconnector\ny\n' | make connector_config_schema`.
+The schema targets always install `connectors-sdk` from GitHub (`master`, or
+`RELEASE_REF` for `connectors_config_schemas`), so use `gs` when the change
+also touches `connectors-sdk/`.
 
-The generator installs `connectors-sdk` from GitHub `master`, which pins an
-exact pycti version. If the connector's `requirements.txt` pins an older
-pycti, dependency resolution fails and generation stops. Rebase on the latest
-`master` before regenerating.
+`gs` installs this checkout's `connectors-sdk/` (`SDK_SOURCE=local`,
+the default), so schemas pick up SDK changes that are not merged yet
+(for example the JSON schema of a settings type). CI does the same everywhere:
+the Config Schema check of pull requests and the merge queue, and the full
+regeneration of `build-manifest.yml`, which uses the SDK of the branch or tag
+commit it builds. To generate against the SDK published on GitHub instead
+(`master`, or the branch or tag set in `RELEASE_REF`), run
+`SDK_SOURCE=git mise run gs external-import/myconnector`.
 
-When the change also touches `connectors-sdk/` (for example the JSON schema of a
-settings type), set `SDK_SOURCE=local` so the generator installs this checkout's
-SDK instead of GitHub `master`, otherwise the schemas miss the SDK change:
-`SDK_SOURCE=local mise run gs external-import/myconnector`.
+The SDK pins an exact pycti version. If the connector's `requirements.txt`
+pins an older pycti, dependency resolution fails and generation stops. Rebase
+on the latest `master` before regenerating.
+
+## Testing a managed deployment
+
+A bug seen only in a managed deployment is fixed where the wrong value comes
+from, not in the connector or the SDK that receives it.
+
+- Deploy from the catalog UI (Integrations → Available → Deploy), which is
+  the path users take. When you call `managedConnectorAdd` or
+  `managedConnectorEdit` yourself, send each value in
+  `manager_contract_configuration` as the form does: a string, with `array`
+  values joined by commas (`X509-Certificate,IPv4-Addr`) and booleans as
+  `true`/`false`. Never send a JSON-serialized value such as
+  `["X509-Certificate"]`: the platform stores it unchanged, a new SDK
+  connector then crashes at startup and a legacy connector gets a broken
+  scope silently.
+- Before changing a connector or `connectors-sdk` for a deployment bug,
+  reproduce it through the catalog UI and inspect only the affected non-secret
+  environment variables (never dump the full `docker inspect` output) to find
+  which component produced the value: the UI, the platform API or XTM Composer.
+  If only a direct API call triggers it, the fix belongs in OpenCTI or in
+  the calling script. Open an issue there instead of patching the SDK.
 
 ## CI overview
 

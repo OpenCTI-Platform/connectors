@@ -77,14 +77,13 @@ class ZeroFoxConfig(BaseConfigModel):
             "Comma-separated list of ZeroFox CTI feeds to collect. When unset, "
             "all available feeds are collected."
             "Available values are:  'c2-domains', 'exploits', 'malware', 'phishing', "
-            "'scanned_after', 'ransomware', 'vulnerabilities', 'botnet'. "
+            "'ransomware', 'vulnerabilities', 'botnet'. "
         ),
         default=[
             "c2-domains",
             "exploits",
             "malware",
             "phishing",
-            "scanned_after",
             "ransomware",
             "vulnerabilities",
             "botnet",

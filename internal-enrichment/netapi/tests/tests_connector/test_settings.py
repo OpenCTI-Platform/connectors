@@ -1,10 +1,14 @@
-"""Tests for the connector settings (connectors-sdk BaseConnectorSettings)."""
+"""Tests for the connector settings (connectors-sdk BaseInternalEnrichmentConnectorSettings)."""
 
 from typing import Any
 
 import pytest
 from connector import ConnectorSettings
-from connectors_sdk import BaseConfigModel, ConfigValidationError
+from connectors_sdk import (
+    BaseConfigModel,
+    BaseInternalEnrichmentConnectorSettings,
+    ConfigValidationError,
+)
 
 OPENCTI = {"url": "http://localhost:8080", "token": "test-token"}
 
@@ -27,7 +31,7 @@ def test_minimal_settings_use_the_defaults():
     assert isinstance(settings.connector, BaseConfigModel)
     assert isinstance(settings.netapi, BaseConfigModel)
     assert settings.connector.name == "NetAPI"
-    assert settings.connector.scope == ["Domain-Name", "Hostname", "Url"]
+    assert settings.connector.scope == ["Domain-Name", "Hostname", "IPv4-Addr", "Url"]
     assert settings.connector.auto is False
     assert settings.connector.max_tlp == "amber"
     assert settings.netapi.api_token is None
@@ -39,6 +43,15 @@ def test_minimal_settings_use_the_defaults():
     assert settings.netapi.tlp_level == "clear"
 
 
+def test_settings_are_internal_enrichment_settings():
+    """The catalog reads the connector type from the settings class, not from `CONNECTOR_TYPE`."""
+    settings = make_settings({"opencti": OPENCTI, "connector": {"id": "connector-id"}})
+
+    assert isinstance(settings, BaseInternalEnrichmentConnectorSettings)
+    assert settings.connector.type == "INTERNAL_ENRICHMENT"
+    assert settings.to_helper_config()["connector"]["type"] == "INTERNAL_ENRICHMENT"
+
+
 def test_full_settings_are_accepted():
     settings = make_settings(
         {
@@ -46,7 +59,7 @@ def test_full_settings_are_accepted():
             "connector": {
                 "id": "connector-id",
                 "name": "NetAPI test",
-                "scope": "Domain-Name, Url",
+                "scope": "Domain-Name, IPv4-Addr",
                 "log_level": "info",
                 "auto": True,
                 "max_tlp": "TLP:CLEAR",
@@ -63,11 +76,11 @@ def test_full_settings_are_accepted():
         }
     )
 
-    assert settings.connector.scope == ["Domain-Name", "Url"]
+    assert settings.connector.scope == ["Domain-Name", "IPv4-Addr"]
     assert settings.connector.max_tlp == "clear"
     assert settings.netapi.api_token.get_secret_value() == "secret-token"
     assert settings.netapi.score == 95
-    assert settings.to_helper_config()["connector"]["scope"] == "Domain-Name,Url"
+    assert settings.to_helper_config()["connector"]["scope"] == "Domain-Name,IPv4-Addr"
 
 
 @pytest.mark.parametrize(
@@ -84,10 +97,6 @@ def test_full_settings_are_accepted():
         pytest.param(
             {"opencti": OPENCTI, "connector": {"scope": "Email-Addr"}},
             id="unsupported_scope",
-        ),
-        pytest.param(
-            {"opencti": OPENCTI, "connector": {"scope": "Domain-Name,IPv4-Addr"}},
-            id="ip_scope",
         ),
         pytest.param(
             {"opencti": OPENCTI, "connector": {}, "netapi": {"score": 101}},

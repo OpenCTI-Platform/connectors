@@ -17,7 +17,7 @@ An openCTI instance.
 
 ## Installation
 
-Please refer to [these](https://docs.opencti.io/latest/deployment/connectors/) [three](https://docs.opencti.io/latest/deployment/troubleshooting/) [articles](https://docs.opencti.io/latest/development/connectors/) in OpenCTI's documentation as the authoritative source on installing connectors.
+Please refer to [these](https://filigran.io/docs/deploy/integrations/how-they-run/) [three](https://filigran.io/docs/reference/opencti/errors/) [articles](https://filigran.io/docs/develop/build/connector/) in OpenCTI's documentation as the authoritative source on installing connectors.
 
 ### Configuration
 
