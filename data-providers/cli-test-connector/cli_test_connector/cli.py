@@ -16,7 +16,7 @@ from cli_test_connector.loading import (
     load_env_file,
 )
 from cli_test_connector.logs import configure_logging, error_line
-from cli_test_connector.output import BundleWriter
+from cli_test_connector.output import BundleWriter, NativeWriter
 from cli_test_connector.providers import (
     UnknownProviderError,
     find_provider_class,
@@ -65,6 +65,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--env-file",
         type=Path,
         help="env file to load instead of the .env of the current directory",
+    )
+    parser.add_argument(
+        "--save-native",
+        action="store_true",
+        help="also save the native model returned by each extract, next to the bundle files",
     )
     parser.add_argument("--list", action="store_true", help="list the installed providers, exit")
     return parser
@@ -125,8 +130,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_NOT_RUN
 
     writer = BundleWriter(tool.output_dir, args.provider)
+    native_writer = NativeWriter(tool.output_dir, args.provider) if args.save_native else None
     try:
-        result = run(provider, since, writer.write, limit=args.limit)
+        result = run(
+            provider,
+            since,
+            writer.write,
+            limit=args.limit,
+            native_sink=native_writer.write if native_writer else None,
+        )
     except Exception as error:
         LOGGER.error("The poll failed, no file written: %s", error_line(error))
         LOGGER.debug("Traceback of the poll", exc_info=error)

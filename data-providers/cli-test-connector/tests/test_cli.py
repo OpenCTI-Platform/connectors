@@ -215,3 +215,36 @@ def test_poll_failure_is_one_line_and_exits_1(
         "The poll failed, no file written: RuntimeError: poll failed"
     ]
     assert "Traceback" not in caplog.text
+
+
+def test_native_models_are_not_saved_by_default(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    assert build_parser().parse_args(["fake-provider", "--since", "2026-12-01"]).save_native is False
+
+    code = run_source(monkeypatch, tmp_path, source_provider())
+
+    assert code == 0
+    names = [path.name for path in (tmp_path / "out" / "fake-provider").glob("*.json")]
+    assert len(names) == 2
+    assert all("-bundle--" in name for name in names)
+
+
+def test_save_native_writes_a_native_file_next_to_each_bundle_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    out = tmp_path / "out"
+    (tmp_path / ".env").write_text(f"FAKE_API_KEY=key\nCLI_TEST_CONNECTOR_OUTPUT_DIR={out}\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli, "installed_entry_points", lambda: [FAKE])
+    monkeypatch.setattr(cli, "find_provider_class", lambda name, found: source_provider())
+
+    code = main(["fake-provider", "--since", "2026-12-01T00:00:00Z", "--save-native"])
+
+    names = sorted(path.name for path in (out / "fake-provider").glob("*.json"))
+    assert code == 0
+    assert len(names) == 4
+    assert sorted(name for name in names if "-bundle--" not in name)[0].endswith("-a.json")
+    assert {name.split("-")[0] for name in names if "-bundle--" in name} == {
+        name.split("-")[0] for name in names if "-bundle--" not in name
+    }

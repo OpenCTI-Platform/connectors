@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from pydantic import BaseModel
 from stix2 import Bundle
 
 from shared.stix_data_provider import StixDataProvider
@@ -34,11 +35,14 @@ def run(
     sink: Callable[[Bundle, datetime], object],
     limit: int | None = None,
     clock: Callable[[], datetime] = utc_now,
+    native_sink: Callable[[str, BaseModel, datetime], object] | None = None,
 ) -> RunResult:
     """Poll once from ``since``, then extract, transform and hand each bundle to ``sink``,
     for the first ``limit`` ids, with the time at which the extract of that id started (read
     from ``clock`` once per id). A failing id is logged with its id and counted, and the
-    run goes on. A failing poll raises."""
+    run goes on. A failing poll raises. When a ``native_sink`` is given, it receives the id, the
+    native model and that same time right after the extract, before the transform, so a
+    failing transform still leaves the native data."""
     poll = provider.poll_new_ids(since)
     LOGGER.info(
         "Poll from %s: %d ids, next cursor %s", since.isoformat(), len(poll.ids), poll.next_cursor
@@ -51,6 +55,8 @@ def run(
         LOGGER.info("Extract %d/%d %s", position, len(ids), id)
         try:
             native = provider.extract(id)
+            if native_sink is not None:
+                native_sink(id, native, started)
             LOGGER.info("Transform %s", id)
             bundle = provider.transform(native)
             LOGGER.debug("%s transformed into %d objects", id, len(bundle.objects or []))

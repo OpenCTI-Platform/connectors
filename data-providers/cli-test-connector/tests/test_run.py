@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from pydantic import BaseModel
 from stix2 import Bundle
 
 from cli_test_connector.output import BundleWriter
@@ -183,3 +184,70 @@ def test_bundle_file_name_carries_the_time_of_the_extract_not_of_the_write(tmp_p
 
     stamps = sorted(path.name.split("-bundle--")[0] for path in (tmp_path / "fake").glob("*.json"))
     assert stamps == ["20261211T100001Z", "20261211T100007Z"]
+
+
+def collect_native() -> tuple[list[tuple[str, str, datetime]], Callable[[str, BaseModel, datetime], None]]:
+    saved: list[tuple[str, str, datetime]] = []
+
+    def native_sink(id: str, native: BaseModel, started: datetime) -> None:
+        saved.append((id, type(native).__name__, started))
+
+    return saved, native_sink
+
+
+def test_without_a_native_sink_nothing_is_saved() -> None:
+    bundles, sink = collect()
+
+    run(FakeProvider(ids=["a", "b"]), SINCE, sink)
+
+    assert len(bundles) == 2
+
+
+def test_native_model_is_saved_for_each_id_with_the_time_of_its_bundle() -> None:
+    first = datetime(2026, 12, 11, 10, 0, 1, tzinfo=UTC)
+    second = datetime(2026, 12, 11, 10, 0, 7, tzinfo=UTC)
+    saved, native_sink = collect_native()
+    started: list[datetime] = []
+
+    def sink(bundle: Bundle, at: datetime) -> None:
+        started.append(at)
+
+    run(
+        FakeProvider(ids=["a", "b"]),
+        SINCE,
+        sink,
+        clock=ticking(first, second),
+        native_sink=native_sink,
+    )
+
+    assert saved == [("a", "FakeNative", first), ("b", "FakeNative", second)]
+    assert started == [first, second]
+
+
+def test_native_model_is_kept_when_the_transform_fails() -> None:
+    saved, native_sink = collect_native()
+    bundles, sink = collect()
+
+    result = run(
+        FakeProvider(ids=["a", "b"], failing_transform=frozenset({"b"})),
+        SINCE,
+        sink,
+        native_sink=native_sink,
+    )
+
+    assert [entry[0] for entry in saved] == ["a", "b"]
+    assert len(bundles) == 1
+    assert (result.written, result.failed) == (1, 1)
+
+
+def test_no_native_model_is_saved_when_the_extract_fails() -> None:
+    saved, native_sink = collect_native()
+
+    run(
+        FakeProvider(ids=["a", "b"], failing_extract=frozenset({"b"})),
+        SINCE,
+        collect()[1],
+        native_sink=native_sink,
+    )
+
+    assert [entry[0] for entry in saved] == ["a"]
