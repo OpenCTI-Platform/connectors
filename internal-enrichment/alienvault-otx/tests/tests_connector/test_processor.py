@@ -11,10 +11,19 @@ from connector.processor import OtxLookup
 from connector.summary_note import NOTE_TITLE, render_summary
 from connectors_sdk import EnrichmentMessage
 from connectors_sdk.exceptions.error import DataRetrievalError
-from connectors_sdk.models import URL, DomainName, IPV4Address, Note
+from connectors_sdk.models import (
+    URL,
+    City,
+    Country,
+    DomainName,
+    IPV4Address,
+    Note,
+    Relationship,
+)
 from otx_client import OtxClient, OtxGeneral
-from pycti import Identity
+from pycti import Identity, Location
 from pycti import Note as PyctiNote
+from pycti import StixCoreRelationship
 
 RESOURCES = Path(__file__).parent.parent / "resources"
 OCTI_ID = "0b7e1c5a-3f2d-4e6a-9b8c-1d2e3f4a5b6c"
@@ -361,7 +370,8 @@ class TestTransform:
             _lookup(fixture, entity_type), _make_message(entity_type)
         )
 
-        assert len(result) == 4
+        # An IPv4 address also gets the country of its fixture and the link to it
+        assert len(result) == (6 if entity_type == "IPv4-Addr" else 4)
         assert result[0] is processor.author
         assert result[1] is processor.tlp_marking
         assert isinstance(result[2], model)
@@ -454,7 +464,7 @@ class TestTransform:
         lookup = _lookup(fixture, entity_type)
         message = _make_message(entity_type)
 
-        observable, note = processor.transform(lookup, message)[2:]
+        observable, note = processor.transform(lookup, message)[2:4]
 
         stix = json.loads(note.to_stix2_object().serialize())
         assert stix["type"] == "note"
@@ -603,6 +613,217 @@ class TestTransform:
         assert all(ref in ids for ref in refs)
 
 
+def _ipv4_lookup(**update: Any) -> OtxLookup:
+    """The IPv4 lookup of the fixture (country `Netherlands`, no city), updated."""
+    lookup = _lookup("general_ipv4_known.json", "IPv4-Addr")
+    return OtxLookup(
+        lookup.section,
+        lookup.page_path,
+        lookup.general.model_copy(update=update),
+    )
+
+
+def _located(result: list[Any]) -> tuple[list[Any], list[Any]]:
+    """The locations and the relationships that follow the note of a result."""
+    extra = result[4:]
+    return (
+        [obj for obj in extra if isinstance(obj, (Country, City))],
+        [obj for obj in extra if isinstance(obj, Relationship)],
+    )
+
+
+class TestGeolocation:
+    def test_country_has_the_pycti_id_of_its_name(self):
+        processor = _make_processor()
+
+        result = processor.transform(_ipv4_lookup(), _make_message())
+
+        countries = [obj for obj in result if isinstance(obj, Country)]
+        assert len(countries) == 1
+        assert countries[0].to_stix2_object().id == Location.generate_id(
+            "Netherlands", "Country"
+        )
+
+    def test_city_has_the_pycti_id_of_its_name_without_coordinates(self):
+        processor = _make_processor()
+
+        result = processor.transform(
+            _ipv4_lookup(city="Amsterdam"),
+            _make_message(),
+        )
+
+        cities = [obj for obj in result if isinstance(obj, City)]
+        assert len(cities) == 1
+        assert cities[0].to_stix2_object().id == Location.generate_id(
+            "Amsterdam", "City"
+        )
+
+    def test_gives_three_located_at_relationships_with_pycti_ids(self):
+        processor = _make_processor()
+        message = _make_message()
+
+        result = processor.transform(_ipv4_lookup(city="Amsterdam"), message)
+
+        ip_id = message.stix_entity.id
+        country_id = Location.generate_id("Netherlands", "Country")
+        city_id = Location.generate_id("Amsterdam", "City")
+        relationships = [obj for obj in _stix(result) if obj["type"] == "relationship"]
+        assert [(rel["source_ref"], rel["target_ref"]) for rel in relationships] == [
+            (ip_id, country_id),
+            (ip_id, city_id),
+            (city_id, country_id),
+        ]
+        for rel in relationships:
+            assert rel["relationship_type"] == "located-at"
+            assert rel["id"] == StixCoreRelationship.generate_id(
+                "located-at", rel["source_ref"], rel["target_ref"]
+            )
+
+    def test_new_objects_come_after_the_note(self):
+        processor = _make_processor()
+
+        result = processor.transform(_ipv4_lookup(city="Amsterdam"), _make_message())
+
+        assert isinstance(result[3], Note)
+        locations, relationships = _located(result)
+        assert len(locations) == 2
+        assert len(relationships) == 3
+        assert len(result) == 4 + 2 + 3
+
+    def test_locations_and_relationships_carry_the_author_and_marking(self):
+        processor = _make_processor()
+        marking_id = processor.tlp_marking.to_stix2_object()["id"]
+
+        result = processor.transform(_ipv4_lookup(city="Amsterdam"), _make_message())
+
+        for obj in _stix(result[4:]):
+            assert obj["created_by_ref"] == Identity.generate_id(
+                "AlienVault", "organization"
+            )
+            assert obj["object_marking_refs"] == [marking_id]
+
+    def test_relationships_have_no_times_and_no_description(self):
+        processor = _make_processor()
+
+        result = processor.transform(_ipv4_lookup(city="Amsterdam"), _make_message())
+
+        for rel in (obj for obj in _stix(result) if obj["type"] == "relationship"):
+            assert "start_time" not in rel
+            assert "stop_time" not in rel
+            assert "description" not in rel
+
+    def test_without_city_only_the_ip_is_linked_to_the_country(self):
+        processor = _make_processor()
+        message = _make_message()
+
+        result = processor.transform(_ipv4_lookup(city=None), message)
+
+        locations, relationships = _located(result)
+        assert [type(obj) for obj in locations] == [Country]
+        stix = _stix(relationships)
+        assert [(rel["source_ref"], rel["target_ref"]) for rel in stix] == [
+            (message.stix_entity.id, Location.generate_id("Netherlands", "Country"))
+        ]
+
+    def test_without_country_the_ip_is_linked_to_the_city_only(self):
+        processor = _make_processor()
+        message = _make_message()
+
+        result = processor.transform(
+            _ipv4_lookup(city="Amsterdam", country_name=None), message
+        )
+
+        locations, relationships = _located(result)
+        assert [type(obj) for obj in locations] == [City]
+        stix = _stix(relationships)
+        assert [(rel["source_ref"], rel["target_ref"]) for rel in stix] == [
+            (message.stix_entity.id, Location.generate_id("Amsterdam", "City"))
+        ]
+
+    def test_without_country_nor_city_the_result_is_the_four_base_objects(self):
+        processor = _make_processor()
+
+        result = processor.transform(
+            _ipv4_lookup(city=None, country_name=None), _make_message()
+        )
+
+        assert len(result) == 4
+        assert result[:2] == [processor.author, processor.tlp_marking]
+        assert isinstance(result[3], Note)
+
+    def test_region_alone_adds_nothing(self):
+        processor = _make_processor()
+
+        result = processor.transform(
+            _ipv4_lookup(city=None, country_name=None, region="Noord-Holland"),
+            _make_message(),
+        )
+
+        assert len(result) == 4
+
+    @pytest.mark.parametrize("entity_type", ["Domain-Name", "Url"])
+    def test_other_types_get_no_location_even_with_geolocation_data(self, entity_type):
+        processor = _make_processor()
+        lookup = _lookup("general_ipv4_known.json", entity_type)
+        assert lookup.general.country_name == "Netherlands"
+        lookup = OtxLookup(
+            lookup.section,
+            lookup.page_path,
+            lookup.general.model_copy(update={"city": "Amsterdam"}),
+        )
+
+        result = processor.transform(lookup, _make_message(entity_type))
+
+        assert len(result) == 4
+        assert not [o for o in result if isinstance(o, (Country, City, Relationship))]
+
+    def test_hostname_section_gets_no_location_even_with_geolocation_data(self):
+        processor = _make_processor()
+        lookup = _lookup("general_ipv4_known.json")
+        assert lookup.section == "hostname"
+
+        result = processor.transform(lookup, _make_message("Domain-Name", SUBDOMAIN))
+
+        assert len(result) == 4
+        assert not [o for o in result if isinstance(o, (Country, City, Relationship))]
+
+    def test_ids_are_the_same_across_two_transforms(self):
+        processor = _make_processor()
+        lookup = _ipv4_lookup(city="Amsterdam")
+
+        first = _stix(processor.transform(lookup, _make_message()))
+        second = _stix(processor.transform(lookup, _make_message()))
+
+        assert [obj["id"] for obj in first] == [obj["id"] for obj in second]
+        assert len(first) == 9
+
+    def test_every_reference_of_the_city_variant_resolves_in_the_bundle(self):
+        processor = _make_processor()
+
+        objects = _stix(
+            processor.transform(_ipv4_lookup(city="Amsterdam"), _make_message())
+        )
+
+        ids = {obj["id"] for obj in objects}
+        assert len(ids) == len(objects)
+        refs = [
+            ref
+            for obj in objects
+            for key, value in obj.items()
+            if key.endswith(("_ref", "_refs"))
+            for ref in (value if isinstance(value, list) else [value])
+        ]
+        assert refs
+        assert all(ref in ids for ref in refs)
+
+    def test_transform_makes_no_client_call(self):
+        processor = _make_processor()
+
+        processor.transform(_ipv4_lookup(city="Amsterdam"), _make_message())
+
+        assert processor.client.mock_calls == []
+
+
 class TestProcess:
     def test_known_indicator_gives_author_marking_and_observable(self):
         processor = _make_processor()
@@ -613,7 +834,7 @@ class TestProcess:
         result = processor.process(_make_message())
 
         assert result[:2] == [processor.author, processor.tlp_marking]
-        assert len(result) == 4
+        assert len(result) == 6
         assert isinstance(result[3], Note)
 
     def test_subdomain_known_only_in_hostname_gives_the_enriched_observable(self):

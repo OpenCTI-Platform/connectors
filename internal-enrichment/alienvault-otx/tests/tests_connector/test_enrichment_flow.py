@@ -201,8 +201,9 @@ def _assert_enriched_bundle(
     assert notes[0]["object_refs"] == [entity_id]
     assert notes[0]["created_by_ref"] == AUTHOR_ID
     assert notes[0]["object_marking_refs"] == [markings[0]["id"]]
-    # The entity, the related object, the author, the marking and the note: no more
-    assert len(objects) == 5
+    # The entity, the related object, the author, the marking and the note, and for
+    # IPv4 the country of the fixture with its located-at relationship: no more
+    assert len(objects) == (7 if is_ipv4 else 5)
     assert _dangling_references(objects) == []
 
 
@@ -269,7 +270,8 @@ class TestInScope:
 
         result = connector.callback(data)
 
-        assert result == "Entity enriched with 4 objects"
+        expected_count = 6 if entity_type == "IPv4-Addr" else 4
+        assert result == f"Entity enriched with {expected_count} objects"
         processor.client.get_general.assert_called_once()
         helper.send_stix2_bundle.assert_called_once()
         _assert_enriched_bundle(helper, entity_type, original)
