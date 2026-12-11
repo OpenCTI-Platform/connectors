@@ -290,6 +290,31 @@ uv run pytest -m "not integration"
 uv run pytest -m integration -rs
 ```
 
+### Finding a provider by name
+
+Each provider package declares its entry point in the group
+`stix_data_providers`, in its `pyproject.toml`:
+
+```toml
+[project.entry-points."stix_data_providers"]
+crowdstrike-actor = "crowdstrike_actor.provider:CrowdStrikeActorsDataProvider"
+```
+
+The name is `<connector>-<stream>` in lower case, with hyphens (for example
+`crowdstrike-actor`, `cvelistv5-cve`); two providers never share a name. The value
+is the provider class. A tool reads the group with `importlib.metadata`, loads the
+entry it wants and gets the class, without knowing the folder layout. The entry
+points are read from the installed metadata, so a provider must be installed in
+the environment, which an editable install does:
+
+```shell
+uv run --with-editable external-import/crowdstrike/actor python -c \
+  "from importlib.metadata import entry_points; print([e.name for e in entry_points(group='stix_data_providers')])"
+```
+
+After adding or changing an entry point, run `uv sync` in the provider directory
+once.
+
 ## Testing strategy
 
 How a provider is tested depends on how it was created:
