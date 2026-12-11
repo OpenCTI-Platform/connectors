@@ -65,6 +65,10 @@ class CrowdStrikeActorsDataProvider(
         self.now = now
 
     @classmethod
+    def get_settings_type(cls) -> type[CrowdStrikeActorsSettings]:
+        return CrowdStrikeActorsSettings
+
+    @classmethod
     def from_settings(cls, config: CrowdStrikeActorsSettings) -> Self:
         client = CrowdStrikeActorsClient.connect(
             client_id=config.client_id.get_secret_value(),
