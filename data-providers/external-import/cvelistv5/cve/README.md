@@ -17,7 +17,7 @@ the date each poll needs; a record's blob is downloaded when it is read.
 | first use | `git clone --depth 1 --filter=blob:none --no-checkout --single-branch --branch <branch> <url>` | Local clone in `CVELISTV5_LOCAL_PATH`, when the directory is missing or empty |
 | `poll_new_ids(cursor)` | `git fetch [--shallow-since=<cursor - 1 day>] origin +refs/heads/<branch>:refs/remotes/origin/<branch>`, `git rev-list -1 --before=<cursor> origin/<branch>` (the base), `git diff --name-only --no-renames --diff-filter=d <base> origin/<branch> -- cves/` | CVE ids of the record files added or modified after the cursor |
 | `extract(id)` | `git show origin/<branch>:cves/<year>/<NNxxx>/<id>.json` | `CveRecord`: the full record |
-| `get_object_creators()`, `add_relationships(data, bundle)` | none | Not written yet: raise `NotImplementedError` |
+| `get_object_creators()`, `add_relationships(data, bundle)` | none | Bundle of one CVE: the `vulnerability` (description, references, CWE labels, CVSS v3/v4 as external references), the vendor `identity` organizations, the affected and fixed `software` observables, one `note` per workaround, solution, exploit and configuration, and `related-to` relationships from each software to the vulnerability and to its vendor. A REJECTED or RESERVED record, or one without description, gives an empty bundle. See [`transform-report.yml`](transform-report.yml) |
 
 The API maturity of this stream is in [`../api-maturity.yml`](../api-maturity.yml)
 (used 3 by the connector, available 3), and its data source in

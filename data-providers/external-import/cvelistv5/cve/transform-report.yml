@@ -1,0 +1,68 @@
+schema_version: 4
+connector: cvelistv5
+stream: cve
+eligible: true
+eligibility_reason: "build report checks passed (install, import, type_check, unit_tests passed)"
+status: done
+connector_code:
+  - "src/cve_processor.py"
+mapping:
+  - {connector: "cve_processor.py:93 name = cveId", stix: "vulnerability.name"}
+  - {connector: "cve_processor.py:94,344 first English description of the CNA, else the first", stix: "vulnerability.description"}
+  - {connector: "cve_processor.py:80,95 datePublished", stix: "vulnerability.created and created of every object and relationship"}
+  - {connector: "cve_processor.py:81-83,96 dateUpdated or dateReserved", stix: "vulnerability.modified and modified of every object and relationship"}
+  - {connector: "cve_processor.py:354-370 cna.references (name, else first tag, else url)", stix: "vulnerability.external_references[source_name, url]"}
+  - {connector: "cve_processor.py:373-395 problemTypes CWE ids and cleaned titles", stix: "vulnerability.labels"}
+  - {connector: "cve_processor.py:407-440 CVSS v3.1/v3.0 x_opencti_cvss_* (base score, severity, vector, components)", stix: "vulnerability.external_references[source_name x_opencti_cvss_<field>, description value]"}
+  - {connector: "cve_processor.py:442-486 CVSS v4 x_opencti_cvss_v4_*", stix: "vulnerability.external_references[source_name x_opencti_cvss_v4_<field>, description value]"}
+  - {connector: "cve_processor.py:144-153 vendor identity (name, description Software Vendor)", stix: "identity(identity_class=organization).name, description"}
+  - {connector: "cve_processor.py:150 x_opencti_organization_type vendor", stix: "identity.external_references[x_opencti_organization_type, description vendor]"}
+  - {connector: "cve_processor.py:178-193 affected software (name, version, vendor, cpe)", stix: "software.name, version, vendor, cpe"}
+  - {connector: "cve_processor.py:248-258 fixed releases software", stix: "software.name, version, vendor"}
+  - {connector: "cve_processor.py:275-291 notes (abstract, content, labels)", stix: "note.abstract, content, labels, object_refs[vulnerability]"}
+  - {connector: "cve_processor.py:195 has software -> vulnerability", stix: "relationship related-to software -> vulnerability (description 'has')"}
+  - {connector: "cve_processor.py:228 remediates software -> vulnerability", stix: "relationship related-to software -> vulnerability (description 'remediates')"}
+  - {connector: "cve_processor.py:206,238 related-to software -> vendor", stix: "relationship related-to software -> identity (description 'This software is maintained by')"}
+left_to_connector:
+  - {what: "author identity The CVE Program, created_by_ref, x_opencti_created_by_ref (also on the software observables), pycti ids", connector_code: "cve_processor.py:94,98,187,470,503"}
+stix_gaps: []
+discrepancies:
+  - {kind: opencti_property, connector: "x_opencti_cvss_base_score, x_opencti_cvss_base_severity, x_opencti_cvss_attack_vector, x_opencti_cvss_attack_complexity, x_opencti_cvss_privileges_required, x_opencti_cvss_user_interaction, x_opencti_cvss_scope, x_opencti_cvss_integrity_impact, x_opencti_cvss_availability_impact, x_opencti_cvss_confidentiality_impact, x_opencti_cvss_vector_string (CVSS v3)", data: "CVSS v3.1 (else v3.0) metric of the CNA, else of the first ADP that has one; one external reference per field present, source_name the property above, description the value as text", connector_code: "cve_processor.py:407-440", outcome: external_references}
+  - {kind: opencti_property, connector: "x_opencti_cvss_v4_base_score, _base_severity, _attack_vector, _attack_complexity, _attack_requirements, _privileges_required, _user_interaction, _confidentiality_impact_v, _confidentiality_impact_s, _integrity_impact_v, _integrity_impact_s, _availability_impact_v, _availability_impact_s, _vector_string (CVSS v4)", data: "CVSS v4.0 metric of the CNA, else of the first ADP that has one; one external reference per field present, source_name the property, description the value as text", connector_code: "cve_processor.py:442-486", outcome: external_references}
+  - {kind: opencti_property, connector: "x_opencti_organization_type = vendor", data: "constant 'vendor' of each vendor identity; external reference on the identity, source_name x_opencti_organization_type, description vendor", connector_code: "cve_processor.py:150", outcome: external_references}
+  - {kind: relationship_type, connector: "has software -> vulnerability", data: "STIX 2.1 does not suggest has from a software (check 202); built as related-to with the description 'has'", connector_code: "cve_processor.py:195", outcome: related-to}
+  - {kind: relationship_type, connector: "remediates software -> vulnerability", data: "STIX 2.1 does not suggest remediates from a software (check 202); built as related-to with the description 'remediates'", connector_code: "cve_processor.py:228", outcome: related-to}
+dropped:
+  - {connector: "cve_processor.py:59 REJECTED and RESERVED records skipped", reason: "data rule of the connector, kept: the creators build nothing for these states"}
+  - {connector: "cve_processor.py:88-92 record without description skipped", reason: "kept: the creators build nothing (a record without datePublished, dateReserved and dateUpdated raises, the connector lets stix2 read the clock)"}
+  - {connector: "cve_processor.py:283 Note.generate_id(content)", reason: "pycti id; a content stated in two sections gives one note, as the connector (same id)"}
+object_creators:
+  - {name: VulnerabilityCreator, stix_type: vulnerability, native_fields: [cveMetadata, containers.cna.descriptions, containers.cna.references, containers.cna.problemTypes, containers.cna.metrics, containers.adp.metrics], connector_code: "cve_processor.py:88-103, 349-395, 403-511", criticality: compulsory}
+  - {name: IdentitiesCreator, stix_type: identity, native_fields: [containers.cna.affected.vendor, containers.cna.affected.product, containers.cna.affected.packageName], connector_code: "cve_processor.py:144-153", criticality: compulsory}
+  - {name: SoftwareCreator, stix_type: software, native_fields: [containers.cna.affected], connector_code: "cve_processor.py:156-270", criticality: compulsory}
+  - {name: NotesCreator, stix_type: note, native_fields: [containers.cna.workarounds, solutions, exploits, configurations], connector_code: "cve_processor.py:113-119, 275-291", criticality: compulsory}
+links:
+  - name: link_software_to_vulnerability
+    relationships:
+      - {type: related-to, source: software, target: vulnerability, decided_by: [containers.cna.affected.cpes, containers.cna.affected.versions (affected)], source_found_by: ["type=software", "name", "version", "vendor", "cpe"], target_found_by: ["type=vulnerability"], connector_code: "cve_processor.py:195 (has)"}
+      - {type: related-to, source: software, target: vulnerability, decided_by: [containers.cna.affected.versions (lessThan, changes, unaffected)], source_found_by: ["type=software", "name", "version", "vendor"], target_found_by: ["type=vulnerability"], connector_code: "cve_processor.py:228 (remediates)"}
+  - name: link_software_to_identity
+    relationships:
+      - {type: related-to, source: software, target: identity, decided_by: [containers.cna.affected.vendor], source_found_by: ["type=software", "name", "version", "vendor", "cpe"], target_found_by: ["type=identity", "identity_class=organization", "name"], connector_code: "cve_processor.py:206,238"}
+  - name: link_notes_to_vulnerability
+    relationships:
+      - {type: "object_refs (embedded, no relationship object)", source: note, target: vulnerability, decided_by: [workarounds, solutions, exploits, configurations], source_found_by: ["type=note", "abstract", "content"], target_found_by: ["type=vulnerability"], connector_code: "cve_processor.py:284 (object_refs)"}
+native_model_gaps: []
+checks:
+  install: {result: passed}
+  type_check: {result: passed, detail: "mypy strict, no issues in 14 source files"}
+  unit_tests: {result: passed, detail: "86 passed, 2 deselected (integration)"}
+attempts: 1
+open_questions:
+  - "A note requires object_refs and a creator knows no other creator's ids: NotesCreator builds notes pointing at a placeholder vulnerability id, and link_notes_to_vulnerability returns the notes rebuilt (same id and dates) with the vulnerability in object_refs; provider.add_relationships replaces the creator's notes by them. This departs from 'link functions return relationships'; to be confirmed."
+  - "CVSS metrics and the vendor type are carried as external references named after the connector's x_opencti_* properties: a convention, not a STIX one; the platform will not map them to its CVSS or organization type fields."
+  - "A record has no creation date outside cveMetadata: created is datePublished, else dateReserved, else dateUpdated; a record with none raises (the connector lets stix2 read the clock). Real published records always have datePublished."
+  - "Vendor identities, software and notes take the record's dates (observables have none), although the vendor is a shared entity; the connector leaves them undated (stix2 sets now)."
+  - "minimal.json (required fields only: cveId and state) gives an empty bundle, as the connector skips a record without description; compliance of the smallest bundle is tested on a minimal record with a description."
+  - "REJECTED records are skipped as the connector does (the build report asks whether they should revoke the vulnerability)."
+  - "Software ids are derived by stix2 from name, version, vendor and cpe, so an affected and a fixed software with equal values are one object with both relationships."
