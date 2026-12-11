@@ -328,6 +328,11 @@
       "description": "Whether to enable importing related software data from vulnerability data",
       "type": "boolean"
     },
+    "GTI_VULNERABILITY_ASSESSMENT_LABELS": {
+      "default": false,
+      "description": "Whether to add the Mandiant assessment of each vulnerability as labels: risk rating, priority, exploit availability and exploitation state (e.g. gti-risk-rating:high, gti-priority:p3)",
+      "type": "boolean"
+    },
     "GTI_VULNERABILITY_ORIGINS": {
       "default": [
         "google threat intelligence"
