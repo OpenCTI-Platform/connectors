@@ -135,6 +135,58 @@ def test_link_lists_of_the_article_are_kept_with_their_headings():
     assert "class=" not in html
 
 
+def _large_table_page() -> str:
+    paragraphs = "".join(
+        f"<p>Paragraph {index}: the worm steals maintainer tokens and "
+        "republishes the packages with a preinstall hook.</p>"
+        for index in range(20)
+    )
+    hashes = "".join(f"<tr><td>{index:064x}</td></tr>" for index in range(1, 4))
+    packages = "".join(
+        f"<tr><td>package-{index}</td><td>= 1.0.{index}</td></tr>"
+        for index in range(500)
+    )
+    return (
+        "<html><head><title>Report</title></head><body><nav><a href='/'>Home</a>"
+        "</nav><article><h1>Report</h1><h2>Key takeaways</h2>"
+        f"{paragraphs}<h2>Malware Hashes</h2>"
+        '<div class="overflow-x-auto"><table><thead><tr><th>SHA256</th></tr>'
+        f"</thead><tbody>{hashes}</tbody></table></div>"
+        '<h2>Impacted Packages</h2><div class="overflow-x-auto"><table><thead>'
+        "<tr><th>Package</th><th>Version</th></tr></thead>"
+        f"<tbody>{packages}</tbody></table></div>"
+        "<h1>References</h1><ul>" + _link_items(*_REFERENCES) + "</ul>"
+        "</article><footer>Footer</footer></body></html>"
+    )
+
+
+def test_a_very_large_table_keeps_the_article_and_its_closing_references():
+    article = extract_article(_LINK_PAGE_URL, _large_table_page())
+    document = lxml.html.fromstring(article.html)
+    assert not document.xpath("//tr[not(ancestor::table)]")
+    assert [len(table.xpath(".//tr")) for table in document.xpath("//table")] == [
+        4,
+        501,
+    ]
+    assert "Key takeaways" in article.text
+    assert article.text.count("Paragraph ") == 20
+    html = article.html
+    # The closing h1 is a section heading of the report: written h2, after
+    # the table, with its list.
+    assert (
+        html.find("package-499")
+        < html.find("<h2>References</h2>")
+        < html.find("yellow-cockatoo")
+    )
+    for href in _REFERENCES:
+        assert f'href="{href}"' in html
+
+
+def test_a_link_list_whose_heading_is_already_kept_gets_no_second_heading():
+    html = extract_article(_LINK_PAGE_URL, _link_list_page()).html
+    assert html.count("References") == 1
+
+
 def test_a_link_list_outside_the_article_stays_out():
     aside = (
         "<aside><h2>Elsewhere on the web</h2><ul>"

@@ -75,6 +75,10 @@ PAGES = {
     "groupib_patchwork": "https://www.group-ib.com/blog/patchwork-exposed/",
     "groupib_predictions": "https://www.group-ib.com/blog/"
     "cybersecurity-predictions-2027/",
+    # An appendix with a 799-row package table in a scroll wrapper, then a
+    # closing "References" h1 and its link list.
+    "wiz_shai_hulud": "https://www.wiz.io/blog/"
+    "shai-hulud-2-0-ongoing-supply-chain-attack",
 }
 CODE = r"<code[^>]*>(.*?)</code>"
 
@@ -812,6 +816,40 @@ def test_header_contact_panel_is_dropped_and_section_headings_kept(
     assert len(headings) >= count
     assert first in headings
     assert any(heading.startswith(last) for heading in headings)
+
+
+def test_article_with_a_very_large_table_keeps_its_narrative_and_references():
+    # Readability scored the 799-row tbody as the article and returned its
+    # rows alone (no table, heading or paragraph); the closing "References"
+    # h1 and its link list after the table were then lost too.
+    article = _article("wiz_shai_hulud")
+    assert article.html.startswith("<h2>Key takeaways</h2>")
+    document = lxml.html.fromstring(article.html)
+    assert not document.xpath("//tr[not(ancestor::table)]")
+    tables = document.xpath("//table")
+    assert [len(table.xpath(".//tr")) for table in tables] == [4, 799]
+    headings = [
+        re.sub(r"\s+", " ", heading.text_content()).strip()
+        for heading in document.iter("h2")
+    ]
+    for heading in ("Key takeaways", "Malware Hashes", "References"):
+        assert heading in headings
+    html = article.html
+    assert (
+        html.find("zuper-stream")
+        < html.find("<h2>References</h2>")
+        < html.find("www.aikido.dev/blog/shai-hulud-strikes-again")
+    )
+    assert "wiz-research-iocs/blob/main/reports/shai-hulud-2-packages.csv" in html
+
+
+def test_closing_references_after_the_article_list_are_restored():
+    # The "References" h2 had been dropped with its link list.
+    html = _article("cloudsek_worm").html
+    assert html.find("<h2>References</h2>") < html.find("Traffic_Light_Protocol")
+    assert html.find("Alerting on unexpected Tor/Arti") < html.find(
+        "<h2>References</h2>"
+    )
 
 
 def test_identical_status_lines_of_each_prediction_are_kept():
