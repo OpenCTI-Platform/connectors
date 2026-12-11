@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta, timezone
+from importlib.metadata import entry_points
 from typing import Any
 
 import pytest
@@ -214,6 +215,12 @@ def test_extract_invalid_ioc_raises() -> None:
 
 def test_get_settings_type() -> None:
     assert RostiReportsDataProvider.get_settings_type() is RostiReportsSettings
+
+
+def test_entry_point() -> None:
+    [entry] = entry_points(group="stix_data_providers", name="rosti-reports")
+
+    assert entry.load() is RostiReportsDataProvider
 
 
 def test_from_settings() -> None:
