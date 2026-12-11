@@ -36,14 +36,26 @@ def run(
     for the first ``limit`` ids. A failing id is logged with its id and counted, and the
     run goes on. A failing poll raises."""
     poll = provider.poll_new_ids(since)
+    LOGGER.info(
+        "Poll from %s: %d ids, next cursor %s", since.isoformat(), len(poll.ids), poll.next_cursor
+    )
+    LOGGER.debug("Ids polled: %s", poll.ids)
     ids = poll.ids if limit is None else poll.ids[:limit]
     result = RunResult(polled=len(poll.ids))
-    for id in ids:
+    for position, id in enumerate(ids, start=1):
+        LOGGER.info("Extract %d/%d %s", position, len(ids), id)
         try:
-            sink(provider.transform(provider.extract(id)))
+            native = provider.extract(id)
+            LOGGER.info("Transform %s", id)
+            bundle = provider.transform(native)
+            LOGGER.debug("%s transformed into %d objects", id, len(bundle.objects or []))
+            sink(bundle)
         except Exception as error:
             result.failed += 1
             LOGGER.error("Element %s failed, skipped: %s", id, error, exc_info=error)
         else:
             result.written += 1
+    LOGGER.info(
+        "Done: %d ids polled, %d written, %d failed", result.polled, result.written, result.failed
+    )
     return result

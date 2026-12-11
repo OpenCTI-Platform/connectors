@@ -1,13 +1,17 @@
+import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 from stix2 import Bundle
 
+from test_connector.output import BundleWriter
 from test_connector.run import run
 from tests.fakes import FakeProvider
 
 SINCE = datetime(2026, 12, 1, tzinfo=UTC)
+NOW = datetime(2026, 12, 11, 10, 15, 30, tzinfo=UTC)
 
 
 def names(bundles: list[Bundle]) -> list[str]:
@@ -87,3 +91,44 @@ def test_failing_poll_raises_and_hands_over_nothing() -> None:
         run(FakeProvider(ids=["a"], fail_poll=True), SINCE, sink)
 
     assert bundles == []
+
+
+def logged(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [record.getMessage() for record in caplog.records if record.name.startswith("test_connector")]
+
+
+def test_two_id_run_logs_each_step_in_order(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="test_connector")
+    writer = BundleWriter(tmp_path, "fake", clock=lambda: NOW)
+
+    run(FakeProvider(ids=["a", "b"]), SINCE, writer.write)
+
+    messages = logged(caplog)
+    assert [message.split()[0] for message in messages] == [
+        "Poll", "Extract", "Transform", "Wrote", "Extract", "Transform", "Wrote", "Done:",
+    ]
+    assert messages[0] == "Poll from 2026-12-01T00:00:00+00:00: 2 ids, next cursor 2026-01-01 00:00:00"
+    assert messages[1] == "Extract 1/2 a"
+    assert messages[5] == "Transform b"
+    assert messages[-1] == "Done: 2 ids polled, 2 written, 0 failed"
+
+
+def test_info_level_has_no_detail(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="test_connector")
+
+    run(FakeProvider(ids=["a"]), SINCE, collect()[1])
+
+    assert all(record.levelno >= logging.INFO for record in caplog.records)
+    assert not any("transformed into" in message for message in logged(caplog))
+
+
+def test_debug_level_adds_the_detail(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG, logger="test_connector")
+
+    run(FakeProvider(ids=["a"]), SINCE, collect()[1])
+
+    messages = logged(caplog)
+    assert "Ids polled: ['a']" in messages
+    assert "a transformed into 1 objects" in messages
