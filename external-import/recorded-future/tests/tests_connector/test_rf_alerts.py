@@ -3,6 +3,7 @@ from unittest.mock import MagicMock, call, patch
 
 from rflib.pyrf import Alert, PrioritiedRule, RecordedFutureApiClient
 from rflib.rf_alerts import RecordedFutureAlertConnector
+from rflib.rf_client import RFSession
 
 _RULE = PrioritiedRule(
     rule_id="rule-1",
@@ -174,6 +175,7 @@ def test_triggered_param_uses_exclusive_start_and_millisecond_precision():
     client = RecordedFutureApiClient.__new__(RecordedFutureApiClient)
     client.x_rf_token = "fake-token"
     client.base_url = "https://api.recordedfuture.com/"
+    client.session = RFSession({})
     client.helper = helper
 
     fake_response = MagicMock()
@@ -181,7 +183,7 @@ def test_triggered_param_uses_exclusive_start_and_millisecond_precision():
 
     # When: _raw_get_alerts is called with a timestamp that has sub-second precision
     since = datetime(2025, 9, 23, 12, 3, 58, 567000, tzinfo=timezone.utc)
-    with patch("rflib.pyrf.requests.get", return_value=fake_response) as mock_get:
+    with patch("rflib.pyrf.RFSession.get", return_value=fake_response) as mock_get:
         client._raw_get_alerts(rule=rule, triggered_since=since)
 
         # Then: triggered param uses exclusive start bracket with milliseconds
@@ -202,13 +204,14 @@ def test_raw_get_alerts_sends_sort_params():
     client = RecordedFutureApiClient.__new__(RecordedFutureApiClient)
     client.x_rf_token = "fake-token"
     client.base_url = "https://api.recordedfuture.com/"
+    client.session = RFSession({})
     client.helper = helper
 
     fake_response = MagicMock()
     fake_response.json.return_value = {"data": [], "counts": {"total": 0}}
 
     # When: _raw_get_alerts is called
-    with patch("rflib.pyrf.requests.get", return_value=fake_response) as mock_get:
+    with patch("rflib.pyrf.RFSession.get", return_value=fake_response) as mock_get:
         client._raw_get_alerts(
             rule=rule,
             triggered_since=datetime(2025, 1, 1, tzinfo=timezone.utc),
