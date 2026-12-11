@@ -1,6 +1,5 @@
 FROM python:3.12-alpine
 
-ENV CONNECTOR_TYPE=EXTERNAL_IMPORT
 ENV PYTHONUNBUFFERED=1
 
 RUN apk --no-cache upgrade && \

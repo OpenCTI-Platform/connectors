@@ -241,3 +241,26 @@ class TestDefaults:
         assert cfg.tls_verify is True
         assert cfg.max_attachment_size_mb == 25
         assert cfg.attachment_store_in_opencti is True
+
+
+# ---------------------------------------------------------------------------
+# Catalog / composer compatibility
+# ---------------------------------------------------------------------------
+
+
+class TestConnectorSettingsCatalog:
+    def test_connector_settings_is_external_import_settings(self):
+        from connector.settings import ConnectorSettings
+        from connectors_sdk import BaseExternalImportConnectorSettings
+
+        assert issubclass(ConnectorSettings, BaseExternalImportConnectorSettings)
+
+    def test_config_json_schema_exposes_connector_type(self):
+        from connector.settings import ConnectorSettings
+
+        schema = ConnectorSettings.config_json_schema(
+            connector_name="email-cases-importer"
+        )
+        properties = schema["properties"]
+        assert "EMAIL_CASES_SENDER_ADDRESS" in properties
+        assert properties["CONNECTOR_TYPE"]["default"] == "EXTERNAL_IMPORT"
