@@ -415,6 +415,24 @@ def _article(name: str):
     return article
 
 
+def test_inline_code_wrapping_bold_keeps_its_text_in_place():
+    # <code><strong>loginctl enable-linger</strong></code>: trafilatura kept
+    # only the code's own text, so the code was stored empty with the bold
+    # text after it, and in a list item it became a <pre> block.
+    html = _article("cloudsek_worm").html
+    code = '<code translate="no">'
+    for text in (
+        f"<p>{code}loginctl enable-linger</code> is called to ensure",
+        f"logout. {code}Restart=always</code> ensures it recovers",
+        f"The eleventh is {code}.claude/binary</code> a 6.4 MB",
+        f"Claude Code evaluates {code}.claude/settings.json</code> in the",
+        f"reads the {code}_authToken</code> field</li>",
+    ):
+        assert text in html
+    assert f"{code}</code>" not in html
+    assert '<pre><code translate="no"><strong>' not in html
+
+
 def test_expandable_cve_boxes_of_a_cisa_advisory_are_kept():
     # Each CVE is a div.c-expandable-textbox: trafilatura discards any block
     # whose class mentions "expand", so the Vulnerabilities section was lost.

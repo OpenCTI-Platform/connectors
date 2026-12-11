@@ -1262,6 +1262,40 @@ def _drop_page_anchors(tree: lxml.etree._Element, url: str) -> None:
             _unwrap(link)
 
 
+# Formatting elements that only style the text of an inline code element.
+_CODE_FORMATTING = frozenset(
+    {"b", "strong", "i", "em", "u", "span", "mark", "small", "font"}
+)
+
+
+def _flatten_inline_code(document: lxml.etree._Element) -> int:
+    """Drop the formatting inside each inline code element, keep its text.
+
+    trafilatura keeps only the direct text of a code element: a nested
+    <strong> is written after it, and the code left empty. An inline code
+    is a <code> outside any <pre>, on one line, whose descendants are all
+    formatting elements (_CODE_FORMATTING); a code block or a code holding
+    a link or a line break is left as it is.
+    """
+    count = 0
+    for code in list(document.iter("code")):
+        if not len(code) or code.xpath("ancestor::pre"):
+            continue
+        if any(
+            not isinstance(element.tag, str) or element.tag not in _CODE_FORMATTING
+            for element in code.iterdescendants()
+        ):
+            continue
+        text = code.text_content()
+        if "\n" in text.strip():
+            continue
+        for child in list(code):
+            code.remove(child)
+        code.text = text
+        count += 1
+    return count
+
+
 def _unwrap(element: lxml.etree._Element) -> None:
     """Replace the element with its content: text, children and tail."""
     parent = element.getparent()
@@ -3395,6 +3429,11 @@ def _prepare(html: str, url: str = "") -> str:
       inline script turns the markers into highlight spans in the browser
       (CloudSEK): the report kept the raw markers. The script's replacement
       is applied here, as inline <code> (_apply_highlight_markers).
+    - Inline code with formatting inside it (<code><strong>wget</strong>
+      </code>, Huntress): trafilatura kept only the code's own text, so the
+      code came out empty with the bold text after it, and a code holding an
+      element was taken for a code block. Its formatting is dropped, the
+      text kept (_flatten_inline_code).
     - Sponsored ad units inside the article (paid display callouts): their
       heading, promo text and call to action are not the article. They are
       removed first (_drop_paid_ads).
@@ -3499,6 +3538,9 @@ def _prepare(html: str, url: str = "") -> str:
     highlights = _apply_highlight_markers(document)
     if highlights:
         LOGGER.debug("Turned %d '##term##' highlight(s) into code", highlights)
+    flattened = _flatten_inline_code(document)
+    if flattened:
+        LOGGER.debug("Flattened the formatting of %d inline code(s)", flattened)
     hidden = _drop_screen_reader_text(document)
     if hidden:
         LOGGER.debug("Dropped %d screen-reader-only element(s)", hidden)
@@ -3536,6 +3578,7 @@ def _prepare(html: str, url: str = "") -> str:
         or bool(tags)
         or bool(emails)
         or bool(highlights)
+        or bool(flattened)
     )
     boxes = _drop_cta_blocks(document)
     if boxes:

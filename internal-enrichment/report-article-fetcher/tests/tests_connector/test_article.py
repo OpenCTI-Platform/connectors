@@ -971,6 +971,36 @@ def test_keeps_inline_code_in_table_cells_and_list_items():
     assert "<pre" not in section
 
 
+# Inline code with bold inside it (Huntress): trafilatura kept only the
+# code's direct text, so the code came out empty with its bold text after
+# it, and a code holding any element was taken for a code block.
+@pytest.mark.parametrize("tag", ["strong", "b", "em", "i", "span"])
+def test_inline_code_wrapping_formatting_stays_in_place(tag):
+    block = (
+        f"<p>PowerShell's <code><{tag}>Invoke-WebRequest</{tag}></code> (IWR for"
+        " short) method, which sends HTTP and HTTPS requests to"
+        f" <code><{tag}>hxxps[://]onerecoveryclick</{tag}></code><strong>.</strong></p>"
+        f"<p>The script is then retrieved via the <code><{tag}>wget</{tag}></code>"
+        " command and run.</p>"
+        f"<ul><li>The attacker then launched <code><{tag}>go.bat</{tag}></code></li>"
+        f"<li>It reached <code><{tag}>88[.]119[.]175[.]55</{tag}></code> twice</li></ul>"
+    )
+    article = extract_article(RSS_REFERENCE["url"], _post(block))
+    section = _section(article.html)
+    assert f"PowerShell's {CODE}Invoke-WebRequest</code> (IWR for short)" in section
+    assert f"requests to {CODE}hxxps[://]onerecoveryclick</code>" in section
+    assert f"via the {CODE}wget</code> command" in section
+    assert re.search(
+        rf"<li>The attacker then launched {re.escape(CODE)}go\.bat</code>\s*</li>",
+        section,
+    )
+    assert f"<li>It reached {CODE}88[.]119[.]175[.]55</code> twice</li>" in section
+    assert f"{CODE}</code>" not in section
+    assert "<pre" not in section
+    for value in ("Invoke-WebRequest", "wget", "go.bat", "onerecoveryclick"):
+        assert section.count(value) == 1
+
+
 def test_writes_a_code_block_as_pre_code_without_backticks():
     rule = 'rule X {\n  strings:\n    $a = "y"\n  condition:\n    $a\n}'
     article = extract_article(
