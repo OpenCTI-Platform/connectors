@@ -37,7 +37,7 @@ class ThreatLandscapeConnector:
         self.client = ThreatLandscapeClient(
             helper=self.helper,
             base_url=self.config.threatlandscape.api_base_url,
-            api_key=self.config.threatlandscape.api_key,
+            api_key=self.config.threatlandscape.api_key.get_secret_value(),
         )
         self.converter = ConverterToStix(helper=self.helper)
 
