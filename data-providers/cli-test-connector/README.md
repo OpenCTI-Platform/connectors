@@ -32,6 +32,8 @@ Options:
   A date without time zone is UTC. Required.
 - `--limit <n>`: extract and transform at most `n` ids: a first poll can return
   thousands of ids, and each extract is one call to the source.
+- `--save-native`: also write the native model of each element, next to its bundle
+  (see [Output](#output)). Off by default.
 - `--env-file <path>`: load this file instead of the `.env` of the current directory.
 - `--list`: print the installed provider names and exit.
 
@@ -69,6 +71,32 @@ data-providers/cli-test-connector/output/<provider>/<YYYYMMDDTHHMMSSZ>-<bundle i
 The date and time are the UTC time at which the extract of that element started. The file holds the bundle, as
 pretty-printed STIX 2.1 JSON, and its bundle id is the one in its name. The `output/`
 folder is git-ignored by the tool's own `.gitignore`.
+
+With `--save-native`, the native model of each element is written in the same folder,
+right after its extract and before its transform:
+
+```
+data-providers/cli-test-connector/output/<provider>/<YYYYMMDDTHHMMSSZ>-<element id>.json
+```
+
+```
+output/cvelistv5-cve/
+  20261211T151846Z-CVE-2024-10270.json            <- native model (--save-native)
+  20261211T151846Z-bundle--088b81ea-....json      <- STIX bundle
+```
+
+- **Same date and time.** The two files of one element share the date and time of its
+  extract, so they sort next to each other.
+- **What the file holds.** The native model exactly as the provider's `extract` returned
+  it, dumped as pretty-printed JSON: field names are the source's own where the model
+  declares aliases (`cveId`, `dateUpdated`), and fields the model does not declare are
+  kept. It is not the raw HTTP response: a provider may build its model from several
+  calls or add fields of its own.
+- **Kept on failure.** An element whose transform fails still has its native file, which
+  is when it is most useful. An element whose extract fails has none.
+- **File name.** Characters of the element id outside `A-Z a-z 0-9 . _ -` become `_`, so
+  an id such as `a/b:c` gives `a_b_c`. Two ids that differ only by such characters give
+  the same name for the same second, and the later file replaces the earlier one.
 
 ## Log
 
