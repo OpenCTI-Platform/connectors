@@ -1,3 +1,4 @@
+from collections import Counter
 from datetime import datetime, timezone
 from unittest.mock import Mock, patch
 
@@ -19,6 +20,7 @@ def _build_config():
     config.flashpoint.communities_queries = []
     config.flashpoint.alert_create_related_entities = False
     config.flashpoint.fresh_ccm_alerts_only = True
+    config.flashpoint.indicator_exclude_types = []
     config.connector.duration_period.total_seconds.return_value = 3600
     return config
 
@@ -41,6 +43,12 @@ def _build_helper():
     helper.stix2_create_bundle.return_value = '{"type":"bundle","objects":[]}'
     helper.send_stix2_bundle.return_value = ["bundle-1"]
     return helper
+
+
+def _build_indicator_converter_mock():
+    converter = Mock()
+    converter.pop_skipped_indicators.return_value = Counter()
+    return converter
 
 
 def _build_connector(config=None, helper=None):
@@ -230,7 +238,7 @@ def test_import_indicators_with_data():
     mock_rel_obj = Mock()
     mock_rel_obj.to_stix2_object.return_value = {"type": "relationship", "id": "r-1"}
 
-    converter_mock = Mock()
+    converter_mock = _build_indicator_converter_mock()
     converter_mock.marking = Mock()
     converter_mock.marking.id = "marking-1"
     converter_mock.marking.to_stix2_object.return_value = {"id": "marking-1"}
@@ -258,7 +266,7 @@ def test_import_indicators_no_data():
     helper = _build_helper()
     connector = _build_connector(helper=helper)
 
-    converter_mock = Mock()
+    converter_mock = _build_indicator_converter_mock()
     converter_mock.convert_indicator_to_stix.return_value = []
     connector.indicator_converter_to_stix = converter_mock
 
@@ -281,7 +289,7 @@ def test_import_indicators_cleans_legacy_state():
     }
     connector = _build_connector(helper=helper)
 
-    converter_mock = Mock()
+    converter_mock = _build_indicator_converter_mock()
     converter_mock.convert_indicator_to_stix.return_value = []
     connector.indicator_converter_to_stix = converter_mock
     connector.client.iter_indicators_pages.return_value = []
@@ -314,7 +322,7 @@ def test_import_indicators_per_page_state_update():
     mock_obj.id = "ind-1"
     mock_obj.to_stix2_object.return_value = {"type": "indicator", "id": "i-1"}
 
-    converter_mock = Mock()
+    converter_mock = _build_indicator_converter_mock()
     converter_mock.marking = Mock(id="m-1")
     converter_mock.marking.to_stix2_object.return_value = {"id": "m-1"}
     converter_mock.author = Mock(id="a-1")
@@ -330,6 +338,58 @@ def test_import_indicators_per_page_state_update():
 
     # State should have been updated multiple times (per page + final cleanup)
     assert helper.set_state.call_count >= 3
+
+
+def test_connector_passes_filter_settings_to_indicator_converter():
+    config = _build_config()
+    config.flashpoint.indicator_exclude_types = ["ipv4"]
+    connector = _build_connector(config=config)
+
+    indicator_filter = connector.indicator_converter_to_stix.indicator_filter
+    assert indicator_filter.exclude_types == {"ipv4"}
+
+
+def test_import_indicators_logs_skipped_indicators():
+    helper = _build_helper()
+    connector = _build_connector(helper=helper)
+
+    converter_mock = _build_indicator_converter_mock()
+    converter_mock.convert_indicator_to_stix.return_value = []
+    converter_mock.pop_skipped_indicators.return_value = Counter({"excluded_type": 2})
+    connector.indicator_converter_to_stix = converter_mock
+
+    page = [
+        {"type": "ipv4", "modified_at": "2026-03-06T11:00:00+00:00"},
+        {"type": "ipv4-addr", "modified_at": "2026-03-06T11:30:00+00:00"},
+    ]
+    connector.client.iter_indicators_pages.return_value = [page]
+
+    connector._import_indicators(datetime(2026, 1, 1, tzinfo=timezone.utc))
+
+    converter_mock.pop_skipped_indicators.assert_called_once_with()
+    helper.connector_logger.info.assert_any_call(
+        "Indicators skipped by filters",
+        {"skipped_by_reason": {"excluded_type": 2}},
+    )
+
+
+def test_import_indicators_advances_cursor_on_fully_filtered_page():
+    helper = _build_helper()
+    connector = _build_connector(helper=helper)
+
+    converter_mock = _build_indicator_converter_mock()
+    converter_mock.convert_indicator_to_stix.return_value = []
+    converter_mock.pop_skipped_indicators.return_value = Counter({"excluded_type": 1})
+    connector.indicator_converter_to_stix = converter_mock
+
+    page = [{"type": "ipv4", "modified_at": "2026-03-06T12:00:00+00:00"}]
+    connector.client.iter_indicators_pages.return_value = [page]
+
+    connector._import_indicators(datetime(2026, 1, 1, tzinfo=timezone.utc))
+
+    helper.api.work.initiate_work.assert_not_called()
+    final_state = helper.set_state.call_args_list[-1][0][0]
+    assert final_state["indicators_last_modified"] == "2026-03-06T12:00:00+00:00"
 
 
 # --- _import_alerts ---
@@ -604,7 +664,7 @@ def test_process_data_indicators_with_last_modified():
     config.flashpoint.import_indicators = True
     connector = _build_connector(config=config, helper=helper)
 
-    converter_mock = Mock()
+    converter_mock = _build_indicator_converter_mock()
     converter_mock.convert_indicator_to_stix.return_value = []
     connector.indicator_converter_to_stix = converter_mock
     connector.client.iter_indicators_pages.return_value = []
@@ -624,7 +684,7 @@ def test_process_data_indicators_misp_migration():
     config.flashpoint.import_indicators = True
     connector = _build_connector(config=config, helper=helper)
 
-    converter_mock = Mock()
+    converter_mock = _build_indicator_converter_mock()
     converter_mock.convert_indicator_to_stix.return_value = []
     connector.indicator_converter_to_stix = converter_mock
     connector.client.iter_indicators_pages.return_value = []
@@ -732,7 +792,7 @@ def test_import_indicators_deduplication_is_per_page():
     ind2.id = "indicator--2"
     ind2.to_stix2_object.return_value = {"type": "indicator", "id": "indicator--2"}
 
-    converter_mock = Mock()
+    converter_mock = _build_indicator_converter_mock()
     converter_mock.marking = Mock(id="marking--1")
     converter_mock.marking.to_stix2_object.return_value = {"id": "marking--1"}
     converter_mock.author = Mock(id="identity--1")
@@ -778,7 +838,7 @@ def test_import_indicators_deduplication_within_page():
     ind2.id = "indicator--b"
     ind2.to_stix2_object.return_value = {"type": "indicator", "id": "indicator--b"}
 
-    converter_mock = Mock()
+    converter_mock = _build_indicator_converter_mock()
     converter_mock.marking = Mock(id="marking--1")
     converter_mock.marking.to_stix2_object.return_value = {"id": "marking--1"}
     converter_mock.author = Mock(id="identity--1")
@@ -840,7 +900,7 @@ def test_import_indicators_page_modified_at_none():
     helper = _build_helper()
     connector = _build_connector(helper=helper)
 
-    converter_mock = Mock()
+    converter_mock = _build_indicator_converter_mock()
     converter_mock.convert_indicator_to_stix.return_value = []
     connector.indicator_converter_to_stix = converter_mock
 

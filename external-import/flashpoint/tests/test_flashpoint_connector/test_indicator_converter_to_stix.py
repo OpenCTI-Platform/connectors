@@ -26,6 +26,7 @@ from flashpoint_connector.indicator_converter_to_stix import IndicatorConverterT
 def _build_converter(
     import_extracted_config_domains_urls: bool = False,
     import_attack_patterns: bool = True,
+    exclude_types: list[str] | None = None,
 ) -> IndicatorConverterToStix:
     helper = Mock()
     helper.connector_logger = Mock()
@@ -33,6 +34,7 @@ def _build_converter(
         helper=helper,
         import_extracted_config_domains_urls=import_extracted_config_domains_urls,
         import_attack_patterns=import_attack_patterns,
+        exclude_types=exclude_types,
     )
 
 
@@ -1643,3 +1645,34 @@ def test_create_observable_file_sha256_hash():
     )
     assert result is not None
     assert isinstance(result, File)
+
+
+# --- Indicator filters ---
+
+
+def test_convert_indicator_to_stix_skips_and_counts_excluded_types():
+    converter = _build_converter(exclude_types=["ipv4"])
+
+    for indicator_type in ["ipv4", "ipv4-addr"]:
+        indicator = _build_mitre_indicator()
+        indicator["type"] = indicator_type
+        assert converter.convert_indicator_to_stix(indicator) == []
+
+    assert converter.pop_skipped_indicators() == {"excluded_type": 2}
+
+
+def test_convert_indicator_to_stix_converts_types_not_excluded():
+    converter = _build_converter(exclude_types=["domain"])
+
+    result = converter.convert_indicator_to_stix(_build_mitre_indicator())
+
+    assert len(result) > 0
+    assert converter.pop_skipped_indicators() == {}
+
+
+def test_pop_skipped_indicators_starts_again_from_zero():
+    converter = _build_converter(exclude_types=["ipv4"])
+    converter.convert_indicator_to_stix(_build_mitre_indicator())
+
+    assert converter.pop_skipped_indicators() == {"excluded_type": 1}
+    assert converter.pop_skipped_indicators() == {}

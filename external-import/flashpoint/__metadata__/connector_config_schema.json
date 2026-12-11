@@ -139,6 +139,27 @@
       ],
       "type": "string"
     },
+    "FLASHPOINT_INDICATOR_EXCLUDE_TYPES": {
+      "default": [],
+      "description": "Indicator types to skip, as a comma-separated list: ipv4, ipv6, domain, url, email, file, asn, text, extracted_config. Each type also covers its API aliases (e.g. 'file' covers md5, sha1 and sha256 indicators). Empty by default: no indicator is skipped.",
+      "items": {
+        "description": "Indicator types users filter on.",
+        "enum": [
+          "ipv4",
+          "ipv6",
+          "domain",
+          "url",
+          "email",
+          "file",
+          "asn",
+          "text",
+          "extracted_config"
+        ],
+        "title": "IndicatorType",
+        "type": "string"
+      },
+      "type": "array"
+    },
     "FLASHPOINT_INTERVAL": {
       "default": null,
       "deprecated": true,

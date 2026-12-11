@@ -33,6 +33,7 @@ class FlashpointConnector:
             import_attack_patterns=(
                 self.config.flashpoint.import_indicator_attack_patterns
             ),
+            exclude_types=self.config.flashpoint.indicator_exclude_types,
         )
 
     @staticmethod
@@ -270,6 +271,15 @@ class FlashpointConnector:
                     self._set_state(current_state)
             except Exception as e:
                 self.helper.log_error(str(e))
+
+            skipped_indicators = (
+                self.indicator_converter_to_stix.pop_skipped_indicators()
+            )
+            if skipped_indicators:
+                self.helper.connector_logger.info(
+                    "Indicators skipped by filters",
+                    {"skipped_by_reason": dict(skipped_indicators)},
+                )
 
             # Clean up legacy state keys from previous MISP-based version
             for legacy_key in [

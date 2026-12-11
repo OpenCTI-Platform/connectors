@@ -1,5 +1,6 @@
 import html
 import re
+from collections import Counter
 from datetime import datetime, timezone
 
 import stix2
@@ -37,6 +38,7 @@ from flashpoint_connector.extracted_config import (
     extract_parameters,
     parse_extracted_config,
 )
+from flashpoint_connector.indicator_filter import IndicatorFilter, IndicatorType
 from flashpoint_connector.utils import is_domain
 from pycti import OpenCTIConnectorHelper
 
@@ -57,6 +59,7 @@ class IndicatorConverterToStix:
         tlp_definition: str = "TLP:GREEN",
         import_extracted_config_domains_urls: bool = False,
         import_attack_patterns: bool = True,
+        exclude_types: list[IndicatorType] | None = None,
     ):
         """Initialize converter dependencies and default marking.
 
@@ -68,10 +71,13 @@ class IndicatorConverterToStix:
                 because those lists can mix real C2s with legitimate domains.
             import_attack_patterns: Whether the MITRE ATT&CK techniques of the
                 indicator family or actor are imported.
+            exclude_types: Indicator types to skip.
         """
         self.helper = helper
         self.import_extracted_config_domains_urls = import_extracted_config_domains_urls
         self.import_attack_patterns = import_attack_patterns
+        self.indicator_filter = IndicatorFilter(exclude_types=exclude_types or [])
+        self._skipped_indicators: Counter[str] = Counter()
         self.author = self._create_author()
         tlp_level_mapping = {
             "TLP:CLEAR": TLPLevel.CLEAR,
@@ -1049,16 +1055,35 @@ class IndicatorConverterToStix:
 
         return [note, *attached_objects, *relationships]
 
+    def pop_skipped_indicators(self) -> Counter[str]:
+        """Return the indicators skipped by the filters since the last call.
+
+        Returns:
+            Counter[str]: Number of skipped indicators per skip reason. The
+            counts start again from zero after this call.
+        """
+        skipped_indicators = self._skipped_indicators
+        self._skipped_indicators = Counter()
+        return skipped_indicators
+
     def convert_indicator_to_stix(self, indicator: dict) -> list:
         """Convert a Flashpoint indicator payload into STIX objects.
+
+        Indicators skipped by the filters are counted, see
+        `pop_skipped_indicators()`.
 
         Args:
             indicator: Raw Flashpoint indicator payload.
 
         Returns:
-            list: Generated STIX objects. Returns an empty list when conversion
-            is not possible.
+            list: Generated STIX objects. Returns an empty list when the
+            indicator is skipped by the filters or cannot be converted.
         """
+        skip_reason = self.indicator_filter.get_skip_reason(indicator)
+        if skip_reason is not None:
+            self._skipped_indicators[skip_reason] += 1
+            return []
+
         ioc_type = self._extract_ioc_type(indicator)
         if ioc_type is None:
             return []

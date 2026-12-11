@@ -3,6 +3,7 @@ from typing import Any
 
 import pytest
 from connectors_sdk import BaseExternalImportConnectorSettings, ConfigValidationError
+from flashpoint_connector.indicator_filter import IndicatorType
 from flashpoint_connector.settings import ConnectorSettings
 
 
@@ -35,6 +36,7 @@ def fake_settings_dict() -> dict[str, dict[str, Any]]:
             "import_ccm_alerts": True,
             "fresh_ccm_alerts_only": False,
             "indicator_tlp": "TLP:CLEAR",
+            "indicator_exclude_types": "IPv4, file",
         },
     }
 
@@ -76,6 +78,10 @@ def test_settings_should_accept_valid_input():
     assert settings.flashpoint.import_ccm_alerts is True
     assert settings.flashpoint.fresh_ccm_alerts_only is False
     assert settings.flashpoint.indicator_tlp == "TLP:CLEAR"
+    assert settings.flashpoint.indicator_exclude_types == [
+        IndicatorType.IPV4,
+        IndicatorType.FILE,
+    ]
 
 
 def test_settings_should_apply_defaults():
@@ -104,6 +110,7 @@ def test_settings_should_apply_defaults():
     assert settings.flashpoint.import_ccm_alerts is False
     assert settings.flashpoint.fresh_ccm_alerts_only is True
     assert settings.flashpoint.indicator_tlp == "TLP:GREEN"
+    assert settings.flashpoint.indicator_exclude_types == []
 
 
 @pytest.mark.parametrize(
@@ -112,6 +119,12 @@ def test_settings_should_apply_defaults():
         pytest.param("flashpoint", "api_key", None, id="missing_api_key"),
         pytest.param("flashpoint", "indicator_tlp", "TLP:WHITE", id="invalid_tlp"),
         pytest.param("opencti", "url", "not-a-url", id="invalid_opencti_url"),
+        pytest.param(
+            "flashpoint", "indicator_exclude_types", "ipv4,ip", id="unknown_type"
+        ),
+        pytest.param(
+            "flashpoint", "indicator_exclude_types", "md5", id="alias_not_accepted"
+        ),
     ],
 )
 def test_settings_should_raise_on_invalid_input(section, field, value):

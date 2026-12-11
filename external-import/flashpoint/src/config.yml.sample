@@ -28,6 +28,7 @@ flashpoint:
   guess_relationships_from_reports: false
   import_indicators: true
   indicator_tlp: 'TLP:CLEAR'
+  #indicator_exclude_types: 'ipv4,ipv6' # see README
   import_extracted_config_domains_urls: false # may create false positives, see README
   import_indicator_attack_patterns: true
   import_alerts: true
