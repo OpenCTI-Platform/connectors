@@ -29,9 +29,25 @@
 
 [Obstracts](https://www.obstracts.com/) is a web application that transforms posts from leading security blogs into structured, actionable threat intelligence.
 
-The OpenCTI Obstracts Connector synchronizes intelligence from the blogs you are subscribed to in Obstracts into OpenCTI.
+The OpenCTI Obstracts Connector imports intelligence from your team’s feed subscriptions or bookmarked posts into OpenCTI.
 
 > **Note**: This connector only works with Obstracts Web ([https://www.obstracts.com](https://www.obstracts.com)). It does not support self-hosted Obstracts installations at this time.
+
+### Import team bookmarks
+
+Set `OBSTRACTS_IMPORT_MODE=bookmarks` in Docker, or set
+`obstracts.import_mode: bookmarks` in the configuration file. The default
+`subscriptions` mode keeps the existing subscription-based import.
+
+Bookmarks mode polls `GET /v1/bookmarks/` using your Obstracts team key and
+loads STIX from the existing post objects endpoint. It imports accessible
+bookmarks regardless of the post date, so bookmarking an older article makes
+it eligible on the next run. The optional feed ID list applies in either mode.
+Removing a bookmark stops future imports for that post. Reports already in
+OpenCTI remain there.
+
+To run both modes against one OpenCTI instance, use two connector instances
+with distinct `CONNECTOR_ID` values so they have separate checkpoints.
 
 ### Screenshots
 
@@ -78,9 +94,10 @@ For more information regarding variables, please refer to [OpenCTI's documentati
 A few notes on the Obstracts-specific settings:
 
 - **API key** (`OBSTRACTS_API_KEY`): see [Generating an API Key](#generating-an-api-key) above.
-- **Feed IDs** (`OBSTRACTS_FEED_IDS`): it is recommended to leave this setting empty. When left blank, the connector downloads post content for all feeds your team is subscribed to in Obstracts. If you only want to ingest data from specific feeds, provide a comma-separated list of feed IDs instead (for example: `a0850464-c04e-42cc-9b4f-6e8094ad90ea,87295120-5ac0-4e91-907d-32f50cd50147`).
-- **Days to backfill** (`OBSTRACTS_DAYS_TO_BACKFILL`): number of days of historical data to import, based on the `created` value of the report. It applies to every feed that has not been imported yet, including feeds subscribed to later in Obstracts. The recommended maximum is `365`.
-- **Duration period** (`CONNECTOR_DURATION_PERIOD`): the connector polls Obstracts for new posts in your subscriptions at this interval. The recommended value is `PT1H`. It replaces the deprecated `OBSTRACTS_INTERVAL_HOURS`, which is still read (in hours) when `CONNECTOR_DURATION_PERIOD` is not set.
+- **Feed IDs** (`OBSTRACTS_FEED_IDS`): it is recommended to leave this setting empty. When left blank, the connector imports from all sources available in the selected mode. If you only want to ingest data from specific feeds, provide a comma-separated list of feed IDs instead (for example: `a0850464-c04e-42cc-9b4f-6e8094ad90ea,87295120-5ac0-4e91-907d-32f50cd50147`).
+- **Include offline feeds** (`OBSTRACTS_INCLUDE_OFFLINE`): include subscribed feeds whose configured URL is no longer reachable. Defaults to `true`.
+- **Include dormant feeds** (`OBSTRACTS_INCLUDE_DORMANT`): include subscribed feeds that have stopped posting and may resume. Defaults to `true`.
+- **Duration period** (`CONNECTOR_DURATION_PERIOD`): the connector polls Obstracts for new or changed posts in the selected mode at this interval. The recommended value is `PT1H`. It replaces the deprecated `OBSTRACTS_INTERVAL_HOURS`, which is still read (in hours) when `CONNECTOR_DURATION_PERIOD` is not set.
 
 ---
 
@@ -104,7 +121,8 @@ services:
       - OBSTRACTS_BASE_URL=https://api.obstracts.com/
       - OBSTRACTS_API_KEY=${OBSTRACTS_API_KEY}
       - OBSTRACTS_FEED_IDS=
-      - OBSTRACTS_DAYS_TO_BACKFILL=90
+      - OBSTRACTS_INCLUDE_OFFLINE=true
+      - OBSTRACTS_INCLUDE_DORMANT=true
     restart: always
     depends_on:
       - opencti
@@ -235,9 +253,8 @@ All other supported STIX objects in the bundle will import successfully and rema
    - New feed subscriptions are automatically included
 
 2. **Backfill Logic**:
-   - On first run or new feed subscription, backfills historical data
-   - Recommended maximum backfill period: 365 days
-   - Configurable via `OBSTRACTS_DAYS_TO_BACKFILL`
+   - On first run or for a new subscription, requests posts updated within the last 60 days.
+   - On later runs, a newer saved checkpoint narrows that window. Older checkpoints are capped at 60 days.
 
 3. **Incremental Updates**:
    - Polls at the interval set by `CONNECTOR_DURATION_PERIOD` (default: 1 hour)

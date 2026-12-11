@@ -68,18 +68,32 @@
       "type": "string",
       "writeOnly": true
     },
+    "OBSTRACTS_IMPORT_MODE": {
+      "default": "subscriptions",
+      "description": "Import posts from subscribed feeds or from team bookmarks.",
+      "enum": [
+        "subscriptions",
+        "bookmarks"
+      ],
+      "type": "string"
+    },
     "OBSTRACTS_FEED_IDS": {
       "default": [],
-      "description": "Comma-separated list of Obstracts feed IDs to import. When empty, every feed the team is subscribed to is imported.",
+      "description": "Comma-separated list of Obstracts feed IDs to import. When empty, import from all sources available in the selected mode.",
       "items": {
         "type": "string"
       },
       "type": "array"
     },
-    "OBSTRACTS_DAYS_TO_BACKFILL": {
-      "default": 7,
-      "description": "Number of days of posts to import for a feed that has not been imported yet. Recommended maximum: 365.",
-      "type": "integer"
+    "OBSTRACTS_INCLUDE_OFFLINE": {
+      "default": true,
+      "description": "Include subscribed feeds whose configured URL is no longer reachable.",
+      "type": "boolean"
+    },
+    "OBSTRACTS_INCLUDE_DORMANT": {
+      "default": true,
+      "description": "Include subscribed feeds that have stopped posting and may resume.",
+      "type": "boolean"
     },
     "OBSTRACTS_INTERVAL_HOURS": {
       "default": null,

@@ -11,7 +11,9 @@ services:
       # - CONNECTOR_LOG_LEVEL=error
       # - CONNECTOR_DURATION_PERIOD=PT1H
       - OBSTRACTS_API_KEY=ChangeMe
+      # - OBSTRACTS_IMPORT_MODE=subscriptions # use bookmarks for team bookmarks
       # - OBSTRACTS_BASE_URL=https://api.obstracts.com/
       # - OBSTRACTS_FEED_IDS= # comma separated feed ids, empty for every subscribed feed
-      # - OBSTRACTS_DAYS_TO_BACKFILL=7
+      # - OBSTRACTS_INCLUDE_OFFLINE=true
+      # - OBSTRACTS_INCLUDE_DORMANT=true
     restart: always
