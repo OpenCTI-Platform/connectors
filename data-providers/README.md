@@ -76,7 +76,14 @@ class StixDataProvider(ABC, Generic[NativeDataModel, ProviderSettings, Cursor]):
     @classmethod
     @abstractmethod
     def from_settings(cls, config: ProviderSettings) -> Self: ...
+
+    @classmethod
+    @abstractmethod
+    def get_settings_type(cls) -> type[ProviderSettings]: ...
 ```
+
+`get_settings_type` gives the settings class without building the provider, so a
+caller can load the settings before calling `from_settings`.
 
 Its transform runs in two phases
 ([`shared/transformer.py`](shared/transformer.py)), every part reading the
