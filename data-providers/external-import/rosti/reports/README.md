@@ -9,7 +9,7 @@
 |------|----------|--------|
 | `poll_new_ids(cursor)` | `GET /reports?timestamp=…&sort=date&limit=1000&cursor=…` | Ids of the reports created or updated after the cursor |
 | `extract(id)` | `GET /reports/{id}?mitre_ids=true&cve=true&notes=true`, then every page of `GET /reports/{id}/iocs?limit=1000` (when `count.iocs > 0`) and `GET /reports/{id}/yara-rules` (when `count.yara_rules > 0` and no `hide_yara` note) | `RostiReport`: details, MITRE ids, CVEs, notes, IOCs and YARA rules |
-| `get_object_creators()`, `add_relationships(data, bundle)` | none | Not written yet: raise `NotImplementedError` |
+| `get_object_creators()`, `add_relationships(data, bundle)` | none | One bundle per report: the `threat-report` (with `object_refs` of every other object), indicators (one per IOC or `entity_ref` group, STIX or YARA pattern; OpenCTI score and detection flag as external references), observables (ipv4-addr, ipv6-addr, domain-name, url, email-addr, mutex, file), MITRE attack-patterns, courses of action, intrusion sets and campaigns, vulnerabilities, and `related-to` (indicator to observable) and `resolves-to` (domain to IP) relationships. See [transform-report.yml](transform-report.yml) |
 
 The API maturity of this stream is in [`../api-maturity.yml`](../api-maturity.yml)
 (used 3 by the connector, available 3), and its data source in
