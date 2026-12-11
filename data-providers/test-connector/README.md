@@ -76,13 +76,19 @@ One line per step on standard error: the settings, the provider, the poll (numbe
 ids and next cursor), each id (`Extract 2/5 <id>`, then its transform and its file),
 and a summary. `DEBUG` adds the detail of each step.
 
+An error is one line, `<ExceptionType>: <message>`, with the id when it concerns one
+(`Element <id> failed, skipped: ...`). The traceback is not shown at `INFO`: set
+`TEST_CONNECTOR_LOG_LEVEL=DEBUG` to see it.
+
 ## Exit codes
 
 - `0`: nothing failed (an empty poll is a success too).
 - `1`: the poll failed (no file is written), or one or more ids failed. Each failure
-  is logged with its id; the other ids are still written.
+  is logged as one line with its id; the other ids are still written.
 - `2`: the run did not start: bad usage, unknown provider, invalid date, missing
-  env file, or settings missing or invalid (the message names the variables).
+  env file, settings missing or invalid (the message names the variables), or the
+  provider could not be loaded or built (one line, for example a folder it cannot
+  create, and no poll).
 
 ## Tests
 

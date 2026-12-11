@@ -6,6 +6,11 @@ import sys
 LOG_FORMAT = "%(asctime)s %(levelname)s %(message)s"
 
 
+def error_line(error: BaseException) -> str:
+    """An error as one line, ``<ExceptionType>: <message>``. The traceback goes to DEBUG."""
+    return f"{type(error).__name__}: {error}"
+
+
 def configure_logging(level: str) -> None:
     """Write the tool's own log lines to standard error from ``level`` on.
 

@@ -9,6 +9,7 @@ from typing import Any
 from stix2 import Bundle
 
 from shared.stix_data_provider import StixDataProvider
+from test_connector.logs import error_line
 
 LOGGER = logging.getLogger(__name__)
 
@@ -52,7 +53,8 @@ def run(
             sink(bundle)
         except Exception as error:
             result.failed += 1
-            LOGGER.error("Element %s failed, skipped: %s", id, error, exc_info=error)
+            LOGGER.error("Element %s failed, skipped: %s", id, error_line(error))
+            LOGGER.debug("Traceback of element %s", id, exc_info=error)
         else:
             result.written += 1
     LOGGER.info(

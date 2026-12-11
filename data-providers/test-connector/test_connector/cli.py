@@ -15,7 +15,7 @@ from test_connector.loading import (
     describe_settings_error,
     load_env_file,
 )
-from test_connector.logs import configure_logging
+from test_connector.logs import configure_logging, error_line
 from test_connector.output import BundleWriter
 from test_connector.providers import (
     UnknownProviderError,
@@ -92,6 +92,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     except UnknownProviderError as error:
         LOGGER.error("%s", error)
         return EXIT_NOT_RUN
+    except Exception as error:
+        LOGGER.error("Could not load the provider %s: %s", args.provider, error_line(error))
+        LOGGER.debug("Traceback of the provider load", exc_info=error)
+        return EXIT_NOT_RUN
     try:
         since = parse_start_date(args.since)
     except InvalidStartDateError as error:
@@ -115,11 +119,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     except SettingsError as error:
         LOGGER.error("%s", error)
         return EXIT_NOT_RUN
+    except Exception as error:
+        LOGGER.error("Could not build the provider: %s", error_line(error))
+        LOGGER.debug("Traceback of the provider build", exc_info=error)
+        return EXIT_NOT_RUN
 
     writer = BundleWriter(tool.output_dir, args.provider)
     try:
         result = run(provider, since, writer.write, limit=args.limit)
     except Exception as error:
-        LOGGER.error("The poll failed, no file written: %s", error, exc_info=error)
+        LOGGER.error("The poll failed, no file written: %s", error_line(error))
+        LOGGER.debug("Traceback of the poll", exc_info=error)
         return EXIT_FAILED_ELEMENTS
     return result.exit_code
