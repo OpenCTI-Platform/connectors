@@ -406,6 +406,9 @@ def extract_article(url: str, html: str) -> Article | None:
     _drop_page_anchors(tree, url)
     _restore_code_elements(tree)
     _drop_empty_headings(tree)
+    emptied = _drop_empty_list_items(tree)
+    if emptied:
+        LOGGER.debug("Dropped %d empty list item(s)", emptied)
     _drop_layout_attributes(tree)
     _shield_code_elements(tree)
     # HTML serialisation, not XML: an empty element is written <a ...></a>,
@@ -1259,6 +1262,12 @@ def _drop_empty_headings(tree: lxml.etree._Element) -> None:
     dropped when no text comes after it before the next heading of the same
     or a higher level, or the end; the text under a lower-level heading
     counts as its own content, so a heading followed by sub-sections is kept.
+
+    A heading inside a list item, a definition or a table cell is that
+    item's text, not a section title: a card list (each <li> an icon and an
+    <h3>, nothing under it) would otherwise lose every title and keep
+    "<li> </li>". Such a heading is never dropped and counts as text for
+    the headings around the list (_flow).
     """
     flow = list(_flow(tree))
     empty = []
@@ -1317,17 +1326,50 @@ def _drop_leading_date(body: lxml.etree._Element) -> None:
         return
 
 
-def _flow(element: lxml.etree._Element, root: bool = True):
+# The elements whose content is one item's text: a heading inside one is
+# not a section title (_drop_empty_headings).
+_ITEM_CONTENT = frozenset({"li", "dt", "dd", "td", "th"})
+
+
+def _flow(element: lxml.etree._Element, root: bool = True, in_item: bool = False):
     """The tree in reading order: (heading, None) for a heading (its own text
-    left out), (None, text) for any other text."""
-    if isinstance(element.tag, str) and element.tag in _HEADINGS:
+    left out), (None, text) for any other text. A heading inside list-item
+    or table-cell content (_ITEM_CONTENT) is read as text."""
+    tag = element.tag if isinstance(element.tag, str) else None
+    if tag in _HEADINGS and not in_item:
         yield element, None
     else:
         yield None, element.text or ""
+        inner = in_item or tag in _ITEM_CONTENT
         for child in element:
-            yield from _flow(child, root=False)
+            yield from _flow(child, root=False, in_item=inner)
     if not root:
         yield None, element.tail or ""
+
+
+def _drop_empty_list_items(tree: lxml.etree._Element) -> int:
+    """Remove the list items left with no text and no child element, and a
+    list left with no item, so the content never carries "<li> </li>".
+    Returns the number of items removed."""
+    removed = 0
+    lists = []
+    for item in list(tree.iter("li")):
+        if len(item) or (item.text or "").strip():
+            continue
+        parent = item.getparent()
+        if parent is None:
+            continue
+        _remove_keeping_tail(item)
+        removed += 1
+        if parent.tag in ("ul", "ol") and parent not in lists:
+            lists.append(parent)
+    for listing in lists:
+        if listing is tree or listing.getparent() is None:
+            continue
+        if len(listing) or (listing.text or "").strip():
+            continue
+        _remove_keeping_tail(listing)
+    return removed
 
 
 def _drop_page_anchors(tree: lxml.etree._Element, url: str) -> None:
