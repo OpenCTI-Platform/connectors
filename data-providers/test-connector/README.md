@@ -11,15 +11,17 @@ point (group `stix_data_providers`); it does not depend on the folder layout.
 From the root of the repository:
 
 ```shell
-uv run --project data-providers/test-connector \
+uv run --no-project --with-editable data-providers/test-connector \
   --with-editable data-providers/external-import/vulnerability-lookup/vulnerability \
   test-connector vulnerability-lookup-vulnerability --since 2026-12-01 --limit 2
 ```
 
-- `--project data-providers/test-connector` runs the tool; the first run builds its
-  environment (`uv sync --project data-providers/test-connector` does it ahead).
-- `--with-editable <provider dir>` installs a provider in that environment. Repeat it
-  to install several providers together; providers whose libraries conflict cannot
+- `--no-project --with-editable data-providers/test-connector` puts the tool in a
+  temporary environment, with its dependencies. Do not use `--project` here: the tool's
+  own `.venv` script ignores the providers added with `--with-editable`. The first run
+  builds that environment; `uv` keeps it in its cache afterwards.
+- `--with-editable <provider dir>` installs a provider in that same environment. Repeat
+  it to install several providers together; providers whose libraries conflict cannot
   share an environment, run them one at a time.
 - `test-connector <name>` is the provider's entry point name, for example
   `crowdstrike-actor`. `test-connector --list` prints the installed names.

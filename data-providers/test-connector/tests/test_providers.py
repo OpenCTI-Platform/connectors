@@ -29,6 +29,7 @@ def test_unknown_name_lists_the_installed_names() -> None:
     assert "missing" in message
     assert "another-provider, fake-provider" in message
     assert "must be installed in the environment of the tool" in message
+    assert "uv run --no-project --with-editable data-providers/test-connector" in message
     assert error.value.installed == ["another-provider", "fake-provider"]
 
 

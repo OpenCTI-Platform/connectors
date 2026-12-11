@@ -322,7 +322,7 @@ writes each bundle as a JSON file and logs each step, with no OpenCTI and no
 state. Install the provider with `--with-editable` and name it by its entry point:
 
 ```shell
-uv run --project data-providers/test-connector \
+uv run --no-project --with-editable data-providers/test-connector \
   --with-editable data-providers/external-import/vulnerability-lookup/vulnerability \
   test-connector vulnerability-lookup-vulnerability --since 2026-12-01 --limit 2
 ```

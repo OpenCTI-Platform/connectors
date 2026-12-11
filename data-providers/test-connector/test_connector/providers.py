@@ -19,7 +19,8 @@ class UnknownProviderError(LookupError):
         super().__init__(
             f"No provider named {name!r} is installed in the environment of the tool "
             f"(installed: {listed}). A provider must be installed in the environment of "
-            "the tool, for example with: uv run --with-editable <provider dir> test-connector"
+            "the tool, for example with: uv run --no-project --with-editable "
+            "data-providers/test-connector --with-editable <provider dir> test-connector"
         )
         self.name = name
         self.installed = installed
