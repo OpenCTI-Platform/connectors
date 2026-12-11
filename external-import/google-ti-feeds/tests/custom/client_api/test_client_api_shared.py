@@ -155,3 +155,19 @@ async def test_error_without_http_cause_does_not_skip_the_relationship() -> None
         await client.fetch_subentities("entity_id", cve, ["malware_families"])
     # Then both request malware_families
     assert len(calls) == 2  # noqa: S101
+
+
+@pytest.mark.asyncio
+async def test_refused_relationship_is_skipped_for_unprefixed_ids() -> None:
+    """Ids without a type prefix share the cache entry of their collection type."""
+    # Given GTI refuses malware_families for malware families
+    client, calls = _given_client(
+        {"malware_families": _relationship_error(403, FORBIDDEN_BODY)}
+    )
+    # When two community malware families without a prefix fetch their sub-entities
+    for family_id in ("malpedia_win.first", "malpedia_win.second"):
+        await client.fetch_subentities(
+            "entity_id", family_id, ["malware_families"], "malware_family"
+        )
+    # Then malware_families is requested only once
+    assert calls == [("malpedia_win.first", "malware_families")]  # noqa: S101

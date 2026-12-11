@@ -29,7 +29,11 @@ class ClientAPIShared(BaseClientAPI):
         self._refused_relationships: set[tuple[str, str]] = set()
 
     async def fetch_subentities(
-        self, entity_name: str, entity_id: str, subentity_types: list[str]
+        self,
+        entity_name: str,
+        entity_id: str,
+        subentity_types: list[str],
+        collection_type: str | None = None,
     ) -> dict[str, list[Any]]:
         """Fetch related subentities with full payloads from the API.
 
@@ -37,6 +41,8 @@ class ClientAPIShared(BaseClientAPI):
             entity_name (str): The name of the entity.
             entity_id (str): The ID of the entity.
             subentity_types (list[str]): The type of subentities to fetch.
+            collection_type (str | None): The entity's collection type, used to
+                remember the relationships GTI refuses for it.
 
         Returns:
             dict[str, list[Any]]: Related subentities grouped by type.
@@ -49,7 +55,7 @@ class ClientAPIShared(BaseClientAPI):
             "relationships", base_url=self.config.api_url.unicode_string()
         )
         try:
-            collection_type = self._collection_type(entity_id)
+            collection_type = collection_type or self._collection_type(entity_id)
             for subentity_type in subentity_types:
                 if (collection_type, subentity_type) in self._refused_relationships:
                     continue
