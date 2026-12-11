@@ -64,20 +64,7 @@ threatlandscape:
 
 ## Configuration Parameters
 
-| Parameter | Environment Variable | Default | Required | Description |
-|---|---|---|---|---|
-| `opencti.url` | `OPENCTI_URL` | — | Yes | OpenCTI platform URL |
-| `opencti.token` | `OPENCTI_TOKEN` | — | Yes | OpenCTI API token |
-| `connector.id` | `CONNECTOR_ID` | — | Yes | Unique UUIDv4 for this connector instance |
-| `connector.name` | `CONNECTOR_NAME` | `Threat Landscape` | No | Display name in OpenCTI |
-| `connector.scope` | `CONNECTOR_SCOPE` | — | Yes | STIX object types to import |
-| `connector.log_level` | `CONNECTOR_LOG_LEVEL` | `info` | No | Log verbosity: `debug`, `info`, `warning`, `error` |
-| `connector.duration_period` | `CONNECTOR_DURATION_PERIOD` | `PT1H` | No | ISO 8601 interval between runs |
-| `threatlandscape.api_base_url` | `THREATLANDSCAPE_API_BASE_URL` | `https://api.threatlandscape.io/rest/v1` | No | API base URL |
-| `threatlandscape.api_key` | `THREATLANDSCAPE_API_KEY` | — | Yes | Threat Landscape API key |
-| `threatlandscape.import_since` | `THREATLANDSCAPE_IMPORT_SINCE` | `P30D` | No | Lookback window for the first run (ISO 8601 duration) |
-| `threatlandscape.feed` | `THREATLANDSCAPE_FEED` | — | Yes | `intelligence` (both sources), `intelligence-osint`, `intelligence-darknet`, or `ioc` |
-| `threatlandscape.page_size` | `THREATLANDSCAPE_PAGE_SIZE` | `100` | No | Bundles fetched per API request (1–1000) |
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
 ## Installation
 
