@@ -1,5 +1,6 @@
 import mimetypes
 import sys
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 from flashpoint_client import FlashpointClient, FlashpointClientError
@@ -173,6 +174,21 @@ class FlashpointConnector:
         message = "End of import of communities search"
         self.helper.api.work.to_processed(work_id, message)
 
+    def _initiate_indicators_work(self, now: datetime) -> str:
+        """Initiate the OpenCTI work of an indicators run."""
+        friendly_name = "Flashpoint Indicators run @ " + now.isoformat(
+            timespec="seconds"
+        )
+        return self.helper.api.work.initiate_work(self.helper.connect_id, friendly_name)
+
+    @staticmethod
+    def _format_skipped_indicators(skipped_indicators: Counter[str]) -> str:
+        """Format the skipped indicators counts for the work message."""
+        counts = ", ".join(
+            f"{reason}={count}" for reason, count in sorted(skipped_indicators.items())
+        )
+        return " - indicators skipped by filters: " + counts
+
     def _import_indicators(self, start_date: datetime) -> None:
         """
         :return:
@@ -233,13 +249,7 @@ class FlashpointConnector:
                     if len(page_main_indicators) > 0:
                         # Initiate work on first actual bundle to send
                         if work_id is None:
-                            friendly_name = (
-                                "Flashpoint Indicators run @ "
-                                + now.isoformat(timespec="seconds")
-                            )
-                            work_id = self.helper.api.work.initiate_work(
-                                self.helper.connect_id, friendly_name
-                            )
+                            work_id = self._initiate_indicators_work(now)
 
                         converter = self.indicator_converter_to_stix
                         page_seen_ids: set[str] = set()
@@ -303,6 +313,11 @@ class FlashpointConnector:
                 + current_state.get("indicators_last_modified", "N/A")
                 + ")"
             )
+            if skipped_indicators:
+                message += self._format_skipped_indicators(skipped_indicators)
+                # Report the counts in OpenCTI even when no bundle was sent
+                if work_id is None:
+                    work_id = self._initiate_indicators_work(now)
             self.helper.connector_logger.info(message)
             if work_id is not None:
                 self.helper.api.work.to_processed(work_id, message)

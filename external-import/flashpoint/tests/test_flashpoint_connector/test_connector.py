@@ -409,9 +409,81 @@ def test_import_indicators_advances_cursor_on_fully_filtered_page():
 
     connector._import_indicators(datetime(2026, 1, 1, tzinfo=timezone.utc))
 
-    helper.api.work.initiate_work.assert_not_called()
     final_state = helper.set_state.call_args_list[-1][0][0]
     assert final_state["indicators_last_modified"] == "2026-03-06T12:00:00+00:00"
+
+
+def test_import_indicators_reports_skipped_indicators_in_work_message():
+    helper = _build_helper()
+    connector = _build_connector(helper=helper)
+
+    indicator_obj = Mock(id="indicator--1")
+    indicator_obj.to_stix2_object.return_value = {"id": "indicator--1"}
+    converter_mock = _build_indicator_converter_mock()
+    converter_mock.marking = Mock(id="m-1")
+    converter_mock.author = Mock(id="a-1")
+    converter_mock.convert_indicator_to_stix.side_effect = [[], [], [indicator_obj]]
+    converter_mock.pop_skipped_indicators.return_value = Counter(
+        {"no_verdict": 1, "excluded_type": 1}
+    )
+    connector.indicator_converter_to_stix = converter_mock
+
+    page = [
+        {"type": "ipv4", "modified_at": "2026-03-06T11:00:00+00:00"},
+        {"type": "domain", "modified_at": "2026-03-06T11:30:00+00:00"},
+        {"type": "domain", "modified_at": "2026-03-06T12:00:00+00:00"},
+    ]
+    connector.client.iter_indicators_pages.return_value = [page]
+
+    connector._import_indicators(datetime(2026, 1, 1, tzinfo=timezone.utc))
+
+    helper.api.work.initiate_work.assert_called_once()
+    work_message = helper.api.work.to_processed.call_args[0][1]
+    assert "1 indicators have been processed" in work_message
+    assert work_message.endswith(
+        " - indicators skipped by filters: excluded_type=1, no_verdict=1"
+    )
+
+
+def test_import_indicators_reports_skipped_indicators_when_nothing_is_sent():
+    helper = _build_helper()
+    connector = _build_connector(helper=helper)
+
+    converter_mock = _build_indicator_converter_mock()
+    converter_mock.convert_indicator_to_stix.return_value = []
+    converter_mock.pop_skipped_indicators.return_value = Counter({"excluded_type": 1})
+    connector.indicator_converter_to_stix = converter_mock
+
+    page = [{"type": "ipv4", "modified_at": "2026-03-06T12:00:00+00:00"}]
+    connector.client.iter_indicators_pages.return_value = [page]
+
+    connector._import_indicators(datetime(2026, 1, 1, tzinfo=timezone.utc))
+
+    helper.send_stix2_bundle.assert_not_called()
+    helper.api.work.initiate_work.assert_called_once()
+    work_message = helper.api.work.to_processed.call_args[0][1]
+    assert work_message.endswith(" - indicators skipped by filters: excluded_type=1")
+
+
+def test_import_indicators_without_skipped_indicators_keeps_work_message():
+    helper = _build_helper()
+    connector = _build_connector(helper=helper)
+
+    indicator_obj = Mock(id="indicator--1")
+    indicator_obj.to_stix2_object.return_value = {"id": "indicator--1"}
+    converter_mock = _build_indicator_converter_mock()
+    converter_mock.marking = Mock(id="m-1")
+    converter_mock.author = Mock(id="a-1")
+    converter_mock.convert_indicator_to_stix.return_value = [indicator_obj]
+    connector.indicator_converter_to_stix = converter_mock
+
+    page = [{"type": "domain", "modified_at": "2026-03-06T12:00:00+00:00"}]
+    connector.client.iter_indicators_pages.return_value = [page]
+
+    connector._import_indicators(datetime(2026, 1, 1, tzinfo=timezone.utc))
+
+    work_message = helper.api.work.to_processed.call_args[0][1]
+    assert "skipped by filters" not in work_message
 
 
 # --- _import_alerts ---
