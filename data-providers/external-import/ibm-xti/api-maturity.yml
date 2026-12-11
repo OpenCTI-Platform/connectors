@@ -1,0 +1,111 @@
+schema_version: 1
+connector:
+  name: ibm-xti
+  path: external-import/ibm-xti
+  data_source: IBM X-Force Premier Threat Intelligence (XTI) TAXII 2.1 server
+datasource_hint: data-providers/external-import/ibm-xti/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: bundle
+    main_artefact: bundle
+    stream_signal: "One pipeline: every readable TAXII collection (or IBM_XTI_TAXII_COLLECTIONS subset) is paged the same way, STIX objects forwarded as they are, src/external_import_connector/client_api.py:114-118"
+    enabled_by: IBM_XTI_TAXII_COLLECTIONS
+    extract_endpoints:
+      - method: GET
+        url: "{api_root}/collections/{collection_id}/objects/?added_after=...&limit=50&next=..."
+        role: listing
+        ref: "src/external_import_connector/client_api.py:114-118"
+    enrich_endpoints:
+      - method: GET
+        url: "{IBM_XTI_TAXII_SERVER_URL}"
+        purpose: TAXII discovery, default API root
+        ref: "src/external_import_connector/client_api.py:42"
+      - method: GET
+        url: "{api_root}/collections/"
+        purpose: list readable collections, read alias and custom property type
+        ref: "src/external_import_connector/client_api.py:43-45"
+    record_mutability: mutable
+    mutability_evidence:
+      - "Objects carry a modified field, read to compute the next added_after, src/external_import_connector/client_api.py:139"
+      - "Reports, indicators and vulnerabilities are revised by the vendor (TAXII 2.1 versioning: new versions share the id), https://docs.oasis-open.org/cti/taxii/v2.1/taxii-v2.1.html"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/external_import_connector/client_api.py:114-118"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        TAXII added_after is passed per collection (client_api.py:117) and filters on date_added,
+        which moves when a new version of an object is added, so it is complete on mutable
+        records. The listing returns full STIX objects: level 2. No lookup by id and no ids-only
+        listing is called. The saved cursor is the max "modified" of primary objects rather than
+        the server's date_added (client_api.py:137-153), a qualifier that can cause misses or
+        re-reads. The vulnerability collection starts at now minus 2 years on the first run
+        (connector.py:90-96), a first-run scope choice.
+    available:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://docs.oasis-open.org/cti/taxii/v2.1/taxii-v2.1.html"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "https://docs.oasis-open.org/cti/taxii/v2.1/taxii-v2.1.html"
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "https://docs.oasis-open.org/cti/taxii/v2.1/taxii-v2.1.html"
+      filter_complete: true
+      confidence: low
+      rationale: |
+        The TAXII 2.1 standard defines GET collections/{id}/manifest/ (ids, date_added, versions,
+        with added_after) and GET collections/{id}/objects/{object_id}/. Only the standard was
+        used; no IBM-specific documentation was found, and support of the manifest endpoint by the
+        XTI server is not confirmed. The protocol page was not fetched.
+    gap: |
+      List ids with the TAXII manifest endpoint and added_after, then fetch each object by id
+      (library methods Collection.get_manifest and get_object), if the XTI server supports them.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: true
+      change_detection: null
+      result_cap: "50 objects per page requested (client_api.py:116), TAXII next token for further pages"
+      max_lookback: unknown
+
+documentation:
+  - url: https://docs.oasis-open.org/cti/taxii/v2.1/taxii-v2.1.html
+    found_in: "datasource.yml notes (TAXII 2.1 standard); not fetched"
+    reachable: not_checked
+    access: public
+    is_api_documentation: true
+  - url: https://exchange.xforce.ibmcloud.com/
+    found_in: "README.md:203"
+    reachable: not_checked
+    access: unknown
+    is_api_documentation: false
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: [bundle]
+
+open_questions:
+  - Does the XTI TAXII server expose the manifest endpoint and get-object-by-id on its collections?
+  - Does the server return X-TAXII-Date-Added-Last, so the cursor could follow date_added instead of the modified field?
+  - Is there a maximum lookback or result cap on the XTI TAXII server?

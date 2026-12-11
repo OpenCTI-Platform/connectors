@@ -1,0 +1,86 @@
+schema_version: 1
+connector:
+  name: proofpoint-et-reputation
+  path: external-import/proofpoint-et-reputation
+  data_source: Proofpoint Emerging Threats (ET) Intelligence Rep List
+datasource_hint: data-providers/external-import/proofpoint-et-reputation/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: reputation-list
+    main_artefact: indicator
+    stream_signal: "Single pipeline downloading the IP and domain reputation lists in full, src/connector/connector.py:129-163"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "https://rules.emergingthreatspro.com/{PROOFPOINT_ET_REPUTATION_API_TOKEN}/reputation/iprepdata.json"
+        role: file_download
+        ref: "src/connector/services/client_api.py:67-70"
+      - method: GET
+        url: "https://rules.emergingthreatspro.com/{PROOFPOINT_ET_REPUTATION_API_TOKEN}/reputation/domainrepdata.json"
+        role: file_download
+        ref: "src/connector/services/client_api.py:67-70"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "Reputation scores per category are re-evaluated by the vendor; the lists are updated hourly (__metadata__/connector_manifest.json:4, README.md:44)"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Two JSON files holding the whole current list are downloaded in full on
+        every run (src/connector/services/client_api.py:93-98,
+        src/connector/connector.py:129-163). No filter, no paging, no per-entry
+        lookup. No conditional request is sent.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public API documentation found: the technical brief PDF is
+        unreadable (encrypted) and the portal is behind a login. Available is
+        set equal to used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: none
+      max_lookback: none
+
+documentation:
+  - url: https://www.proofpoint.com/sites/default/files/technical-briefs/pfpt-us-tb-emerging-threats-intellience-replist.pdf
+    found_in: "README.md:49"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: https://etadmin.proofpoint.com/iqrisk-list
+    found_in: "README.md:196"
+    reachable: not_checked
+    access: login
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Does rules.emergingthreatspro.com send ETag or Last-Modified headers on the list files?
+  - Does the vendor offer a delta or per-entry API for the reputation lists (documentation not readable)?
+  - Is the list file rewritten in full hourly, and are removed entries signalled?

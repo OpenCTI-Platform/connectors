@@ -1,0 +1,93 @@
+{
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.1",
+  "cveMetadata": {
+    "cveId": "CVE-2025-0001",
+    "state": "PUBLISHED",
+    "assignerOrgId": "11111111-2222-4333-8444-555555555555",
+    "assignerShortName": "example",
+    "serial": 1,
+    "dateReserved": "2025-01-01T08:00:00.000Z",
+    "datePublished": "2025-01-10T09:00:00.000Z",
+    "dateUpdated": "2025-02-01T10:00:00.000Z"
+  },
+  "containers": {
+    "cna": {
+      "providerMetadata": {"orgId": "11111111-2222-4333-8444-555555555555", "shortName": "example", "dateUpdated": "2025-01-10T09:00:00.000Z"},
+      "title": "Buffer overflow in Widget",
+      "dateAssigned": "2025-01-02T08:00:00.000Z",
+      "datePublic": "2025-01-09T08:00:00.000Z",
+      "descriptions": [
+        {"lang": "fr", "value": "Un depassement de tampon."},
+        {"lang": "en", "value": "A buffer overflow in Widget allows code execution.", "supportingMedia": [{"type": "text/html", "base64": false, "value": "<p>A buffer overflow</p>"}]}
+      ],
+      "affected": [
+        {
+          "vendor": "Acme",
+          "product": "Widget",
+          "defaultStatus": "unaffected",
+          "versions": [
+            {"version": "1.0", "status": "affected", "lessThan": "1.4", "versionType": "semver"},
+            {"version": "2.0", "status": "affected", "changes": [{"at": "2.3", "status": "unaffected"}]},
+            {"version": "3.0", "status": "unaffected"}
+          ],
+          "platforms": ["Linux"],
+          "modules": ["core"],
+          "programFiles": ["core.c"],
+          "programRoutines": [{"name": "parse"}],
+          "collectionURL": "https://example.com/pkg",
+          "packageURL": "pkg:generic/widget",
+          "repo": "https://example.com/repo.git"
+        },
+        {
+          "vendor": "Acme",
+          "product": "Gadget",
+          "cpes": ["cpe:2.3:a:acme:gadget:5.1:beta1:*:*:*:*:*:*", "cpe:2.3:a:acme:gadget:5.2:*:*:*:*:*:*:*"]
+        },
+        {
+          "packageName": "libfoo",
+          "versions": [{"version": "0.9", "status": "affected", "lessThanOrEqual": "0.9.5"}]
+        }
+      ],
+      "cpeApplicability": [{"operator": "OR", "negate": false, "nodes": [{"operator": "OR", "negate": false, "cpeMatch": [{"vulnerable": true, "criteria": "cpe:2.3:a:acme:widget:*:*:*:*:*:*:*:*", "matchCriteriaId": "A-1", "versionStartIncluding": "1.0", "versionEndExcluding": "1.4"}]}]}],
+      "problemTypes": [
+        {"descriptions": [
+          {"lang": "en", "type": "CWE", "cweId": "CWE-120", "description": "CWE-120 Buffer Copy without Checking Size of Input", "references": [{"url": "https://cwe.mitre.org/data/definitions/120.html"}]},
+          {"lang": "en", "description": "CWE-787: Out-of-bounds Write"},
+          {"lang": "en", "description": "Memory corruption"}
+        ]}
+      ],
+      "references": [
+        {"url": "https://example.com/advisory", "name": "ACME-2025-01", "tags": ["vendor-advisory"]},
+        {"url": "https://example.com/patch", "tags": ["patch", "x_refsource_MISC"]},
+        {"url": "https://example.com/blog"},
+        {"name": "no url"}
+      ],
+      "impacts": [{"capecId": "CAPEC-100", "descriptions": [{"lang": "en", "value": "Overflow"}]}],
+      "metrics": [
+        {"format": "CVSS", "scenarios": [{"lang": "en", "value": "Default"}],
+         "cvssV3_1": {"version": "3.1", "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", "baseScore": 9.8, "baseSeverity": "CRITICAL", "attackVector": "NETWORK", "attackComplexity": "LOW", "privilegesRequired": "NONE", "userInteraction": "NONE", "scope": "UNCHANGED", "confidentialityImpact": "HIGH", "integrityImpact": "HIGH", "availabilityImpact": "HIGH", "exploitCodeMaturity": "FUNCTIONAL", "remediationLevel": "OFFICIAL_FIX", "reportConfidence": "CONFIRMED", "temporalScore": 9.1, "temporalSeverity": "CRITICAL", "confidentialityRequirement": "HIGH", "integrityRequirement": "HIGH", "availabilityRequirement": "HIGH", "modifiedAttackVector": "NETWORK", "modifiedAttackComplexity": "LOW", "modifiedPrivilegesRequired": "NONE", "modifiedUserInteraction": "NONE", "modifiedScope": "UNCHANGED", "modifiedConfidentialityImpact": "HIGH", "modifiedIntegrityImpact": "HIGH", "modifiedAvailabilityImpact": "HIGH", "environmentalScore": 9.8, "environmentalSeverity": "CRITICAL"}},
+        {"format": "CVSS",
+         "cvssV4_0": {"version": "4.0", "vectorString": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N", "baseScore": 9.3, "baseSeverity": "CRITICAL", "attackVector": "NETWORK", "attackComplexity": "LOW", "attackRequirements": "NONE", "privilegesRequired": "NONE", "userInteraction": "NONE", "vulnConfidentialityImpact": "HIGH", "vulnIntegrityImpact": "HIGH", "vulnAvailabilityImpact": "HIGH", "subConfidentialityImpact": "NONE", "subIntegrityImpact": "NONE", "subAvailabilityImpact": "NONE", "exploitMaturity": "ATTACKED", "confidentialityRequirement": "HIGH", "integrityRequirement": "HIGH", "availabilityRequirement": "HIGH", "modifiedAttackVector": "NETWORK", "modifiedAttackComplexity": "LOW", "modifiedAttackRequirements": "NONE", "modifiedPrivilegesRequired": "NONE", "modifiedUserInteraction": "NONE", "modifiedVulnConfidentialityImpact": "HIGH", "modifiedVulnIntegrityImpact": "HIGH", "modifiedVulnAvailabilityImpact": "HIGH", "modifiedSubConfidentialityImpact": "NONE", "modifiedSubIntegrityImpact": "NONE", "modifiedSubAvailabilityImpact": "NONE", "Safety": "NOT_DEFINED", "Automatable": "YES", "Recovery": "USER", "valueDensity": "CONCENTRATED", "vulnerabilityResponseEffort": "MODERATE", "providerUrgency": "RED"}},
+        {"format": "CVSS", "cvssV2_0": {"version": "2.0", "vectorString": "AV:N/AC:L/Au:N/C:C/I:C/A:C", "baseScore": 10.0, "accessVector": "NETWORK", "accessComplexity": "LOW", "authentication": "NONE", "confidentialityImpact": "COMPLETE", "integrityImpact": "COMPLETE", "availabilityImpact": "COMPLETE", "exploitability": "HIGH", "remediationLevel": "OFFICIAL_FIX", "reportConfidence": "CONFIRMED", "temporalScore": 8.7, "collateralDamagePotential": "LOW", "targetDistribution": "HIGH", "confidentialityRequirement": "HIGH", "integrityRequirement": "HIGH", "availabilityRequirement": "HIGH", "environmentalScore": 8.0}},
+        {"format": "other", "other": {"type": "kev", "content": {"dateAdded": "2025-02-01"}}}
+      ],
+      "workarounds": [{"lang": "en", "value": "Disable the parser."}],
+      "solutions": [{"lang": "en", "value": "Upgrade to 1.4."}, {"lang": "en", "value": ""}],
+      "exploits": [{"lang": "en", "value": "Public proof of concept."}],
+      "configurations": [{"lang": "en", "value": "Only when TLS is off."}],
+      "timeline": [{"time": "2025-01-05T00:00:00.000Z", "lang": "en", "value": "Reported"}],
+      "credits": [{"lang": "en", "value": "Jane Doe", "type": "finder", "user": "11111111-2222-4333-8444-555555555556"}],
+      "source": {"discovery": "EXTERNAL"},
+      "tags": ["x_open-source"],
+      "taxonomyMappings": [{"taxonomyName": "ATTACK", "taxonomyVersion": "1", "taxonomyRelations": [{"taxonomyId": "T1190", "relationshipName": "implies", "relationshipValue": "Exploit Public-Facing Application"}]}],
+      "rejectedReasons": [{"lang": "en", "value": "n/a"}],
+      "replacedBy": ["CVE-2025-0002"]
+    },
+    "adp": [
+      {"providerMetadata": {"orgId": "99999999-2222-4333-8444-555555555555", "shortName": "CISA-ADP", "dateUpdated": "2025-02-01T10:00:00.000Z"},
+       "title": "CISA ADP Vulnrichment",
+       "metrics": [{"other": {"type": "ssvc", "content": {"id": "CVE-2025-0001"}}}]}
+    ]
+  }
+}

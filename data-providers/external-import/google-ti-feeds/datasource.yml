@@ -1,0 +1,883 @@
+schema_version: 4
+connector:
+  name: google-ti-feeds
+  path: external-import/google-ti-feeds
+  data_source: Google Threat Intelligence (GTI / VirusTotal API v3)
+  provider_class: GoogleTiFeedsStixDataProvider
+  summary: >-
+    Imports GTI "collections" (reports, threat actors, campaigns, malware families,
+    vulnerabilities, software toolkits) modified since the last run, with their related
+    sub-entities (other collections, attack techniques, domains, files, URLs, IPs) and
+    optionally the report PDF, plus hourly Steady-State IOC delta packages (file, ip, url,
+    domain) turned into indicators linked to malware, intrusion sets, tools and attack patterns.
+
+manifest:
+  title: Google Threat Intelligence (GTI)
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Vulnerability & Exploit Awareness, Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: report
+      as_stated: reports
+    - type: location
+      as_stated: locations
+    - type: identity
+      as_stated: sectors
+    - type: malware
+      as_stated: malware
+    - type: intrusion-set
+      as_stated: intrusion sets
+    - type: attack-pattern
+      as_stated: attack patterns
+    - type: vulnerability
+      as_stated: vulnerabilities
+    - type: indicator
+      as_stated: raw IOCs
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, partitioned_files]
+  lookup_by_id: defined_not_used
+  lookup_by_id_reference: "connector/src/custom/configs/report/fetcher_config_report.py:30"
+  refresh: |
+    Only for the IOC delta stream (endpoint 5, partitioned_files): one package per hour
+    and per IOC type, whose name (YYYYMMDDHH) is computed by the connector
+    (connector/src/custom/orchestrators/indicator/orchestrator_indicator.py:93-110). Each
+    hour is fetched once, then indicator_last_run_datetime moves forward even if the
+    package failed or was empty (orchestrator_indicator.py:105-108,157-166). No ETag,
+    Last-Modified or hash check. The current, still-open hour is fetched too (loop runs
+    while current_dt < now, orchestrator_indicator.py:94) and never revisited.
+    Package size unknown (tar.bz2 of NDJSON, read fully in memory,
+    connector/src/custom/client_api/indicator/client_api_indicator.py:97-106).
+    The collection streams (endpoint 1) are incremental listings: no full re-download.
+  rationale: |
+    The main data comes from GET {GTI_API_URL}/collections with a server-side filter
+    "collection_type:<type> last_modification_date:<start>+", ordered by
+    last_modification_date+ and paged by meta.cursor
+    (connector/src/custom/client_api/client_api_base.py:134-183,339-407), returning full
+    collection records: incremental_listing. Six streams (report, threat-actor, campaign,
+    malware-family, vulnerability, software-toolkit) use it, each with its own watermark.
+    The IOC stream downloads one computed hourly package per IOC type
+    (connector/src/custom/configs/indicator/fetcher_config_indicator.py:12,
+    orchestrator_indicator.py:95): partitioned_files.
+    Endpoints 2 (related objects of one collection), 3 and 4 (report PDF) enrich an
+    element already polled: auxiliary.
+    A per-id route GET {GTI_API_URL}/collections/{entity_id} is configured for every
+    collection type (fetcher_config_report.py:30, fetcher_config_threat_actor.py:18,
+    fetcher_config_campaign.py:30, fetcher_config_malware.py:18,
+    fetcher_config_vulnerability.py:18, fetcher_config_software_toolkit.py:30), as are
+    /domains/{id}, /files/{id}, /urls/{id}, /ip_addresses/{id}, /attack_techniques/{id}
+    (connector/src/custom/configs/fetcher_config_common.py:38-111), but the only
+    create_fetcher_by_name calls are for the listings, "relationships", "ioc_deltas" and,
+    in client_api_shared.py:133, only to read the response_model of a sub-entity type:
+    none of these per-id routes is ever called.
+
+client:
+  library: aiohttp
+  library_version: "~=3.14.1 (pyproject.toml:22)"
+  wrapper: "connector/src/utils/api_engine/api_client.py:23"
+  retries: |
+    RetryRequestStrategy with max_retries=5 and backoff=2 s doubled after each attempt
+    (connector/src/custom/client_api/client_api.py:303-311,
+    connector/src/utils/api_engine/retry_request_strategy.py:254-295). HTTP errors below
+    500 (429 included) are not retried (retry_request_strategy.py:441); network errors stop
+    after 3 consecutive failures (retry_request_strategy.py:257,389-396). A circuit breaker
+    opens after 5 failures and waits 60 s (client_api.py:297, retry_request_strategy.py:463-477).
+    The PDF download from the signed URL (endpoint 4) has no retry
+    (connector/src/custom/client_api/report/client_api_report.py:205-219).
+  timeouts: |
+    aiohttp ClientTimeout(total=...): default 120 s (client_api.py:296,
+    connector/src/utils/api_engine/aio_http_client.py:115); 60 s for every JSON fetcher
+    (connector/src/custom/configs/report/fetcher_config_report.py:24,
+    connector/src/custom/configs/fetcher_config_common.py:56); 120 s for IOC delta packages
+    (connector/src/custom/configs/indicator/fetcher_config_indicator.py:19) and for the PDF
+    download (client_api_report.py:206).
+  rate_limiting: |
+    Client-side limiter of 600 requests per 60 s, keyed api-<uuid4> per ClientAPI instance
+    (client_api.py:298-302, retry_request_strategy.py:85-106). Every orchestrator builds its
+    own ClientAPI (connector/src/custom/orchestrators/base_orchestrator.py:43), so the
+    effective rate is up to 600 req/min per enabled import type. No handling of server-side
+    429 / quota headers.
+  proxy: "environment variables only: aiohttp ClientSession(trust_env=True), aio_http_client.py:127 and client_api_report.py:205-206"
+  ssl_verification: "aiohttp default (verified), not configurable, aio_http_client.py:127"
+  references:
+    - "connector/src/utils/api_engine/aio_http_client.py:127"
+    - "connector/src/utils/api_engine/retry_request_strategy.py:254"
+    - "connector/src/utils/api_engine/api_client.py:23"
+    - "connector/src/utils/fetchers/generic_fetcher.py:475"
+    - "connector/src/custom/client_api/client_api.py:294"
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    Header "X-Apikey" with GTI_API_KEY on every API call, plus "accept: application/json"
+    and "x-tool: opencti" (connector/src/custom/client_api/client_api.py:262-266;
+    download_report sends X-Apikey and accept only, client_api_report.py:172-175). The IOC
+    delta fetcher overrides accept with application/octet-stream
+    (fetcher_config_indicator.py:18). The PDF itself is downloaded from the URL returned
+    by the API, without the API key (client_api_report.py:208).
+  secret_settings: [GTI_API_KEY]
+  references:
+    - "connector/src/custom/configs/gti_config_common.py:261"
+    - "connector/src/custom/client_api/client_api.py:262"
+    - "connector/src/custom/client_api/report/client_api_report.py:172"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: |
+    Google Threat Intelligence license. Reports need a Google TI Enterprise or Enterprise
+    Plus license (README.md:16, vendor reports page); threat actors and campaigns need
+    Enterprise or Enterprise Plus too (vendor list-collections page). The license tier
+    needed for malware families, vulnerabilities, software toolkits and the IOC delta
+    feed is not stated.
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:14"
+    - source: readme
+      statement: "This connector requires a Google Threat Intel API key ... obtained by signing up for the Google Threat Intel service. Reports are only available to users with the Google Threat Intelligence (Google TI) Enterprise or Enterprise Plus licenses."
+      reference: "README.md:15-16"
+    - source: readme
+      statement: "Important API quota limitations: retrieving large volumes may trigger Google TI API quota limitations (no tier detail)."
+      reference: "README.md:639-647"
+    - source: settings
+      statement: "GTI_API_KEY is mandatory (SecretStr, min_length=1); no edition / plan / quota setting."
+      reference: "connector/src/custom/configs/gti_config_common.py:261"
+    - source: vendor_page
+      statement: "Threat Actors, Campaigns, Country Profiles and Industry Profiles are only available to users with the Google TI Enterprise or Enterprise Plus licenses; no statement on a free tier."
+      reference: https://gtidocs.virustotal.com/reference/list-collections
+    - source: vendor_page
+      statement: "Reports & Analysis are only available to users with the Google TI Enterprise (and Enterprise Plus) licenses; no terms of use for the data stated."
+      reference: https://gtidocs.virustotal.com/reference/reports
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest (Commercial), the README (API key from a Google Threat Intel sign-up,
+    reports restricted to Enterprise / Enterprise Plus) and the vendor documentation
+    (reports, threat actors, campaigns restricted to Enterprise / Enterprise Plus) agree:
+    the main data of the connector (reports, enabled by default) is available only to
+    paying GTI customers. No free tier is mentioned anywhere in the connector or in the
+    vendor pages consulted. Whether a lower GTI tier (or a free VirusTotal key) could reach
+    the other collection types or the IOC delta feed is not stated: open question.
+
+settings:
+  - name: GTI_API_KEY
+    default: null
+    purpose: API key sent in the X-Apikey header (required)
+    reference: "connector/src/custom/configs/gti_config_common.py:261"
+  - name: GTI_API_URL
+    default: https://www.virustotal.com/api/v3
+    purpose: Base URL of every GTI endpoint
+    reference: "connector/src/custom/configs/gti_config_common.py:265"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT2H
+    purpose: Interval between runs (helper.schedule_iso, connector/src/octi/connector.py:625)
+    reference: "connector/src/octi/configs/connector_config.py:63"
+  - name: GTI_IMPORT_REPORTS
+    default: "true"
+    purpose: Enable the report stream (collection_type report)
+    reference: "connector/src/custom/configs/report/gti_config_report.py:28"
+  - name: GTI_REPORT_IMPORT_START_DATE
+    default: P1D
+    purpose: First-run look-back for the last_modification_date filter of reports
+    reference: "connector/src/custom/configs/report/gti_config_report.py:33"
+  - name: GTI_REPORT_TYPES
+    default: All
+    purpose: "Adds report_type:'<type>' to the filter; one listing per type x origin"
+    reference: "connector/src/custom/configs/report/gti_config_report.py:38"
+  - name: GTI_REPORT_ORIGINS
+    default: google threat intelligence
+    purpose: "Adds origin:'<origin>' to the filter; one listing per type x origin"
+    reference: "connector/src/custom/configs/report/gti_config_report.py:50"
+  - name: GTI_REPORT_EXTRA_FILTERS
+    default: "[]"
+    purpose: Free-form filter terms appended to the listing filter
+    reference: "connector/src/custom/configs/report/gti_config_report.py:57"
+  - name: GTI_REPORT_SUBENTITIES
+    default: malware_families,threat_actors,attack_techniques,vulnerabilities,campaigns,domains,files,urls,ip_addresses,software_toolkits
+    purpose: Relationship types fetched per report (endpoint 2) and inline relationships parameter of endpoint 1
+    reference: "connector/src/custom/configs/report/gti_config_report.py:63"
+  - name: GTI_REPORT_DOWNLOAD_PDF
+    default: "false"
+    purpose: Call download_report (endpoint 3) and fetch the PDF (endpoint 4) for each report
+    reference: "connector/src/custom/configs/report/gti_config_report.py:45"
+  - name: GTI_IMPORT_THREAT_ACTORS
+    default: "false"
+    purpose: Enable the threat-actor stream
+    reference: "connector/src/custom/configs/threat_actor/gti_config_threat_actor.py:25"
+  - name: GTI_THREAT_ACTOR_IMPORT_START_DATE
+    default: P1D
+    purpose: First-run look-back for threat actors
+    reference: "connector/src/custom/configs/threat_actor/gti_config_threat_actor.py:30"
+  - name: GTI_THREAT_ACTOR_ORIGINS
+    default: google threat intelligence
+    purpose: Origin filter for threat actors
+    reference: "connector/src/custom/configs/threat_actor/gti_config_threat_actor.py:35"
+  - name: GTI_THREAT_ACTOR_EXTRA_FILTERS
+    default: "[]"
+    purpose: Extra filter terms for threat actors
+    reference: "connector/src/custom/configs/threat_actor/gti_config_threat_actor.py:47"
+  - name: GTI_THREAT_ACTOR_SUBENTITIES
+    default: malware_families,attack_techniques,vulnerabilities,software_toolkits
+    purpose: Relationship types fetched per threat actor
+    reference: "connector/src/custom/configs/threat_actor/gti_config_threat_actor.py:53"
+  - name: GTI_ENABLE_THREAT_ACTOR_ALIASES
+    default: "false"
+    purpose: Conversion only (aliases on intrusion sets); no effect on calls
+    reference: "connector/src/custom/configs/threat_actor/gti_config_threat_actor.py:42"
+  - name: GTI_IMPORT_CAMPAIGNS
+    default: "false"
+    purpose: Enable the campaign stream
+    reference: "connector/src/custom/configs/campaign/gti_config_campaign.py:25"
+  - name: GTI_CAMPAIGN_IMPORT_START_DATE
+    default: P1D
+    purpose: First-run look-back for campaigns
+    reference: "connector/src/custom/configs/campaign/gti_config_campaign.py:30"
+  - name: GTI_CAMPAIGN_ORIGINS
+    default: google threat intelligence
+    purpose: Origin filter for campaigns
+    reference: "connector/src/custom/configs/campaign/gti_config_campaign.py:35"
+  - name: GTI_CAMPAIGN_EXTRA_FILTERS
+    default: "[]"
+    purpose: Extra filter terms for campaigns
+    reference: "connector/src/custom/configs/campaign/gti_config_campaign.py:42"
+  - name: GTI_CAMPAIGN_SUBENTITIES
+    default: malware_families,attack_techniques,vulnerabilities,threat_actors,software_toolkits
+    purpose: Relationship types fetched per campaign
+    reference: "connector/src/custom/configs/campaign/gti_config_campaign.py:48"
+  - name: GTI_IMPORT_MALWARE_FAMILIES
+    default: "false"
+    purpose: Enable the malware-family stream
+    reference: "connector/src/custom/configs/malware/gti_config_malware.py:25"
+  - name: GTI_MALWARE_FAMILY_IMPORT_START_DATE
+    default: P1D
+    purpose: First-run look-back for malware families
+    reference: "connector/src/custom/configs/malware/gti_config_malware.py:30"
+  - name: GTI_MALWARE_FAMILY_ORIGINS
+    default: google threat intelligence
+    purpose: Origin filter for malware families
+    reference: "connector/src/custom/configs/malware/gti_config_malware.py:35"
+  - name: GTI_MALWARE_FAMILY_EXTRA_FILTERS
+    default: "[]"
+    purpose: Extra filter terms for malware families
+    reference: "connector/src/custom/configs/malware/gti_config_malware.py:47"
+  - name: GTI_MALWARE_FAMILY_SUBENTITIES
+    default: threat_actors,attack_techniques,vulnerabilities
+    purpose: Relationship types fetched per malware family
+    reference: "connector/src/custom/configs/malware/gti_config_malware.py:53"
+  - name: GTI_ENABLE_MALWARE_ALIASES
+    default: "false"
+    purpose: Conversion only (aliases on malware); no effect on calls
+    reference: "connector/src/custom/configs/malware/gti_config_malware.py:42"
+  - name: GTI_IMPORT_VULNERABILITIES
+    default: "false"
+    purpose: Enable the vulnerability stream
+    reference: "connector/src/custom/configs/vulnerability/gti_config_vulnerability.py:25"
+  - name: GTI_VULNERABILITY_IMPORT_START_DATE
+    default: P1D
+    purpose: First-run look-back for vulnerabilities
+    reference: "connector/src/custom/configs/vulnerability/gti_config_vulnerability.py:30"
+  - name: GTI_VULNERABILITY_GET_RELATED_SOFTWARES
+    default: "false"
+    purpose: Conversion only (software objects built from CPE data of the listing item); no extra call
+    reference: "connector/src/custom/configs/vulnerability/gti_config_vulnerability.py:35"
+  - name: GTI_VULNERABILITY_ORIGINS
+    default: google threat intelligence
+    purpose: Origin filter for vulnerabilities
+    reference: "connector/src/custom/configs/vulnerability/gti_config_vulnerability.py:40"
+  - name: GTI_VULNERABILITY_EXTRA_FILTERS
+    default: "[]"
+    purpose: Extra filter terms for vulnerabilities
+    reference: "connector/src/custom/configs/vulnerability/gti_config_vulnerability.py:47"
+  - name: GTI_VULNERABILITY_SUBENTITIES
+    default: malware_families,attack_techniques,threat_actors
+    purpose: Relationship types fetched per vulnerability
+    reference: "connector/src/custom/configs/vulnerability/gti_config_vulnerability.py:53"
+  - name: GTI_IMPORT_SOFTWARE_TOOLKITS
+    default: "false"
+    purpose: Enable the software-toolkit stream
+    reference: "connector/src/custom/configs/software_toolkit/gti_config_software_toolkit.py:32"
+  - name: GTI_SOFTWARE_TOOLKIT_IMPORT_START_DATE
+    default: P1D
+    purpose: First-run look-back for software toolkits
+    reference: "connector/src/custom/configs/software_toolkit/gti_config_software_toolkit.py:37"
+  - name: GTI_SOFTWARE_TOOLKIT_ORIGINS
+    default: google threat intelligence
+    purpose: Origin filter for software toolkits
+    reference: "connector/src/custom/configs/software_toolkit/gti_config_software_toolkit.py:42"
+  - name: GTI_SOFTWARE_TOOLKIT_EXTRA_FILTERS
+    default: "[]"
+    purpose: Extra filter terms for software toolkits
+    reference: "connector/src/custom/configs/software_toolkit/gti_config_software_toolkit.py:49"
+  - name: GTI_SOFTWARE_TOOLKIT_SUBENTITIES
+    default: malware_families,attack_techniques
+    purpose: Relationship types fetched per software toolkit
+    reference: "connector/src/custom/configs/software_toolkit/gti_config_software_toolkit.py:55"
+  - name: GTI_IMPORT_INDICATORS
+    default: "false"
+    purpose: Enable the IOC delta stream (endpoint 5)
+    reference: "connector/src/custom/configs/indicator/gti_config_indicator.py:26"
+  - name: GTI_INDICATOR_TYPES
+    default: file,ip,url,domain
+    purpose: One IOC delta download per type and per hour (ioc_type query parameter)
+    reference: "connector/src/custom/configs/indicator/gti_config_indicator.py:31"
+  - name: GTI_INDICATOR_IMPORT_START_DATE
+    default: P1D
+    purpose: First-run look-back for hourly packages (must be more than 1 hour)
+    reference: "connector/src/custom/configs/indicator/gti_config_indicator.py:36"
+  - name: GTI_INDICATOR_MIN_SCORE
+    default: "50"
+    purpose: Client-side filter on gti_assessment.threat_score after download; no effect on calls
+    reference: "connector/src/custom/configs/indicator/gti_config_indicator.py:42"
+  - name: GTI_INDICATOR_REQUIRE_MALWARE_FAMILY
+    default: "false"
+    purpose: Client-side filter (indicator kept only if linked to a malware family); no effect on calls
+    reference: "connector/src/custom/configs/indicator/gti_config_indicator.py:51"
+  - name: GTI_INDICATOR_REQUIRE_THREAT_ACTOR
+    default: "false"
+    purpose: Client-side filter (indicator kept only if linked to a threat actor); no effect on calls
+    reference: "connector/src/custom/configs/indicator/gti_config_indicator.py:57"
+  - name: GTI_INDICATOR_SUBENTITIES
+    default: malware_families,threat_actors,software_toolkits
+    purpose: Which relationships embedded in IOC packages are converted; no effect on calls
+    reference: "connector/src/custom/configs/indicator/gti_config_indicator.py:64"
+
+endpoints:
+  count: 5
+  list:
+    - id: 1
+      method: GET
+      url: "{GTI_API_URL}/collections"
+      parameters:
+        - "filter: collection_type:<type> last_modification_date:<start>+ [<type>_type:'<t>'] [origin:'<o>'] [<extra filters>] (client_api_base.py:134-175)"
+        - "limit: 40 (client_api_base.py:179)"
+        - "order: last_modification_date+ (client_api_base.py:180)"
+        - "relationships: associations and/or attack_techniques, derived from the *_SUBENTITIES setting (client_api_base.py:148-183, inline_relationships.py:43-62)"
+        - "cursor: meta.cursor of the previous page (client_api_base.py:403-404)"
+      pagination: cursor_token
+      purpose: |
+        List the collections of one type (report, threat-actor, campaign, malware-family,
+        vulnerability, software-toolkit) modified since the start date. One listing per
+        type x origin combination (client_api_base.py:157-163). Same URL for the 6 types,
+        each with its own fetcher config and response model.
+      access_pattern: incremental_listing
+      called_from:
+        - "connector/src/custom/client_api/client_api_base.py:363"
+        - "connector/src/custom/client_api/report/client_api_report.py:153"
+        - "connector/src/custom/client_api/threat_actor/client_api_threat_actor.py:135"
+        - "connector/src/custom/client_api/campaign/client_api_campaign.py:135"
+        - "connector/src/custom/client_api/malware/client_api_malware.py:135"
+        - "connector/src/custom/client_api/vulnerability/client_api_vulnerability.py:135"
+        - "connector/src/custom/client_api/software_toolkit/client_api_software_toolkit.py:141"
+      response:
+        format: json
+        description: |
+          VirusTotal v3 envelope {data: [...], meta: {count, cursor}, links}. Each data item
+          has id, type, links, attributes (full collection object: name, description,
+          author, analyst_comment, targeted regions / industries, creation_date and
+          last_modification_date in epoch seconds, counters, CVSS / CPE data for
+          vulnerabilities...), context_attributes and, when asked, relationships with up to
+          20 descriptors {type, id} per relationship (inline_relationships.py:3-22).
+          The item is the main entity converted; meta.cursor drives paging, meta.count
+          progress logs; attributes.counters and relationships let the connector skip empty
+          sub-entity calls (base_orchestrator.py:181-216). last_modification_date becomes the
+          STIX modified date stored in state.
+        schema: |
+          {"data": [{"id": "report--...", "type": "collection",
+                     "attributes": {"name": "...", "collection_type": "report",
+                                    "creation_date": 1700000000,
+                                    "last_modification_date": 1700000000,
+                                    "counters": {...}, ...},
+                     "context_attributes": {},
+                     "relationships": {"associations": {"data": [{"type": "collection", "id": "malware--..."}]}}}],
+           "meta": {"count": 123, "cursor": "..."}}
+        existing_model: "connector/src/custom/models/gti/gti_report_model.py:296"
+      data_types:
+        - type: report
+          condition: GTI_IMPORT_REPORTS (collection_type report)
+          built_at: ["connector/src/custom/mappers/gti_reports/gti_report_to_stix_report.py:72"]
+        - type: note
+          condition: "report with attributes.analyst_comment; vulnerability with workarounds / executive summary / analysis (GTI_IMPORT_VULNERABILITIES)"
+          built_at:
+            - "connector/src/custom/mappers/gti_reports/gti_report_to_stix_composite.py:124"
+            - "connector/src/custom/mappers/gti_vulnerabilities/gti_vulnerability_to_stix_note.py:102"
+            - "connector/src/custom/mappers/gti_vulnerabilities/gti_vulnerability_to_stix_note.py:138"
+            - "connector/src/custom/mappers/gti_vulnerabilities/gti_vulnerability_to_stix_note.py:169"
+        - type: identity
+          condition: "report author (attributes.author, fallback 'Google Threat Intelligence') and targeted sectors of reports, threat actors, campaigns, malware families, software toolkits"
+          built_at:
+            - "connector/src/custom/mappers/gti_reports/gti_report_to_stix_identity.py:47"
+            - "connector/src/custom/mappers/gti_reports/gti_report_to_stix_sector.py:86"
+            - "connector/src/custom/mappers/gti_threat_actors/gti_threat_actor_to_stix_identity.py:99"
+            - "connector/src/custom/mappers/gti_campaigns/gti_campaign_to_stix_identity.py:101"
+            - "connector/src/custom/mappers/gti_malwares/gti_malware_family_to_stix_identity.py:99"
+            - "connector/src/custom/mappers/gti_software_toolkits/gti_software_toolkit_to_stix_identity.py:99"
+        - type: location
+          condition: targeted / source countries and regions present in the item
+          built_at:
+            - "connector/src/custom/mappers/gti_reports/gti_report_to_stix_location.py:98"
+            - "connector/src/custom/mappers/gti_reports/gti_report_to_stix_location.py:134"
+            - "connector/src/custom/mappers/gti_threat_actors/gti_threat_actor_to_stix_location.py:114"
+            - "connector/src/custom/mappers/gti_campaigns/gti_campaign_to_stix_location.py:113"
+            - "connector/src/custom/mappers/gti_malwares/gti_malware_family_to_stix_location.py:114"
+            - "connector/src/custom/mappers/gti_software_toolkits/gti_software_toolkit_to_stix_location.py:114"
+        - type: intrusion-set
+          condition: GTI_IMPORT_THREAT_ACTORS (collection_type threat-actor)
+          built_at: ["connector/src/custom/mappers/gti_threat_actors/gti_threat_actor_to_stix_intrusion_set.py:127"]
+        - type: campaign
+          condition: GTI_IMPORT_CAMPAIGNS (collection_type campaign)
+          built_at: ["connector/src/custom/mappers/gti_campaigns/gti_campaign_to_stix_campaign.py:72"]
+        - type: malware
+          condition: GTI_IMPORT_MALWARE_FAMILIES (collection_type malware-family)
+          built_at: ["connector/src/custom/mappers/gti_malwares/gti_malware_family_to_stix_malware.py:116"]
+        - type: vulnerability
+          condition: GTI_IMPORT_VULNERABILITIES (collection_type vulnerability)
+          built_at: ["connector/src/custom/mappers/gti_vulnerabilities/gti_vulnerability_to_stix_vulnerability.py:93"]
+        - type: software
+          condition: GTI_IMPORT_VULNERABILITIES and GTI_VULNERABILITY_GET_RELATED_SOFTWARES
+          built_at: ["connector/src/custom/mappers/gti_vulnerabilities/gti_vulnerability_to_stix_software.py:101"]
+        - type: tool
+          condition: GTI_IMPORT_SOFTWARE_TOOLKITS (collection_type software-toolkit)
+          built_at: ["connector/src/custom/mappers/gti_software_toolkits/gti_software_toolkit_to_stix_tool.py:94"]
+        - type: relationship
+          condition: "targets / originates-from (location, sector) for threat actors, campaigns, malware families, software toolkits; has (software -> vulnerability)"
+          built_at:
+            - "connector/src/custom/mappers/gti_threat_actors/gti_threat_actor_to_stix_composite.py:134"
+            - "connector/src/custom/mappers/gti_campaigns/gti_campaign_to_stix_composite.py:128"
+            - "connector/src/custom/mappers/gti_malwares/gti_malware_family_to_stix_composite.py:131"
+            - "connector/src/custom/mappers/gti_software_toolkits/gti_software_toolkit_to_stix_composite.py:127"
+            - "connector/src/custom/mappers/gti_vulnerabilities/gti_vulnerability_to_stix_composite.py:129"
+    - id: 2
+      method: GET
+      url: "{GTI_API_URL}/collections/{id}/{subentity_type}"
+      parameters:
+        - "subentity_type in path: malware_families, threat_actors, attack_techniques, vulnerabilities, campaigns, domains, files, urls, ip_addresses, software_toolkits (reports allowed for campaigns, gti_config_common.py:87)"
+        - "limit: 40 (client_api_shared.py:51)"
+        - "cursor: meta.cursor of the previous page (client_api_base.py:403-404)"
+        - "entity_id and entity_type also sent as query parameters, because GenericFetcher forwards every endpoint parameter as query (generic_fetcher.py:432,479)"
+      pagination: cursor_token
+      purpose: |
+        Fetch the full related objects of one collection, one paginated call chain per
+        configured sub-entity type not proven empty by counters / inline relationships
+        (orchestrator_report.py:83-89, base_orchestrator.py:181-216).
+      access_pattern: auxiliary
+      called_from:
+        - "connector/src/custom/client_api/client_api_shared.py:55"
+        - "connector/src/custom/orchestrators/report/orchestrator_report.py:83"
+      response:
+        format: json
+        description: |
+          {data: [...], meta: {cursor, count}} where data holds full objects of the related
+          type (collections, attack techniques, domains, files, urls, ip_addresses). Each item
+          is validated into the model of its type when possible, else kept raw
+          (client_api_shared.py:128-165). For attack_techniques only id and attributes.name
+          are kept (base_orchestrator.py:45-86).
+        schema: |
+          {"data": [{"id": "...", "type": "domain", "attributes": {...}}],
+           "meta": {"count": 3, "cursor": null}}
+        existing_model: "connector/src/custom/models/gti/gti_domain_model.py:293"
+      data_types:
+        - type: malware
+          condition: malware_families in *_SUBENTITIES
+          built_at: ["connector/src/custom/mappers/gti_malwares/gti_malware_family_to_stix_malware.py:116"]
+        - type: intrusion-set
+          condition: threat_actors in *_SUBENTITIES
+          built_at: ["connector/src/custom/mappers/gti_threat_actors/gti_threat_actor_to_stix_intrusion_set.py:127"]
+        - type: attack-pattern
+          condition: attack_techniques in *_SUBENTITIES; techniques without a name are skipped (base_orchestrator.py:77-86)
+          built_at: ["connector/src/custom/mappers/gti_attack_techniques/gti_attack_technique_ids_to_stix_attack_patterns.py:112"]
+        - type: vulnerability
+          condition: vulnerabilities in *_SUBENTITIES
+          built_at: ["connector/src/custom/mappers/gti_vulnerabilities/gti_vulnerability_to_stix_vulnerability.py:93"]
+        - type: campaign
+          condition: campaigns in GTI_REPORT_SUBENTITIES
+          built_at: ["connector/src/custom/mappers/gti_campaigns/gti_campaign_to_stix_campaign.py:72"]
+        - type: tool
+          condition: software_toolkits in *_SUBENTITIES
+          built_at: ["connector/src/custom/mappers/gti_software_toolkits/gti_software_toolkit_to_stix_tool.py:94"]
+        - type: location
+          condition: locations of related collections (composite mappers)
+          built_at: ["connector/src/custom/mappers/gti_malwares/gti_malware_family_to_stix_location.py:114"]
+        - type: identity
+          condition: sectors of related collections (composite mappers)
+          built_at: ["connector/src/custom/mappers/gti_malwares/gti_malware_family_to_stix_identity.py:99"]
+        - type: domain-name
+          condition: domains in *_SUBENTITIES (default for reports)
+          built_at: ["connector/src/custom/mappers/gti_iocs/gti_domain_to_stix_domain.py:97"]
+        - type: file
+          condition: files in *_SUBENTITIES (default for reports)
+          built_at: ["connector/src/custom/mappers/gti_iocs/gti_file_to_stix_file.py:118"]
+        - type: url
+          condition: urls in *_SUBENTITIES (default for reports)
+          built_at: ["connector/src/custom/mappers/gti_iocs/gti_url_to_stix_url.py:99"]
+        - type: ipv4-addr
+          condition: ip_addresses in *_SUBENTITIES (default for reports)
+          built_at: ["connector/src/custom/mappers/gti_iocs/gti_ip_to_stix_ip.py:128"]
+        - type: ipv6-addr
+          condition: ip_addresses in *_SUBENTITIES, IPv6 values
+          built_at: ["connector/src/custom/mappers/gti_iocs/gti_ip_to_stix_ip.py:137"]
+        - type: indicator
+          condition: one per domain / file / url / ip sub-entity
+          built_at:
+            - "connector/src/custom/mappers/gti_iocs/gti_domain_to_stix_domain.py:119"
+            - "connector/src/custom/mappers/gti_iocs/gti_file_to_stix_file.py:147"
+            - "connector/src/custom/mappers/gti_iocs/gti_url_to_stix_url.py:126"
+            - "connector/src/custom/mappers/gti_iocs/gti_ip_to_stix_ip.py:170"
+        - type: relationship
+          condition: "based-on indicator -> observable; uses / targets / related-to... between the main collection and its sub-entities (non-report streams; reports link sub-entities through object_refs, converter_config_common.py:314-318)"
+          built_at:
+            - "connector/src/custom/mappers/gti_iocs/gti_domain_to_stix_domain.py:149"
+            - "connector/src/custom/mappers/gti_iocs/gti_file_to_stix_file.py:177"
+            - "connector/src/custom/mappers/gti_iocs/gti_url_to_stix_url.py:156"
+            - "connector/src/custom/mappers/gti_iocs/gti_ip_to_stix_ip.py:202"
+            - "connector/src/custom/mappers/gti_campaigns/gti_campaign_to_stix_composite.py:215"
+            - "connector/src/custom/configs/converter_config_common.py:138"
+    - id: 3
+      method: GET
+      url: "{GTI_API_URL}/collections/{report_id}/download_report"
+      parameters: []
+      pagination: none
+      purpose: Get the URL of the PDF of one report (only when GTI_REPORT_DOWNLOAD_PDF is true)
+      access_pattern: auxiliary
+      called_from:
+        - "connector/src/custom/client_api/report/client_api_report.py:178"
+        - "connector/src/custom/orchestrators/report/orchestrator_report.py:198"
+      response:
+        format: json
+        description: |
+          {"data": "<https URL of the PDF>"}; only data is read and must start with https://
+          (client_api_report.py:184-198).
+        schema: |
+          {"data": "https://..."}
+        existing_model: null
+      data_types: []
+    - id: 4
+      method: GET
+      url: "{data of endpoint 3}"
+      parameters: []
+      pagination: none
+      purpose: Download the report PDF, attached base64-encoded as x_opencti_files on the STIX report
+      access_pattern: auxiliary
+      called_from:
+        - "connector/src/custom/client_api/report/client_api_report.py:208"
+      response:
+        format: binary
+        description: |
+          Raw PDF bytes, read with response.read(); status >= 400 gives None
+          (client_api_report.py:209-219). Attached to the report in
+          orchestrator_report.py:218-233 (no new STIX object).
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 5
+      method: GET
+      url: "{GTI_API_URL}/collections/sync/ioc-deltas/{package_id}"
+      parameters:
+        - "package_id in path: hour formatted YYYYMMDDHH (orchestrator_indicator.py:95); also sent as a query parameter (generic_fetcher.py:432,479)"
+        - "ioc_type: file | ip | url | domain (client_api_indicator.py:47-50)"
+        - "header accept: application/octet-stream (fetcher_config_indicator.py:18)"
+      pagination: date_window
+      purpose: |
+        Download the hourly Steady-State IOC delta package of one IOC type. The connector
+        walks every hour from the start datetime to now, one call per hour and per type
+        (orchestrator_indicator.py:93-110).
+      access_pattern: partitioned_files
+      called_from:
+        - "connector/src/custom/client_api/indicator/client_api_indicator.py:47"
+        - "connector/src/custom/orchestrators/indicator/orchestrator_indicator.py:116"
+      response:
+        format: compressed
+        description: |
+          tar.bz2 archive whose files hold NDJSON, one IOC object per line
+          (client_api_indicator.py:84-140). Each object: id, type (file, ip_address,
+          domain, url), attributes (sha256, md5, sha1, meaningful_name, url,
+          gti_assessment.threat_score.value, creation_date) and relationships
+          (malware_families, campaigns, threat_actors, software_toolkits, attack_techniques,
+          each a list of {type, id, attributes.name}). 404 and 400 are meant to mean
+          "package not available" (client_api_indicator.py:52-70).
+        schema: |
+          {"id": "<sha256|ip|domain|url id>", "type": "file",
+           "attributes": {"sha256": "...", "gti_assessment": {"threat_score": {"value": 80}}},
+           "relationships": {"malware_families": {"data": [{"type": "collection", "id": "malware--...",
+                                                            "attributes": {"name": "..."}}]}}}
+        existing_model: "connector/src/custom/models/gti/gti_ioc_delta_model.py:65"
+      data_types:
+        - type: indicator
+          condition: "GTI_IMPORT_INDICATORS; score >= GTI_INDICATOR_MIN_SCORE and association filters; only emitted when the entry has a relationships object (convert_to_stix_indicator.py:379-382)"
+          built_at:
+            - "connector/src/custom/convert_to_stix/indicator/convert_to_stix_indicator.py:229"
+            - "connector/src/custom/convert_to_stix/indicator/convert_to_stix_indicator.py:282"
+            - "connector/src/custom/convert_to_stix/indicator/convert_to_stix_indicator.py:315"
+            - "connector/src/custom/convert_to_stix/indicator/convert_to_stix_indicator.py:348"
+        - type: malware
+          condition: malware_families in GTI_INDICATOR_SUBENTITIES
+          built_at: ["connector/src/custom/convert_to_stix/indicator/convert_to_stix_indicator.py:402"]
+        - type: intrusion-set
+          condition: threat_actors in GTI_INDICATOR_SUBENTITIES
+          built_at: ["connector/src/custom/convert_to_stix/indicator/convert_to_stix_indicator.py:459"]
+        - type: tool
+          condition: software_toolkits in GTI_INDICATOR_SUBENTITIES
+          built_at: ["connector/src/custom/convert_to_stix/indicator/convert_to_stix_indicator.py:490"]
+        - type: attack-pattern
+          condition: attack_techniques in GTI_INDICATOR_SUBENTITIES (not default) and the technique carries a name (README.md:322 says the feed carries none)
+          built_at: ["connector/src/custom/convert_to_stix/indicator/convert_to_stix_indicator.py:528"]
+        - type: relationship
+          condition: indicates, indicator -> malware / intrusion-set / tool / attack-pattern
+          built_at:
+            - "connector/src/custom/convert_to_stix/indicator/convert_to_stix_indicator.py:409"
+            - "connector/src/custom/convert_to_stix/indicator/convert_to_stix_indicator.py:464"
+            - "connector/src/custom/convert_to_stix/indicator/convert_to_stix_indicator.py:496"
+            - "connector/src/custom/convert_to_stix/indicator/convert_to_stix_indicator.py:535"
+
+data_types:
+  - type: report
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: location
+    declared: true
+    produced: true
+    endpoints: [1, 2]
+  - type: identity
+    declared: true
+    produced: true
+    endpoints: [1, 2]
+  - type: malware
+    declared: true
+    produced: true
+    endpoints: [1, 2, 5]
+  - type: intrusion-set
+    declared: true
+    produced: true
+    endpoints: [1, 2, 5]
+  - type: attack-pattern
+    declared: true
+    produced: true
+    endpoints: [2, 5]
+  - type: vulnerability
+    declared: true
+    produced: true
+    endpoints: [1, 2]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [2, 5]
+  - type: campaign
+    declared: false
+    produced: true
+    endpoints: [1, 2]
+  - type: tool
+    declared: false
+    produced: true
+    endpoints: [1, 2, 5]
+  - type: note
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: software
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: file
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: url
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: ipv6-addr
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1, 2, 5]
+data_types_notes: |
+  Declared and produced: report, location, identity (sectors), malware, intrusion-set,
+  attack-pattern, vulnerability, indicator ("raw IOCs").
+  Produced but not declared: campaign and tool (main streams GTI_IMPORT_CAMPAIGNS /
+  GTI_IMPORT_SOFTWARE_TOOLKITS and sub-entities; the README, README.md:12, does list
+  campaigns and software toolkits), note (report analyst_comment, vulnerability
+  workarounds / summary / analysis), software (vulnerability CPEs, opt-in), observables
+  domain-name / file / url / ipv4-addr / ipv6-addr (report sub-entities, endpoint 2), and
+  relationship SROs. "Raw IOCs" in the manifest is ambiguous: it may cover the
+  observables too.
+  Identity also covers a per-report author identity built from attributes.author
+  (gti_report_to_stix_identity.py:47); the fixed "Google Threat Intelligence"
+  OrganizationAuthor and TLP marking (convert_to_stix_base.py:59-115) are left out.
+  The IOC delta indicators set create_observables=True (convert_to_stix_indicator.py:242,
+  299, 332, 365), so their observables are created by the platform, not put in the
+  bundle. The PDF of endpoints 3-4 adds no object, only x_opencti_files on the report.
+  The campaign stream accepts a "reports" sub-entity (gti_config_common.py:87) but no
+  "campaign_reports" converter is registered (converter_config_campaign.py:255-265), so
+  such reports would be fetched then dropped with a warning
+  (convert_to_stix_base.py:155-173). The campaign relation of IOC deltas is commented out
+  (gti_config_common.py:142).
+
+state:
+  stored: |
+    One pycti state dict shared by all streams (connector/src/octi/work_manager.py:86-109),
+    ISO 8601 strings:
+      report_next_cursor_start_date, threat_actor_next_cursor_start_date,
+      campaign_next_cursor_start_date, malware_family_next_cursor_start_date,
+      vulnerability_next_cursor_start_date, software_toolkit_next_cursor_start_date:
+        STIX "modified" (= GTI last_modification_date) of the latest main entity sent,
+        written after each batch and at the end (batch_processor_config_report.py:39,
+        generic_batch_processor.py:207-227,554-568). Example "2026-11-30T10:15:00+00:00".
+        Read back + 1 second as the last_modification_date filter (client_api_base.py:63-74).
+      indicator_last_run_datetime: hour of the last processed IOC package, written after
+        each hour (orchestrator_indicator.py:105-108); the next run starts one hour later
+        (orchestrator_indicator.py:51-60). Example "2026-12-03T09:00:00+00:00".
+    The key "cursor" is read into filter_configs (client_api_base.py:187-189) but never
+    used nor written; indicator_last_package_id is the batch processor key
+    (batch_processor_config_indicator.py:15) and is not the one read back.
+  references:
+    - "connector/src/octi/work_manager.py:86"
+    - "connector/src/custom/client_api/client_api_base.py:46"
+    - "connector/src/custom/orchestrators/indicator/orchestrator_indicator.py:51"
+    - "connector/src/utils/batch_processors/generic_batch_processor.py:207"
+    - "connector/src/octi/connector.py:431"
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, datetime] (one datetime per stream)"
+    rationale: |
+      The connector runs 7 independent streams, each with its own watermark in state.
+      Six are collection listings ordered by last_modification_date ascending, so a
+      datetime watermark per collection type (max last_modification_date seen) is exact
+      and resumable. The seventh (IOC deltas) is a series of hourly packages, so its cursor
+      is the last processed hour. A cursor model keyed like today's state keys (report,
+      threat_actor, campaign, malware_family, vulnerability, software_toolkit, indicator)
+      makes migration from the existing state trivial.
+      Alternative: one provider per stream with a plain datetime cursor.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: |
+      Collections: data[].id of endpoint 1 (e.g. "report--...", "malware--..."), qualified
+      by stream. Indicators: synthetic id "<package_id>:<ioc_type>", enumerated from the
+      cursor hour to now without any call.
+    next_cursor: |
+      Collections: max(attributes.last_modification_date) over the listed items for each
+      enabled type (listing ordered ascending); the next poll filters on that value
+      + 1 second as today. Indicators: the last complete hour enumerated; the next poll
+      starts one hour later.
+  extract:
+    endpoints: [2, 3, 4, 5]
+    description: |
+      Collections: the listing (endpoint 1) already returns the full object; extract either
+      reuses it (cached by poll_new_ids) or re-fetches it with GET
+      {GTI_API_URL}/collections/{id} (configured in fetcher_config_report.py:30 and peers
+      but never called today). Then endpoint 2 for each configured sub-entity type not
+      proven empty by counters / inline relationships, and, for reports with
+      GTI_REPORT_DOWNLOAD_PDF, endpoints 3 then 4.
+      Indicators: download the package of one (package_id, ioc_type) with endpoint 5 and
+      decompress the tar.bz2 into NDJSON entries.
+  native_data_model: |
+    GtiCollectionBundle: {collection: GTIReportData | GTIThreatActorData | GTICampaignData |
+      GTIMalwareFamilyData | GTIVulnerabilityData | GTISoftwareToolkitData,
+      subentities: dict[str, list[GTIDomainData | GTIFileData | GTIURLData | GTIIPData |
+      collection data | attack technique (id, name)]], report_pdf: bytes | None}
+      (existing models in connector/src/custom/models/gti/*_model.py).
+    GtiIocDeltaPackage: {package_id: str, ioc_type: str, entries: list[IOCDeltaEntry]}
+      (gti_ioc_delta_model.py:65).
+  contract_gaps:
+    - Multi-stream connector (6 collection types + IOC deltas) with independent watermarks; one provider needs a composite cursor, or the connector must be split into several providers.
+    - The listing (endpoint 1) already returns full objects; a per-id extract either re-fetches GET /collections/{id} (extra quota per item) or relies on a cache filled by poll_new_ids.
+    - "extract of one collection fans out into many paginated calls (endpoint 2, one per sub-entity type) plus 2 calls for the PDF; the quota-saving logic (counters, inline relationships) depends on listing data."
+    - IOC deltas are bulk hourly packages, not per-IOC ids; the natural id is the package (hour x type), and one extract returns many indicators.
+    - IOC package failures are logged and skipped while the hour watermark still advances (orchestrator_indicator.py:105-108,157-166), so missing packages are never retried.
+    - Listing items are aggregated across type x origin combinations that may overlap; ids must be deduplicated in poll_new_ids.
+    - The code is fully async (aiohttp, asyncio.run in connector/src/octi/connector.py:91) while the provider contract is synchronous.
+
+documentation:
+  urls:
+    - url: https://gtidocs.virustotal.com/reference/list-collections
+      found_in: "README.md:66"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://gtidocs.virustotal.com/reference/reports
+      found_in: "README.md:50"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://gtidocs.virustotal.com/reference/report-object
+      found_in: "README.md:66"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: true
+    - url: https://gtidocs.virustotal.com/reference/campaign-object
+      found_in: "README.md:107"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: true
+    - url: https://gtidocs.virustotal.com/reference/threat-actor-object
+      found_in: "README.md:140"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: true
+    - url: https://gtidocs.virustotal.com/reference/malware-family-object
+      found_in: "README.md:177"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: true
+    - url: https://gtidocs.virustotal.com/reference/vulnerability-object
+      found_in: "README.md:210"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: true
+    - url: https://gtidocs.virustotal.com/reference/software-toolkit-object
+      found_in: "README.md:242"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: true
+    - url: https://gtidocs.virustotal.com/docs/threat-intelligence-objects-modifiers-values
+      found_in: "README.md:99"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: true
+    - url: https://gtidocs.virustotal.com/docs/reports-search-modifiers
+      found_in: "README.md:101"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: true
+  notes: |
+    The first two URLs were fetched during this analysis. The list-collections page
+    documents GET /collections with the x-apikey header, filter, order, limit (max 40) and
+    cursor; the relationships parameter used by the connector is not documented there. It
+    states that threat actors, campaigns, country and industry profiles need a GTI
+    Enterprise / Enterprise Plus license. The reports page states that reports need a GTI
+    Enterprise (or Enterprise Plus) license. No documentation URL was found for the IOC
+    deltas endpoint (/collections/sync/ioc-deltas/{package_id}), for
+    /collections/{id}/{relationship} nor for download_report, nor any pricing or
+    terms-of-use page.
+
+open_questions:
+  - "Which GTI license tier gives access to malware families, vulnerabilities, software toolkits and the IOC delta feed? Only reports, threat actors and campaigns are documented as Enterprise / Enterprise Plus. Can a free VirusTotal public API key reach any of these routes?"
+  - "Terms of use of the imported GTI data (redistribution inside OpenCTI, sharing with other organizations) are not stated in the connector nor in the pages consulted."
+  - "aio_http_client.py:136-147 raises ApiHttpError for any status >= 400 even in bytes mode, and generic_fetcher.py:496-498 turns it into the fetcher exception, so the 400/404 branches of client_api_indicator.py:52-70 look unreachable (the error surfaces at orchestrator_indicator.py:157). Which statuses does the IOC delta endpoint really return for a not-yet-available package?"
+  - "Is the ioc_type selector of the IOC delta endpoint a query parameter as the code sends it, and is the duplicated package_id query parameter harmless? No documentation found."
+  - At what delay after the hour is an hourly IOC package complete? The connector processes the current, still-open hour and never revisits it.
+  - "IOC delta entries without a relationships object are dropped entirely, the indicator included (convert_to_stix_indicator.py:379-380): intended, or a bug?"
+  - "Does the API accept and honour the undocumented relationships parameter on /collections, and the 20-descriptor limit described in inline_relationships.py:9-22?"
+  - Are ids unique across collection types (malware families and software toolkits may share id forms, inline_relationships.py:13-16)? Needed to define a provider-wide id.
+  - "Does GET /collections/{id} return the same payload (attributes, relationships) as a listing item, so it can serve extract? It is configured but never called."
+  - Are the duplicate query parameters on relationship calls (entity_id, entity_type sent along with the path) ignored by the API?
+  - Server-side quota / rate-limit headers of GTI are not handled; what is the real quota per API key?

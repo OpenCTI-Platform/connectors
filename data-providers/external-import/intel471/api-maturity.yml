@@ -1,0 +1,245 @@
+schema_version: 1
+connector:
+  name: intel471
+  path: external-import/intel471
+  data_source: Intel 471 Titan API (legacy connector, titan_client SDK)
+datasource_hint: data-providers/external-import/intel471/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: indicators
+    main_artefact: indicator
+    stream_signal: "INTEL471_INTERVAL_INDICATORS > 0 enables a separate stream with its own cursor, src/intel471/connector.py:51-57; src/intel471/streams/indicators.py:6-30"
+    enabled_by: INTEL471_INTERVAL_INDICATORS
+    extract_endpoints:
+      - method: GET
+        url: "titan_client IndicatorsApi.indicators_stream_get (/indicators/stream per SDK)"
+        role: listing
+        ref: "src/intel471/streams/indicators.py:13-20"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "The listing is filtered on last_updated_from (src/intel471/streams/indicators.py:14), so records carry a last-updated field and are revised."
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/intel471/streams/indicators.py:14-16"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      rationale: |
+        Full indicator records are listed with last_updated_from plus an opaque cursor
+        (src/intel471/streams/indicators.py:14-20). The filter is on the update date, complete.
+        No lookup by id is called.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/intel471/streams/indicators.py:14-16"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      confidence: low
+      rationale: |
+        No public API documentation could be read (titan.intel471.com/api-docs returned 404);
+        available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: opaque_token
+      natural_id: unknown
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "count=100 per page (src/intel471/streams/indicators.py:14)"
+      max_lookback: unknown
+
+  - name: yara
+    main_artefact: indicator
+    stream_signal: "INTEL471_INTERVAL_YARA > 0 enables a separate stream with its own cursor, src/intel471/connector.py:51-57; src/intel471/streams/yara.py:6-21"
+    enabled_by: INTEL471_INTERVAL_YARA
+    extract_endpoints:
+      - method: GET
+        url: "titan_client YARAApi.yara_get (/yara per README.md:39)"
+        role: listing
+        ref: "src/intel471/streams/yara.py:12-21"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "Cursor is the last item's activity.last (datasource.yml, src/intel471/streams/common.py:177-180), a last-activity field."
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/intel471/streams/yara.py:14-20"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      rationale: |
+        Full YARA records listed with _from (epoch ms), sorted earliest, offset paging
+        (src/intel471/streams/yara.py:12-21). The connector advances _from with activity.last,
+        which indicates the filter is on the last-activity date; this is inferred from the code
+        only (medium evidence, docs not read).
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/intel471/streams/yara.py:14-20"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      confidence: low
+      rationale: |
+        No readable public documentation; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: unknown
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "count=100 per page, offsets 0..1000 then _from moves (src/intel471/streams/common.py:119-123); records sharing the boundary timestamp beyond 1100 may be skipped"
+      max_lookback: unknown
+
+  - name: iocs
+    main_artefact: indicator
+    stream_signal: "INTEL471_INTERVAL_IOCS > 0 enables a separate stream with its own cursor, src/intel471/connector.py:51-57; src/intel471/streams/iocs.py:6-26"
+    enabled_by: INTEL471_INTERVAL_IOCS
+    extract_endpoints:
+      - method: GET
+        url: "titan_client IOCsApi.iocs_get (/iocs per README.md:40)"
+        role: listing
+        ref: "src/intel471/streams/iocs.py:12-21"
+    enrich_endpoints:
+      - method: unknown
+        url: "unknown (report attachments fetched by the SDK mapper, report_attachments_opencti=True)"
+        purpose: report content/files attached to IOCs
+        ref: "src/intel471/streams/common.py:108-112"
+    record_mutability: mutable
+    mutability_evidence:
+      - "Cursor is the last item's last_updated field (src/intel471/streams/iocs.py:23-26)."
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/intel471/streams/iocs.py:13-20"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      rationale: |
+        Full IOC records listed with _from (epoch ms), sorted earliest, offset paging
+        (src/intel471/streams/iocs.py:12-21). The next _from is last_updated + 1, so the filter
+        is read as the update date; inferred from code only.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/intel471/streams/iocs.py:13-20"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      confidence: low
+      rationale: |
+        No readable public documentation; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: unknown
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "count=100 per page, offsets 0..1000 then _from moves (src/intel471/streams/common.py:119-123)"
+      max_lookback: unknown
+
+  - name: cves
+    main_artefact: vulnerability
+    stream_signal: "INTEL471_INTERVAL_CVES > 0 enables a separate stream with its own cursor, src/intel471/connector.py:51-57; src/intel471/streams/cves.py:6-16"
+    enabled_by: INTEL471_INTERVAL_CVES
+    extract_endpoints:
+      - method: GET
+        url: "titan_client VulnerabilitiesApi.cve_reports_get (/cve/reports)"
+        role: listing
+        ref: "src/intel471/streams/cves.py:12-16"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "Cursor is the last item's activity.last (src/intel471/streams/common.py:177-180); CVE reports are rescored over time (inferred)."
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/intel471/streams/cves.py:13-15"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      rationale: |
+        Full CVE reports listed with _from (epoch ms), sorted earliest, offset paging
+        (src/intel471/streams/cves.py:12-16). Cursor on activity.last suggests the update date;
+        inferred from code only.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/intel471/streams/cves.py:13-15"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      confidence: low
+      rationale: |
+        No readable public documentation; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: unknown
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "count=100 per page, offsets 0..1000 then _from moves (src/intel471/streams/common.py:119-123)"
+      max_lookback: unknown
+
+documentation:
+  - url: https://www.intel471.com
+    found_in: "README.md:208"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://titan.intel471.com/api-docs
+    found_in: "guessed by the analysis, not in the connector"
+    reachable: false
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: []
+
+open_questions:
+  - Which date does _from filter on for yara, iocs and cve reports (first seen or last activity)? Docs not readable; inferred from the cursor fields.
+  - Does the Titan API offer lookup by uid and ids-only listing for these artefacts (would reach level 3)? Not documented in the code.
+  - Does the SDK mapper (report_attachments_opencti=True) make extra API calls during to_stix?

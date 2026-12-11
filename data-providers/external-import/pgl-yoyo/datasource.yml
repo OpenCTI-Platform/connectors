@@ -1,0 +1,287 @@
+schema_version: 4
+connector:
+  name: pgl-yoyo
+  path: external-import/pgl-yoyo
+  data_source: Peter Lowe's ad server / tracking blocklist (pgl.yoyo.org)
+  provider_class: PglYoyoStixDataProvider
+  summary: >-
+    Downloads Peter Lowe's plain-text ad-server and tracker blocklists (hostnames
+    and IPv4 addresses, trackers and non-trackers) and turns each line into a
+    STIX indicator with a domain-name or ipv4-addr pattern.
+
+manifest:
+  title: Pgl Yoyo
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Infrastructure & Attack Surface Visibility]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: STIX 2.1 Indicators for IPv4 addresses and domain names
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    Each of the configured feeds (4 by default) is downloaded in full at every run,
+    every CONNECTOR_DURATION_PERIOD (default 43200 s / PT12H,
+    src/pgl_yoyo/config_loader.py:57-62, docker-compose.yml:13). No conditional
+    request is sent: the headers dict is always empty (src/pgl_yoyo/pgl_connector.py:137),
+    so the 304 branch (src/pgl_yoyo/pgl_connector.py:145-149) is dead code. Whether the
+    server sends ETag / Last-Modified is unknown; the vendor page only shows a
+    "last updated" timestamp. A hash of the body (or of the set of lines) is
+    needed to detect a change. Payload size not stated in the code (a few
+    thousand lines of text per list).
+  rationale: |
+    Every feed is a single plain-text list holding the whole current blocklist,
+    fetched with one GET and no server-side "since" filter
+    (src/pgl_yoyo/pgl_connector.py:63-75, :133-158). New entries can only be found
+    client side by diffing the lists. There is no per-entry endpoint.
+
+client:
+  library: requests
+  library_version: unknown (not pinned; only pycti==7.261127.0 in src/requirements.txt:1, requests comes transitively)
+  wrapper: null
+  retries: "none; any exception is logged and the feed is skipped (src/pgl_yoyo/pgl_connector.py:139-143)"
+  timeouts: "30 s per request (src/pgl_yoyo/pgl_connector.py:140)"
+  rate_limiting: none
+  proxy: "none explicit; requests honours HTTP(S)_PROXY environment variables"
+  ssl_verification: "default (verify=True), not configurable"
+  references:
+    - "src/pgl_yoyo/pgl_connector.py:34-35"
+    - "src/pgl_yoyo/pgl_connector.py:140"
+
+authentication:
+  mechanism: none
+  details: "Only a fixed User-Agent header 'opencti-connector-pgl/1.0' (src/pgl_yoyo/pgl_connector.py:35)."
+  secret_settings: []
+  references: []
+
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: |
+    No explicit license on the vendor page. The page invites reuse ("Feel free to
+    combine this list with yours or lists from other sites and put it up on the
+    web") and links to a policy page (/as/policy.php) that was not read. No
+    attribution or commercial-use clause found.
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: No licensing or subscription mentioned; feeds are public URLs.
+      reference: "README.md:22-24"
+    - source: settings
+      statement: No API key or credential setting; only feed URLs and identity settings.
+      reference: "src/pgl_yoyo/config_loader.py:113-185"
+    - source: vendor_page
+      statement: 'The list is presented as free ("Not free like this blocklist" about a paid third-party feed); reuse encouraged; Patreon link for donations.'
+      reference: "https://pgl.yoyo.org/adservers/"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    Manifest, README, settings (no credential) and vendor page all agree the lists
+    are public and free of charge.
+
+settings:
+  - name: CONNECTOR_DURATION_PERIOD
+    default: "43200 (from connector.interval in config.yml, seconds) / PT12H in docker-compose.yml"
+    purpose: Interval between two runs, passed to helper.schedule_iso
+    reference: "src/pgl_yoyo/config_loader.py:57-62"
+  - name: pgl.feeds (config.yml only, no environment variable)
+    default: 4 feeds (Trackers hostnames, Trackers IPs, Non-Trackers hostnames, Non-Trackers IPs) with name, url, type (Domain-Name | IPv4-Addr) and labels
+    purpose: List of feed URLs to download, the observable type of each and the labels added to its indicators
+    reference: "src/pgl_yoyo/config_loader.py:158-185"
+  - name: PGL_IDENTITY_NAME
+    default: Peter Lowe (PGL Blocklist)
+    purpose: Author identity name (also the seed of its UUIDv5)
+    reference: "src/pgl_yoyo/config_loader.py:127-132"
+  - name: PGL_IDENTITY_CLASS
+    default: organization
+    purpose: Author identity class
+    reference: "src/pgl_yoyo/config_loader.py:134-139"
+  - name: PGL_IDENTITY_DESCRIPTION
+    default: "Curated ad server & tracking blocklist maintained by Peter G. Lowe (yoyo.org)."
+    purpose: Author identity description
+    reference: "src/pgl_yoyo/config_loader.py:141-149"
+  - name: PGL_IDENTITY_ID
+    default: '""'
+    purpose: Optional fixed STIX id of the author identity
+    reference: "src/pgl_yoyo/config_loader.py:151-156"
+  - name: PGL_BUNDLE_MODE
+    default: "true"
+    purpose: Read but never used by the connector
+    reference: "src/pgl_yoyo/config_loader.py:113-118"
+  - name: PGL_REPORT_PER_RUN
+    default: "true"
+    purpose: Read but never used (no report is built despite the README)
+    reference: "src/pgl_yoyo/config_loader.py:120-125"
+  - name: CONNECTOR_CONFIDENCE_LEVEL
+    default: "50"
+    purpose: Stored in self.confidence but never applied to the indicators
+    reference: "src/pgl_yoyo/config_loader.py:97-102"
+
+endpoints:
+  count: 4
+  list:
+    - id: 1
+      method: GET
+      url: "https://pgl.yoyo.org/adservers/serverlist.php (from pgl.feeds[0].url)"
+      parameters: [hostformat=plain, showintro=0, onlytrackers=1, mimetype=plaintext]
+      pagination: none
+      purpose: Download the full list of tracker hostnames
+      access_pattern: flat_file
+      called_from: ["src/pgl_yoyo/pgl_connector.py:65", "src/pgl_yoyo/pgl_connector.py:140"]
+      response:
+        format: text
+        description: |
+          One hostname per line. Lines are stripped, empty lines dropped
+          (src/pgl_yoyo/pgl_connector.py:157); then lowercased, anything after '#'
+          removed and only the first whitespace token kept
+          (src/pgl_yoyo/pgl_connector.py:221-226), and validated as a domain name
+          (src/pgl_yoyo/pgl_connector.py:182-208, :240-247).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: indicator
+          condition: "feed type Domain-Name; pattern [domain-name:value = '...']"
+          built_at: ["src/pgl_yoyo/pgl_connector.py:257-266"]
+    - id: 2
+      method: GET
+      url: "https://pgl.yoyo.org/adservers/iplist.php (from pgl.feeds[1].url)"
+      parameters: [ipformat=plain, showintro=0, onlytrackers=1, mimetype=plaintext]
+      pagination: none
+      purpose: Download the full list of tracker IPv4 addresses
+      access_pattern: flat_file
+      called_from: ["src/pgl_yoyo/pgl_connector.py:65", "src/pgl_yoyo/pgl_connector.py:140"]
+      response:
+        format: text
+        description: |
+          One IPv4 address per line, same sanitization as endpoint 1, validated
+          with ipaddress.IPv4Address (src/pgl_yoyo/pgl_connector.py:230-239).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: indicator
+          condition: "feed type IPv4-Addr; pattern [ipv4-addr:value = '...']"
+          built_at: ["src/pgl_yoyo/pgl_connector.py:257-266"]
+    - id: 3
+      method: GET
+      url: "https://pgl.yoyo.org/adservers/serverlist.php (from pgl.feeds[2].url)"
+      parameters: [hostformat=plain, showintro=0, notrackers=1, mimetype=plaintext]
+      pagination: none
+      purpose: Download the full list of non-tracker (ad server) hostnames
+      access_pattern: flat_file
+      called_from: ["src/pgl_yoyo/pgl_connector.py:65", "src/pgl_yoyo/pgl_connector.py:140"]
+      response:
+        format: text
+        description: Same structure and processing as endpoint 1.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: indicator
+          condition: "feed type Domain-Name"
+          built_at: ["src/pgl_yoyo/pgl_connector.py:257-266"]
+    - id: 4
+      method: GET
+      url: "https://pgl.yoyo.org/adservers/iplist.php (from pgl.feeds[3].url)"
+      parameters: [ipformat=plain, showintro=0, notrackers=1, mimetype=plaintext]
+      pagination: none
+      purpose: Download the full list of non-tracker (ad server) IPv4 addresses
+      access_pattern: flat_file
+      called_from: ["src/pgl_yoyo/pgl_connector.py:65", "src/pgl_yoyo/pgl_connector.py:140"]
+      response:
+        format: text
+        description: Same structure and processing as endpoint 2.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: indicator
+          condition: "feed type IPv4-Addr"
+          built_at: ["src/pgl_yoyo/pgl_connector.py:257-266"]
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1, 2, 3, 4]
+data_types_notes: |
+  The manifest and the code agree: only indicators are produced. The IPv4 addresses
+  and domain names appear only inside indicator patterns; no ipv4-addr or
+  domain-name SCO is built, despite the variable being named `sco`
+  (src/pgl_yoyo/pgl_connector.py:257) and despite the scope "observable".
+  Indicators have no x_opencti_main_observable_type, so OpenCTI may not create
+  the observables either. The README promises a report per run
+  (PGL_REPORT_PER_RUN) but no report is built. Besides the author identity
+  (src/pgl_yoyo/pgl_connector.py:160-180), every indicator references the
+  standard TLP:WHITE marking id (src/pgl_yoyo/pgl_connector.py:15, :265), which is
+  not put in the bundle. The manifest mentions "malicious" domains, the lists are
+  ad-serving / tracking hosts.
+
+state:
+  stored: 'last_run: local naive datetime string "%Y-%m-%d %H:%M:%S", written after each successful send, never read back'
+  references: ["src/pgl_yoyo/pgl_connector.py:123-131"]
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, str] (feed name -> SHA-256 of the last downloaded body), or None"
+    rationale: |
+      The lists have no date, version or per-entry id; the connector keeps no
+      useful state (last_run is never read). A content hash per feed lets
+      poll_new_ids skip a feed that did not change. A datetime cursor would carry
+      no information since the source cannot filter by date.
+  poll_new_ids:
+    endpoints: [1, 2, 3, 4]
+    id_field: "the feed name (one id per configured feed), or the sanitized line value if per-entry ids are preferred"
+    next_cursor: |
+      Download each feed, hash its body, and return as new ids the feeds whose hash
+      differs from the cursor; the next cursor is the map of the new hashes.
+  extract:
+    endpoints: [1, 2, 3, 4]
+    description: |
+      There is no per-entry endpoint. extract(feed_name) re-downloads (or reuses
+      the body cached during poll_new_ids for) the feed and returns its sanitized
+      lines with the feed type and labels. With per-entry ids, extract would have
+      to look the value up in the cached list.
+  native_data_model: |
+    PglFeed(name: str, url: str, type: Literal["Domain-Name", "IPv4-Addr"],
+            labels: list[str], entries: list[str]) where entries are the
+    sanitized first tokens of the non-comment lines.
+  contract_gaps:
+    - Whole lists re-downloaded every run; no server-side filter, no per-entry endpoint.
+    - "No change detection by the source in the code (no ETag/If-Modified-Since sent); a body hash is needed."
+    - Removals from the lists are not visible to the connector (nothing is revoked or expired).
+    - Per-entry ids would force extract to depend on a list cached by poll_new_ids.
+
+documentation:
+  urls:
+    - url: https://pgl.yoyo.org/adservers/
+      found_in: "README.md:103 (feed host, page derived from the feed URLs)"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: "https://pgl.yoyo.org/as/serverlist.php?hostformat=plain;showtrackers=on;nomunge=on"
+      found_in: "README.md:103"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No API documentation exists in the connector; the URL parameters (hostformat,
+    ipformat, showintro, onlytrackers, notrackers, mimetype) are only known from
+    the defaults. The README example uses an older /as/ path with different
+    parameters than the defaults (/adservers/).
+
+open_questions:
+  - "CONNECTOR_DURATION_PERIOD defaults to the integer 43200 when read from config.yml (src/pgl_yoyo/config_loader.py:61) while helper.schedule_iso expects an ISO-8601 duration like PT12H (docker-compose.yml:13): does a manual deployment with the sample config start at all?"
+  - Does pgl.yoyo.org return ETag / Last-Modified, so that change detection could avoid a full download?
+  - What does the policy page (https://pgl.yoyo.org/as/policy.php) say about automated download frequency and commercial reuse?
+  - "Known bugs: an unsupported feed type returns [] and drops the indicators already built for that feed (src/pgl_yoyo/pgl_connector.py:249-253); PGL_BUNDLE_MODE, PGL_REPORT_PER_RUN and CONNECTOR_CONFIDENCE_LEVEL are never applied; docker-compose.yml:14 sets CONNECTOR_UPDATE_EXISTING_DATA while the code reads CONNECTOR_UPDATE_EXISTING (src/pgl_yoyo/config_loader.py:82); valid_from is reset to now at each run (src/pgl_yoyo/pgl_connector.py:262); pgl.feeds cannot be set by environment variable, so the Docker image always uses the 4 default feeds."
+  - Should the rewrite create ipv4-addr / domain-name observables (scope "observable") in addition to the indicators?

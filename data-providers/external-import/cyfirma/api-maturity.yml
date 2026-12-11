@@ -1,0 +1,130 @@
+schema_version: 1
+connector:
+  name: cyfirma
+  path: external-import/cyfirma
+  data_source: CYFIRMA DeCYFIR API
+datasource_hint: data-providers/external-import/cyfirma/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: indicator
+    main_artefact: indicator
+    stream_signal: "separate listing endpoint indicators/tailored|all, src/cyfirma_client/api_client.py:148-163"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{CYFIRMA_API_BASE_URL}/api/ex/v3/da/stix/2.1/indicators/tailored (or /indicators/all)"
+        role: listing
+        ref: "src/cyfirma_client/api_client.py:148-163"
+    enrich_endpoints:
+      - method: GET
+        url: "{CYFIRMA_API_BASE_URL}/api/ex/v3/da/stix/2.1/threat-actors/search"
+        purpose: threat actors named in the indicators
+        ref: "src/cyfirma_client/api_client.py:190-202"
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The listing is filtered by lookBackDays on the first run and by
+        delta=true afterwards (src/connector/utils.py:59-63). No reference date
+        is sent with delta=true; the stored last_run is never put in the
+        request (src/connector/utils.py:46-65). What delta returns is unknown
+        (possibly a server-kept position per API key). Mutability is unknown, so
+        a filter on unknown date does not count. No lookup by id.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation was found or read (the connector links none), so
+        available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: unknown
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: unknown
+      max_lookback: "7 days on first run (CYFIRMA_LOOK_BACK_DAYS 1 to 7, src/connector/settings.py:39-44)"
+
+  - name: vulnerability
+    main_artefact: vulnerability
+    stream_signal: "separate listing endpoint vulnerabilities/tailored|all, src/cyfirma_client/api_client.py:215-231"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{CYFIRMA_API_BASE_URL}/api/ex/v3/da/stix/2.1/vulnerabilities/tailored (or /vulnerabilities/all)"
+        role: listing
+        ref: "src/cyfirma_client/api_client.py:215-231"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "vulnerability records carry CVSS scores and severity that are rescored over time (src/cyfirma_client/api_client.py:237-318); no explicit update field seen, so low certainty"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Same mechanism as the indicator stream: lookBackDays on the first run,
+        delta=true without a date afterwards (src/connector/utils.py:59-63).
+        The filter date is unknown, so it does not count. No lookup by id.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation was found or read, so available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: unknown
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: unknown
+      max_lookback: "7 days on first run (src/connector/settings.py:39-44)"
+
+documentation:
+  - url: https://www.cyfirma.com/start-now
+    found_in: "__metadata__/connector_manifest.json:22"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: https://www.cyfirma.com/contact-us
+    found_in: "src/connector/converter_to_stix.py:57"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - "What does delta=true return without a date: changes since the last call by this API key (server-kept position, which would be a stateful workaround) or a fixed server window? Does the API accept a since/from date parameter?"
+  - "Where is the public API documentation of /api/ex/v3/da/stix/2.1, and is there a lookup by id or an update-date filter?"
+  - "Are indicators and vulnerabilities mutable (modified field in the STIX payload)?"

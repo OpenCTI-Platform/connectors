@@ -1,0 +1,173 @@
+schema_version: 1
+connector:
+  name: dark-web-informer
+  path: external-import/dark-web-informer
+  data_source: Dark Web Informer API (api.darkwebinformer.com)
+datasource_hint: data-providers/external-import/dark-web-informer/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: feed
+    main_artefact: bundle
+    stream_signal: "DARK_WEB_INFORMER_SOURCES contains feed, separate cursor per source, src/connector/connector.py:336-361"
+    enabled_by: DARK_WEB_INFORMER_SOURCES
+    extract_endpoints:
+      - method: GET
+        url: "{DARK_WEB_INFORMER_BASE_URL}/api/stix/export_feed.json"
+        role: file_download
+        ref: "src/dark_web_informer_client/api_client.py:24,84-90"
+      - method: GET
+        url: "{DARK_WEB_INFORMER_BASE_URL}/api/stix.json?source=feed&limit={DARK_WEB_INFORMER_PREVIEW_LIMIT}"
+        role: file_download
+        ref: "src/dark_web_informer_client/api_client.py:92-97"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "objects carry modified/created, read as cursor at src/connector/connector.py:91-96,149-156"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The full snapshot bundle is downloaded each run (src/dark_web_informer_client/api_client.py:84-90)
+        with no server-side date filter; changes are computed on the client from object
+        timestamps (src/connector/connector.py:159-186). No lookup by id.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        The public page is a product overview; the API reference is provided only after
+        purchase (https://darkwebinformer.com/api-details/). Nothing shows a date filter or id lookup.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: "preview endpoint: limit up to 5000 records per dataset (src/connector/settings.py:60-64); bulk export none known"
+      max_lookback: none
+
+  - name: ransomware
+    main_artefact: bundle
+    stream_signal: "DARK_WEB_INFORMER_SOURCES contains ransomware, separate cursor per source, src/connector/connector.py:336-361"
+    enabled_by: DARK_WEB_INFORMER_SOURCES
+    extract_endpoints:
+      - method: GET
+        url: "{DARK_WEB_INFORMER_BASE_URL}/api/stix/export_ransomware.json"
+        role: file_download
+        ref: "src/dark_web_informer_client/api_client.py:25,84-90"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "objects carry modified/created, read as cursor at src/connector/connector.py:91-96,149-156"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Full snapshot downloaded each run (src/dark_web_informer_client/api_client.py:84-90);
+        no server-side filter, no id lookup.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        API reference not public (https://darkwebinformer.com/api-details/).
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: unknown
+      max_lookback: none
+
+  - name: iocs
+    main_artefact: bundle
+    stream_signal: "DARK_WEB_INFORMER_SOURCES contains iocs, separate cursor per source, src/connector/connector.py:336-361"
+    enabled_by: DARK_WEB_INFORMER_SOURCES
+    extract_endpoints:
+      - method: GET
+        url: "{DARK_WEB_INFORMER_BASE_URL}/api/stix/export_iocs.json"
+        role: file_download
+        ref: "src/dark_web_informer_client/api_client.py:26,84-90"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "objects carry modified/created, read as cursor at src/connector/connector.py:91-96,149-156"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Full snapshot downloaded each run (src/dark_web_informer_client/api_client.py:84-90);
+        no server-side filter, no id lookup.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        API reference not public (https://darkwebinformer.com/api-details/).
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: unknown
+      max_lookback: none
+
+documentation:
+  - url: https://darkwebinformer.com/api-details/
+    found_in: "__metadata__/connector_manifest.json:22"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - "The full API documentation is provided after purchase: does it offer a since/modified filter or an id lookup on the exports?"
+  - "Could /api/stix/status or ETag/Last-Modified headers tell that an export was regenerated, to skip downloads?"
+  - "Which STIX types do the feed, ransomware and iocs bundles contain, and are modified timestamps updated on regeneration?"

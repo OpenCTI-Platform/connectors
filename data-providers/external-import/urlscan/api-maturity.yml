@@ -1,0 +1,104 @@
+schema_version: 1
+connector:
+  name: urlscan
+  path: external-import/urlscan
+  data_source: urlscan.io Phishing URL Feed (urlscan Pro API)
+datasource_hint: data-providers/external-import/urlscan/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: phishfeed
+    main_artefact: url
+    stream_signal: "single feed URLSCAN_URL, one call per run, src/urlscan/client.py:53"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{URLSCAN_URL} (default https://urlscan.io/api/v1/pro/phishfeed?format=json) with q=date:>now-<N>s"
+        role: listing
+        ref: "src/urlscan/client.py:53"
+    enrich_endpoints: []
+    record_mutability: immutable
+    mutability_evidence:
+      - "Entries are detected phishing scans (finished analyses); only page_url is read (src/urlscan/client.py:60-67); no update/version field is read. Docs describe only visibility changes on scans, https://docs.urlscan.io/apis/urlscan-openapi/search/search"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/urlscan/client.py:41-46"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        The feed is queried with q=date:>now-Ns computed from the last run
+        (src/urlscan/client.py:41-46, src/urlscan/loop.py:107-113). The filter is on the
+        scan date (created) and records are immutable scans, so the filter is complete.
+        The listing returns the full records the transform needs. No lookup by id is
+        called: level 2.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://docs.urlscan.io/apis/urlscan-openapi/search/search"
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "https://docs.urlscan.io/apis/urlscan-openapi/search/search"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: low
+      rationale: |
+        The docs page confirms the pro/phishfeed endpoint (a convenience over Search)
+        and a lookup of a scan by id (GET /api/v1/result/{scanId}/), but do not describe
+        the feed filters, pagination or an ids-only listing. An ids-only listing
+        was not found, so level 3 is not claimed.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: unknown
+      batch_lookup: false
+      change_detection: null
+      result_cap: "unknown, single call without pagination (src/urlscan/client.py:53-61)"
+      max_lookback: unknown
+
+documentation:
+  - url: https://urlscan.io/pricing/phishingfeed/
+    found_in: "__metadata__/connector_manifest.json:20"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: https://docs.urlscan.io/apis/urlscan-openapi/search/search
+    found_in: "linked from the urlscan API docs"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://docs.opencti.io/latest/deployment/connectors/
+    found_in: "README.md:22"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: []
+
+open_questions:
+  - Does the phishfeed endpoint paginate or cap results, and what is its maximum lookback?
+  - Does a phishfeed result carry a scan uuid (stable id) so that an ids-only listing and GET /result/{uuid} can be used?
+  - Are scan records ever modified after publication (immutability is assumed)?
+  - "Bug: last_run is stored even when the callback fails (src/urlscan/loop.py:123-137), losing data."

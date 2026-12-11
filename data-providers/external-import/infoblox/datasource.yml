@@ -1,0 +1,269 @@
+schema_version: 4
+connector:
+  name: infoblox
+  path: external-import/infoblox
+  data_source: Infoblox Threat Intelligence Data Exchange (TIDE) API (csp.infoblox.com)
+  provider_class: InfobloxStixDataProvider
+  summary: >-
+    Queries the Infoblox TIDE threats API three times per run (ip, url, host) for the
+    active threats of the last N hours, and imports each threat as an observable
+    (ipv4-addr, url or domain-name), an indicator and a based-on relationship.
+
+manifest:
+  title: Infoblox
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Infrastructure & Attack Surface Visibility]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: key threat indicators, including URLs, Domain Names, and IPv4 addresses
+    - type: url
+      as_stated: corresponding observables such as URLs
+    - type: domain-name
+      as_stated: corresponding observables such as ... Domain Names
+    - type: ipv4-addr
+      as_stated: corresponding observables such as ... IPv4 entities
+    - type: identity
+      as_stated: creates an organizational entity for Infoblox (the author)
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    One API route queried with a server-side relative time filter `period={N}h`
+    (threats detected/imported in the last N hours) and a result cap `rlimit`, once per
+    IOC type, returning full threat records (connector.py:85-102). There is no paging
+    and the window is relative to "now" rather than to a stored cursor, so it behaves
+    as an incremental listing with a sliding date window (pagination: date_window).
+
+client:
+  library: requests
+  library_version: "2.33.0 (src/requirements.txt:2)"
+  wrapper: null
+  retries: none
+  timeouts: "(80000, 80000) seconds connect/read, i.e. about 22 hours (connector.py:97-99)"
+  rate_limiting: none
+  proxy: none (requests honours HTTP(S)_PROXY environment variables)
+  ssl_verification: "always on, verify=True hard-coded (connector.py:98)"
+  references:
+    - "src/connector/connector.py:77-107"
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    Header `Authorization: Token <INFOBLOX_API_KEY>` (connector.py:79-83).
+  secret_settings: [INFOBLOX_API_KEY]
+  references:
+    - "src/connector/connector.py:79-83"
+    - "src/connector/settings.py:42-44"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: Infoblox Threat Intelligence (TIDE) subscription with API access
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link "https://www.infoblox.com/threat-intel/"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: '"Infoblox TIDE API key (subscription required)"'
+      reference: "README.md:39"
+    - source: readme
+      statement: '"Subscription Required: Infoblox TIDE requires a commercial subscription for API access"; "TLP:AMBER+STRICT by default due to the commercial nature of the feed"'
+      reference: "README.md:235"
+    - source: settings
+      statement: INFOBLOX_API_KEY is mandatory (no default)
+      reference: "src/connector/settings.py:42-44"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    Manifest (Commercial) and README (commercial subscription required for API access)
+    agree; no free tier is mentioned. Vendor pages were not fetched.
+
+settings:
+  - name: INFOBLOX_URL
+    default: https://csp.infoblox.com/tide/api/data/threats
+    purpose: TIDE threats API route
+    reference: "src/connector/settings.py:45-48"
+  - name: INFOBLOX_API_KEY
+    default: null
+    purpose: "API key (secret), sent as `Authorization: Token`"
+    reference: "src/connector/settings.py:42-44"
+  - name: INFOBLOX_IOC_LIMIT
+    default: "10000"
+    purpose: rlimit query parameter, maximum threats per IOC type and per run
+    reference: "src/connector/settings.py:49-52"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT12H
+    purpose: Run interval; also gives the `period` query parameter in whole hours (floored, minimum 1)
+    reference: "src/connector/settings.py:31-34"
+  - name: INFOBLOX_INTERVAL
+    default: null
+    purpose: Deprecated, mapped to CONNECTOR_DURATION_PERIOD in hours
+    reference: "src/connector/settings.py:57-63"
+  - name: INFOBLOX_MARKING_DEFINITION
+    default: TLP:AMBER+STRICT
+    purpose: TLP marking applied to every object (not a call parameter)
+    reference: "src/connector/settings.py:53-56"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{INFOBLOX_URL}?type={ip|url|host}&period={N}h&profile=IID&dga=false&up=true&rlimit={INFOBLOX_IOC_LIMIT}"
+      parameters:
+        - "type: ip, url, host (one request each, connector.py:88-90)"
+        - "period: {duration_period in whole hours, min 1}h (connector.py:85-87, 94)"
+        - "profile=IID (fixed)"
+        - "dga=false (fixed)"
+        - "up=true (fixed, active threats only)"
+        - "rlimit: INFOBLOX_IOC_LIMIT (connector.py:95)"
+      pagination: date_window
+      purpose: List the active threats of one IOC type detected/imported in the last N hours
+      access_pattern: incremental_listing
+      called_from:
+        - "src/connector/connector.py:97-99"
+        - "src/connector/connector.py:265"
+      response:
+        format: json
+        description: |
+          {"threat": [ ... ]}; one record per threat. Fields read: type (URL / HOST / IP),
+          url, host (or domain as fallback), ip, threat_level, confidence, class,
+          property, detected, imported, extended.notes, id (logging only)
+          (connector.py:109-211, 221-225). The status code is never checked: an error
+          body without "threat" raises KeyError and aborts the whole run
+          (connector.py:100, 221-225, 281-282).
+        schema: |
+          {"threat": [{"id": "...", "type": "IP|URL|HOST", "ip": "...", "url": "...",
+            "host": "...", "domain": "...", "threat_level": 100, "confidence": 100,
+            "class": "...", "property": "...", "detected": "2024-...Z",
+            "imported": "2024-...Z", "extended": {"notes": "..."}}]}
+        existing_model: null
+      data_types:
+        - type: ipv4-addr
+          condition: type=ip
+          built_at: ["src/connector/connector.py:162"]
+        - type: url
+          condition: type=url
+          built_at: ["src/connector/connector.py:124"]
+        - type: domain-name
+          condition: type=host (with host or domain set)
+          built_at: ["src/connector/connector.py:147"]
+        - type: indicator
+          condition: null
+          built_at: ["src/connector/connector.py:180"]
+        - type: relationship
+          condition: null
+          built_at: ["src/connector/connector.py:200"]
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: url
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: identity
+    declared: true
+    produced: true
+    endpoints: []
+data_types_notes: |
+  The manifest and the code agree on indicators and the three observable types.
+  The based-on relationships (indicator -> observable, connector.py:200-209) are not in
+  the manifest but are listed in the README (README.md:175). The "Infoblox" identity is
+  a fixed author object (connector.py:226-237), not from an endpoint; it is listed only
+  because the manifest declares it and will be added by the generic connector. IP threats
+  are always mapped to ipv4-addr and an ipv4-addr pattern (connector.py:158-171), even if
+  TIDE returns an IPv6 address. Patterns interpolate values without escaping quotes
+  (connector.py:121, 145, 159).
+
+state:
+  stored: |
+    {"last_run": "<ISO datetime of the last run start>"}; only logged
+    (connector.py:314-316), never used to build the query.
+  references:
+    - "src/connector/connector.py:308-318"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      Today the query window is "the last N hours" with N = run interval, independent of
+      the state (connector.py:85-87). A datetime cursor (last successful poll) lets the
+      provider compute period = ceil(now - cursor) in hours, or use an absolute
+      from/to filter if TIDE supports one, so that late or failed runs leave no gap.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: id (TIDE threat id)
+    next_cursor: |
+      The poll start time (now) when all three IOC-type requests succeeded, or the max
+      "imported" timestamp of the returned threats; unchanged on error.
+  extract:
+    endpoints: []
+    description: |
+      The listing returns full threat records; extract reads the record kept by
+      poll_new_ids. No per-id TIDE route is used or defined in the code.
+  native_data_model: |
+    TideThreat (Pydantic): id: str, type: Literal["IP","URL","HOST"], ip: str | None,
+    url: str | None, host: str | None, domain: str | None, threat_level: int,
+    confidence: int, class_: str (alias "class"), property: str, detected: datetime,
+    imported: datetime, extended: {notes: str | None}.
+  contract_gaps:
+    - "The window is relative (period=Nh derived from CONNECTOR_DURATION_PERIOD) and the state is not used: a late, failed or stopped run leaves a gap that is never fetched (connector.py:85-87, 318)."
+    - "State is set to now even when the API call or the bundle creation failed (errors swallowed at connector.py:104-107 and 281-282, then set_state at connector.py:318): failures silently lose data."
+    - "No paging: results above rlimit (INFOBLOX_IOC_LIMIT, default 10000 per type) are silently dropped."
+    - "Any malformed threat (missing key other than a bad timestamp) raises outside the InvalidTimestampError handler and aborts the whole bundle (connector.py:242-254, 281-282)."
+    - "Timeout of 80000 s (connector.py:98) can block a run for almost a day."
+
+documentation:
+  urls:
+    - url: https://www.infoblox.com/
+      found_in: "README.md:30"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://www.infoblox.com/products/threat-intelligence/
+      found_in: "README.md:240"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://www.infoblox.com/threat-intel/
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No TIDE API documentation link in the connector. The API route
+    https://csp.infoblox.com/tide/api/data/threats is an endpoint and was not fetched.
+
+open_questions:
+  - Does the TIDE threats API accept an absolute time filter (from/to date) or paging (offset / cursor) beyond rlimit, to avoid the relative period window and silent truncation?
+  - Is there a TIDE route returning one threat by its id?
+  - What does profile=IID select, and should it be configurable?
+  - Can type=ip return IPv6 addresses (they are mapped to ipv4-addr today)?
+  - The README and docker-compose document INFOBLOX_MARKING (README.md:69, docker-compose.yml:16) while the setting is INFOBLOX_MARKING_DEFINITION (CONNECTOR_CONFIG_DOC.md:19); deployments using INFOBLOX_MARKING get the default.
+  - What are the redistribution terms of TIDE data inside OpenCTI?

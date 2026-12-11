@@ -1,0 +1,115 @@
+schema_version: 1
+connector:
+  name: tenable-security-center
+  path: external-import/tenable-security-center
+  data_source: Tenable Security Center (on-premises REST API)
+datasource_hint: data-providers/external-import/tenable-security-center/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: host-assets
+    main_artefact: identity
+    stream_signal: "single pipeline: scan results -> hosts (System identities) -> findings, one cursor last_successful_run_start_datetime, app.py:75-101"
+    enabled_by: null
+    extract_endpoints:
+      - method: POST
+        url: "{TSC_API_BASE_URL}/rest/hosts/search"
+        role: listing
+        ref: "tenable_security_center/adapters/tsc_api/v5_13_from_asset.py:968"
+    enrich_endpoints:
+      - method: GET
+        url: "{TSC_API_BASE_URL}/rest/scanResult"
+        purpose: "completed scan results created since the cursor, used to select scanned IPs and repositories"
+        ref: "tenable_security_center/adapters/tsc_api/v5_13_from_asset.py:871"
+      - method: GET
+        url: "{TSC_API_BASE_URL}/rest/scanResult/{scan_id}"
+        purpose: "scanned IPs and repository of a scan"
+        ref: "tenable_security_center/adapters/tsc_api/v5_13_from_asset.py:888"
+      - method: POST
+        url: "{TSC_API_BASE_URL}/rest/analysis"
+        purpose: "findings of one host with lastSeen in [since, now]"
+        ref: "tenable_security_center/adapters/tsc_api/v5_13_from_asset.py:627"
+      - method: GET
+        url: "{TSC_API_BASE_URL}/rest/cve/{cve_id}"
+        purpose: "CVE details of a finding"
+        ref: "tenable_security_center/adapters/tsc_api/v5_13_from_asset.py:181"
+    record_mutability: mutable
+    mutability_evidence:
+      - "hosts carry lastSeen and modifiedTime, tenable_security_center/adapters/tsc_api/v5_13_from_asset.py:808-847"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        hosts/search has no date filter: it is queried on the IPs and
+        repositories of recent scans, then filtered client side on last_seen
+        >= since (v5_13_from_asset.py:993-995). The date filter lives on the
+        scan results (createdTime) and findings (lastSeen), which are not the
+        main artefact. No host lookup by id is called (the hostid filter is
+        defined but unused). Level 0 for the host.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No Security Center REST API documentation was read; the only API page
+        linked by the connector covers Tenable Vulnerability Management. Whether
+        hosts/search accepts a lastSeen or modifiedTime filter, or a hostid
+        filter, is unconfirmed, so available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: unknown
+      max_lookback: unknown
+
+documentation:
+  - url: https://developer.tenable.com/docs/tenableio-integrations
+    found_in: "tenable_security_center/adapters/tsc_api/v5_13_from_asset.py:1027"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: https://www.tenable.com/products/security-center
+    found_in: "__metadata__/connector_manifest.json:20"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Does hosts/search accept a lastSeen or modifiedTime filter, or a hostid filter, in the Security Center REST API?
+  - Which Security Center REST API reference documents scanResult, hosts/search, analysis and cve?
+  - Findings (analysis, lastSeen filter) look like level 2 on their own; should vulnerability be treated as a second main artefact?

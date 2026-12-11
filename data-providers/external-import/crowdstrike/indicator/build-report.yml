@@ -1,0 +1,62 @@
+schema_version: 1
+connector: crowdstrike
+stream: indicator
+eligible: true
+eligibility_reason: "available level 3"
+api_maturity: {used: 2, available: 3}
+package: crowdstrike_indicator
+client_library: "crowdstrike-falconpy==1.6.7"
+credentials: [CROWDSTRIKE_CLIENT_ID, CROWDSTRIKE_CLIENT_SECRET, CROWDSTRIKE_BASE_URL]
+endpoints:
+  poll:
+    method: GET
+    url: "{CROWDSTRIKE_BASE_URL}/intel/queries/indicators/v1"
+    filter: "last_updated:>{unix timestamp}+type:!['hash_ion','hash_md5','hash_sha1','password','username'][+id:>'{last id of the previous page}']"
+    sort: "id|asc"
+    paging: token   # key paging on the last id (keyset), no offset
+    page_size: 10000
+    ref: "https://raw.githubusercontent.com/CrowdStrike/falconpy/main/src/falconpy/_endpoint/_intel.py (QueryIntelIndicatorIds); key paging checked on the real API"
+  extract:
+    - {method: POST, url: "{CROWDSTRIKE_BASE_URL}/intel/entities/indicators/GET/v1 (body {ids: [id]})", role: record, ref: "https://developer.crowdstrike.com/api-reference/collections/intel/ (GetIntelIndicatorEntities)"}
+    - {method: GET, url: "{CROWDSTRIKE_BASE_URL}/intel/combined/actors/v1?filter=(name:'{actor name}')&limit=100&offset=0&sort=created_date|desc&fields=__full__", role: enrichment, optional: true, ref: "external-import/crowdstrike/src/crowdstrike_feeds_connector/related_actors/importer.py:52 (QueryIntelActorEntities)"}
+model:
+  name: CrowdStrikeIndicator
+  typed_fields: 20
+  sub_models: [IndicatorLabel, IndicatorRelation, RelatedActor, SlugValue]
+  sources:
+    - "connector: external-import/crowdstrike/src/crowdstrike_feeds_connector/indicator/importer.py"
+    - "connector: external-import/crowdstrike/src/crowdstrike_feeds_connector/indicator/builder.py"
+    - "connector: external-import/crowdstrike/src/crowdstrike_feeds_connector/related_actors/importer.py and builder.py"
+    - "connector: external-import/crowdstrike/src/crowdstrike_feeds_services/utils/labels.py"
+    - "doc: https://developer.crowdstrike.com/api-reference/collections/intel/ (GetIntelIndicatorEntities 200 sample)"
+    - "real records: 5000 listed indicators (field types, labels {name, created_on, last_valid_on}) and the keys of a resolved __full__ actor"
+  untyped_fields: []   # 20 real indicators extracted (1 resolved actor): model_extra empty at top level, in labels and in the resolved actor
+checks:
+  install:     {result: passed}
+  import:      {result: passed}
+  type_check:  {result: passed}
+  unit_tests:  {result: passed, detail: "52 passed"}
+  integration: {result: passed, detail: "2 passed in 16 s, credentials loaded into the environment from ../actor/.env (no .env in this directory)"}
+attempts: 1
+deviations_from_reference:
+  - "Poll pages by key, not by offset: QueryIntelIndicatorIds sorted id|asc, each page filtered on id:>'<last id of the previous page>'. The API refuses offset + limit >= 50000 (checked: HTTP 400 'the sum of limit and offset params must be less than 50000') while a 30-day poll matches ~140,000 indicators (~6,700 a day, ~2,500 with the default excluded types). The id never changes, so the order is stable: an indicator updated during the poll keeps its place and is never skipped. Checked on the real API: the id|asc order matches Python string order on 10,000 ids, id:> is strict, and the remaining total drops by the page size."
+  - "End of the result set: empty page, or a page holding every id the query still matches (meta.pagination.total counts the ids after the key, not the whole poll). A page whose last id equals the previous key raises instead of looping."
+  - "Ids are strings (e.g. domain_evil.example) quoted as FQL literals, with ' and \\ escaped; both escapes accepted by the API (HTTP 200)."
+  - "The connector's _marker cursor (qualifiers.cursor_kind: marker) is replaced by a datetime cursor on last_updated, a server-side update date: the gap in api-maturity.yml asks for it, and it removes the doubt on what _marker tracks (on real records the _marker prefix equals last_updated)."
+  - "Extra setting CROWDSTRIKE_INDICATOR_EXCLUDE_TYPES (connector variable, same default, comma-separated): a source filter that also cuts the volume by ~60%. CROWDSTRIKE_INDICATOR_MAX_RECORDS_PER_RUN is not kept (a per-run cap breaks all-or-nothing polling), nor the *_MAX_AGE settings (client-side skip on published_date, a transform concern). CROWDSTRIKE_INDICATOR_START_TIMESTAMP becomes CROWDSTRIKE_INDICATOR_START_DATE (ISO 8601), as for actors."
+  - "Enrichment: each name of `actors` is resolved with the connector's request (QueryIntelActorEntities by name, created_date|desc, __full__) into `resolved_actors`; the raw `actors` names are kept (the connector overwrites them). Optional: 403 gives no actor, any other error raises (the connector logs and skips on any error). A name with no actor is left out, as in the connector."
+  - "The connector resolves actors only when 'actor' is in CROWDSTRIKE_SCOPES; the provider always resolves them (no scope setting: one provider per stream)."
+  - "Actor choice compares names without spaces, hyphens and underscores (FANCYBEAR matches the actor FANCY BEAR / fancy-bear); the connector compares them as is, so it almost always falls back to the most recent actor. Resolved actors are deduplicated by id."
+  - "Resolved actors are cached by name for the life of the provider (connector: class-level cache, related_actors/importer.py:15), including names that resolve to nothing."
+  - "GetIntelIndicatorEntities answers an unknown id with HTTP 200, no resource and a 'Not Found' error: the client raises CrowdStrikeAPIError with status 404."
+  - "Integration lookback kept at 30 days: the poll lists ids only (6 to 15 pages of 10,000), 16 s in total."
+open_questions:
+  - "Deleted indicators (deleted: true, unpublished) are not polled (include_deleted defaults to false, as in the connector): a withdrawn indicator is never seen again. Should the poll set include_deleted=true so the transform can revoke them?"
+  - "The shape of `relations` was never seen populated (always [] on 5000 records, and relations.id is not an FQL field); IndicatorRelation is typed loosely from the API domain.IndicatorRelation schema (id, indicator, type, created_date, last_valid_date)."
+  - "Is last_updated set when CrowdStrike indexes the change (server-side), as assumed for the 5-minute overlap? The _marker prefix equals last_updated on real records, which suggests it is."
+  - "Rate limits of the Intel API are not documented in the connector; FalconPy does not retry by default and neither does this client. One extract costs 1 call plus 1 per new actor name."
+  - "The actor cache never expires: an actor renamed or updated after its first resolution keeps its old record until the provider restarts (as in the connector)."
+native_model_gaps:
+  - data: "MITRE ATT&CK technique id (T####) of each `Mitre ATTCK/<tactic>/<technique>` label, looked up by technique name in the MITRE ATT&CK Enterprise dataset"
+    status: not_filled
+    reason: "decided not to fill: no attack pattern is built, as the connector does when the dataset fails to load (importer.py:627-637, utils/attack_lookup.py)"

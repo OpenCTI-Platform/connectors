@@ -1,0 +1,81 @@
+schema_version: 1
+connector:
+  name: threat-actor-enrichment
+  path: external-import/threat-actor-enrichment
+  data_source: OpenCTI platform itself (no external data source)
+datasource_hint: data-providers/external-import/threat-actor-enrichment/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: threat-actor
+    main_artefact: threat-actor
+    stream_signal: "Single housekeeping job rescanning every threat-actor-group of the platform, src/threat_actor_enrichment.py:192"
+    enabled_by: null
+    extract_endpoints: []
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence:
+      - "No external source; all reads are pycti calls to the OpenCTI platform (src/threat_actor_enrichment.py:192, :202, :298, :336), which are never endpoints."
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        There is no external data source. The connector only calls the OpenCTI
+        platform through pycti, which are not endpoints. Every run lists all
+        threat-actor-groups (src/threat_actor_enrichment.py:192) and recomputes
+        last_seen; the state only holds last_run for scheduling
+        (src/threat_actor_enrichment.py:453-455). Graded 0 by default.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No external API and no documentation. Platform calls are out of scope
+        for the maturity grading, so available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: unknown
+      max_lookback: none
+
+documentation: []
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Should this platform-side housekeeping job be graded at all, since it reads no external data source?
+  - The manifest classifies it as EXTERNAL_IMPORT with category "Enrichment & Reputation"; would it be better modelled as an internal job or playbook?

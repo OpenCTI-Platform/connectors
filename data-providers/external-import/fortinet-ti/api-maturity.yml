@@ -1,0 +1,80 @@
+schema_version: 1
+connector:
+  name: fortinet-ti
+  path: external-import/fortinet-ti
+  data_source: Fortinet FortiGuard Threat Intelligence premium CTI feed (premiumapi.fortinet.com)
+datasource_hint: data-providers/external-import/fortinet-ti/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: indicator
+    main_artefact: indicator
+    stream_signal: "single feed: one gzipped STIX 2 IOC file downloaded each run, src/fortinet.py:162-181"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{FORTINET_URL}"
+        role: listing
+        ref: "src/fortinet.py:162"
+      - method: GET
+        url: "{response of FORTINET_URL, [0].data} (gzipped STIX 2 feed file)"
+        role: file_download
+        ref: "src/fortinet.py:171"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The whole feed is downloaded each run (src/fortinet.py:171). The first
+        call only returns the link of the file (src/fortinet.py:170). No date
+        filter and no id lookup; new items are found by diffing patterns
+        against a local copy of the previous file (src/fortinet.py:283-313).
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation of premiumapi.fortinet.com/v1/cti/feed/stix2 was
+        found; the only linked page documents the FortiSOAR connector.
+        Available is set equal to used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: none
+      max_lookback: unknown
+
+documentation:
+  - url: https://docs.fortinet.com/document/fortisoar/3.1.3/fortinet-fortiguard-threat-intelligence/785/fortinet-fortiguard-threat-intelligence-v3-1-3
+    found_in: "README.md:243"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - "Where is the documentation of premiumapi.fortinet.com/v1/cti/feed/stix2 (cc parameter, publication frequency, daily delta or full feed, since filter)?"
+  - "Do feed objects carry created/modified, and does the file download send ETag or Last-Modified?"
+  - "Are the feed indicators mutable (rescoring, revocation) or append-only?"

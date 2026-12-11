@@ -1,0 +1,118 @@
+schema_version: 1
+connector:
+  name: email-cases-importer
+  path: external-import/email-cases-importer
+  data_source: "User's own mailbox (IMAP, Microsoft Graph, Gmail API, EWS)"
+datasource_hint: data-providers/external-import/email-cases-importer/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: email
+    main_artefact: email-message
+    stream_signal: "Single mailbox poll; protocol chosen by EMAIL_CASES_PROTOCOL (src/email_client/factory.py:4); one last_run cursor (src/connector/connector.py:276-284)"
+    enabled_by: null
+    extract_endpoints:
+      - method: "IMAP SEARCH"
+        url: "imap(s)://{EMAIL_CASES_IMAP_HOST}:{EMAIL_CASES_IMAP_PORT}/{EMAIL_CASES_IMAP_FOLDER} FROM/SINCE"
+        role: listing
+        ref: "src/email_client/imap_client.py:71"
+      - method: "IMAP FETCH"
+        url: "imap(s)://{EMAIL_CASES_IMAP_HOST}:{EMAIL_CASES_IMAP_PORT}/{EMAIL_CASES_IMAP_FOLDER} (RFC822)"
+        role: lookup_by_id
+        ref: "src/email_client/imap_client.py:82"
+      - method: GET
+        url: "https://graph.microsoft.com/v1.0/users/{EMAIL_CASES_GRAPH_USER_ID}/mailFolders/inbox/messages ($filter receivedDateTime ge)"
+        role: listing
+        ref: "src/email_client/graph_client.py:88"
+      - method: GET
+        url: "https://gmail.googleapis.com/gmail/v1/users/{EMAIL_CASES_GMAIL_USER_ID}/messages (q=from: after:)"
+        role: listing
+        ref: "src/email_client/gmail_client.py:92"
+      - method: GET
+        url: "https://gmail.googleapis.com/gmail/v1/users/{EMAIL_CASES_GMAIL_USER_ID}/messages/{id}?format=full"
+        role: lookup_by_id
+        ref: "src/email_client/gmail_client.py:116"
+      - method: "EWS FindItem/GetItem"
+        url: "{EMAIL_CASES_EWS_SERVER} inbox.filter(datetime_received__gte)"
+        role: listing
+        ref: "src/email_client/ews_client.py:95-105"
+    enrich_endpoints:
+      - method: GET
+        url: "https://graph.microsoft.com/v1.0/users/{EMAIL_CASES_GRAPH_USER_ID}/messages/{id}/attachments"
+        purpose: attachments of one message
+        ref: "src/email_client/graph_client.py:179"
+      - method: GET
+        url: "https://gmail.googleapis.com/gmail/v1/users/{EMAIL_CASES_GMAIL_USER_ID}/messages/{id}/attachments/{attachmentId}"
+        purpose: attachment body
+        ref: "src/email_client/gmail_client.py:234"
+    record_mutability: immutable
+    mutability_evidence:
+      - "Received emails do not change once delivered; the filter is on the received date and the connector deduplicates by Message-ID (processed_message_ids, src/connector/connector.py:94-97)"
+    used:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/email_client/gmail_client.py:116"
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/email_client/graph_client.py:88"
+        incremental_ids:
+          present: true
+          filter_on: created
+          ref: "src/email_client/gmail_client.py:92"
+      filter_complete: true
+      rationale: |
+        Emails are immutable, so a filter on the received date is complete.
+        With the gmail protocol the connector lists ids with after: (gmail_client.py:92)
+        then fetches each by id (gmail_client.py:116): level 3. IMAP does the same
+        (SEARCH SINCE then FETCH by sequence number, imap_client.py:71,82), but
+        sequence numbers are not stable ids and SINCE has day granularity. Graph and EWS
+        return full messages in the listing (level 2 as used). Level graded on the best
+        protocol; it depends on EMAIL_CASES_PROTOCOL. Newest-N cap and wall-clock
+        last_run are qualifiers (conditional limits).
+    available:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/email_client/gmail_client.py:116"
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/email_client/graph_client.py:88"
+        incremental_ids:
+          present: true
+          filter_on: created
+          ref: "src/email_client/gmail_client.py:92"
+      filter_complete: true
+      confidence: low
+      rationale: |
+        No documentation is referenced by the connector and none was fetched.
+        From the code, Gmail already lists ids and fetches by id. Graph ($select=id)
+        and EWS likely also support id listing and lookup by id, not verified.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "EMAIL_CASES_MAX_EMAILS_PER_CYCLE (default 50) newest messages kept, src/connector/settings.py:187; Graph top<=50, Gmail maxResults<=100 per page"
+      max_lookback: none
+
+documentation: []
+
+summary:
+  min_used_level: 3
+  max_used_level: 3
+  streams_with_gap: []
+
+open_questions:
+  - "Used level depends on EMAIL_CASES_PROTOCOL: Graph and EWS return full messages in the listing (level 2); Gmail and IMAP list ids then fetch (level 3). Which protocol should be graded?"
+  - "last_run is wall-clock and the cap keeps only the newest N messages (connector.py:276-284): messages beyond the cap or delivered late can be missed."
+  - "No public API documentation is referenced; Graph and EWS id-only listing and lookup by id were not verified."

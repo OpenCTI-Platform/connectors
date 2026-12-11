@@ -1,0 +1,549 @@
+schema_version: 4
+connector:
+  name: elastic-security-incidents
+  path: external-import/elastic-security-incidents
+  data_source: Elastic Security (Elasticsearch alerts index and Kibana Cases API of the user's own deployment)
+  provider_class: ElasticSecurityIncidentsStixDataProvider
+  summary: >-
+    Imports Elastic Security detection alerts (searched in the
+    .alerts-security.alerts-* indices over a time window) as STIX incidents
+    with their observables, MITRE techniques and hosts, and Kibana cases (with
+    comments, attached alerts and observables) as OpenCTI case incidents.
+
+manifest:
+  title: Elastic Security Incidents
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Detection & Response Enablement]
+  solution_categories: [SIEM & Security Analytics]
+  declared_data_types:
+    - type: incident
+      as_stated: "imports alerts ... from Elastic Security into OpenCTI as incidents"
+    - type: case-incident
+      as_stated: "imports ... cases ... as case incidents / STIX Incidents and Case Incidents"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/connector/client_api.py:358 (GET /api/cases/{id}); src/connector/client_api.py:487 (GET /{index}/_doc/{id})"
+  refresh: null
+  rationale: |
+    Alerts come from an Elasticsearch _search filtered on the server by a
+    date range on kibana.alert.last_detected between the last run and now
+    (src/connector/client_api.py:78-96, 137-145): an incremental listing
+    returning full records. Cases are listed with the paged Kibana
+    /api/cases/_find (src/connector/client_api.py:200-241), filtered on the
+    client by createdAt/updatedAt (src/connector/client_api.py:268-319), and
+    each selected case is fetched by id with /api/cases/{id}
+    (src/connector/client_api.py:317, 358): listing + lookup_by_id. Case
+    alerts are also fetched one by one by id with _doc
+    (src/connector/client_api.py:487). A rule lookup by id
+    (get_rule_details, src/connector/client_api.py:528-559) is defined but
+    never called.
+
+client:
+  library: requests
+  library_version: "unknown (not pinned; comes transitively from pycti==7.261127.0 / connectors-sdk, src/requirements.txt:1-3)"
+  wrapper: "src/connector/client_api.py:12"
+  retries: none
+  timeouts: "10 s for the health check (src/connector/client_api.py:43), 30 s for every other call (src/connector/client_api.py:144, 225, 361, 430, 467, 492)"
+  rate_limiting: none
+  proxy: "none explicit (requests honours HTTP(S)_PROXY environment variables)"
+  ssl_verification: "configurable: ELASTIC_SECURITY_VERIFY_SSL and ELASTIC_SECURITY_CA_CERT (src/connector/client_api.py:30-36, src/connector/settings.py:52-59)"
+  references:
+    - "src/connector/client_api.py:17-36"
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    "Authorization: ApiKey <ELASTIC_SECURITY_API_KEY>" header on every call to
+    both Elasticsearch and Kibana, plus "kbn-xsrf: true"
+    (src/connector/client_api.py:21-26).
+  secret_settings: [ELASTIC_SECURITY_API_KEY]
+  references:
+    - "src/connector/client_api.py:21-26"
+    - "src/connector/settings.py:45-47"
+
+licensing:
+  model: self_hosted
+  requires_account: unknown
+  requires_api_key: true
+  free_tier: null
+  paid_offer: unknown
+  data_terms: "not applicable: the data is the user's own SIEM alerts and cases"
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: '"Elasticsearch Cluster version 8.x or higher with Security features enabled", API key with read access to .alerts-security.alerts-* and Kibana cases; no licence tier mentioned'
+      reference: "README.md:44-52"
+    - source: settings
+      statement: "The base URLs (ELASTIC_SECURITY_URL, ELASTIC_SECURITY_KIBANA_URL) point to the user's own Elasticsearch/Kibana; only an API key of that deployment is needed"
+      reference: "src/connector/settings.py:42-51"
+    - source: code
+      statement: "Calls only the configured Elasticsearch and Kibana; no vendor-hosted data service"
+      reference: "src/connector/client_api.py:41, 137, 200, 358, 427, 464, 487"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The connector reads the user's own Elastic Security deployment (SIEM
+    alerts and cases); no data is bought from a vendor, so the model is
+    self_hosted. The manifest's "Commercial" most likely refers to Elastic
+    being a commercial product (or to the Elastic subscription the
+    deployment runs under); which Elastic licence tier is needed for
+    detection alerts and Cases is not stated in the connector.
+
+settings:
+  - name: ELASTIC_SECURITY_URL
+    default: none (required)
+    purpose: Elasticsearch base URL (health, alerts search, alert _doc); also used to derive the Kibana URL (.es. -> .kb.)
+    reference: "src/connector/settings.py:42-44"
+  - name: ELASTIC_SECURITY_API_KEY
+    default: none (required)
+    purpose: API key sent in the Authorization header
+    reference: "src/connector/settings.py:45-47"
+  - name: ELASTIC_SECURITY_KIBANA_URL
+    default: null
+    purpose: Kibana base URL for the Cases API
+    reference: "src/connector/settings.py:48-51"
+  - name: ELASTIC_SECURITY_CA_CERT
+    default: null
+    purpose: CA bundle path for TLS verification
+    reference: "src/connector/settings.py:52-55"
+  - name: ELASTIC_SECURITY_VERIFY_SSL
+    default: true
+    purpose: TLS verification on/off
+    reference: "src/connector/settings.py:56-59"
+  - name: ELASTIC_SECURITY_IMPORT_START_DATE
+    default: "null (falls back to now - 7 days, src/connector/connector.py:71)"
+    purpose: Start of the first time window
+    reference: "src/connector/settings.py:60-63"
+  - name: ELASTIC_SECURITY_IMPORT_ALERTS
+    default: true
+    purpose: Enables the alerts search
+    reference: "src/connector/settings.py:64-67"
+  - name: ELASTIC_SECURITY_IMPORT_CASES
+    default: true
+    purpose: Enables the cases import
+    reference: "src/connector/settings.py:68-71"
+  - name: ELASTIC_SECURITY_ALERT_STATUSES
+    default: "[]"
+    purpose: terms filter on kibana.alert.workflow_status (open also matches alerts with no status)
+    reference: "src/connector/settings.py:72-75"
+  - name: ELASTIC_SECURITY_ALERT_RULE_TAGS
+    default: "[]"
+    purpose: terms filter on kibana.alert.rule.tags
+    reference: "src/connector/settings.py:76-79"
+  - name: ELASTIC_SECURITY_CASE_STATUSES
+    default: "[]"
+    purpose: status query parameter of /api/cases/_find
+    reference: "src/connector/settings.py:80-83"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT30M
+    purpose: Interval between runs (and thus width of the time window)
+    reference: "src/connector/settings.py:31-34"
+
+endpoints:
+  count: 7
+  list:
+    - id: 1
+      method: GET
+      url: "{ELASTIC_SECURITY_URL}/_cluster/health"
+      parameters: []
+      pagination: none
+      purpose: Connection test at start-up; a failure raises ConnectionError
+      access_pattern: auxiliary
+      called_from: ["src/connector/connector.py:36", "src/connector/client_api.py:41-44"]
+      response:
+        format: json
+        description: |
+          Cluster health; only cluster_name and status are logged
+          (src/connector/client_api.py:47-54).
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: POST
+      url: "{ELASTIC_SECURITY_URL}/.alerts-security.alerts-*/_search"
+      parameters:
+        - "size: 10000"
+        - "range kibana.alert.last_detected gte {last_run} lte {now}"
+        - "exists kibana.alert.status"
+        - "terms kibana.alert.workflow_status (ELASTIC_SECURITY_ALERT_STATUSES)"
+        - "terms kibana.alert.rule.tags (ELASTIC_SECURITY_ALERT_RULE_TAGS)"
+        - "sort @timestamp asc"
+      pagination: date_window
+      purpose: List the alerts detected in the time window
+      access_pattern: incremental_listing
+      called_from: ["src/connector/connector.py:335-338", "src/connector/client_api.py:139-145"]
+      response:
+        format: json
+        description: |
+          Elasticsearch search response; hits.hits[]._source is kept as the
+          alert (src/connector/client_api.py:149-150). Read fields (flattened
+          dotted keys): kibana.alert.uuid, kibana.alert.rule.name / description
+          / uuid / rule_id / references / tags / note / threat / risk_score /
+          severity, kibana.alert.risk_score, kibana.alert.severity,
+          kibana.alert.reason, kibana.alert.workflow_status,
+          kibana.alert.threshold_result, kibana.alert.url,
+          kibana.alert.original_time, kibana.alert.last_detected, @timestamp,
+          host.name (src/connector/converter_to_stix.py:101-233,
+          src/connector/connector.py:121-141); and nested ECS fields for
+          observables (source.ip, destination.ip, dns.question.name, url.full,
+          file.hash.*, file.name, process.name, process.executable, user.name,
+          user.id, host.name, email.*; src/connector/converter_to_stix.py:693-736).
+          No pagination beyond the first 10000 hits.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: incident
+          condition: ELASTIC_SECURITY_IMPORT_ALERTS
+          built_at: ["src/connector/converter_to_stix.py:222-233"]
+        - type: note
+          condition: "alert has kibana.alert.rule.note (investigation guide)"
+          built_at: ["src/connector/converter_to_stix.py:268-288"]
+        - type: ipv4-addr
+          condition: "source/destination/client/server/host .ip present"
+          built_at: ["src/connector/converter_to_stix.py:575-579"]
+        - type: ipv6-addr
+          condition: same as ipv4-addr, IPv6 value
+          built_at: ["src/connector/converter_to_stix.py:581-585"]
+        - type: domain-name
+          condition: "dns.question.name, destination.domain, url.domain or server.domain present"
+          built_at: ["src/connector/converter_to_stix.py:598-602"]
+        - type: url
+          condition: "url.full or url.original present"
+          built_at: ["src/connector/converter_to_stix.py:606-610"]
+        - type: file
+          condition: "file.hash.*, file.name or process.executable present"
+          built_at: ["src/connector/converter_to_stix.py:620-624", "src/connector/converter_to_stix.py:628-632", "src/connector/converter_to_stix.py:644-648"]
+        - type: process
+          condition: "process.name present"
+          built_at: ["src/connector/converter_to_stix.py:636-640"]
+        - type: user-account
+          condition: "user.name or user.id present"
+          built_at: ["src/connector/converter_to_stix.py:652-656"]
+        - type: hostname
+          condition: "host.name or host.hostname present (pycti custom observable)"
+          built_at: ["src/connector/converter_to_stix.py:660-664"]
+        - type: email-addr
+          condition: "email.from.address or email.to.address present"
+          built_at: ["src/connector/converter_to_stix.py:668-672"]
+        - type: attack-pattern
+          condition: "kibana.alert.rule.threat[].technique[] with id and name"
+          built_at: ["src/connector/converter_to_stix.py:754-769"]
+        - type: identity
+          condition: "host.name flat key present (identity_class system)"
+          built_at: ["src/connector/converter_to_stix.py:825-832"]
+        - type: relationship
+          condition: "observable related-to incident, incident uses attack-pattern, incident targets identity"
+          built_at: ["src/connector/connector.py:114-119", "src/connector/connector.py:134-139", "src/connector/connector.py:150-155", "src/connector/converter_to_stix.py:785-794"]
+    - id: 3
+      method: GET
+      url: "{ELASTIC_SECURITY_KIBANA_URL or derived}/api/cases/_find"
+      parameters:
+        - "page (1..n)"
+        - "perPage: 100"
+        - "sortField: createdAt"
+        - "sortOrder: asc"
+        - "status (ELASTIC_SECURITY_CASE_STATUSES)"
+      pagination: page_number
+      purpose: List all cases (every run), then keep those created or updated in the time window on the client side
+      access_pattern: incremental_listing
+      called_from: ["src/connector/connector.py:349-352", "src/connector/client_api.py:220-226"]
+      response:
+        format: json
+        description: |
+          {cases: [...], total: n}. Reads id, createdAt|created_at|created,
+          updatedAt|updated_at|modified of each case
+          (src/connector/client_api.py:229-319). Full case data is not used
+          from this response: each selected case is re-fetched by id.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 4
+      method: GET
+      url: "{ELASTIC_SECURITY_KIBANA_URL or derived}/api/cases/{case_id}"
+      parameters: []
+      pagination: none
+      purpose: Fetch one case by id
+      access_pattern: lookup_by_id
+      called_from: ["src/connector/client_api.py:317", "src/connector/client_api.py:360-362"]
+      response:
+        format: json
+        description: |
+          Case object; snake_case keys are copied to camelCase
+          (src/connector/client_api.py:367-378). Read: id, title, description,
+          status, severity, tags, owner, assignees[0].uid, createdAt,
+          updatedAt, observables|artifacts|indicators (typeKey, value,
+          description), similarCases|similar_cases (id, title, createdAt)
+          (src/connector/connector.py:209-292,
+          src/connector/converter_to_stix.py:350-547). The connector adds
+          comments (endpoint 5), alerts (endpoint 6/7) and a url.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: case-incident
+          condition: ELASTIC_SECURITY_IMPORT_CASES
+          built_at: ["src/connector/converter_to_stix.py:525-545"]
+        - type: hostname
+          condition: "case observable typeKey host/hostname"
+          built_at: ["src/connector/converter_to_stix.py:365-372"]
+        - type: ipv4-addr
+          condition: "case observable typeKey ip/ip-address"
+          built_at: ["src/connector/converter_to_stix.py:378-384"]
+        - type: ipv6-addr
+          condition: "case observable typeKey ip/ip-address, IPv6 value"
+          built_at: ["src/connector/converter_to_stix.py:386-392"]
+        - type: user-account
+          condition: "case observable typeKey user/username"
+          built_at: ["src/connector/converter_to_stix.py:398-405"]
+        - type: relationship
+          condition: "similarCases present (case related-to similar case)"
+          built_at: ["src/connector/connector.py:280-286"]
+    - id: 5
+      method: GET
+      url: "{ELASTIC_SECURITY_KIBANA_URL or derived}/api/cases/{case_id}/comments"
+      parameters: []
+      pagination: none
+      purpose: Comments of a selected case
+      access_pattern: auxiliary
+      called_from: ["src/connector/client_api.py:380", "src/connector/client_api.py:429-431"]
+      response:
+        format: json
+        description: |
+          List of comments; reads comment, createdAt|created_at,
+          createdBy.username, id (src/connector/converter_to_stix.py:303-345,
+          480-488).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: note
+          condition: "comment has a non-empty comment text"
+          built_at: ["src/connector/converter_to_stix.py:325-345"]
+    - id: 6
+      method: GET
+      url: "{ELASTIC_SECURITY_KIBANA_URL or derived}/api/cases/{case_id}/alerts"
+      parameters: []
+      pagination: none
+      purpose: References of the alerts attached to a selected case
+      access_pattern: auxiliary
+      called_from: ["src/connector/client_api.py:383", "src/connector/client_api.py:466-468"]
+      response:
+        format: json
+        description: |
+          List of alert references; reads id|alertId|_id and index|_index
+          (src/connector/client_api.py:474-484).
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 7
+      method: GET
+      url: "{ELASTIC_SECURITY_URL}/{alert_index}/_doc/{alert_id}"
+      parameters: []
+      pagination: none
+      purpose: Fetch one alert attached to a case, by id
+      access_pattern: lookup_by_id
+      called_from: ["src/connector/client_api.py:487-493"]
+      response:
+        format: json
+        description: |
+          Elasticsearch document; _source (or the whole body) is processed
+          exactly like an alert of endpoint 2 (src/connector/client_api.py:496-500,
+          src/connector/connector.py:190-191).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: incident
+          condition: case has attached alerts
+          built_at: ["src/connector/converter_to_stix.py:222-233"]
+        - type: note
+          condition: same as endpoint 2
+          built_at: ["src/connector/converter_to_stix.py:268-288"]
+        - type: ipv4-addr
+          condition: same as endpoint 2
+          built_at: ["src/connector/converter_to_stix.py:575-579"]
+        - type: ipv6-addr
+          condition: same as endpoint 2
+          built_at: ["src/connector/converter_to_stix.py:581-585"]
+        - type: domain-name
+          condition: same as endpoint 2
+          built_at: ["src/connector/converter_to_stix.py:598-602"]
+        - type: url
+          condition: same as endpoint 2
+          built_at: ["src/connector/converter_to_stix.py:606-610"]
+        - type: file
+          condition: same as endpoint 2
+          built_at: ["src/connector/converter_to_stix.py:620-648"]
+        - type: process
+          condition: same as endpoint 2
+          built_at: ["src/connector/converter_to_stix.py:636-640"]
+        - type: user-account
+          condition: same as endpoint 2
+          built_at: ["src/connector/converter_to_stix.py:652-656"]
+        - type: hostname
+          condition: same as endpoint 2
+          built_at: ["src/connector/converter_to_stix.py:660-664"]
+        - type: email-addr
+          condition: same as endpoint 2
+          built_at: ["src/connector/converter_to_stix.py:668-672"]
+        - type: attack-pattern
+          condition: same as endpoint 2
+          built_at: ["src/connector/converter_to_stix.py:754-769"]
+        - type: identity
+          condition: same as endpoint 2
+          built_at: ["src/connector/converter_to_stix.py:825-832"]
+        - type: relationship
+          condition: same as endpoint 2
+          built_at: ["src/connector/converter_to_stix.py:785-794"]
+
+data_types:
+  - type: incident
+    declared: true
+    produced: true
+    endpoints: [2, 7]
+  - type: case-incident
+    declared: true
+    produced: true
+    endpoints: [4]
+  - type: note
+    declared: false
+    produced: true
+    endpoints: [2, 5, 7]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [2, 4, 7]
+  - type: ipv6-addr
+    declared: false
+    produced: true
+    endpoints: [2, 4, 7]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [2, 7]
+  - type: url
+    declared: false
+    produced: true
+    endpoints: [2, 7]
+  - type: file
+    declared: false
+    produced: true
+    endpoints: [2, 7]
+  - type: process
+    declared: false
+    produced: true
+    endpoints: [2, 7]
+  - type: user-account
+    declared: false
+    produced: true
+    endpoints: [2, 4, 7]
+  - type: hostname
+    declared: false
+    produced: true
+    endpoints: [2, 4, 7]
+  - type: email-addr
+    declared: false
+    produced: true
+    endpoints: [2, 7]
+  - type: attack-pattern
+    declared: false
+    produced: true
+    endpoints: [2, 7]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [2, 7]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2, 4, 7]
+data_types_notes: |
+  The manifest only declares incidents and case incidents. The code also
+  builds notes (rule investigation guides and case comments), observables
+  (ipv4-addr, ipv6-addr, domain-name, url, file, process, user-account,
+  email-addr and the pycti custom "hostname"), attack-patterns from MITRE
+  techniques, system identities for hosts and relationships (related-to,
+  uses, targets). The README (README.md:30-36, 164-172) lists most of these.
+  The case-incident object_refs point to the objects of its alerts, comments
+  and observables (src/connector/connector.py:194-250). The "related-to"
+  relationship to similar cases (src/connector/connector.py:280-286) targets
+  case-incident ids that are not in the bundle. The author identity (system
+  identity named after the connector, src/connector/converter_to_stix.py:47-51)
+  and the TLP:AMBER marking (src/connector/connector.py:31) are left out.
+
+state:
+  stored: |
+    {"last_run": "<ISO-8601 datetime with timezone>"} e.g.
+    "2025-09-16T10:00:00.123456+00:00", set to the run start time after each
+    run, even when a call failed.
+  references:
+    - "src/connector/connector.py:39-86"
+    - "src/connector/connector.py:387"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The connector already uses a datetime window (last_run -> now) for both
+      alerts (server-side on kibana.alert.last_detected) and cases
+      (client-side on createdAt/updatedAt). Keep a datetime, with None falling
+      back to ELASTIC_SECURITY_IMPORT_START_DATE or now - 7 days.
+  poll_new_ids:
+    endpoints: [2, 3]
+    id_field: |
+      Alerts: the Elasticsearch document _id with its _index (the code drops
+      them today and only keeps _source; kibana.alert.uuid is an alternative).
+      Cases: case id prefixed to distinguish them, e.g. "case:<id>" and
+      "alert:<index>/<id>".
+    next_cursor: |
+      The "now" upper bound of the window (as today), or better the max
+      kibana.alert.last_detected / case updatedAt seen, so that a failed or
+      truncated poll does not skip data.
+  extract:
+    endpoints: [4, 5, 6, 7]
+    description: |
+      Alert id: GET /{index}/_doc/{id} (endpoint 7) returns the full alert,
+      or reuse the _source already returned by the search. Case id:
+      GET /api/cases/{id} (endpoint 4), then its comments (endpoint 5), its
+      alert references (endpoint 6) and each attached alert (endpoint 7).
+  native_data_model: |
+    ElasticAlert(id, index, source: dict with the flattened kibana.alert.*
+    fields and nested ECS fields) and ElasticCase(id, title, description,
+    status, severity, tags, created_at, updated_at, observables,
+    similar_cases, comments: list[ElasticCaseComment], alerts:
+    list[ElasticAlert]); a union type for extract.
+  contract_gaps:
+    - "Alerts search is capped at size 10000 with no search_after/scroll pagination (src/connector/client_api.py:79): a large window is silently truncated."
+    - "Cases are not filtered on the server: every run pages through all cases (src/connector/client_api.py:209-241) before the client-side date filter."
+    - Two kinds of ids (alerts and cases) in one provider; a case is a composite of 3+ calls plus one call per attached alert.
+    - "The alerts search returns full records, so a per-id extract would duplicate calls unless the search hits are cached."
+
+documentation:
+  urls:
+    - url: https://docs.opencti.io/latest/deployment/connectors/
+      found_in: "README.md:61"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No Elastic / Kibana API documentation URL is given in the connector.
+    The APIs used are the Elasticsearch _search, _doc and _cluster/health
+    APIs and the Kibana Cases API (/api/cases/_find, /api/cases/{id},
+    /comments, /alerts).
+
+open_questions:
+  - "Bug: last_run is advanced to now even when get_alerts/get_cases failed and returned [] (src/connector/client_api.py:157-168, 336-340; src/connector/connector.py:387): failed windows are lost."
+  - "Bug: alerts beyond the first 10000 hits of a window are dropped (no pagination), and the sort is on @timestamp while the window is on kibana.alert.last_detected."
+  - "Bug: host.name is read as a flat key (src/connector/connector.py:141) while extract_field walks nested dicts (src/connector/converter_to_stix.py:720-728); which form does the alert _source use for host.name and the other ECS fields?"
+  - "Kibana case observables use typeKey values such as observable-type-ipv4 in recent versions; the mapping on 'ip'/'host'/'user' (src/connector/converter_to_stix.py:357-408) may never match. Which Kibana versions / payloads are targeted?"
+  - "GET /api/cases/{id}/comments is deprecated in recent Kibana versions; is it still available on the supported versions?"
+  - "Does the Kibana /api/cases/_find support a server-side date filter (from/to or sort on updatedAt) that could replace the full listing?"
+  - "get_rule_details (src/connector/client_api.py:528-559) is dead code and targets the Elasticsearch URL with a Kibana route."
+  - "The start-up health check calls {ELASTIC_SECURITY_URL}/_cluster/health (src/connector/client_api.py:41), so ELASTIC_SECURITY_URL cannot be a Kibana URL although the setting description says it can."
+  - "Manifest license_type is Commercial while the source is the user's own deployment: does it refer to a required Elastic licence tier (e.g. for Security alerts and Cases)?"
+  - "Similar-case relationships target case-incident ids absent from the bundle (src/connector/connector.py:276-286); cleanup_inconsistent_bundle may drop them."

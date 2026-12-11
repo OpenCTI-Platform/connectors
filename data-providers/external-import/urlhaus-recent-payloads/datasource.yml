@@ -1,0 +1,314 @@
+schema_version: 4
+connector:
+  name: urlhaus-recent-payloads
+  path: external-import/urlhaus-recent-payloads
+  data_source: URLhaus API (abuse.ch), recent payloads
+  provider_class: UrlhausRecentPayloadsStixDataProvider
+  summary: >-
+    Lists the payloads recently collected by URLhaus, downloads each new sample
+    matching the filters and uploads it to OpenCTI as an Artifact, labelled with its
+    file type and signature and linked (related-to) to an existing malware,
+    intrusion set or campaign of the same name.
+
+manifest:
+  title: URLhaus Recent Payloads
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Infrastructure & Attack Surface Visibility]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: file
+      as_stated: file observables (MD5, SHA-256)
+    - type: malware
+      as_stated: malware entities
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/connector/connector.py:205"
+  refresh: |
+    GET payloads/recent/ is re-downloaded in full every CONNECTOR_DURATION_PERIOD
+    (default 300 s, settings.py:31-34). Per the API documentation it returns the
+    payloads of the past 3 days, at most 1000 entries (docstring connector.py:189-190).
+    No ETag / Last-Modified / since parameter is used; new entries are found on the
+    client side by comparing `firstseen` to the stored last_first_seen
+    (connector.py:74-82) and by checking whether the artifact already exists in
+    OpenCTI (connector.py:103-107). Payload size: up to 1000 JSON records.
+  rationale: |
+    The listing (connector.py:192-196) has no server-side "since" filter: it is a
+    rolling window of the last 1000 payloads, so it is a flat_file. Each selected
+    payload is then fetched by its sha256 through the `urlhaus_download` URL given in
+    the listing (connector.py:73, 205), a lookup_by_id that fits extract().
+
+client:
+  library: requests
+  library_version: "unknown (not pinned in src/requirements.txt, comes transitively with pycti==7.261127.0)"
+  wrapper: null
+  retries: none
+  timeouts: "none (requests.get without timeout, connector.py:193, 205)"
+  rate_limiting: none
+  proxy: "none in code (requests default, honours HTTP(S)_PROXY env vars)"
+  ssl_verification: "default requests verification, not configurable"
+  references:
+    - "src/connector/connector.py:193"
+    - "src/connector/connector.py:205"
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    Header "Auth-Key: <URLHAUS_RECENT_PAYLOADS_API_KEY>" on both the listing and the
+    download (connector.py:193, 205). A 403 is logged as an invalid API key
+    (connector.py:157-160).
+  secret_settings: [URLHAUS_RECENT_PAYLOADS_API_KEY]
+  references:
+    - "src/connector/connector.py:24"
+    - "src/connector/settings.py:46"
+
+licensing:
+  model: free
+  requires_account: true
+  requires_api_key: true
+  free_tier: |
+    The whole URLhaus API (recent payloads and sample download) is free of charge
+    with a free abuse.ch Auth-Key, under fair-use limits. The connector works with it.
+  paid_offer: |
+    Commercial / for-profit use (and heavy use beyond fair use) may require a paid
+    subscription managed by Spamhaus.
+  data_terms: |
+    abuse.ch Terms of Use: free under fair use principles; URLhaus is for
+    authenticated users' not-for-profit purposes, commercial needs may require a paid
+    Spamhaus subscription; no CC0 for URLhaus (CC0 only for Feodo Tracker, SSL
+    Blacklist, YARAify); using the data to train or improve AI models requires
+    Spamhaus' prior written consent; no warranty. The connector sets no marking.
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free", subscription_link "https://urlhaus.abuse.ch"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: No README.md in the connector directory
+      reference: "README.md (absent)"
+    - source: settings
+      statement: URLHAUS_RECENT_PAYLOADS_API_KEY is required (no default); no plan or quota setting
+      reference: "src/connector/settings.py:46"
+    - source: vendor_page
+      statement: Every request needs an Auth-Key header, obtained for free from the abuse.ch Authentication Portal
+      reference: https://urlhaus-api.abuse.ch/
+    - source: vendor_page
+      statement: "Free of charge subject to fair use; URLhaus for not-for-profit purposes; commercial needs may require a paid Spamhaus subscription; no AI training without consent"
+      reference: https://abuse.ch/terms-of-use/
+  pricing_url: null
+  terms_url: https://abuse.ch/terms-of-use/
+  rationale: |
+    The manifest says Free and the API key is free from the abuse.ch portal; all data
+    the connector uses is available at no cost. The abuse.ch terms restrict free use
+    to not-for-profit purposes and point commercial users to a paid Spamhaus
+    subscription, hence medium confidence; classified free for consistency with the
+    other abuse.ch sources.
+
+settings:
+  - name: URLHAUS_RECENT_PAYLOADS_API_URL
+    default: https://urlhaus-api.abuse.ch/v1/
+    purpose: Base URL of the URLhaus API (must end with "/", path appended without separator)
+    reference: "src/connector/settings.py:42"
+  - name: URLHAUS_RECENT_PAYLOADS_API_KEY
+    default: null
+    purpose: abuse.ch Auth-Key (secret, required)
+    reference: "src/connector/settings.py:46"
+  - name: URLHAUS_RECENT_PAYLOADS_INCLUDE_FILETYPES
+    default: "[]"
+    purpose: Only download payloads whose file_type is in the list
+    reference: "src/connector/settings.py:47"
+  - name: URLHAUS_RECENT_PAYLOADS_INCLUDE_SIGNATURES
+    default: "[]"
+    purpose: Only download payloads whose signature is in the list
+    reference: "src/connector/settings.py:51"
+  - name: URLHAUS_RECENT_PAYLOADS_SKIP_UNKNOWN_FILETYPES
+    default: "true"
+    purpose: Skip payloads with file_type "unknown"
+    reference: "src/connector/settings.py:55"
+  - name: URLHAUS_RECENT_PAYLOADS_SKIP_NULL_SIGNATURE
+    default: "true"
+    purpose: Skip payloads without signature
+    reference: "src/connector/settings.py:58"
+  - name: URLHAUS_RECENT_PAYLOADS_LABELS
+    default: "urlhaus"
+    purpose: Labels added to every uploaded artifact
+    reference: "src/connector/settings.py:61"
+  - name: URLHAUS_RECENT_PAYLOADS_LABELS_COLOR
+    default: "#54483b"
+    purpose: Color of the labels above
+    reference: "src/connector/settings.py:65"
+  - name: URLHAUS_RECENT_PAYLOADS_SIGNATURE_LABEL_COLOR
+    default: "#0059f7"
+    purpose: Color of the signature label
+    reference: "src/connector/settings.py:68"
+  - name: URLHAUS_RECENT_PAYLOADS_FILETYPE_LABEL_COLOR
+    default: "#54483b"
+    purpose: Color of the file type label
+    reference: "src/connector/settings.py:71"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT5M
+    purpose: Interval between two runs
+    reference: "src/connector/settings.py:31"
+  - name: URLHAUS_RECENT_PAYLOADS_COOLDOWN_SECONDS
+    default: null
+    purpose: Deprecated, migrated to CONNECTOR_DURATION_PERIOD
+    reference: "src/connector/settings.py:88"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: GET
+      url: "{URLHAUS_RECENT_PAYLOADS_API_URL}payloads/recent/"
+      parameters: []
+      pagination: none
+      purpose: List the payloads recently collected by URLhaus
+      access_pattern: flat_file
+      called_from:
+        - "src/connector/connector.py:192"
+        - "src/connector/connector.py:66"
+      response:
+        format: json
+        description: |
+          {"query_status": ..., "payloads": [...]} with, per payload, md5_hash,
+          sha256_hash, file_type, file_size, signature, firstseen ("%Y-%m-%d %H:%M:%S"),
+          urlhaus_download, virustotal, imphash, ssdeep, tlsh. The connector reads
+          payloads[].sha256_hash, firstseen, file_type, signature and urlhaus_download
+          (connector.py:69-73); query_status is not checked.
+        schema: |
+          {"query_status": "ok",
+           "payloads": [{"md5_hash": "...", "sha256_hash": "...", "file_type": "exe",
+                         "file_size": "123", "signature": "Mozi",
+                         "firstseen": "2026-12-01 10:00:00",
+                         "urlhaus_download": "https://urlhaus-api.abuse.ch/v1/download/<sha256>/",
+                         "virustotal": null, "imphash": "...", "ssdeep": "...", "tlsh": "..."}]}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{payload.urlhaus_download} (https://urlhaus-api.abuse.ch/v1/download/<sha256>/)"
+      parameters: []
+      pagination: none
+      purpose: Download the sample of one payload
+      access_pattern: lookup_by_id
+      called_from:
+        - "src/connector/connector.py:205"
+        - "src/connector/connector.py:108"
+      response:
+        format: compressed
+        description: |
+          Per the API documentation, a ZIP archive (not password protected) holding the
+          sample, or a JSON error (not_found, copy_error). The connector neither checks
+          the status code nor unzips (connector.py:205-206, despite the docstring at
+          :200); the raw bytes are uploaded to OpenCTI as the artifact content with
+          the sha256 as file name and the mime type guessed by python-magic
+          (connector.py:234-241). The listing fields file_type, signature and
+          firstseen are used for labels and description.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: artifact
+          condition: payload passes the firstseen, file type and signature filters and its sha256 is not already in OpenCTI
+          built_at: ["src/connector/connector.py:109", "src/connector/connector.py:241"]
+        - type: relationship
+          condition: "related-to artifact -> first existing Intrusion-Set / Malware / Campaign named after the signature (looked up in OpenCTI, never created)"
+          built_at: ["src/connector/connector.py:145"]
+
+data_types:
+  - type: artifact
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: file
+    declared: true
+    produced: false
+    endpoints: []
+  - type: malware
+    declared: true
+    produced: false
+    endpoints: []
+data_types_notes: |
+  The manifest declares file observables (MD5, SHA-256) and malware entities, but
+  the code builds neither: it uploads Artifact observables (connector.py:241) and only
+  links them to a malware / intrusion set / campaign that already exists in OpenCTI
+  (connector.py:135-149). No STIX bundle is sent: every object is written directly
+  through helper.api (upload_artifact, add_label, stix_core_relationship.create), with
+  no work item. Labels (URLHAUS_RECENT_PAYLOADS_LABELS, file_type, signature) are
+  created through helper.api.label (connector.py:43, 118, 124). An "URLHaus"
+  Organization identity is created at start-up (connector.py:18) but never set as
+  author of anything. No marking definition is applied.
+
+state:
+  stored: |
+    {"last_first_seen": "<firstseen of the last uploaded payload, '%Y-%m-%d %H:%M:%S'>"}
+    Example: {"last_first_seen": "2026-12-01 10:00:00"}. Written after each uploaded
+    artifact (connector.py:150), not after skipped ones.
+  references:
+    - "src/connector/connector.py:53"
+    - "src/connector/connector.py:150"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      `firstseen` is the only time field of the listing and is already the state
+      today. Cursor = max(firstseen) of the payloads selected during the poll.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: sha256_hash
+    next_cursor: |
+      max(firstseen) over all listed payloads (not the last one processed, see
+      contract_gaps); keep the previous cursor when nothing is new. Filters
+      (file type, signature, unknown / null) can be applied in poll_new_ids.
+  extract:
+    endpoints: [2]
+    description: |
+      GET {API_URL}download/{sha256}/ with the Auth-Key header, unzip the archive and
+      return the sample bytes together with the listing metadata (file_type,
+      signature, firstseen, md5) kept from the poll.
+  native_data_model: |
+    UrlhausPayload(sha256_hash: str, md5_hash: str, file_type: str,
+                   signature: str | None, firstseen: datetime, file_size: int,
+                   urlhaus_download: str, content: bytes)
+  contract_gaps:
+    - The listing is a rolling window (3 days, max 1000 entries) re-downloaded every run; payloads older than the window are lost if the connector is stopped longer than that.
+    - The metadata needed by the transform (file_type, signature, firstseen) only comes from the listing; extract must receive or re-derive it (the API also has a per-hash payload info query not used by the code).
+    - The "already in OpenCTI" check (connector.py:103-107, 208-222) and the relationship to an existing entity found by name (connector.py:135-149) query the platform; they do not fit a pure transform and must become STIX objects (malware by name) or be dropped.
+    - Artifacts carry binary content; the transform must build an artifact with payload_bin (or the generic connector must support uploads).
+
+documentation:
+  urls:
+    - url: https://urlhaus-api.abuse.ch/
+      found_in: "src/connector/connector.py:21"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://urlhaus.abuse.ch
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://abuse.ch/terms-of-use/
+      found_in: "linked from https://urlhaus-api.abuse.ch/"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    The API documentation describes GET /v1/payloads/recent/ (past 3 days, max 1000,
+    optional /limit/<n>/) and GET /v1/download/<sha256>/ (ZIP, not password protected).
+
+open_questions:
+  - "Bug: the download returns a ZIP (per API documentation) that is uploaded as is (connector.py:205-206, docstring at :200 says it unzips). The artifact hash is then the ZIP hash, so artifact_exists_opencti(sha256) (connector.py:103) never matches and samples are re-uploaded; to confirm against a real response."
+  - "Bug: download_payload does not check the status code (connector.py:205-206): a not_found / copy_error JSON body would be uploaded as an artifact."
+  - "Bug: the state is set to the firstseen of each uploaded payload in listing order (connector.py:150); if the listing is newest-first, the stored value ends at the oldest one and the firstseen filter (connector.py:78) stops skipping. Listing order to confirm."
+  - "Bug: when URLHAUS_RECENT_PAYLOADS_SKIP_NULL_SIGNATURE is false, label.create(value=None) is called for a null signature (connector.py:124-126)."
+  - Is the not-for-profit restriction of the abuse.ch terms acceptable for the intended use of the imported samples?
+  - Should the rewrite produce file observables and malware entities as the manifest declares, instead of artifacts linked to pre-existing entities?

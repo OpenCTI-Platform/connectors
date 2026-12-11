@@ -1,0 +1,215 @@
+schema_version: 4
+connector:
+  name: disarm-framework
+  path: external-import/disarm-framework
+  data_source: DISARM Foundation - DISARM frameworks (GitHub, DISARM.json STIX bundle)
+  provider_class: DisarmFrameworkStixDataProvider
+  summary: >-
+    Downloads the DISARM framework STIX 2.1 bundle (DISARM.json) from the
+    DISARMFoundation GitHub repository, renames every attack-pattern kill chain
+    to "disarm", and forwards the bundle as is to OpenCTI.
+
+manifest:
+  title: DISARM Framework
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [FIMI & Disinformation]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: attack-pattern
+      as_stated: "Attack Pattern STIX SDO / STIX Attack Pattern objects (each technique, mapped to its tactic and linked to its parent or child techniques)"
+    - type: relationship
+      as_stated: "linked to its parent of child techniques"
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    The whole bundle is re-downloaded at every run, every CONNECTOR_DURATION_PERIOD
+    (default 7 days, src/connector/settings.py:44-47; legacy DISARM_FRAMEWORK_INTERVAL
+    in days, src/connector/settings.py:84-94). The code sends no conditional
+    request (no ETag / If-Modified-Since, src/connector/connector.py:38) and
+    does not compare with the previous run: the state only stores last_run
+    (src/connector/connector.py:101). raw.githubusercontent.com usually returns an
+    ETag, and the bundle objects carry `modified`, but the code uses neither; a
+    hash of the content or the git commit of the file would be needed to detect
+    a change. Payload size not stated in the code (a single JSON bundle of the
+    whole framework, a few MB at most - unknown exactly).
+  rationale: |
+    A single GET of the full STIX bundle (src/connector/connector.py:92,
+    src/connector/connector.py:38) with no server-side filter, re-sent in full
+    every run (src/connector/connector.py:96). No per-object endpoint exists in
+    the code: the source is a static file in a git repository.
+
+client:
+  library: urllib
+  library_version: "unknown (stdlib; urllib3==2.8.0 is listed in src/requirements.txt:2 but not used by the connector)"
+  wrapper: null
+  retries: "none (single urlopen call, src/connector/connector.py:38)"
+  timeouts: "none (urlopen without timeout, src/connector/connector.py:38)"
+  rate_limiting: none
+  proxy: "none explicit (urllib honours the http_proxy/https_proxy environment variables by default)"
+  ssl_verification: "always on, ssl.create_default_context(), src/connector/connector.py:38"
+  references: ["src/connector/connector.py:22-48"]
+
+authentication:
+  mechanism: none
+  details: null
+  secret_settings: []
+  references: []
+
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: "Creative Commons (the GitHub repository shows a CC-BY-SA-4.0 license badge while its README text says CC-BY-4.0; attribution required in both cases, share-alike if CC BY-SA)"
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; subscription_link points to the public GitHub repository'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: Public GitHub repository and website; only network access to the bundle URL is required
+      reference: "README.md:39"
+    - source: settings
+      statement: Only a URL setting, no API key or credential setting
+      reference: "src/connector/settings.py:55-60"
+    - source: vendor_page
+      statement: 'Repository sidebar shows "CC-BY-SA-4.0 license"; README text says "DISARM is licensed under CC-BY-4.0"'
+      reference: https://github.com/DISARMFoundation/DISARMframeworks
+  pricing_url: null
+  terms_url: https://github.com/DISARMFoundation/DISARMframeworks
+  rationale: |
+    Public open-source framework published on GitHub, no credential in the code,
+    manifest says Free: free. Data is under a Creative Commons license whose
+    exact variant (CC BY vs CC BY-SA) is inconsistent on the repository page.
+
+settings:
+  - name: DISARM_FRAMEWORK_URL
+    default: https://raw.githubusercontent.com/DISARMFoundation/DISARMframeworks/main/generated_files/DISARM_STIX/DISARM.json
+    purpose: URL of the DISARM STIX bundle; the fetch is skipped when empty
+    reference: "src/connector/settings.py:55-60"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: P7D
+    purpose: Period between two runs (full re-download each time)
+    reference: "src/connector/settings.py:44-47"
+  - name: DISARM_FRAMEWORK_INTERVAL
+    default: null
+    purpose: Deprecated interval in days, migrated to CONNECTOR_DURATION_PERIOD
+    reference: "src/connector/settings.py:75-96"
+  - name: CONNECTOR_SCOPE
+    default: "marking-definition,identity,attack-pattern,course-of-action,intrusion-set,campaign,malware,tool,report,narrative,event,channel"
+    purpose: Entity types passed to send_stix2_bundle (entities_types), filters what OpenCTI imports
+    reference: "src/connector/settings.py:27-43"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{DISARM_FRAMEWORK_URL}"
+      parameters: []
+      pagination: none
+      purpose: Download the whole DISARM framework STIX bundle
+      access_pattern: flat_file
+      called_from: ["src/connector/connector.py:92", "src/connector/connector.py:38"]
+      response:
+        format: stix_bundle
+        description: |
+          A STIX 2.1 bundle (JSON object with an `objects` array). The connector
+          reads `objects[].type` and, for `attack-pattern` objects, rewrites
+          `kill_chain_phases[].kill_chain_name` to "disarm" (and sets an empty
+          list when absent). Everything else is forwarded untouched.
+        schema: |
+          {"type": "bundle", "id": "bundle--...", "objects": [
+            {"type": "attack-pattern", "id": "attack-pattern--...",
+             "kill_chain_phases": [{"kill_chain_name": "...", "phase_name": "..."}], ...},
+            ...]}
+        existing_model: null
+      data_types:
+        - type: attack-pattern
+          condition: null
+          built_at: ["src/connector/connector.py:50-62"]
+
+data_types:
+  - type: attack-pattern
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: true
+    produced: unknown
+    endpoints: [1]
+data_types_notes: |
+  The bundle is forwarded as is (src/connector/connector.py:96); the code only
+  looks at attack-pattern objects (src/connector/connector.py:51). Other types
+  present in the bundle (relationships between parent/child techniques, tactics
+  as x-mitre-tactic, identity, marking-definition...) are not inspected by the
+  code: unknown. The default CONNECTOR_SCOPE (src/connector/settings.py:27-43)
+  lists course-of-action, intrusion-set, campaign, malware, tool, report,
+  narrative, event, channel, which hints that the bundle may contain more than
+  attack patterns (DISARM counters as course-of-action, for instance), but
+  nothing in the code confirms it. The README docker-compose example sets
+  CONNECTOR_SCOPE=attack-pattern only (README.md:68).
+
+state:
+  stored: 'last_run: int (Unix timestamp of the last successful run), e.g. {"last_run": 1733200000}; read only for logging, never used to filter'
+  references: ["src/connector/connector.py:67-69", "src/connector/connector.py:101"]
+
+stix_data_provider:
+  cursor:
+    type: str
+    rationale: |
+      The source is one static file with no server-side filter. A content
+      fingerprint (sha256 of the bundle, or the HTTP ETag) is the natural cursor:
+      poll_new_ids returns the single id "DISARM.json" (or the bundle id) only
+      when the fingerprint changed. A datetime cursor would carry no information,
+      since the code has nothing to compare it with.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: "bundle `id` (or a fixed id such as the URL) - one element per run"
+    next_cursor: |
+      Hash (or ETag) of the downloaded bundle. If identical to the previous
+      cursor, return no id; otherwise return the single bundle id and the new hash.
+  extract:
+    endpoints: [1]
+    description: |
+      Download the bundle (or reuse the payload fetched in poll_new_ids, cached by
+      hash) and return it. Alternatively ids could be the STIX object ids inside
+      the bundle, filtered on their `modified` date, but extract would still need
+      the whole file.
+  native_data_model: |
+    DisarmBundle: the parsed STIX bundle (dict with `objects` list), or a
+    list of STIX object dicts. The kill chain renaming to "disarm" moves to the
+    pure transform step.
+  contract_gaps:
+    - Bulk file re-downloaded every run; no per-element endpoint, the whole bundle is the unit.
+    - Payload is already STIX, so the transform step is a pass-through plus the kill_chain_name rewrite.
+
+documentation:
+  urls:
+    - url: https://www.disarm.foundation/
+      found_in: "README.md:30"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://github.com/DISARMFoundation/DISARMframeworks
+      found_in: "README.md:184"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    No API documentation: the source is a static STIX file in a public GitHub
+    repository. The same repository URL is the manifest's subscription_link
+    (__metadata__/connector_manifest.json:20).
+
+open_questions:
+  - Which STIX types the DISARM.json bundle really contains (relationships, tactics, counters as course-of-action...)? The code does not look.
+  - "Bug: retrieve_data returns None on any network error (src/connector/connector.py:47-48) and change_kill_chain_name then calls json.loads(None) (src/connector/connector.py:52), raising a TypeError that is only logged by the generic handler (src/connector/connector.py:106-107); the work is never marked processed."
+  - "`import urllib` alone (src/connector/connector.py:7) does not import urllib.request / urllib.error; it works only because another module (pycti) imported them first."
+  - Exact license of the data (CC BY 4.0 vs CC BY-SA 4.0): check LICENSE.md of the DISARM repository.

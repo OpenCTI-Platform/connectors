@@ -1,0 +1,162 @@
+schema_version: 4
+connector: crowdstrike
+stream: indicator
+eligible: true
+eligibility_reason: "build report checks passed (install, import, type_check, unit_tests)"
+status: done
+connector_code:
+  - "src/crowdstrike_feeds_connector/indicator/importer.py"
+  - "src/crowdstrike_feeds_connector/indicator/builder.py"
+  - "src/crowdstrike_feeds_connector/related_actors/importer.py"
+  - "src/crowdstrike_feeds_connector/related_actors/builder.py"
+  - "src/crowdstrike_feeds_services/utils/__init__.py"
+  - "src/crowdstrike_feeds_services/utils/labels.py"
+  - "src/crowdstrike_feeds_services/utils/observables.py"
+  - "src/crowdstrike_feeds_services/utils/indicators.py"
+  - "src/crowdstrike_feeds_services/utils/constants.py"
+mapping:
+  # Indicator (builder.py:417, utils:1129)
+  - {connector: "builder.py:426 indicator (value) -> create_indicator_pattern", stix: "indicator.pattern ([<type>:<path> = '<value>'], pattern_type stix)"}
+  - {connector: "builder.py:448 name = indicator", stix: "indicator.name"}
+  - {connector: "builder.py:431 published_date", stix: "indicator.valid_from, indicator.created"}
+  - {connector: "builder.py:438 last_updated", stix: "indicator.modified (created as well when published_date is absent or later)"}
+  - {connector: "builder.py:160 kill_chains -> CS_KILL_CHAIN_TO_LOCKHEED_MARTIN_CYBER_KILL_CHAIN", stix: "indicator.kill_chain_phases[lockheed-martin-cyber-kill-chain]"}
+  - {connector: "importer.py:622 + builder.py:337 labels (normalized names, promoted prefixes removed, else every name)", stix: "indicator.labels"}
+  - {connector: "importer.py:643-666 threat_types (else Threat Type/ labels) + domain_types + ip_address_types", stix: "indicator.indicator_types (values as is, open vocabulary)"}
+  # Observable (builder.py:346, utils/observables.py)
+  - {connector: "builder.py:91 type domain", stix: "domain-name.value"}
+  - {connector: "builder.py:91 type email_address", stix: "email-addr.value"}
+  - {connector: "builder.py:91 type email_subject", stix: "email-message.subject (is_multipart false)"}
+  - {connector: "builder.py:91 type file_name, file_path", stix: "file.name"}
+  - {connector: "builder.py:91 type hash_md5, hash_sha1, hash_sha256", stix: "file.hashes[MD5|SHA-1|SHA-256]"}
+  - {connector: "builder.py:91 type ip_address, ip_address_block", stix: "ipv4-addr.value / ipv6-addr.value (by IP version; CIDR for blocks)"}
+  - {connector: "builder.py:91 type mutex_name", stix: "mutex.name"}
+  - {connector: "builder.py:91 type url", stix: "url.value"}
+  # Intrusion sets (builder.py:502, related_actors/builder.py:133)
+  - {connector: "related_actors/builder.py:151 name", stix: "intrusion-set.name"}
+  - {connector: "related_actors/builder.py:156 description or short_description", stix: "intrusion-set.description"}
+  - {connector: "related_actors/builder.py:80 aliases (else known_as) + name without spaces, minus name", stix: "intrusion-set.aliases"}
+  - {connector: "related_actors/builder.py:158-180 first/last_activity_date (one stands for both, normalized)", stix: "intrusion-set.first_seen, intrusion-set.last_seen"}
+  - {connector: "related_actors/builder.py:188 motivations value|slug (first)", stix: "intrusion-set.primary_motivation (as is)"}
+  - {connector: "related_actors/builder.py:200 motivations value|slug (others)", stix: "intrusion-set.secondary_motivations (as is)"}
+  - {connector: "related_actors/builder.py:226 objectives value|slug", stix: "intrusion-set.goals"}
+  - {connector: "utils:437 extract_actor_intrusion_set_labels (motivations, actor_type)", stix: "intrusion-set.labels"}
+  - {connector: "related_actors/builder.py:244 external reference (author name, str(id), url)", stix: "intrusion-set.external_references[CrowdStrike]"}
+  # Malware, vulnerabilities, sectors
+  - {connector: "builder.py:183 + labels.py:165 Malware/<family> labels, is_family True", stix: "malware.name, malware.is_family"}
+  - {connector: "builder.py:282 vulnerabilities", stix: "vulnerability.name"}
+  - {connector: "builder.py:256 targets, utils:610 create_sector (identity_class class)", stix: "identity(identity_class=class).name, sectors=[industry-sector-ov] when the name matches"}
+  # Relationships
+  - {connector: "builder.py:328 based-on indicator -> observable", stix: "relationship related-to indicator -> observable"}
+  - {connector: "builder.py:582 indicates indicator -> intrusion sets", stix: "relationship indicates indicator -> intrusion-set"}
+  - {connector: "builder.py:582 indicates indicator -> malware", stix: "relationship indicates indicator -> malware"}
+  - {connector: "builder.py:582 indicates indicator -> vulnerabilities", stix: "relationship related-to indicator -> vulnerability"}
+left_to_connector:
+  - {what: "author identity, created_by_ref and x_opencti_created_by_ref", connector_code: "builder.py:496, observables.py:46"}
+  - {what: "object_marking_refs, TLP marking definition", connector_code: "builder.py:499"}
+  - {what: "confidence (connector confidence level; malicious_confidence mapped to confidence at importer.py:689 is never read by the builder)", connector_code: "builder.py:138, importer.py:688-694"}
+  - {what: "pycti ids (Indicator, Malware, Vulnerability, Identity, IntrusionSet, StixCoreRelationship generate_id)", connector_code: "utils/__init__.py"}
+  - {what: "x_opencti_score of the indicator and the observable: from the labels and the score settings (default_x_opencti_score, indicator_low/medium/high_score and *_labels); the labels stay on the indicator", connector_code: "builder.py:388 _determine_score_by_labels, importer.py:725-731"}
+  - {what: "indicator skipped when a label is in the setting indicator_unwanted_labels", connector_code: "builder.py:304-316"}
+  - {what: "observable or indicator not built when the setting create_observables / create_indicators is off", connector_code: "builder.py:294, 349, 423"}
+  - {what: "intrusion sets built only when the setting CROWDSTRIKE_SCOPES holds actor", connector_code: "builder.py:503, importer.py:696"}
+  - {what: "indicator skipped when published_date is older than the setting indicator_*_max_age of its type", connector_code: "importer.py:578 _is_indicator_too_old"}
+  - {what: "object_refs returned for reports (create_object_refs), unused by the indicator importer", connector_code: "builder.py:592"}
+  - {what: "objects of several indicators batched in one bundle (500 indicators)", connector_code: "importer.py:554-576"}
+discrepancies:
+  - {kind: opencti_property, connector: "x_opencti_labels", data: "indicator labels on an observable (STIX 2.1 SCOs have no labels nor external_references; the indicator keeps the labels)", connector_code: "observables.py:37", outcome: not_carried}
+  - {kind: opencti_object_type, connector: "CustomObservableUserAgent", data: "indicators of type user_agent: no indicator nor observable is built", connector_code: "builder.py:118, utils/observables.py:238", outcome: not_carried}
+  - {kind: opencti_object_type, connector: "CustomObservableCryptocurrencyWallet", data: "indicators of type bitcoin_address and coin_address: no indicator nor observable is built", connector_code: "builder.py:123-124, utils/observables.py:183", outcome: not_carried}
+  - {kind: relationship_type, connector: "based-on indicator -> observable (create_based_on_relationships)", data: "STIX 2.1 suggests based-on from an indicator towards observed-data only (check 202); built as related-to indicator -> observable", connector_code: "builder.py:328", outcome: related-to}
+  - {kind: relationship_type, connector: "indicates indicator -> vulnerability (create_indicates_relationships)", data: "STIX 2.1 does not suggest indicates towards a vulnerability (check 202); built as related-to indicator -> vulnerability", connector_code: "builder.py:582", outcome: related-to}
+dropped:
+  - {connector: "builder.py:456 x_opencti_main_observable_type", reason: "the STIX type of the indicator's main observable is the object type its pattern states"}
+  - {connector: "builder.py:205 attack patterns of the Mitre ATTCK/<tactic>/<technique> labels, and their indicates", reason: "native model gap not filled (build-report.yml): the MITRE technique id needs the ATT&CK dataset lookup; no attack pattern is built, as the connector does when the dataset is unavailable (builder.py:222-232)"}
+  - {connector: "builder.py:160 kill chain absent from CS_KILL_CHAIN_TO_LOCKHEED_MARTIN_CYBER_KILL_CHAIN", reason: "logged and skipped, as the connector does"}
+  - {connector: "builder.py:151 indicator type without observable factory (password, username, port...)", reason: "the connector discards the whole indicator (importer.py:749): every creator builds nothing"}
+  - {connector: "builder.py:431 indicator without published_date", reason: "the connector's indicator creation fails and is logged (builder.py:460): no indicator, the observable and other objects are kept"}
+  - {connector: "observables.py:68 / indicators.py:96 ip_address value that is not an IP", reason: "both creations fail and are logged by the connector: no observable nor indicator, the other objects are kept"}
+  - {connector: "labels.py actor_names (Actor/<name> labels)", reason: "parsed but never read by the builder: no object"}
+object_creators:
+  - name: IndicatorCreator
+    stix_type: indicator
+    native_fields: [indicator, type, published_date, last_updated, kill_chains, labels, threat_types, domain_types, ip_address_types]
+    connector_code: "builder.py:417, utils:1129, utils/indicators.py"
+    criticality: nice_to_have
+  - name: ObservableCreator
+    stix_type: "domain-name | email-addr | email-message | file | ipv4-addr | ipv6-addr | mutex | url"
+    native_fields: [indicator, type]
+    connector_code: "builder.py:346, utils/observables.py"
+    criticality: nice_to_have
+  - name: IntrusionSetsCreator
+    stix_type: intrusion-set
+    native_fields: [resolved_actors]
+    connector_code: "builder.py:502, related_actors/builder.py:133"
+    criticality: compulsory
+  - name: MalwareCreator
+    stix_type: malware
+    native_fields: [labels]
+    connector_code: "builder.py:183, utils:367, labels.py:165"
+    criticality: compulsory
+  - name: VulnerabilitiesCreator
+    stix_type: vulnerability
+    native_fields: [vulnerabilities]
+    connector_code: "builder.py:282, utils:343"
+    criticality: compulsory
+  - name: SectorsCreator
+    stix_type: identity
+    native_fields: [targets]
+    connector_code: "builder.py:256, utils:610"
+    criticality: compulsory
+links:
+  - name: link_observable_to_indicator
+    relationships:
+      - type: related-to
+        source: indicator
+        target: "observable (domain-name, file, ipv4-addr...)"
+        decided_by: [type, indicator]
+        source_found_by: ["type=indicator"]
+        target_found_by: ["type derived from the native type and value (observable_path)"]
+        connector_code: "builder.py:328 (based-on)"
+  - name: link_intrusion_sets_to_indicator
+    relationships:
+      - type: indicates
+        source: indicator
+        target: intrusion-set
+        decided_by: [resolved_actors]
+        source_found_by: ["type=indicator"]
+        target_found_by: ["type=intrusion-set", "name"]
+        connector_code: "builder.py:582"
+  - name: link_malware_to_indicator
+    relationships:
+      - type: indicates
+        source: indicator
+        target: malware
+        decided_by: [labels]
+        source_found_by: ["type=indicator"]
+        target_found_by: ["type=malware", "is_family=true", "name (family of the Malware/ label)"]
+        connector_code: "builder.py:582"
+  - name: link_vulnerabilities_to_indicator
+    relationships:
+      - type: related-to
+        source: indicator
+        target: vulnerability
+        decided_by: [vulnerabilities]
+        source_found_by: ["type=indicator"]
+        target_found_by: ["type=vulnerability", "name"]
+        connector_code: "builder.py:582 (indicates)"
+native_model_gaps: []
+checks:
+  install:    {result: passed}
+  type_check: {result: passed}
+  unit_tests: {result: passed, detail: "120 passed, 2 deselected (integration)"}
+attempts: 1
+open_questions:
+  - "Non-suggested relationship types are built as related-to (based-on to the observable, indicates to vulnerabilities), following the latest data-transformer-builder rule (commit e3dab19014); the rule in this run's instructions said to drop them."
+  - "Sectors are built but linked to nothing: the connector defines _create_targets_relationships but never calls it (builder.py:263). Should the indicator target them?"
+  - "A record without type or with an unsupported type gives an empty bundle (the connector discards it; a missing type even raises KeyError there). minimal.json therefore gives an empty bundle, and shared.stix_compliance.compliance_errors raises KeyError on an empty bundle: compliance is checked on minimal.json with a type instead."
+  - "The score (x_opencti_score) is left to the connector because it depends on settings; STIX 2.1 has no score property, so it is not carried by the bundle."
+  - "Label names are normalized as the connector does (camel case split): MaliciousConfidence/High becomes 'Malicious Confidence/High', and a family label such as Malware/PlugX would give the malware 'Plug X'."
+  - "Intrusion sets, malware, vulnerabilities and sectors take the indicator's dates (published_date, last_updated) although they are shared entities; the connector leaves them undated (stix2 sets now). The actor record's own created_date / last_modified_date are not used."
+  - "primary_motivation / secondary_motivations keep CrowdStrike's raw values (State-Sponsored...), as the related-actor builder does, unlike the actor stream which maps them to attack-motivation-ov."
+  - "The API fields malware_families, reports, relations and deleted are typed but not read by the connector: nothing is built from them (a deleted indicator could be revoked)."

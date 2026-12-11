@@ -1,0 +1,461 @@
+schema_version: 4
+connector:
+  name: rst-threat-feed
+  path: external-import/rst-threat-feed
+  data_source: RST Cloud - RST Threat Feed (api.rstcloud.net)
+  provider_class: RstThreatFeedStixDataProvider
+  summary: >-
+    Downloads the latest RST Cloud IOC feeds (IP, domain, URL, hash; daily or
+    1h/4h/12h window) as gzipped JSON lines and imports scored STIX indicators
+    with the malware, intrusion sets, campaigns, tools, attack patterns and
+    vulnerabilities they are attributed to, linked by indicates relationships.
+
+manifest:
+  title: Rst Threat Feed
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights, Infrastructure & Attack Surface Visibility]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: "imports Indicators (IP, Domain, URL, Hash)"
+    - type: malware
+      as_stated: "relationships to malware"
+    - type: attack-pattern
+      as_stated: "TTPs"
+    - type: tool
+      as_stated: "tools"
+    - type: intrusion-set
+      as_stated: "threat groups"
+    - type: identity
+      as_stated: "sectors"
+    - type: vulnerability
+      as_stated: "CVE"
+    - type: relationship
+      as_stated: "with their relationships to ..."
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    Each enabled feed (ip, domain, url, hash) is re-downloaded in full when more
+    than RST_THREAT_FEED_INTERVAL seconds (default 86400) have passed since
+    last_run (src/rstcloud/connector.py:110-130); the loop wakes every 60 s
+    (src/rstcloud/connector.py:150). The file is the "latest" window chosen by
+    RST_THREAT_FEED_LATEST: day, 1h, 4h or 12h (src/rstcloud/FeedFetch.py:24-32).
+    The code reads no ETag / Last-Modified / version; each record carries a
+    "collect" timestamp (src/rstcloud/common.py:265-267) but it is only used for
+    the only_new filter. About 200K indicators a day per the manifest
+    (__metadata__/connector_manifest.json:5); the API redirects to AWS S3
+    (src/rstcloud/settings.py:59, README.md:81).
+  rationale: |
+    One GET per IOC type on {baseurl}/{ioctype}?type=json&date=<window>
+    (src/rstcloud/FeedFetch.py:32-39) returns a gzip of the whole rolling window,
+    with no client-provided "since" and no pagination. Novelty is decided on the
+    client side (only_new: lseen >= collect - 1 day, src/rstcloud/common.py:166-167;
+    min score, attribution). The window is chosen by name, not computed from a
+    date, so it is a flat_file rather than partitioned_files. No per-IOC
+    endpoint is used.
+
+client:
+  library: requests
+  library_version: "unknown (not pinned in src/requirements.txt; comes with pycti==7.261127.0)"
+  wrapper: "src/rstcloud/FeedFetch.py:6"
+  retries: "none on the download: RST_THREAT_FEED_RETRY is read (src/rstcloud/FeedFetch.py:17) but never used; a failure is logged and the feed skipped for this run (src/rstcloud/connector.py:162-165). Retries with backoff only exist for sending to OpenCTI (src/rstcloud/connector.py:382-412)."
+  timeouts: "(RST_THREAT_FEED_CONTIMEOUT default 30 s, RST_THREAT_FEED_READTIMEOUT default 120 s) (src/rstcloud/FeedFetch.py:13-16, 39); MITRE download 30 s (src/rstcloud/MitreTtpDownloader.py:46)"
+  rate_limiting: none
+  proxy: "proxies={'https': ''} always passed (src/rstcloud/FeedFetch.py:19, 38-39): the 'proxy' key is never set by the connector, and the empty value likely overrides HTTPS_PROXY from the environment"
+  ssl_verification: "RST_THREAT_FEED_SSL_VERIFY (src/rstcloud/settings.py:50-53) is stored (src/rstcloud/FeedFetch.py:18) but never passed to requests.get (src/rstcloud/FeedFetch.py:39): verification is always on"
+  references:
+    - "src/rstcloud/FeedFetch.py:39"
+    - "src/rstcloud/MitreTtpDownloader.py:46"
+
+authentication:
+  mechanism: api_key_header
+  details: "Header X-Api-Key: <RST_THREAT_FEED_APIKEY>, with User-Agent opencti_rst_threat_feed (src/rstcloud/FeedFetch.py:33-37). The MITRE GitHub download is unauthenticated."
+  secret_settings: [RST_THREAT_FEED_APIKEY]
+  references: ["src/rstcloud/FeedFetch.py:36", "src/rstcloud/settings.py:47-49"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "RST Threat Feed subscription (\"Contact us\"), with a free trial; RST Threat Library is a separate paid add-on for full alias mapping (not used by the connector)"
+  data_terms: "RST Cloud EULA (https://www.rstcloud.com/eula/): time-limited access per order, request limits by licence type, no sublicensing or derivative works, keys not to be shared. MITRE ATT&CK reference data is under MITRE's terms of use."
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"; subscription_link null'
+      reference: "__metadata__/connector_manifest.json:14"
+    - source: readme
+      statement: '"An API Key for accessing RST Cloud (trial@rstcloud.net)"'
+      reference: "README.md:42"
+    - source: readme
+      statement: '"RST Threat Library is an optional, paid add-on for RST Threat Feed customers"; basic mapping to public taxonomies included for free'
+      reference: "README.md:49-57"
+    - source: settings
+      statement: "RST_THREAT_FEED_APIKEY is mandatory"
+      reference: "src/rstcloud/settings.py:47-49"
+    - source: code
+      statement: 'Comment: "this is a free feature for our customers who consume RST Threat Feed" (customers = paying)'
+      reference: "src/rstcloud/common.py:96"
+    - source: vendor_page
+      statement: 'Product page: "Free Trial" / "Start free trial", RST Threat Feed column ends in "Contact us"; only test IoCs on GitHub as sample data'
+      reference: "https://www.rstcloud.com/rst-threat-feed/"
+    - source: vendor_page
+      statement: 'EULA: access term set per Order to the Partnership Agreement; limits governed by the purchased licence'
+      reference: "https://www.rstcloud.com/eula/"
+  pricing_url: null
+  terms_url: "https://www.rstcloud.com/eula/"
+  rationale: |
+    Manifest (Commercial), README (key from trial@rstcloud.net, paid add-on for
+    customers), code comments ("our customers") and the vendor page (trial,
+    "Contact us") all agree on a paid product. A time-limited trial and test
+    IoC samples are not a free tier of the feed the connector imports.
+
+settings:
+  - name: RST_THREAT_FEED_BASEURL
+    default: https://api.rstcloud.net/v1
+    purpose: Base URL of the RST Cloud API
+    reference: "src/rstcloud/settings.py:43-46"
+  - name: RST_THREAT_FEED_APIKEY
+    default: null
+    purpose: API key sent in the X-Api-Key header (required); the README names it RST_THREAT_FEED_API_KEY
+    reference: "src/rstcloud/settings.py:47-49"
+  - name: RST_THREAT_FEED_SSL_VERIFY
+    default: "true"
+    purpose: "Meant to disable TLS verification; ignored by the download (bug)"
+    reference: "src/rstcloud/settings.py:50-53"
+  - name: RST_THREAT_FEED_CONTIMEOUT
+    default: "30"
+    purpose: Connect timeout (s)
+    reference: "src/rstcloud/settings.py:54-57"
+  - name: RST_THREAT_FEED_READTIMEOUT
+    default: "120"
+    purpose: Read timeout (s)
+    reference: "src/rstcloud/settings.py:58-61"
+  - name: RST_THREAT_FEED_RETRY
+    default: "2"
+    purpose: "Meant as download attempts; never used (bug)"
+    reference: "src/rstcloud/settings.py:62-65"
+  - name: RST_THREAT_FEED_INTERVAL
+    default: "86400"
+    purpose: Seconds between two runs (compared to state last_run)
+    reference: "src/rstcloud/settings.py:66-69"
+  - name: RST_THREAT_FEED_LATEST
+    default: day
+    purpose: "Feed window: day -> latest, 1h -> 1h_latest, 4h -> 4h_latest, 12h -> 12h_latest (date parameter)"
+    reference: "src/rstcloud/settings.py:86-89"
+  - name: RST_THREAT_FEED_IP
+    default: "true"
+    purpose: Download the ip feed
+    reference: "src/rstcloud/settings.py:90-93"
+  - name: RST_THREAT_FEED_DOMAIN
+    default: "true"
+    purpose: Download the domain feed
+    reference: "src/rstcloud/settings.py:94-97"
+  - name: RST_THREAT_FEED_URL
+    default: "true"
+    purpose: Download the url feed
+    reference: "src/rstcloud/settings.py:98-101"
+  - name: RST_THREAT_FEED_HASH
+    default: "true"
+    purpose: Download the hash feed
+    reference: "src/rstcloud/settings.py:102-105"
+  - name: RST_THREAT_FEED_MIN_SCORE_IMPORT
+    default: "20"
+    purpose: Client-side filter on score.total
+    reference: "src/rstcloud/settings.py:82-85"
+  - name: RST_THREAT_FEED_MIN_SCORE_DETECTION_IP / _DOMAIN / _URL / _HASH
+    default: "45"
+    purpose: Score above which x_opencti_detection is true (transform)
+    reference: "src/rstcloud/settings.py:106-121"
+  - name: RST_THREAT_FEED_ONLY_NEW
+    default: "true"
+    purpose: "Client-side filter: skip records with lseen < collect - 86400"
+    reference: "src/rstcloud/settings.py:122-125"
+  - name: RST_THREAT_FEED_ONLY_ATTRIBUTED
+    default: "false"
+    purpose: Client-side filter keeping only records with a threat
+    reference: "src/rstcloud/settings.py:126-129"
+  - name: RST_THREAT_FEED_KEEP_NAMED_VULNS
+    default: "true"
+    purpose: Build vulnerabilities from *_vuln threat names (transform)
+    reference: "src/rstcloud/settings.py:130-133"
+  - name: RST_THREAT_FEED_CREATE_CUSTOM_TTPS
+    default: "true"
+    purpose: Build attack-patterns from *_technique threat names (transform)
+    reference: "src/rstcloud/settings.py:140-143"
+  - name: RST_THREAT_FEED_CREATE_MITRE_TTPS
+    default: "false"
+    purpose: Build MITRE attack-patterns from the record ttp ids, named through the MITRE mapping (transform)
+    reference: "src/rstcloud/settings.py:144-147"
+  - name: RST_THREAT_FEED_CREATE_MITRE_TTP
+    default: null
+    purpose: Deprecated alias of RST_THREAT_FEED_CREATE_MITRE_TTPS
+    reference: "src/rstcloud/settings.py:134-139"
+  - name: RST_THREAT_FEED_MAX_RETRIES / _RETRY_DELAY / _RETRY_BACKOFF_MULTIPLIER
+    default: "3 / 10 / 2.0"
+    purpose: Retries of the send to OpenCTI only (not the source)
+    reference: "src/rstcloud/settings.py:70-81"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: "Declared but not used: the loop uses RST_THREAT_FEED_INTERVAL"
+    reference: "src/rstcloud/settings.py:32-35"
+
+endpoints:
+  count: 5
+  list:
+    - id: 1
+      method: GET
+      url: "{RST_THREAT_FEED_BASEURL}/ip"
+      parameters: ["type: json", "date: latest | 1h_latest | 4h_latest | 12h_latest (RST_THREAT_FEED_LATEST)"]
+      pagination: none
+      purpose: Download the IP IOC feed of the chosen window
+      access_pattern: flat_file
+      called_from: ["src/rstcloud/FeedFetch.py:39", "src/rstcloud/connector.py:155"]
+      response:
+        format: compressed
+        description: |
+          gzip (zlib wbits 16+MAX_WBITS, src/rstcloud/FeedFetch.py:42) of JSON
+          lines, written to threatfeed_ip_<window>.json.gz then parsed line by
+          line (src/rstcloud/common.py:162-164). Fields read: ip.v4, lseen,
+          fseen, collect (epoch s), tags.str, threat[], description, ports,
+          resolved (whois, ip a/alias/cname, status), geo (city, country,
+          region), asn (num, domains, org, isp, cloud), filename, fp (alarm,
+          descr), industry[], cve[], ttp[], score.total, score.src,
+          src.report (comma-separated URLs) (src/rstcloud/common.py:166-313).
+        schema: |
+          {"ip": {"v4": "1.2.3.4"}, "fseen": 1700000000, "lseen": 1700000000,
+           "collect": 1700000000, "tags": {"str": ["c2"]}, "threat": ["x_rat"],
+           "score": {"total": 50, "src": 60}, "src": {"report": "https://..."},
+           "description": "...", "industry": [], "cve": [], "ttp": []}
+        existing_model: null
+      data_types: &feed_types
+        - type: indicator
+          condition: "score.total >= RST_THREAT_FEED_MIN_SCORE_IMPORT, only_new / only_attributed filters"
+          built_at: ["src/rstcloud/connector.py:213"]
+        - type: malware
+          condition: "threat names other than group/actor/campaign/tool/technique/vuln"
+          built_at: ["src/rstcloud/connector.py:258-282"]
+        - type: intrusion-set
+          condition: "threat names ending in _group or _actor"
+          built_at: ["src/rstcloud/connector.py:284"]
+        - type: campaign
+          condition: "threat names ending in _campaign"
+          built_at: ["src/rstcloud/connector.py:288"]
+        - type: tool
+          condition: "threat names ending in _tool"
+          built_at: ["src/rstcloud/connector.py:290"]
+        - type: attack-pattern
+          condition: "*_technique with RST_THREAT_FEED_CREATE_CUSTOM_TTPS; ttp ids with RST_THREAT_FEED_CREATE_MITRE_TTPS"
+          built_at: ["src/rstcloud/connector.py:293", "src/rstcloud/connector.py:297"]
+        - type: vulnerability
+          condition: "cve[] always; *_vuln names with RST_THREAT_FEED_KEEP_NAMED_VULNS"
+          built_at: ["src/rstcloud/connector.py:321"]
+        - type: relationship
+          condition: "indicates indicator->threat, related-to indicator->sector"
+          built_at: ["src/rstcloud/connector.py:352"]
+    - id: 2
+      method: GET
+      url: "{RST_THREAT_FEED_BASEURL}/domain"
+      parameters: ["type: json", "date: latest | 1h_latest | 4h_latest | 12h_latest"]
+      pagination: none
+      purpose: Download the domain IOC feed of the chosen window
+      access_pattern: flat_file
+      called_from: ["src/rstcloud/FeedFetch.py:39", "src/rstcloud/connector.py:155"]
+      response:
+        format: compressed
+        description: |
+          Same gzip JSON-lines format as endpoint 1; the indicator value is
+          "domain" (src/rstcloud/common.py:276-279).
+        schema: null
+        existing_model: null
+      data_types: *feed_types
+    - id: 3
+      method: GET
+      url: "{RST_THREAT_FEED_BASEURL}/url"
+      parameters: ["type: json", "date: latest | 1h_latest | 4h_latest | 12h_latest"]
+      pagination: none
+      purpose: Download the URL IOC feed of the chosen window
+      access_pattern: flat_file
+      called_from: ["src/rstcloud/FeedFetch.py:39", "src/rstcloud/connector.py:155"]
+      response:
+        format: compressed
+        description: |
+          Same gzip JSON-lines format as endpoint 1; the indicator value is
+          "url", apostrophes encoded as %27 (src/rstcloud/common.py:280-285).
+        schema: null
+        existing_model: null
+      data_types: *feed_types
+    - id: 4
+      method: GET
+      url: "{RST_THREAT_FEED_BASEURL}/hash"
+      parameters: ["type: json", "date: latest | 1h_latest | 4h_latest | 12h_latest"]
+      pagination: none
+      purpose: Download the file-hash IOC feed of the chosen window
+      access_pattern: flat_file
+      called_from: ["src/rstcloud/FeedFetch.py:39", "src/rstcloud/connector.py:155"]
+      response:
+        format: compressed
+        description: |
+          Same gzip JSON-lines format as endpoint 1; md5, sha1, sha256 are
+          combined in one file:hashes pattern (src/rstcloud/common.py:286-304).
+        schema: null
+        existing_model: null
+      data_types: *feed_types
+    - id: 5
+      method: GET
+      url: https://raw.githubusercontent.com/mitre/cti/master/enterprise-attack/enterprise-attack.json
+      parameters: []
+      pagination: none
+      purpose: MITRE ATT&CK technique id -> name lookup table, refreshed when the local file is older than 3 days
+      access_pattern: auxiliary
+      called_from: ["src/rstcloud/MitreTtpDownloader.py:46", "src/rstcloud/connector.py:112"]
+      response:
+        format: stix_bundle
+        description: |
+          MITRE enterprise ATT&CK STIX bundle; only attack-pattern objects'
+          name and mitre-attack external_id are kept, merged into
+          src/rstcloud/mitre_ttp_mapping.json (src/rstcloud/MitreTtpDownloader.py:54-88).
+          Used to name MITRE attack-patterns (src/rstcloud/common.py:362-374).
+        schema: null
+        existing_model: null
+      data_types: []
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1, 2, 3, 4]
+  - type: malware
+    declared: true
+    produced: true
+    endpoints: [1, 2, 3, 4]
+  - type: attack-pattern
+    declared: true
+    produced: true
+    endpoints: [1, 2, 3, 4]
+  - type: tool
+    declared: true
+    produced: true
+    endpoints: [1, 2, 3, 4]
+  - type: intrusion-set
+    declared: true
+    produced: true
+    endpoints: [1, 2, 3, 4]
+  - type: vulnerability
+    declared: true
+    produced: true
+    endpoints: [1, 2, 3, 4]
+  - type: relationship
+    declared: true
+    produced: true
+    endpoints: [1, 2, 3, 4]
+  - type: campaign
+    declared: false
+    produced: true
+    endpoints: [1, 2, 3, 4]
+  - type: identity
+    declared: true
+    produced: false
+    endpoints: []
+data_types_notes: |
+  Sectors are declared, and feed_converter registers them as threats of type
+  "sector" with a pycti Identity class id (src/rstcloud/common.py:337-357), and
+  a related-to relationship indicator -> sector is built
+  (src/rstcloud/connector.py:342-344, 352). But _create_stix_bundle has no
+  branch for "sector" (src/rstcloud/connector.py:257-323), so no identity is
+  added to the bundle: the relationship points to an object that must already
+  exist in OpenCTI (e.g. from the OpenCTI datasets connector), otherwise it is
+  likely rejected. Campaigns are built but not declared.
+  No observable is built: only indicators with x_opencti_main_observable_type
+  (src/rstcloud/connector.py:229). The RST Cloud organization identity
+  (src/rstcloud/connector.py:186-192) and TLP:WHITE are left out as author and
+  marking. Malware, intrusion sets, tools, campaigns, attack patterns and
+  vulnerabilities carry no marking.
+
+state:
+  stored: |
+    {"last_run": int (epoch seconds of the run start)}, e.g. {"last_run": 1764720000}.
+    Written after all feeds are processed, even when a feed failed
+    (src/rstcloud/connector.py:162-165, 130). Only used to wait for the interval.
+  references: ["src/rstcloud/connector.py:99-110", "src/rstcloud/connector.py:130"]
+
+stix_data_provider:
+  cursor:
+    type: "{collect_by_feed: dict[str, datetime]} (max collect timestamp seen per IOC type)"
+    rationale: |
+      The feed has no server-side "since" filter, but each record has a
+      "collect" epoch (src/rstcloud/common.py:265-267) and lseen/fseen. Keeping
+      the max collect (or the window file's identity) per feed lets the provider
+      skip a window already imported when polled more often than it changes;
+      within one window, all records are new by construction. If collect is
+      constant per file, it doubles as a file version.
+  poll_new_ids:
+    endpoints: [1, 2, 3, 4]
+    id_field: "indicator pattern -> Indicator.generate_id(pattern) (src/rstcloud/common.py:315), or the raw value (ip.v4, domain, url, hash)"
+    next_cursor: |
+      Download each enabled feed, apply the only_new / min score / attribution
+      filters, return the ids of the records whose collect is newer than the
+      cursor for that feed, and set the cursor to the max collect seen per feed.
+  extract:
+    endpoints: []
+    description: |
+      No call: each record of the downloaded file already holds all data; extract
+      returns the record kept by poll_new_ids (cached in memory or on disk).
+  native_data_model: |
+    RstIocRecord(BaseModel): feed_type: Literal["ip","domain","url","hash"],
+    value fields (ip.v4 | domain | url | md5/sha1/sha256), fseen, lseen,
+    collect (datetime), score {total, src}, tags.str, threat: list[str],
+    cve, ttp, industry: list[str], src.report: str, description, resolved,
+    geo, asn, filename, fp (optional dicts).
+    Plus a MitreTtpMapping: dict[str, str] reference table.
+  contract_gaps:
+    - "Bulk rolling-window file (~200K IOCs/day, gzip) re-downloaded each run; extract is trivial and needs the downloaded records cached between poll_new_ids and extract."
+    - "Threat objects (malware, intrusion sets...) are aggregated across all records of a file (src/rstcloud/common.py:383-445): per-id transform must rebuild them per IOC and rely on deterministic ids to deduplicate."
+    - "The MITRE ATT&CK mapping (endpoint 5) is reference data cached on disk for 3 days (src/rstcloud/MitreTtpDownloader.py:35-40); the transform needs it as an input, not as a call."
+    - "Four feeds with the same format: one provider polling all enabled types, or one per type."
+    - "Sector identities are referenced but never built (see data_types_notes)."
+
+documentation:
+  urls:
+    - url: https://www.rstcloud.com/rst-threat-feed/
+      found_in: "README.md:11"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://rstcloud.com/rst-threat-library/
+      found_in: "README.md:49"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://www.rstcloud.com/api-docs/
+      found_in: "https://www.rstcloud.com/rst-report-hub/ (linked)"
+      reachable: true
+      access: unknown
+      is_api_documentation: false
+    - url: https://www.rstcloud.com/eula/
+      found_in: "https://www.rstcloud.com/rst-report-hub/ (footer link)"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    The connector references no API documentation. The vendor "API Docs" page
+    returned only navigation content to WebFetch. The feed routes and the MITRE
+    GitHub file (endpoints) were not fetched, per the rules.
+
+open_questions:
+  - "Bug: RST_THREAT_FEED_SSL_VERIFY and RST_THREAT_FEED_RETRY are read but never applied (src/rstcloud/FeedFetch.py:17-18, 39)."
+  - "Bug: sector relationships target identities that are never put in the bundle (src/rstcloud/connector.py:257-326, 342-344)."
+  - "Bug: proxies={'https': ''} is always passed (src/rstcloud/FeedFetch.py:19, 38); check whether it disables HTTPS_PROXY from the environment."
+  - "Bug: last_run is saved even when a feed download or send failed (src/rstcloud/connector.py:130, 164-165), so that window is lost when RST_THREAT_FEED_LATEST is shorter than the interval."
+  - "On a non-200 answer get_feed returns r.json() without a 'status' key, raising KeyError at src/rstcloud/connector.py:156 (caught, logged as a generic error)."
+  - Is "collect" constant per feed file (a usable version) and does the API send ETag / Last-Modified on the S3 redirect?
+  - What is the exact size and retention of each window file (1h/4h/12h/latest)?
+  - README calls the key RST_THREAT_FEED_API_KEY and the interval CONFIG_INTERVAL (README.md:71-72) while settings use RST_THREAT_FEED_APIKEY and RST_THREAT_FEED_INTERVAL; which names are valid?
+  - CONNECTOR_DURATION_PERIOD is declared but unused; which scheduling should the rewrite keep?

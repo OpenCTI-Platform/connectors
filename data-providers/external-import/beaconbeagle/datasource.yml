@@ -1,0 +1,448 @@
+schema_version: 4
+connector:
+  name: beaconbeagle
+  path: external-import/beaconbeagle
+  data_source: BeaconBeagle (beaconbeagle.com), Cobalt Strike beacon / C2 tracker
+  provider_class: BeaconbeagleStixDataProvider
+  summary: >-
+    Downloads the BeaconBeagle list of Cobalt Strike C2 servers and imports each C2 IP (and its
+    domain key) as observables and indicators; optionally fetches each C2's details and beacon
+    configurations to add URLs, user agents, Cobalt Strike software, spawned processes and licence
+    watermarks, plus country / AS context (optionally from a bgp.tools whois lookup).
+
+manifest:
+  title: BeaconBeagle
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Infrastructure & Attack Surface Visibility]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: OpenCTI indicators from CobaltStrike configuration
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/BeaconBeagle.py:527-537"
+  refresh: |
+    The C2 list (BEACONBEAGLE_URL) is re-downloaded in full at every run (CONNECTOR_DURATION_PERIOD,
+    default 2 h, src/settings.py:29-32). The code does not use ETag / Last-Modified: it computes a
+    SHA-256 of the canonical JSON payload (src/BeaconBeagle.py:334-336) and skips the run when it
+    equals the stored last_payload_hash (src/BeaconBeagle.py:337-343). When anything changed, every
+    item is reprocessed (and, with add_urls, every per-C2 detail and config is fetched again).
+    Payload size unknown; no pagination is handled (only `items` is read, src/BeaconBeagle.py:360).
+  rationale: |
+    The main data comes from one GET on a configurable list URL whose default sorts all C2s by
+    firsttime desc with empty filters (src/settings.py:38-45), fetched whole with no "since"
+    parameter (src/BeaconBeagle.py:310-315), the change being detected client-side by a hash.
+    When BEACONBEAGLE_ADD_URLS is true, each C2 is then fetched by its IP from
+    /api/v1/c2/{ip} (src/BeaconBeagle.py:527-537), and each beacon config by its hash from
+    /api/v1/configs/{config_hash} (src/BeaconBeagle.py:570-580), with a fallback static file per
+    beacon (src/BeaconBeagle.py:624-633): these are lookups by id. The whois query to bgp.tools is an
+    enrichment (auxiliary).
+
+client:
+  library: requests
+  library_version: "2.33.0 (src/requirements.txt:2)"
+  wrapper: null
+  retries: none
+  timeouts: "(10 s connect, 60 s read) on every HTTP call (src/BeaconBeagle.py:314, 536, 579, 632); 30 s on the whois subprocess (src/BeaconBeagle.py:758-760)"
+  rate_limiting: none (one detail call per C2 and one or two config calls per beacon, sequential, no throttling)
+  proxy: none (only the requests environment variables, nothing in code)
+  ssl_verification: "always verified, verify=True hardcoded (src/BeaconBeagle.py:313, 535, 578, 631)"
+  references:
+    - "src/BeaconBeagle.py:310-315"
+    - "src/BeaconBeagle.py:532-537"
+    - "src/BeaconBeagle.py:575-580"
+    - "src/BeaconBeagle.py:628-633"
+    - "src/BeaconBeagle.py:757-760"
+
+authentication:
+  mechanism: none
+  details: 'No credentials; only a fixed User-Agent "OpenCTI-BeaconBeagle-Connector/1.1" and Accept: application/json (src/BeaconBeagle.py:294-301)'
+  secret_settings: []
+  references: ["src/BeaconBeagle.py:294-301"]
+
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; described as "a research initiative providing CobaltStrike configuration for security services"'
+      reference: "__metadata__/connector_manifest.json:4, __metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: Points to the BeaconBeagle initiative; no account, key or pricing mentioned
+      reference: "README.md:5"
+    - source: settings
+      statement: No credential setting at all; requests are anonymous
+      reference: "src/settings.py:35-118"
+    - source: vendor_page
+      statement: 'Home page describes "Scraped-in-the-wild CobaltStrike beacon configurations & C2 intelligence", with no pricing, registration, terms or data license; IP data credited to ONYPHE'
+      reference: "https://beaconbeagle.com/"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest says Free, the connector uses no credentials, and the public site shows no paid
+    offer or registration. No terms of use or data license were found, so the confidence is medium
+    and the data terms stay unknown.
+
+settings:
+  - name: BEACONBEAGLE_URL
+    default: "https://beaconbeagle.com/api/v1/c2?q=&protocol=&port=&min_endpoints=0&first_after=&first_before=&last_after=&last_before=&sort=firsttime&order=desc"
+    purpose: C2 list URL (the per-C2 and per-config URLs are hardcoded to beaconbeagle.com and do not follow it)
+    reference: "src/settings.py:38-45"
+  - name: BEACONBEAGLE_ADD_URLS
+    default: "false"
+    purpose: Fetch the details of each C2 (endpoint 2) to add URLs and watermarks; also required for the config calls
+    reference: "src/settings.py:46-49"
+  - name: BEACONBEAGLE_ADD_USERAGENT
+    default: "false"
+    purpose: Fetch the beacon configs (endpoints 3 and 4) to add user agents, software and spawned processes; only effective when BEACONBEAGLE_ADD_URLS is true (src/BeaconBeagle.py:525, 557)
+    reference: "src/settings.py:50-53"
+  - name: BEACONBEAGLE_SEARCH_BGPAS
+    default: "false"
+    purpose: Run `whois -h bgp.tools -v <ip>` when asn or country is missing (endpoint 5)
+    reference: "src/settings.py:79-86"
+  - name: BEACONBEAGLE_LINK_COUNTRY
+    default: "false"
+    purpose: Build a country Location linked to the IP (no call)
+    reference: "src/settings.py:69-72"
+  - name: BEACONBEAGLE_LINK_BGPAS
+    default: "false"
+    purpose: Build an autonomous-system observable linked to the IP (no call)
+    reference: "src/settings.py:73-78"
+  - name: BEACONBEAGLE_LINK_TOOL
+    default: '""'
+    purpose: Name of a Tool built from settings and linked to every observable (no call)
+    reference: "src/settings.py:54-60"
+  - name: BEACONBEAGLE_LINK_AP
+    default: '""'
+    purpose: Attack pattern built from settings and linked to every observable (no call)
+    reference: "src/settings.py:61-68"
+  - name: BEACONBEAGLE_LINK_WATERMARK_TXT
+    default: '""'
+    purpose: Suffix of the Text observable for licence watermarks; empty (or 1 char) disables it
+    reference: "src/settings.py:87-93"
+  - name: BEACONBEAGLE_LINKS_DURATION
+    default: "24"
+    purpose: Hours added to Firsttime for valid_until when lasttime is missing
+    reference: "src/settings.py:94-100"
+  - name: BEACONBEAGLE_MARKING
+    default: "TLP:GREEN"
+    purpose: Marking of every object (no effect on calls)
+    reference: "src/settings.py:108-118"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT2H
+    purpose: Interval between two runs (BEACONBEAGLE_INTERVAL, in hours, is deprecated and mapped to it)
+    reference: "src/settings.py:29-32, src/settings.py:101-107"
+
+endpoints:
+  count: 5
+  list:
+    - id: 1
+      method: GET
+      url: "{BEACONBEAGLE_URL} (default https://beaconbeagle.com/api/v1/c2?...&sort=firsttime&order=desc)"
+      parameters:
+        - "q, protocol, port, min_endpoints=0, first_after, first_before, last_after, last_before (all empty in the default URL), sort=firsttime, order=desc; set inside the URL setting, not by the code"
+      pagination: none
+      purpose: Download the list of C2 servers
+      access_pattern: flat_file
+      called_from: ["src/BeaconBeagle.py:310-315", "src/BeaconBeagle.py:1974"]
+      response:
+        format: json
+        description: |
+          JSON object; the connector reads `items` (src/BeaconBeagle.py:360) and for each item:
+          ip (required), key (domain or ip), Firsttime and lasttime (Unix epoch seconds),
+          endpoints, asn, asn_org, country (src/BeaconBeagle.py:378-506). The whole JSON is hashed
+          for change detection (src/BeaconBeagle.py:334-336). Whether the list is paginated or
+          truncated server-side is not visible in the code.
+        schema: |
+          {"items": [{"ip": "str", "key": "str", "Firsttime": 1700000000, "lasttime": 1700000000,
+                      "endpoints": 0, "asn": 0, "asn_org": "str", "country": "str"}]}
+        existing_model: null
+      data_types:
+        - type: ipv4-addr
+          condition: ip is IPv4
+          built_at: ["src/BeaconBeagle.py:899-910"]
+        - type: ipv6-addr
+          condition: ip is IPv6
+          built_at: ["src/BeaconBeagle.py:911-922"]
+        - type: domain-name
+          condition: key set and different from ip
+          built_at: ["src/BeaconBeagle.py:938-959"]
+        - type: indicator
+          condition: "IP pattern indicator, always"
+          built_at: ["src/BeaconBeagle.py:1163-1205"]
+        - type: location
+          condition: BEACONBEAGLE_LINK_COUNTRY and country present (from the list or the whois fallback)
+          built_at: ["src/BeaconBeagle.py:1041-1050"]
+        - type: autonomous-system
+          condition: BEACONBEAGLE_LINK_BGPAS and asn > 0 (from the list or the whois fallback)
+          built_at: ["src/BeaconBeagle.py:1119-1129"]
+        - type: relationship
+          condition: "based-on indicator->IP; related-to location->IP and AS->IP; related-to IP->domain (master observable links); related-to observable->tool / attack-pattern when configured"
+          built_at: ["src/BeaconBeagle.py:1213-1222", "src/BeaconBeagle.py:1058-1076", "src/BeaconBeagle.py:1135-1153", "src/BeaconBeagle.py:1697-1749", "src/BeaconBeagle.py:93-107"]
+    - id: 2
+      method: GET
+      url: "https://beaconbeagle.com/api/v1/c2/{ip}"
+      parameters: []
+      pagination: none
+      purpose: Details of one C2 by IP (URLs, endpoints and the beacons seen with their watermark and config hash)
+      access_pattern: lookup_by_id
+      called_from: ["src/BeaconBeagle.py:525-548"]
+      response:
+        format: json
+        description: |
+          Reads `URLs` (list of str) and `Endpoints` (dict keyed by endpoint, each with `seen_in`
+          list of {watermark, config_hash, beacon_ip, beacon_port, arch})
+          (src/BeaconBeagle.py:546-568, 624). The whole JSON is kept as FullData and rendered into
+          the descriptions (src/BeaconBeagle.py:547, 854).
+        schema: |
+          {"URLs": ["str"], "Endpoints": {"<endpoint>": {"seen_in": [
+            {"watermark": "str|int", "config_hash": "str", "beacon_ip": "str", "beacon_port": 0, "arch": "str"}]}}}
+        existing_model: null
+      data_types:
+        - type: url
+          condition: BEACONBEAGLE_ADD_URLS
+          built_at: ["src/BeaconBeagle.py:1296-1316"]
+        - type: indicator
+          condition: "BEACONBEAGLE_ADD_URLS (URL pattern)"
+          built_at: ["src/BeaconBeagle.py:1323-1345"]
+        - type: text
+          condition: BEACONBEAGLE_ADD_URLS and BEACONBEAGLE_LINK_WATERMARK_TXT longer than 1 char (licence watermarks)
+          built_at: ["src/BeaconBeagle.py:1240-1279"]
+        - type: relationship
+          condition: "based-on indicator->url; related-to IP->url / text"
+          built_at: ["src/BeaconBeagle.py:1349-1360", "src/BeaconBeagle.py:1697-1749"]
+    - id: 3
+      method: GET
+      url: "https://beaconbeagle.com/api/v1/configs/{config_hash}"
+      parameters: []
+      pagination: none
+      purpose: Decoded beacon configuration by config hash
+      access_pattern: lookup_by_id
+      called_from: ["src/BeaconBeagle.py:557-620"]
+      response:
+        format: json
+        description: |
+          Reads config.version (e.g. "Cobalt Strike 4.8 (Feb 28, 2023)"),
+          config.settings.SETTING_USERAGENT and SETTING_SPAWNTO / SETTING_SPAWNTO_X86 /
+          SETTING_SPAWNTO_X64 (src/BeaconBeagle.py:589-619, 1382-1405, 1545-1551).
+        schema: |
+          {"config": {"version": "str", "settings": {"SETTING_USERAGENT": "str",
+            "SETTING_SPAWNTO": "str", "SETTING_SPAWNTO_X86": "str", "SETTING_SPAWNTO_X64": "str"}}}
+        existing_model: null
+      data_types:
+        - type: software
+          condition: BEACONBEAGLE_ADD_URLS and BEACONBEAGLE_ADD_USERAGENT
+          built_at: ["src/BeaconBeagle.py:1389-1400"]
+        - type: user-agent
+          condition: BEACONBEAGLE_ADD_URLS and BEACONBEAGLE_ADD_USERAGENT
+          built_at: ["src/BeaconBeagle.py:1415-1424"]
+        - type: process
+          condition: BEACONBEAGLE_ADD_URLS and BEACONBEAGLE_ADD_USERAGENT, spawnto not all zeros
+          built_at: ["src/BeaconBeagle.py:1594-1607"]
+        - type: indicator
+          condition: "user-agent pattern and process command_line pattern"
+          built_at: ["src/BeaconBeagle.py:1436-1462", "src/BeaconBeagle.py:1655-1676"]
+        - type: relationship
+          condition: "based-on indicator->user-agent / process; related-to indicator->software; related-to IP->software / user-agent / process"
+          built_at: ["src/BeaconBeagle.py:1469-1495", "src/BeaconBeagle.py:1677-1688", "src/BeaconBeagle.py:1697-1749"]
+    - id: 4
+      method: GET
+      url: "https://beaconbeagle.com/data/{beacon_ip}-{beacon_port}_{arch}config.json"
+      parameters: []
+      pagination: none
+      purpose: Fallback static file of one beacon configuration, used when endpoint 3 did not return 200
+      access_pattern: lookup_by_id
+      called_from: ["src/BeaconBeagle.py:622-673"]
+      response:
+        format: json
+        description: Same structure and fields as endpoint 3.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: software
+          condition: same as endpoint 3
+          built_at: ["src/BeaconBeagle.py:1389-1400"]
+        - type: user-agent
+          condition: same as endpoint 3
+          built_at: ["src/BeaconBeagle.py:1415-1424"]
+        - type: process
+          condition: same as endpoint 3
+          built_at: ["src/BeaconBeagle.py:1594-1607"]
+        - type: indicator
+          condition: same as endpoint 3
+          built_at: ["src/BeaconBeagle.py:1436-1462", "src/BeaconBeagle.py:1655-1676"]
+        - type: relationship
+          condition: same as endpoint 3
+          built_at: ["src/BeaconBeagle.py:1469-1495", "src/BeaconBeagle.py:1677-1688"]
+    - id: 5
+      method: WHOIS
+      url: "whois -h bgp.tools -v {ip} (port 43, subprocess)"
+      parameters: ["-v", "{ip}"]
+      pagination: none
+      purpose: Fill a missing asn / AS name / country for a C2 IP
+      access_pattern: auxiliary
+      called_from: ["src/BeaconBeagle.py:729-805", "src/BeaconBeagle.py:968-1005"]
+      response:
+        format: text
+        description: Pipe-separated table; reads the columns AS, AS Name and CC of the first data row after the header (src/BeaconBeagle.py:762-780).
+        schema: null
+        existing_model: null
+      data_types: []
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1, 2, 3, 4]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: ipv6-addr
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: location
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: autonomous-system
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: url
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: text
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: software
+    declared: false
+    produced: true
+    endpoints: [3, 4]
+  - type: user-agent
+    declared: false
+    produced: true
+    endpoints: [3, 4]
+  - type: process
+    declared: false
+    produced: true
+    endpoints: [3, 4]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1, 2, 3, 4]
+  - type: tool
+    declared: false
+    produced: true
+    endpoints: []
+  - type: attack-pattern
+    declared: false
+    produced: true
+    endpoints: []
+data_types_notes: |
+  The manifest only declares indicators ("create OpenCTI indicators from CobaltStrike
+  configuration"); the README adds "Observables and Indicators" with country and BGP-AS context
+  (README.md:7). All observables, locations, autonomous systems, software, user agents, processes,
+  text (watermarks) and relationships are built but not declared. The Tool and the Attack Pattern
+  do not come from any endpoint: they are built from BEACONBEAGLE_LINK_TOOL / BEACONBEAGLE_LINK_AP
+  (src/BeaconBeagle.py:1869-1936) and every observable is linked to them with related-to
+  (src/BeaconBeagle.py:1763-1832). user-agent and text are OpenCTI custom observable types
+  (pycti CustomObservableUserAgent / CustomObservableText). The author identity and the marking
+  are added to the bundle as well (src/BeaconBeagle.py:1859-1868). The country and AS context may
+  come from the whois enrichment (endpoint 5) rather than from the list.
+
+state:
+  stored: 'last_payload_hash: SHA-256 hex of the canonical JSON list (written only after a successful send), and last_run: ISO 8601 UTC string, e.g. {"last_payload_hash": "ab12...", "last_run": "2026-12-03T10:00:00+00:00"}; last_run is only logged'
+  references:
+    - "src/BeaconBeagle.py:337-358"
+    - "src/BeaconBeagle.py:2001-2009"
+    - "src/BeaconBeagle.py:2039-2056"
+
+stix_data_provider:
+  cursor:
+    type: "dict: {payload_hash: str, last_seen: dict[ip, lasttime]} (or a datetime on Firsttime/lasttime if the API filters work)"
+    rationale: |
+      The list has no server-side incremental filter used by the code, but each item carries
+      Firsttime / lasttime epochs, and the default URL exposes first_after / last_after parameters
+      (src/settings.py:41-43). A map ip -> lasttime gives per-item change detection instead of the
+      current whole-payload hash; if last_after filters server-side (unverified), a datetime cursor
+      on lasttime would be enough.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: ip
+    next_cursor: |
+      Hash of the payload plus the map of ip -> lasttime of the items read (or the maximum
+      lasttime if a datetime cursor is used with last_after).
+  extract:
+    endpoints: [2, 3, 4, 5]
+    description: |
+      For one ip: take the list item cached by poll_new_ids, then when add_urls is set GET
+      /api/v1/c2/{ip}, and for each seen_in beacon GET /api/v1/configs/{config_hash} with the
+      /data/{beacon_ip}-{beacon_port}_{arch}config.json fallback when add_useragent is set; run
+      the bgp.tools whois when search_bgpas is set and asn / country are missing.
+  native_data_model: |
+    BeaconBeagleC2(ip, key, first_time, last_time, endpoints, asn, as_org, country,
+    detail: C2Detail(urls: list[str], endpoints: dict[str, list[SeenIn(watermark, config_hash,
+    beacon_ip, beacon_port, arch)]]) | None, configs: list[BeaconConfig(version, settings:
+    dict[str, str])], whois: WhoisInfo(asn, as_org, country) | None).
+  contract_gaps:
+    - The list item itself has no detail endpoint used without add_urls; the base fields of an ip come only from the bulk list, so extract must reuse the row cached by poll_new_ids.
+    - "Whole-payload hash: any change reprocesses every item; per-item change detection must be added in poll_new_ids."
+    - The whois enrichment is a subprocess on port 43, not an HTTP call, and needs the whois binary in the image.
+    - Tool and Attack Pattern come from settings, not from the source.
+    - "N+1 calls: one detail call per C2 and one or two config calls per beacon, with no rate limiting."
+
+documentation:
+  urls:
+    - url: "https://beaconbeagle.com/"
+      found_in: "README.md:5"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: "https://beaconbeagle.com/api/"
+      found_in: "linked from https://beaconbeagle.com/ (site navigation), not from the connector"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: "https://oasis-open.github.io/cti-documentation/stix/intro.html"
+      found_in: "README.md:114"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: "https://docs.oasis-open.org/cti/stix/v2.1/os/stix-v2.1-os.html"
+      found_in: "README.md:115"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No API documentation is linked from the connector. https://beaconbeagle.com/api/ only returned
+    the title "BeaconBeagle API" without content (probably rendered client-side), so the API
+    schema is only known from the code. A stale comment gives 'https://witha.name/data/last.json'
+    as the URL (src/BeaconBeagle.py:142); it is not used.
+
+open_questions:
+  - "Is the /api/v1/c2 list complete or paginated/truncated server-side (the code reads only `items`)? What is its size?"
+  - "Do first_after / last_after filter server-side, allowing a datetime cursor instead of the full download?"
+  - "Bug: BEACONBEAGLE_ADD_USERAGENT is silently ignored unless BEACONBEAGLE_ADD_URLS is also true, because the config calls are nested in the detail-call branch (src/BeaconBeagle.py:525, 557)."
+  - "Bug: the per-C2 and config URLs are hardcoded to https://beaconbeagle.com (src/BeaconBeagle.py:527, 570, 624) and ignore BEACONBEAGLE_URL."
+  - "Bug: every observable and indicator description embeds the import date and the full raw target, including FullData and Configs (src/BeaconBeagle.py:847-854), so descriptions change on every run and can be very large."
+  - "Bug (minor): watermark tracking is enabled only when BEACONBEAGLE_LINK_WATERMARK_TXT is longer than 1 character (src/BeaconBeagle.py:1240), not when it is non-empty as documented."
+  - Terms of use / license of the BeaconBeagle data (and of the ONYPHE-provided IP data) are not stated anywhere found.
+  - Rate limits of the BeaconBeagle API are unknown; the connector issues N+1 calls per run without throttling.

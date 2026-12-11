@@ -1,0 +1,180 @@
+schema_version: 1
+connector:
+  name: metras-feed
+  path: external-import/metras-feed
+  data_source: Metras EDR platform (api.metras.sa)
+datasource_hint: data-providers/external-import/metras-feed/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: alerts
+    main_artefact: incident
+    stream_signal: "METRAS_IMPORT_ALERTS enables the EDR alerts listing, src/connector/settings.py:52; own cursor alerts_last_occurrence, src/connector/connector.py:77-79"
+    enabled_by: METRAS_IMPORT_ALERTS
+    extract_endpoints:
+      - method: GET
+        url: "{METRAS_API_BASE_URL}/v1/edr/alerts"
+        role: listing
+        ref: "src/metras_client/api_client.py:160"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "Recurring alerts change last_occurrence_time and occurrence_count and are re-emitted on the same incident id, src/connector/converter_to_stix.py:211-214"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The alerts API is paged with limit/skip and has no time filter
+        (src/metras_client/api_client.py:155-174). The whole list is read every
+        run and filtered on the client side on last_occurrence_time
+        (src/connector/connector.py:98-101). No lookup by id is called.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public API documentation found; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "200 pages of METRAS_PAGE_SIZE (1-500) per run, set by the connector, src/metras_client/api_client.py:163"
+      max_lookback: unknown
+
+  - name: binaries
+    main_artefact: file
+    stream_signal: "METRAS_IMPORT_BINARIES enables the binaries listing, src/connector/settings.py:55; own cursor binaries_last_seen, src/connector/connector.py:121-136"
+    enabled_by: METRAS_IMPORT_BINARIES
+    extract_endpoints:
+      - method: GET
+        url: "{METRAS_API_BASE_URL}/v1/edr/binary/list"
+        role: listing
+        ref: "src/metras_client/api_client.py:192"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "Payload carries last_seen, which moves as the binary is seen again, src/connector/connector.py:133-136"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "src/metras_client/api_client.py:176-212"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The listing takes fromTime (src/metras_client/api_client.py:176-212), but
+        neither code nor docs tell which field it filters on, so it is treated as
+        created and does not count on mutable records. The by-id endpoint
+        /v1/edr/binary/details (src/metras_client/api_client.py:214) is defined
+        but never called.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full: {present: true, filter_on: unknown, ref: "src/metras_client/api_client.py:176-212"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public API documentation found. fromTime semantics unknown. The
+        binary_details endpoint defined in the client (src/metras_client/api_client.py:214)
+        would give a lookup by md5 and, if fromTime filters on last_seen, level 2
+        might be reachable; not provable without documentation.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "200 pages of METRAS_PAGE_SIZE per run, set by the connector, src/metras_client/api_client.py:197"
+      max_lookback: unknown
+
+  - name: endpoints
+    main_artefact: identity
+    stream_signal: "METRAS_IMPORT_ENDPOINTS enables the endpoint inventory, src/connector/settings.py:58; no cursor, src/connector/connector.py:149-156"
+    enabled_by: METRAS_IMPORT_ENDPOINTS
+    extract_endpoints:
+      - method: GET
+        url: "{METRAS_API_BASE_URL}/v1/endpoints"
+        role: listing
+        ref: "src/metras_client/api_client.py:226"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The full endpoint inventory is re-listed every run with no date filter
+        and no id lookup (src/connector/connector.py:149-156).
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public API documentation found; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: unknown
+      max_lookback: none
+
+documentation:
+  - url: https://dashboard.metras.sa/
+    found_in: "README.md:3"
+    reachable: false
+    access: unknown
+    is_api_documentation: false
+  - url: https://api.metras.sa/api
+    found_in: "src/metras_client/api_client.py:5"
+    reachable: not_checked
+    access: unknown
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - "Which field does fromTime filter on in /v1/edr/binary/list (last_seen?), and is it inclusive? If last_seen, the binaries stream would be level 2."
+  - "Does a public API documentation exist for Metras (alerts time filter, per-id lookups, ids-only listing)?"
+  - "Sort order of alerts and binaries listings is unknown; with the 200-page cap data may be skipped silently."

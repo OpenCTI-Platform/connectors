@@ -1,0 +1,12 @@
+schema_version: 1
+connector: abuse-ssl
+stream: ssl-ip-blacklist
+eligible: false
+eligibility_reason: >-
+  available level 0 (bulk data): SSLBL only offers whole-file downloads
+  (sslipblacklist.csv, regenerated every 5 minutes), with no lookup by id and
+  no way to list what changed after a date; level 3 is required.
+api_maturity: {used: 0, available: 0}
+open_questions:
+  - "The connector README states the CSV is deprecated and not updated since 2025-01-03: should the connector be removed rather than given a provider?"
+  - "Does the server send ETag / Last-Modified headers, so a bulk-download provider could skip an unchanged file?"

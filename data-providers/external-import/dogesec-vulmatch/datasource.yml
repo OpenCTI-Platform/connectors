@@ -1,0 +1,353 @@
+schema_version: 4
+connector:
+  name: dogesec-vulmatch
+  path: external-import/dogesec-vulmatch
+  data_source: Vulmatch by dogesec (api.vulmatch.com)
+  provider_class: DogesecVulmatchStixDataProvider
+  summary: >-
+    Imports the CVEs modified since the last run (optionally restricted to the
+    CPEs of the user's Vulmatch SBoM and to CVSS/EPSS thresholds), and for each
+    CVE its STIX bundle from Vulmatch, minus groupings, weaknesses and exploits,
+    plus "has" relationships software -> vulnerability built by the connector.
+
+manifest:
+  title: Vulmatch by dogesec
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Vulnerability & Exploit Awareness]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: vulnerability
+      as_stated: CVE data with CVSS scores (v2, v3, v4), EPSS exploit probability predictions, CWE references, Known Exploited Vulnerabilities (KEV)
+    - type: software
+      as_stated: vulnerable software relationships (CPE) / CPE software associations
+    - type: relationship
+      as_stated: vulnerable software relationships (CPE)
+    - type: attack-pattern
+      as_stated: contextual links to MITRE ATT&CK and CAPEC techniques
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/connector.py:145-147"
+  refresh: null
+  rationale: |
+    CVEs are listed with a server-side window `modified_min` / `modified_max`,
+    sorted by `modified_ascending`, paged by page number
+    (src/connector.py:90-107, 72-88). Each listed CVE is then fetched by its
+    name (`v1/cve/objects/{cve_name}/bundle/`, src/connector.py:145-147),
+    which returns the full STIX bundle of that CVE. The SBoM listing
+    (`v1/sbom/`, src/connector.py:58-70) only provides CPE filters for the
+    CVE listing: auxiliary.
+
+client:
+  library: requests
+  library_version: "<=2.33.0 (requirements.txt:2)"
+  wrapper: null
+  retries: none
+  timeouts: "none: session.get without timeout, src/connector.py:79"
+  rate_limiting: none
+  proxy: none
+  ssl_verification: "default (verified), no setting; src/connector.py:53"
+  references: ["src/connector.py:53-56", "src/connector.py:72-88"]
+
+authentication:
+  mechanism: api_key_header
+  details: 'Header "API-KEY" set on the requests.Session (src/connector.py:53-56). The key belongs to a Vulmatch team (README.md:60-65).'
+  secret_settings: [VULMATCH_API_KEY]
+  references: ["src/connector.py:45", "src/connector.py:53-56", "src/settings.py:43"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: 'Vulmatch Analyst ($39/month, 1 member) or Enterprise ($49/month, 10 members), 12-month pricing, month-to-month available, 7-day trial; both include the REST API, fair use limit of 1,000 requests/day per team member (vendor pricing page).'
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; subscription_link https://www.vulmatch.com/'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: '"Vulmatch team subscribed to a plan with API access enabled"; "you do not belong to a team on a plan with API access. Please upgrade the teams account to continue."'
+      reference: "README.md:51"
+    - source: readme
+      statement: '"Sign up: Free tier available"'
+      reference: "README.md:274"
+    - source: settings
+      statement: VULMATCH_API_KEY is required (no default)
+      reference: "src/settings.py:43"
+    - source: vendor_page
+      statement: 'Home page: "Sign up for free" button, links to /pricing; no plan details, no terms link.'
+      reference: "https://www.vulmatch.com/"
+    - source: vendor_page
+      statement: 'Two paid plans (Analyst $39/month, Enterprise $49/month), both with REST and TAXII API, 7-day trial, API fair use 1,000 requests/day/member; no free plan listed; no terms or data license link.'
+      reference: "https://www.vulmatch.com/pricing"
+  pricing_url: https://www.vulmatch.com/pricing
+  terms_url: null
+  rationale: |
+    The manifest says "Free" and the README mentions a free tier, but the README
+    requires a team on a plan with API access and the vendor pricing page lists
+    only paid plans (with a 7-day trial) that include the API. The connector
+    cannot work without the API, so `subscription` is retained, with medium
+    confidence because of the disagreement with the manifest. The underlying
+    CVE / EPSS / KEV data is public (NVD, FIRST, CISA), but the enriched
+    Vulmatch STIX objects are not.
+
+settings:
+  - name: VULMATCH_BASE_URL
+    default: https://api.vulmatch.com/
+    purpose: Base URL of the Vulmatch API
+    reference: "src/settings.py:39"
+  - name: VULMATCH_API_KEY
+    default: null
+    purpose: API key sent in the API-KEY header
+    reference: "src/settings.py:43"
+  - name: VULMATCH_SBOM_ONLY
+    default: "false"
+    purpose: When true, list the CPEs of the SBoM (endpoint 1) and restrict the CVE listing to them (cpes_in_pattern)
+    reference: "src/settings.py:46"
+  - name: VULMATCH_CVSS_V2_SCORE_MIN
+    default: "-1"
+    purpose: cvss_v2_score_min filter of the CVE listing; <= 0 disables it (src/connector.py:22-25)
+    reference: "src/settings.py:53"
+  - name: VULMATCH_CVSS_V3_SCORE_MIN
+    default: "-1"
+    purpose: cvss_v3_score_min filter of the CVE listing; <= 0 disables it
+    reference: "src/settings.py:60"
+  - name: VULMATCH_CVSS_V4_SCORE_MIN
+    default: "-1"
+    purpose: cvss_v4_score_min filter of the CVE listing; <= 0 disables it
+    reference: "src/settings.py:67"
+  - name: VULMATCH_EPSS_SCORE_MIN
+    default: "-1"
+    purpose: epss_score_min filter of the CVE listing; <= 0 disables it
+    reference: "src/settings.py:74"
+  - name: VULMATCH_DAYS_TO_BACKFILL
+    default: "90"
+    purpose: Initial modified_min = now - N days on first run, capped at 365 (src/connector.py:51, 176-182)
+    reference: "src/settings.py:81"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: P1D
+    purpose: Interval between two runs
+    reference: "src/settings.py:30"
+  - name: VULMATCH_INTERVAL_DAYS
+    default: null
+    purpose: Deprecated, migrated to CONNECTOR_DURATION_PERIOD
+    reference: "src/settings.py:88"
+
+endpoints:
+  count: 3
+  list:
+    - id: 1
+      method: GET
+      url: "{VULMATCH_BASE_URL}/v1/sbom/"
+      parameters: [page, page_size=200]
+      pagination: page_number
+      purpose: List the CPEs of the team's SBoM (only when VULMATCH_SBOM_ONLY is true), used as filter of the CVE listing
+      access_pattern: auxiliary
+      called_from: ["src/connector.py:58-70", "src/connector.py:114"]
+      response:
+        format: json
+        description: |
+          Paged JSON object; the connector reads `total_results_count` and the
+          `objects` list, and `cpe` of each item (src/connector.py:63). An
+          empty SBoM raises an error (src/connector.py:65-66).
+        schema: |
+          {"total_results_count": int, "objects": [{"cpe": str, ...}]}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{VULMATCH_BASE_URL}/v1/cve/objects/"
+      parameters:
+        - "modified_min (ISO datetime, from state)"
+        - "modified_max (now, fixed for the run)"
+        - "sort=modified_ascending"
+        - "cpes_in_pattern (comma-separated chunk of up to 20 CPEs, empty when not SBoM-only)"
+        - epss_score_min
+        - cvss_v2_score_min
+        - cvss_v3_score_min
+        - cvss_v4_score_min
+        - page
+        - page_size=200
+      pagination: page_number
+      purpose: List the CVEs (STIX vulnerability objects) modified in the window and matching the filters
+      access_pattern: incremental_listing
+      called_from: ["src/connector.py:92-107"]
+      response:
+        format: json
+        description: |
+          Paged JSON object; `total_results_count` and an `objects` list of
+          vulnerability objects. The connector reads `name` (CVE id, used for
+          endpoint 3) and `modified` (cursor, client-side filter `> modified_min`
+          and sort, src/connector.py:108-110). Nothing is sent from this
+          response directly.
+        schema: |
+          {"total_results_count": int, "objects": [{"type": "vulnerability", "id": str, "name": "CVE-YYYY-NNNN", "modified": str, ...}]}
+        existing_model: null
+      data_types: []
+    - id: 3
+      method: GET
+      url: "{VULMATCH_BASE_URL}/v1/cve/objects/{cve_name}/bundle/"
+      parameters: [page, page_size=200]
+      pagination: page_number
+      purpose: Fetch every STIX object related to one CVE
+      access_pattern: lookup_by_id
+      called_from: ["src/connector.py:145-147"]
+      response:
+        format: json
+        description: |
+          Paged JSON object; `total_results_count` and an `objects` list of
+          STIX 2.1 objects. transform_bundle_objects (src/connector.py:202-257)
+          drops `grouping`, `weakness`, `exploit` and relationships pointing to
+          them (src/connector.py:29, 217-230); it reads `grouping.object_refs`,
+          relationships with `relationship_type == "x-cpes-vulnerable"`
+          (indicator -> grouping), `software.name`, and on the vulnerability
+          `name`, `created`, `modified`, `object_marking_refs`,
+          `external_references[0]`. Everything else is forwarded as is.
+        schema: |
+          {"total_results_count": int, "objects": [<STIX 2.1 object>, ...]}
+        existing_model: null
+      data_types:
+        - type: vulnerability
+          condition: null
+          built_at: ["src/connector.py:231 (forwarded as is)"]
+        - type: indicator
+          condition: null
+          built_at: ["src/connector.py:231 (forwarded as is; read as source of x-cpes-vulnerable, src/connector.py:219-225)"]
+        - type: software
+          condition: null
+          built_at: ["src/connector.py:231 (forwarded as is; name read at src/connector.py:237)"]
+        - type: relationship
+          condition: "from the bundle (forwarded as is unless they touch a skipped type), plus `has` software -> vulnerability built for each software of a grouping linked by x-cpes-vulnerable"
+          built_at: ["src/connector.py:226-231", "src/connector.py:240-256"]
+        - type: attack-pattern
+          condition: "expected in the bundle per README.md:179-180; the code does not look"
+          built_at: ["src/connector.py:231 (forwarded as is)"]
+        - type: report
+          condition: "KEV and EPSS reports expected in the bundle per README.md:181-182; the code does not look"
+          built_at: ["src/connector.py:231 (forwarded as is)"]
+        - type: identity
+          condition: "expected (created_by_ref identity--9779a2db-... used at src/connector.py:246); the code does not look"
+          built_at: ["src/connector.py:231 (forwarded as is)"]
+
+data_types:
+  - type: vulnerability
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: software
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: relationship
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: attack-pattern
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: indicator
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: report
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [3]
+data_types_notes: |
+  The bundle of endpoint 3 is forwarded as is apart from the filter of
+  grouping / weakness / exploit (src/connector.py:29, 217-230), so the produced
+  types beyond vulnerability, indicator, software and relationship (which the
+  code reads) come from the README (README.md:174-182), not from the code.
+  Declared but not imported as objects: CWE references (weakness objects are
+  dropped; README.md:192-193 says CWE ids remain in the vulnerability) and
+  exploits (dropped). KEV and EPSS are declared as properties of CVEs but come
+  as `report` objects (README.md:181-182). Not declared: indicator (CPE
+  pattern), report, identity. The `has` relationships
+  (src/connector.py:240-256) are built by the connector from groupings and
+  x-cpes-vulnerable relationships of the same bundle, with a fixed
+  created_by_ref identity--9779a2db-f98c-5f4b-8d08-8ee04e02dbb5.
+
+state:
+  stored: |
+    {"last_vulnerability_modified": "<max `modified` of the processed CVEs, as returned by the API>", "updated": "<ISO datetime of the last update>"}
+    Initial value of last_vulnerability_modified: now - VULMATCH_DAYS_TO_BACKFILL days (not persisted until a CVE is processed).
+  references: ["src/connector.py:91", "src/connector.py:120", "src/connector.py:176-193"]
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The listing is filtered on `modified_min` and sorted by
+      `modified_ascending` (src/connector.py:101-105); the state already keeps
+      the max `modified` of the processed CVEs (src/connector.py:184-193).
+      When SBoM-only, the cursor should be one datetime for the whole SBoM or
+      one per CPE chunk (see contract gaps).
+  poll_new_ids:
+    endpoints: [1, 2]
+    id_field: "name (CVE id, e.g. CVE-2024-1234)"
+    next_cursor: |
+      Max `modified` of the listed CVEs (src/connector.py:108-110, 187-190),
+      or the `modified_max` sent if nothing is returned. Ties on `modified`
+      should be handled (`>=` plus de-duplication) instead of the strict `>`
+      of src/connector.py:108.
+  extract:
+    endpoints: [3]
+    description: |
+      GET v1/cve/objects/{cve_name}/bundle/ with page/page_size until
+      `total_results_count` objects are collected (src/connector.py:145-147,
+      72-88).
+  native_data_model: |
+    VulmatchCveBundle(cve_name: str, modified: datetime, objects: list[dict])
+    with raw STIX 2.1 dicts; the transform step applies
+    transform_bundle_objects (filter + `has` relationships), which is pure.
+  contract_gaps:
+    - The data is already STIX: the transform is a filter plus derived relationships.
+    - "With SBoM-only and more than 20 CPEs, the listing is split in chunks (src/connector.py:114, 260-266) that share one cursor; poll_new_ids must query all chunks with the same modified_min before advancing it."
+    - "The API fair use limit (1,000 requests/day per team member, vendor pricing page) is easily reached: one request per CVE bundle page, plus a 90-day backfill."
+
+documentation:
+  urls:
+    - url: https://www.vulmatch.com/
+      found_in: "README.md:30"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://www.vulmatch.com/pricing
+      found_in: "linked from https://www.vulmatch.com/"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://community.dogesec.com/
+      found_in: "README.md:280"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+    - url: https://support.dogesec.com/
+      found_in: "README.md:281"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+  notes: |
+    No API documentation link in the connector. The vendor home page mentions a
+    REST API but does not link its documentation.
+
+open_questions:
+  - "Manifest license_type is Free and the README says a free tier exists, but the README requires a plan with API access and the pricing page lists only paid plans: is the API usable without a paid plan?"
+  - "README.md:83 says VULMATCH_DAYS_TO_BACKFILL uses the `created` value of the CVE, and README.md:250 says the maximum backfill is 90 days, but the code filters on `modified_min` (src/connector.py:101) and caps at 365 days (src/connector.py:51)."
+  - "Is `modified_min` inclusive on the server side, and are `modified` values always in the same string format as the initial isoformat() value (+00:00 vs Z)? The client-side filter compares strings (src/connector.py:108)."
+  - "Is the bundle endpoint paged the same way (total_results_count / objects)?"
+  - "Bug: with SBoM-only and more than 20 CPEs, every chunk reads the shared state (src/connector.py:91) that the previous chunk already advanced (src/connector.py:120): CVEs of later chunks modified before the latest CVE of an earlier chunk are skipped."
+  - "Bug: process_vulnerability swallows failures (src/connector.py:155-170) but update_state still advances the cursor (src/connector.py:120), so a failed CVE is never retried."
+  - "Bug: _get_state returns any existing state as is (src/connector.py:177); a state without `last_vulnerability_modified` raises KeyError (src/connector.py:91)."
+  - "No timeout on requests (src/connector.py:79)."

@@ -1,0 +1,317 @@
+schema_version: 4
+connector:
+  name: cyber-campaign-collection
+  path: external-import/cyber-campaign-collection
+  data_source: CyberMonitor APT_CyberCriminal_Campagin_Collections (GitHub repository)
+  provider_class: CyberCampaignCollectionStixDataProvider
+  summary: >-
+    Walks the year folders of the CyberMonitor APT_CyberCriminal_Campagin_Collections
+    GitHub repository through the GitHub REST API and creates one STIX Report per
+    campaign folder, with every file of the folder (PDF, images...) attached as
+    x_opencti_files.
+
+manifest:
+  title: Cyber Campaign Collection
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: report
+      as_stated: "Report entities in OpenCTI with attached original documents (PDFs, images, etc.)"
+
+access_category:
+  primary: partitioned_files
+  patterns: [partitioned_files, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/cyber_campaign_collection.py:252"
+  refresh: |
+    The repository is partitioned by year: the connector computes the year folder
+    name (str(year), src/cyber_campaign_collection.py:220) and lists it through the
+    GitHub contents API (src/cyber_campaign_collection.py:222). On the first run
+    every year from CYBER_MONITOR_FROM_YEAR to the previous year is listed
+    (src/cyber_campaign_collection.py:294-299), then on every run (every
+    CYBER_MONITOR_INTERVAL days, src/cyber_campaign_collection.py:322-325) the
+    folder of the current year only is listed again in full
+    (src/cyber_campaign_collection.py:301-302,340). Nothing tells the connector
+    that a folder changed: it does not use the git SHA returned by the contents API,
+    ETag or the commit history, and it re-downloads every file of every campaign
+    folder of the current year on every run (src/cyber_campaign_collection.py:252-266).
+    Payload size: one JSON listing per directory plus binary report files (PDFs,
+    often several MB each); total size unknown.
+  rationale: |
+    The main data is found by listing the folder of a computed year
+    (src/cyber_campaign_collection.py:220-223), which is a per-period partition with
+    no server-side "since" filter. Each campaign folder found there is then fetched
+    by its path (contents of the folder, src/cyber_campaign_collection.py:252) and
+    its files downloaded by their download_url (src/cyber_campaign_collection.py:255),
+    which is a lookup by id (the folder path is the id). The repository metadata
+    call (src/cyber_campaign_collection.py:217) and the root listing used only to
+    check that the year folder exists (src/cyber_campaign_collection.py:218-220) are
+    auxiliary. The current year's partition is re-listed on each run, which is
+    closer to a rolling flat listing for that one year.
+
+client:
+  library: PyGithub (GitHub REST API) + requests (raw file downloads)
+  library_version: "PyGithub==2.10.0 (src/requirements.txt:3); requests not pinned (transitive dependency of pycti==7.261127.0, src/requirements.txt:1)"
+  wrapper: null
+  retries: "none in the connector code; PyGithub default retry policy applies to endpoints 1-4 (not configured, src/cyber_campaign_collection.py:216); none for raw downloads (src/cyber_campaign_collection.py:202)"
+  timeouts: "none set; PyGithub default timeout for endpoints 1-4 (src/cyber_campaign_collection.py:216); requests.get without timeout (src/cyber_campaign_collection.py:202)"
+  rate_limiting: "none in code; GitHub API limit is 60 requests/hour without token and 5,000 with token (README.md:226-231)"
+  proxy: none
+  ssl_verification: "default (enabled), not configurable"
+  references:
+    - "src/cyber_campaign_collection.py:216-222"
+    - "src/cyber_campaign_collection.py:252-255"
+    - "src/cyber_campaign_collection.py:197-213"
+    - "src/cyber_campaign_collection.py:166-195 (urllib retrieve_data, defined but never called)"
+
+authentication:
+  mechanism: bearer
+  details: |
+    Optional GitHub personal access token passed to Github(token)
+    (src/cyber_campaign_collection.py:216); PyGithub sends it in the Authorization
+    header on the GitHub API calls (endpoints 1-4). An empty value is turned into
+    None, i.e. anonymous access (src/cyber_campaign_collection.py:42-46). The raw
+    file downloads (endpoint 5) are sent without any credential
+    (src/cyber_campaign_collection.py:202).
+  secret_settings: [CYBER_MONITOR_GITHUB_TOKEN]
+  references:
+    - "src/cyber_campaign_collection.py:35-46"
+    - "src/cyber_campaign_collection.py:216"
+
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: |
+    unknown: the repository states no license and no terms of use. The files are
+    reports published by third-party security vendors and researchers, each under
+    its own copyright, which the connector re-uploads into OpenCTI as attachments.
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; subscription_link points to the public GitHub repository'
+      reference: "__metadata__/connector_manifest.json:13,20"
+    - source: readme
+      statement: "Community-maintained public repository; a GitHub token is optional, only for higher API rate limits"
+      reference: "README.md:30,39,222-235"
+    - source: settings
+      statement: "CYBER_MONITOR_GITHUB_TOKEN is optional (required=False), no paid option"
+      reference: "src/cyber_campaign_collection.py:35-41"
+    - source: vendor_page
+      statement: "Public, non-archived repository; no LICENSE file, no license in the sidebar, no terms of use stated"
+      reference: https://github.com/CyberMonitor/APT_CyberCriminal_Campagin_Collections
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    A public GitHub repository readable anonymously; the only credential is an
+    optional free GitHub token used to raise the API rate limit. All sources agree
+    on a free source. The data terms, however, are not stated and the content is
+    third-party vendor reports.
+
+settings:
+  - name: CYBER_MONITOR_GITHUB_TOKEN
+    default: null
+    purpose: Optional GitHub personal access token (higher API rate limit)
+    reference: "src/cyber_campaign_collection.py:35-46"
+  - name: CYBER_MONITOR_FROM_YEAR
+    default: "none in code (required); 2018 in config.yml.sample and docker-compose.yml"
+    purpose: First year folder imported on the first run
+    reference: "src/cyber_campaign_collection.py:47-49"
+  - name: CYBER_MONITOR_INTERVAL
+    default: "none in code (required); 4 days in config.yml.sample"
+    purpose: Run interval in days; a run happens when more than (interval - 1) days elapsed since last_run
+    reference: "src/cyber_campaign_collection.py:50-52,322-325"
+  - name: CYBER_MONITOR_REPORT_TYPE
+    default: null
+    purpose: Optional report_types set on every Report (transform only, no effect on calls)
+    reference: "src/cyber_campaign_collection.py:53-73"
+  - name: CYBER_MONITOR_REPORT_STATUS
+    default: null
+    purpose: Optional x_opencti_report_status set on every Report (transform only, no effect on calls)
+    reference: "src/cyber_campaign_collection.py:79-88"
+
+endpoints:
+  count: 5
+  list:
+    - id: 1
+      method: GET
+      url: "https://api.github.com/repos/CyberMonitor/APT_CyberCriminal_Campagin_Collections"
+      parameters: []
+      pagination: none
+      purpose: Get the repository object (PyGithub get_repo), called once per imported year
+      access_pattern: auxiliary
+      called_from: ["src/cyber_campaign_collection.py:217"]
+      response:
+        format: json
+        description: |
+          GitHub repository metadata; only used as the handle for the next calls.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "https://api.github.com/repos/CyberMonitor/APT_CyberCriminal_Campagin_Collections/contents/"
+      parameters: []
+      pagination: none
+      purpose: List the root of the repository to find the folder of the requested year
+      access_pattern: auxiliary
+      called_from: ["src/cyber_campaign_collection.py:218-220"]
+      response:
+        format: json
+        description: |
+          Array of content entries; the connector reads only `path` to match it with
+          str(year).
+        schema: |
+          [{"type": "dir", "name": "2024", "path": "2024", "sha": "...", "download_url": null}]
+        existing_model: null
+      data_types: []
+    - id: 3
+      method: GET
+      url: "https://api.github.com/repos/CyberMonitor/APT_CyberCriminal_Campagin_Collections/contents/{year}"
+      parameters: []
+      pagination: none
+      purpose: List the campaign folders of one year
+      access_pattern: partitioned_files
+      called_from: ["src/cyber_campaign_collection.py:222-223"]
+      response:
+        format: json
+        description: |
+          Array of content entries, one per campaign folder named
+          "YYYY.MM.DD_Campaign_Name". The connector reads `name` (date from the first
+          10 characters, normalised at src/cyber_campaign_collection.py:225-236; report
+          name from character 11, src/cyber_campaign_collection.py:237-239) and `path`
+          (external reference URL and next call, src/cyber_campaign_collection.py:247-252).
+        schema: |
+          [{"type": "dir", "name": "2024.07.19_Campaign_Name", "path": "2024/2024.07.19_Campaign_Name", "sha": "..."}]
+        existing_model: null
+      data_types:
+        - type: report
+          condition: null
+          built_at: ["src/cyber_campaign_collection.py:279-288"]
+    - id: 4
+      method: GET
+      url: "https://api.github.com/repos/CyberMonitor/APT_CyberCriminal_Campagin_Collections/contents/{report_dir.path}"
+      parameters: []
+      pagination: none
+      purpose: List the files of one campaign folder
+      access_pattern: lookup_by_id
+      called_from: ["src/cyber_campaign_collection.py:252-254"]
+      response:
+        format: json
+        description: |
+          Array of file entries; the connector reads `name` and `download_url`.
+        schema: |
+          [{"type": "file", "name": "report.pdf", "path": "2024/2024.07.19_Campaign_Name/report.pdf", "download_url": "https://raw.githubusercontent.com/..."}]
+        existing_model: null
+      data_types:
+        - type: report
+          condition: "contributes x_opencti_files names to the Report"
+          built_at: ["src/cyber_campaign_collection.py:257-267,279-288"]
+    - id: 5
+      method: GET
+      url: "{file.download_url} (https://raw.githubusercontent.com/CyberMonitor/APT_CyberCriminal_Campagin_Collections/master/{file path})"
+      parameters: []
+      pagination: none
+      purpose: Download each file of a campaign folder, attached base64-encoded to the Report
+      access_pattern: auxiliary
+      called_from: ["src/cyber_campaign_collection.py:255", "src/cyber_campaign_collection.py:202"]
+      response:
+        format: binary
+        description: |
+          Raw file content (PDF, images, archives...). Base64-encoded into
+          x_opencti_files with a MIME type guessed from the URL
+          (src/cyber_campaign_collection.py:257-266).
+        schema: null
+        existing_model: null
+      data_types: []
+
+data_types:
+  - type: report
+    declared: true
+    produced: true
+    endpoints: [3, 4, 5]
+  - type: identity
+    declared: false
+    produced: false
+    endpoints: []
+data_types_notes: |
+  The manifest declares Reports with attached documents, and the code builds only
+  stix2.Report (src/cyber_campaign_collection.py:279-288): no mismatch. The attached
+  files are a custom property (x_opencti_files), not STIX objects.
+  The identity listed above is not in the bundle: a "DUMMY" Organization is created
+  directly on the OpenCTI platform at start-up (helper.api.identity.create,
+  src/cyber_campaign_collection.py:95-99) and its id is used as the only object_ref
+  of every Report (src/cyber_campaign_collection.py:284), because a STIX Report
+  requires a non-empty object_refs. A rewrite has to build an equivalent placeholder
+  (or the generic connector's author) instead of calling the platform API.
+
+state:
+  stored: |
+    {"last_run": <int unix timestamp>} e.g. {"last_run": 1764720000}. Only used to
+    decide whether to import the history (absent) or the current year only, and to
+    enforce the interval; no record of the imported folders.
+  references:
+    - "src/cyber_campaign_collection.py:308-319"
+    - "src/cyber_campaign_collection.py:347"
+
+stix_data_provider:
+  cursor:
+    type: "list[str] (paths of the campaign folders already polled), optionally with the last year polled"
+    rationale: |
+      Folder dates are campaign/report dates, not the date the folder was added to
+      the repository, so a datetime cursor on them would miss folders added late
+      with an older date. The listing gives no server-side filter, so the new ids
+      are found by difference with the set of folder paths already polled. An
+      alternative is to store the last commit SHA of the repository and use the
+      GitHub compare/commits API to find the changed folders, but the current code
+      does not call those APIs.
+  poll_new_ids:
+    endpoints: [2, 3]
+    id_field: "path of the campaign folder (e.g. 2024/2024.07.19_Campaign_Name)"
+    next_cursor: |
+      Union of the previous set and the folder paths returned by endpoint 3 for every
+      year from CYBER_MONITOR_FROM_YEAR (first run) or for the recent years
+      (current and previous year, to fix the year-boundary gap) on later runs.
+  extract:
+    endpoints: [4, 5]
+    description: |
+      List the files of the folder by its path (endpoint 4), download each file
+      (endpoint 5), and return the folder name, path and files (name, bytes or
+      base64, mime type).
+  native_data_model: |
+    CampaignFolder(path: str, name: str, published: datetime (parsed from the name),
+    html_url: str, files: list[CampaignFile(name: str, download_url: str,
+    mime_type: str | None, content_b64: str)])
+  contract_gaps:
+    - "The listing of a year is re-downloaded in full each run; new folders are found on the client side only."
+    - "After the first run only the current year is listed (src/cyber_campaign_collection.py:335-340): folders added to a previous year (e.g. right after New Year) are never imported, and since the most recent folder of the repository is 2024 the connector imports nothing new today."
+    - "Every file of every current-year folder is re-downloaded on every run (no record of imported folders)."
+    - "Report object_refs needs an identity that the current code creates through the OpenCTI API (src/cyber_campaign_collection.py:95-99), which a pure transform cannot do."
+    - "GitHub API anonymous rate limit (60/hour) is too low for a history import: one contents call per campaign folder."
+
+documentation:
+  urls:
+    - url: https://github.com/CyberMonitor/APT_CyberCriminal_Campagin_Collections
+      found_in: "README.md:30"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    No link to the GitHub REST API documentation (contents API) in the connector.
+    The repository page is the source itself (also manifest subscription_link,
+    __metadata__/connector_manifest.json:20); it shows year folders 2006 to 2024,
+    plus Report, historical, index, other folders and a root index.csv that the
+    connector does not use.
+
+open_questions:
+  - "Is the repository still maintained? Its most recent year folder is 2024, so with the current behaviour (current year only after the first run) nothing new is imported."
+  - "What is the license of the repository content? No LICENSE file; the files are third-party vendor reports re-hosted in OpenCTI."
+  - "Could the root index.csv (not used by the code) serve as the listing for poll_new_ids instead of per-year contents calls?"
+  - "Can a year folder hold more than 1,000 entries (the GitHub contents API limit for a directory listing)?"
+  - "Bug: _send_request tests `if ex.response:` (src/cyber_campaign_collection.py:208); a Response with an error status is falsy, so the status code is never logged."
+  - "The run condition uses (interval - 1) days (src/cyber_campaign_collection.py:322-325) while the logged next run uses interval days (src/cyber_campaign_collection.py:163-164); which one is intended?"

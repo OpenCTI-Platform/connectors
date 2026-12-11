@@ -1,0 +1,110 @@
+schema_version: 1
+connector:
+  name: alienvault
+  path: external-import/alienvault
+  data_source: AlienVault OTX (Open Threat Exchange, LevelBlue) DirectConnect API
+datasource_hint: data-providers/external-import/alienvault/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: pulse
+    main_artefact: report
+    stream_signal: "single importer (PulseImporter) run from src/alienvault/connector.py:133; one cursor latest_pulse_timestamp, src/alienvault/importer.py:48"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{ALIENVAULT_BASE_URL}/api/v1/pulses/subscribed?modified_since=<datetime>&limit=20"
+        role: listing
+        ref: "src/alienvault/client.py:41"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "pulse payload carries revision and modified fields, src/alienvault/models.py:41 and src/alienvault/models.py:49"
+      - "the cursor is the greatest pulse.modified, src/alienvault/importer.py:167-169"
+      - "ALIENVAULT_FILTER_INDICATORS drops indicators created before the cursor in re-listed pulses, i.e. pulses gain indicators after publication, src/alienvault/importer.py:120-136"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/alienvault/client.py:41"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        The only call is OTXv2.getsince(timestamp=modified_since)
+        (src/alienvault/client.py:41), i.e. GET /api/v1/pulses/subscribed with
+        modified_since, paged by the SDK through the "next" links. It returns
+        full pulses with their indicators (parsed into Pulse,
+        src/alienvault/client.py:42). The filter is on the modification date,
+        so it is complete even though pulses are revised (revision, modified,
+        src/alienvault/models.py:41,49). No lookup by id is called: level 2.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://raw.githubusercontent.com/AlienVault-OTX/OTX-Python-SDK/master/OTXv2.py"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "https://raw.githubusercontent.com/AlienVault-OTX/OTX-Python-SDK/master/OTXv2.py"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        The vendor SDK (OTXv2.py) exposes GET /api/v1/pulses/subscribed with
+        modified_since (getall/getsince) and GET /api/v1/pulses/{pulse_id}
+        (get_pulse_details), plus GET /api/v1/pulses/{pulse_id}/indicators.
+        No ids-only listing filtered on a date is exposed by the SDK, and the
+        official API page (https://otx.alienvault.com/api) is a JavaScript app
+        whose content could not be read. A full-record listing on the update
+        date plus a lookup by id stays level 2.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: unknown
+      max_lookback: unknown
+
+documentation:
+  - url: https://raw.githubusercontent.com/AlienVault-OTX/OTX-Python-SDK/master/OTXv2.py
+    found_in: "src/requirements.txt:3 (OTXv2 package source, URL not written in the connector)"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: https://otx.alienvault.com/api
+    found_in: "README.md:39 (otx.alienvault.com domain; API page path from the vendor site)"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://levelblue.com/open-threat-exchange
+    found_in: "__metadata__/connector_manifest.json:20"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: []
+
+open_questions:
+  - "Does OTX offer an ids-only listing of subscribed pulses with modified_since (e.g. a subscribed_pulse_ids route)? The API page at https://otx.alienvault.com/api renders client-side and could not be read; if it exists, level 3 is reachable with GET /api/v1/pulses/{id}."
+  - "Is modified_since inclusive, and is pulse.modified precise enough to separate pulses at the cursor boundary?"
+  - "Does the subscribed listing cap results or truncate indicators of large pulses, and how far back may modified_since go?"

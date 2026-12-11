@@ -1,0 +1,117 @@
+schema_version: 1
+connector:
+  name: cve
+  path: external-import/cve
+  data_source: NIST National Vulnerability Database (NVD) CVE API 2.0
+datasource_hint: data-providers/external-import/cve/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: vulnerability
+    main_artefact: vulnerability
+    stream_signal: "single feed: one listing of CVE records modified in a date window, one last_run cursor (src/connector/cve_connector.py:60, 197-217, 239-249)"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{CVE_BASE_URL}/2.0?lastModStartDate=...&lastModEndDate=...&startIndex=...&resultsPerPage=..."
+        role: listing
+        ref: "src/services/client/vulnerability.py:22"
+    enrich_endpoints:
+      - method: GET
+        url: "https://services.nvd.nist.gov/rest/json/cpematch/2.0?cveId={cve_id}"
+        purpose: "CPE names matched by the criteria of one CVE, turned into software + has relationships (CVE_IMPORT_SOFTWARE)"
+        ref: "src/services/client/cpe_match.py:44"
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload field cve.lastModified, read at src/services/converter/vulnerability_to_stix2.py:180"
+      - "the connector re-imports CVEs on lastModStartDate/lastModEndDate to catch updates (src/connector/cve_connector.py:197-217, 247-248)"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/connector/cve_connector.py:247"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        The CVE API is listed with lastModStartDate/lastModEndDate
+        (src/connector/cve_connector.py:239-249), from last_run to now in
+        windows of at most 120 days (src/connector/cve_connector.py:207-217),
+        paged with startIndex (src/services/client/vulnerability.py:54-63). The
+        filter is on the last-modified date of mutable records, so it is
+        complete, and the listing returns full CVE records converted without
+        another call. No CVE is fetched by its id (cveId is never sent to the
+        CVE API). Level 2. Note: CVEs without any CVSS v2/v3.x/v4.0 metric are
+        dropped client side (src/services/client/vulnerability.py:91-116); this
+        is a scope choice of the connector, not a limit of the filter.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://nvd.nist.gov/developers/vulnerabilities"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "https://nvd.nist.gov/developers/vulnerabilities"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        The NVD CVE API 2.0 documentation (cited in README.md:286) describes
+        the cveId parameter (one CVE by its id) and the lastModStartDate /
+        lastModEndDate filter returning full records. No parameter restricts
+        the listing to ids only, so listing ids changed after a date is not
+        possible: level 2 (a lookup by id alone does not reach level 3). The
+        documentation page could not be rendered by WebFetch (title only), so
+        these statements rely on the parameters used in the code and on the
+        documented API as generally known: confidence medium.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "none overall; pages of resultsPerPage (reused from the server answer, src/services/client/vulnerability.py:30, 58), offset paging over a result set bounded by lastModEndDate"
+      max_lookback: "no limit on the start date, but each request window is at most 120 days (MAX_AUTHORIZED, src/services/utils/constants.py:4; src/connector/cve_connector.py:104-122, 207-217)"
+
+documentation:
+  - url: https://nvd.nist.gov/developers/vulnerabilities
+    found_in: "README.md:286"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://nvd.nist.gov/developers/products
+    found_in: "src/services/client/cpe_match.py:12"
+    reachable: not_checked
+    access: public
+    is_api_documentation: true
+  - url: https://nvd.nist.gov/developers/request-an-api-key
+    found_in: "README.md:45"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: []
+
+open_questions:
+  - "The NVD CVE API documentation page renders only its title through WebFetch: confirm the cveId lookup, the 120-day lastMod window limit and the maximum resultsPerPage from the page itself."
+  - "Does the NVD CVE API offer any way to list only CVE ids modified after a date (which would allow level 3 with the cveId lookup)? None is known."
+  - "Is dropping CVEs without a CVSS v2/v3.x/v4.0 metric intended? A CVE scored later is only imported if its lastModified changes, which scoring should cause."

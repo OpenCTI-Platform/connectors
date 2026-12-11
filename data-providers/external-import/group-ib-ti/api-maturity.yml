@@ -1,0 +1,112 @@
+schema_version: 1
+connector:
+  name: group-ib-ti
+  path: external-import/group-ib-ti
+  data_source: Group-IB Threat Intelligence (TI portal API, tap.group-ib.com/api/v2)
+datasource_hint: data-providers/external-import/group-ib-ti/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: collections
+    main_artefact: report
+    stream_signal: "One pipeline over up to 31 collections enabled by TI_API_COLLECTIONS_<SLUG>_ENABLE; every collection is read with the same /<collection>/updated seqUpdate feed and has its own cursor in the state (src/connector/connector.py:243, 278, 338, 486-487). The main artefact varies by collection (report, threat-actor, malware, indicator, incident...); report is the representative one (apt/threat, hi/threat)."
+    enabled_by: "TI_API_COLLECTIONS_<SLUG>_ENABLE"
+    extract_endpoints:
+      - method: GET
+        url: "{TI_API_URL}{collection}/updated"
+        role: listing
+        ref: "src/connector/connector.py:243 (ciaops generators/ti.py:27-71, adapters/opencti_adapter.py:223, library code per datasource.yml)"
+    enrich_endpoints:
+      - method: GET
+        url: "{TI_API_URL}sequence_list"
+        purpose: "Bootstrap: converts the start date into the initial seqUpdate when no cursor is stored"
+        ref: "src/connector/connector.py:243 (ciaops adapters/opencti_adapter.py:111)"
+      - method: GET
+        url: "{TI_API_URL}common/matrix/vocab/techniques"
+        purpose: "MITRE technique id to name reference table"
+        ref: "src/support/mitre_mapper.py:21"
+    record_mutability: mutable
+    mutability_evidence:
+      - "/updated returns new AND updated records; the same id can come back with a higher seqUpdate (datasource.yml contract_gaps; items carry their own seqUpdate)"
+      - "The endpoint is named /updated and is driven by seqUpdate, a sequence that moves on update (ciaops generators/ti.py:25,57-71, per datasource.yml)"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: "ciaops pollers/ti.py:30 search_feed_by_id exists in the SDK but the connector never calls it"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/connector/connector.py:243, 278, 338 (seqUpdate cursor on /<collection>/updated)"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        Each enabled collection is listed through /<collection>/updated with
+        the seqUpdate cursor, returning full records (items) (src/connector/connector.py:243,
+        278, 338; cursor stored at :486-487). seqUpdate is a position marker
+        that moves when a record is updated (the same id returns with a higher
+        seqUpdate), so it counts as an update filter. The evidence comes from the
+        code and the vendor SDK only (the docs are behind login): the filter is
+        graded complete with medium reasoning. The initial date is only used
+        to bootstrap the marker (sequence_list), configurable through DEFAULT_DATE.
+        No lookup by id is called: level 2.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "ciaops pollers/ti.py:30 (GET {TI_API_URL}{collection}/{feed_id}), SDK code, docs behind login"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "ciaops generators/ti.py:25,57-71 (GET {collection}/updated?seqUpdate=)"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: low
+      rationale: |
+        The API documentation (tap.group-ib.com/hc/api) requires the customer
+        SSO and could not be read. Available is graded from the SDK code: the
+        /updated feed with full records, and a lookup by id. No ids-only listing
+        is known, so level 3 cannot be claimed.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: marker
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "unknown: page size of /updated not documented, no limit sent (datasource.yml open_questions)"
+      max_lookback: "unknown: sequence_list bootstraps from a date, default today - 3 days; no documented limit"
+
+documentation:
+  - url: "https://tap.group-ib.com/hc/api?scope=integrations&q=en%2FIntegrations%2FStarting%20Guide%2FInitial%20Steps%2FInitial%20Steps"
+    found_in: "README.md:21, __metadata__/connector_manifest.json:4"
+    reachable: true
+    access: login
+    is_api_documentation: true
+  - url: "https://tap.group-ib.com/hc/api?scope=integrations&q=en%2FIntegrations%2FCollections%20Overview%2FCollections%20Overview"
+    found_in: "README.md:344"
+    reachable: not_checked
+    access: login
+    is_api_documentation: true
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: []
+
+open_questions:
+  - Is seqUpdate documented as moving on every update of a record (docs are behind login)?
+  - Does the API offer an ids-only listing of /updated, and does {collection}/{feed_id} return the same shape as /updated items for all 31 collections (level 3)?
+  - Are the page size, rate limits and maximum lookback of /updated and sequence_list documented?
+  - The 31 collections have different main artefacts; should each be graded as its own stream?

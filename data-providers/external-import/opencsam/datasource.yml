@@ -1,0 +1,245 @@
+schema_version: 4
+connector:
+  name: opencsam
+  path: external-import/opencsam
+  data_source: OpenCSAM API (search of news items; URL given by OPENCSAM_API_URL)
+  provider_class: OpencsamStixDataProvider
+  summary: >-
+    Queries the OpenCSAM search API day by day for news items of category
+    "Threats", keeps those carrying one of the configured tags, and imports each
+    as an Incident created by an identity named after the news site, grouped in a
+    daily "CTI daily news digest" Report.
+
+manifest:
+  title: OpenCSAM
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Infrastructure & Attack Surface Visibility]
+  solution_categories: [Attack Surface Management, Vulnerability & Exposure Management]
+  declared_data_types:
+    - type: incident
+      as_stated: "creates Incidents"
+    - type: unknown
+      as_stated: "associated observables representing exposed assets and findings"
+    - type: vulnerability
+      as_stated: "asset and vulnerability data / vulnerability findings"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    The only call is GET {OPENCSAM_API_URL}/search/ filtered on the server by
+    `start_date` / `end_date` (one call series per day), `source=news` and
+    `category=Threats`, paged with `size=1000` / `from` offsets
+    (src/opencsam.py:119-161). It returns full records in an
+    Elasticsearch-like `hits.hits[]._source` envelope (src/opencsam.py:137-141).
+    No per-item endpoint is used or defined.
+
+client:
+  library: requests
+  library_version: "unknown (not pinned; comes with pycti==7.261127.0)"
+  wrapper: null
+  retries: "none on the request; on any exception the whole loop waits 60 s and restarts (src/opencsam.py:245-247)"
+  timeouts: "none (src/opencsam.py:132, src/opencsam.py:160)"
+  rate_limiting: "fixed 60 s sleep between two days (src/opencsam.py:237)"
+  proxy: none
+  ssl_verification: "default (verified), not configurable"
+  references: ["src/opencsam.py:132", "src/opencsam.py:160", "src/requirements.txt:1-2"]
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    The key is sent in a header literally named `Bearer` (`Bearer: <OPENCSAM_API_KEY>`),
+    not as `Authorization: Bearer ...` (src/opencsam.py:120). An error body with a
+    `detail` key and no `hits` raises (src/opencsam.py:134-135).
+  secret_settings: [OPENCSAM_API_KEY]
+  references: ["src/opencsam.py:39-41", "src/opencsam.py:120"]
+
+licensing:
+  model: unknown
+  requires_account: unknown
+  requires_api_key: true
+  free_tier: null
+  paid_offer: null
+  data_terms: unknown
+  confidence: low
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"'
+      reference: "__metadata__/connector_manifest.json:14"
+    - source: manifest
+      statement: "Description speaks of a Cyber Security Asset Management platform importing assets and vulnerabilities, which does not match the code (news search)"
+      reference: "__metadata__/connector_manifest.json:4"
+    - source: settings
+      statement: "OPENCSAM_API_URL has no default and OPENCSAM_API_KEY is required; no hint of who operates the API"
+      reference: "src/opencsam.py:34-41"
+    - source: readme
+      statement: "No README in the connector"
+      reference: "none"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest says Free, but its description does not match what the code
+    does, so it is weak evidence. There is no README, no vendor link and no
+    default API URL: it is impossible to tell from the connector whether OpenCSAM
+    is a free service, a commercial one or a platform the user hosts. The news
+    items are aggregated from third-party sites (source_link_news,
+    src/opencsam.py:82), whose own terms may apply.
+
+settings:
+  - name: OPENCSAM_API_URL
+    default: null
+    purpose: Base URL of the OpenCSAM API (trailing / stripped)
+    reference: "src/opencsam.py:34"
+  - name: OPENCSAM_API_KEY
+    default: null
+    purpose: API key sent in the `Bearer` header (secret)
+    reference: "src/opencsam.py:39"
+  - name: OPENCSAM_IMPORT_START_DATE
+    default: "none in code (2022-01-01 in config.yml.sample)"
+    purpose: First day to import when there is no state
+    reference: "src/opencsam.py:42"
+  - name: OPENCSAM_ORGANIZATION
+    default: null
+    purpose: Name of the organization identity that authors the daily report
+    reference: "src/opencsam.py:47"
+  - name: OPENCSAM_TAGS
+    default: "none in code (ransomware,breach,incident in config.yml.sample)"
+    purpose: Client-side filter, a news item is kept if it has at least one of these tags
+    reference: "src/opencsam.py:52"
+  - name: OPENCSAM_INTERVAL
+    default: "none in code (5 in config.yml.sample)"
+    purpose: Minutes to wait between two runs
+    reference: "src/opencsam.py:57"
+  - name: CONNECTOR_UPDATE_EXISTING_DATA
+    default: null
+    purpose: Passed as update= to send_stix2_bundle (not a source call setting)
+    reference: "src/opencsam.py:60"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{OPENCSAM_API_URL}/search/"
+      parameters:
+        - "source=news"
+        - "category=Threats"
+        - "start_date=<day> 00:00:00 (naive datetime string)"
+        - "end_date=<day> 23:59:59.999999 (naive datetime string)"
+        - "time_sort=use_chronological_order"
+        - "size=1000"
+        - "from=<offset>"
+      pagination: offset_limit
+      purpose: List the threat news of one day, 1000 per page
+      access_pattern: incremental_listing
+      called_from: ["src/opencsam.py:132", "src/opencsam.py:160"]
+      response:
+        format: json
+        description: |
+          Elasticsearch-like envelope `hits.hits[]._source`; paging stops when
+          `hits.hits` is empty (src/opencsam.py:137). Fields read from `_source`:
+          `published` (incident dates, cursor), `title`, `categories[0]`
+          (incident_type), `summary` or `content` (description), `link`
+          (external reference URL), `source_link_news` (host name used as author
+          identity), `resource_type` (incident source), `tags` (labels and
+          client-side filter) (src/opencsam.py:82-111, 141-142). On error the body
+          has a `detail` key (src/opencsam.py:134-135).
+        schema: |
+          {"hits": {"hits": [{"_source": {
+             "title": "...", "published": "2024-01-01T10:00:00Z",
+             "categories": ["Threats"], "summary": "...", "content": "...",
+             "link": "https://...", "source_link_news": "https://site/",
+             "resource_type": "...", "tags": ["ransomware"]}}]}}
+        existing_model: null
+      data_types:
+        - type: incident
+          condition: "news item tagged with one of OPENCSAM_TAGS"
+          built_at: ["src/opencsam.py:96"]
+        - type: identity
+          condition: "one per news site host name, as created_by_ref of the incident"
+          built_at: ["src/opencsam.py:90"]
+        - type: report
+          condition: "one per processed day, even with no incident"
+          built_at: ["src/opencsam.py:176"]
+
+data_types:
+  - type: incident
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: report
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: vulnerability
+    declared: true
+    produced: false
+    endpoints: []
+data_types_notes: |
+  The manifest describes an asset / vulnerability management import producing
+  Incidents and observables of exposed assets; the code imports threat news as
+  Incidents and a daily Report, with no observable and no vulnerability at all.
+  The declared "observables" have no precise type (recorded as unknown) and none
+  is built. Identities named after each news site (src/opencsam.py:90) are
+  built from the payload; the OPENCSAM_ORGANIZATION identity authoring the
+  report (src/opencsam.py:162) comes from settings, not from the endpoint. The
+  report (src/opencsam.py:176) is a client-side aggregate of the day.
+
+state:
+  stored: |
+    {"last_run": "<published of the last news item read, string from the API>"}
+    (src/opencsam.py:199-200); initialised to OPENCSAM_IMPORT_START_DATE
+    (src/opencsam.py:207-208). Read to compute the number of whole days to
+    process (src/opencsam.py:213-216).
+  references: ["src/opencsam.py:199-200", "src/opencsam.py:206-216"]
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The API filters on a published date window and sorts chronologically;
+      the connector already stores the `published` date of the last item read.
+      A datetime of the last published item (or of the last fully processed day)
+      maps directly to start_date.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: "none read by the code; the search hit `_id` (if present) or (title, published), which is what the Incident id is generated from (src/opencsam.py:97)"
+    next_cursor: |
+      Maximum `published` of the items returned, or the end of the last full day
+      processed.
+  extract:
+    endpoints: []
+    description: |
+      No per-item endpoint: the listing returns the full `_source` record, which
+      poll_new_ids must cache for extract.
+  native_data_model: |
+    OpencsamNews: title (str), published (datetime), categories (list[str]),
+    summary (str | None), content (str | None), link (str), source_link_news (str),
+    resource_type (str), tags (list[str]).
+  contract_gaps:
+    - No lookup by id; extract must read full records cached by poll_new_ids.
+    - The daily digest Report groups all incidents of a day, a cross-item aggregate that does not fit a per-id transform.
+    - The tag filter (OPENCSAM_TAGS) is applied client-side.
+
+documentation:
+  urls: []
+  notes: No README and no documentation URL in the connector; the API host is entirely user-configured.
+
+open_questions:
+  - What is OpenCSAM (vendor, hosting, pricing)? The manifest description (asset and vulnerability management) contradicts the code (threat news search).
+  - Does the search API expose a stable item id (`_id`) and a per-item endpoint?
+  - Is the `Bearer` header name (instead of `Authorization: Bearer`) what the API expects?
+  - Does the search enforce a maximum result window (from + size) that would truncate busy days?
+  - "Bug: when fewer than one day has elapsed since last_run, run() returns (src/opencsam.py:220-224) and the process exits instead of sleeping; since last_run is the published date of the last news, this happens right after any catch-up."
+  - "Bug: on a day with no news, last_news_time stays the start_date datetime object (src/opencsam.py:117) and set_state cannot serialize it, so the run fails and the state never advances past that day."
+  - "Bug: the Report object_refs is built from `objects` (with duplicates) and the incident count includes duplicate incidents (src/opencsam.py:174, 184)."
+  - "start_date/end_date are naive datetimes sent as strings (src/opencsam.py:231-232); the expected format and time zone of the API are unknown."

@@ -1,0 +1,298 @@
+schema_version: 4
+connector:
+  name: arcsight-incidents
+  path: external-import/arcsight-incidents
+  data_source: OpenText ArcSight ESM (Service Layer REST API of the user's ESM Manager)
+  provider_class: ArcsightIncidentsStixDataProvider
+  summary: >-
+    Logs in to the user's ArcSight ESM Manager, lists all case ids, fetches up to
+    ARCSIGHT_INCIDENTS_MAX_CASES cases and the security events each case references,
+    and imports every event as a STIX Incident and every case as an OpenCTI
+    Case-Incident referencing those Incidents.
+
+manifest:
+  title: ArcSight Incidents
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Detection & Response Enablement]
+  solution_categories: [SIEM & Security Analytics]
+  declared_data_types:
+    - type: incident
+      as_stated: "converts each event (a detection) to a STIX 2.1 Incident"
+    - type: case-incident
+      as_stated: "converts the case (a case-management artifact) to a STIX 2.1 Case-Incident that references those Incidents"
+
+access_category:
+  primary: lookup_by_id
+  patterns: [other, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/arcsight_client/api_client.py:171-182"
+  refresh: null
+  rationale: |
+    CaseService/findAllIds (src/arcsight_client/api_client.py:160-169) returns the
+    ids of all cases, with no date, offset or page parameter: an unfiltered
+    enumeration of ids repeated every run, classified other (neither a filtered
+    incremental listing nor a downloaded file). Each case is then fetched by id
+    with CaseService/getResourceById (src/arcsight_client/api_client.py:171-182),
+    and its events by ids with SecurityEventService/getSecurityEvents
+    (src/arcsight_client/api_client.py:68-90): the full records come from these
+    lookup_by_id calls, hence primary lookup_by_id. LoginService is auxiliary.
+
+client:
+  library: requests
+  library_version: "requests~=2.33.0 (src/requirements.txt:3)"
+  wrapper: "src/arcsight_client/api_client.py:20 (ArcSightClient, requests.Session)"
+  retries: "3 attempts with exponential backoff 5 s * 2^attempt on connection errors, 429 and 5xx; other 4xx fail fast and return None (src/arcsight_client/api_client.py:23-24, 184-244). One re-login when findAllIds fails (src/arcsight_client/api_client.py:50-57)"
+  timeouts: "60 s per request (src/arcsight_client/api_client.py:25, 203-205)"
+  rate_limiting: "none beyond the 429 retry/backoff"
+  proxy: "none configured in code; requests honours HTTP(S)_PROXY"
+  ssl_verification: "configurable through ARCSIGHT_INCIDENTS_SSL_VERIFY, default true (src/connector/settings.py:60-63, src/arcsight_client/api_client.py:43)"
+  references:
+    - "src/arcsight_client/api_client.py:42-44"
+    - "src/arcsight_client/api_client.py:203-205"
+
+authentication:
+  mechanism: other
+  details: |
+    Session token: GET {base}/www/core-service/rest/LoginService/login with
+    query parameters login, password and alt=json; the token is read from
+    log.loginResponse.log.return (src/arcsight_client/api_client.py:116-134) and
+    cached for the client's lifetime. It is then sent as the authToken query
+    parameter (findAllIds, getResourceById) or as sev.authToken in the JSON body
+    (getSecurityEvents). The password travels as a URL query parameter; the code
+    avoids logging exception strings for that reason (src/arcsight_client/api_client.py:193-197).
+    No logout call.
+  secret_settings: [ARCSIGHT_INCIDENTS_USERNAME, ARCSIGHT_INCIDENTS_PASSWORD]
+  references:
+    - "src/arcsight_client/api_client.py:116-134"
+    - "src/connector/settings.py:43-48"
+
+licensing:
+  model: self_hosted
+  requires_account: true
+  requires_api_key: false
+  free_tier: null
+  paid_offer: "ArcSight ESM is a commercial OpenText SIEM product licensed by the user; the connector needs no separate data license"
+  data_terms: "the user's own SIEM data; no third-party data terms"
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"; subscription_link to the OpenText ESM product page'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: '"A reachable ArcSight ESM Manager (Service Layer REST API enabled)" and "An ESM account allowed to read cases"'
+      reference: "README.md:41-42"
+    - source: settings
+      statement: "ARCSIGHT_INCIDENTS_API_BASE_URL is the user's own ESM Manager (e.g. https://arcsight.example.com:8443), with an ESM username/password"
+      reference: "src/connector/settings.py:38-48"
+    - source: vendor_page
+      statement: 'OpenText Enterprise Security Manager page mentions "flexible licensing" and on-premises SIEM deployment; no pricing or free tier'
+      reference: "https://www.opentext.com/products/arcsight-enterprise-security-manager"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The source is the user's own ArcSight ESM Manager (base URL and account are
+    the user's, src/connector/settings.py:38-48), and the data is the user's own
+    cases and events. The manifest's "Commercial" reflects that ESM itself is a
+    licensed commercial product, not a data subscription. self_hosted fits the
+    connector (no vendor data license), with an open question on how to show the
+    product license requirement.
+
+settings:
+  - name: ARCSIGHT_INCIDENTS_API_BASE_URL
+    default: null
+    purpose: Base URL of the ESM Manager (alias ARCSIGHT_INCIDENTS_URL)
+    reference: "src/connector/settings.py:38-42"
+  - name: ARCSIGHT_INCIDENTS_USERNAME
+    default: null
+    purpose: ESM user name for LoginService
+    reference: "src/connector/settings.py:43-45"
+  - name: ARCSIGHT_INCIDENTS_PASSWORD
+    default: null
+    purpose: ESM password (secret)
+    reference: "src/connector/settings.py:46-48"
+  - name: ARCSIGHT_INCIDENTS_MAX_CASES
+    default: "200"
+    purpose: Number of case ids (the first ones of the findAllIds list) fetched per run
+    reference: "src/connector/settings.py:49-53"
+  - name: ARCSIGHT_INCIDENTS_TLP_LEVEL
+    default: amber
+    purpose: TLP marking applied to imported objects
+    reference: "src/connector/settings.py:54-59"
+  - name: ARCSIGHT_INCIDENTS_SSL_VERIFY
+    default: "true"
+    purpose: TLS certificate verification of the ESM Manager
+    reference: "src/connector/settings.py:60-63"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT15M
+    purpose: Period between two runs
+    reference: "src/connector/settings.py:23-26"
+
+endpoints:
+  count: 4
+  list:
+    - id: 1
+      method: GET
+      url: "{ARCSIGHT_INCIDENTS_API_BASE_URL}/www/core-service/rest/LoginService/login"
+      parameters: [login, password, "alt=json"]
+      pagination: none
+      purpose: Get a session auth token
+      access_pattern: auxiliary
+      called_from: ["src/arcsight_client/api_client.py:124"]
+      response:
+        format: json
+        description: |
+          {"log.loginResponse": {"log.return": "<token>"}}; only the token is read.
+        schema: |
+          {"log.loginResponse": {"log.return": "string"}}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{ARCSIGHT_INCIDENTS_API_BASE_URL}/www/manager-service/rest/CaseService/findAllIds"
+      parameters: [authToken, "alt=json"]
+      pagination: none
+      purpose: List the ids of all cases
+      access_pattern: other
+      called_from: ["src/arcsight_client/api_client.py:161-163", "src/arcsight_client/api_client.py:54"]
+      response:
+        format: json
+        description: |
+          {"cas.findAllIdsResponse": {"cas.return": [ids] | id}} or a bare list;
+          normalized to a list (src/arcsight_client/api_client.py:136-148). The
+          connector keeps the first ARCSIGHT_INCIDENTS_MAX_CASES ids in the order
+          returned (src/arcsight_client/api_client.py:62).
+        schema: |
+          {"cas.findAllIdsResponse": {"cas.return": ["string"]}}
+        existing_model: null
+      data_types: []
+    - id: 3
+      method: GET
+      url: "{ARCSIGHT_INCIDENTS_API_BASE_URL}/www/manager-service/rest/CaseService/getResourceById"
+      parameters: [authToken, resourceId, "alt=json"]
+      pagination: none
+      purpose: Fetch one case by its resource id
+      access_pattern: lookup_by_id
+      called_from: ["src/arcsight_client/api_client.py:172-176", "src/arcsight_client/api_client.py:63"]
+      response:
+        format: json
+        description: |
+          {"cas.getResourceByIdResponse": {"cas.return": {case}}} or the case dict
+          itself (src/arcsight_client/api_client.py:150-158). Fields read: name,
+          resourceid / id / uri, createdTimestamp / createTime, modifiedTimestamp /
+          modifiedTime, consequenceSeverity / severity, message / description
+          (src/connector/converter_to_stix.py:216-249), and eventIDs / eventIds /
+          events / baseEventIds for the referenced events
+          (src/arcsight_client/api_client.py:92-100).
+        schema: |
+          {"cas.getResourceByIdResponse": {"cas.return": {"resourceid": "string", "name": "string",
+            "createdTimestamp": 1700000000000, "modifiedTimestamp": 1700000000000,
+            "consequenceSeverity": 5, "description": "string", "eventIDs": [123]}}}
+        existing_model: null
+      data_types:
+        - type: case-incident
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:257-269"]
+    - id: 4
+      method: POST
+      url: "{ARCSIGHT_INCIDENTS_API_BASE_URL}/www/manager-service/rest/SecurityEventService/getSecurityEvents"
+      parameters:
+        - "alt=json (query)"
+        - '"sev.getSecurityEvents": {"sev.authToken", "sev.ids": [event ids of the case]} (JSON body)'
+      pagination: none
+      purpose: Fetch the security events referenced by one case, by their ids
+      access_pattern: lookup_by_id
+      called_from: ["src/arcsight_client/api_client.py:81-84", "src/connector/connector.py:30"]
+      response:
+        format: json
+        description: |
+          {"sev.getSecurityEventsResponse": {"sev.return": [events] | event}} or a
+          bare list (src/arcsight_client/api_client.py:102-114). Fields read per
+          event: eventId / id / baseEventIds, name, endTime / startTime /
+          managerReceiptTime, priority / agentSeverity, message
+          (src/connector/converter_to_stix.py:150-181).
+        schema: |
+          {"sev.getSecurityEventsResponse": {"sev.return": [{"eventId": 123, "name": "string",
+            "endTime": 1700000000000, "priority": 7, "message": "string"}]}}
+        existing_model: null
+      data_types:
+        - type: incident
+          condition: "the case references events"
+          built_at: ["src/connector/converter_to_stix.py:189-203"]
+
+data_types:
+  - type: incident
+    declared: true
+    produced: true
+    endpoints: [4]
+  - type: case-incident
+    declared: true
+    produced: true
+    endpoints: [3]
+data_types_notes: |
+  Manifest and code agree. case-incident is the OpenCTI custom type built with
+  pycti CustomObjectCaseIncident (src/connector/converter_to_stix.py:257); its
+  object_refs list the Incidents built from the case's events
+  (src/connector/connector.py:29-40). Incidents carry custom source, severity and
+  incident_type "alert" (src/connector/converter_to_stix.py:198-202). No
+  relationship objects are built. The ArcSight author identity and TLP marking
+  (src/connector/connector.py:44-46) are left out, as added by the generic connector.
+
+state:
+  stored: |
+    {"last_run": "<ISO 8601 UTC>"}, e.g. {"last_run": "2026-12-03T10:00:00.000000+00:00"};
+    written after each run but never read: every run re-imports the same first MAX_CASES cases.
+  references:
+    - "src/connector/connector.py:56"
+    - "src/connector/connector.py:70-71"
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, str] mapping case id to its last seen modifiedTimestamp (or a set of case ids already polled)"
+    rationale: |
+      findAllIds has no date filter and returns no timestamps, so a datetime cannot
+      filter the listing. Remembering the case ids (and their modified timestamp,
+      only known after getResourceById) is the only way to tell new or changed cases.
+  poll_new_ids:
+    endpoints: [1, 2]
+    id_field: "case resource id (cas.return item of findAllIds)"
+    next_cursor: |
+      Call findAllIds, return the ids not in the cursor (capped at MAX_CASES), and
+      add them to the cursor. Detecting updates of known cases would require
+      re-fetching them (getResourceById) and comparing modifiedTimestamp.
+  extract:
+    endpoints: [3, 4]
+    description: |
+      getResourceById for the case, then getSecurityEvents with the event ids of
+      the case; both reuse the session token from LoginService (endpoint 1).
+  native_data_model: |
+    ArcsightCase(BaseModel): resourceid: str, name: str | None,
+    created_timestamp: int | str | None, modified_timestamp: int | str | None,
+    severity: int | str | None, description: str | None, event_ids: list[str],
+    events: list[ArcsightSecurityEvent(event_id, name, end_time, start_time,
+    manager_receipt_time, priority, agent_severity, message)].
+  contract_gaps:
+    - The id listing has no server-side since filter; novelty must be detected client side with a cursor of known ids.
+    - Updates of existing cases are invisible to the id listing.
+    - A session token (password as query parameter) must be shared between poll_new_ids and extract.
+
+documentation:
+  urls:
+    - url: https://www.opentext.com/products/arcsight-enterprise-security-manager
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    No link to the ESM Service Layer REST API documentation in the connector. The
+    product page links only a generic OpenText developer site
+    (developer.opentext.com), not checked. The ESM endpoints were not fetched.
+
+open_questions:
+  - "Bug: last_run is stored but never read, and findAllIds is unfiltered; with more than MAX_CASES cases, only the first MAX_CASES ids in the server order are ever imported (src/arcsight_client/api_client.py:62). In which order does findAllIds return ids?"
+  - Does the ESM Service Layer offer a case query filtered by modification date (e.g. a query or findByUUID/getCasesModifiedSince-like method) for a real incremental listing?
+  - "Minor: a token expired after findAllIds makes getResourceById and getSecurityEvents fail silently (4xx returns None, no re-login), so cases and events are skipped without error (src/arcsight_client/api_client.py:63-65, 78-86)."
+  - Which key really holds the event ids in a case (eventIDs, eventIds, events, baseEventIds)? If "events" holds objects rather than ids, sev.ids would be wrong.
+  - Should licensing be presented as self_hosted (user's own SIEM) or subscription (the manifest says Commercial because ESM is a licensed product)?
+  - Is the session token released (logout) or does each run leave an open ESM session?

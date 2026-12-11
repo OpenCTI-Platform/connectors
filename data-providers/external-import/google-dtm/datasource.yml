@@ -1,0 +1,344 @@
+schema_version: 4
+connector:
+  name: google-dtm
+  path: external-import/google-dtm
+  data_source: Google Digital Threat Monitoring (Mandiant DTM, via the VirusTotal / Google Threat Intelligence API)
+  provider_class: GoogleDtmStixDataProvider
+  summary: >-
+    Pulls the DTM alerts of the organization owning the API key (paged listing
+    filtered by a "since" date) and turns each alert into an Incident with a
+    markdown file attached, plus, depending on the alert document type, a Channel
+    and related observables (user account, email, URL, domain, file).
+
+manifest:
+  title: Google Digital Threat Monitoring (DTM)
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: ["Brand, Digital Risk & Underground Exposure"]
+  solution_categories: [Digital Risk Protection, Threat Intelligence Feed]
+  declared_data_types:
+    - type: incident
+      as_stated: ingests each alert into OpenCTI as an Incident / STIX Incidents
+    - type: indicator
+      as_stated: links all related technical artifacts - indicators and observables
+    - type: domain-name
+      as_stated: observables like domains
+    - type: url
+      as_stated: observables like ... URLs
+    - type: ipv4-addr
+      as_stated: observables like ... IP addresses
+    - type: user-account
+      as_stated: observables like ... accounts
+    - type: file
+      as_stated: observables like ... file hashes
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    The only call is GET {base}/alerts with since=<cursor>, sort=updated_at,
+    order=asc, size=25, followed through the Link rel="next" header
+    (src/google_dtm_connector/client_api.py:49-96). It returns full alert records
+    (the "doc" sub-object is included because refs is left at its default true),
+    so there is no per-alert call. The DTM API documentation page linked in the
+    README describes only the list operation; no single-alert route appears in the
+    code.
+
+client:
+  library: requests
+  library_version: "~=2.33.0 (src/requirements.txt:3)"
+  wrapper: "src/google_dtm_connector/client_api.py:6"
+  retries: "none; any exception while paging is re-raised and aborts the run (src/google_dtm_connector/client_api.py:97-103)"
+  timeouts: "none; session.get is called without timeout (src/google_dtm_connector/client_api.py:70)"
+  rate_limiting: none
+  proxy: "none in code (requests honours the HTTP(S)_PROXY environment variables)"
+  ssl_verification: "default (verify=True), not configurable"
+  references:
+    - "src/google_dtm_connector/client_api.py:13"
+    - "src/google_dtm_connector/client_api.py:70"
+    - "src/google_dtm_connector/client_api.py:86"
+
+authentication:
+  mechanism: api_key_header
+  details: "Header x-apikey set on the requests.Session, with accept: application/json (src/google_dtm_connector/client_api.py:14-16)."
+  secret_settings: [GOOGLE_DTM_API_KEY]
+  references:
+    - "src/google_dtm_connector/client_api.py:14"
+    - "src/google_dtm_connector/settings.py:43"
+    - "src/google_dtm_connector/connector.py:61"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: Google / Mandiant Digital Threat Monitoring (DTM) product subscription
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link https://cloud.google.com/security/products/digital-threat-monitoring'
+      reference: "__metadata__/connector_manifest.json:14"
+    - source: readme
+      statement: Requirements list a "Google DTM API key"; DTM is described as a threat intelligence service monitoring the organization's brand, domains and assets.
+      reference: "README.md:42"
+    - source: settings
+      statement: GOOGLE_DTM_API_KEY is mandatory (no default).
+      reference: "src/google_dtm_connector/settings.py:43"
+    - source: code
+      statement: The list endpoint returns "alerts for the current organization", i.e. alerts of monitors configured in a DTM tenant.
+      reference: "src/google_dtm_connector/client_api.py:57"
+    - source: vendor_page
+      statement: Product page fetched; the content returned held only the title "Mandiant Digital Threat Monitoring | Google Cloud", no pricing or free-tier wording.
+      reference: https://cloud.google.com/security/products/digital-threat-monitoring
+    - source: vendor_page
+      statement: API reference of List alerts; no licensing or subscription statement.
+      reference: https://gtidocs.virustotal.com/reference/get-alerts
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest says Commercial and points to a subscription link; the data are
+    alerts produced by monitors configured in a DTM tenant, which only exists for
+    customers of the product. No free tier is mentioned anywhere.
+
+settings:
+  - name: GOOGLE_DTM_API_KEY
+    default: null
+    purpose: API key sent as x-apikey header (required)
+    reference: "src/google_dtm_connector/settings.py:43"
+  - name: GOOGLE_DTM_IMPORT_START_DATE
+    default: P10D
+    purpose: ISO 8601 duration subtracted from now to build the first "since" value when the state has no last_alert_date
+    reference: "src/google_dtm_connector/settings.py:50"
+  - name: GOOGLE_DTM_ALERT_TYPE
+    default: "[] (all types)"
+    purpose: alert_type query filter (comma-separated list of Compromised Credentials, Document, Domain Discovery, Email, Forum Post, Message, Paste, Shop Listing, Tweet, Web Content)
+    reference: "src/google_dtm_connector/settings.py:54"
+  - name: GOOGLE_DTM_ALERT_SEVERITY
+    default: "[] (all severities)"
+    purpose: severity query filter (high, medium, low)
+    reference: "src/google_dtm_connector/settings.py:71"
+  - name: GOOGLE_DTM_IMPORT_PASSWORDS
+    default: "true"
+    purpose: Transform-only option; keeps or redacts plaintext passwords of Compromised Credentials alerts
+    reference: "src/google_dtm_connector/settings.py:81"
+  - name: GOOGLE_DTM_TLP
+    default: amber+strict
+    purpose: Transform-only option; TLP marking applied to every object
+    reference: "src/google_dtm_connector/settings.py:46"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between two runs
+    reference: "src/google_dtm_connector/settings.py:32"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "https://www.virustotal.com/api/v3/dtm/alerts"
+      parameters:
+        - "since: RFC3339 date (state last_alert_date or now - GOOGLE_DTM_IMPORT_START_DATE)"
+        - "sort: updated_at"
+        - "order: asc"
+        - "size: 25 (API maximum)"
+        - "severity: GOOGLE_DTM_ALERT_SEVERITY (list, repeated parameter)"
+        - "alert_type: GOOGLE_DTM_ALERT_TYPE (list, repeated parameter)"
+      pagination: next_link
+      purpose: List the organization's DTM alerts updated since the cursor, with their full document
+      access_pattern: incremental_listing
+      called_from:
+        - "src/google_dtm_connector/client_api.py:70"
+        - "src/google_dtm_connector/connector.py:76"
+      response:
+        format: json
+        description: |
+          JSON object with an "alerts" array (client_api.py:73); the next page URL is
+          read from the Link header rel="next" (client_api.py:86) and requested
+          without any other parameter (client_api.py:93). Fields read per alert:
+          id, title, created_at, updated_at, severity, alert_type, tags,
+          alert_summary, ai_doc_summary, monitor_id, and doc with doc.__type
+          (message, web_content_publish, account_discovery, document_analysis, paste,
+          shop_listing, domain_discovery, other) and type-specific sub-fields:
+          doc.channel (name, channel_url, channel_info.description, messenger.name),
+          doc.service_account (login, password.plain_text, profile.contact.email,
+          service.inet_location.url/domain), doc.source_file (filename, hashes),
+          doc.domain, doc.raw_text/body/text, doc.listing_url, doc.shop, etc.
+        schema: |
+          {
+            "alerts": [
+              {
+                "id": "string",
+                "monitor_id": "string",
+                "title": "string",
+                "alert_type": "Compromised Credentials|Document|Domain Discovery|...",
+                "severity": "high|medium|low",
+                "created_at": "RFC3339",
+                "updated_at": "RFC3339",
+                "tags": ["string"],
+                "alert_summary": "string",
+                "ai_doc_summary": "string",
+                "doc": {"__type": "account_discovery|domain_discovery|message|...", "...": "..."}
+              }
+            ]
+          }
+        existing_model: null
+      data_types:
+        - type: incident
+          condition: null
+          built_at: ["src/google_dtm_connector/converter_to_stix.py:391"]
+        - type: channel
+          condition: alert doc contains a "channel" (message alerts)
+          built_at: ["src/google_dtm_connector/converter_to_stix.py:80"]
+        - type: relationship
+          condition: "uses (incident -> channel) when a channel exists; related-to (observable -> incident) for account_discovery / domain_discovery"
+          built_at:
+            - "src/google_dtm_connector/converter_to_stix.py:417"
+            - "src/google_dtm_connector/converter_to_stix.py:449"
+        - type: user-account
+          condition: doc.__type == account_discovery and doc.service_account.login present; credential only when GOOGLE_DTM_IMPORT_PASSWORDS
+          built_at: ["src/google_dtm_connector/converter_to_stix.py:491"]
+        - type: email-addr
+          condition: doc.__type == account_discovery and doc.service_account.profile.contact.email present
+          built_at: ["src/google_dtm_connector/converter_to_stix.py:503"]
+        - type: url
+          condition: doc.__type == account_discovery and service.inet_location.url present
+          built_at: ["src/google_dtm_connector/converter_to_stix.py:518"]
+        - type: domain-name
+          condition: "account_discovery (service.inet_location.domain) or domain_discovery (doc.domain)"
+          built_at:
+            - "src/google_dtm_connector/converter_to_stix.py:533"
+            - "src/google_dtm_connector/converter_to_stix.py:573"
+        - type: file
+          condition: doc.__type == account_discovery and doc.source_file.filename present
+          built_at: ["src/google_dtm_connector/converter_to_stix.py:555"]
+
+data_types:
+  - type: incident
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: indicator
+    declared: true
+    produced: false
+    endpoints: []
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: url
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: ipv4-addr
+    declared: true
+    produced: false
+    endpoints: []
+  - type: user-account
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: file
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: email-addr
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: channel
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  Declared but never built: indicator (the manifest speaks of "indicators and
+  observables", no stix2.Indicator is created) and IP addresses (no
+  ipv4-addr / ipv6-addr is created anywhere; README.md:7 and README.md:119 also
+  list IP). File hashes are only produced as a file observable for
+  account_discovery alerts (converter_to_stix.py:555); for document_analysis
+  alerts the hashes only appear in the markdown file.
+  Built but not declared in the manifest: email-addr (listed in README.md:7),
+  channel (pycti CustomObjectChannel, OpenCTI custom type "channel",
+  converter_to_stix.py:80) and the relationships (uses, related-to).
+  Observables only come from account_discovery and domain_discovery alerts; all
+  other alert types yield an Incident (plus a Channel for messages) only.
+  The Incident carries the alert rendered as markdown in x_opencti_files
+  (alert.md, converter_to_stix.py:369-378) and an external reference to
+  https://advantage.mandiant.com/dtm/alerts/<id> (converter_to_stix.py:385).
+
+state:
+  stored: |
+    {"last_run": "<now, %Y-%m-%dT%H:%M:%SZ>", "last_alert_date": "<updated_at of the
+    last alert of the run, as returned by the API>"}; last_alert_date is only
+    rewritten when the run returned at least one alert.
+  references:
+    - "src/google_dtm_connector/connector.py:118"
+    - "src/google_dtm_connector/connector.py:120"
+    - "src/google_dtm_connector/connector.py:181-189"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The listing is sorted by updated_at ascending and filtered with since; the
+      current state already holds the updated_at of the last alert. A datetime
+      cursor (updated_at of the last listed alert) keeps the existing behaviour.
+      Since "since" is probably inclusive, keeping also the ids seen at that exact
+      timestamp would avoid re-emitting the boundary alert each run.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: id
+    next_cursor: |
+      max(updated_at) of the alerts listed (the last one, given order=asc); unchanged
+      when no alert is returned.
+  extract:
+    endpoints: []
+    description: |
+      No single-alert call exists in the code: the listing already returns the full
+      alert with its doc. extract(id) must return the alert kept in memory from the
+      poll_new_ids pass (or a GET /dtm/alerts/{id} route would have to be confirmed
+      in the DTM API).
+  native_data_model: |
+    DtmAlert: id, monitor_id, title, alert_type, severity, created_at, updated_at,
+    tags, alert_summary, ai_doc_summary, doc (discriminated on doc.__type:
+    AccountDiscoveryDoc, DomainDiscoveryDoc, MessageDoc with channel, PasteDoc,
+    DocumentAnalysisDoc, WebContentDoc, ShopListingDoc, generic doc with raw_text).
+  contract_gaps:
+    - No per-alert endpoint in the code; extract must replay records cached by poll_new_ids.
+    - "Alerts are re-emitted when updated (cursor on updated_at), so the same id can come back in later polls with new content."
+
+documentation:
+  urls:
+    - url: https://gtidocs.virustotal.com/reference/get-alerts
+      found_in: "README.md:136"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://cloud.google.com/security/products/digital-threat-monitoring
+      found_in: "__metadata__/connector_manifest.json:21"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    The API reference (List alerts) documents since/until, sort, order, size (max
+    25), severity, alert_type, status, monitor_id, refs, and paging through the Link
+    rel="next" header only; it does not say on which date field "since" applies and
+    does not show a get-alert-by-id route on that page.
+
+open_questions:
+  - "Does since filter on created_at or updated_at? The cursor stores updated_at; if since filters on created_at, alerts created before the cursor and updated later are missed."
+  - Is since inclusive? If so, the last alert of a run is listed again at every run (harmless thanks to deterministic ids, but worth deduplicating).
+  - Does the DTM API expose GET /dtm/alerts/{id} on www.virustotal.com/api/v3, to make extract a real lookup?
+  - "No timeout on the HTTP calls (client_api.py:70): a stalled connection blocks the run."
+  - "GoogleDTMAPIClient._request_data (client_api.py:18) is dead code, never called."
+  - "Incident ids are generated from (title, created_at) (converter_to_stix.py:392), not from the alert id: two alerts with the same title and creation time would merge."
+  - "The external reference URL concatenates dtm_alert.get('id') (converter_to_stix.py:387) and raises if id is missing, which aborts the whole run."
+  - Data terms of DTM content (redistribution, retention of leaked credentials) are not stated in the connector.

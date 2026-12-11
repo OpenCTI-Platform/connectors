@@ -1,0 +1,467 @@
+schema_version: 4
+connector:
+  name: spycloud
+  path: external-import/spycloud
+  data_source: SpyCloud Enterprise API (breach data / watchlist)
+  provider_class: SpycloudStixDataProvider
+  summary: >-
+    Imports SpyCloud breach records that match the customer's watchlist (emails,
+    domains, subdomains, IPs) as data-breach incidents with related observables
+    (email, user account, URL, domain, IP, MAC, file, directory, user agent).
+    The breach catalog title becomes the incident source.
+
+manifest:
+  title: Spycloud
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: ["Brand, Digital Risk & Underground Exposure"]
+  solution_categories: [Digital Risk Protection, Threat Intelligence Feed]
+  declared_data_types:
+    - type: incident
+      as_stated: "imports such data, aka _breach records_, from SpyCloud into OpenCTI as incidents"
+    - type: unknown
+      as_stated: "... and observables (no observable type named)"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    Breach records come from GET breach/data/watchlist. The server filters them
+    by `since` (a date) and optionally by watchlist_type / severity, and pages
+    them with an opaque `cursor` token
+    (spycloud_connector/services/spycloud_client.py:132-149). The listing returns
+    full records, so it is an incremental_listing. The only by-id call is
+    GET breach/catalog/{id} (spycloud_connector/services/spycloud_client.py:98-117).
+    It fetches reference data for a record already polled (the breach source;
+    only its title is used, spycloud_connector/services/converter_to_stix.py:74),
+    so it is auxiliary, not a lookup of the imported element. The code shows no
+    endpoint returning one breach record by document_id.
+
+client:
+  library: requests
+  library_version: "unknown (not declared in pyproject.toml; pulled transitively by pycti==7.261127.0, pyproject.toml:16)"
+  wrapper: "spycloud_connector/services/spycloud_client.py:19"
+  retries: |
+    urllib3 Retry(total=3, backoff_factor=2, status_forcelist=[429, 500, 502, 504])
+    on an HTTPAdapter mounted on the base URL prefix
+    (spycloud_connector/services/spycloud_client.py:59-63). When retries run out,
+    or on any other RequestException, the error is logged and the request
+    returns None (spycloud_connector/services/spycloud_client.py:83-93).
+  timeouts: "none (no timeout passed to session.request, spycloud_connector/services/spycloud_client.py:74)"
+  rate_limiting: "none besides retry with backoff on HTTP 429 (spycloud_connector/services/spycloud_client.py:59-61)"
+  proxy: "none configured in code (requests default, environment variables only)"
+  ssl_verification: "default (verify=True), not configurable"
+  references:
+    - "spycloud_connector/services/spycloud_client.py:42-47"
+    - "spycloud_connector/services/spycloud_client.py:49-65"
+    - "spycloud_connector/services/spycloud_client.py:67-93"
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    The session sets a static `X-API-KEY` header from SPYCLOUD_API_KEY, along
+    with `Accept: application/json`
+    (spycloud_connector/services/spycloud_client.py:43-46). The README also says
+    the connector's IP address must be whitelisted on the SpyCloud platform
+    (README.md:37, README.md:211, README.md:218).
+  secret_settings: [SPYCLOUD_API_KEY]
+  references:
+    - "spycloud_connector/services/spycloud_client.py:45"
+    - "spycloud_connector/settings.py:67-69"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "SpyCloud subscription with API access (README.md:36). Products such as Enterprise Protection are priced by quote and tiered by the number of accounts protected (vendor pricing page)."
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link "https://spycloud.com/"'
+      reference: "__metadata__/connector_manifest.json:14"
+    - source: manifest
+      statement: 'subscription_link "https://spycloud.com/"'
+      reference: "__metadata__/connector_manifest.json:21"
+    - source: readme
+      statement: '"SpyCloud subscription with API access" and "IP address whitelisting on SpyCloud platform" listed as requirements'
+      reference: "README.md:36-37"
+    - source: settings
+      statement: "SPYCLOUD_API_KEY is required (no default); no setting for a free or community edition"
+      reference: "spycloud_connector/settings.py:67-69"
+    - source: code
+      statement: "Uses the Enterprise API watchlist endpoint (breach/data/watchlist), which only returns data for the customer's watchlist"
+      reference: "spycloud_connector/services/spycloud_client.py:132"
+    - source: vendor_page
+      statement: "The home page shows no free tier or free API access. The only free offer is a one-time exposure report."
+      reference: "https://spycloud.com/"
+    - source: vendor_page
+      statement: 'Prices are by quote ("Get pricing now"). Enterprise Protection is tiered by accounts protected and the Investigations API by number of queries. No free plan is mentioned.'
+      reference: "https://spycloud.com/pricing/"
+    - source: vendor_page
+      statement: "Site Terms of Use cover the website only. Customer data use falls under the separate Enterprise Customer Terms of Service and EULA, which were not checked."
+      reference: "https://spycloud.com/legal/terms-of-use/"
+  pricing_url: https://spycloud.com/pricing/
+  terms_url: https://spycloud.com/legal/terms-of-use/
+  rationale: |
+    All the sources agree. The manifest says "Commercial", the README requires a
+    SpyCloud subscription with API access plus IP whitelisting, and the
+    connector needs an API key. The watchlist endpoint returns data tied to a
+    customer's own watchlist. The vendor pricing page lists only quote-based
+    paid offers and no free plan. The data terms for customers are in the
+    Enterprise Customer Terms of Service / EULA, which were not read, so
+    data_terms stays unknown.
+
+settings:
+  - name: SPYCLOUD_API_BASE_URL
+    default: "none (required)"
+    purpose: "Base URL of the SpyCloud Enterprise API. A trailing slash is added if missing before urljoin (spycloud_connector/services/spycloud_client.py:39-40)."
+    reference: "spycloud_connector/settings.py:64-66"
+  - name: SPYCLOUD_API_KEY
+    default: "none (required, secret)"
+    purpose: Value of the X-API-KEY header
+    reference: "spycloud_connector/settings.py:67-69"
+  - name: SPYCLOUD_SEVERITY_LEVELS
+    default: "[] (no filter)"
+    purpose: "Comma-separated severities (2, 5, 20, 25), sent as the `severity` query parameter of the watchlist endpoint"
+    reference: "spycloud_connector/settings.py:70-78"
+  - name: SPYCLOUD_WATCHLIST_TYPES
+    default: "[] (no filter, one unfiltered query)"
+    purpose: "Comma-separated watchlist types (email, domain, subdomain, ip). The connector runs one paginated query, and keeps one state key, per type (spycloud_connector/connector.py:167-188)."
+    reference: "spycloud_connector/settings.py:79-88"
+  - name: SPYCLOUD_IMPORT_START_DATE
+    default: P30D
+    purpose: "Value of the `since` parameter when no state exists (ISO 8601 date or relative duration)"
+    reference: "spycloud_connector/settings.py:93-101"
+  - name: SPYCLOUD_TLP_LEVEL
+    default: amber+strict
+    purpose: TLP marking of the created entities (used only in the transform, does not drive calls)
+    reference: "spycloud_connector/settings.py:89-92"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: "Interval between two runs (schedule_iso, spycloud_connector/connector.py:220-223)"
+    reference: "spycloud_connector/settings.py:51-54"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: GET
+      url: "{SPYCLOUD_API_BASE_URL}/breach/data/watchlist"
+      parameters:
+        - "watchlist_type: one of SPYCLOUD_WATCHLIST_TYPES, omitted when empty (spycloud_connector/services/spycloud_client.py:134)"
+        - "severity: list of SPYCLOUD_SEVERITY_LEVELS, sent by requests as repeated parameters, omitted when empty (spycloud_connector/services/spycloud_client.py:135)"
+        - "since: date formatted %Y-%m-%d, so day granularity only (spycloud_connector/services/spycloud_client.py:136)"
+        - "cursor: opaque token from the previous response, added from the second page on (spycloud_connector/services/spycloud_client.py:147-149)"
+      pagination: cursor_token
+      purpose: "List the breach records that match the customer's watchlist and were published since a date"
+      access_pattern: incremental_listing
+      called_from:
+        - "spycloud_connector/services/spycloud_client.py:141"
+        - "spycloud_connector/connector.py:86"
+      response:
+        format: json
+        description: |
+          Object with `cursor` (opaque token, empty or absent on the last page),
+          `hits` (total count) and `results` (list of breach records). Each
+          record is a flat object. The connector reads document_id, source_id,
+          spycloud_publish_date and severity, and optionally email, full_name,
+          ip_addresses, infected_path, mac_address, target_domain,
+          target_subdomain, target_url, user_agent, user_hostname, user_os and
+          username. Extra fields are kept (extra="allow") and rendered as a
+          markdown table in the incident description
+          (spycloud_connector/services/converter_to_stix.py:80-89).
+          Sample: tests/data_samples/breach_records_api_response.json.
+          Records may contain plaintext passwords (e.g. `password`,
+          `password_plaintext` in the sample), and these end up in the
+          description.
+        schema: |
+          {
+            "cursor": "bf8c4a04-50b0-49cb-88cb-3ea51393d220",
+            "hits": 27444,
+            "results": [
+              {
+                "document_id": "uuid",
+                "source_id": 67701,
+                "spycloud_publish_date": "2024-12-04T00:00:00Z",
+                "severity": 20,
+                "email": "...",
+                "target_url": "...",
+                "target_domain": "...",
+                "target_subdomain": "...",
+                "...": "other optional fields"
+              }
+            ]
+          }
+        existing_model: "spycloud_connector/models/spycloud.py:72"
+      data_types:
+        - type: incident
+          condition: "always (one per record, incident_type data-breach)"
+          built_at:
+            - "spycloud_connector/services/converter_to_stix.py:91"
+            - "spycloud_connector/models/opencti/domain.py:61"
+        - type: user-account
+          condition: "user_hostname (with user_os as account_type) or username present"
+          built_at:
+            - "spycloud_connector/services/converter_to_stix.py:114-123"
+            - "spycloud_connector/services/converter_to_stix.py:282"
+            - "spycloud_connector/models/opencti/observables.py:256"
+        - type: email-addr
+          condition: "email present (belongs_to_ref is set to the username user-account when present)"
+          built_at:
+            - "spycloud_connector/services/converter_to_stix.py:125-131"
+            - "spycloud_connector/models/opencti/observables.py:110"
+        - type: url
+          condition: target_url present
+          built_at:
+            - "spycloud_connector/services/converter_to_stix.py:133"
+            - "spycloud_connector/models/opencti/observables.py:224"
+        - type: domain-name
+          condition: target_domain or target_subdomain present
+          built_at:
+            - "spycloud_connector/services/converter_to_stix.py:137-143"
+            - "spycloud_connector/models/opencti/observables.py:76"
+        - type: mac-addr
+          condition: mac_address present
+          built_at:
+            - "spycloud_connector/services/converter_to_stix.py:145"
+            - "spycloud_connector/models/opencti/observables.py:206"
+        - type: user-agent
+          condition: "user_agent present (pycti CustomObservableUserAgent)"
+          built_at:
+            - "spycloud_connector/services/converter_to_stix.py:149"
+            - "spycloud_connector/models/opencti/observables.py:275"
+        - type: ipv4-addr
+          condition: ip_addresses contains an IPv4 value
+          built_at:
+            - "spycloud_connector/services/converter_to_stix.py:243-248"
+            - "spycloud_connector/models/opencti/observables.py:156"
+        - type: ipv6-addr
+          condition: ip_addresses contains an IPv6 value
+          built_at:
+            - "spycloud_connector/services/converter_to_stix.py:249-254"
+            - "spycloud_connector/models/opencti/observables.py:182"
+        - type: file
+          condition: infected_path present
+          built_at:
+            - "spycloud_connector/services/converter_to_stix.py:162"
+            - "spycloud_connector/models/opencti/observables.py:130"
+        - type: directory
+          condition: "infected_path present (its parent directory)"
+          built_at:
+            - "spycloud_connector/services/converter_to_stix.py:166"
+            - "spycloud_connector/models/opencti/observables.py:52"
+        - type: relationship
+          condition: "one related-to per observable, from the observable to the incident"
+          built_at:
+            - "spycloud_connector/connector.py:105-110"
+            - "spycloud_connector/services/converter_to_stix.py:181"
+            - "spycloud_connector/models/opencti/relationships.py:62"
+    - id: 2
+      method: GET
+      url: "{SPYCLOUD_API_BASE_URL}/breach/catalog/{source_id}"
+      parameters: []
+      pagination: none
+      purpose: "Fetch the breach catalog entry that a record's source_id points to (only its title is used, as the incident source)"
+      access_pattern: auxiliary
+      called_from:
+        - "spycloud_connector/services/spycloud_client.py:105-107"
+        - "spycloud_connector/connector.py:92"
+      response:
+        format: json
+        description: |
+          Same envelope as endpoint 1 (`cursor`, `hits`, `results`). The
+          connector takes `results[0]`
+          (spycloud_connector/services/spycloud_client.py:111-117). Fields: id,
+          uuid, title, description, type, num_records, spycloud_publish_date,
+          acquisition_date, assets, confidence, breach_main_category,
+          breach_category, sensitive_source, consumer_category, tlp and
+          short_title. Only `title` is read
+          (spycloud_connector/services/converter_to_stix.py:74). Results are
+          memoized with functools.lru_cache (maxsize 128) for the life of the
+          process (spycloud_connector/services/spycloud_client.py:95-99).
+          Sample: tests/data_samples/breach_catalog_api_response.json.
+        schema: |
+          {
+            "cursor": "",
+            "hits": 1,
+            "results": [
+              {"id": 67701, "uuid": "...", "title": "...", "description": "...",
+               "type": "PUBLIC", "num_records": 234444786,
+               "spycloud_publish_date": "2024-12-04T00:00:00Z",
+               "acquisition_date": "2024-11-22T00:00:00Z", "...": "..."}
+            ]
+          }
+        existing_model: "spycloud_connector/models/spycloud.py:13"
+      data_types: []
+
+data_types:
+  - type: incident
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: user-account
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: email-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: url
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: mac-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: user-agent
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: ipv6-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: file
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: directory
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  The manifest only says "incidents and observables"
+  (__metadata__/connector_manifest.json:4) and names no observable type. Every
+  SCO produced is counted as declared through the generic word "observables".
+  The README is more precise (README.md:157-171) and matches the code.
+  The manifest does not declare the related-to relationships from each
+  observable to the incident (spycloud_connector/connector.py:105-110).
+  The README also lists an Email-Addr belongs-to User-Account relationship
+  (README.md:197). The code builds no relationship object for it, only the
+  `belongs_to_ref` property of the email-addr
+  (spycloud_connector/services/converter_to_stix.py:128).
+  Endpoint 2 builds no object of its own. It only fills the `source` property
+  of the incident (spycloud_connector/services/converter_to_stix.py:74, 97).
+  The author identity and the TLP marking (spycloud_connector/connector.py:125-126)
+  are left out because the generic connector adds them.
+
+state:
+  stored: |
+    A dict of ISO 8601 datetimes with one key per watchlist type,
+    `<watchlist_type>_last_import_date` (e.g. "domain_last_import_date":
+    "2024-12-04T00:00:00+00:00"), or `last_import_date` when no watchlist type
+    is configured (spycloud_connector/connector.py:45-49, 67-72). The stored
+    value is `octi_objects[0].created_at`: the spycloud_publish_date of the
+    FIRST record the API returned for that watchlist type, not the latest one
+    (spycloud_connector/connector.py:185-188,
+    spycloud_connector/services/converter_to_stix.py:95). It is updated only
+    when at least one object was produced, and set_state is called once at the
+    end of the run (spycloud_connector/connector.py:191).
+  references:
+    - "spycloud_connector/connector.py:34-54"
+    - "spycloud_connector/connector.py:56-72"
+    - "spycloud_connector/connector.py:151"
+    - "spycloud_connector/connector.py:166-191"
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, datetime] (watchlist type, or a default key, -> last spycloud_publish_date)"
+    rationale: |
+      The only incremental filter on the listing is `since` (a date), and the
+      connector already keeps one date per watchlist type. A mapping keeps the
+      current state layout and lets each watchlist type advance on its own. The
+      cursor should hold the latest spycloud_publish_date seen, not the first
+      record's date as today. Because `since` only has day granularity, the
+      next poll lists the whole last day again. The ids must then be
+      deduplicated on document_id (incident ids are deterministic anyway), or
+      the cursor could also keep the document_ids of the last day.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: document_id
+    next_cursor: |
+      For each watchlist type (or the unfiltered query), page through endpoint 1
+      with since=cursor[type] (or SPYCLOUD_IMPORT_START_DATE) until the response
+      cursor is empty, and collect the document_ids. Then set cursor[type] to
+      the latest spycloud_publish_date of the returned records (unchanged when
+      there is no record).
+  extract:
+    endpoints: [2]
+    description: |
+      The connector uses no per-record endpoint: the listing (endpoint 1)
+      already returns the full breach record. extract(document_id) would return
+      the record kept by poll_new_ids, then fetch the breach catalog of its
+      source_id from endpoint 2 (cached, since many records share a catalog).
+  native_data_model: |
+    SpycloudBreachRecordData:
+      record: BreachRecord     (spycloud_connector/models/spycloud.py:72, extra fields allowed)
+      catalog: BreachCatalog | None  (spycloud_connector/models/spycloud.py:13)
+  contract_gaps:
+    - "No per-id breach record endpoint is used: the full record comes from the listing, so poll_new_ids must cache the records for extract (or extract must query the listing again)."
+    - "`since` only has day granularity (spycloud_connector/services/spycloud_client.py:136), so every run lists the last day again and the ids must be deduplicated."
+    - "A run makes several independent queries (one per watchlist type), each with its own cursor, and the same record may come back for several watchlist types."
+    - "The current next-cursor logic takes the first record's date (spycloud_connector/connector.py:186). This is correct only if the API returns records newest-first, which is unknown."
+    - "Errors are swallowed: a failed page returns None and quietly ends pagination (spycloud_connector/services/spycloud_client.py:141-147), yet the state still advances. The provider should raise instead."
+    - "Breach catalog lookups are shared across ids (lru_cache, spycloud_connector/services/spycloud_client.py:98). The provider needs its own cache to avoid one catalog call per record."
+
+documentation:
+  urls:
+    - url: https://spycloud-external.readme.io/sc-enterprise-api/docs/getting-started
+      found_in: "README.md:29"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://spycloud-external.readme.io/sc-enterprise-api/docs/getting-started#limitations
+      found_in: "README.md:214"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://spycloud-external.readme.io/sc-data-schema/docs/getting-started
+      found_in: "spycloud_connector/models/spycloud.py:17"
+      reachable: true
+      access: unknown
+      is_api_documentation: false
+    - url: https://spycloud.com/
+      found_in: "README.md:27"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    The readme.io reachability comes from an earlier check; those URLs were not
+    fetched again for this analysis. The readme.io URLs (also cited in
+    spycloud_connector/services/spycloud_client.py:29, README.md:221 and
+    spycloud_connector/models/spycloud.py:77) answered 301 to
+    https://docs.spycloud.com/... The enterprise-api "getting-started" target
+    was a generic SpyCloud docs landing page with no endpoint details. It links
+    to an API reference at https://docs.spycloud.com/public-sc/ (not checked).
+    https://spycloud.com/ (also the manifest subscription_link) was fetched for
+    the licensing check. It links to https://spycloud.com/pricing/ and
+    https://spycloud.com/legal/terms-of-use/.
+
+open_questions:
+  - "Default or canonical value of SPYCLOUD_API_BASE_URL: settings.py:64-66 sets no default, and the client comment mentions https://api.spycloud.io/enterprise-v2 (spycloud_connector/services/spycloud_client.py:37)."
+  - "Sort order of /breach/data/watchlist results: needed to know whether the current next-cursor logic (first record's date) is correct."
+  - "Does `since` accept a time component, and is there an `until` or finer-grained filter that would avoid listing the last day again?"
+  - "Is there an endpoint that returns one breach record by document_id, which would let extract follow the per-id contract?"
+  - "API rate limits and page size: not set in code, and README.md:212 mentions 504 timeouts for some filter combinations."
+  - "Exact requests version (not pinned; transitive dependency of pycti)."
+  - "Terms of use of the imported data (Enterprise Customer Terms of Service / EULA): may it be stored and shared in OpenCTI? The records can contain plaintext passwords."

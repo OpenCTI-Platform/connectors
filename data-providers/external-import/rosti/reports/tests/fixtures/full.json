@@ -1,0 +1,251 @@
+{
+  "id": "rep-1",
+  "title": "Operation Example",
+  "last_updated": "2026-12-02T10:00:00Z",
+  "date": "2026-12-01",
+  "url": "https://blog.example.com/operation-example",
+  "authors": [
+    "Ada",
+    "Bob"
+  ],
+  "tags": [
+    "apt",
+    "ransomware",
+    "apt"
+  ],
+  "checksum": "abc123",
+  "count": {
+    "iocs": 14,
+    "yara_rules": 1,
+    "mitre_ids": 6
+  },
+  "source": {
+    "id": "s1",
+    "name": "Example Blog",
+    "url": "https://blog.example.com",
+    "artwork": {
+      "favicon": "https://blog.example.com/f.ico",
+      "logo": "https://blog.example.com/l.png"
+    },
+    "status": {
+      "active": true,
+      "deactivated_at": "2026-01-01T00:00:00Z",
+      "reason": "none"
+    },
+    "stats": {
+      "count": 3,
+      "most_recent_date": "2026-12-01"
+    }
+  },
+  "artwork": {
+    "favicon": "https://blog.example.com/f.ico",
+    "logo": "https://blog.example.com/l.png"
+  },
+  "mitre_ids": [
+    {
+      "id": "T1059",
+      "description": "Command and Scripting Interpreter",
+      "object_type": "techniques"
+    },
+    {
+      "id": "M1038",
+      "description": "Execution Prevention",
+      "object_type": "mitigations"
+    },
+    {
+      "id": "G0007",
+      "description": "APT28",
+      "object_type": "groups"
+    },
+    {
+      "id": "C0001",
+      "description": "Example Campaign",
+      "object_type": "campaigns"
+    },
+    {
+      "id": "S0001",
+      "description": "Mimikatz",
+      "object_type": "software"
+    },
+    {
+      "id": "TA0002",
+      "description": "Execution",
+      "object_type": "tactics"
+    }
+  ],
+  "cve": [
+    {
+      "id": "CVE-2024-0001",
+      "description": "A flaw.",
+      "timestamp": "2026-11-30T00:00:00Z"
+    }
+  ],
+  "notes": [
+    {
+      "action": "comment",
+      "comment": "A note"
+    }
+  ],
+  "exports": [
+    {
+      "id": "e1",
+      "filename": "r.pdf",
+      "path": "/r.pdf",
+      "bucket": "b",
+      "size": 10,
+      "timestamp": "2026-12-01T00:00:00Z",
+      "type": {
+        "id": "t",
+        "name": "pdf",
+        "description": "PDF",
+        "mime_type": "application/pdf",
+        "extension": "pdf"
+      },
+      "category": "report-export",
+      "tags": [
+        "x"
+      ]
+    }
+  ],
+  "iocs": [
+    {
+      "id": "i1",
+      "type": "ip",
+      "value": "192.0.2.1",
+      "category": "network_activity",
+      "date": "2026-11-20",
+      "ids": true,
+      "report": "rep-1",
+      "comment": "C2 server",
+      "tags": [
+        "proxy-tor",
+        "apt"
+      ],
+      "risk": {
+        "level": 3,
+        "meaning": "medium",
+        "msg": "shared hosting",
+        "disclaimer": "d"
+      },
+      "timestamp": "2026-12-01T00:00:00Z"
+    },
+    {
+      "id": "i2",
+      "type": "ip",
+      "value": "2001:db8::1",
+      "date": "2026-11-21",
+      "ids": false
+    },
+    {
+      "id": "i3",
+      "type": "domain:ip",
+      "value": "evil.example:198.51.100.7",
+      "date": "2026-11-22",
+      "ids": true,
+      "tags": [
+        "compromised"
+      ],
+      "risk": {
+        "level": 0
+      }
+    },
+    {
+      "id": "i4",
+      "type": "url",
+      "value": "http://evil.example/a?b='c'",
+      "date": "2026-11-23",
+      "ids": true
+    },
+    {
+      "id": "i5",
+      "type": "email",
+      "value": "bad@evil.example",
+      "date": "2026-11-24"
+    },
+    {
+      "id": "i6",
+      "type": "mutex",
+      "value": "Global\\Mutex1",
+      "date": "2026-11-25"
+    },
+    {
+      "id": "i7",
+      "type": "md5",
+      "value": "d41d8cd98f00b204e9800998ecf8427e",
+      "entity_ref": "f1",
+      "date": "2026-11-26",
+      "ids": true,
+      "tags": [
+        "lookup"
+      ],
+      "risk": {
+        "level": 1,
+        "meaning": "small"
+      }
+    },
+    {
+      "id": "i8",
+      "type": "sha256",
+      "value": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "entity_ref": "f1",
+      "date": "2026-11-25",
+      "ids": true
+    },
+    {
+      "id": "i9",
+      "type": "filepath",
+      "value": "C:\\Windows\\evil.exe",
+      "entity_ref": "f1",
+      "date": "2026-11-27"
+    },
+    {
+      "id": "i10",
+      "type": "domain",
+      "value": "c2.example",
+      "entity_ref": "n1",
+      "date": "2026-11-28",
+      "ids": true
+    },
+    {
+      "id": "i11",
+      "type": "ip",
+      "value": "203.0.113.9",
+      "entity_ref": "n1",
+      "date": "2026-11-28",
+      "ids": true
+    },
+    {
+      "id": "i12",
+      "type": "user-agent",
+      "value": "EvilAgent/1.0",
+      "date": "2026-11-29"
+    },
+    {
+      "id": "i13",
+      "type": "blockchain",
+      "value": "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
+      "date": "2026-11-29"
+    },
+    {
+      "id": "i14",
+      "type": "ip",
+      "value": "not-an-ip",
+      "date": "2026-11-29"
+    }
+  ],
+  "yara_rules": [
+    {
+      "id": "y1",
+      "name": "Evil_Rule",
+      "rule": "rule Evil_Rule { condition: true }",
+      "filename": "evil.yar",
+      "tags": [
+        "yara",
+        "apt"
+      ],
+      "hash": "d41d8cd98f00b204e9800998ecf8427e",
+      "keyword": "global",
+      "report": "rep-1"
+    }
+  ]
+}

@@ -1,0 +1,233 @@
+schema_version: 4
+connector:
+  name: corelight-investigator
+  path: external-import/corelight-investigator
+  data_source: Corelight Investigator (SaaS NDR), Detections and Alerts API
+  provider_class: CorelightInvestigatorStixDataProvider
+  summary: >-
+    Queries the Investigator alerts endpoint for alerts since the last run and imports
+    each as a STIX incident, with the source / destination IPv4 or IPv6 addresses found
+    in the alert linked to it by related-to relationships.
+
+manifest:
+  title: Corelight Investigator
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Detection & Response Enablement]
+  solution_categories: [Network Security]
+  declared_data_types:
+    - type: incident
+      as_stated: alerts and detections ... as STIX Incidents
+    - type: ipv4-addr
+      as_stated: source/destination IP observables referenced by an alert
+    - type: ipv6-addr
+      as_stated: source/destination IP observables referenced by an alert
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    GET {api_base_url}{alerts_path} with `start_time` (server-side since filter) and
+    `limit` (src/corelight_investigator_client/api_client.py:56-61) returns full alert
+    records. There is no pagination: a single call per run, capped at
+    CORELIGHT_INVESTIGATOR_MAX_ALERTS. No per-alert endpoint is defined.
+
+client:
+  library: requests
+  library_version: "~=2.33.0"
+  wrapper: "src/corelight_investigator_client/api_client.py:16"
+  retries: "3 attempts, sleep 5 * 2^attempt s on 429, 5xx and connection errors, src/corelight_investigator_client/api_client.py:86-110"
+  timeouts: "60 s, src/corelight_investigator_client/api_client.py:21 and 89"
+  rate_limiting: "none proactive; backoff on HTTP 429, src/corelight_investigator_client/api_client.py:91-93"
+  proxy: "requests default (HTTP_PROXY/HTTPS_PROXY environment variables), no setting"
+  ssl_verification: "configurable, CORELIGHT_INVESTIGATOR_SSL_VERIFY, src/connector/settings.py:70-73, src/corelight_investigator_client/api_client.py:48"
+  references:
+    - "src/corelight_investigator_client/api_client.py:47-54"
+    - "src/corelight_investigator_client/api_client.py:82-111"
+
+authentication:
+  mechanism: bearer
+  details: "Header `Authorization: Bearer <CORELIGHT_INVESTIGATOR_API_KEY>` set on the session."
+  secret_settings: [CORELIGHT_INVESTIGATOR_API_KEY]
+  references: ["src/corelight_investigator_client/api_client.py:49-54", "src/connector/settings.py:42-44"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "Corelight Investigator (SaaS NDR) subscription; plan names not stated"
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Requires a Corelight Investigator API key (read access to Detections and Alerts); API reference is in-product"
+      reference: "README.md:44, README.md:166-167"
+    - source: settings
+      statement: "Mandatory CORELIGHT_INVESTIGATOR_API_BASE_URL (region specific tenant) and CORELIGHT_INVESTIGATOR_API_KEY"
+      reference: "src/connector/settings.py:39-44"
+    - source: vendor_page
+      statement: "Investigator described as Corelight's SaaS-based NDR platform; only 'Get a demo' / 'Contact us', no free tier or public pricing"
+      reference: "https://corelight.com/products/investigator"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The data is the alerts produced by the customer's own Corelight Investigator tenant, a
+    commercial SaaS product (manifest Commercial, vendor page offers demos only). All
+    sources agree; no free tier.
+
+settings:
+  - name: CORELIGHT_INVESTIGATOR_API_BASE_URL
+    default: null
+    purpose: Region-specific API base URL
+    reference: "src/connector/settings.py:39-41"
+  - name: CORELIGHT_INVESTIGATOR_API_KEY
+    default: null
+    purpose: Bearer API key
+    reference: "src/connector/settings.py:42-44"
+  - name: CORELIGHT_INVESTIGATOR_ALERTS_PATH
+    default: /api/v1/alerts
+    purpose: Path of the alerts endpoint
+    reference: "src/connector/settings.py:45-48"
+  - name: CORELIGHT_INVESTIGATOR_IMPORT_WINDOW_DAYS
+    default: "7"
+    purpose: Look-back window on the first run (start_time = now - N days)
+    reference: "src/connector/settings.py:49-53"
+  - name: CORELIGHT_INVESTIGATOR_MAX_ALERTS
+    default: "1000"
+    purpose: "`limit` query parameter, the only cap of a run (no pagination)"
+    reference: "src/connector/settings.py:54-58"
+  - name: CORELIGHT_INVESTIGATOR_SSL_VERIFY
+    default: "true"
+    purpose: TLS certificate verification
+    reference: "src/connector/settings.py:70-73"
+  - name: CORELIGHT_INVESTIGATOR_TLP_LEVEL
+    default: amber
+    purpose: Marking of the objects (transform only)
+    reference: "src/connector/settings.py:59-69"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between runs
+    reference: "src/connector/settings.py:27-30"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{CORELIGHT_INVESTIGATOR_API_BASE_URL}{CORELIGHT_INVESTIGATOR_ALERTS_PATH}"
+      parameters:
+        - "limit (CORELIGHT_INVESTIGATOR_MAX_ALERTS)"
+        - "start_time (ISO-8601 '%Y-%m-%dT%H:%M:%S.000Z', state last_run or now - IMPORT_WINDOW_DAYS)"
+      pagination: none
+      purpose: List the alerts / detections since the last run
+      access_pattern: incremental_listing
+      called_from: ["src/connector/connector.py:44", "src/corelight_investigator_client/api_client.py:56-69"]
+      response:
+        format: json
+        description: |
+          Either a JSON list of alerts or an object whose first list-valued key among
+          data / alerts / detections / results / items holds them
+          (src/corelight_investigator_client/api_client.py:71-80): the code does not know
+          the actual shape. Fields read per alert, each with fallbacks
+          (src/connector/converter_to_stix.py:118-229): alert_id | id | uid;
+          EventType | event_type; name | rule_name | title; timestamp | ts | start_time |
+          created (ISO or epoch s/ms); severity (1-10); description | message;
+          src_ip | source_ip | src | id_orig_h; dst_ip | dest_ip | destination_ip | dst |
+          id_resp_h.
+        schema: |
+          {"data": [{"alert_id": "...", "name": "...", "timestamp": "2024-01-01T00:00:00Z",
+                     "severity": 7, "description": "...", "src_ip": "10.0.0.1", "dst_ip": "1.2.3.4"}]}
+        existing_model: null
+      data_types:
+        - type: incident
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:165-179"]
+        - type: ipv4-addr
+          condition: "a source / destination field holds an IPv4 address"
+          built_at: ["src/connector/converter_to_stix.py:205-210"]
+        - type: ipv6-addr
+          condition: "a source / destination field holds an IPv6 address"
+          built_at: ["src/connector/converter_to_stix.py:211-216"]
+        - type: relationship
+          condition: "related-to, incident to each IP observable"
+          built_at: ["src/connector/converter_to_stix.py:217-226"]
+
+data_types:
+  - type: incident
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: ipv6-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  - The related-to relationships (incident to IP) are built but not named in the manifest
+    (the README mentions them, README.md:161-162).
+  - "IP observables" in the manifest covers both ipv4-addr and ipv6-addr.
+
+state:
+  stored: |
+    {"last_run": "2024-01-01T00:00:00.000Z"}: the start time of the last successful run
+    (taken before the API call), used as start_time of the next one.
+  references: ["src/connector/connector.py:34-41", "src/connector/connector.py:65-82"]
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The API is filtered on start_time; the cursor is the start of the previous poll,
+      seeded with now - CORELIGHT_INVESTIGATOR_IMPORT_WINDOW_DAYS.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: "alert_id (fallback id, uid)"
+    next_cursor: |
+      Today: the time the poll started. Better: the max alert timestamp returned when the
+      page is full (len == limit), so the next poll continues instead of skipping alerts.
+  extract:
+    endpoints: []
+    description: |
+      No per-alert endpoint: the listing returns full alerts; extract must serve the alert
+      cached during poll_new_ids.
+  native_data_model: |
+    CorelightAlert (pydantic, extra allowed): alert_id/id/uid, event_type, name,
+    timestamp, severity, description, src_ip/dst_ip (and Zeek-style id_orig_h/id_resp_h).
+  contract_gaps:
+    - "No lookup by id: extract has to return records cached by poll_new_ids."
+    - "Some alerts may have no id (alert_id/id/uid all missing); a synthetic id is needed."
+    - "No pagination: one call per run capped by limit."
+
+documentation:
+  urls:
+    - url: https://corelight.com/products/investigator
+      found_in: "README.md:34"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    The README says the API reference is in-product only (README.md:166-167); no public
+    API documentation URL is given. The endpoint path, parameters and response shape are
+    not confirmed by any documentation.
+
+open_questions:
+  - "Bug (data loss): no pagination and last_run is set to the run start time (src/connector/connector.py:65, 81); when more than CORELIGHT_INVESTIGATOR_MAX_ALERTS alerts arrive between two runs, the excess is never imported."
+  - "Is `start_time` really the since filter of the alerts API, and does it filter on alert creation or update time? Is `/api/v1/alerts` the real path? The code hedges on the response shape (src/corelight_investigator_client/api_client.py:71-80) and on field names (src/connector/converter_to_stix.py:21-23, 120-139), so they look unverified."
+  - "Does the API return results sorted, and does it offer an offset / cursor for paging?"
+  - "Does Investigator expose a single-alert endpoint (GET alerts/{id})?"
+  - "Terms of use of the alert data are not stated (it is the customer's own telemetry)."

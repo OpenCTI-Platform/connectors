@@ -1,0 +1,265 @@
+schema_version: 4
+connector:
+  name: proofpoint-et-reputation
+  path: external-import/proofpoint-et-reputation
+  data_source: Proofpoint Emerging Threats (ET) Intelligence Rep List (rules.emergingthreatspro.com)
+  provider_class: ProofpointEtReputationStixDataProvider
+  summary: >-
+    Downloads the two full ET Intelligence reputation lists (IPv4 addresses and
+    domain names, with a score per category) and imports the entries above a
+    minimum score as observables and, optionally, indicators with based-on
+    relationships.
+
+manifest:
+  title: Proofpoint ET Reputation
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Infrastructure & Attack Surface Visibility]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: ipv4-addr
+      as_stated: malicious IP addresses ... as observables
+    - type: domain-name
+      as_stated: domain names ... as observables
+    - type: indicator
+      as_stated: observables and indicators
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    Both files are re-downloaded in full on every run (default every 24 hours,
+    CONNECTOR_DURATION_PERIOD, src/connector/settings.py:30-33); the vendor
+    updates them hourly (__metadata__/connector_manifest.json:4,
+    README.md:44). The code sends no conditional request (no ETag or
+    If-Modified-Since, src/connector/services/client_api.py:93-98) and the
+    payload has no version or timestamp field, so change detection would need
+    a hash of the file or a per-entry diff. Size: hundreds of thousands of
+    entries (README.md:44); about 138,000 IPs and 28,500 domains at min_score
+    20 (README.md:246-247).
+  rationale: |
+    Each endpoint is a single JSON file holding the whole current list
+    (GET {base}/{token}/reputation/{iprepdata|domainrepdata}.json,
+    src/connector/services/client_api.py:67-70), fetched without any filter or
+    paging and fully re-processed every run
+    (src/connector/connector.py:129-163). There is no per-entry lookup.
+
+client:
+  library: requests
+  library_version: "~=2.33.0 (src/requirements.txt:3)"
+  wrapper: "src/connector/services/client_api.py:33"
+  retries: "urllib3 Retry total=3, backoff_factor=0.3, on 429/500/502/503/504, mounted for https:// (src/connector/services/client_api.py:22-29)"
+  timeouts: "none: session.send has no timeout (src/connector/services/client_api.py:96); the Timeout handler (client_api.py:109) can only fire on lower-level timeouts"
+  rate_limiting: "none beyond the 429 retry"
+  proxy: none (requests environment variables only)
+  ssl_verification: default (requests default, not configurable)
+  references: ["src/connector/services/client_api.py:93-98"]
+
+authentication:
+  mechanism: other
+  details: |
+    The API token is a path segment of the URL:
+    https://rules.emergingthreatspro.com/{PROOFPOINT_ET_REPUTATION_API_TOKEN}/reputation/<list>.json
+    (src/connector/services/client_api.py:69). No header. The token is shown
+    at https://etadmin.proofpoint.com/iqrisk-list once logged in (README.md:196).
+  secret_settings: [PROOFPOINT_ET_REPUTATION_API_TOKEN]
+  references: ["src/connector/services/client_api.py:69", "src/connector/settings.py:42"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "Proofpoint ET Intelligence (Rep List) subscription; plan names and prices not stated in the connector."
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"; subscription_link null'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: The token is obtained from the ProofPoint platform, visible once logged in at etadmin.proofpoint.com.
+      reference: "README.md:196"
+    - source: settings
+      statement: PROOFPOINT_ET_REPUTATION_API_TOKEN is mandatory (no default).
+      reference: "src/connector/settings.py:42"
+    - source: code
+      statement: Data is marked TLP:AMBER+STRICT by default, consistent with non-public commercial data.
+      reference: "src/connector/services/converter_to_stix.py:50-63"
+    - source: vendor_page
+      statement: Technical brief PDF is reachable but encrypted/compressed; its content could not be read, nothing conclusive on licensing.
+      reference: https://www.proofpoint.com/sites/default/files/technical-briefs/pfpt-us-tb-emerging-threats-intellience-replist.pdf
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest declares a Commercial license and the README requires a token
+    from a Proofpoint customer portal. ET Intelligence is a commercial
+    Proofpoint product (as opposed to the free ET Open rules); no free tier is
+    mentioned. Confidence is medium because no vendor pricing or terms page was
+    consulted.
+
+settings:
+  - name: PROOFPOINT_ET_REPUTATION_API_TOKEN
+    default: null
+    purpose: Token embedded in the download URL path (secret)
+    reference: "src/connector/settings.py:42"
+  - name: PROOFPOINT_ET_REPUTATION_CREATE_INDICATOR
+    default: true
+    purpose: Also build indicators and based-on relationships
+    reference: "src/connector/settings.py:45"
+  - name: PROOFPOINT_ET_REPUTATION_MIN_SCORE
+    default: 20
+    purpose: Client-side minimum score (20-100) on the highest category score
+    reference: "src/connector/settings.py:49"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT24H
+    purpose: Interval between runs
+    reference: "src/connector/settings.py:30"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: GET
+      url: "https://rules.emergingthreatspro.com/{PROOFPOINT_ET_REPUTATION_API_TOKEN}/reputation/iprepdata.json"
+      parameters: []
+      pagination: none
+      purpose: Download the full IPv4 reputation list
+      access_pattern: flat_file
+      called_from: ["src/connector/services/client_api.py:96", "src/connector/services/client_api.py:133", "src/connector/connector.py:131-133"]
+      response:
+        format: json
+        description: |
+          A JSON object keyed by IPv4 address; each value maps category names
+          (e.g. VPN, Proxy, Blackhole, IPCheck) to a score given as a string
+          (0-127). All keys and category/score pairs are read; the highest
+          score (capped at 100) is the entity score and categories become
+          labels (src/connector/connector.py:185-265).
+        schema: |
+          {"10.0.0.1": {"IPCheck": "100"}, "10.0.0.2": {"VPN": "80", "P2P": "45"}}
+        existing_model: "src/connector/models/reputation_models.py:45"
+      data_types:
+        - type: ipv4-addr
+          condition: highest score >= PROOFPOINT_ET_REPUTATION_MIN_SCORE
+          built_at: ["src/connector/services/converter_to_stix.py:120", "src/connector/models/opencti_converter_models.py:184"]
+        - type: indicator
+          condition: PROOFPOINT_ET_REPUTATION_CREATE_INDICATOR
+          built_at: ["src/connector/services/converter_to_stix.py:149", "src/connector/models/opencti_converter_models.py:242"]
+        - type: relationship
+          condition: PROOFPOINT_ET_REPUTATION_CREATE_INDICATOR (based-on indicator -> observable)
+          built_at: ["src/connector/services/converter_to_stix.py:82", "src/connector/models/opencti_converter_models.py:140"]
+    - id: 2
+      method: GET
+      url: "https://rules.emergingthreatspro.com/{PROOFPOINT_ET_REPUTATION_API_TOKEN}/reputation/domainrepdata.json"
+      parameters: []
+      pagination: none
+      purpose: Download the full domain reputation list
+      access_pattern: flat_file
+      called_from: ["src/connector/services/client_api.py:96", "src/connector/services/client_api.py:145", "src/connector/connector.py:134-137"]
+      response:
+        format: json
+        description: |
+          Same structure as endpoint 1, keyed by domain name. Domains failing
+          the regex of reputation_models.py:8-10 are dropped.
+        schema: |
+          {"example.com": {"Phishing": "90"}}
+        existing_model: "src/connector/models/reputation_models.py:54"
+      data_types:
+        - type: domain-name
+          condition: highest score >= PROOFPOINT_ET_REPUTATION_MIN_SCORE
+          built_at: ["src/connector/services/converter_to_stix.py:122", "src/connector/models/opencti_converter_models.py:200"]
+        - type: indicator
+          condition: PROOFPOINT_ET_REPUTATION_CREATE_INDICATOR
+          built_at: ["src/connector/services/converter_to_stix.py:149", "src/connector/models/opencti_converter_models.py:242"]
+        - type: relationship
+          condition: PROOFPOINT_ET_REPUTATION_CREATE_INDICATOR (based-on indicator -> observable)
+          built_at: ["src/connector/services/converter_to_stix.py:82", "src/connector/models/opencti_converter_models.py:140"]
+
+data_types:
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1, 2]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1, 2]
+data_types_notes: |
+  The manifest does not mention the based-on relationships between indicators
+  and observables (built when create_indicator is true,
+  src/connector/connector.py:312). The author identity
+  (converter_to_stix.py:34) and the TLP:AMBER+STRICT marking
+  (converter_to_stix.py:50) are added to every bundle and left out.
+
+state:
+  stored: |
+    {"last_run": <unix timestamp int>}; informational only, it does not drive
+    any call, and it is written even when both downloads failed.
+  references: ["src/connector/connector.py:359-393"]
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, str] (hash of each list file), or None"
+    rationale: |
+      The lists have no server-side filter, no version and no per-entry date;
+      every run must download both files. A content hash per file lets
+      poll_new_ids skip an unchanged file. Since the lists are reputation
+      snapshots whose scores change, re-emitting all entries (or the changed
+      ones, if a per-entry hash map is kept) is the natural behaviour; a
+      datetime cursor carries no information here.
+  poll_new_ids:
+    endpoints: [1, 2]
+    id_field: "the entity value (IPv4 address or domain name), prefixed by the list name (e.g. iprepdata:1.2.3.4)"
+    next_cursor: |
+      Hash of each downloaded file; when unchanged, return no id for that list.
+  extract:
+    endpoints: []
+    description: |
+      No per-entry endpoint: extract returns the entry from the file
+      downloaded in poll_new_ids (kept in a per-run cache).
+  native_data_model: |
+    ReputationEntry: list ("iprepdata" | "domainrepdata"), value (IPv4Address
+    or domain name), score_by_category: dict[str, int]. Existing models
+    IPReputationModel / DomainReputationModel (reputation_models.py:45,54)
+    can be reused.
+  contract_gaps:
+    - Bulk files (hundreds of thousands of entries) re-downloaded in full every run; no per-entry fetch.
+    - No change signal from the source (no ETag/version handled); a hash is needed to detect changes.
+    - Per-id extract over ~500,000 entries is costly; a batch/cached extract is required.
+    - "Entries removed from the list are not signalled (no revocation/expiry handling today)."
+
+documentation:
+  urls:
+    - url: https://www.proofpoint.com/sites/default/files/technical-briefs/pfpt-us-tb-emerging-threats-intellience-replist.pdf
+      found_in: "README.md:49"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://etadmin.proofpoint.com/iqrisk-list
+      found_in: "README.md:196"
+      reachable: not_checked
+      access: login
+      is_api_documentation: false
+  notes: |
+    The technical brief PDF downloads (352 KB) but is encrypted, its content
+    could not be read. No public API documentation of the download URLs was
+    found in the connector.
+
+open_questions:
+  - "Does rules.emergingthreatspro.com return ETag / Last-Modified headers that could replace a content hash?"
+  - "What are the data terms of the ET Intelligence subscription (redistribution, TLP)?"
+  - "Possible token leak: on an HTTP error, str(HTTPError) contains the full URL including the token, and it is logged (client_api.py:105-107, connector.py:144-147)."
+  - "No request timeout is set (client_api.py:96): a stalled download blocks the run."
+  - "pattern_type is set to 'Stix' (converter_to_stix.py:153) instead of lowercase 'stix'; check that OpenCTI normalizes it."
+  - "Should entries that disappear from the list be revoked or have their score decreased?"

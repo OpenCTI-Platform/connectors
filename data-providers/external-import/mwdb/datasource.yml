@@ -1,0 +1,342 @@
+schema_version: 4
+connector:
+  name: mwdb
+  path: external-import/mwdb
+  data_source: MWDB (CERT Polska Malware Database, mwdb-core instance)
+  provider_class: MwdbStixDataProvider
+  summary: >-
+    Searches an MWDB instance for files uploaded since the last run and imports
+    each sample as a file hash indicator and file observable linked to its
+    malware family, plus, optionally, the C2 IPs and URLs of its extracted
+    configuration.
+
+manifest:
+  title: MWDB
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Malware Analysis & Sandbox, Threat Intelligence Feed]
+  declared_data_types:
+    - type: file
+      as_stated: Observables related to malware samples (file hashes)
+    - type: indicator
+      as_stated: Indicators related to malware samples and their configurations
+    - type: ipv4-addr
+      as_stated: configurations (C2 servers, network indicators)
+    - type: url
+      as_stated: configurations (C2 servers, network indicators)
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/mwdb.py:553 (malware.config lazily loads GET file/{id} through mwdblib)"
+  refresh: null
+  rationale: |
+    mwdblib search_files sends a Lucene query "upload_time:[YYYY-MM-DD TO *]"
+    filtered on the server, paged by count=100 and an older_than id cursor
+    (src/mwdb.py:623-633; mwdblib core._recent). Records are file objects with
+    sha256, file_name, upload_time and tags. When MWDB_IMPORT_CONFIG is on,
+    accessing malware.config (src/mwdb.py:553) makes mwdblib fetch the full file
+    object by id to get latest_config: a lookup by id, used implicitly.
+
+client:
+  library: mwdblib
+  library_version: "==4.8.0"
+  wrapper: null
+  retries: "none in the connector; mwdblib APIClient defaults apply (unknown)"
+  timeouts: "none in the connector; mwdblib defaults (unknown)"
+  rate_limiting: none
+  proxy: none (requests under mwdblib honors environment proxy variables only)
+  ssl_verification: "configurable, MWDB_SSL_VERIFY (src/mwdb.py:52-58, 81)"
+  references: ["src/mwdb.py:78-83", "src/mwdb.py:629-631", "src/mwdb.py:553"]
+
+authentication:
+  mechanism: bearer
+  details: "mwdblib.MWDB(api_key=MWDB_TOKEN) sends the API key as an Authorization Bearer header; ~/.mwdb config disabled (config_path=None) (src/mwdb.py:78-83)"
+  secret_settings: [MWDB_TOKEN]
+  references: ["src/mwdb.py:76", "src/mwdb.py:78-83"]
+
+licensing:
+  model: self_hosted
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: null
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; "MWDB is an open-source malware collector and repository by CERT Polska"'
+      reference: "__metadata__/connector_manifest.json:14"
+    - source: readme
+      statement: Requires access to a MWDB server (self-hosted or public) and a user API token
+      reference: "README.md:34-35"
+    - source: settings
+      statement: MWDB_URL and MWDB_TOKEN are mandatory, no default URL
+      reference: "src/mwdb.py:38, 76"
+    - source: vendor_page
+      statement: MWDB Core documentation, says mwdb.cert.pl is built on this software; no license or registration terms on the index page
+      reference: https://mwdb.readthedocs.io/en/latest/
+    - source: vendor_page
+      statement: Public instance page shows only its title, no terms or registration information
+      reference: https://mwdb.cert.pl/
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The connector targets any MWDB server given by MWDB_URL; mwdb-core is open
+    source and commonly self-hosted, and no vendor license is needed. The CERT
+    Polska public instance (mwdb.cert.pl) is free but needs an account and token.
+    The manifest's "Free" is consistent with both readings.
+
+settings:
+  - name: MWDB_URL
+    default: null
+    purpose: MWDB API base URL passed to mwdblib; also used to build external reference links (file/, config/)
+    reference: "src/mwdb.py:38"
+  - name: MWDB_TOKEN
+    default: null
+    purpose: MWDB API key
+    reference: "src/mwdb.py:76"
+  - name: MWDB_SSL_VERIFY
+    default: true
+    purpose: TLS certificate verification
+    reference: "src/mwdb.py:52"
+  - name: MWDB_INTERVAL
+    default: null
+    purpose: Days between imports (checked every 60 s)
+    reference: "src/mwdb.py:40"
+  - name: MWDB_START_DATE
+    default: null
+    purpose: First-run start date; must match YYYY-MM-DDTHH:MM:SS.mmmZ, else now - MWDB_MAX_START_RETENTION months
+    reference: "src/mwdb.py:111-119"
+  - name: MWDB_MAX_START_RETENTION
+    default: 6
+    purpose: Months back on first run when no valid start date
+    reference: "src/mwdb.py:105"
+  - name: MWDB_IMPORT_CONFIG
+    default: false
+    purpose: Read the latest config of each sample (triggers the per-file lookup) and import its C2s
+    reference: "src/mwdb.py:85"
+  - name: MWDB_CREATE_INDICATORS
+    default: true
+    purpose: Create indicators (also gates everything else, see notes)
+    reference: "src/mwdb.py:44"
+  - name: MWDB_CREATE_OBSERVABLES
+    default: true
+    purpose: Create file / C2 observables
+    reference: "src/mwdb.py:60"
+  - name: MWDB_TAG_FILTER
+    default: null
+    purpose: Regex of extra tags to skip when linking to existing entities
+    reference: "src/mwdb.py:97"
+  - name: MWDB_CONFIDENCE_LEVEL
+    default: 50
+    purpose: x_opencti_score / confidence of produced objects
+    reference: "src/mwdb.py:101"
+  - name: MWDB_ORG_NAME
+    default: null
+    purpose: Author organization name (created in OpenCTI)
+    reference: "src/mwdb.py:89"
+  - name: MWDB_ORG_DESCRIPTION
+    default: null
+    purpose: Author organization description
+    reference: "src/mwdb.py:93"
+  - name: MWDB_UPDATE_EXISTING_DATA
+    default: true
+    purpose: update flag of send_stix2_bundle (no effect on calls)
+    reference: "src/mwdb.py:68"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: GET
+      url: "{MWDB_URL}file"
+      parameters:
+        - "query = upload_time:[YYYY-MM-DD TO *] (Lucene, day granularity)"
+        - "count = 100 (chunk_size)"
+        - "older_than = id of the last object of the previous page"
+      pagination: cursor_token
+      purpose: Search files uploaded since the last run (newest first)
+      access_pattern: incremental_listing
+      called_from: ["src/mwdb.py:629-633"]
+      response:
+        format: json
+        description: |
+          {"files": [...]} consumed lazily by mwdblib as MWDBFile objects; the
+          loop stops on an empty list. Fields read: sha256, file_name,
+          upload_time, tags (strings "yara:x", "family:x", "runnable:x", other),
+          and the raw data dict (src/mwdb.py:444, 448-512).
+        schema: |
+          {"files": [{"id": "<sha256>", "sha256": "...", "file_name": "...",
+                      "upload_time": "2024-01-01T00:00:00+00:00",
+                      "tags": [{"tag": "family:emotet"}, {"tag": "yara:x"}]}]}
+        existing_model: "mwdblib.MWDBFile (library class)"
+      data_types:
+        - type: malware
+          condition: a family:* tag exists and MWDB_CREATE_INDICATORS
+          built_at: ["src/mwdb.py:458-464"]
+        - type: indicator
+          condition: MWDB_CREATE_INDICATORS (SHA-256 file pattern)
+          built_at: ["src/mwdb.py:478-496"]
+        - type: file
+          condition: MWDB_CREATE_INDICATORS and MWDB_CREATE_OBSERVABLES
+          built_at: ["src/mwdb.py:509-513"]
+        - type: relationship
+          condition: "based-on indicator to file; indicates indicator to malware; related-to file to existing vulnerability / malware / intrusion-set looked up in OpenCTI from extra tags"
+          built_at: ["src/mwdb.py:517-527", "src/mwdb.py:535-548", "src/mwdb.py:365-373", "src/mwdb.py:392-402", "src/mwdb.py:422-432"]
+    - id: 2
+      method: GET
+      url: "{MWDB_URL}file/{id}"
+      parameters: []
+      pagination: none
+      purpose: Full file object, loaded lazily by mwdblib to read latest_config (C2 config)
+      access_pattern: lookup_by_id
+      called_from: ["src/mwdb.py:553"]
+      response:
+        format: json
+        description: |
+          Full file object including latest_config; the connector reads
+          config.cfg["c2"] (strings or dicts with "host") and
+          config.cfg["attr"]["url4cnc"] (src/mwdb.py:296-327).
+        schema: |
+          {"id": "<sha256>", "latest_config": {"id": "...", "family": "...",
+           "cfg": {"c2": ["1.2.3.4:443", "http://..."], "attr": {"url4cnc": ["http://..."]}}}}
+        existing_model: "mwdblib.MWDBFile / mwdblib.MWDBConfig (library classes)"
+      data_types:
+        - type: indicator
+          condition: MWDB_IMPORT_CONFIG and MWDB_CREATE_INDICATORS (C2 IP or URL pattern)
+          built_at: ["src/mwdb.py:205-223"]
+        - type: ipv4-addr
+          condition: MWDB_IMPORT_CONFIG and MWDB_CREATE_OBSERVABLES, c2 matching an IPv4
+          built_at: ["src/mwdb.py:236-240"]
+        - type: url
+          condition: "MWDB_IMPORT_CONFIG and MWDB_CREATE_OBSERVABLES, c2 http(s) or url4cnc; broken: URL(name=...) without value raises"
+          built_at: ["src/mwdb.py:242-246"]
+        - type: relationship
+          condition: "related-to C2 indicator to C2 observable, sample indicator to C2 indicator, file to C2 observable"
+          built_at: ["src/mwdb.py:250-260", "src/mwdb.py:265-275", "src/mwdb.py:279-289"]
+
+data_types:
+  - type: file
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1, 2]
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: url
+    declared: true
+    produced: false
+    endpoints: [2]
+  - type: malware
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1, 2]
+data_types_notes: |
+  Malware (from family:* tags) and relationships are built but not named in the
+  manifest. The url type is declared and coded but never effectively produced:
+  stix2 URL is called with name= instead of value= (src/mwdb.py:242-246), which
+  raises; the exception is caught per C2 (src/mwdb.py:309-314, 322-327) so the
+  C2 URL indicator is lost too. The manifest short description says data comes
+  "via its TAXII2 feed": the code uses the MWDB REST API through mwdblib.
+  Relationships to vulnerability / malware / intrusion-set target objects read
+  from the OpenCTI platform, not from MWDB (src/mwdb.py:358-433). The author
+  identity is created in OpenCTI (src/mwdb.py:122-124); markings are TLP:GREEN.
+  Other bugs:
+  - The whole per-sample processing (observables, relationships, config, and
+    sending the bundle) is nested in "if create_indicators"
+    (src/mwdb.py:474-587): with MWDB_CREATE_INDICATORS=false nothing is sent.
+  - helper.api.malware.read / intrusion_set.read with filters return one dict;
+    iterating it yields keys, so malwsearc["name"] raises TypeError and the
+    sample's whole bundle is skipped (src/mwdb.py:377-433, 584-587). A CVE tag
+    absent from OpenCTI makes cve None and has the same effect (src/mwdb.py:358-368).
+  - The based-on relationship id is generated with "related-to" (src/mwdb.py:519 vs 525).
+  - The file observable has name = sha256 instead of the file name (src/mwdb.py:510).
+
+state:
+  stored: |
+    {"last_run": int unix seconds (UTC)}, set after all files of the search are
+    processed; converted to a YYYY-MM-DD day for the next query.
+  references: ["src/mwdb.py:598-621", "src/mwdb.py:634-637"]
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The server filter is upload_time; a datetime of the newest upload_time
+      seen (rather than the run time at day granularity) gives an exact
+      high-water mark. The older_than id cursor pages backwards and cannot be a
+      forward cursor.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: sha256 (object id)
+    next_cursor: |
+      Max upload_time of the listed files (all pages consumed); the query
+      remains day-based, so ids already seen in the boundary day are re-listed
+      and should be deduplicated.
+  extract:
+    endpoints: [2]
+    description: |
+      GET file/{sha256} (mwdb.query_file) returns the full object with tags and
+      latest_config; the listing record is otherwise sufficient when configs
+      are not imported.
+  native_data_model: |
+    MwdbSample(sha256: str, file_name: str, upload_time: datetime,
+    tags: list[str], latest_config: MwdbConfig | None)
+    MwdbConfig(id: str, family: str | None, cfg: dict[str, Any])
+  contract_gaps:
+    - Extra-tag linking reads existing malware, intrusion sets and vulnerabilities from OpenCTI (helper.api) during conversion; this is not pure and must move out of transform or be dropped.
+    - Labels are created in OpenCTI during tag processing (src/mwdb.py:337-339, 654-657).
+    - External references are created through the OpenCTI API (src/mwdb.py:178-181, 446-449) instead of being plain STIX.
+    - Day-granularity query re-lists the last day every run.
+
+documentation:
+  urls:
+    - url: https://mwdb.readthedocs.io/en/latest/
+      found_in: "README.md:21"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://github.com/CERT-Polska/mwdb-core
+      found_in: "README.md:22"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://mwdb.readthedocs.io/en/latest/user-guide/1-Introduction-to-MWDB.html
+      found_in: "README.md:280"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://mwdb.cert.pl/
+      found_in: "README.md:281"
+      reachable: true
+      access: login
+      is_api_documentation: false
+    - url: https://docs.opencti.io
+      found_in: "README.md:23"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    The MWDB documentation has chapters on the REST API / mwdblib and Lucene
+    search. mwdblib behaviour (endpoint "file", params query/count/older_than,
+    lazy _load for latest_config) was checked against the mwdblib source on
+    GitHub, not against the pinned 4.8.0 release.
+
+open_questions:
+  - Does MWDB_URL point to the API root (…/api/) as mwdblib expects? It is also used to build web links "file/<sha256>" and "config/<sha256>" (src/mwdb.py:180, 448).
+  - Does the file listing already include latest_config, avoiding the per-file lookup?
+  - Terms of use of the CERT Polska public instance data (sharing, commercial use)?
+  - Is the config sample's start_retention key (src/config.yml.sample:26) meant to be max_start_retention, and should start_date accept dates without milliseconds?

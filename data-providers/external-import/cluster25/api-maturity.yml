@@ -1,0 +1,95 @@
+schema_version: 1
+connector:
+  name: cluster25
+  path: external-import/cluster25
+  data_source: Cluster25 (C25) Intelligence platform API v1
+datasource_hint: data-providers/external-import/cluster25/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: indicator
+    main_artefact: indicator
+    stream_signal: "single feed: GET /export/indicators filtered by CLUSTER25_INDICATOR_TYPES, src/cluster25/core.py:157"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{CLUSTER25_BASE_URL}/export/indicators"
+        role: listing
+        ref: "src/cluster25/core.py:157"
+    enrich_endpoints:
+      - method: POST
+        url: "{CLUSTER25_BASE_URL}/token"
+        purpose: bearer token (authentication, not data)
+        ref: "src/cluster25/core.py:131"
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "src/cluster25/core.py:146"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The export is called with a "start" parameter (src/cluster25/core.py:146,205)
+        and returns full records as a STIX bundle. Neither the code nor any
+        documentation says whether start filters on creation or modification date,
+        and the mutability of indicators is unknown: the filter is treated as
+        created on mutable records, not complete. No lookup by id is called.
+        Level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "src/cluster25/core.py:146"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation is referenced by the connector and none was fetched.
+        Available is set equal to used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: unknown
+      max_lookback: unknown
+
+documentation:
+  - url: https://github.com/CorraMatte
+    found_in: "README.md:218"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Does "start" on /export/indicators filter on creation or modification date, and are indicators revised after publication?
+  - Is there public Cluster25 API documentation (lookup by id, ids-only listing, pagination, result cap)?
+  - The export window is now minus CLUSTER25_INTERVAL_SEC, not the stored last_run (src/cluster25/core.py:205); late runs lose data.

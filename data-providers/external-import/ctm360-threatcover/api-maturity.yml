@@ -1,0 +1,108 @@
+schema_version: 1
+connector:
+  name: ctm360-threatcover
+  path: external-import/ctm360-threatcover
+  data_source: CTM360 ThreatCover (TAXII 2.1 server, tenant specific)
+datasource_hint: data-providers/external-import/ctm360-threatcover/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: bundle
+    main_artefact: bundle
+    stream_signal: "One TAXII collection (CTM360_THREATCOVER_COLLECTION) polled with Get Objects, src/ctm360_threatcover_client/api_client.py:149; single cursor added_after in the state"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{api_root}/collections/{collection_id}/objects/?added_after=&next="
+        role: listing
+        ref: "src/ctm360_threatcover_client/api_client.py:149"
+    enrich_endpoints:
+      - method: GET
+        url: "{CTM360_THREATCOVER_DISCOVERY_URL}"
+        purpose: TAXII discovery
+        ref: "src/ctm360_threatcover_client/api_client.py:69"
+      - method: GET
+        url: "{api_root}/collections/"
+        purpose: resolve the collection by id or title
+        ref: "src/ctm360_threatcover_client/api_client.py:110"
+    record_mutability: mutable
+    mutability_evidence:
+      - "Objects are STIX 2.1 objects forwarded as is (src/connector/converter_to_stix.py:81-97); STIX SDOs carry modified and TAXII 2.1 collections hold several versions per object (https://docs.oasis-open.org/cti/taxii/v2.1/os/taxii-v2.1-os.html)"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/ctm360_threatcover_client/api_client.py:143-149"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        Full STIX objects are listed with added_after (api_client.py:143-149) and paged with more/next
+        (api_client.py:155-174). In TAXII 2.1, added_after filters on the date the object (or a new
+        version of it) was added to the collection, so updates are not missed even on mutable records.
+        The cursor is the run start time (connector.py:65). No lookup by id is called: level 2.
+    available:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://docs.oasis-open.org/cti/taxii/v2.1/os/taxii-v2.1-os.html"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "https://docs.oasis-open.org/cti/taxii/v2.1/os/taxii-v2.1-os.html"
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "https://docs.oasis-open.org/cti/taxii/v2.1/os/taxii-v2.1-os.html"
+      filter_complete: true
+      confidence: low
+      rationale: |
+        The standard TAXII 2.1 specification defines the Get Object Manifests endpoint (id, date_added,
+        version per object, same added_after filter) and Get an Object by id. No CTM360 specific API
+        documentation was found, so whether the tenant server implements these optional-looking routes
+        is not confirmed.
+    gap: |
+      List the manifest ({api_root}/collections/{id}/manifest/?added_after=...) to get ids and
+      date_added, then GET each object by id ({api_root}/collections/{id}/objects/{object_id}/) (level 3).
+      Needs confirmation that the CTM360 server supports both routes.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: true
+      change_detection: null
+      result_cap: "unknown (no limit parameter set; server pages with more/next, api_client.py:155-174)"
+      max_lookback: unknown
+
+documentation:
+  - url: https://www.ctm360.com/
+    found_in: "README.md:36"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://docs.oasis-open.org/cti/taxii/v2.1/os/taxii-v2.1-os.html
+    found_in: "protocol used by the connector (taxii2-client)"
+    reachable: true
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: [bundle]
+
+open_questions:
+  - Does the CTM360 ThreatCover TAXII server implement the manifest and get-object-by-id routes?
+  - Does the server return X-TAXII-Date-Added-Last, so the cursor could come from the server rather than the connector clock (connector.py:65)?
+  - What page size and maximum lookback does the CTM360 server apply?

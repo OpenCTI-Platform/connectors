@@ -1,0 +1,104 @@
+schema_version: 1
+connector:
+  name: dshield
+  path: external-import/dshield
+  data_source: DShield Recommended Block List (SANS Internet Storm Center, feeds.dshield.org)
+datasource_hint: data-providers/external-import/dshield/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: block-list
+    main_artefact: indicator
+    stream_signal: "single feed: one download of the block list per run, src/connector/connector.py:32 -> src/connector/client_api.py:39"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{DSHIELD_API_BASE_URL}"
+        role: file_download
+        ref: "src/connector/client_api.py:39"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "README.md:13 and README.md:222: the list holds the top attacking subnets of the past three days and is refreshed daily (rolling window, entries come and go)"
+      - "README.md:167 and README.md:175: each entry carries an attack count and the file an '# updated:' header, so the file is rewritten in place"
+      - "https://isc.sans.edu/feeds_doc.html: block.txt is the 'Top 20 most active networks', a ranking recomputed over time"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The whole block list file is downloaded on every run
+        (src/connector/client_api.py:39) and parsed line by line
+        (src/connector/client_api.py:46-56). The stored last_run is only logged,
+        never sent to the source (src/connector/connector.py:60-72,
+        src/connector/connector.py:108-117). No subnet can be fetched by an id
+        and no date filter exists: level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: medium
+      rationale: |
+        The feeds documentation describes block.txt only as the "Top 20 most
+        active networks", with no date filter, no archive and no per-entry
+        access (https://isc.sans.edu/feeds_doc.html). The ISC API lists no
+        block list route; /api/ip/ looks up information about one IP, not a
+        block list entry, and /api/threatlist/ is another feed
+        (https://isc.sans.edu/api/). The block list stays a flat file: level 0.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: "about 20 subnets, the top 20 most active networks, https://isc.sans.edu/feeds_doc.html"
+      max_lookback: "none: the file only holds the current three-day window (README.md:13)"
+
+documentation:
+  - url: https://www.dshield.org/
+    found_in: "README.md:9"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://feeds.dshield.org/block.txt
+    found_in: "README.md:20"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://isc.sans.edu/block.txt
+    found_in: "README.md:257"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://isc.sans.edu/api/
+    found_in: "datasource hint (linked from https://www.dshield.org/howto.html)"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://isc.sans.edu/feeds_doc.html
+    found_in: "linked from https://isc.sans.edu/api/"
+    reachable: true
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Does feeds.dshield.org send an ETag or Last-Modified header for block.txt, allowing a conditional GET instead of a full download? The documentation does not say.
+  - Is the "# updated:" header line of block.txt (README.md:175) reliable enough to tell whether the file changed since the last run?
+  - Subnets dropped from the rolling three-day window are not tracked; should the connector revoke or expire their indicators?

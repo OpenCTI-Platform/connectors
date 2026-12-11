@@ -1,0 +1,103 @@
+schema_version: 1
+connector:
+  name: sentinelone-incidents
+  path: external-import/sentinelone-incidents
+  data_source: SentinelOne Singularity management console API v2.1
+datasource_hint: data-providers/external-import/sentinelone-incidents/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: incident
+    main_artefact: incident
+    stream_signal: "Single feed: threats listing walked in src/external_import_connector/s1_client.py:116-123, no scope setting"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{SENTINELONE_INCIDENTS_URL}/web/api/v2.1/threats?limit=50&sortBy=createdAt&sortOrder=desc&accountIds={SENTINELONE_INCIDENTS_ACCOUNT_ID}&skip=N"
+        role: listing
+        ref: "src/external_import_connector/s1_client.py:116-123"
+    enrich_endpoints:
+      - method: GET
+        url: "{SENTINELONE_INCIDENTS_URL}/web/api/v2.1/threats/{threat_id}/notes"
+        purpose: analyst notes of the threat
+        ref: "src/external_import_connector/s1_client.py:253-256"
+    record_mutability: mutable
+    mutability_evidence:
+      - "The connector reads threatInfo.mitigationStatusDescription (a status that changes over a threat's life), src/external_import_connector/converter_to_stix.py; threats have analyst notes added over time (src/external_import_connector/s1_client.py:253-256)"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: created
+          ref: "src/external_import_connector/s1_client.py:212-218"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The listing is sorted by createdAt descending and the connector stops
+        client-side at the first threat created at or before the cursor
+        (src/external_import_connector/s1_client.py:212-218). No server-side date
+        filter is sent (only accountIds, src/external_import_connector/s1_client.py:116-123).
+        The filter is on the creation date and threats are mutable (status changes),
+        so updates of older threats are missed: it does not count. No lookup by id
+        of a threat is called (the notes endpoint returns notes, not the threat).
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "SentinelOne v2.1 GET /threats accepts an ids filter (per vendor API reference in the tenant console, not fetched)"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "SentinelOne v2.1 GET /threats updatedAt__gt filter (per vendor API reference in the tenant console, not fetched)"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: low
+      rationale: |
+        The SentinelOne API reference is served inside each tenant console
+        (behind login) and was not read. From general knowledge of the v2.1
+        API, GET /threats offers updatedAt__gt / createdAt__gt filters and an
+        ids filter, but no ids-only projection, so level 2 at most. To be
+        confirmed.
+    gap: |
+      Send updatedAt__gt (instead of the client-side createdAt stop) on the
+      threats listing to reach level 2; cursor pagination would also replace
+      the skip offsets.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "limit=50 per page, offset paging with skip (src/external_import_connector/s1_client.py:116-123); maximum skip unknown"
+      max_lookback: unknown
+
+documentation:
+  - url: https://www.sentinelone.com/
+    found_in: "__metadata__/connector_manifest.json:20"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: [incident]
+
+open_questions:
+  - "Does GET /web/api/v2.1/threats accept updatedAt__gt and an ids filter in the tenant API version? The documentation is behind the console login."
+  - "Is there a maximum skip value on the threats listing, and is cursor pagination (nextCursor) available?"
+  - "Does the threats listing support restricting the fields to ids only?"

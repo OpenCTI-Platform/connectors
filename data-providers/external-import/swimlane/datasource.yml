@@ -1,0 +1,231 @@
+schema_version: 4
+connector:
+  name: swimlane
+  path: external-import/swimlane
+  data_source: Swimlane SOAR (customer instance, REST API)
+  provider_class: SwimlaneStixDataProvider
+  summary: >-
+    Imports the records of one Swimlane SOAR application (search API, first page only)
+    into OpenCTI as Case-Incidents, with a generic field mapping (tracking id as name,
+    record id as external reference).
+
+manifest:
+  title: Swimlane
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Detection & Response Enablement]
+  solution_categories: [SOAR & Security Automation]
+  declared_data_types:
+    - type: x-opencti-case-incident
+      as_stated: "imports application records into OpenCTI as STIX 2.1 Case-Incidents"
+
+access_category:
+  primary: other
+  patterns: [other]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    The same search query (no filter, pageNumber 0, pageSize SWIMLANE_MAX_RECORDS) is
+    re-sent every CONNECTOR_DURATION_PERIOD (default 15 minutes, settings.py:23-26). No
+    server-side "since" filter, no sort, no change detection (no ETag / modified filter):
+    the whole first page is re-imported each run and OpenCTI deduplicates on the
+    deterministic Case-Incident id (README.md:104-107). Payload size is bounded by
+    SWIMLANE_MAX_RECORDS (default 100).
+  rationale: |
+    The only endpoint is POST /api/app/{application_id}/record/search
+    (src/swimlane_client/api_client.py:61-67). It is a paged search API with full records,
+    which could be an incremental_listing, but the connector sends an empty filter list and
+    always asks for page 0 only (api_client.py:62-66), never filtering on a date nor
+    following pages. As used it behaves like a flat_file capped at max_records (a snapshot
+    of the first page, re-downloaded every run), so it is classified "other": an
+    incremental-capable search API used as a capped snapshot. The rewrite should turn it
+    into an incremental_listing (filter/sort on the modified date, page through results).
+    No per-record GET is called or defined in the code.
+
+client:
+  library: requests
+  library_version: "~=2.33.0 (src/requirements.txt:3)"
+  wrapper: "src/swimlane_client/api_client.py:19"
+  retries: "3 attempts, exponential backoff 5s*2^attempt on connection errors, 429 and 5xx; other 4xx fail fast (src/swimlane_client/api_client.py:22-23,101-145)"
+  timeouts: "60s per request (src/swimlane_client/api_client.py:24,105)"
+  rate_limiting: "none beyond retrying 429 with backoff (src/swimlane_client/api_client.py:117-129)"
+  proxy: none
+  ssl_verification: "configurable, SWIMLANE_SSL_VERIFY (src/connector/settings.py:62-65, src/swimlane_client/api_client.py:41)"
+  references:
+    - "src/swimlane_client/api_client.py:40-47"
+    - "src/swimlane_client/api_client.py:91-145"
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    Header "Private-Token: <SWIMLANE_API_TOKEN>" (Swimlane Personal Access Token) set on the
+    requests session, together with Content-Type application/json
+    (src/swimlane_client/api_client.py:42-47).
+  secret_settings: [SWIMLANE_API_TOKEN]
+  references:
+    - "src/swimlane_client/api_client.py:42-47"
+    - "src/connector/settings.py:43-47"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "Swimlane SOAR platform (commercial product; manifest subscription_link https://swimlane.com)"
+  data_terms: "The data is the customer's own case records held in their Swimlane instance; no vendor data license stated."
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link "https://swimlane.com"'
+      reference: "__metadata__/connector_manifest.json:13,20"
+    - source: readme
+      statement: "Requires a reachable Swimlane instance with the REST API enabled and a Swimlane API token (Personal Access Token)."
+      reference: "README.md:34-39"
+    - source: settings
+      statement: "SWIMLANE_API_BASE_URL (customer instance URL, e.g. https://swimlane.example.com), SWIMLANE_API_TOKEN and SWIMLANE_APPLICATION_ID are mandatory."
+      reference: "src/connector/settings.py:38-50"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    Swimlane is a commercial SOAR product and the manifest says Commercial. The imported data
+    is the customer's own case records on their own Swimlane instance (base URL is
+    customer-specific, settings.py:38-42), which is close to self_hosted, but running Swimlane
+    requires a paid Swimlane license, so subscription is retained, consistent with the other
+    commercial case/incident platforms analysed (servicenow, datadog). Medium confidence
+    because of this ambiguity; the vendor pricing page was not consulted.
+
+settings:
+  - name: SWIMLANE_API_BASE_URL
+    default: null
+    purpose: "Base URL of the Swimlane instance (alias url); trailing slash stripped"
+    reference: "src/connector/settings.py:38-42"
+  - name: SWIMLANE_API_TOKEN
+    default: null
+    purpose: "Personal Access Token sent in the Private-Token header (alias token)"
+    reference: "src/connector/settings.py:43-47"
+  - name: SWIMLANE_APPLICATION_ID
+    default: null
+    purpose: "Swimlane application whose records are searched (path parameter)"
+    reference: "src/connector/settings.py:48-50"
+  - name: SWIMLANE_MAX_RECORDS
+    default: 100
+    purpose: "pageSize of the single search request; maximum records per run"
+    reference: "src/connector/settings.py:51-55"
+  - name: SWIMLANE_TLP_LEVEL
+    default: amber
+    purpose: "TLP marking applied to the Case-Incidents (no effect on calls)"
+    reference: "src/connector/settings.py:56-61"
+  - name: SWIMLANE_SSL_VERIFY
+    default: true
+    purpose: "TLS certificate verification of the Swimlane instance"
+    reference: "src/connector/settings.py:62-65"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT15M
+    purpose: "Period between two runs"
+    reference: "src/connector/settings.py:23-26"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: POST
+      url: "{SWIMLANE_API_BASE_URL}/api/app/{SWIMLANE_APPLICATION_ID}/record/search"
+      parameters:
+        - "body.filters = [] (no filter)"
+        - "body.pageSize = SWIMLANE_MAX_RECORDS"
+        - "body.pageNumber = 0 (fixed)"
+      pagination: page_number
+      purpose: Search the records of the configured application (first page only)
+      access_pattern: other
+      called_from:
+        - "src/swimlane_client/api_client.py:67"
+        - "src/connector/connector.py:26"
+      response:
+        format: json
+        description: |
+          Either a JSON list of records, or an object whose "results", "docs", "records" or
+          "items" key holds the list (api_client.py:78-89); any other shape raises
+          SwimlaneClientError. Fields read per record (converter_to_stix.py:101-112):
+          trackingId / trackingFull / id (name), id (external id), createdDate / created,
+          modifiedDate / modified. Timestamps may be ISO strings or epoch (s or ms)
+          (converter_to_stix.py:61-91). Application-specific fields are ignored.
+        schema: |
+          {"results": [{"id": "aBc123", "trackingId": "SOC-42",
+                        "createdDate": "2026-01-01T00:00:00Z",
+                        "modifiedDate": "2026-01-02T00:00:00Z", "...": "..."}]}
+        existing_model: null
+      data_types:
+        - type: x-opencti-case-incident
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:121-131"]
+
+data_types:
+  - type: x-opencti-case-incident
+    declared: true
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  Declared and produced match: one Case-Incident (pycti CustomObjectCaseIncident) per record
+  (converter_to_stix.py:93-131). Its object_refs is always empty and its description is a
+  fixed string, so no record content beyond identifiers and dates is carried over. The author
+  identity (converter_to_stix.py:52-59) and TLP marking (converter_to_stix.py:42-50) are
+  added to the bundle (connector.py:31-33) and are left out here.
+
+state:
+  stored: 'last_run: ISO-8601 datetime of the run start, e.g. {"last_run": "2026-12-03T10:00:00+00:00"} (written but never read)'
+  references:
+    - "src/connector/connector.py:42"
+    - "src/connector/connector.py:61-62"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      Records carry a modifiedDate (converter_to_stix.py:110-112). The natural cursor is the
+      greatest modifiedDate seen, used as a search filter on the modified date with an
+      ascending sort, paging until exhaustion. The current code stores only last_run and
+      never uses it (connector.py:61), so the filter syntax of the Swimlane search body must
+      be confirmed (see open questions). Fallback if no date filter is possible: the set of
+      record ids already polled plus modifiedDate, compared client-side.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: id
+    next_cursor: |
+      Max(modifiedDate) of the records returned (falling back to createdDate), or the
+      previous cursor when no record is returned.
+  extract:
+    endpoints: [1]
+    description: |
+      The search response already holds full records: poll_new_ids can keep them in memory
+      and extract returns the cached record. A per-record GET
+      (/api/app/{appId}/record/{id} in the Swimlane API) is not in the code and would have to
+      be added if extract must refetch.
+  native_data_model: |
+    SwimlaneRecord(id: str, tracking_id: str | None (trackingId / trackingFull),
+    created: datetime | None (createdDate / created), modified: datetime | None
+    (modifiedDate / modified), raw: dict) with extra fields allowed, since application
+    schemas are custom.
+  contract_gaps:
+    - "No incremental filter today: always page 0 with an empty filter (api_client.py:62-66), so only the first SWIMLANE_MAX_RECORDS records in server default order are ever imported; later records are never reached."
+    - "No lookup-by-id endpoint in the code: extract must reuse the listed record or a new GET record/{id} call must be added."
+    - "Case-Incident id is derived from (name, created) (converter_to_stix.py:122), so an update of a record produces the same id: updates rely on modified only."
+
+documentation:
+  urls:
+    - url: https://swimlane.com
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No API documentation URL appears in the README, manifest or code. The search body
+    (filters, pageSize, pageNumber) and the Private-Token header are the only API details.
+
+open_questions:
+  - "Bug: the search always requests pageNumber 0 with no filter and no sort (src/swimlane_client/api_client.py:62-66); with more than SWIMLANE_MAX_RECORDS records, which records come first is unknown and the rest are never imported."
+  - "Bug: state.last_run is written (connector.py:61) but never read, so there is no incremental import."
+  - "Which response shape does the Swimlane version targeted actually return (list, results, docs, records, items)? The client accepts all four (api_client.py:78-89)."
+  - "Filter syntax of the record search body to restrict on modifiedDate, and the sort option, must be checked against the Swimlane API documentation (not linked from the connector)."
+  - "Is a per-record GET endpoint (record by id) available and should extract use it?"
+  - "Licensing: subscription vs self_hosted (the customer runs a licensed Swimlane instance); confirm the expected classification."

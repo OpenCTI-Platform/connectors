@@ -1,0 +1,118 @@
+schema_version: 1
+connector:
+  name: vmray-platform
+  path: external-import/vmray-platform
+  data_source: VMRay Platform (cloud.vmray.com or on-premise VMRay server)
+datasource_hint: data-providers/external-import/vmray-platform/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: report
+    main_artefact: report
+    stream_signal: "Single pipeline: one report per VMRay sample built from the submissions finished since last run, src/vmray_connector/connector.py:1793-1860"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{VMRAY_SERVER}/rest/submission?submission_finish_time={from}~{to}"
+        role: listing
+        ref: "src/vmray_connector/connector.py:412-419"
+      - method: GET
+        url: "{VMRAY_SERVER}/rest/sample/{sample_id}"
+        role: lookup_by_id
+        ref: "src/vmray_connector/connector.py:449-457"
+    enrich_endpoints:
+      - method: GET
+        url: "{VMRAY_SERVER}/rest/sample/{sample_id}/iocs"
+        purpose: IOCs of the sample
+        ref: "src/vmray_connector/connector.py:469-477"
+      - method: GET
+        url: "{VMRAY_SERVER}/rest/sample/{sample_id}/vtis"
+        purpose: VMRay Threat Identifiers of the sample
+        ref: "src/vmray_connector/connector.py:524-530"
+      - method: GET
+        url: "{VMRAY_SERVER}/rest/sample/{sample_id}/mitre_attack"
+        purpose: MITRE ATT&CK techniques of the sample
+        ref: "src/vmray_connector/connector.py:542-548"
+      - method: GET
+        url: "{VMRAY_SERVER}/rest/system_info"
+        purpose: health check of connectivity and credentials
+        ref: "src/vmray_connector/connector.py:329"
+    record_mutability: mutable
+    mutability_evidence:
+      - "Sample verdict can change after analysis (sample_verdict is read and filtered, src/vmray_connector/connector.py:1840); datasource.yml notes a sample whose verdict changes later is not re-polled unless resubmitted. Not confirmed by vendor docs, so treated as mutable."
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/vmray_connector/connector.py:449-457"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: created
+          ref: "src/vmray_connector/connector.py:412-419"
+      filter_complete: false
+      rationale: |
+        The submission listing returns submission records carrying submission_sample_id,
+        filtered on submission_finish_time (src/vmray_connector/connector.py:412-419,
+        1822). That is the completion time of an analysis, a creation-like date, and the
+        sample verdict can change afterwards: an updated sample is not re-listed. With
+        mutable records the filter is not complete and does not count. Each sample is
+        fetched by id (connector.py:449-457): level 1.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/vmray_connector/connector.py:449-457"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: created
+          ref: "src/vmray_connector/connector.py:412-419"
+      filter_complete: false
+      confidence: low
+      rationale: |
+        The VMRay REST API documentation is inside the platform (behind login) and
+        could not be read. Available is set equal to used. A filter on a sample update
+        date (if the API offers one) would give level 3; unverified.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: unknown
+      max_lookback: unknown
+
+documentation:
+  - url: https://www.vmray.com/vmray-platform/
+    found_in: "__metadata__/connector_manifest.json:21"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: https://cloud.vmray.com
+    found_in: "README.md:64"
+    reachable: not_checked
+    access: login
+    is_api_documentation: false
+
+summary:
+  min_used_level: 1
+  max_used_level: 1
+  streams_with_gap: []
+
+open_questions:
+  - Does the VMRay REST API offer a filter on a sample or submission update date (verdict change), which would make the listing complete?
+  - Does GET /rest/submission page its results or cap them (continuation id, _limit)? The connector makes a single call (src/vmray_connector/connector.py:414-419).
+  - Can several sample ids be fetched in one call?

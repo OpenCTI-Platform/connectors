@@ -1,0 +1,88 @@
+schema_version: 1
+connector:
+  name: criminalip-c2-daily-feed
+  path: external-import/criminalip-c2-daily-feed
+  data_source: Criminal IP C2-Daily-Feed (GitHub repository criminalip/C2-Daily-Feed)
+datasource_hint: data-providers/external-import/criminalip-c2-daily-feed/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: c2-daily-feed
+    main_artefact: indicator
+    stream_signal: "single feed: one daily CSV downloaded per run, no scope setting, src/main.py:81-86"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{CRIMINALIP_CSV_URL}/{YYYY-MM-DD}.csv"
+        role: file_download
+        ref: "src/main.py:51-52, src/main.py:83-86"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence:
+      - "Rows carry no id, no version and no last-modified field; only IP, Target C2, Country, OpenPorts are read (src/main.py:100-107)"
+      - "The repository page says files are published daily (50 IPs) but does not say whether a published file is ever rewritten, https://github.com/criminalip/C2-Daily-Feed"
+      - "Past daily files appear in monthly folders (2024-07 ...) while recent ones sit at the root, so a file's URL changes after a while, https://github.com/criminalip/C2-Daily-Feed"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The connector computes the name of today's UTC file and downloads it
+        (src/main.py:81-86). This is a partitioned file, which never counts as a
+        date filter: days missed while the connector is stopped or when
+        CRIMINALIP_INTERVAL > 1 are never fetched, and older files move into
+        monthly folders. The rows have no id from the source (the IP is the only
+        key) and no single row can be fetched: level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: medium
+      rationale: |
+        The repository page documents only the daily CSV files (YYYY-MM-DD.csv,
+        monthly folders for older ones); it offers no API, no id scheme and no
+        date-filtered listing, and points to Criminal IP for API access to the
+        full dataset (https://github.com/criminalip/C2-Daily-Feed). That
+        commercial API is a different source, not assessed here.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: "about 50 rows per daily file, README.md:30, README.md:223"
+      max_lookback: none
+
+documentation:
+  - url: https://github.com/criminalip/C2-Daily-Feed
+    found_in: "README.md:32"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://www.criminalip.io/
+    found_in: "__metadata__/connector_manifest.json:4"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - "Is a published daily CSV ever rewritten, and when exactly is it moved into its monthly folder (which changes its URL)?"
+  - "Does raw.githubusercontent.com send an ETag / Last-Modified usable for conditional requests on these files? Not checked (data endpoint); the connector sends no conditional header (src/main.py:86)."
+  - "Does the commercial Criminal IP API (offered on contact) list C2 IPs changed after a date or fetch one by id? No public documentation found."

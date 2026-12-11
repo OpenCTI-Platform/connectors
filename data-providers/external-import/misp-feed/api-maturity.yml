@@ -1,0 +1,180 @@
+schema_version: 1
+connector:
+  name: misp-feed
+  path: external-import/misp-feed
+  data_source: MISP feed of the user's choice (HTTP feed with manifest.json, or MISP event files in an S3 bucket)
+datasource_hint: data-providers/external-import/misp-feed/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: url-feed
+    main_artefact: report
+    stream_signal: "MISP_FEED_SOURCE_TYPE is url (default), src/connector/connector.py:1806, src/connector/settings.py:46"
+    enabled_by: MISP_FEED_SOURCE_TYPE
+    extract_endpoints:
+      - method: GET
+        url: "{MISP_FEED_URL}/manifest.json"
+        role: file_download
+        ref: "src/connector/connector.py:1873-1875"
+      - method: GET
+        url: "{MISP_FEED_URL}/{event_uuid}.json"
+        role: lookup_by_id
+        ref: "src/connector/connector.py:1895-1897"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "MISP events carry a per-event `timestamp` that is compared with the stored last_event_timestamp to re-read updated events, src/connector/connector.py:1886-1889"
+      - "Event timestamp used as the report `modified` date, src/connector/connector.py:1764-1765"
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/connector/connector.py:1895-1897"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The whole manifest.json index is downloaded every run with no server-side
+        filter (src/connector/connector.py:1873-1884). The connector compares the
+        per-event timestamp with its stored cursor client side (1886-1889): that
+        is a flat-file re-download, not a listing of what changed after a date.
+        Each event is then fetched by its uuid ({uuid}.json, 1895-1897): level 1.
+        The manifest timestamp does move on update, so client-side detection is
+        reliable, but the source offers no date filter.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://www.misp-project.org/feeds/"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        The MISP feed format is static files (manifest.json plus one file per
+        event); the connector README only links the feeds list page, and the
+        format specification was not fetched. A static feed has no server-side
+        date filter. Feeds served by a MISP instance REST API could offer one,
+        but the connector targets static feeds.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: none
+      max_lookback: none
+
+  - name: s3-bucket
+    main_artefact: report
+    stream_signal: "MISP_FEED_SOURCE_TYPE is s3, separate code path and state, src/connector/connector.py:1806-1830"
+    enabled_by: MISP_FEED_SOURCE_TYPE
+    extract_endpoints:
+      - method: ListObjects
+        url: "s3://{MISP_FEED_BUCKET_NAME}/{MISP_FEED_BUCKET_PREFIX}*"
+        role: listing
+        ref: "src/connector/connector.py:1807-1812"
+      - method: GetObject
+        url: "s3://{MISP_FEED_BUCKET_NAME}/{key}"
+        role: lookup_by_id
+        ref: "src/connector/connector.py:1818"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence:
+      - "Files are MISP event files dropped in a bucket and deleted after processing (src/connector/connector.py:1828); nothing says whether a file is rewritten"
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/connector/connector.py:1818"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        Every object of the bucket is listed (prefix only, no date filter,
+        1807-1812), downloaded by key (1818), then deleted (1828). The delete
+        is a source-held position and earns no credit
+        (stateful_workaround). What remains is a download by key: level 1.
+        The stored state {"last_file"} is never read back (1830).
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        S3 ListObjectsV2 offers prefix and key-based StartAfter, no
+        modified-after filter; LastModified is returned per object and could be
+        compared client side. Documentation pages were not fetched.
+    gap: null
+    qualifiers:
+      stateful_workaround: true
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection:
+        available: etag
+        used: none
+      result_cap: none
+      max_lookback: none
+
+documentation:
+  - url: https://www.misp-project.org/feeds/
+    found_in: "README.md:212"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html
+    found_in: "not in the connector; S3 API reference for the call at src/connector/connector.py:1818"
+    reachable: not_checked
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 1
+  max_used_level: 1
+  streams_with_gap: []
+
+open_questions:
+  - "What is the exact MISP feed format specification (manifest.json fields, update semantics), and does the manifest timestamp always change when an event is updated?"
+  - "Does the HTTP server of the configured feed send ETag / Last-Modified on manifest.json (conditional request could avoid the full re-download)?"
+  - "Are S3 event files ever rewritten under the same key, and could the bucket be read by LastModified instead of deleting objects?"

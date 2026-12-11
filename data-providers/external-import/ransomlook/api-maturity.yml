@@ -1,0 +1,159 @@
+schema_version: 1
+connector:
+  name: ransomlook
+  path: external-import/ransomlook
+  data_source: RansomLook public REST API (ransomlook.io)
+datasource_hint: data-providers/external-import/ransomlook/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: claims
+    main_artefact: incident
+    stream_signal: "single pipeline: victim claims (posts) listed by date window, src/connector/connector.py:470, cursor claims.last_successful_run at src/connector/connector.py:333; all other routes enrich the groups seen in the window"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{RANSOMLOOK_API_BASE_URL}/posts?from={YYYY-MM-DD}&to={YYYY-MM-DD}"
+        role: listing
+        ref: "src/connector/api_client.py:589"
+      - method: GET
+        url: "{RANSOMLOOK_API_BASE_URL}/post/{group}?title={post_title}"
+        role: lookup_by_id
+        ref: "src/connector/api_client.py:679"
+    enrich_endpoints:
+      - method: GET
+        url: "{RANSOMLOOK_API_BASE_URL}/group/{name}"
+        purpose: group metadata, locations (infrastructure) and post history of the claim's group
+        ref: "src/connector/api_client.py:641"
+      - method: GET
+        url: "{RANSOMLOOK_API_BASE_URL}/actors/"
+        purpose: full list of named actors, to find those related to encountered groups
+        ref: "src/connector/api_client.py:695"
+      - method: GET
+        url: "{RANSOMLOOK_API_BASE_URL}/actors/{name}"
+        purpose: profile of one actor related to an encountered group
+        ref: "src/connector/api_client.py:700"
+      - method: GET
+        url: "{RANSOMLOOK_API_BASE_URL}/notes/group/{name}"
+        purpose: ransom-note summaries of the group
+        ref: "src/connector/api_client.py:709"
+      - method: GET
+        url: "{RANSOMLOOK_API_BASE_URL}/notes/{id}"
+        purpose: detail of one ransom note
+        ref: "src/connector/api_client.py:717"
+      - method: GET
+        url: "{RANSOMLOOK_API_BASE_URL}/crypto/{name}"
+        purpose: cryptocurrency wallets of the group
+        ref: "src/connector/api_client.py:726"
+      - method: GET
+        url: "{RANSOMLOOK_API_BASE_URL}/torrent/health?page=&per_page=&q={group}"
+        purpose: torrent health records of the group
+        ref: "src/connector/api_client.py:758"
+      - method: GET
+        url: "{RANSOMLOOK_API_BASE_URL}/leaks/leaks"
+        purpose: full leak corpus, matched to encountered groups
+        ref: "src/connector/api_client.py:782"
+      - method: GET
+        url: "{RANSOMLOOK_API_BASE_URL}/leaks/leaks/{id}"
+        purpose: detail of one leak
+        ref: "src/connector/api_client.py:792"
+    record_mutability: mutable
+    mutability_evidence:
+      - "the connector keeps a revision ledger of content fingerprints and issues a new STIX version when the content of a claim changes, src/connector/connector.py:2385-2406"
+      - "the connector reconciles corrected 'discovered' timestamps of the same claim within one day, src/connector/connector.py:1053-1083"
+      - "each run replays RANSOMLOOK_REPLAY_WINDOW_DAYS before the cursor so late upstream publications are not lost, src/connector/connector.py:329-339"
+      - "post records carry description, screen and source captures fetched separately (src/connector/api_client.py:676-691) but no updated/version field (https://www.ransomlook.io/swagger.json)"
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/connector/api_client.py:676-691, called at src/connector/connector.py:1381"
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/connector/api_client.py:589-595"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        Claims are listed with GET /posts?from=&to= (src/connector/api_client.py:589-595),
+        walked in 7-day windows (src/connector/api_client.py:629-636) from the
+        claims.last_successful_run date cursor minus a replay window
+        (src/connector/connector.py:333-363). The range filters on the discovery
+        date of the post (created), while claims do change (revision ledger at
+        src/connector/connector.py:2385-2406, timestamp corrections at
+        src/connector/connector.py:1053-1083): the filter is not complete and
+        the listing does not count. Each claim is fetched again by its
+        (group, title) key with GET /post/{group}?title= (src/connector/api_client.py:676-691,
+        src/connector/connector.py:1381): level 1.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://www.ransomlook.io/swagger.json"
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "https://www.ransomlook.io/swagger.json"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: medium
+      rationale: |
+        The Swagger document lists /posts with days, from/to (discovery date,
+        UTC, inclusive) and groups filters, /posts/period/{start}/{end},
+        /posts/{year}[/{month}], /recent and /last: all are on the discovery
+        date, none on an update date. No route returns post ids only. The post
+        schema has no updated/version field. /post/{name}?title= fetches one
+        post by its (group, title) key. /export/{database} (API key) is a full
+        dump. The /doc/ page only documents /posts with days. Level 1.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection: null
+      result_cap: "unknown at the source; the connector caps each response at RANSOMLOOK_MAX_RECORDS_PER_ENDPOINT and halves oversized windows, deferring single days still too large (src/connector/api_client.py:509-512, 607-626)"
+      max_lookback: "none documented; from/to and /posts/{year} accept any past date, https://www.ransomlook.io/swagger.json"
+
+documentation:
+  - url: https://www.ransomlook.io/doc/
+    found_in: "README.md:212"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://www.ransomlook.io/swagger.json
+    found_in: "src/connector/api_client.py:109-110"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://www.ransomlook.io/
+    found_in: "README.md:211"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://github.com/RansomLook/RansomLook
+    found_in: "README.md:213"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 1
+  max_used_level: 1
+  streams_with_gap: []
+
+open_questions:
+  - "Do RansomLook post records change after discovery (description, screenshot, source, corrected discovered date), and is there any update timestamp kept server-side that could be exposed as a filter?"
+  - "Posts have no vendor id: is (group_name, post_title) unique and stable enough as a lookup key, given titles can be edited on the leak site?"
+  - "Does /posts cap the number of results for a from/to range? The Swagger document states no limit."

@@ -1,0 +1,435 @@
+schema_version: 4
+connector:
+  name: rst-report-hub
+  path: external-import/rst-report-hub
+  data_source: RST Cloud - RST Report Hub (api.rstcloud.net)
+  provider_class: RstReportHubStixDataProvider
+  summary: >-
+    Lists, day by day, the threat reports RST Cloud has converted to STIX, then
+    downloads the STIX 2.1 bundle and the PDF of each report and imports the
+    bundle (report, threat actors, malware, TTPs, CVEs, indicators...) with the
+    PDF attached to the report, optionally adding observables built from the
+    indicators.
+
+manifest:
+  title: Rst Report Hub
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: report
+      as_stated: "importing the PDF version of each report along with a corresponding summary, key ideas, and facts"
+    - type: intrusion-set
+      as_stated: "Intrusion Sets (threat actors)"
+    - type: campaign
+      as_stated: "campaigns"
+    - type: malware
+      as_stated: "malware"
+    - type: attack-pattern
+      as_stated: "TTPs"
+    - type: tool
+      as_stated: "tools"
+    - type: location
+      as_stated: "geographic data"
+    - type: identity
+      as_stated: "sectors"
+    - type: vulnerability
+      as_stated: "CVEs"
+    - type: indicator
+      as_stated: "indicators"
+    - type: relationship
+      as_stated: "extracted objects and relationships between them"
+    - type: unknown
+      as_stated: "noisy indicators ... are only created as Observables (observable types not named)"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/connector/connector.py:216"
+  refresh: null
+  rationale: |
+    GET {base_url}/reports?date=YYYYMMDD&lang=... returns the list of reports of
+    one day (src/connector/connector.py:269, 277-288); the connector walks the
+    days one per run (src/connector/connector.py:297-307). Each listed id is
+    then fetched individually: GET /reports?id=...&format=stix for the STIX
+    bundle (src/connector/connector.py:212, 216-226) and
+    GET /reports?id=...&format=pdf for the PDF (src/connector/connector.py:213,
+    233-244). The day listing is a server-side date filter (a one-day window),
+    hence incremental_listing, and the per-id STIX download is a lookup_by_id.
+
+client:
+  library: requests
+  library_version: "unknown (not pinned in src/requirements.txt; comes with pycti==7.261127.0)"
+  wrapper: null
+  retries: "Day listing only: RST_REPORT_HUB_RETRY_ATTEMPTS attempts (default 5) with RST_REPORT_HUB_RETRY_DELAY seconds sleep (default 30) on any RequestException, a 404 meaning no report for that day (src/connector/connector.py:275-337). STIX and PDF downloads are not retried: a STIX failure skips the report (src/connector/connector.py:227-229), a PDF failure sends the report without PDF (src/connector/connector.py:254-258)."
+  timeouts: "(connect, read) = (RST_REPORT_HUB_CONNECTION_TIMEOUT default 30 s, RST_REPORT_HUB_READ_TIMEOUT default 60 s) on every call (src/connector/connector.py:220-223, 237-240, 281-284)"
+  rate_limiting: none
+  proxy: "none configured in code; requests honours the standard HTTP(S)_PROXY environment variables"
+  ssl_verification: "requests default (verify=True), not configurable"
+  references:
+    - "src/connector/connector.py:216"
+    - "src/connector/connector.py:233"
+    - "src/connector/connector.py:277"
+
+authentication:
+  mechanism: api_key_header
+  details: "Header x-api-key: <RST_REPORT_HUB_API_KEY>, with User-Agent opencti_rst_report_hub and Content-Type application/json, built once and reused for the three calls (src/connector/connector.py:264-268)"
+  secret_settings: [RST_REPORT_HUB_API_KEY]
+  references: ["src/connector/connector.py:267", "src/connector/settings.py:45-47"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "RST Report Hub licence (Order to the RST Cloud Partnership Agreement); a free trial is offered on request"
+  data_terms: "RST Cloud EULA: time-limited access set per order, request limits by licence type; no sublicensing, derivative works, renting or sharing of access keys. No dataset licence (CC...) stated."
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"; subscription_link null'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: '"An API Key for accessing RST Cloud (trial@rstcloud.net)"'
+      reference: "README.md:21"
+    - source: settings
+      statement: "RST_REPORT_HUB_API_KEY is mandatory (no default)"
+      reference: "src/connector/settings.py:45-47"
+    - source: code
+      statement: "Every call sends the x-api-key header"
+      reference: "src/connector/connector.py:264-268"
+    - source: vendor_page
+      statement: 'Product page offers "Free Trial" and "Request a demo"; no public price or free tier'
+      reference: "https://www.rstcloud.com/rst-report-hub/"
+    - source: vendor_page
+      statement: 'EULA: "The term is set individually in each Order to the Partnership Agreement"; limits "are governed by the type of purchased license"; key must not be transferred to third parties'
+      reference: "https://www.rstcloud.com/eula/"
+  pricing_url: null
+  terms_url: "https://www.rstcloud.com/eula/"
+  rationale: |
+    The manifest says Commercial, the README directs to trial@rstcloud.net for a
+    key, the vendor offers only a trial and a demo, and the EULA ties access to
+    a purchased licence and an order. A time-limited trial is not a free tier,
+    so the model is subscription. All sources agree.
+
+settings:
+  - name: RST_REPORT_HUB_BASE_URL
+    default: https://api.rstcloud.net/v1
+    purpose: Base URL of the RST Cloud API
+    reference: "src/connector/settings.py:41-44"
+  - name: RST_REPORT_HUB_API_KEY
+    default: null
+    purpose: API key sent in the x-api-key header (required)
+    reference: "src/connector/settings.py:45-47"
+  - name: RST_REPORT_HUB_CONNECTION_TIMEOUT
+    default: "30"
+    purpose: Connect timeout (s)
+    reference: "src/connector/settings.py:48-51"
+  - name: RST_REPORT_HUB_READ_TIMEOUT
+    default: "60"
+    purpose: Read timeout (s)
+    reference: "src/connector/settings.py:52-55"
+  - name: RST_REPORT_HUB_RETRY_DELAY
+    default: "30"
+    purpose: Sleep between attempts of the day listing (s)
+    reference: "src/connector/settings.py:56-59"
+  - name: RST_REPORT_HUB_RETRY_ATTEMPTS
+    default: "5"
+    purpose: Number of attempts of the day listing
+    reference: "src/connector/settings.py:60-63"
+  - name: RST_REPORT_HUB_IMPORT_START_DATE
+    default: "\"\" (today - 7 days, %Y%m%d)"
+    purpose: First day to list on the first run
+    reference: "src/connector/settings.py:64-67"
+  - name: RST_REPORT_HUB_FETCH_INTERVAL
+    default: "300"
+    purpose: Sleep between runs (s); one day is listed per run
+    reference: "src/connector/settings.py:68-71"
+  - name: RST_REPORT_HUB_LANGUAGE
+    default: eng
+    purpose: lang parameter of the listing and STIX calls
+    reference: "src/connector/settings.py:72-75"
+  - name: RST_REPORT_HUB_CREATE_OBSERVABLES
+    default: "false"
+    purpose: Build an observable + based-on relationship from each indicator (transform)
+    reference: "src/connector/settings.py:76-79"
+  - name: RST_REPORT_HUB_CREATE_RELATED_TO
+    default: "true"
+    purpose: Keep related-to relationships of the bundle (transform)
+    reference: "src/connector/settings.py:80-83"
+  - name: RST_REPORT_HUB_CREATE_CUSTOM_TTPS
+    default: "true"
+    purpose: Keep attack-patterns without x_mitre_id (transform)
+    reference: "src/connector/settings.py:84-87"
+  - name: RST_REPORT_HUB_REPORT_LABELS_DISABLED
+    default: "\"\""
+    purpose: Labels removed from the report (transform)
+    reference: "src/connector/settings.py:88-91"
+  - name: RST_REPORT_HUB_SET_DETECTION_FLAG
+    default: "false"
+    purpose: Sets x_opencti_detection on indicators (transform)
+    reference: "src/connector/settings.py:92-95"
+  - name: RST_REPORT_HUB_NO_FILE_TRIGGER_IMPORT
+    default: "true"
+    purpose: no_trigger_import flag of the attached PDF (transform)
+    reference: "src/connector/settings.py:96-102"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: "Declared but not used: the loop sleeps RST_REPORT_HUB_FETCH_INTERVAL (src/connector/connector.py:377-379)"
+    reference: "src/connector/settings.py:30-33"
+
+endpoints:
+  count: 3
+  list:
+    - id: 1
+      method: GET
+      url: "{RST_REPORT_HUB_BASE_URL}/reports"
+      parameters: ["date: YYYYMMDD (state import_date)", "lang: RST_REPORT_HUB_LANGUAGE"]
+      pagination: date_window
+      purpose: List the reports of one day
+      access_pattern: incremental_listing
+      called_from: ["src/connector/connector.py:277"]
+      response:
+        format: json
+        description: |
+          A JSON array of report entries (src/connector/connector.py:288).
+          Only "id" of each entry is read (src/connector/connector.py:211), and
+          the array length is compared to the stored report_count for the
+          current day (src/connector/connector.py:289-291). 404 means no report
+          for that day (src/connector/connector.py:315-327).
+        schema: |
+          [{"id": "<report id>", ...}]
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{RST_REPORT_HUB_BASE_URL}/reports"
+      parameters: ["id: report id", "format: stix", "lang: RST_REPORT_HUB_LANGUAGE"]
+      pagination: none
+      purpose: STIX 2.1 bundle of one report
+      access_pattern: lookup_by_id
+      called_from: ["src/connector/connector.py:216"]
+      response:
+        format: stix_bundle
+        description: |
+          A STIX 2.1 bundle as raw bytes, parsed with json.loads
+          (src/connector/connector.py:226, 127). Objects are forwarded as is,
+          after per-type filtering: indicator (x_opencti_main_observable_type,
+          pattern, labels, x_opencti_score, external_references read to build
+          observables; x_opencti_detection set), relationship related-to
+          (dropped when CREATE_RELATED_TO is false), attack-pattern without
+          x_mitre_id (dropped with its relationships when CREATE_CUSTOM_TTPS is
+          false), report (labels filtered, x_opencti_files set, object_refs
+          rewritten) (src/connector/connector.py:134-201).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: report
+          condition: null
+          built_at: ["src/connector/connector.py:160-170 (forwarded)"]
+        - type: indicator
+          condition: null
+          built_at: ["src/connector/connector.py:135-144 (forwarded)"]
+        - type: attack-pattern
+          condition: "custom ones (no x_mitre_id) only with RST_REPORT_HUB_CREATE_CUSTOM_TTPS"
+          built_at: ["src/connector/connector.py:152-159 (forwarded)"]
+        - type: relationship
+          condition: "related-to only with RST_REPORT_HUB_CREATE_RELATED_TO; based-on built when RST_REPORT_HUB_CREATE_OBSERVABLES"
+          built_at: ["src/connector/connector.py:145-151 (forwarded)", "src/connector/connector.py:111"]
+        - type: ipv4-addr
+          condition: RST_REPORT_HUB_CREATE_OBSERVABLES
+          built_at: ["src/connector/connector.py:89"]
+        - type: domain-name
+          condition: RST_REPORT_HUB_CREATE_OBSERVABLES
+          built_at: ["src/connector/connector.py:93"]
+        - type: url
+          condition: RST_REPORT_HUB_CREATE_OBSERVABLES
+          built_at: ["src/connector/connector.py:97"]
+        - type: file
+          condition: RST_REPORT_HUB_CREATE_OBSERVABLES
+          built_at: ["src/connector/connector.py:101"]
+        - type: email-addr
+          condition: RST_REPORT_HUB_CREATE_OBSERVABLES
+          built_at: ["src/connector/connector.py:105"]
+        - type: unknown
+          condition: "any other object of the bundle is forwarded untouched"
+          built_at: ["src/connector/connector.py:170"]
+    - id: 3
+      method: GET
+      url: "{RST_REPORT_HUB_BASE_URL}/reports"
+      parameters: ["id: report id", "format: pdf"]
+      pagination: none
+      purpose: PDF of one report, attached to the STIX report as x_opencti_files
+      access_pattern: auxiliary
+      called_from: ["src/connector/connector.py:233"]
+      response:
+        format: binary
+        description: |
+          The PDF bytes, base64-encoded into {name: <id>.pdf, mime_type:
+          application/pdf, data, no_trigger_import} (src/connector/connector.py:244-252).
+        schema: null
+        existing_model: null
+      data_types: []
+
+data_types:
+  - type: report
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: attack-pattern
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: relationship
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: intrusion-set
+    declared: true
+    produced: unknown
+    endpoints: [2]
+  - type: campaign
+    declared: true
+    produced: unknown
+    endpoints: [2]
+  - type: malware
+    declared: true
+    produced: unknown
+    endpoints: [2]
+  - type: tool
+    declared: true
+    produced: unknown
+    endpoints: [2]
+  - type: location
+    declared: true
+    produced: unknown
+    endpoints: [2]
+  - type: identity
+    declared: true
+    produced: unknown
+    endpoints: [2]
+  - type: vulnerability
+    declared: true
+    produced: unknown
+    endpoints: [2]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: url
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: file
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: email-addr
+    declared: false
+    produced: true
+    endpoints: [2]
+data_types_notes: |
+  The bundle of endpoint 2 is forwarded as is; the code only inspects
+  indicator, relationship, attack-pattern and report objects
+  (src/connector/connector.py:134-170). The other declared types (intrusion-set,
+  campaign, malware, tool, location, identity for sectors, vulnerability, and
+  possibly note for "summary, key ideas, and facts") can only come from the
+  bundle and are not visible in the code: produced is "unknown".
+  The manifest says noisy indicators are "only created as Observables" without
+  naming the types: they would be in the bundle. The observables built by the
+  code (ipv4-addr, domain-name, url, file, email-addr + based-on, only with
+  RST_REPORT_HUB_CREATE_OBSERVABLES, src/connector/connector.py:75-122) are not
+  declared as such. IPv6, and other indicator main types, get no observable.
+  Author and markings come from the bundle (no author is built by the connector).
+
+state:
+  stored: |
+    {"import_date": "YYYYMMDD" (str, day to list next), "report_count": int
+    (number of reports already seen for that day when it is today)}, e.g.
+    {"import_date": "20261203", "report_count": 12}. Set before the reports are
+    processed.
+  references:
+    - "src/connector/connector.py:342-358"
+    - "src/connector/connector.py:297-307"
+    - "src/connector/connector.py:316-323"
+
+stix_data_provider:
+  cursor:
+    type: "{day: date, ids_seen_on_day: list[str]}"
+    rationale: |
+      The listing is partitioned by day (date=YYYYMMDD) and has no finer
+      filter, so the cursor needs the day being polled. Today's list grows
+      during the day: the current report_count only tells how many were seen,
+      not which, so storing the ids already polled for the current day lets the
+      provider return only the new ones instead of re-sending the whole day.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: id
+    next_cursor: |
+      Starting from cursor.day (or RST_REPORT_HUB_IMPORT_START_DATE / today - 7
+      days), list each day up to today (404 = empty day), return ids not in
+      cursor.ids_seen_on_day; the next cursor is today with the ids listed for
+      today (past days are complete once listed).
+  extract:
+    endpoints: [2, 3]
+    description: |
+      GET /reports?id=<id>&format=stix&lang=<language> for the bundle, then
+      GET /reports?id=<id>&format=pdf for the PDF (optional: a failure leaves the
+      report without PDF).
+  native_data_model: |
+    RstReport(BaseModel): id: str, stix_bundle: dict (raw STIX 2.1 bundle),
+    pdf: bytes | None.
+  contract_gaps:
+    - "The source already returns STIX: the transform is a filter/patch of the bundle (drop related-to, custom TTPs, labels, add observables and x_opencti_files) rather than a conversion."
+    - "Only one day is listed per run (src/connector/connector.py:297-308): catching up N days takes N runs of RST_REPORT_HUB_FETCH_INTERVAL; poll_new_ids should walk all days up to today."
+    - "The PDF (auxiliary) is a second per-id call bundled into extract; it is attached as a base64 x_opencti_files on the report."
+    - "Same-day polling: the API gives no updated-since filter, so new reports on today's list are only detected by comparing with ids already seen."
+
+documentation:
+  urls:
+    - url: https://www.rstcloud.com/rst-report-hub/
+      found_in: "README.md:7"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://www.rstcloud.com/rst-threat-library/
+      found_in: "README.md:9"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://www.rstcloud.com/api-docs/
+      found_in: "https://www.rstcloud.com/rst-report-hub/ (linked)"
+      reachable: true
+      access: unknown
+      is_api_documentation: false
+    - url: https://www.rstcloud.com/eula/
+      found_in: "https://www.rstcloud.com/rst-report-hub/ (footer link)"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    No API documentation is referenced in the connector. The vendor's
+    "API Docs" page (https://www.rstcloud.com/api-docs/) only returned
+    navigation content to WebFetch, without endpoint details. The API routes
+    (/reports) were not fetched, per the rules.
+
+open_questions:
+  - "Bug: the state is moved to the next day (or to today's count) before the reports are fetched and sent (src/connector/connector.py:297-307); a STIX download failure skips the report for good (src/connector/connector.py:227-229), and so does any send error swallowed in _send_stix_data (src/connector/connector.py:367-368)."
+  - "Bug: if the PDF call returns a 2xx other than 200, the report is neither sent with nor without PDF (src/connector/connector.py:242-258)."
+  - "Bug: when today's list grows, the whole day is re-sent (src/connector/connector.py:289-312), and once the day is over the same day is listed and re-sent once more before moving on."
+  - "Bug (minor): on a retry after a connection error, the 404 test reads the response of a previous attempt (src/connector/connector.py:274, 314)."
+  - CONNECTOR_DURATION_PERIOD is declared (src/connector/settings.py:30-33) but the loop uses RST_REPORT_HUB_FETCH_INTERVAL; which should the rewrite keep?
+  - Which object types does the STIX bundle contain (notes for summary/key ideas, locations, sectors, observables for noisy IOCs)? A sample bundle is needed.
+  - Is the day listing paginated or capped server-side? What fields does each entry hold (date, updated time) that could give a finer cursor?
+  - Can a report's STIX bundle change after publication (re-processing), and would the connector need to re-import it?

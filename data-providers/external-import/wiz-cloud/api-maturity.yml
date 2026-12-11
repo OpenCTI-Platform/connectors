@@ -1,0 +1,103 @@
+schema_version: 1
+connector:
+  name: wiz-cloud
+  path: external-import/wiz-cloud
+  data_source: Wiz cloud security platform (tenant GraphQL API)
+datasource_hint: data-providers/external-import/wiz-cloud/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: incident
+    main_artefact: incident
+    stream_signal: "single feed: GraphQL issuesV2 THREAT_DETECTION issues, src/wiz_cloud/processors/issues_processor.py:143-159"
+    enabled_by: null
+    extract_endpoints:
+      - method: POST
+        url: "{WIZ_CLOUD_API_URL} (GraphQL issuesV2, filterBy.createdAt.after, orderBy CREATED_AT ASC)"
+        role: listing
+        ref: "src/wiz_cloud/client_api.py:138"
+    enrich_endpoints:
+      - method: POST
+        url: "{WIZ_CLOUD_API_URL} (GraphQL vulnerabilityFindings by asset)"
+        purpose: vulnerability findings of the asset of an issue (opt-in)
+        ref: "src/wiz_cloud/processors/vulnerabilities_processor.py:216"
+      - method: POST
+        url: "{WIZ_CLOUD_AUTH_URL}"
+        purpose: OAuth2 token
+        ref: "src/wiz_cloud/client_api.py:69"
+    record_mutability: mutable
+    mutability_evidence:
+      - "issue payload carries updatedAt, status and severity (src/wiz_cloud/queries/issues.graphql:5-65); README.md:128 says updates of imported issues are not seen"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: created
+          ref: "src/wiz_cloud/processors/issues_processor.py:143-159"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        Issues are listed with filterBy.createdAt.after (full records), but
+        issues are mutable (updatedAt, status), so the created filter is not
+        complete and does not count. No lookup of an issue by id in the code.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: created
+          ref: "src/wiz_cloud/processors/issues_processor.py:143-159"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        The Wiz API documentation is behind a customer login and was not
+        read. The connector README states Wiz does not filter on updatedAt
+        (README.md:128). Available is set equal to used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: unknown
+      max_lookback: unknown
+
+documentation:
+  - url: https://www.wiz.io/
+    found_in: "README.md:18"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://github.com/OpenCTI-Platform/connectors/blob/master/external-import/wiz-cloud/__metadata__/CONNECTOR_CONFIG_DOC.md
+    found_in: "README.md:33"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Does issuesV2 filterBy accept updatedAt (or statusChangedAt) and an id filter? The Wiz API docs are behind a login.
+  - Does the issuesV2 filter by id allow a lookup by id, and can a query return only ids?
+  - What are the Wiz API result caps and rate limits?

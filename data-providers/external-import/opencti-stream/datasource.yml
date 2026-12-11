@@ -1,0 +1,283 @@
+schema_version: 4
+connector:
+  name: opencti-stream
+  path: external-import/opencti-stream
+  data_source: OpenCTI live stream (Server-Sent Events) of a source OpenCTI instance
+  provider_class: OpenctiStreamStixDataProvider
+  summary: >-
+    Subscribes to a live stream (SSE) of a source OpenCTI instance and forwards
+    each create/update event as a one-object STIX 2.1 bundle, unchanged except
+    for the optional embedding of the attached files (downloaded from the
+    source OpenCTI storage) as base64 data.
+
+manifest:
+  title: OpenCTI Stream
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Other]
+  solution_categories: ["Import, Export & Sharing"]
+  declared_data_types: []
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    The main data comes from a long-lived SSE connection to
+    {source}/stream/{live_stream_id} opened by helper.listen_stream
+    (src/opencti_stream/connector.py:199-203). The server replays events after the
+    Last-Event-ID given by the client (pycti ListenStream passes `start_from` to
+    SSEClient, pycti opencti_connector_helper.py:1808-1818) and, on first run, the
+    history up to `recover` (an ISO date), then pushes new events. The read
+    position is kept by the client in the connector state, not by the server, so
+    this is a server-side filtered listing by cursor token (the stream event id),
+    returning full records (the STIX object in `data`). It is a push stream rather
+    than a paged poll, which is noted in contract_gaps. The file download
+    (endpoint 2) only enriches an object already received: auxiliary. No call
+    fetching one STIX object by its id exists in the code (the OpenCTI GraphQL
+    API could, but it is not used).
+
+client:
+  library: "filigran_sseclient (via pycti ListenStream) + requests (pycti api.session)"
+  library_version: "pycti==7.261127.0 (src/requirements.txt:1); filigran_sseclient version pinned by pycti, unknown here"
+  wrapper: "pycti OpenCTIConnectorHelper.listen_stream / ListenStream (not in the connector)"
+  retries: |
+    No retry on a single call. The SSE thread is supervised by a watchdog run every
+    CONNECTOR_DURATION_PERIOD (default 1 minute) that restarts it when it died
+    (src/opencti_stream/connector.py:175-217). A failed file download is logged and
+    the object forwarded without data (src/opencti_stream/connector.py:89-95).
+  timeouts: |
+    SSE: none set by the connector. File download: api.session_requests_timeout of
+    the pycti client (src/opencti_stream/connector.py:87).
+  rate_limiting: none
+  proxy: "file download uses api.proxies of the pycti client (src/opencti_stream/connector.py:86); SSE: whatever pycti/SSEClient does, not set by the connector"
+  ssl_verification: |
+    SSE: helper.opencti_ssl_verify (OPENCTI_SSL_VERIFY of the target instance, pycti
+    listen_stream default). File download: api.ssl_verify and api.cert of the target
+    pycti client (src/opencti_stream/connector.py:84-85), even when the source is a
+    remote instance.
+  references:
+    - "src/opencti_stream/connector.py:81-88"
+    - "src/opencti_stream/connector.py:199-203"
+
+authentication:
+  mechanism: bearer
+  details: |
+    `Authorization: Bearer <token>` on both the SSE request and the file download
+    (src/opencti_stream/connector.py:83). The token is
+    CONNECTOR_LIVE_STREAM_OPENCTI_TOKEN, falling back to OPENCTI_TOKEN when unset
+    (src/opencti_stream/connector.py:61-70). The SSE request also sends the headers
+    listen-delete, no-dependencies and with-inferences (pycti
+    opencti_connector_helper.py:1811-1816).
+  secret_settings: [CONNECTOR_LIVE_STREAM_OPENCTI_TOKEN, OPENCTI_TOKEN]
+  references:
+    - "src/opencti_stream/connector.py:61-70"
+    - "src/opencti_stream/settings.py:46-54"
+
+licensing:
+  model: self_hosted
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: null
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "The source is an OpenCTI instance the user runs (source/target OpenCTI, diode replication)."
+      reference: "README.md:230-246"
+    - source: settings
+      statement: "Source URL and token are CONNECTOR_LIVE_STREAM_OPENCTI_URL / _TOKEN, defaulting to OPENCTI_URL / OPENCTI_TOKEN; no vendor key."
+      reference: "src/opencti_stream/settings.py:37-54"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The data source is the user's own OpenCTI platform (open source, self-run);
+    the connector needs no license from a data vendor, only a user token of that
+    instance (hence requires_account / requires_api_key true, on the user's own
+    platform). The terms of the forwarded data are those of whatever data the
+    source instance holds (its markings are forwarded untouched).
+
+settings:
+  - name: CONNECTOR_LIVE_STREAM_OPENCTI_URL
+    default: "null (falls back to OPENCTI_URL)"
+    purpose: Base URL of the source OpenCTI whose stream is consumed and whose files are downloaded
+    reference: "src/opencti_stream/settings.py:37-45"
+  - name: CONNECTOR_LIVE_STREAM_OPENCTI_TOKEN
+    default: "null (falls back to OPENCTI_TOKEN)"
+    purpose: Bearer token for the source OpenCTI
+    reference: "src/opencti_stream/settings.py:46-54"
+  - name: OPENCTI_URL
+    default: none (required)
+    purpose: Target OpenCTI; also the source when CONNECTOR_LIVE_STREAM_OPENCTI_URL is unset
+    reference: "src/opencti_stream/connector.py:57-59"
+  - name: OPENCTI_TOKEN
+    default: none (required)
+    purpose: Token of the target OpenCTI; also the source token when CONNECTOR_LIVE_STREAM_OPENCTI_TOKEN is unset
+    reference: "src/opencti_stream/connector.py:67-70"
+  - name: CONNECTOR_LIVE_STREAM_ID
+    default: none (required)
+    purpose: "Stream to subscribe to: live, raw or a stream collection UUID (path segment /stream/{id}, read by pycti from the helper config)"
+    reference: "src/opencti_stream/settings.py:55-61"
+  - name: CONNECTOR_LIVE_STREAM_LISTEN_DELETE
+    default: "false"
+    purpose: listen-delete header; delete events are ignored anyway by the callback
+    reference: "src/opencti_stream/settings.py:62-68"
+  - name: CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES
+    default: "false"
+    purpose: no-dependencies header; when false, dependent objects are also sent as events
+    reference: "src/opencti_stream/settings.py:69-76"
+  - name: CONNECTOR_LIVE_STREAM_START_TIMESTAMP / CONNECTOR_LIVE_STREAM_RECOVER_ISO_DATE
+    default: "unset (start_from 0-0, recover until now on first run)"
+    purpose: "Standard pycti helper options read by listen_stream (start position and recover date); not declared in the connector settings model, so availability through ConnectorSettings is unknown"
+    reference: "pycti opencti_connector_helper.py:3588-3601"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: "PT1M"
+    purpose: Period of the watchdog that restarts the SSE thread when dead
+    reference: "src/opencti_stream/settings.py:29-36"
+  - name: STREAM_INCLUDE_FILES
+    default: "false"
+    purpose: Download and embed the attached files of each object (enables endpoint 2)
+    reference: "src/opencti_stream/settings.py:90-99"
+  - name: STREAM_DEFAULT_APPLICANT_ID
+    default: "null"
+    purpose: Fallback applicant when an event has no origin.user_id (not a source call setting)
+    reference: "src/opencti_stream/settings.py:82-89"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: GET
+      url: "{CONNECTOR_LIVE_STREAM_OPENCTI_URL|OPENCTI_URL}/stream/{CONNECTOR_LIVE_STREAM_ID}"
+      parameters:
+        - "recover=<ISO date> (query, from state recover_until; dropped once the server sent no-recover)"
+        - "Last-Event-ID = state start_from (SSEClient last id)"
+        - "headers listen-delete, no-dependencies, with-inferences"
+      pagination: cursor_token
+      purpose: Long-lived SSE subscription delivering create/update/delete events of the source OpenCTI
+      access_pattern: incremental_listing
+      called_from:
+        - "src/opencti_stream/connector.py:199-203"
+        - "pycti opencti_connector_helper.py:1808-1818"
+      response:
+        format: other
+        description: |
+          text/event-stream. Each message has `id` (Redis stream id such as
+          "1700000000000-0"), `event` (create, update, delete, heartbeat, connected,
+          consumer_metrics, no-recover...) and `data` (JSON). Only create/update are
+          processed (src/opencti_stream/connector.py:125). From the JSON the connector
+          reads `data` (the full STIX 2.1 object, forwarded as is,
+          src/opencti_stream/connector.py:136) and `origin.user_id`
+          (src/opencti_stream/connector.py:149-151). With include_files, it reads the
+          OpenCTI extension `files` list (name, uri, data) of the object
+          (src/opencti_stream/connector.py:106-121).
+        schema: |
+          {"data": {<STIX 2.1 object, with extensions[...].files: [{"name", "uri", "mime_type", "data"?}]>},
+           "origin": {"user_id": "<uuid>", ...},
+           "message": "...", "version": "4"}
+        existing_model: null
+      data_types:
+        - type: unknown
+          condition: "any STIX 2.1 object of the stream (SDO, SCO, SRO, OpenCTI custom types); the code does not inspect the type"
+          built_at: ["src/opencti_stream/connector.py:155"]
+    - id: 2
+      method: GET
+      url: "{CONNECTOR_LIVE_STREAM_OPENCTI_URL|OPENCTI_URL}/storage/get/{file path}"
+      parameters: []
+      pagination: none
+      purpose: Download the content of one file attached to a streamed object, to embed it base64-encoded
+      access_pattern: auxiliary
+      called_from: ["src/opencti_stream/connector.py:81-88", "src/opencti_stream/connector.py:119"]
+      response:
+        format: binary
+        description: |
+          Raw file content; base64-encoded into the `data` field of the file entry
+          of the object (src/opencti_stream/connector.py:96, 121). Only URIs starting
+          with /storage/get/ are fetched (src/opencti_stream/connector.py:113).
+        schema: null
+        existing_model: null
+      data_types: []
+
+data_types:
+  - type: unknown
+    declared: false
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  The manifest declares no specific data type: it speaks of forwarding "each
+  create/update event as a single STIX 2.1 bundle"
+  (__metadata__/connector_manifest.json:4-5), i.e. any STIX object of the source
+  stream. The code forwards whatever STIX object the event carries, without
+  looking at its type (src/opencti_stream/connector.py:136-155), so the produced
+  types are those of the source stream (governed by its filters on the source
+  OpenCTI). Nothing is built without an endpoint; the author identity is not
+  added and created_by_ref is kept as is (src/opencti_stream/connector.py:24-27).
+
+state:
+  stored: |
+    Managed by pycti ListenStream, not by the connector:
+    {"start_from": "<last SSE event id, e.g. 1700000000000-0>",
+     "recover_until": "<ISO date of the first run, or false after no-recover>"}
+    (legacy keys connectorLastEventId / connectorStartTime are also read).
+    Updated after each processed event and each heartbeat.
+  references:
+    - "pycti opencti_connector_helper.py:1748-1775"
+    - "pycti opencti_connector_helper.py:1838-1868"
+
+stix_data_provider:
+  cursor:
+    type: "str (SSE event id, Redis stream id '<ms>-<seq>'), plus the recover ISO date"
+    rationale: |
+      The source resumes from a Last-Event-ID token; a datetime is not enough to
+      resume exactly (several events per millisecond are distinguished by the
+      sequence part). The recover date of the first run must be kept as well, as
+      pycti does today.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: "SSE message id (event id); the STIX id is data.id but the same object can appear in several events"
+    next_cursor: |
+      Id of the last event received (create/update or heartbeat) before the poll
+      returns. Since the SSE connection never ends, poll_new_ids has to read the
+      stream for a bounded time or number of events, then close it and return
+      the last id.
+  extract:
+    endpoints: [2]
+    description: |
+      There is no endpoint returning one event by its id: extract has to return
+      the event already buffered by poll_new_ids, then optionally download the
+      attached files (endpoint 2) when STREAM_INCLUDE_FILES is true.
+  native_data_model: |
+    StreamEvent(event_id: str, event: Literal["create", "update"], stix_object: dict,
+                origin_user_id: str | None, files: list[AttachedFile]) where
+    AttachedFile(name: str, uri: str, mime_type: str | None, data: bytes | None).
+  contract_gaps:
+    - "Push stream (long-lived SSE): poll_new_ids must cut the stream into bounded batches; the current design keeps a thread open permanently."
+    - "No lookup of one event by its id: extract can only serve events buffered during the poll (or re-read the current object through the OpenCTI GraphQL API by STIX id, which is not in the code and would lose the event version)."
+    - "The applicant (origin.user_id) is set per bundle on the helper (src/opencti_stream/connector.py:153); the generic connector would need to carry it per element."
+    - "Objects are forwarded as is (no author, markings untouched, no_split=True, src/opencti_stream/connector.py:161-165): the transform is an identity, and the generic connector must not add its author/markings."
+    - "Ordering matters (create before update of the same object); per-id processing must keep the stream order."
+
+documentation:
+  urls:
+    - url: "../diode-import/"
+      found_in: "README.md:15"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No documentation URL of the OpenCTI live stream API is given in the connector.
+    The public OpenCTI documentation (docs.opencti.io, live streams) is not linked
+    from the connector and was not fetched.
+
+open_questions:
+  - "Watchdog restart looks broken: pycti listen_stream assigns `self.listen_stream = ListenStream(...)` on the helper (pycti opencti_connector_helper.py:3606), shadowing the method; a second call to helper.listen_stream from process_message (src/opencti_stream/connector.py:199) would then raise 'ListenStream object is not callable', caught and logged forever. To check against pycti 7.261127.0."
+  - "The file download uses the SSL verify / client cert / proxy settings of the target pycti client (src/opencti_stream/connector.py:84-86), not of the source instance; is that intended when the source is remote?"
+  - "CONNECTOR_LIVE_STREAM_START_TIMESTAMP, CONNECTOR_LIVE_STREAM_RECOVER_ISO_DATE and CONNECTOR_LIVE_STREAM_WITH_INFERENCES are read by pycti but not declared in settings.py: are they passed through to_helper_config()?"
+  - "Should the per-element id be the event id or the STIX id (updates of the same object generate several events)?"

@@ -1,0 +1,339 @@
+schema_version: 4
+connector:
+  name: zerofox-alerts
+  path: external-import/zerofox-alerts
+  data_source: ZeroFox Alerts API (api.zerofox.com, /1.0/alerts/)
+  provider_class: ZerofoxAlertsStixDataProvider
+  summary: >-
+    Imports ZeroFox digital-risk-protection alerts (impersonation, phishing, domain
+    squatting, data leakage...) as STIX Incidents, with the victim organization,
+    the perpetrator as a threat actor, URL / domain-name / text observables and
+    notes built from the alert logs.
+
+manifest:
+  title: ZeroFox Alerts
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: ["Brand, Digital Risk & Underground Exposure"]
+  solution_categories: [Digital Risk Protection, Threat Intelligence Feed]
+  declared_data_types:
+    - type: incident
+      as_stated: ZeroFox operational alerts ... as STIX Incidents
+    - type: identity
+      as_stated: Identity (victim)
+    - type: threat-actor
+      as_stated: Threat Actor (perpetrator)
+    - type: url
+      as_stated: Observables (URLs, ...)
+    - type: domain-name
+      as_stated: Observables (..., Domain-Names)
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: defined_not_used
+  lookup_by_id_reference: "src/zerofox_alerts/client_api.py:104"
+  refresh: null
+  rationale: |
+    The only endpoint called is GET /1.0/alerts/ (src/zerofox_alerts/client_api.py:63-68),
+    filtered on the server by min_timestamp and status (client_api.py:58-61), sorted
+    by timestamp ascending (client_api.py:38-39, 53-57) and paged by following the
+    "next" link of each response (client_api.py:70-102). It returns full alert
+    records, which are converted directly (zerofox_alert_processor.py:152-184).
+    A single-alert endpoint GET /1.0/alerts/{id}/ exists in the client
+    (client_api.py:104-113) but is only used by tests (tests/test_client_api.py:145).
+
+client:
+  library: requests
+  library_version: "unknown (through connectors-sdk @ master, requirements.txt:2; pydantic==2.14.4)"
+  wrapper: "src/zerofox_alerts/client_api.py:11 (ZerofoxAlertsClient, subclass of connectors_sdk BaseClientApi)"
+  retries: "3 retries, backoff_factor 2.0 (zerofox_alert_processor.py:102-103), on 408/429/5xx with Retry-After honoured, via urllib3 Retry in connectors_sdk BaseClientApi"
+  timeouts: "60 s per request (zerofox_alert_processor.py:101)"
+  rate_limiting: "none configured (BaseClientApi rate_limit left to None, zerofox_alert_processor.py:98-104)"
+  proxy: none
+  ssl_verification: "always on (BaseClientApi default ssl_verify=True, not overridden at zerofox_alert_processor.py:98-104)"
+  references:
+    - "src/zerofox_alerts/zerofox_alert_processor.py:98"
+    - "src/zerofox_alerts/client_api.py:25"
+    - "src/zerofox_alerts/client_api.py:63"
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    Personal Access Token sent as "Authorization: Token <PAT>" with an extra
+    header "zf-source: OpenCTI" (src/zerofox_alerts/client_api.py:25-30). No token
+    refresh (README.md:50-56).
+  secret_settings: [ZEROFOX_ALERTS_API_TOKEN]
+  references:
+    - "src/zerofox_alerts/client_api.py:25"
+    - "src/zerofox_alerts/settings.py:43"
+    - "README.md:48"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: ZeroFox digital risk protection platform (alerts generated for the customer's monitored entities)
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link "https://www.zerofox.com"'
+      reference: "__metadata__/connector_manifest.json:14"
+    - source: readme
+      statement: 'PAT generated "from the ZeroFox admin UI"; alerts are those of the ZeroFox platform (cloud.zerofox.com/alerts)'
+      reference: "README.md:56"
+    - source: settings
+      statement: ZEROFOX_ALERTS_API_TOKEN is required (no default)
+      reference: "src/zerofox_alerts/settings.py:43"
+    - source: vendor_page
+      statement: API documentation returns HTTP 401 without authentication (login required)
+      reference: "https://api.zerofox.com/1.0/docs/"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest declares the connector Commercial with a subscription link, the
+    token is created in the ZeroFox admin UI of a customer tenant, and the alerts
+    are about the customer's own monitored entities: only paying ZeroFox customers
+    have this data. No free tier is mentioned anywhere.
+
+settings:
+  - name: ZEROFOX_ALERTS_API_BASE_URL
+    default: https://api.zerofox.com
+    purpose: Base URL of the ZeroFox API
+    reference: "src/zerofox_alerts/settings.py:39"
+  - name: ZEROFOX_ALERTS_API_TOKEN
+    default: null
+    purpose: Personal Access Token (required, secret)
+    reference: "src/zerofox_alerts/settings.py:43"
+  - name: ZEROFOX_ALERTS_IMPORT_START_DATE
+    default: P30D
+    purpose: Look-back duration for min_timestamp on the first run
+    reference: "src/zerofox_alerts/settings.py:50"
+  - name: ZEROFOX_ALERTS_ALERT_STATUSES
+    default: "open,escalated,investigation_completed"
+    purpose: Server-side status filter (status query parameter, comma-joined)
+    reference: "src/zerofox_alerts/settings.py:54"
+  - name: ZEROFOX_ALERTS_PAGE_SIZE
+    default: 100
+    purpose: limit query parameter (1..100)
+    reference: "src/zerofox_alerts/settings.py:58"
+  - name: ZEROFOX_ALERTS_MARKING
+    default: amber
+    purpose: TLP marking applied to created objects (does not drive calls)
+    reference: "src/zerofox_alerts/settings.py:46"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT15M
+    purpose: Interval between two runs
+    reference: "src/zerofox_alerts/settings.py:30"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: GET
+      url: "{ZEROFOX_ALERTS_API_BASE_URL}/1.0/alerts/"
+      parameters:
+        - "limit={ZEROFOX_ALERTS_PAGE_SIZE}"
+        - sort_field=timestamp
+        - sort_direction=asc
+        - "min_timestamp=<state.last_run or now - ZEROFOX_ALERTS_IMPORT_START_DATE, %Y-%m-%dT%H:%M:%SZ>"
+        - "status=<ZEROFOX_ALERTS_ALERT_STATUSES joined by ','>"
+      pagination: next_link
+      purpose: List alerts newer than min_timestamp with the selected statuses, page by page
+      access_pattern: incremental_listing
+      called_from:
+        - "src/zerofox_alerts/zerofox_alert_processor.py:128"
+        - "src/zerofox_alerts/client_api.py:63"
+        - "src/zerofox_alerts/client_api.py:93"
+        - "src/zerofox_alerts/client_api.py:95"
+      response:
+        format: json
+        description: |
+          Object with "alerts" (list of alert records) and "next" (absolute URL of
+          the next page, or null). Pagination stops on an empty "alerts" list or a
+          missing "next" (client_api.py:97-102). Fields read per alert: id,
+          alert_type, severity (1-4), escalated, timestamp, content_created_at,
+          rule_name, network, notes, tags, offending_content_url, darkweb_term,
+          entity / asset {id, name}, perpetrator {name, display_name, url,
+          timestamp}, metadata (stringified JSON: justification, alert_reasons[].value.text_content,
+          occurrences[].term, content_raw_data.details), logs[] {action, timestamp}.
+          status and last_modified are parsed but not used.
+        schema: |
+          {
+            "alerts": [
+              {"id": 123, "alert_type": "phishing", "severity": 3, "escalated": false,
+               "timestamp": "2025-01-01T00:00:00Z", "rule_name": "...",
+               "entity": {"id": 1, "name": "..."},
+               "perpetrator": {"name": "...", "url": "hxxps://..."},
+               "metadata": "{\"occurrences\": [{\"term\": \"example.com\"}]}",
+               "logs": [{"action": "...", "timestamp": "..."}]}
+            ],
+            "next": "https://api.zerofox.com/1.0/alerts/?..."
+          }
+        existing_model: "src/zerofox_alerts/models.py:53"
+      data_types:
+        - type: incident
+          condition: null
+          built_at: ["src/zerofox_alerts/zerofox_alert_processor.py:215"]
+        - type: identity
+          condition: "alert has entity or asset with a name (Organization)"
+          built_at: ["src/zerofox_alerts/zerofox_alert_processor.py:248"]
+        - type: threat-actor
+          condition: "alert has perpetrator.name (ThreatActorGroup)"
+          built_at: ["src/zerofox_alerts/zerofox_alert_processor.py:291"]
+        - type: url
+          condition: "perpetrator.url or offending_content_url present and valid after refang"
+          built_at:
+            - "src/zerofox_alerts/zerofox_alert_processor.py:312"
+            - "src/zerofox_alerts/zerofox_alert_processor.py:343"
+        - type: x-opencti-text
+          condition: "alert has darkweb_term"
+          built_at: ["src/zerofox_alerts/zerofox_alert_processor.py:361"]
+        - type: domain-name
+          condition: "metadata.occurrences[].term present"
+          built_at: ["src/zerofox_alerts/zerofox_alert_processor.py:379"]
+        - type: note
+          condition: "per log entry with action and timestamp"
+          built_at: ["src/zerofox_alerts/zerofox_alert_processor.py:404"]
+        - type: relationship
+          condition: "targets (victim), attributed-to (perpetrator), related-to (observables)"
+          built_at:
+            - "src/zerofox_alerts/zerofox_alert_processor.py:265"
+            - "src/zerofox_alerts/zerofox_alert_processor.py:300"
+            - "src/zerofox_alerts/zerofox_alert_processor.py:319"
+            - "src/zerofox_alerts/zerofox_alert_processor.py:350"
+            - "src/zerofox_alerts/zerofox_alert_processor.py:368"
+            - "src/zerofox_alerts/zerofox_alert_processor.py:386"
+    - id: 2
+      method: GET
+      url: "{ZEROFOX_ALERTS_API_BASE_URL}/1.0/alerts/{alert_id}/"
+      parameters: []
+      pagination: none
+      purpose: Retrieve one alert by id (defined, never called by the connector)
+      access_pattern: lookup_by_id
+      called_from: []
+      response:
+        format: json
+        description: |
+          A single alert dict (client_api.py:104-113). The code does not say whether
+          it is the bare alert or wrapped (e.g. {"alert": {...}}); the test
+          (tests/test_client_api.py:141-145) is the only caller.
+        schema: null
+        existing_model: "src/zerofox_alerts/models.py:53"
+      data_types: []
+
+data_types:
+  - type: incident
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: identity
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: threat-actor
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: url
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: x-opencti-text
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: note
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  All declared types are produced. Built but not declared in the manifest: the Text
+  observable from darkweb_term (zerofox_alert_processor.py:361), Notes from alert
+  logs (zerofox_alert_processor.py:404) and the relationships (targets,
+  attributed-to, related-to). The README mapping table (README.md:15-22) also omits
+  Text and Note. The manifest mentions "malware" alerts but no malware object is
+  built: the alert type "malware" is not even in INCIDENT_TYPE_MAP
+  (zerofox_alert_processor.py:47-54), so such incidents get no incident_type.
+  The author (OrganizationAuthor "ZeroFox") and TLP marking are re-emitted with each
+  alert (zerofox_alert_processor.py:203) and left out here.
+
+state:
+  stored: |
+    connectors_sdk ExternalImportConnectorState: {"last_run": "<ISO datetime>"}, set to
+    datetime.now(UTC) at the END of a successful run (connectors-sdk
+    external_import_connector.py:163-164), and read as min_timestamp at the start of
+    the next one (zerofox_alert_processor.py:418-423).
+  references:
+    - "src/zerofox_alerts/zerofox_alert_processor.py:420"
+    - "../../connectors-sdk/connectors_sdk/connectors/external_import/external_import_connector.py:163"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The listing is filtered server-side by min_timestamp and sorted by timestamp
+      ascending, so the timestamp of the last alert seen is a natural, monotonic
+      cursor. It is better than the current wall-clock last_run, which skips alerts
+      whose timestamp falls between the end of collection and the end of the run.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: id
+    next_cursor: |
+      Max "timestamp" of the alerts returned (sort asc, so the last one), or the
+      previous cursor when nothing came back. min_timestamp is likely inclusive, so
+      the boundary alert is re-listed: deduplicate on id at the boundary.
+  extract:
+    endpoints: []
+    description: |
+      The listing already returns full alert records: poll_new_ids can keep them in
+      memory keyed by id and extract returns the cached record. Alternatively,
+      extract can call endpoint 2 (GET /1.0/alerts/{id}/), at the cost of one request
+      per alert, once its response shape is confirmed.
+  native_data_model: |
+    ZerofoxAlert (src/zerofox_alerts/models.py:53) with ZerofoxEntity, ZerofoxPerpetrator,
+    ZerofoxMetadata (parsed from stringified JSON) and ZerofoxLog.
+  contract_gaps:
+    - The listing returns full records; calling endpoint 2 per id in extract would multiply requests, so a cache between poll_new_ids and extract is preferable.
+    - Filtering is on creation timestamp only; later changes of an alert (status, escalation, new logs, last_modified) are never re-imported.
+    - Pagination follows an opaque "next" URL; a run interrupted mid-listing has to restart from the timestamp cursor.
+
+documentation:
+  urls:
+    - url: "https://api.zerofox.com/1.0/docs/#operation--alerts--get"
+      found_in: "src/zerofox_alerts/client_api.py:18 and README.md:97"
+      reachable: false
+      access: login
+      is_api_documentation: true
+    - url: https://cloud.zerofox.com/alerts
+      found_in: "README.md:98"
+      reachable: not_checked
+      access: login
+      is_api_documentation: false
+    - url: https://www.zerofox.com
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    The API documentation returned HTTP 401 to an unauthenticated fetch; it seems to
+    require a ZeroFox login.
+
+open_questions:
+  - Is min_timestamp inclusive, and is it compared with the alert "timestamp" (creation) or another date? Can an alert appear in the API with a timestamp older than the last poll (late ingestion)?
+  - Does the API offer a last_modified filter (e.g. min_last_modified) to re-import updated alerts?
+  - Exact response shape of GET /1.0/alerts/{id}/ (bare alert or wrapped).
+  - "Bug: last_run is set to now() after the run (connectors-sdk external_import_connector.py:163), not to the max alert timestamp, so alerts timestamped between the end of the listing and the end of the run are skipped."
+  - "The \"malware\" alert type mentioned in the manifest is not mapped in INCIDENT_TYPE_MAP (zerofox_alert_processor.py:47-54): intended?"
+  - Any rate limit or quota on the ZeroFox API (none configured in the client)?

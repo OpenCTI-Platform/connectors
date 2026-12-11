@@ -1,0 +1,225 @@
+schema_version: 1
+connector:
+  name: threatmatch
+  path: external-import/threatmatch
+  data_source: ThreatMatch (SecAlliance) Developer Platform API
+datasource_hint: data-providers/external-import/threatmatch/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: profiles
+    main_artefact: bundle
+    stream_signal: "THREATMATCH_IMPORT_PROFILES enables profile listing and STIX fetch, src/threatmatch/connector.py:72"
+    enabled_by: THREATMATCH_IMPORT_PROFILES
+    extract_endpoints:
+      - method: GET
+        url: "{THREATMATCH_URL}/api/profiles/all?mode=compact&date_since=..."
+        role: listing
+        ref: "src/threatmatch/client.py:115"
+      - method: GET
+        url: "{THREATMATCH_URL}/api/stix/profiles/{id}"
+        role: lookup_by_id
+        ref: "src/threatmatch/client.py:148"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence:
+      - "Profiles are intelligence profiles that plausibly get revised, but neither the code nor public docs say so"
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/threatmatch/connector.py:80"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: unknown
+          ref: "src/threatmatch/connector.py:73"
+      filter_complete: false
+      rationale: |
+        The ids-only listing (mode=compact) uses date_since (src/threatmatch/connector.py:73),
+        but the code and docs do not say whether it filters on creation or update date.
+        Treated as created on records of unknown mutability: not complete. Each profile is
+        fetched by id (src/threatmatch/connector.py:80): level 1.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/threatmatch/client.py:148"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: unknown
+          ref: "src/threatmatch/client.py:115"
+      filter_complete: false
+      confidence: low
+      rationale: |
+        The developer platform documentation is reachable by subscribers only, so it could
+        not be read. Available equals used. If date_since is an update date, level 3.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: unknown
+      max_lookback: unknown
+
+  - name: alerts
+    main_artefact: bundle
+    stream_signal: "THREATMATCH_IMPORT_ALERTS enables alert listing and STIX fetch, src/threatmatch/connector.py:84"
+    enabled_by: THREATMATCH_IMPORT_ALERTS
+    extract_endpoints:
+      - method: GET
+        url: "{THREATMATCH_URL}/api/alerts/all?mode=compact&date_since=..."
+        role: listing
+        ref: "src/threatmatch/client.py:122"
+      - method: GET
+        url: "{THREATMATCH_URL}/api/stix/alerts/{id}"
+        role: lookup_by_id
+        ref: "src/threatmatch/client.py:148"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence:
+      - "Nothing in the code or public docs tells whether alerts change after publication"
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/threatmatch/connector.py:92"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: unknown
+          ref: "src/threatmatch/connector.py:85"
+      filter_complete: false
+      rationale: |
+        Ids-only listing on date_since (src/threatmatch/connector.py:85), whose date meaning
+        is unknown: not complete. Lookup by id (src/threatmatch/connector.py:92): level 1.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/threatmatch/client.py:148"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: unknown
+          ref: "src/threatmatch/client.py:122"
+      filter_complete: false
+      confidence: low
+      rationale: |
+        API documentation is subscriber-only and could not be read. Available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: unknown
+      max_lookback: unknown
+
+  - name: iocs
+    main_artefact: indicator
+    stream_signal: "THREATMATCH_IMPORT_IOCS enables the TAXII indicator listing, src/threatmatch/connector.py:96"
+    enabled_by: THREATMATCH_IMPORT_IOCS
+    extract_endpoints:
+      - method: GET
+        url: "{THREATMATCH_URL}/api/taxii/objects?groupId=...&stixTypeName=indicator&modifiedAfter=..."
+        role: listing
+        ref: "src/threatmatch/client.py:135"
+    enrich_endpoints:
+      - method: GET
+        url: "{THREATMATCH_URL}/api/taxii/groups"
+        purpose: Find the id of the "All content" TAXII group
+        ref: "src/threatmatch/client.py:129"
+    record_mutability: mutable
+    mutability_evidence:
+      - "Indicators carry a modified field, used as the paging cursor at src/threatmatch/connector.py:55"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/threatmatch/connector.py:49"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        modifiedAfter returns full indicator objects changed after the date
+        (src/threatmatch/connector.py:49-57), on the update date: level 2. The connector has
+        no lookup by id and no ids-only listing.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/threatmatch/client.py:135"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: low
+      rationale: |
+        API documentation is subscriber-only and could not be read. Available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "unknown; the response carries a 'more' flag and the connector re-queries from the last modified (src/threatmatch/connector.py:51)"
+      max_lookback: unknown
+
+documentation:
+  - url: https://www.secalliance.com/threat-intelligence-portal
+    found_in: "__metadata__/connector_manifest.json:20"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 1
+  max_used_level: 2
+  streams_with_gap: []
+
+open_questions:
+  - Does date_since on /api/profiles/all and /api/alerts/all filter on the creation or the update date? If update, both streams are level 3.
+  - Are profiles and alerts revised after publication?
+  - Is /api/taxii/objects ordered by modified ascending, and how are items sharing the same modified handled at a page boundary?

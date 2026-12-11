@@ -1,0 +1,306 @@
+schema_version: 1
+connector:
+  name: usta
+  path: external-import/usta
+  data_source: PRODAFT USTA Threat Stream API v4
+datasource_hint: data-providers/external-import/usta/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: malicious_urls
+    main_artefact: indicator
+    stream_signal: "USTA_IMPORT_MALICIOUS_URLS enables its own listing and cursor malicious_urls_last_created, src/connector/connector.py:299-306"
+    enabled_by: USTA_IMPORT_MALICIOUS_URLS
+    extract_endpoints:
+      - method: GET
+        url: "{USTA_API_BASE_URL}/api/threat-stream/v4/security-intelligence/ioc/malicious-urls"
+        role: listing
+        ref: "src/usta_client/api_client.py:345"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence:
+      - "records carry valid_from, valid_until and created; no updated field read (src/connector/converter_to_stix.py:384-390); nothing says whether records change"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: true, filter_on: created, ref: "src/usta_client/api_client.py:345"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Listing with start filter and ordering=created (src/usta_client/api_client.py:345); cursor is the created
+        timestamp (src/connector/connector.py:270). Mutability unknown, graded as mutable: a created filter does
+        not count. No lookup by id in code.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: true, filter_on: created, ref: "src/usta_client/api_client.py:345"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public API documentation found or linked by the connector; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "size 1-500 per page, next link pagination (src/connector/settings.py:75-80)"
+      max_lookback: "unknown"
+
+  - name: phishing_sites
+    main_artefact: indicator
+    stream_signal: "USTA_IMPORT_PHISHING_SITES enables its own listing and cursor phishing_sites_last_created, src/connector/connector.py:308-315"
+    enabled_by: USTA_IMPORT_PHISHING_SITES
+    extract_endpoints:
+      - method: GET
+        url: "{USTA_API_BASE_URL}/api/threat-stream/v4/security-intelligence/ioc/phishing-sites"
+        role: listing
+        ref: "src/usta_client/api_client.py:363"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence:
+      - "records carry created only (src/connector/converter_to_stix.py:539-542); nothing says whether records change"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: true, filter_on: created, ref: "src/usta_client/api_client.py:363"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Listing filtered by start on created (src/usta_client/api_client.py:363); mutability unknown so the filter
+        does not count. No lookup by id.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: true, filter_on: created, ref: "src/usta_client/api_client.py:363"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public API documentation found; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "size 1-500 per page, next link pagination (src/connector/settings.py:75-80)"
+      max_lookback: "unknown"
+
+  - name: malware_hashes
+    main_artefact: indicator
+    stream_signal: "USTA_IMPORT_MALWARE_HASHES enables its own listing and cursor malware_hashes_last_created, src/connector/connector.py:317-324"
+    enabled_by: USTA_IMPORT_MALWARE_HASHES
+    extract_endpoints:
+      - method: GET
+        url: "{USTA_API_BASE_URL}/api/threat-stream/v4/security-intelligence/ioc/malware-hashes"
+        role: listing
+        ref: "src/usta_client/api_client.py:379"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence:
+      - "records carry valid_from, valid_until and created (src/connector/converter_to_stix.py:635-641); nothing says whether records change"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: true, filter_on: created, ref: "src/usta_client/api_client.py:379"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Listing filtered by start on created (src/usta_client/api_client.py:379); mutability unknown so the filter
+        does not count. No lookup by id.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: true, filter_on: created, ref: "src/usta_client/api_client.py:379"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public API documentation found; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "size 1-500 per page, next link pagination (src/connector/settings.py:75-80)"
+      max_lookback: "unknown"
+
+  - name: compromised_credentials
+    main_artefact: incident
+    stream_signal: "USTA_IMPORT_COMPROMISED_CREDENTIALS enables its own listing and cursor compromised_creds_last_created, src/connector/connector.py:326-335"
+    enabled_by: USTA_IMPORT_COMPROMISED_CREDENTIALS
+    extract_endpoints:
+      - method: GET
+        url: "{USTA_API_BASE_URL}/api/threat-stream/v4/security-intelligence/account-takeover-prevention/compromised-credentials-tickets"
+        role: listing
+        ref: "src/usta_client/api_client.py:402-406"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "ticket payload carries a status field (e.g. open), see data-providers/external-import/usta/datasource.yml endpoint 4 schema; status changes imply updates"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: true, filter_on: created, ref: "src/usta_client/api_client.py:402-406"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Listing filtered by start on created (src/usta_client/api_client.py:402-406) over tickets with a status:
+        not complete. No lookup by id.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: true, filter_on: created, ref: "src/usta_client/api_client.py:402-406"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public API documentation found; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "size 1-500 per page, next link pagination (src/connector/settings.py:75-80)"
+      max_lookback: "unknown"
+
+  - name: credit_cards
+    main_artefact: incident
+    stream_signal: "USTA_IMPORT_CREDIT_CARDS enables its own listing and cursor credit_cards_last_created, src/connector/connector.py:337-344"
+    enabled_by: USTA_IMPORT_CREDIT_CARDS
+    extract_endpoints:
+      - method: GET
+        url: "{USTA_API_BASE_URL}/api/threat-stream/v4/fraud-intelligence/credit-card-tickets"
+        role: listing
+        ref: "src/usta_client/api_client.py:422"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "ticket payload carries a status field, read at src/connector/converter_to_stix.py:1038-1045"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: true, filter_on: created, ref: "src/usta_client/api_client.py:422"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Listing filtered by start on created over tickets with a status (src/usta_client/api_client.py:422):
+        not complete. No lookup by id.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: true, filter_on: created, ref: "src/usta_client/api_client.py:422"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public API documentation found; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "size 1-500 per page, next link pagination (src/connector/settings.py:75-80)"
+      max_lookback: "unknown"
+
+  - name: deep_sight
+    main_artefact: report
+    stream_signal: "USTA_IMPORT_DEEP_SIGHT_TICKETS enables its own listing and cursor deep_sight_last_created, src/connector/connector.py:363"
+    enabled_by: USTA_IMPORT_DEEP_SIGHT_TICKETS
+    extract_endpoints:
+      - method: GET
+        url: "{USTA_API_BASE_URL}/api/threat-stream/v4/deep-sight-tickets"
+        role: listing
+        ref: "src/usta_client/api_client.py:438-440"
+    enrich_endpoints:
+      - method: GET
+        url: "{content.report} (pre-signed PDF URL)"
+        purpose: PDF attached to the Deep Sight ticket
+        ref: "src/connector/connector.py:381-386"
+    record_mutability: mutable
+    mutability_evidence:
+      - "ticket payload carries a status field, read at src/connector/converter_to_stix.py:1176-1192"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: true, filter_on: created, ref: "src/usta_client/api_client.py:438-440"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Listing filtered by start on created over tickets with a status (src/usta_client/api_client.py:438-440):
+        not complete. No lookup by id.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: true, filter_on: created, ref: "src/usta_client/api_client.py:438-440"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public API documentation found; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "size 1-500 per page, next link pagination (src/connector/settings.py:75-80)"
+      max_lookback: "unknown"
+
+documentation:
+  - url: https://usta.prodaft.com
+    found_in: "README.md:3"
+    reachable: not_checked
+    access: unknown
+    is_api_documentation: false
+  - url: https://prodaft.com
+    found_in: "README.md:3"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Is there public API documentation for USTA Threat Stream v4 (an updated-date filter, a per-ticket or per-IOC lookup by id)?
+  - Do IOC records (urls, phishing sites, hashes) ever change after publication?
+  - Is the start filter inclusive, and is ordering=created ascending?

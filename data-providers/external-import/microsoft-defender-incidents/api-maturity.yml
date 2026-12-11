@@ -1,0 +1,113 @@
+schema_version: 1
+connector:
+  name: microsoft-defender-incidents
+  path: external-import/microsoft-defender-incidents
+  data_source: Microsoft Defender XDR incidents (Microsoft Graph Security API)
+datasource_hint: data-providers/external-import/microsoft-defender-incidents/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: incident
+    main_artefact: x-opencti-case-incident
+    stream_signal: "Single feed: GET security/incidents listing with alerts expanded, src/connector/client_api.py:69-114"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{MICROSOFT_DEFENDER_INCIDENTS_API_BASE_URL}{MICROSOFT_DEFENDER_INCIDENTS_INCIDENT_PATH}?$expand=alerts&$filter=lastUpdateDateTime gt <state>"
+        role: listing
+        ref: "src/connector/client_api.py:83-86,106"
+      - method: GET
+        url: "{MICROSOFT_DEFENDER_INCIDENTS_API_BASE_URL}{MICROSOFT_DEFENDER_INCIDENTS_INCIDENT_PATH}/{incident_id}?$expand=alerts"
+        role: lookup_by_id
+        ref: "src/connector/client_api.py:162"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload carries lastUpdateDateTime, status, classification, assignedTo, read at src/connector/connector.py:492-494 (sorted on lastUpdateDateTime)"
+      - "reconcile pass re-reads incidents by id to follow status changes, src/connector/connector.py:361-410"
+      - "https://learn.microsoft.com/en-us/graph/api/security-list-incidents?view=graph-rest-1.0 (lastUpdateDateTime, lastModifiedBy)"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/connector/client_api.py:162"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/connector/client_api.py:83-86"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        Incidents are listed with $filter=lastUpdateDateTime gt <state> and
+        $expand=alerts (src/connector/client_api.py:83-86), returning full
+        incidents. The filter is on the update date of mutable records, so it
+        is complete (the lower bound on the first run is the configurable
+        MICROSOFT_DEFENDER_INCIDENTS_IMPORT_START_DATE, applied on the update
+        date). The listing returns full records, not ids only: level 2. The
+        by-id read (src/connector/client_api.py:162) only serves the reconcile
+        pass for ids coming from OpenCTI.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://learn.microsoft.com/en-us/graph/api/security-incident-get?view=graph-rest-1.0"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "https://learn.microsoft.com/en-us/graph/api/security-list-incidents?view=graph-rest-1.0"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: "https://learn.microsoft.com/en-us/graph/api/security-list-incidents?view=graph-rest-1.0"
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        The list incidents page supports $filter on lastUpdateDateTime plus
+        $count, $skip, $top, $expand; $select is not listed, so an ids-only
+        listing is not documented. The get-incident page was not fetched
+        (documentation budget), the by-id lookup is taken from the connector
+        code that already calls it.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: unknown
+      max_lookback: "Limited to the tenant retention policy, https://learn.microsoft.com/en-us/graph/api/security-list-incidents?view=graph-rest-1.0"
+
+documentation:
+  - url: https://learn.microsoft.com/en-us/graph/security-authorization
+    found_in: "README.md:47"
+    reachable: not_checked
+    access: public
+    is_api_documentation: true
+  - url: https://learn.microsoft.com/en-us/azure/architecture/example-scenario/data/defender-threat-intelligence#import-threat-indicators-with-the-platforms-data-connector
+    found_in: "README.md:51"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://learn.microsoft.com/en-us/graph/api/security-list-incidents?view=graph-rest-1.0
+    found_in: "vendor developer pages"
+    reachable: true
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: []
+
+open_questions:
+  - Does the incidents listing accept $select=id (ids-only listing)? The list page does not list $select among supported parameters.
+  - What is the maximum page size ($top) of the incidents listing, and is nextLink paging stable when incidents are updated during the listing?
+  - Does the lastUpdateDateTime filter also move when only an alert of the incident changes?

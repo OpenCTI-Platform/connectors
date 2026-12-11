@@ -1,0 +1,355 @@
+schema_version: 4
+connector:
+  name: bambenek
+  path: external-import/bambenek
+  data_source: Bambenek Consulting threat feeds (faf.bambenekconsulting.com)
+  provider_class: BambenekStixDataProvider
+  summary: >-
+    Downloads the configured Bambenek C&C feeds (DGA domains, C&C domains, C&C IPs, regular and
+    high-confidence variants) as CSV-like text files behind HTTP basic auth, and imports each line as
+    a domain-name or IP observable, an indicator and a based-on relationship.
+
+manifest:
+  title: Bambenek Consulting
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Infrastructure & Attack Surface Visibility]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: indicators of compromise (IOCs) / high-confidence C2 indicators
+    - type: domain-name
+      as_stated: C&C domain IOCs, DGA domains, C&Cs domain names
+    - type: ipv4-addr
+      as_stated: C&C IP IOCs, C&Cs IP Addresses
+    - type: ipv6-addr
+      as_stated: C&C IP IOCs, C&Cs IP Addresses (IP version not stated)
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    Every configured file is re-downloaded in full at every run (CONNECTOR_DURATION_PERIOD,
+    default PT1H, src/bambenek_connector/config_variables.py:42-48; src/bambenek_connector/connector.py:40-51).
+    The code does not use ETag / Last-Modified or any version field, and does not hash the content:
+    the whole content is re-sent to OpenCTI at every run. The README says the feeds are updated
+    hourly at most (README.md:227) and the code comment says the sinkhole feed is updated daily
+    (src/bambenek_connector/client.py:28). Payload size unknown. Each line carries a fetch_date,
+    which could serve as a client-side change marker.
+  rationale: |
+    Each collection maps to a fixed file path under a fixed base URL (src/bambenek_connector/client.py:17-29),
+    downloaded whole with no query parameters (client.py:36-38); comment lines are dropped
+    client-side (client.py:41-45). No server-side "since" filter and no per-item endpoint.
+
+client:
+  library: requests
+  library_version: "unknown (not pinned; only pycti==7.261127.0 in src/requirements.txt:1)"
+  wrapper: "src/bambenek_connector/client.py:4"
+  retries: none
+  timeouts: "none: session.get without timeout (src/bambenek_connector/client.py:38)"
+  rate_limiting: none
+  proxy: none (only the requests environment variables, nothing in code)
+  ssl_verification: "default requests verification, not configurable (src/bambenek_connector/client.py:19, client.py:38)"
+  references:
+    - "src/bambenek_connector/client.py:17-19"
+    - "src/bambenek_connector/client.py:38-39"
+
+authentication:
+  mechanism: basic
+  details: "HTTP basic auth with the (username, password) tuple passed to every GET (src/bambenek_connector/client.py:18, client.py:38)"
+  secret_settings: [BAMBENEK_USERNAME, BAMBENEK_PASSWORD]
+  references:
+    - "src/bambenek_connector/client.py:18"
+    - "src/bambenek_connector/config_variables.py:50-62"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: false
+  free_tier: null
+  paid_offer: "Bambenek Consulting threat feeds subscription (free trial on request, pricing not public)"
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link "https://bambeneklabs.com/threat-feeds/"'
+      reference: "__metadata__/connector_manifest.json:13, __metadata__/connector_manifest.json:20"
+    - source: readme
+      statement: Requires a "Bambenek Consulting account with feed access"
+      reference: "README.md:45"
+    - source: settings
+      statement: BAMBENEK_USERNAME and BAMBENEK_PASSWORD are required (HTTP basic auth)
+      reference: "src/bambenek_connector/config_variables.py:50-62"
+    - source: vendor_page
+      statement: 'The threat feeds page offers no public pricing or free tier, only "Contact us for a free trial today!"; terms and conditions not detailed there'
+      reference: "https://bambeneklabs.com/threat-feeds/"
+  pricing_url: "https://bambeneklabs.com/threat-feeds/"
+  terms_url: null
+  rationale: |
+    Manifest (Commercial with a subscription link), README (account with feed access), settings
+    (mandatory credentials) and the vendor page (contact sales, free trial only) agree that the
+    feeds are a paid offer. No free tier is described.
+
+settings:
+  - name: BAMBENEK_USERNAME
+    default: null (required, secret)
+    purpose: Basic auth user
+    reference: "src/bambenek_connector/config_variables.py:50-55"
+  - name: BAMBENEK_PASSWORD
+    default: null (required, secret)
+    purpose: Basic auth password
+    reference: "src/bambenek_connector/config_variables.py:57-62"
+  - name: BAMBENEK_COLLECTIONS
+    default: c2_dga,c2_dga_high_conf,c2_domain,c2_domain_highconf,c2_ip,c2_ip_highconf
+    purpose: Collections (files) to download; values outside SUPPORTED_COLLECTIONS are silently dropped
+    reference: "src/bambenek_connector/config_variables.py:64-80"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between two runs
+    reference: "src/bambenek_connector/config_variables.py:42-48"
+
+endpoints:
+  count: 6
+  list:
+    - id: 1
+      method: GET
+      url: "https://faf.bambenekconsulting.com/feeds/dga/dga-feed.csv"
+      parameters: []
+      pagination: none
+      purpose: "Collection c2_dga: DGA domains from -2 to +3 days"
+      access_pattern: flat_file
+      called_from: ["src/bambenek_connector/client.py:21", "src/bambenek_connector/client.py:38"]
+      response:
+        format: csv
+        description: |
+          Text with leading "#" comment lines; data lines parsed as CSV with fieldnames
+          domain, tag, fetch_date, ref_url (converter_to_stix.py:152-153). Read: domain, tag
+          (prefix "Domain used by " removed), fetch_date. ref_url is ignored.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: domain-name
+          condition: null
+          built_at: ["src/bambenek_connector/converter_to_stix.py:164-172"]
+        - type: indicator
+          condition: null
+          built_at: ["src/bambenek_connector/converter_to_stix.py:173-181", "src/bambenek_connector/converter_to_stix.py:68-86"]
+        - type: relationship
+          condition: "based-on indicator -> observable"
+          built_at: ["src/bambenek_connector/converter_to_stix.py:183-185", "src/bambenek_connector/converter_to_stix.py:135-145"]
+    - id: 2
+      method: GET
+      url: "https://faf.bambenekconsulting.com/feeds/dga/dga-feed-high.csv"
+      parameters: []
+      pagination: none
+      purpose: "Collection c2_dga_high_conf: high-confidence DGA domains"
+      access_pattern: flat_file
+      called_from: ["src/bambenek_connector/client.py:22", "src/bambenek_connector/client.py:38"]
+      response:
+        format: csv
+        description: Same layout as endpoint 1 (domain, tag, fetch_date, ref_url).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: domain-name
+          condition: null
+          built_at: ["src/bambenek_connector/converter_to_stix.py:164-172"]
+        - type: indicator
+          condition: null
+          built_at: ["src/bambenek_connector/converter_to_stix.py:173-181"]
+        - type: relationship
+          condition: based-on
+          built_at: ["src/bambenek_connector/converter_to_stix.py:183-185"]
+    - id: 3
+      method: GET
+      url: "https://faf.bambenekconsulting.com/feeds/dga/c2-dommasterlist.txt"
+      parameters: []
+      pagination: none
+      purpose: "Collection c2_domain: active, non-sinkholed C&C domains"
+      access_pattern: flat_file
+      called_from: ["src/bambenek_connector/client.py:23", "src/bambenek_connector/client.py:38"]
+      response:
+        format: csv
+        description: Text file parsed with the same domain CSV schema as endpoint 1 (domain, tag, fetch_date, ref_url).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: domain-name
+          condition: null
+          built_at: ["src/bambenek_connector/converter_to_stix.py:164-172"]
+        - type: indicator
+          condition: null
+          built_at: ["src/bambenek_connector/converter_to_stix.py:173-181"]
+        - type: relationship
+          condition: based-on
+          built_at: ["src/bambenek_connector/converter_to_stix.py:183-185"]
+    - id: 4
+      method: GET
+      url: "https://faf.bambenekconsulting.com/feeds/dga/c2-dommasterlist-high.txt"
+      parameters: []
+      pagination: none
+      purpose: "Collection c2_domain_highconf: high-confidence C&C domains"
+      access_pattern: flat_file
+      called_from: ["src/bambenek_connector/client.py:24", "src/bambenek_connector/client.py:38"]
+      response:
+        format: csv
+        description: Same domain CSV schema as endpoint 1.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: domain-name
+          condition: null
+          built_at: ["src/bambenek_connector/converter_to_stix.py:164-172"]
+        - type: indicator
+          condition: null
+          built_at: ["src/bambenek_connector/converter_to_stix.py:173-181"]
+        - type: relationship
+          condition: based-on
+          built_at: ["src/bambenek_connector/converter_to_stix.py:183-185"]
+    - id: 5
+      method: GET
+      url: "https://faf.bambenekconsulting.com/feeds/dga/c2-ipmasterlist.txt"
+      parameters: []
+      pagination: none
+      purpose: "Collection c2_ip: active, non-sinkholed C&C IP addresses"
+      access_pattern: flat_file
+      called_from: ["src/bambenek_connector/client.py:25", "src/bambenek_connector/client.py:38"]
+      response:
+        format: csv
+        description: |
+          Text with "#" comment lines; data lines parsed as CSV with fieldnames ip, tag,
+          fetch_date, ref_url (converter_to_stix.py:198-199). Read: ip, tag (prefix "IP used by "
+          removed), fetch_date.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: ipv4-addr
+          condition: IPv4 value
+          built_at: ["src/bambenek_connector/converter_to_stix.py:113-116"]
+        - type: ipv6-addr
+          condition: IPv6 value
+          built_at: ["src/bambenek_connector/converter_to_stix.py:117-119"]
+        - type: indicator
+          condition: null
+          built_at: ["src/bambenek_connector/converter_to_stix.py:216-224"]
+        - type: relationship
+          condition: based-on
+          built_at: ["src/bambenek_connector/converter_to_stix.py:226-228"]
+    - id: 6
+      method: GET
+      url: "https://faf.bambenekconsulting.com/feeds/dga/c2-ipmasterlist-high.txt"
+      parameters: []
+      pagination: none
+      purpose: "Collection c2_ip_highconf: high-confidence C&C IP addresses"
+      access_pattern: flat_file
+      called_from: ["src/bambenek_connector/client.py:26", "src/bambenek_connector/client.py:38"]
+      response:
+        format: csv
+        description: Same IP CSV schema as endpoint 5.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: ipv4-addr
+          condition: IPv4 value
+          built_at: ["src/bambenek_connector/converter_to_stix.py:113-116"]
+        - type: ipv6-addr
+          condition: IPv6 value
+          built_at: ["src/bambenek_connector/converter_to_stix.py:117-119"]
+        - type: indicator
+          condition: null
+          built_at: ["src/bambenek_connector/converter_to_stix.py:216-224"]
+        - type: relationship
+          condition: based-on
+          built_at: ["src/bambenek_connector/converter_to_stix.py:226-228"]
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1, 2, 3, 4, 5, 6]
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [1, 2, 3, 4]
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [5, 6]
+  - type: ipv6-addr
+    declared: true
+    produced: true
+    endpoints: [5, 6]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1, 2, 3, 4, 5, 6]
+data_types_notes: |
+  The manifest declares domain and IP IOCs; the based-on relationships between indicator and
+  observable are built but not declared. The client also defines two more files,
+  c2_masterlist (dga/c2-masterlist.txt) and sinkhole (sinkhole/latest.csv)
+  (src/bambenek_connector/client.py:27-28), listed as possible values in src/config.yml.sample:26-27,
+  but they are absent from SUPPORTED_COLLECTIONS (src/bambenek_connector/utils.py:1-8) and have no
+  converter (converter_to_stix.py:30-39): they are silently filtered out and never fetched.
+  config.yml.sample:9 declares scope "url", but no url object is built.
+
+state:
+  stored: 'last_run: ISO 8601 datetime string of the run start, e.g. {"last_run": "2026-12-03T10:00:00+00:00"}; only logged, never used to filter'
+  references:
+    - "src/bambenek_connector/connector.py:68-76"
+    - "src/bambenek_connector/connector.py:114-121"
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, str] (collection -> hash of the last downloaded content), or the set of (collection, value, fetch_date) already seen"
+    rationale: |
+      The files carry no server-side change marker used by the code and have no "since" filter.
+      A content hash per collection avoids re-sending unchanged files; a set of seen values per
+      collection would yield only new lines, at the cost of a large cursor. The current state
+      (last_run) is not usable as a filter.
+  poll_new_ids:
+    endpoints: [1, 2, 3, 4, 5, 6]
+    id_field: "collection + value (domain or ip column), e.g. c2_ip:1.2.3.4"
+    next_cursor: |
+      Hash (or seen-set) computed from the files downloaded during the poll.
+  extract:
+    endpoints: []
+    description: |
+      No per-item endpoint. The line of one id is only available in the downloaded file, so
+      extract returns the row cached by poll_new_ids (or the whole collection file is treated as
+      one id).
+  native_data_model: |
+    BambenekDomainEntry(collection, domain, tag, fetch_date, ref_url) and
+    BambenekIpEntry(collection, ip, tag, fetch_date, ref_url).
+  contract_gaps:
+    - Bulk files re-downloaded in full every run; no lookup by id, extract must serve rows cached during poll_new_ids.
+    - No server-side change detection used (no ETag / Last-Modified handling), so change detection is client-side only.
+    - The same value can appear in a regular and a high-confidence collection; ids must include the collection or the rows must be merged.
+
+documentation:
+  urls:
+    - url: "https://faf.bambenekconsulting.com/feeds/"
+      found_in: "README.md:228"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+    - url: "https://bambeneklabs.com/threat-feeds/"
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    The README presents https://faf.bambenekconsulting.com/feeds/ as the feed documentation, but it
+    is the base URL of the endpoints (client.py:17), so it was not fetched. The bambeneklabs.com page
+    is a commercial presentation of the feeds, not a format specification.
+
+open_questions:
+  - "Bug: ipaddress.ip_address raises ValueError (not AddressValueError) for a malformed value, so the except at src/bambenek_connector/converter_to_stix.py:120 does not catch it and one bad IP line aborts the whole run (caught only at connector.py:134, with no bundle sent and no state saved)."
+  - "Bug: the 'domain'/'ip' not in entity.keys() checks (converter_to_stix.py:156, converter_to_stix.py:202) are always false with DictReader fieldnames, and entity.get('fetch_date', default) returns None instead of the default when the column is missing (converter_to_stix.py:178-180, 221-223): a short line raises a TypeError/parse error that aborts the run."
+  - "No timeout on the download (client.py:38): a stalled server blocks the connector."
+  - "Response decoded as ASCII (client.py:40): any non-ASCII byte aborts the run."
+  - Should c2_masterlist and sinkhole be supported or removed from client.py and config.yml.sample?
+  - Does the server send ETag / Last-Modified headers allowing conditional downloads? What is the size of each file?
+  - Terms of use of the Bambenek data (redistribution, attribution) are not stated in the connector nor on the threat feeds page.

@@ -1,0 +1,287 @@
+schema_version: 4
+connector:
+  name: ctm360-cyna-feed
+  path: external-import/ctm360-cyna-feed
+  data_source: CTM360 CYNA (Cyber News & Alerts, cyna.ctm360.com)
+  provider_class: Ctm360CynaFeedStixDataProvider
+  summary: >-
+    Reads the CTM360 CYNA cyber news feed page by page (searchAfter cursor
+    token) and imports each news item published since the last run as a STIX
+    Report, with a Vulnerability and a related-to relationship for every CVE id
+    found by regex in its title and description.
+
+manifest:
+  title: CTM360 CYNA Connector
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: report
+      as_stated: "cyber news, threat actor claims, ... CTM360 advisories as STIX Reports"
+    - type: vulnerability
+      as_stated: "CVE vulnerability mentions ... as STIX ... Vulnerabilities"
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    Every CONNECTOR_DURATION_PERIOD (default 24 h, src/connector/settings.py:23-27,
+    src/connector/connector.py:29,63) the connector walks the whole news listing
+    again from its first page, following nextSearchAfter until hasMore is false
+    or CTM360_CYNA_MAX_PAGES is reached (src/ctm360_cyna_client/api_client.py:215-272),
+    i.e. at most CTM360_CYNA_PAGE_SIZE x CTM360_CYNA_MAX_PAGES = 25 x 100 = 2500
+    items per run with the defaults. No ETag, Last-Modified or version check;
+    novelty is found on the client side by comparing metadata.published_date with
+    last_run (src/connector/connector.py:100-121, src/connector/utils.py:104-132).
+    The feed size is unknown (the ping logs total.value, src/ctm360_cyna_client/api_client.py:184).
+  rationale: |
+    GET /api/v1/news is a paged JSON API (searchAfter cursor token,
+    src/ctm360_cyna_client/api_client.py:187-213), but the connector never sends a
+    date filter and never persists the pagination token: each run re-reads the
+    feed from the start, and what is new is decided on the client side
+    (src/connector/connector.py:90-121). The code itself states that the API
+    "does not support date-range query parameters" (src/connector/utils.py:107-108).
+    This behaves as a rolling window re-downloaded in full, hence flat_file
+    rather than incremental_listing. No endpoint returns one news item by id.
+
+client:
+  library: requests
+  library_version: "2.33.0 (src/requirements.txt:4)"
+  wrapper: "src/ctm360_cyna_client/api_client.py:17"
+  retries: |
+    Up to 3 attempts (src/ctm360_cyna_client/api_client.py:35,101) with linear
+    backoff 5 s x attempt on HTTP 5xx, connection errors and timeouts
+    (src/ctm360_cyna_client/api_client.py:130-166); HTTP 429 consumes one of the
+    3 attempts (src/ctm360_cyna_client/api_client.py:115-125).
+  timeouts: "60 s per request, src/ctm360_cyna_client/api_client.py:112"
+  rate_limiting: |
+    Reactive only: on HTTP 429 sleeps for Retry-After (seconds or HTTP-date),
+    clamped to 300 s, else the linear backoff
+    (src/ctm360_cyna_client/api_client.py:41,43-78,115-125).
+  proxy: "none (requests honours the standard HTTP(S)_PROXY environment variables, nothing configured in code)"
+  ssl_verification: "always on, hard-coded, src/ctm360_cyna_client/api_client.py:34"
+  references:
+    - "src/ctm360_cyna_client/api_client.py:32-33"
+    - "src/ctm360_cyna_client/api_client.py:112"
+
+authentication:
+  mechanism: api_key_header
+  details: "Header `api-key: <CTM360_CYNA_API_KEY>` set on the requests session (src/ctm360_cyna_client/api_client.py:33)."
+  secret_settings: [CTM360_CYNA_API_KEY]
+  references:
+    - "src/ctm360_cyna_client/api_client.py:33"
+    - "src/connector/settings.py:35"
+    - "src/connector/connector.py:26"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: CTM360 CYNA API key obtained from CTM360; plan and price not stated
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: manifest
+      statement: "subscription_link is null"
+      reference: "__metadata__/connector_manifest.json:20"
+    - source: readme
+      statement: "A valid CTM360 CYNA API key is required. Contact CTM360 to obtain one."
+      reference: "README.md:74"
+    - source: settings
+      statement: "CTM360_CYNA_API_KEY is mandatory (no default)"
+      reference: "src/connector/settings.py:35"
+    - source: code
+      statement: "Every Report, Vulnerability and Relationship is marked TLP:WHITE"
+      reference: "src/connector/converter_to_stix.py:176,193,209"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest declares a Commercial license and the README says the API key
+    must be obtained by contacting CTM360, with no mention of a free tier or
+    self-service registration. The content itself is aggregated public news,
+    and the connector marks everything TLP:WHITE, but access to the API is a
+    vendor-granted key: subscription, medium confidence since no vendor pricing
+    or terms page is linked.
+
+settings:
+  - name: CTM360_CYNA_API_BASE_URL
+    default: https://cyna.ctm360.com
+    purpose: Base URL of the CYNA API
+    reference: "src/connector/settings.py:31-34"
+  - name: CTM360_CYNA_API_KEY
+    default: null
+    purpose: API key sent in the api-key header (secret)
+    reference: "src/connector/settings.py:35"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT24H
+    purpose: Wait between two import cycles (time.sleep in the run loop)
+    reference: "src/connector/settings.py:23-27, src/connector/connector.py:29,63"
+  - name: CTM360_CYNA_IMPORT_INTERVAL
+    default: null
+    purpose: Deprecated, migrated to CONNECTOR_DURATION_PERIOD (seconds)
+    reference: "src/connector/settings.py:36-43"
+  - name: CTM360_CYNA_PAGE_SIZE
+    default: 25
+    purpose: size query parameter (items per page)
+    reference: "src/connector/settings.py:44-48, src/connector/connector.py:30,91"
+  - name: CTM360_CYNA_MAX_PAGES
+    default: 100
+    purpose: Maximum number of pages read per cycle (safety cap)
+    reference: "src/connector/settings.py:49-53, src/connector/connector.py:31,92"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: GET
+      url: "{CTM360_CYNA_API_BASE_URL}/api/v1/news"
+      parameters:
+        - "size={CTM360_CYNA_PAGE_SIZE}"
+        - "searchAfter=<nextSearchAfter of the previous page> (absent on the first page)"
+      pagination: cursor_token
+      purpose: Read the news feed, page by page, from the start, up to CTM360_CYNA_MAX_PAGES pages
+      access_pattern: flat_file
+      called_from:
+        - "src/ctm360_cyna_client/api_client.py:187-213"
+        - "src/ctm360_cyna_client/api_client.py:242"
+        - "src/connector/connector.py:90-93"
+      response:
+        format: json
+        description: |
+          Envelope with success (checked, an error is raised when false,
+          src/ctm360_cyna_client/api_client.py:207-211), message, statusCode,
+          total.value, data (array of news items), hasMore and nextSearchAfter
+          (src/ctm360_cyna_client/api_client.py:243,259-260). Fields read per item:
+          _id (top level), metadata.title, metadata.description, metadata.link,
+          metadata.published_date (src/connector/converter_to_stix.py:106-113).
+          Items without published_date are skipped
+          (src/connector/converter_to_stix.py:119-128).
+        schema: |
+          {"success": true, "message": "str", "statusCode": 200,
+           "total": {"value": 0},
+           "hasMore": true, "nextSearchAfter": "opaque token",
+           "data": [{"_id": "str",
+                     "metadata": {"title": "str", "description": "str",
+                                  "link": "url", "published_date": "ISO | YYYY-MM-DD HH:MM:SS | epoch"}}]}
+        existing_model: null
+      data_types:
+        - type: report
+          condition: item has a published_date
+          built_at: ["src/connector/converter_to_stix.py:197"]
+        - type: vulnerability
+          condition: a CVE-YYYY-NNNN id is found in title or description (src/connector/utils.py:78-101)
+          built_at: ["src/connector/converter_to_stix.py:164"]
+        - type: relationship
+          condition: "report related-to vulnerability, one per CVE found"
+          built_at: ["src/connector/converter_to_stix.py:187"]
+    - id: 2
+      method: GET
+      url: "{CTM360_CYNA_API_BASE_URL}/api/v1/news"
+      parameters: ["size=1"]
+      pagination: none
+      purpose: Connectivity / API key check at start-up (the connector exits on failure)
+      access_pattern: auxiliary
+      called_from:
+        - "src/ctm360_cyna_client/api_client.py:170-185"
+        - "src/connector/connector.py:37"
+      response:
+        format: json
+        description: Only success, message, statusCode and total.value are read.
+        schema: null
+        existing_model: null
+      data_types: []
+
+data_types:
+  - type: report
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: vulnerability
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  The manifest's types (Reports and Vulnerabilities,
+  __metadata__/connector_manifest.json:4-5) match the code. Relationships
+  (report related-to vulnerability, src/connector/converter_to_stix.py:187) are
+  built but not named in the manifest (the README lists them, README.md:57).
+  "Threat actor claims" and "advisories" are not separate objects: they become
+  Reports with the "threat-actor" / "advisory" labels from keyword matching
+  (src/connector/converter_to_stix.py:219-253); no threat-actor object is built.
+  The TLP:WHITE marking definition is appended to the bundle
+  (src/connector/converter_to_stix.py:78-79) and the author identity
+  (src/connector/converter_to_stix.py:19-24) are excluded.
+
+state:
+  stored: |
+    {"last_run": "2026-01-01T00:00:00Z"}: start time of the last successful
+    cycle (%Y-%m-%dT%H:%M:%SZ), used as a client-side cutoff on
+    metadata.published_date. The searchAfter token is not stored.
+  references:
+    - "src/connector/connector.py:71-73"
+    - "src/connector/connector.py:149"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The only server-side position is the searchAfter token, valid within one
+      walk of the feed; whether it stays valid and whether the feed is sorted
+      newest first is unknown. The connector's notion of "new" is
+      published_date > last_run (src/connector/connector.py:100-121), so a
+      datetime cursor (the highest published_date seen, rather than the run
+      start time) keeps the current semantics. If the API turns out to sort
+      oldest first with a stable token, an opaque searchAfter token becomes the
+      better cursor.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: "_id (top level of each item; fallback uuid5 of title|published, src/connector/converter_to_stix.py:135-138)"
+    next_cursor: |
+      Highest metadata.published_date among the items returned (today: the
+      run start time, src/connector/connector.py:73,149).
+  extract:
+    endpoints: []
+    description: |
+      No per-id endpoint exists in the code; extract returns the item cached
+      while paging in poll_new_ids (the listing already holds the full record).
+  native_data_model: |
+    CynaNewsItem(_id: str, metadata: CynaNewsMetadata(title: str,
+    description: str, link: str | None, published_date: str | int)).
+    No model exists in the code (plain dicts).
+  contract_gaps:
+    - No server-side "since" filter; every poll re-reads the feed from the first page, up to max_pages (src/ctm360_cyna_client/api_client.py:215-272).
+    - No lookup by id; extract can only serve data cached during the poll.
+    - CVE deduplication is done across the whole batch (src/connector/converter_to_stix.py:52-53,160-182); a per-id transform will emit the same vulnerability once per report, which is harmless (deterministic ids) but larger.
+
+documentation:
+  urls:
+    - url: https://cyna.ctm360.com
+      found_in: "README.md:4"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+  notes: |
+    The only URL is the platform / API base URL (also the default of
+    CTM360_CYNA_API_BASE_URL), so it was not fetched. No public API
+    documentation link is present in the connector. The NVD URL built for each
+    CVE (src/connector/converter_to_stix.py:173) is an external reference, not a
+    called endpoint.
+
+open_questions:
+  - Where is the CYNA API v1 documentation (sort order of /api/v1/news, date filter parameters, lifetime of the searchAfter token, a GET by _id)?
+  - "Bug: when published_date cannot be parsed, normalize_timestamp returns the current time (src/connector/utils.py:73-74), so the item passes the last_run filter on every run (src/connector/utils.py:120-129) and gets a new Report id each time (Report.generate_id on name + published, src/connector/converter_to_stix.py:130,150): duplicate Reports at every cycle."
+  - "Risk: if the feed is sorted oldest first, the cap of max_pages x page_size (2500 items by default) means the newest items are never reached once the feed grows beyond it; if it is newest first, a backlog larger than the cap is silently dropped."
+  - "last_run is the run start time and the filter is on published_date: items published before a run but indexed by CYNA after it are missed."
+  - Is there a trial or free access to the CYNA API, and what are the terms of use of the news items (they are marked TLP:WHITE by the connector)?

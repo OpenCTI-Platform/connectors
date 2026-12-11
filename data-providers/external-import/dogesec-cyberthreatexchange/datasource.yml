@@ -1,0 +1,281 @@
+schema_version: 4
+connector:
+  name: dogesec-cyberthreatexchange
+  path: external-import/dogesec-cyberthreatexchange
+  data_source: Cyber Threat Exchange by dogesec (api.cyberthreatexchange.com)
+  provider_class: DogesecCyberthreatexchangeStixDataProvider
+  summary: >-
+    Lists the feeds the team is subscribed to on the Cyber Threat Exchange
+    marketplace, then pages through the STIX objects added to each configured
+    feed since the last run and forwards them as is to OpenCTI.
+
+manifest:
+  title: Cyber Threat Exchange by dogesec
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: campaign
+      as_stated: "help security teams monitor relevant risks, campaigns, and threat actors"
+    - type: threat-actor
+      as_stated: "help security teams monitor relevant risks, campaigns, and threat actors"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    The data comes from GET v1/feeds/{feed_id}/objects/ (src/connector.py:59-64),
+    filtered on the server by `added_after` (src/connector.py:56-57) and paged
+    (src/connector.py:78-99), which returns full STIX objects: an
+    incremental_listing. The subscriptions listing (src/connector.py:43) only
+    gives the feeds to poll and their subscription status: auxiliary. No
+    endpoint returning one object, or one feed, by its id is visible in the code.
+
+client:
+  library: requests
+  library_version: "<=2.33.0 (requirements.txt:2)"
+  wrapper: null
+  retries: "none; a failure aborts the feed's work, which is marked in error (src/connector.py:130-144)"
+  timeouts: "none, session.get without timeout (src/connector.py:84)"
+  rate_limiting: none
+  proxy: "none in code (requests honours the HTTP(S)_PROXY environment variables)"
+  ssl_verification: "default (verified), not configurable"
+  references:
+    - "src/connector.py:36-39"
+    - "src/connector.py:78-105"
+
+authentication:
+  mechanism: api_key_header
+  details: "Header `API-KEY: <key>` set on the requests session (src/connector.py:36-39). The key is a team key created in the Cyber Threat Exchange account settings (README.md:44-51)."
+  secret_settings: [CYBERTHREATEXCHANGE_API_KEY]
+  references:
+    - "src/settings.py:43-45"
+    - "src/connector.py:28"
+    - "src/connector.py:36-39"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: >-
+    A free sign-up exists (README.md:199, vendor home page), but the API key can
+    only be created for a team on a plan with API access (README.md:41,50): the
+    connector cannot work on a free account.
+  paid_offer: "A team plan with API access; marketplace feeds are subscribed to individually. Prices not found (no public pricing page found)."
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Requirements: Cyber Threat Exchange team subscribed to a plan with API access enabled"
+      reference: "README.md:41"
+    - source: readme
+      statement: "If you don't see a team listed, you do not belong to a team on a plan with API access. Please upgrade the teams account to continue."
+      reference: "README.md:50"
+    - source: readme
+      statement: "Sign up: Free tier available"
+      reference: "README.md:199"
+    - source: settings
+      statement: "CYBERTHREATEXCHANGE_API_KEY is required (no default)"
+      reference: "src/settings.py:43-45"
+    - source: code
+      statement: "Feeds whose subscription status is not `active` are skipped (the feed's work is failed)"
+      reference: "src/connector.py:120-124"
+    - source: vendor_page
+      statement: "Home page offers a free sign-up and a REST/TAXII/MCP API using the team API key; no pricing, plan or terms information. /pricing returns 404."
+      reference: "https://www.cyberthreatexchange.com/"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest says Free and the README advertises a free tier, but the
+    README states twice that API access (hence this connector) requires a team
+    on a plan with API access, and the feeds are marketplace subscriptions with
+    an "active" status checked by the code. The connector therefore only works
+    for paying customers: subscription. The free sign-up does not give API
+    access according to the README. Confidence is medium because no public
+    pricing page confirms the plans and the manifest disagrees.
+
+settings:
+  - name: CYBERTHREATEXCHANGE_BASE_URL
+    default: https://api.cyberthreatexchange.com/
+    purpose: Base URL of the Cyber Threat Exchange API
+    reference: "src/settings.py:39-42"
+  - name: CYBERTHREATEXCHANGE_API_KEY
+    default: null
+    purpose: Team API key sent in the API-KEY header (required)
+    reference: "src/settings.py:43-45"
+  - name: CYBERTHREATEXCHANGE_FEED_IDS
+    default: "[]"
+    purpose: Comma-separated feed ids to import; at least one required, the connector exits at startup otherwise (src/connector.py:31-34)
+    reference: "src/settings.py:46-53"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between two runs
+    reference: "src/settings.py:30-33"
+  - name: CYBERTHREATEXCHANGE_INTERVAL_HOURS
+    default: null
+    purpose: Deprecated, converted to CONNECTOR_DURATION_PERIOD
+    reference: "src/settings.py:54-60"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: GET
+      url: "{CYBERTHREATEXCHANGE_BASE_URL}v1/subscriptions/"
+      parameters: ["page_size=200", "page (fallback paging)", "cursor (when `next` is a token)"]
+      pagination: other
+      purpose: List the feeds the team is subscribed to, with the subscription status
+      access_pattern: auxiliary
+      called_from: ["src/connector.py:43", "src/connector.py:109"]
+      response:
+        format: json
+        description: |
+          Paged object with `results` (list), `total_results_count`,
+          `page_number` and optionally `next`. Each result has `feed.id`,
+          `feed.name` and `subscription.status`; the connector keeps the feeds
+          listed in CYBERTHREATEXCHANGE_FEED_IDS and requires status `active`
+          (src/connector.py:109-124).
+        schema: |
+          {"total_results_count": 2, "page_number": 1, "next": null,
+           "results": [{"feed": {"id": "uuid", "name": "..."},
+                        "subscription": {"status": "active"}}]}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{CYBERTHREATEXCHANGE_BASE_URL}v1/feeds/{feed_id}/objects/"
+      parameters: ["page_size=200", "added_after (state last_run_at, then the `next` token)", "page (fallback paging)"]
+      pagination: other
+      purpose: Page through the STIX objects added to one feed since the last run
+      access_pattern: incremental_listing
+      called_from: ["src/connector.py:59-64", "src/connector.py:126"]
+      response:
+        format: json
+        description: |
+          Paged object with `objects` (list of STIX 2.1 objects), and either
+          `next` (a full URL, followed as is, or a token re-sent as the
+          `added_after` parameter) or `total_results_count` / `page_number`
+          (page-number paging) (src/connector.py:86-99). Each page of objects
+          is wrapped in a bundle `bundle--{feed_id}` and sent unchanged
+          (src/connector.py:68-76). The connector never reads the objects.
+        schema: |
+          {"objects": [{"type": "...", "id": "...", ...}],
+           "next": "<url or token> | null",
+           "total_results_count": 0, "page_number": 1}
+        existing_model: null
+      data_types:
+        - type: unknown
+          condition: "STIX objects forwarded as is; the code does not look at their types"
+          built_at: ["src/connector.py:68-76"]
+
+data_types:
+  - type: campaign
+    declared: true
+    produced: unknown
+    endpoints: [2]
+  - type: threat-actor
+    declared: true
+    produced: unknown
+    endpoints: [2]
+  - type: unknown
+    declared: false
+    produced: true
+    endpoints: [2]
+data_types_notes: |
+  The connector forwards the STIX objects of each feed unchanged
+  (src/connector.py:68-76) and never inspects their type, so the produced
+  types cannot be told from the code. The README data-flow diagram
+  (README.md:128-161) lists report, attack-pattern, campaign,
+  course-of-action, identity, indicator, infrastructure, intrusion-set,
+  location, malware, threat-actor, tool, vulnerability, x-mitre-tactic,
+  x-mitre-data-source, x-mitre-data-component and the SCOs autonomous-system,
+  bank-account, cryptocurrency-wallet, directory, domain-name, email-addr,
+  file, ipv4-addr, ipv6-addr, network-traffic, mac-addr, payment-card,
+  phone-number, software, url, user-agent, windows-registry-key. The
+  manifest only names campaigns and threat actors, in prose. Relationships
+  are presumably included in the bundles but the code does not say.
+
+state:
+  stored: |
+    {"feeds": {"<feed_id>": {"last_run_at": "<ISO-8601 datetime>"}}}
+    last_run_at is the client time taken just before listing the feed's objects
+    (src/connector.py:55), saved after the feed succeeded, keeping the max of
+    the old and new value (string comparison).
+  references:
+    - "src/connector.py:53-57"
+    - "src/connector.py:127-128"
+    - "src/connector.py:150-165"
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, datetime] (feed id -> added_after)"
+    rationale: |
+      The server filters each feed on `added_after`, and the state is already
+      kept per feed (src/connector.py:53, 150-159). A per-feed datetime
+      preserves the current behaviour and lets feeds be added to
+      CYBERTHREATEXCHANGE_FEED_IDS later (they start from scratch).
+  poll_new_ids:
+    endpoints: [1, 2]
+    id_field: "STIX `id` of each object, or a page key `{feed_id}:{page token}`"
+    next_cursor: |
+      For each configured feed with an active subscription, the time taken
+      before listing (as today), or better the latest `date_added`/`next`
+      value returned by the server to avoid client clock skew.
+  extract:
+    endpoints: []
+    description: |
+      No per-object or per-page endpoint: the listing already returns the full
+      STIX objects. extract can only serve objects (or a page) cached during
+      poll_new_ids.
+  native_data_model: |
+    CtxFeedPage {feed_id: str, feed_name: str, objects: list[dict]} (raw STIX
+    2.1 objects, forwarded as is), or one raw STIX object per id.
+  contract_gaps:
+    - No lookup by id: the listing returns full STIX objects, so extract has to read from data fetched by poll_new_ids.
+    - Objects are forwarded as is; the transform step is a pass-through (only marking/author handling, if any).
+    - The listing paging is mixed (next URL, next token re-used as added_after, or page numbers), handled in one generic loop (src/connector.py:78-99).
+    - The subscription status is checked per run; an inactive subscription fails the feed's work instead of skipping it (src/connector.py:120-124).
+
+documentation:
+  urls:
+    - url: https://www.cyberthreatexchange.com/
+      found_in: "README.md:28"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://dogesec.com/
+      found_in: "README.md:200"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://community.dogesec.com/
+      found_in: "README.md:205"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+    - url: https://support.dogesec.com/
+      found_in: "README.md:206"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+  notes: |
+    No API documentation link in the connector. The vendor home page mentions a
+    REST API, TAXII 2.1 polling and MCP access with the team API key, but links
+    to no API reference. https://www.cyberthreatexchange.com/pricing returns 404.
+
+open_questions:
+  - "Manifest license_type is Free while the README requires a team plan with API access: which plans give API access, and are marketplace feeds paid individually?"
+  - "Where is the API reference (v1/subscriptions/, v1/feeds/{id}/objects/)? Is `added_after` compared with the object's date_added on the server, and is it inclusive?"
+  - "Which paging mode does v1/feeds/{id}/objects/ actually use (next URL, next token meant for added_after, or page numbers)?"
+  - "Does the API expose one object, or one feed's object, by id (needed for a natural extract)?"
+  - "Which STIX types do the feeds contain? The code does not look; only the README diagram lists them."
+  - "No timeout and no raise_for_status (src/connector.py:84-85): an HTTP error surfaces as a KeyError on the list key; with page-number paging, an empty page while objects_count < total_results_count loops forever (src/connector.py:86-97)."
+  - "The cursor is the client clock (src/connector.py:55), not a server value: clock skew could miss objects."

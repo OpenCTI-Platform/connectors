@@ -1,0 +1,363 @@
+schema_version: 4
+connector:
+  name: digintlab-dep
+  path: external-import/digintlab-dep
+  data_source: DigIntLab Double Extortion Platform (DEP, doubleextortion.com)
+  provider_class: DigintlabDepStixDataProvider
+  summary: >-
+    Imports the ransomware / data-leak announcements of the Double Extortion
+    Platform over a date window, as one Report (or Incident) per announcement
+    with the victim organization, optional sector, country, intrusion set and
+    domain / hash indicators.
+
+manifest:
+  title: DigIntLab DEP
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: identity
+      as_stated: "pinpoint organizations hit by major cyber assaults"
+  # The description is marketing text and names no other STIX type.
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    The data call is GET {DEP_API_ENDPOINT} with a server-side date window
+    ts/te (YYYY-MM-DD) and the dataset dset (src/dep_connector/client_api.py:97-116),
+    returning a JSON array of full announcement records in one response, no
+    pagination. The window starts at last_run minus DEP_OVERLAP_HOURS
+    (src/dep_connector/connector.py:398-418). The Cognito InitiateAuth call
+    (src/dep_connector/client_api.py:33-89) is auxiliary. No endpoint returning
+    one announcement by its hashid appears in the code.
+
+client:
+  library: requests
+  library_version: "requests>=2.32.5,<=2.33.0 (src/requirements.txt:3)"
+  wrapper: "src/dep_connector/client_api.py:11"
+  retries: "none; any failure aborts the cycle (src/dep_connector/connector.py:441-447)"
+  timeouts: "30 s for the login (src/dep_connector/client_api.py:47), 60 s for the data call (src/dep_connector/client_api.py:115)"
+  rate_limiting: none
+  proxy: none
+  ssl_verification: "default requests behaviour (verify=True), not configurable"
+  references: ["src/dep_connector/client_api.py:43", "src/dep_connector/client_api.py:111"]
+
+authentication:
+  mechanism: other
+  details: >-
+    Two factors on every cycle. 1) AWS Cognito USER_PASSWORD_AUTH: POST
+    {DEP_LOGIN_ENDPOINT} with headers Content-Type application/x-amz-json-1.1
+    and X-Amz-Target AWSCognitoIdentityProviderService.InitiateAuth, body
+    {AuthParameters: {USERNAME, PASSWORD}, AuthFlow, ClientId: DEP_CLIENT_ID};
+    the IdToken is read from AuthenticationResult.IdToken. 2) The data call sends
+    the IdToken raw in the Authorization header (no "Bearer" prefix) and the API
+    key in X-Api-Key. A new token is requested before every data call
+    (src/dep_connector/client_api.py:96).
+  secret_settings: [DEP_USERNAME, DEP_PASSWORD, DEP_API_KEY, DEP_CLIENT_ID]
+  references: ["src/dep_connector/client_api.py:33-89", "src/dep_connector/client_api.py:106-109", "src/dep_connector/connector.py:51-63"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "Double Extortion Platform access (API & Data Market); pricing via 'Contact sales', no public plan"
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link "https://doubleextortion.com/"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Requires a Double Extortion Platform account with username, password, API key and AWS Cognito client ID; the MIT license mentioned applies to the connector code, not the data."
+      reference: "README.md:56-59"
+    - source: settings
+      statement: DEP_USERNAME, DEP_PASSWORD, DEP_API_KEY and DEP_CLIENT_ID are required (client id checked at startup).
+      reference: "src/dep_connector/connector.py:51-63"
+    - source: vendor_page
+      statement: "Home page lists no pricing or free tier; commercial call to action 'Contact sales'; a 'Community Observatory' link exists but is not described; no terms of use or data license link."
+      reference: https://doubleextortion.com/
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest says Commercial with a subscription link, the README requires
+    an account with credentials issued by the platform, and the vendor page only
+    offers "Contact sales". No free access to the privlist API is stated.
+    Confidence is medium because no public pricing confirms that every account
+    is paid, and the "Community Observatory" is not explained.
+
+settings:
+  - name: DEP_USERNAME
+    default: null
+    purpose: Cognito username (secret)
+    reference: "src/dep_connector/connector.py:52"
+  - name: DEP_PASSWORD
+    default: null
+    purpose: Cognito password (secret)
+    reference: "src/dep_connector/connector.py:55"
+  - name: DEP_API_KEY
+    default: null
+    purpose: API key sent as X-Api-Key (secret)
+    reference: "src/dep_connector/connector.py:51"
+  - name: DEP_CLIENT_ID
+    default: '""'
+    purpose: Cognito app client id; required, startup fails if empty
+    reference: "src/dep_connector/connector.py:58"
+  - name: DEP_LOGIN_ENDPOINT
+    default: https://cognito-idp.eu-west-1.amazonaws.com/
+    purpose: Cognito InitiateAuth endpoint
+    reference: "src/dep_connector/connector.py:64"
+  - name: DEP_API_ENDPOINT
+    default: https://api.eu-ep1.doubleextortion.com/v1/dbtr/privlist
+    purpose: Announcement listing endpoint
+    reference: "src/dep_connector/connector.py:70"
+  - name: DEP_DSET
+    default: ext
+    purpose: "Dataset queried (dset parameter): ext, sanctions..."
+    reference: "src/dep_connector/connector.py:76"
+  - name: DEP_EXTENDED_RESULTS
+    default: true
+    purpose: Adds extended=true to the query
+    reference: "src/dep_connector/connector.py:82"
+  - name: DEP_LOOKBACK_DAYS
+    default: 7
+    purpose: Window start on the first run (now - N days)
+    reference: "src/dep_connector/connector.py:34"
+  - name: DEP_OVERLAP_HOURS
+    default: 72
+    purpose: Hours subtracted from last_run to replay recent records
+    reference: "src/dep_connector/connector.py:41"
+  - name: CONNECTOR_RUN_INTERVAL
+    default: 3600
+    purpose: Seconds between cycles, passed to schedule_iso as PT<n>S
+    reference: "src/dep_connector/connector.py:27"
+  - name: DEP_PRIMARY_OBJECT
+    default: report
+    purpose: "Primary object per announcement: report or incident (transform only)"
+    reference: "src/dep_connector/connector.py:124"
+  - name: DEP_ENABLE_SITE_INDICATOR
+    default: true
+    purpose: Build a domain indicator (transform only)
+    reference: "src/dep_connector/connector.py:88"
+  - name: DEP_ENABLE_HASH_INDICATOR
+    default: true
+    purpose: Build a file-hash indicator from hashid (transform only)
+    reference: "src/dep_connector/connector.py:94"
+  - name: DEP_SKIP_EMPTY_VICTIM
+    default: true
+    purpose: Drop records whose victim is empty, n/a or none
+    reference: "src/dep_connector/connector.py:100"
+  - name: DEP_CREATE_SECTOR_IDENTITIES
+    default: true
+    purpose: Build sector class identities (transform only)
+    reference: "src/dep_connector/connector.py:106"
+  - name: DEP_CREATE_INTRUSION_SETS
+    default: true
+    purpose: Build intrusion sets from actor (transform only)
+    reference: "src/dep_connector/connector.py:112"
+  - name: DEP_CREATE_COUNTRY_LOCATIONS
+    default: true
+    purpose: Build country locations (transform only)
+    reference: "src/dep_connector/connector.py:118"
+  - name: DEP_CONFIDENCE
+    default: 70
+    purpose: Confidence of created objects (transform only)
+    reference: "src/dep_connector/connector.py:48"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: POST
+      url: "{DEP_LOGIN_ENDPOINT}"
+      parameters:
+        - "header X-Amz-Target: AWSCognitoIdentityProviderService.InitiateAuth"
+        - "body AuthFlow: USER_PASSWORD_AUTH"
+        - "body AuthParameters.USERNAME / PASSWORD: DEP_USERNAME / DEP_PASSWORD"
+        - "body ClientId: DEP_CLIENT_ID"
+      pagination: none
+      purpose: Obtain a Cognito IdToken
+      access_pattern: auxiliary
+      called_from: ["src/dep_connector/client_api.py:43", "src/dep_connector/client_api.py:96"]
+      response:
+        format: json
+        description: |
+          Cognito InitiateAuth response; only AuthenticationResult.IdToken is
+          read. On error Cognito returns {"__type", "message"}, reported in the
+          ValueError (src/dep_connector/client_api.py:72-85).
+        schema: |
+          {"AuthenticationResult": {"IdToken": "string", "AccessToken": "string",
+            "RefreshToken": "string", "ExpiresIn": 3600, "TokenType": "Bearer"}}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{DEP_API_ENDPOINT}"
+      parameters:
+        - "ts: window start, YYYY-MM-DD (last_run - DEP_OVERLAP_HOURS, or now - DEP_LOOKBACK_DAYS)"
+        - "te: window end, YYYY-MM-DD (now)"
+        - "dset: DEP_DSET"
+        - "full: true"
+        - "extended: true when DEP_EXTENDED_RESULTS"
+      pagination: none
+      purpose: List the announcements published in the date window, full records
+      access_pattern: incremental_listing
+      called_from: ["src/dep_connector/client_api.py:111", "src/dep_connector/connector.py:158"]
+      response:
+        format: json
+        description: |
+          JSON array of announcement objects (validated as a list of dicts,
+          src/dep_connector/client_api.py:130-142). Fields read: date (required),
+          hashid (required), victim, sector, actor, country, revenue, site,
+          annLink, annTitle, victimDomain, annDescription (URL-encoded),
+          annDataTypes (list of AI, CUSTOMERS, DEFENSE, EMPLOYEES, FINANCIAL,
+          INTERNAL, IP, MEDICAL, PARTNERS, PII, SENSITIVES). Other fields are kept
+          (extra="allow") but not used. Invalid records are skipped with a warning
+          (src/dep_connector/connector.py:163-173).
+        schema: |
+          [
+            {
+              "date": "YYYY-MM-DD",
+              "hashid": "string",
+              "victim": "string|null",
+              "sector": "string|null",
+              "actor": "string|null",
+              "country": "string|null",
+              "revenue": "string|null",
+              "site": "string|null",
+              "annLink": "string|null",
+              "annTitle": "string|null",
+              "victimDomain": "string|null",
+              "annDescription": "string|null",
+              "annDataTypes": ["PII", "FINANCIAL"]
+            }
+          ]
+        existing_model: "src/dep_connector/converter_to_stix.py:33"
+      data_types:
+        - type: report
+          condition: "DEP_PRIMARY_OBJECT=report (default)"
+          built_at: ["src/dep_connector/converter_to_stix.py:308", "src/dep_connector/converter_to_stix.py:322"]
+        - type: incident
+          condition: "DEP_PRIMARY_OBJECT=incident"
+          built_at: ["src/dep_connector/converter_to_stix.py:266"]
+        - type: identity
+          condition: "victim organization when victim is set; sector class when DEP_CREATE_SECTOR_IDENTITIES and sector and victim"
+          built_at: ["src/dep_connector/converter_to_stix.py:201", "src/dep_connector/converter_to_stix.py:215"]
+        - type: intrusion-set
+          condition: "DEP_CREATE_INTRUSION_SETS and actor not generic"
+          built_at: ["src/dep_connector/converter_to_stix.py:230"]
+        - type: location
+          condition: "DEP_CREATE_COUNTRY_LOCATIONS and country and victim"
+          built_at: ["src/dep_connector/converter_to_stix.py:242"]
+        - type: indicator
+          condition: "DEP_ENABLE_SITE_INDICATOR (domain pattern) / DEP_ENABLE_HASH_INDICATOR (hashid of 32/40/64 chars)"
+          built_at: ["src/dep_connector/converter_to_stix.py:350", "src/dep_connector/converter_to_stix.py:372"]
+        - type: relationship
+          condition: "part-of, located-at, targets, related-to, attributed-to, indicates depending on mode and options"
+          built_at: ["src/dep_connector/converter_to_stix.py:404", "src/dep_connector/connector.py:202", "src/dep_connector/connector.py:214-229", "src/dep_connector/connector.py:246", "src/dep_connector/connector.py:260", "src/dep_connector/connector.py:271", "src/dep_connector/connector.py:378", "src/dep_connector/connector.py:381"]
+
+data_types:
+  - type: identity
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: report
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: incident
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: intrusion-set
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: location
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: indicator
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2]
+data_types_notes: |
+  The manifest description is marketing text: it only implies victim
+  organizations ("organizations hit by major cyber assaults"). Every other
+  produced type (report or incident, intrusion-set, location, indicator,
+  relationship) is built but not declared; the README lists them
+  (README.md:207-218). The "DigIntLab" author identity
+  (src/dep_connector/connector.py:17) and TLP:AMBER are added to every bundle
+  and left out. The hash indicator turns the DEP record identifier `hashid`
+  into a `[file:hashes.'MD5'|'SHA-1'|'SHA-256' = ...]` pattern
+  (src/dep_connector/converter_to_stix.py:363-383) when its length matches:
+  `hashid` is the announcement id, not a file hash, so this indicator is
+  very likely a false IOC.
+
+state:
+  stored: >-
+    {"last_run": "<ISO-8601 datetime>"}, e.g. "2026-12-03T10:00:00.123456+00:00",
+    the end of the window (cycle start time). Replaced as a whole, and also
+    written when some items failed to process.
+  references: ["src/dep_connector/connector.py:400-417", "src/dep_connector/connector.py:469"]
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The API filters by date (ts/te at day granularity) and the connector
+      already stores a datetime. Keep the end of the last window; poll_new_ids
+      subtracts DEP_OVERLAP_HOURS (and rounds down to the day) to catch late
+      records. A set of already seen hashids could be added to avoid re-emitting
+      the overlap, but upserts are idempotent thanks to the hashid-based ids.
+  poll_new_ids:
+    endpoints: [1, 2]
+    id_field: hashid
+    next_cursor: |
+      now() at poll time, i.e. the te bound of the window (the current code
+      stores `end`, src/dep_connector/connector.py:418,469).
+  extract:
+    endpoints: []
+    description: |
+      The listing returns the full records; extract(hashid) returns the record
+      kept from the poll (cache keyed by hashid). No by-id endpoint is known.
+  native_data_model: |
+    LeakRecord (src/dep_connector/converter_to_stix.py:33): date, hashid, victim,
+    sector, actor, country, revenue, site, annLink, annTitle, victimDomain,
+    annDescription, annDataTypes, extra fields allowed. Can be reused as is.
+  contract_gaps:
+    - "No by-id endpoint: extract can only serve records cached by poll_new_ids."
+    - "Single unpaged response for the whole window; a long first lookback returns everything in one payload."
+    - "Day-granularity window plus a 72 h overlap: the same records are returned on several polls and must be deduplicated by hashid or accepted as idempotent upserts."
+    - "Records with empty or placeholder victim are dropped (DEP_SKIP_EMPTY_VICTIM, src/dep_connector/connector.py:176-180); this filter belongs to poll_new_ids or the transform."
+
+documentation:
+  urls:
+    - url: https://doubleextortion.com/
+      found_in: "README.md:27"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    No public API documentation was found: the home page has no documentation
+    link, its "API & MCP" entry points to a marketing section. The parameters
+    (ts, te, dset, full, extended) are only known from the code.
+
+open_questions:
+  - "Is `hashid` ever a file hash? If not, the hash indicator (enabled by default) creates false file IOCs (src/dep_connector/converter_to_stix.py:363-383)."
+  - "The state is advanced even when items failed (src/dep_connector/connector.py:461-469); failed records are only retried if they fall in the 72 h overlap. Intended?"
+  - "Is te inclusive? With te = today's date, records of the current day may or may not be returned."
+  - "Does the privlist endpoint paginate or cap the number of records for wide windows?"
+  - "Do other datasets (DEP_DSET=sanctions...) return the same record shape as ext?"
+  - "Is there an endpoint returning one announcement by hashid?"
+  - "Data terms (redistribution, use in OpenCTI) of DEP data are not published; and is the 'Community Observatory' a free tier usable by this connector?"

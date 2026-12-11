@@ -1,0 +1,318 @@
+schema_version: 4
+connector:
+  name: email-intel-microsoft
+  path: external-import/email-intel-microsoft
+  data_source: "User's own Microsoft 365 / Exchange Online mailbox, read through the Microsoft Graph API"
+  provider_class: EmailIntelMicrosoftStixDataProvider
+  summary: >-
+    Polls one folder of a Microsoft 365 mailbox through Microsoft Graph and turns
+    each message received since the last run into a STIX Report whose content
+    is the email body and whose files are the attachments of the accepted MIME
+    types.
+
+manifest:
+  title: Email Intel Microsoft
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Other]
+  solution_categories: ["Import, Export & Sharing"]
+  declared_data_types:
+    - type: report
+      as_stated: "transforms every message (plus accepted attachments) into an OpenCTI Report, and tags it with the chosen TLP"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    The messages of the folder are listed with a server-side
+    $filter=receivedDateTime ge <cursor>, ordered by receivedDateTime desc,
+    paged with @odata.nextLink (src/email_intel_microsoft/client.py:182-221),
+    and the listing already returns the full records (subject, body, from,
+    receivedDateTime, attachment metadata). Attachments are then fetched one by
+    one by id (client.py:123-128), which is an auxiliary enrichment of an
+    already listed message. No GET of one message by id is defined, although
+    Graph offers GET /users/{id}/messages/{id}.
+
+client:
+  library: "msgraph-sdk (Microsoft Graph Python SDK, kiota, async)"
+  library_version: "msgraph-sdk==1.65.0, azure-identity==1.27.0, microsoft-kiota-serialization-json>=1.12.0 (src/requirements.txt:2-6)"
+  wrapper: "src/email_intel_microsoft/client.py:41 (ConnectorClient, async context manager run synchronously with run_until_complete, client.py:224-249)"
+  retries: "kiota default RetryHandler of GraphServiceClient (429/503/504, as stated at client.py:37); after exhausted retries a transient error on an attachment fails the run, other attachment errors skip the attachment (client.py:130-143)"
+  timeouts: "SDK defaults; none set in code"
+  rate_limiting: "Attachment downloads limited to 4 concurrent requests per message by a semaphore (client.py:35, 118-121) to respect Graph MailboxConcurrency"
+  proxy: "none in code (SDK/httpx defaults, environment variables)"
+  ssl_verification: "SDK default, not configurable"
+  references:
+    - "src/email_intel_microsoft/client.py:63-72"
+    - "src/email_intel_microsoft/client.py:199-221"
+    - "src/email_intel_microsoft/client.py:123-128"
+
+authentication:
+  mechanism: oauth2_client_credentials
+  details: |
+    azure.identity.aio.ClientSecretCredential(tenant_id, client_id,
+    client_secret) given to GraphServiceClient (client.py:65-70); the SDK gets
+    and refreshes the token from Microsoft Entra ID (login.microsoftonline.com)
+    with the default scope https://graph.microsoft.com/.default. The Azure app
+    needs the Mail.Read application permission with admin consent (README.md:52),
+    optionally restricted by an Application Access Policy (README.md:54).
+  secret_settings: [EMAIL_INTEL_MICROSOFT_CLIENT_SECRET]
+  references:
+    - "src/email_intel_microsoft/client.py:65-70"
+    - "src/email_intel_microsoft/config.py:40-43"
+    - "src/main.py:30-37"
+
+licensing:
+  model: self_hosted
+  requires_account: true
+  requires_api_key: false
+  free_tier: null
+  paid_offer: "Microsoft 365 with Exchange Online (paid Microsoft product the organisation already owns); no CTI vendor license"
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Requires an Azure tenant with Microsoft 365 / Exchange Online and a registered Azure AD app with Mail.Read."
+      reference: "README.md:51-55"
+    - source: readme
+      statement: "Connector released under Apache 2.0."
+      reference: "README.md:296"
+    - source: settings
+      statement: "Only Azure AD app credentials (tenant id, client id, client secret) and the mailbox address; no data-vendor key."
+      reference: "src/email_intel_microsoft/config.py:40-44"
+    - source: vendor_page
+      statement: "Microsoft Graph mail API gives app access to Outlook mail data in Exchange Online (Microsoft 365) or hybrid Exchange."
+      reference: "https://learn.microsoft.com/graph/api/resources/mail-api-overview"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The data is the organisation's own mail; Microsoft is the mailbox host, not
+    a CTI data vendor, so the model is self_hosted, like the IMAP variant.
+    The manifest says "Commercial", most likely because a paid Microsoft 365 /
+    Exchange Online tenant is needed (README.md:51), while the sibling
+    email-intel-imap says "Free". Both sources are kept; confidence is medium
+    because of this disagreement.
+
+settings:
+  - name: EMAIL_INTEL_MICROSOFT_TENANT_ID
+    default: null
+    purpose: Azure AD tenant (required)
+    reference: "src/email_intel_microsoft/config.py:40"
+  - name: EMAIL_INTEL_MICROSOFT_CLIENT_ID
+    default: null
+    purpose: Azure AD application id (required)
+    reference: "src/email_intel_microsoft/config.py:41"
+  - name: EMAIL_INTEL_MICROSOFT_CLIENT_SECRET
+    default: null
+    purpose: Azure AD client secret (secret, required)
+    reference: "src/email_intel_microsoft/config.py:42"
+  - name: EMAIL_INTEL_MICROSOFT_EMAIL
+    default: null
+    purpose: Mailbox (user id / UPN) used in every Graph URL
+    reference: "src/email_intel_microsoft/config.py:43"
+  - name: EMAIL_INTEL_MICROSOFT_MAILBOX
+    default: INBOX
+    purpose: "Folder display name; INBOX maps to the well-known 'inbox', others are looked up by displayName"
+    reference: "src/email_intel_microsoft/config.py:44"
+  - name: EMAIL_INTEL_MICROSOFT_RELATIVE_IMPORT_START_DATE
+    default: P30D
+    purpose: First-run look-back window
+    reference: "src/email_intel_microsoft/config.py:28"
+  - name: EMAIL_INTEL_MICROSOFT_ATTACHMENTS_MIME_TYPES
+    default: "application/pdf,text/csv,text/plain"
+    purpose: Attachment content types downloaded and attached to the report
+    reference: "src/email_intel_microsoft/config.py:45"
+  - name: EMAIL_INTEL_MICROSOFT_TLP_LEVEL
+    default: amber+strict
+    purpose: Marking applied to every report and file
+    reference: "src/email_intel_microsoft/config.py:25"
+  - name: EMAIL_INTEL_MICROSOFT_REPORT_TYPE
+    default: threat-report
+    purpose: report_types value of the reports
+    reference: "src/email_intel_microsoft/config.py:32"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Polling period
+    reference: "src/email_intel_microsoft/config.py:20"
+
+endpoints:
+  count: 4
+  list:
+    - id: 1
+      method: POST
+      url: "https://login.microsoftonline.com/{EMAIL_INTEL_MICROSOFT_TENANT_ID}/oauth2/v2.0/token (via azure-identity)"
+      parameters: [client_id, client_secret, "scope=https://graph.microsoft.com/.default", grant_type=client_credentials]
+      pagination: none
+      purpose: OAuth2 client-credentials token, handled by ClientSecretCredential
+      access_pattern: auxiliary
+      called_from: ["src/email_intel_microsoft/client.py:65-70"]
+      response:
+        format: json
+        description: |
+          Handled by azure-identity; not read by the connector.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "https://graph.microsoft.com/v1.0/users/{EMAIL_INTEL_MICROSOFT_EMAIL}/mailFolders?$filter=displayName eq '{EMAIL_INTEL_MICROSOFT_MAILBOX}'"
+      parameters: ["$filter=displayName eq '{mailbox}'"]
+      pagination: none
+      purpose: Resolve the folder id from its display name (skipped for INBOX)
+      access_pattern: auxiliary
+      called_from: ["src/email_intel_microsoft/client.py:88-92"]
+      response:
+        format: json
+        description: |
+          {"value": [mailFolder]}; reads display_name and id. Only top-level
+          folders are listed by this route.
+        schema: null
+        existing_model: "msgraph.generated.models.mail_folder_collection_response (SDK)"
+      data_types: []
+    - id: 3
+      method: GET
+      url: "https://graph.microsoft.com/v1.0/users/{EMAIL_INTEL_MICROSOFT_EMAIL}/mailFolders/{folder_id}/messages"
+      parameters:
+        - "$select=id,subject,body,receivedDateTime,from,attachments"
+        - "$filter=receivedDateTime ge {cursor isoformat}"
+        - "$orderby=receivedDateTime desc"
+        - "$expand=attachments($select=id,name,contentType)"
+        - "$top=50"
+      pagination: next_link
+      purpose: List every message received since the cursor, with attachment metadata
+      access_pattern: incremental_listing
+      called_from: ["src/email_intel_microsoft/client.py:199-207", "src/email_intel_microsoft/client.py:216-221"]
+      response:
+        format: json
+        description: |
+          MessageCollectionResponse {value: [Message], @odata.nextLink}. Fields
+          read: id, subject, body.content, received_date_time,
+          from_.email_address.address, attachments [id, name, content_type]
+          (converter.py:43-75, client.py:114-161). All pages are read in one run,
+          with no cap.
+        schema: |
+          {"value": [{"id": "str", "subject": "str",
+            "body": {"contentType": "html|text", "content": "str"},
+            "receivedDateTime": "iso", "from": {"emailAddress": {"address": "str"}},
+            "attachments": [{"@odata.type": "#microsoft.graph.fileAttachment",
+                             "id": "str", "name": "str", "contentType": "str"}]}],
+           "@odata.nextLink": "url"}
+        existing_model: "msgraph.generated.models.message.Message (SDK), imported at src/email_intel_microsoft/client.py:17"
+      data_types:
+        - type: report
+          condition: null
+          built_at: ["src/email_intel_microsoft/converter.py:51", "src/base_connector/converter.py:93"]
+    - id: 4
+      method: GET
+      url: "https://graph.microsoft.com/v1.0/users/{EMAIL_INTEL_MICROSOFT_EMAIL}/mailFolders/{folder_id}/messages/{message_id}/attachments/{attachment_id}"
+      parameters: []
+      pagination: none
+      purpose: Download one file attachment of an accepted MIME type (max 4 in parallel)
+      access_pattern: auxiliary
+      called_from: ["src/email_intel_microsoft/client.py:123-128"]
+      response:
+        format: json
+        description: |
+          FileAttachment with contentBytes (already base64-decoded by kiota >=
+          1.12), name, contentType; replaces the listed attachment in the
+          message (client.py:144-152).
+        schema: null
+        existing_model: "msgraph.generated.models.file_attachment.FileAttachment (SDK), imported at src/email_intel_microsoft/client.py:14"
+      data_types: []
+
+data_types:
+  - type: report
+    declared: true
+    produced: true
+    endpoints: [3]
+data_types_notes: |
+  One Report per message (report_types [EMAIL_INTEL_MICROSOFT_REPORT_TYPE],
+  published = receivedDateTime, x_opencti_content = body.content as is,
+  x_opencti_files = downloaded attachments base64-encoded with the TLP
+  marking), src/email_intel_microsoft/converter.py:51-75 and
+  src/base_connector/converter.py:84-105. Attachment bytes come from
+  endpoint 4. Author identity and TLP marking are added to the bundle
+  (src/base_connector/connector.py:85-87) and left out here. Declared and
+  produced types match.
+
+state:
+  stored: |
+    {"last_email_ingestion": "2026-12-03T10:00:00+00:00"}: the time the work
+    was initiated, written only when the run succeeded (finalize_work), merged
+    into the existing state.
+  references:
+    - "src/email_intel_microsoft/connector.py:16-26"
+    - "src/email_intel_microsoft/connector.py:39-47"
+    - "src/base_connector/connector.py:97-109"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      Graph filters on receivedDateTime server-side with second precision; the
+      newest receivedDateTime of the polled messages is a natural cursor
+      (inclusive "ge", duplicates are harmless because the report id is
+      deterministic on name + published). A Graph delta token
+      (messages/delta on the folder) would be a more robust opaque cursor.
+  poll_new_ids:
+    endpoints: [2, 3]
+    id_field: "Message.id (Graph message id; immutable ids advisable, via Prefer IdType=\"ImmutableId\")"
+    next_cursor: |
+      max(receivedDateTime) of the listed messages, instead of the wall-clock
+      start of the run used today.
+  extract:
+    endpoints: [4]
+    description: |
+      GET /users/{email}/messages/{id}?$select=...&$expand=attachments (not
+      defined today; the listing already returns the message), then download
+      each accepted file attachment by id (endpoint 4).
+  native_data_model: |
+    A Pydantic model built from the SDK Message: id, subject, body content and
+    content type, received_date_time, from address, attachments [{id, name,
+    content_type, content bytes}].
+  contract_gaps:
+    - "The client is async (msgraph-sdk) and is run with loop.run_until_complete per fetch (client.py:237-249); a per-id extract needs an event loop and a credential kept open across calls."
+    - "The listing already returns full messages; a per-id extract would add one Graph call per message, unless the listing result is cached for extract."
+    - "Attachments travel as bytes inside the native model and the report (x_opencti_files)."
+
+documentation:
+  urls:
+    - url: "https://learn.microsoft.com/graph/api/resources/mail-api-overview"
+      found_in: "README.md:292"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: "https://learn.microsoft.com/graph/auth-limit-mailbox-access"
+      found_in: "README.md:54"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: "https://aad.portal.azure.com/"
+      found_in: "README.md:81"
+      reachable: not_checked
+      access: login
+      is_api_documentation: false
+    - url: "https://github.com/microsoftgraph/msgraph-sdk-python/issues/366"
+      found_in: "src/email_intel_microsoft/client.py:234"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    The Graph mail overview also documents delta queries on messages
+    (incremental changes per folder), a possible alternative cursor.
+
+open_questions:
+  - "An email with no body (body.content None) fails ReportCustomProperties validation (x_opencti_content: str, base_connector/models.py:16) and is skipped with a warning (converter.py:76-87); the IMAP variant handles this case explicitly."
+  - "When from_ is None (no sender), the exception handler itself dereferences entity.from_.email_address (converter.py:83), so the AttributeError escapes and aborts the whole run, which is then retried forever without advancing the state."
+  - "The cursor is the wall-clock start of the run (connector.py:40, :46), not the newest receivedDateTime; messages whose receivedDateTime precedes the start but that become visible in Graph after the listing would be missed."
+  - "README.md:44 and :280 say the state key is last_run, published is sentDateTime and HTML is stripped; the code stores last_email_ingestion, uses receivedDateTime and keeps the raw body (converter.py:53-55)."
+  - "Folder lookup by displayName only searches top-level folders (client.py:83-96); child folders raise 'Folder not found'."
+  - "Every message since the cursor is listed and held in memory in one run, with no per-run cap (client.py:208-222); a first run over 30 days of a busy mailbox can be large."
+  - "Manifest license_type 'Commercial' vs 'Free' for the IMAP sibling: confirm that it reflects the Microsoft 365 requirement and not a Filigran license."

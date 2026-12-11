@@ -1,0 +1,261 @@
+schema_version: 4
+connector:
+  name: enisa-euvd
+  path: external-import/enisa-euvd
+  data_source: ENISA European Union Vulnerability Database (EUVD) API
+  provider_class: EnisaEuvdStixDataProvider
+  summary: >-
+    Imports vulnerabilities from the public ENISA EUVD API (`GET /search`, sorted
+    by dateUpdated descending) as STIX vulnerabilities with CVSS, EPSS, aliases
+    and assigner label, optionally with affected products as software
+    observables linked by a "has" relationship.
+
+manifest:
+  title: ENISA EUVD
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Vulnerability & Exploit Awareness]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: vulnerability
+      as_stated: STIX Vulnerability with its CVSS scores (v2/v3/v4), EPSS score, aliases (CVE, GHSA...) and a label for its assigner
+    - type: software
+      as_stated: Affected products, with their vendor, can optionally be ingested as Software observables
+    - type: relationship
+      as_stated: linked with a "has" relationship
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    The only call is `GET {ENISA_EUVD_API_BASE_URL}/search` (src/enisa_euvd/client_api.py:151),
+    filtered on the server by `fromUpdatedDate` (day granularity,
+    src/enisa_euvd/client_api.py:138-143), `fromScore` and `exploited`, paged
+    with `page`/`size=100` (src/enisa_euvd/client_api.py:137,149-174). It
+    returns full vulnerability records, so it is an incremental listing. The
+    client stops paging at the first item whose dateUpdated is at or before the
+    watermark (src/enisa_euvd/client_api.py:162-169), relying on the API's
+    descending sort. A `GET /enisaid` endpoint returning one vulnerability is
+    mentioned in docstrings (src/enisa_euvd/models.py:4, src/enisa_euvd/models.py:76)
+    but no client method calls or defines it, hence none_in_code.
+
+client:
+  library: requests
+  library_version: "requests~=2.33.0 (src/requirements.txt:2), via connectors-sdk BaseClientApi (master)"
+  wrapper: "src/enisa_euvd/client_api.py:45"
+  retries: |
+    connectors-sdk BaseClientApi retries 408/429/5xx with max_retries=5,
+    backoff_factor=2.0 (src/enisa_euvd/client_api.py:31-32,50-51); 403 is
+    additionally retried 5 times with tenacity, exponential wait 5/10/20/40/80 s
+    (src/enisa_euvd/client_api.py:37-38,61-100).
+  timeouts: "60 s (src/enisa_euvd/client_api.py:39,49)"
+  rate_limiting: "proactive 2 requests/second, RateLimit(2, 'second'), raise_on_limit_exceeded=False (src/enisa_euvd/client_api.py:30,52-53)"
+  proxy: "unknown (whatever connectors-sdk BaseClientApi / requests does by default; nothing in the connector)"
+  ssl_verification: "default (not configurable in the connector)"
+  references:
+    - "src/enisa_euvd/client_api.py:45"
+    - "src/enisa_euvd/client_api.py:151"
+    - "src/enisa_euvd/processors/vulnerability_processor.py:128"
+
+authentication:
+  mechanism: none
+  details: "Public, key-less API; only a fixed User-Agent header is sent (src/enisa_euvd/client_api.py:40-42,57-59)."
+  secret_settings: []
+  references: ["src/enisa_euvd/client_api.py:46", "README.md:42"]
+
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "No API key: the ENISA EUVD API is public and requires no authentication."
+      reference: "README.md:42"
+    - source: code
+      statement: 'Client docstring "HTTP client for the public, key-less ENISA EUVD API"; no secret setting.'
+      reference: "src/enisa_euvd/client_api.py:46"
+    - source: vendor_page
+      statement: "The API documentation page is a JavaScript application; the fetched content only showed a loading error, no terms of use."
+      reference: "https://euvd.enisa.europa.eu/apidoc"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest, the README and the code agree: public EU agency database, no
+    key, no account, no paid plan mentioned. The terms of reuse of the EUVD data
+    are not stated in the connector.
+
+settings:
+  - name: ENISA_EUVD_API_BASE_URL
+    default: https://euvdservices.enisa.europa.eu/api
+    purpose: Base URL of the EUVD API
+    reference: "src/enisa_euvd/settings.py:48"
+  - name: ENISA_EUVD_IMPORT_START_DATE
+    default: P90D
+    purpose: First run only, oldest dateUpdated to import (absolute or relative ISO 8601)
+    reference: "src/enisa_euvd/settings.py:52"
+  - name: ENISA_EUVD_MIN_SCORE
+    default: null
+    purpose: Sent as `fromScore`, minimum base score (0 to 10)
+    reference: "src/enisa_euvd/settings.py:63"
+  - name: ENISA_EUVD_EXPLOITED_ONLY
+    default: "false"
+    purpose: Sent as `exploited=true`
+    reference: "src/enisa_euvd/settings.py:71"
+  - name: ENISA_EUVD_CRITICAL_ONLY
+    default: "false"
+    purpose: Raises the `fromScore` threshold to at least 9.0
+    reference: "src/enisa_euvd/settings.py:75"
+  - name: ENISA_EUVD_INGEST_SOFTWARE
+    default: "false"
+    purpose: Build software observables and "has" relationships from affected products (transform only)
+    reference: "src/enisa_euvd/settings.py:81"
+  - name: ENISA_EUVD_TLP_LEVEL
+    default: clear
+    purpose: TLP marking of every object (transform only)
+    reference: "src/enisa_euvd/settings.py:58"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: P1D
+    purpose: Interval between two runs
+    reference: "src/enisa_euvd/settings.py:38"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{ENISA_EUVD_API_BASE_URL}/search"
+      parameters:
+        - "size=100 (constant PAGE_SIZE)"
+        - "page=0..N"
+        - "fromUpdatedDate=YYYY-MM-DD (UTC day of the watermark, or of import_start_date)"
+        - "fromScore (effective_min_score, optional)"
+        - "exploited=true (optional)"
+      pagination: page_number
+      purpose: List vulnerabilities updated since the watermark, newest dateUpdated first
+      access_pattern: incremental_listing
+      called_from: ["src/enisa_euvd/client_api.py:151", "src/enisa_euvd/processors/vulnerability_processor.py:151"]
+      response:
+        format: json
+        description: |
+          Object with an `items` array (src/enisa_euvd/client_api.py:156). Each
+          item is read through EUVDVulnerability: id (EUVD-YYYY-NNNNN),
+          description, datePublished, dateUpdated (format "Sep 23, 2026, 12:31:13 PM",
+          UTC), baseScore, baseScoreVersion, baseScoreVector, epss (percentage),
+          assigner, references and aliases (newline-separated strings),
+          enisaIdProduct[] (product.name, product.vendor.name, product_version).
+          Pagination ends on an empty page or a page shorter than 100 items.
+        schema: |
+          {"items": [{"id": "EUVD-2024-00001", "description": "...",
+            "datePublished": "Sep 23, 2026, 12:31:13 PM",
+            "dateUpdated": "Sep 23, 2026, 12:31:13 PM",
+            "baseScore": 9.8, "baseScoreVersion": "3.1", "baseScoreVector": "CVSS:3.1/...",
+            "epss": 18.38, "assigner": "mitre",
+            "references": "https://...\nhttps://...", "aliases": "CVE-2024-0001\nGHSA-...",
+            "enisaIdProduct": [{"product": {"name": "x", "vendor": {"name": "y"}}, "product_version": "<2.0"}]}],
+           "total": 0}
+        existing_model: "src/enisa_euvd/models.py:75"
+      data_types:
+        - type: vulnerability
+          condition: null
+          built_at: ["src/enisa_euvd/processors/vulnerability_processor.py:229"]
+        - type: software
+          condition: ENISA_EUVD_INGEST_SOFTWARE
+          built_at: ["src/enisa_euvd/processors/vulnerability_processor.py:255"]
+        - type: relationship
+          condition: "ENISA_EUVD_INGEST_SOFTWARE (software has vulnerability)"
+          built_at: ["src/enisa_euvd/processors/vulnerability_processor.py:266"]
+
+data_types:
+  - type: vulnerability
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: software
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: true
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  Declared and produced types match. The ENISA OrganizationAuthor and the TLP
+  marking (src/enisa_euvd/processors/vulnerability_processor.py:132-136) are
+  added to every page and left out here. `total` in the response schema is not
+  read by the code (to check).
+
+state:
+  stored: |
+    `last_euvd_updated` (datetime, UTC): dateUpdated of the newest
+    vulnerability converted in the last fully successful run, kept below any
+    item that failed validation or conversion. Example: 2026-09-23T12:31:13+00:00.
+    Saved by the connectors-sdk ExternalImportConnector at the end of a run.
+  references:
+    - "src/enisa_euvd/state.py:17"
+    - "src/enisa_euvd/processors/vulnerability_processor.py:148-150"
+    - "src/enisa_euvd/processors/vulnerability_processor.py:201-202"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The source is filtered and sorted by dateUpdated, and the connector
+      already keeps a dateUpdated watermark. A datetime cursor maps directly.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: id
+    next_cursor: |
+      The newest dateUpdated among the items returned (strictly greater than
+      the previous cursor), or, when an item failed, the newest dateUpdated
+      older than every failed item. Unchanged when nothing is new.
+  extract:
+    endpoints: [1]
+    description: |
+      No per-id endpoint is used: the /search listing already returns full
+      records. extract must return the record cached during poll_new_ids
+      (keyed by EUVD id). A `GET /enisaid?id=...` endpoint is mentioned in the
+      models docstring and could serve extract, but it is not in the code.
+  native_data_model: |
+    EUVDVulnerability (src/enisa_euvd/models.py:75) with its nested
+    EUVDProductRef / EUVDProduct / EUVDVendor; EUVDInvalidItem
+    (src/enisa_euvd/models.py:125) for items that fail validation.
+  contract_gaps:
+    - "The listing returns full records; extract would either reuse a cache from poll_new_ids or call the undocumented-in-code /enisaid endpoint, one request per id at 2 req/s."
+    - "fromUpdatedDate has only day granularity: the exact comparison with the cursor is done on the client side (src/enisa_euvd/client_api.py:162-169)."
+    - "Page-number pagination is not stable (new items shift pages), so a run cannot resume mid-listing."
+    - "The watermark is not reset when the filters (min_score, exploited_only, critical_only) change."
+
+documentation:
+  urls:
+    - url: https://euvd.enisa.europa.eu/apidoc
+      found_in: "README.md:28"
+      reachable: false
+      access: public
+      is_api_documentation: true
+    - url: https://euvd.enisa.europa.eu/
+      found_in: "README.md:25"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    The apidoc page is a JavaScript application; the fetch returned only a
+    "could not be loaded" message, so its content could not be verified. It is
+    also cited in src/enisa_euvd/client_api.py:3.
+
+open_questions:
+  - "Does /search sort by dateUpdated descending by default? The code sends no sort parameter (src/enisa_euvd/client_api.py:137-151) yet stops paging at the first older item; a different default order would silently drop data."
+  - "Is `GET /enisaid?id=<EUVD id>` available and stable, to implement extract by id?"
+  - "Strict `>` on dateUpdated at second granularity: an item with the same dateUpdated as the watermark but indexed after the previous run would be skipped. Is this possible on the EUVD side?"
+  - "What are the terms of reuse of the EUVD data (attribution, license)?"
+  - "Is there a documented rate limit or a cause for the intermittent 403 responses?"

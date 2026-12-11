@@ -1,0 +1,245 @@
+schema_version: 4
+connector:
+  name: montysecurity-c2-tracker
+  path: external-import/montysecurity-c2-tracker
+  data_source: MontySecurity C2-Tracker (GitHub repository montysecurity/C2-Tracker)
+  provider_class: MontysecurityC2TrackerStixDataProvider
+  summary: >-
+    Scrapes the list of "<Malware> IPs.txt" files of the C2-Tracker GitHub data
+    directory, then downloads each file to import malware families, their C2 IP
+    observables and related-to relationships. Deprecated: the upstream data was removed.
+
+manifest:
+  title: MontySecurity C2 Tracker (Deprecated)
+  deprecated: true
+  deprecation_note: "Upstream repository archived and its data removed; no replacement connector (DEPRECATION.md:14-18)"
+  license_type: Free
+  use_cases: [Infrastructure & Attack Surface Visibility]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: malware
+      as_stated: Malware entities
+    - type: ipv4-addr
+      as_stated: associated IP address observables
+    - type: ipv6-addr
+      as_stated: associated IP address observables
+    - type: indicator
+      as_stated: with indicators relationships
+    - type: relationship
+      as_stated: with indicators relationships
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    Every run (CONNECTOR_DURATION_PERIOD, default 1 week, src/connector/settings.py:27-30)
+    the HTML listing page and every per-malware text file are re-downloaded in
+    full; no ETag / Last-Modified / commit hash is checked
+    (src/montysecurity_c2_tracker_client/api_client.py:39). Size unknown
+    (small text files of one IP per line). Git commit SHAs of the files could
+    serve as change detection.
+  rationale: |
+    No server-side filter: endpoint 1 is an HTML page scraped with a regex for
+    file names (src/montysecurity_c2_tracker_client/api_client.py:76-88), endpoint
+    2 downloads one full text file per malware family
+    (src/montysecurity_c2_tracker_client/api_client.py:97-111). Each file is the
+    current set of C2 IPs for one family, refreshed upstream, so it is a flat
+    file per family rather than a period partition.
+
+client:
+  library: requests
+  library_version: "==2.33.0"
+  wrapper: "src/montysecurity_c2_tracker_client/api_client.py:14"
+  retries: none
+  timeouts: "none (session.get without timeout, src/montysecurity_c2_tracker_client/api_client.py:39)"
+  rate_limiting: none
+  proxy: none (requests honors environment proxy variables only)
+  ssl_verification: "default (verify=True), not configurable"
+  references: ["src/montysecurity_c2_tracker_client/api_client.py:30-56"]
+
+authentication:
+  mechanism: none
+  details: null
+  secret_settings: []
+  references: []
+
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: unknown (no LICENSE file in the repository; README calls it a "free-to-use community-driven IOC feed")
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; description "a free, community-driven IOC feed"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: imports a free, community-driven IOC feed
+      reference: "README.md:47"
+    - source: settings
+      statement: No API key or credential setting; public GitHub URLs as defaults
+      reference: "src/connector/settings.py:54-64"
+    - source: vendor_page
+      statement: Repository archived on 2026-04-13, data files removed, no license file, described as free-to-use community feed
+      reference: https://github.com/montysecurity/C2-Tracker
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    Manifest, README and the repository agree that the feed is free and public.
+    No dataset license is stated, so data terms stay unknown.
+
+settings:
+  - name: MONTYSECURITY_C2_TRACKER_MALWARE_LIST_URL
+    default: https://github.com/montysecurity/C2-Tracker/tree/main/data
+    purpose: HTML page listing the "<Malware> IPs.txt" files
+    reference: "src/connector/settings.py:54"
+  - name: MONTYSECURITY_C2_TRACKER_MALWARE_IPS_BASE_URL
+    default: https://raw.githubusercontent.com/montysecurity/C2-Tracker/main/data/
+    purpose: Base URL to which the URL-quoted file name is joined
+    reference: "src/connector/settings.py:59"
+  - name: MONTYSECURITY_C2_TRACKER_TLP_LEVEL
+    default: clear
+    purpose: TLP marking (no effect on calls)
+    reference: "src/connector/settings.py:42"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: P7D
+    purpose: Interval between runs
+    reference: "src/connector/settings.py:27"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: GET
+      url: "{MONTYSECURITY_C2_TRACKER_MALWARE_LIST_URL}"
+      parameters: []
+      pagination: none
+      purpose: List the malware IP files (GitHub tree HTML page, scraped)
+      access_pattern: flat_file
+      called_from: ["src/montysecurity_c2_tracker_client/api_client.py:67", "src/connector/connector.py:87"]
+      response:
+        format: other
+        description: |
+          GitHub HTML (or embedded JSON) page of the data directory. The connector
+          extracts the distinct file names matching
+          "\b[A-Za-z][\w.-]*(?:\s+[A-Za-z0-9][\w.-]*)*\s+IPs\.txt\b"
+          from the raw text (api_client.py:83-86), then strips quotes
+          (connector.py:89). Raises MontysecurityC2TrackerSourceError when the
+          page cannot be read or lists no file (api_client.py:68-93).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: malware
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:53-58"]
+    - id: 2
+      method: GET
+      url: "{MONTYSECURITY_C2_TRACKER_MALWARE_IPS_BASE_URL}{quote(<Malware> IPs.txt)}"
+      parameters: []
+      pagination: none
+      purpose: Download the C2 IP list of one malware family
+      access_pattern: flat_file
+      called_from: ["src/montysecurity_c2_tracker_client/api_client.py:105", "src/connector/connector.py:97"]
+      response:
+        format: text
+        description: |
+          Plain text, one IP address per line; empty lines dropped
+          (api_client.py:109-111). A failed download returns [] and the family is
+          skipped silently (api_client.py:106-107).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: ipv4-addr
+          condition: line parses as IPv4
+          built_at: ["src/connector/converter_to_stix.py:65"]
+        - type: ipv6-addr
+          condition: line parses as IPv6
+          built_at: ["src/connector/converter_to_stix.py:68"]
+        - type: relationship
+          condition: "related-to, IP observable to malware"
+          built_at: ["src/connector/converter_to_stix.py:100-108", "src/connector/connector.py:105-110"]
+
+data_types:
+  - type: malware
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: ipv6-addr
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: relationship
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: indicator
+    declared: true
+    produced: false
+    endpoints: []
+data_types_notes: |
+  The manifest mentions "indicators relationships" but no indicator is built;
+  the relationship is related-to (src/connector/connector.py:108), while the
+  README says "indicates" (README.md:126-127). IP observables are built without
+  author nor markings (src/connector/converter_to_stix.py:65, 68), unlike the
+  malware and relationships. Author OrganizationAuthor "MontySecurity" and TLP
+  marking are appended to every bundle (src/connector/connector.py:113-115).
+  The upstream data was removed: in practice nothing is produced any more.
+
+state:
+  stored: |
+    {"last_run": "YYYY-MM-DD HH:MM:SSZ"} (UTC string of the run start), only
+    logged, never used to filter.
+  references: ["src/connector/connector.py:137-145", "src/connector/connector.py:187-195"]
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, str] (file name -> content hash or git blob SHA)"
+    rationale: |
+      There is no date or version in the source; to only emit changes, the
+      provider must remember what each family file contained. A datetime cursor
+      would carry no information.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: "file name \"<Malware> IPs.txt\" (or malware name)"
+    next_cursor: |
+      Map of file names to the hash of their content (requires downloading each
+      file, endpoint 2) or to the blob SHA if the GitHub contents API were used.
+  extract:
+    endpoints: [2]
+    description: |
+      Download "{MALWARE_IPS_BASE_URL}{quote(file name)}" and split lines into IPs.
+  native_data_model: |
+    C2TrackerFamily(malware_name: str, file_name: str, ips: list[str])
+  contract_gaps:
+    - The listing is an HTML page scraped by regex, fragile to GitHub UI changes.
+    - Every file is re-downloaded each run; no change detection without hashing.
+    - The source no longer exists (archived, data removed), so a rewrite has no live target.
+
+documentation:
+  urls:
+    - url: https://github.com/montysecurity/C2-Tracker
+      found_in: "src/connector/settings.py:56 (repository root of the default URL)"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://docs.opencti.io/latest/deployment/connectors/
+      found_in: "README.md:65"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No API documentation: the source is a GitHub repository. Repository checked
+    on 2026-12-03: archived on 2026-04-13, data files removed, no LICENSE file.
+
+open_questions:
+  - Should the provider be written at all, given the deprecation and the removed upstream data (DEPRECATION.md:14-17)?
+  - Should the IP to malware relationship be indicates (README) or related-to (code), and should indicators be created as the manifest says?
+  - Should IP observables carry the author and TLP marking like the other objects?

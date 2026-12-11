@@ -1,0 +1,133 @@
+schema_version: 1
+connector:
+  name: cvelistv5
+  path: external-import/cvelistv5
+  data_source: CVE Program - CVEProject/cvelistV5 GitHub repository (CVE JSON 5.x records)
+datasource_hint: data-providers/external-import/cvelistv5/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: cve
+    main_artefact: vulnerability
+    stream_signal: "single feed: one git repository, one cursor last_run in the state, src/main.py:58-70, src/main.py:111-118"
+    enabled_by: null
+    extract_endpoints:
+      - method: "GIT CLONE (smart HTTP)"
+        url: "{CVELISTV5_REPO_URL}"
+        role: file_download
+        ref: "src/git_handler.py:53"
+      - method: "GIT FETCH (smart HTTP) + local iter_commits(since=last_run) and commit.stats"
+        url: "{CVELISTV5_REPO_URL}"
+        role: listing
+        ref: "src/git_handler.py:69"
+      - method: "READ cves/<year>/<NNxxx>/<CVE id>.json at the fetched commit (local clone)"
+        url: "{CVELISTV5_LOCAL_PATH}/cves/{year}/{NNxxx}/{cve_id}.json"
+        role: lookup_by_id
+        ref: "src/cve_processor.py:44"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload field cveMetadata.dateUpdated, read at src/cve_processor.py:81-83"
+      - "the connector re-reads files touched by later commits and sends them with update=True, src/git_handler.py:113-133, src/cve_processor.py:68"
+      - "the repository keeps a deltaLog.json of record modification history, https://github.com/CVEProject/cvelistV5"
+    used:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/cve_processor.py:44"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "src/git_handler.py:114-133"
+      filter_complete: true
+      rationale: |
+        Every change of a CVE record is a commit in the repository. Each run
+        fetches the branch (src/git_handler.py:69-71), lists the commits since
+        the last run (iter_commits since=last_run, src/git_handler.py:114) and
+        collects the paths they touched (src/git_handler.py:117): the ids
+        (file names CVE-<year>-<n>.json) of the records changed after the
+        date, on the update. Each record is then read by its path, computed
+        from its id, at the fetched commit (src/cve_processor.py:44). The
+        year lower bound (CVELISTV5_HISTORY_START_YEAR, src/git_handler.py:129-132)
+        is a configurable scope that can go back to 1999, the first CVE year
+        (src/main.py:13, src/main.py:27-35), so the filter stays complete.
+        Level 3, with the caveat that the "lookup by id" is a read of the
+        local replica, not a network call per id, and that the since filter
+        compares commit dates (see qualifiers).
+    available:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://github.com/CVEProject/cvelistV5"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "https://github.com/CVEProject/cvelistV5"
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "https://github.com/CVEProject/cvelistV5"
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        The repository README states it is refreshed from CVE Services about
+        every 7 minutes, that consumers clone then pull for updates, and that
+        the git history (and deltaLog.json, 30 rolling days) holds the record
+        modification history. Git gives the changed paths between two commits
+        (ids changed since a position) and the content of any path at a
+        commit (lookup by id). Hourly delta zips relative to the daily
+        baseline also exist, but they are partitioned files and do not count.
+        Same level as used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: none
+      max_lookback: "none, the full git history is kept (https://github.com/CVEProject/cvelistV5)"
+
+documentation:
+  - url: https://github.com/CVEProject/cvelistV5
+    found_in: "README.md:4"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://github.com/CVEProject/cve-schema/tree/main
+    found_in: "README.md:29"
+    reachable: not_checked
+    access: public
+    is_api_documentation: true
+  - url: https://github.com/cveproject/cvelistv5
+    found_in: "__metadata__/connector_manifest.json:20"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 3
+  max_used_level: 3
+  streams_with_gap: []
+
+open_questions:
+  - >-
+    The cursor is the run start time compared with commit dates (iter_commits
+    since=, src/git_handler.py:114): a commit whose commit date is earlier than
+    last_run but pushed later would be missed. Would a commit SHA cursor
+    (git diff <last_sha>..origin/<branch>) be preferable to remove that risk?
+  - >-
+    Records that failed during a run are not retried, as the cursor advances
+    anyway (src/main.py:104-118). Should failed ids be kept for the next run?
+  - >-
+    Records moved to REJECTED are skipped (src/cve_processor.py:56) and deleted
+    files are ignored: should they revoke already imported vulnerabilities?

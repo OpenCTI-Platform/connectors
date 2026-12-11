@@ -1,0 +1,370 @@
+schema_version: 4
+connector:
+  name: intel471
+  path: external-import/intel471
+  data_source: Intel 471 Titan cybercrime intelligence platform (legacy connector)
+  provider_class: Intel471StixDataProvider
+  summary: >-
+    Deprecated connector that polls four Intel 471 Titan API streams (malware indicators, YARA rules,
+    IOCs, CVE reports) through the vendor SDK titan_client and sends the STIX bundles the SDK builds
+    from each page (to_stix).
+
+manifest:
+  title: Intel471 (Deprecated)
+  deprecated: true
+  deprecation_note: use Intel471 V2 (external-import/intel471_v2)
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: malware indicators, YARA rules
+    - type: url
+      as_stated: IOCs (URLs, ...)
+    - type: domain-name
+      as_stated: IOCs (... domains, ...)
+    - type: ipv4-addr
+      as_stated: IOCs (... IPs, ...)
+    - type: file
+      as_stated: IOCs (... files)
+    - type: vulnerability
+      as_stated: CVE reports ... vulnerability records
+    - type: malware
+      as_stated: relationships linking indicators to malware
+    - type: relationship
+      as_stated: structured STIX objects with relationships linking indicators to malware, observables, and vulnerability records
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    Every stream calls a server-side filtered, paged listing of full records through titan_client
+    (src/intel471/streams/common.py:85-118). The indicators stream uses `last_updated_from` plus an
+    opaque `cursor` token (streams/indicators.py:13-20); the YARA, IOC and CVE streams use a `_from`
+    epoch-ms filter with `sort=earliest`, `count=100` and offset paging 0..1000 (streams/yara.py:12-21,
+    streams/iocs.py:12-26, streams/cves.py:12-16, streams/common.py:182-183). Each page is converted to
+    STIX as a whole (common.py:108-112); there is no per-id fetch. The connector calls no by-id
+    endpoint; the Titan SDK may offer some (e.g. reports by uid), but nothing is referenced in this code.
+
+client:
+  library: "vendor SDK titan_client (Titan-Client, OpenAPI-generated)"
+  library_version: "Titan-Client==1.20.0.13 (src/requirements.txt:4)"
+  wrapper: null
+  retries: none in the connector code; SDK defaults only (not visible in the code)
+  timeouts: none set in the connector code; SDK defaults only
+  rate_limiting: none in the connector code
+  proxy: "configurable with INTEL471_PROXY, set on titan_client.Configuration.proxy (src/intel471/streams/common.py:62, connector.py:43)"
+  ssl_verification: not configured by the connector (SDK Configuration default)
+  references:
+    - "src/intel471/streams/common.py:59-62"
+    - "src/intel471/streams/common.py:80-95"
+    - "src/intel471/streams/common.py:108-112"
+
+authentication:
+  mechanism: basic
+  details: |
+    INTEL471_API_USERNAME and INTEL471_API_KEY are passed as `username` / `password` to
+    titan_client.Configuration (src/intel471/streams/common.py:59-61), i.e. HTTP basic auth handled by the SDK.
+    The User-Agent is suffixed with "OpenCTI-Connector/<version>" (common.py:81-83).
+  secret_settings: [INTEL471_API_KEY]
+  references:
+    - "src/intel471/connector.py:37-42"
+    - "src/intel471/streams/common.py:59-61"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: Intel 471 Titan API access, paid subscription (contact sales@intel471.com, README.md:204-207)
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: Intel 471 account with API credentials (paid subscription required); API access requires a paid subscription, contact sales.
+      reference: "README.md:48, README.md:204-207"
+    - source: settings
+      statement: INTEL471_API_USERNAME and INTEL471_API_KEY are mandatory
+      reference: "README.md:74-75, src/intel471/connector.py:37-42"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest (Commercial) and the README (paid subscription required) agree; credentials are
+    mandatory and no free tier is mentioned.
+
+settings:
+  - name: INTEL471_API_USERNAME
+    default: null
+    purpose: Titan API username (basic auth username)
+    reference: "src/intel471/connector.py:37"
+  - name: INTEL471_API_KEY
+    default: null
+    purpose: Titan API key (basic auth password, secret)
+    reference: "src/intel471/connector.py:40"
+  - name: INTEL471_PROXY
+    default: null
+    purpose: Proxy URL for the Titan API calls
+    reference: "src/intel471/connector.py:43"
+  - name: INTEL471_INTERVAL_INDICATORS
+    default: 0
+    purpose: Minutes between runs of the indicators stream; 0 / empty disables it
+    reference: "src/intel471/connector.py:51-57"
+  - name: INTEL471_INITIAL_HISTORY_INDICATORS
+    default: 0
+    purpose: First-run start date (epoch ms) of the indicators stream, pinned in state as indicators_initdate; 0 means connector start time
+    reference: "src/intel471/connector.py:59-65, src/intel471/streams/indicators.py:22-27"
+  - name: INTEL471_INTERVAL_YARA
+    default: 0
+    purpose: Minutes between runs of the YARA stream; 0 / empty disables it
+    reference: "src/intel471/connector.py:51-57"
+  - name: INTEL471_INITIAL_HISTORY_YARA
+    default: 0
+    purpose: First-run `_from` (epoch ms) of the YARA stream; 0 means connector start time
+    reference: "src/intel471/connector.py:59-65, src/intel471/streams/common.py:64-67"
+  - name: INTEL471_INTERVAL_IOCS
+    default: 0
+    purpose: Minutes between runs of the IOCs stream; 0 / empty disables it
+    reference: "src/intel471/connector.py:51-57"
+  - name: INTEL471_INITIAL_HISTORY_IOCS
+    default: 0
+    purpose: First-run `_from` (epoch ms) of the IOCs stream; 0 means connector start time
+    reference: "src/intel471/connector.py:59-65"
+  - name: INTEL471_INTERVAL_CVES
+    default: 0
+    purpose: Minutes between runs of the CVE reports stream; 0 / empty disables it
+    reference: "src/intel471/connector.py:51-57"
+  - name: INTEL471_INITIAL_HISTORY_CVES
+    default: 0
+    purpose: First-run `_from` (epoch ms) of the CVE stream; 0 means connector start time
+    reference: "src/intel471/connector.py:59-65"
+  - name: CONNECTOR_UPDATE_EXISTING_DATA
+    default: false
+    purpose: Passed to send_stix2_bundle(update=...), no effect on the source calls
+    reference: "src/intel471/connector.py:29-35"
+
+endpoints:
+  count: 4
+  list:
+    - id: 1
+      method: GET
+      url: "titan_client IndicatorsApi.indicators_stream_get (SDK default host, GET /indicators/stream per SDK; host not set in the code)"
+      parameters: ["last_updated_from (epoch ms, pinned in state)", count=100, cursor]
+      pagination: cursor_token
+      purpose: Malware indicators stream
+      access_pattern: incremental_listing
+      called_from: ["src/intel471/streams/indicators.py:6-30", "src/intel471/streams/common.py:95"]
+      response:
+        format: json
+        description: |
+          SDK response object; the connector reads `indicators` (list, empty means end,
+          common.py:96-105) and `cursor_next` for the next call (indicators.py:19-20). The whole
+          response is converted by `to_stix` (common.py:108-112).
+        schema: null
+        existing_model: "titan_client SDK response model (not in the connector)"
+      data_types:
+        - type: indicator
+          condition: INTEL471_INTERVAL_INDICATORS > 0
+          built_at: ["src/intel471/streams/common.py:108"]
+        - type: malware
+          condition: INTEL471_INTERVAL_INDICATORS > 0 (per README.md:38, built by the SDK mapper)
+          built_at: ["src/intel471/streams/common.py:108"]
+        - type: url
+          condition: per README.md:38
+          built_at: ["src/intel471/streams/common.py:108"]
+        - type: ipv4-addr
+          condition: per README.md:38
+          built_at: ["src/intel471/streams/common.py:108"]
+        - type: file
+          condition: per README.md:38
+          built_at: ["src/intel471/streams/common.py:108"]
+        - type: relationship
+          condition: built by the SDK mapper (manifest:4), not visible in the code
+          built_at: ["src/intel471/streams/common.py:108"]
+    - id: 2
+      method: GET
+      url: "titan_client YARAApi.yara_get (GET /yara per README.md:39)"
+      parameters: ["_from (epoch ms)", 'yara="*"', sort=earliest, count=100, "offset (0..1000 step 100)"]
+      pagination: offset_limit
+      purpose: YARA rules
+      access_pattern: incremental_listing
+      called_from: ["src/intel471/streams/yara.py:6-21", "src/intel471/streams/common.py:86-95"]
+      response:
+        format: json
+        description: |
+          Reads `yaras`; next `_from` = last item's `activity.last` + 1 (common.py:177-180). Offsets
+          0..1000 are walked with the same `_from`, then `_from` moves forward (common.py:119-123).
+        schema: null
+        existing_model: "titan_client SDK response model"
+      data_types:
+        - type: indicator
+          condition: INTEL471_INTERVAL_YARA > 0 (pattern_type yara)
+          built_at: ["src/intel471/streams/common.py:108"]
+        - type: malware
+          condition: per README.md:39
+          built_at: ["src/intel471/streams/common.py:108"]
+    - id: 3
+      method: GET
+      url: "titan_client IOCsApi.iocs_get (GET /iocs per README.md:40)"
+      parameters: ["_from (epoch ms)", 'ioc="*"', sort=earliest, count=100, "offset (0..1000 step 100)"]
+      pagination: offset_limit
+      purpose: IOCs linked to Intel 471 reports
+      access_pattern: incremental_listing
+      called_from: ["src/intel471/streams/iocs.py:6-26", "src/intel471/streams/common.py:86-95"]
+      response:
+        format: json
+        description: |
+          Reads `iocs`; next `_from` = last item's `last_updated` + 1 (iocs.py:23-26). Converted with
+          STIXMapperSettings(report_attachments_opencti=True) and the api_client (common.py:108-112), so
+          the SDK mapper may attach report content/files; whether it makes extra API calls is not visible.
+        schema: null
+        existing_model: "titan_client SDK response model"
+      data_types:
+        - type: indicator
+          condition: INTEL471_INTERVAL_IOCS > 0
+          built_at: ["src/intel471/streams/common.py:108"]
+        - type: report
+          condition: per README.md:40
+          built_at: ["src/intel471/streams/common.py:108"]
+        - type: url
+          condition: per README.md:40
+          built_at: ["src/intel471/streams/common.py:108"]
+        - type: domain-name
+          condition: per README.md:40
+          built_at: ["src/intel471/streams/common.py:108"]
+        - type: ipv4-addr
+          condition: per README.md:40 and changelog.md:28
+          built_at: ["src/intel471/streams/common.py:108"]
+        - type: file
+          condition: per README.md:40 and changelog.md:28
+          built_at: ["src/intel471/streams/common.py:108"]
+        - type: relationship
+          condition: observable-indicator relationships per changelog.md:14
+          built_at: ["src/intel471/streams/common.py:108"]
+    - id: 4
+      method: GET
+      url: "titan_client VulnerabilitiesApi.cve_reports_get (GET /cve/reports, streams/common.py:28-30)"
+      parameters: ["_from (epoch ms)", sort=earliest, count=100, "offset (0..1000 step 100)"]
+      pagination: offset_limit
+      purpose: CVE reports
+      access_pattern: incremental_listing
+      called_from: ["src/intel471/streams/cves.py:6-16", "src/intel471/streams/common.py:86-95"]
+      response:
+        format: json
+        description: Reads `cve_reports`; next `_from` = last item's `activity.last` + 1 (common.py:177-180).
+        schema: null
+        existing_model: "titan_client SDK response model"
+      data_types:
+        - type: vulnerability
+          condition: INTEL471_INTERVAL_CVES > 0
+          built_at: ["src/intel471/streams/common.py:108"]
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1, 2, 3]
+  - type: malware
+    declared: true
+    produced: true
+    endpoints: [1, 2]
+  - type: url
+    declared: true
+    produced: true
+    endpoints: [1, 3]
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [1, 3]
+  - type: file
+    declared: true
+    produced: true
+    endpoints: [1, 3]
+  - type: vulnerability
+    declared: true
+    produced: true
+    endpoints: [4]
+  - type: relationship
+    declared: true
+    produced: true
+    endpoints: [1, 3]
+  - type: report
+    declared: false
+    produced: true
+    endpoints: [3]
+data_types_notes: |
+  All STIX objects are built inside the titan_client SDK (`api_response.to_stix(...)`,
+  src/intel471/streams/common.py:108-112); the connector code constructs none itself, so the
+  per-endpoint types come from README.md:36-41 and changelog.md, not from constructors visible in
+  the code. `report` (IOC stream, README.md:40, 189) is produced but not declared in the manifest.
+  The manifest mentions relationships to vulnerability records; whether the SDK links CVE reports
+  to other objects is not visible.
+
+state:
+  stored: |
+    One shared state dict, written through a queue by the main thread (connector.py:87-110):
+    `indicators_cursor` (Titan stream cursor token, str), `indicators_initdate` (epoch ms, the pinned
+    last_updated_from), `yara_cursor`, `iocs_cursor`, `cves_cursor` (str epoch ms used as `_from`).
+    Example: {"cves_cursor": "1700000000001", "indicators_cursor": "<opaque>", "indicators_initdate": 1699990000000}.
+  references:
+    - "src/intel471/streams/common.py:69-71"
+    - "src/intel471/streams/common.py:139-166"
+    - "src/intel471/streams/indicators.py:11, 22-27"
+    - "src/intel471/connector.py:87-110"
+
+stix_data_provider:
+  cursor:
+    type: "dict per stream: {indicators: opaque cursor token + pinned last_updated_from, yara/iocs/cves: int epoch ms}"
+    rationale: |
+      The streams are independent and keep their own position. Indicators use the server's
+      opaque `cursor_next`; the other three use an epoch-ms `_from` derived from the last record
+      (activity.last or last_updated + 1). One provider per stream with a simple cursor each is
+      probably cleaner than a composite cursor.
+  poll_new_ids:
+    endpoints: [1, 2, 3, 4]
+    id_field: unknown
+    next_cursor: |
+      Indicators: `cursor_next` of the last non-empty page. YARA / CVEs: last item's
+      `activity.last` + 1; IOCs: last item's `last_updated` + 1 (records sorted earliest first).
+  extract:
+    endpoints: []
+    description: |
+      The listings already return full records; extract would return the record kept from the
+      poll page (no by-id endpoint used in the code).
+  native_data_model: |
+    The titan_client response item models (indicator, yara, ioc, cve_report). Note that the SDK's
+    `to_stix` works on the whole page response object, not on single items; the transform step
+    would need per-item mapping or a one-item response wrapper.
+  contract_gaps:
+    - No per-id endpoint; poll_new_ids must cache the full records of each page for extract.
+    - STIX mapping is done by the SDK on a whole page response (common.py:108), not per item; with report_attachments_opencti=True and the api_client passed in, the mapper may make network calls, breaking the "pure transform" rule.
+    - Four independent streams with their own intervals and cursors in one connector.
+    - The indicators stream pins `last_updated_from` in state in addition to the cursor token.
+
+documentation:
+  urls:
+    - url: https://www.intel471.com
+      found_in: "README.md:208"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No Titan API documentation link in the connector. The Titan host and paths are those of the
+    titan_client SDK (paths given in README.md:38-41).
+
+open_questions:
+  - Item id field of each Titan response item (uid?), not read by the connector code.
+  - Does the titan_client STIX mapper make API calls (report attachments, report_attachments_opencti=True) during to_stix?
+  - "Possible bug: the ApiClient `with` block ends before the loop (src/intel471/streams/common.py:80-84), so all calls and the to_stix mapping use a client already closed by __exit__; it works only as long as close() does not invalidate the HTTP pool."
+  - "With initial history 0 (default), the first run starts at connector start time (common.py:64-67): no backfill unless the INITIAL_HISTORY settings are set."
+  - "After 11 full pages (offsets 0..1000), `_from` jumps to the last item's timestamp + 1 (common.py:106, 119-123): records sharing that timestamp beyond the 1100 already read are skipped. The cursor is only saved at the end of an offset window, so a crash mid-window re-imports that window."
+  - The connector is deprecated in favour of intel471_v2; is a rewrite still wanted, or only intel471_v2?

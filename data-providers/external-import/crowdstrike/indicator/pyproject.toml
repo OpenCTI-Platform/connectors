@@ -1,0 +1,44 @@
+[project]
+name = "crowdstrike-indicator-data-provider"
+version = "0.1.0"
+description = "CrowdStrike Falcon Intelligence indicators as a StixDataProvider"
+requires-python = ">=3.11, <3.13"
+dependencies = [
+    "data-providers-shared",
+    "crowdstrike-falconpy>=1.6.7,<2",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8,<9",
+    "mypy>=1.15.0,<2",
+    "python-dotenv>=1.0,<2",
+    "stix2-validator>=3.2,<4",
+]
+
+[tool.uv.sources]
+data-providers-shared = { path = "../../../shared", editable = true }
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["crowdstrike_indicator"]
+
+[project.entry-points."stix_data_providers"]
+crowdstrike-indicator = "crowdstrike_indicator.provider:CrowdStrikeIndicatorsDataProvider"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "integration: calls the real CrowdStrike API (indicators), needs CROWDSTRIKE_CLIENT_ID, CROWDSTRIKE_CLIENT_SECRET and CROWDSTRIKE_BASE_URL",
+]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+# Read the `shared` package from its sources: mypy cannot follow the editable
+# install of a package whose directory is mapped (package-dir).
+mypy_path = "../../.."
+ignore_missing_imports = true

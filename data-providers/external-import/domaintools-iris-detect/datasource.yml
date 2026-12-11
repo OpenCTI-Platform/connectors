@@ -1,0 +1,279 @@
+schema_version: 4
+connector:
+  name: domaintools-iris-detect
+  path: external-import/domaintools-iris-detect
+  data_source: DomainTools Iris Detect (api.domaintools.com/v1/iris-detect)
+  provider_class: DomaintoolsIrisDetectStixDataProvider
+  summary: >-
+    Polls the DomainTools Iris Detect API for newly discovered domains matching the
+    user's brand monitors and imports each as a domain-name observable (risk score and
+    risk-component labels), with its IPs, MX and NS hosts linked by resolves-to
+    relationships, and optionally the raw record as a note.
+
+manifest:
+  title: DomainTools Iris Detect
+  deprecated: false
+  deprecation_note: null
+  license_type: null
+  use_cases: [Infrastructure & Attack Surface Visibility, Adversary & Campaign Insights]
+  solution_categories: [Enrichment & Reputation]
+  declared_data_types: []
+  # description and short_description are both "Import DomainTools Iris Detect"
+  # (__metadata__/connector_manifest.json:4-5): no data type is named.
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    The main endpoint GET {base}/domains/new/ (src/client/api_client.py:86-89) is filtered
+    on the server by `discovered_since` (src/connector/connector.py:97, :107) and paged
+    with offset/limit (src/client/api_client.py:79-104), returning full domain records
+    (include_domain_data=True, src/connector/connector.py:81). GET {base}/monitors/
+    (src/client/api_client.py:62-64) is reference data (monitor id -> term) used only
+    for labels: auxiliary. No endpoint returning one domain by its id is called or
+    defined in the code.
+
+client:
+  library: requests
+  library_version: unknown (unpinned in src/requirements.txt:3)
+  wrapper: "src/client/api_client.py:6"
+  retries: "none; any requests.RequestException is logged and the call returns None (src/client/api_client.py:44-49)"
+  timeouts: "60 s per request (src/client/api_client.py:36)"
+  rate_limiting: "none in code; the `preview` setting is described as avoiding hourly restrictions (src/connector/settings.py:55-58)"
+  proxy: "none explicit (requests honours HTTP(S)_PROXY environment variables)"
+  ssl_verification: "default (verify=True), not configurable"
+  references: ["src/client/api_client.py:22-23", "src/client/api_client.py:36"]
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    Header `x-api-key: <DOMAINTOOLS_API_KEY>` set on the requests.Session
+    (src/client/api_client.py:21-23). Every request also sends the query parameters
+    app_partner=OpenCTI, app_name="Iris Detect", app_version=1.0
+    (src/client/api_client.py:31-33).
+  secret_settings: [DOMAINTOOLS_API_KEY]
+  references: ["src/client/api_client.py:21", "src/connector/settings.py:46", "src/connector/connector.py:62"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: DomainTools Iris Detect (commercial product; pricing on demo request)
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: "license_type is null, subscription_link is null"
+      reference: "__metadata__/connector_manifest.json:10"
+    - source: readme
+      statement: "Requires a DomainTools API key (available from your DomainTools account); Iris Detect described as a DomainTools product"
+      reference: "README.md:29"
+    - source: readme
+      statement: "DomainTools API key (available from your DomainTools account)"
+      reference: "README.md:37"
+    - source: settings
+      statement: "DOMAINTOOLS_API_KEY is mandatory (no default)"
+      reference: "src/connector/settings.py:46"
+    - source: vendor_page
+      statement: "No published plans or free tier; 'Request a demo for enterprise pricing'. Page fetched did not mention Iris Detect specifically."
+      reference: "https://www.domaintools.com/products/iris-detect/"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest gives no license type. The README requires a DomainTools account and API
+    key for a DomainTools product, and the vendor page publishes no free tier, only
+    enterprise pricing on demo request. Iris Detect monitors are a paid product as far as
+    the public information shows, hence subscription with medium confidence.
+
+settings:
+  - name: DOMAINTOOLS_API_BASE_URL
+    default: https://api.domaintools.com/v1/iris-detect/
+    purpose: Base URL of the Iris Detect API
+    reference: "src/connector/settings.py:42-45"
+  - name: DOMAINTOOLS_API_KEY
+    default: null
+    purpose: API key sent in the x-api-key header (required)
+    reference: "src/connector/settings.py:46"
+  - name: DOMAINTOOLS_MONITOR_ID
+    default: null
+    purpose: Restrict /domains/new/ to one monitor (monitor_id query parameter)
+    reference: "src/connector/settings.py:48-51"
+  - name: DOMAINTOOLS_STORE_IRIS_DATA
+    default: false
+    purpose: Attach the raw Iris Detect record to each domain as a note
+    reference: "src/connector/settings.py:52-54"
+  - name: DOMAINTOOLS_PREVIEW
+    default: false
+    purpose: Sent as `preview` query parameter; when true, only the first page is fetched
+    reference: "src/connector/settings.py:55-58"
+  - name: DOMAINTOOLS_TLP_LEVEL
+    default: clear
+    purpose: TLP marking of created objects
+    reference: "src/connector/settings.py:59-69"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between runs
+    reference: "src/connector/settings.py:31-34"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: GET
+      url: "{DOMAINTOOLS_API_BASE_URL}/monitors/"
+      parameters: [app_partner, app_name, app_version]
+      pagination: none
+      purpose: List the monitors to map monitor id to monitored term (used for labels)
+      access_pattern: auxiliary
+      called_from: ["src/client/api_client.py:62-64", "src/connector/connector.py:110"]
+      response:
+        format: json
+        description: |
+          Object with a `monitors` array; the connector reads `id` and `term` of each
+          monitor (src/client/api_client.py:70-71). Not paged in code (only the first
+          page, if the API pages it).
+        schema: |
+          {"monitors": [{"id": "string", "term": "string", ...}]}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{DOMAINTOOLS_API_BASE_URL}/domains/new/"
+      parameters: [discovered_since, monitor_id, include_domain_data, preview, offset, limit, app_partner, app_name, app_version]
+      pagination: offset_limit
+      purpose: List the domains newly discovered by the monitors since the last run
+      access_pattern: incremental_listing
+      called_from: ["src/client/api_client.py:86-89", "src/connector/connector.py:110"]
+      response:
+        format: json
+        description: |
+          Object with `total_count` and `watchlist_domains` (src/client/api_client.py:95-96).
+          Per domain the connector reads `domain`, `risk_score`, `monitor_ids`,
+          `risk_score_components.proximity`, `risk_score_components.threat_profile.{phishing,malware,spam}`,
+          `ip[].ip`, `mx[].host`, `name_server[].host` (src/connector/connector.py:115-177);
+          the whole record is serialized into a note when STORE_IRIS_DATA is true.
+          Page size is fixed at 50 (src/client/api_client.py:79).
+        schema: |
+          {"total_count": 0, "watchlist_domains": [{"domain": "string", "risk_score": 0,
+            "monitor_ids": ["string"],
+            "risk_score_components": {"proximity": 0, "threat_profile": {"phishing": 0, "malware": 0, "spam": 0}},
+            "ip": [{"ip": "string"}], "mx": [{"host": "string"}], "name_server": [{"host": "string"}]}]}
+        existing_model: null
+      data_types:
+        - type: domain-name
+          condition: null
+          built_at: ["src/connector/connector.py:139", "src/connector/converter_to_stix.py:198"]
+        - type: ipv4-addr
+          condition: "ip[] entries (and MX/NS hosts that are IPs)"
+          built_at: ["src/connector/connector.py:195", "src/connector/converter_to_stix.py:179"]
+        - type: ipv6-addr
+          condition: "ip[] entries (and MX/NS hosts that are IPs)"
+          built_at: ["src/connector/connector.py:195", "src/connector/converter_to_stix.py:169"]
+        - type: email-addr
+          condition: "only if a host value validates as an e-mail (unlikely)"
+          built_at: ["src/connector/converter_to_stix.py:189"]
+        - type: relationship
+          condition: "resolves-to domain -> IP / MX host / NS host"
+          built_at: ["src/connector/connector.py:202-204", "src/connector/connector.py:225-227", "src/connector/converter_to_stix.py:94"]
+        - type: note
+          condition: DOMAINTOOLS_STORE_IRIS_DATA
+          built_at: ["src/connector/connector.py:153-165"]
+
+data_types:
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: ipv6-addr
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: email-addr
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: note
+    declared: false
+    produced: true
+    endpoints: [2]
+data_types_notes: |
+  The manifest declares no data type (description "Import DomainTools Iris Detect").
+  The README (README.md:116-117) mentions domain-name observables and resolves-to
+  relationships, plus "their IPs related-to" for mail/name servers: the code builds no
+  related-to relationship and does not resolve MX/NS IPs (src/connector/connector.py:209-230).
+  email-addr is only a theoretical branch of the generic create_obs helper.
+  Monitor ids and terms (endpoint 1) only become labels, not objects.
+
+state:
+  stored: |
+    {"last_run": "YYYY-MM-DD HH:MM:SS"} - naive local time of the run start
+    (datetime.now(), src/connector/connector.py:244, :302-310). Read back, minus 5 minutes
+    overlap, formatted with a "Z" suffix as discovered_since (src/connector/connector.py:87-97).
+    First run: now (UTC) - 1 hour (src/connector/connector.py:99-107).
+  references: ["src/connector/connector.py:87-107", "src/connector/connector.py:301-310"]
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The listing is filtered server-side by `discovered_since`; a timezone-aware UTC
+      datetime (start of the poll, minus a small overlap) maps directly on it.
+  poll_new_ids:
+    endpoints: [2]
+    id_field: domain
+    next_cursor: |
+      Time (UTC) at which the poll started; next poll uses it (optionally minus 5 min
+      overlap, as today) as discovered_since. Paging by offset/limit until
+      offset + limit >= total_count.
+  extract:
+    endpoints: [1]
+    description: |
+      No per-domain endpoint in the code: the record is already returned in full by the
+      listing (include_domain_data=True). extract must return the record cached by
+      poll_new_ids, enriched with the monitor id -> term map from endpoint 1 (fetched once
+      per poll, not per id).
+  native_data_model: |
+    IrisDetectDomain: domain, risk_score, monitor_ids, monitor_terms (resolved via
+    /monitors/), risk_score_components {proximity, threat_profile {phishing, malware,
+    spam}}, ip[{ip}], mx[{host}], name_server[{host}], raw (full record for the note).
+  contract_gaps:
+    - No lookup of one domain by id; extract must serve the record cached from the listing.
+    - The monitors map (endpoint 1) is a per-poll reference call shared by all ids.
+    - Errors are swallowed (client returns None, src/client/api_client.py:44-49) and the state is still advanced (src/connector/connector.py:301-310), losing the window on failure.
+
+documentation:
+  urls:
+    - url: https://www.domaintools.com/products/iris-detect/
+      found_in: "README.md:141"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://api.domaintools.com/
+      found_in: "README.md:142"
+      reachable: false
+      access: unknown
+      is_api_documentation: true
+  notes: |
+    https://api.domaintools.com/ returned HTTP 400 to an unauthenticated fetch; the Iris
+    Detect endpoint reference (parameters, page size limits, rate limits) could not be checked.
+
+open_questions:
+  - "Bug: last_run is stored as naive local time (datetime.now(), src/connector/connector.py:244, :302) but sent with a Z suffix as UTC (src/connector/connector.py:93); outside a UTC container the window shifts."
+  - "Bug: request errors return None (src/client/api_client.py:44-49), the loop breaks and the state is still advanced, so domains of that window are skipped."
+  - "preview and include_domain_data are sent as Python booleans, i.e. 'True'/'False' strings: does the API accept this casing?"
+  - Does /monitors/ page its results (only the first page is read)?
+  - What is the maximum `limit` accepted by /domains/new/ and the hourly rate limit mentioned for preview?
+  - Is there an Iris Detect per-domain endpoint usable for extract?
+  - Iris Detect licensing and data terms are not stated in the connector; confirm with DomainTools.

@@ -1,0 +1,453 @@
+schema_version: 4
+connector:
+  name: group-ib
+  path: external-import/group-ib
+  data_source: Group-IB Threat Intelligence (TI API, tap.group-ib.com)
+  provider_class: GroupIbStixDataProvider
+  summary: >-
+    Deprecated connector (replaced by group-ib-ti) that reads up to 31 Group-IB TI
+    collections (threat reports, threat actors, malware, IOCs, attacks, suspicious IPs,
+    vulnerabilities...) through the vendor SDK `cyberintegrations`, one seqUpdate-driven
+    incremental feed per enabled collection, and turns each event into reports, actors,
+    malware, attack patterns, vulnerabilities, observables and indicators.
+
+manifest:
+  title: Group-IB (Deprecated)
+  deprecated: true
+  deprecation_note: "Migrate to group-ib-ti (Group-IB Threat Intelligence); see DEPRECATION.md"
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: threat-actor
+      as_stated: threat actors / threat actor profiles
+    - type: intrusion-set
+      as_stated: intrusion sets
+    - type: campaign
+      as_stated: campaigns
+    - type: malware
+      as_stated: malware
+    - type: domain-name
+      as_stated: domains
+    - type: ipv4-addr
+      as_stated: IPs
+    - type: infrastructure
+      as_stated: infrastructure / infrastructure intelligence
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    The connector never builds a URL itself for the main data: it calls
+    `TIAdapter.create_generators(sleep_amount=1)` of the vendor SDK
+    cyberintegrations (src/lib/external_import.py:315), which returns one generator
+    per enabled collection. Each generator yields "portions" carrying a
+    `sequpdate` cursor (src/lib/external_import.py:407, 458-464); the cursor of every
+    collection is persisted after each portion and handed back to the SDK at start-up
+    (`collections_last_sequence_updates=current_state`, src/lib/external_import.py:143).
+    This is a server-side cursor-driven incremental listing returning full records.
+    The exact routes are hidden inside cyberintegrations 0.14.1 (not vendored); in the
+    successor SDK ciaops used by group-ib-ti they are `{collection}/updated?seqUpdate=`
+    plus a `sequence_list` bootstrap, which is very likely the same here (open question).
+    The only route visible in the connector is the MITRE vocabulary
+    `common/matrix/vocab/techniques` (src/lib/external_import.py:321-326), which is
+    auxiliary reference data. No per-id read is visible in the connector code.
+
+client:
+  library: cyberintegrations (Group-IB vendor SDK)
+  library_version: "cyberintegrations==0.14.1 (src/requirements.txt:1)"
+  wrapper: "src/lib/external_import.py:133 (cyberintegrations.adapters.openCTI_adapter.TIAdapter)"
+  retries: "none in the connector; SDK behaviour unknown (library code not vendored). Errors in a run are logged and swallowed (src/lib/external_import.py:472-476), the run is retried at the next interval."
+  timeouts: "none in the connector; SDK behaviour unknown"
+  rate_limiting: "sleep_amount=1 passed to create_generators (src/lib/external_import.py:315) and time.sleep(3) before each collection (src/lib/external_import.py:350); main loop sleeps 60 s (src/lib/external_import.py:525)"
+  proxy: "configurable: TI_API_PROXY_IP / _PORT / _PROTOCOL / _USERNAME / _PASSWORD passed to TIAdapter (src/lib/external_import.py:104-110, src/settings.py:159-178)"
+  ssl_verification: "not configurable in the connector; SDK behaviour unknown"
+  references:
+    - "src/lib/external_import.py:133-144"
+    - "src/lib/external_import.py:315"
+    - "src/lib/external_import.py:20-43"
+    - "src/lib/external_import.py:321-326"
+
+authentication:
+  mechanism: other
+  details: |
+    Username + API token handed to the SDK as ti_creds_dict {"api_key", "username"}
+    (src/lib/external_import.py:134-137). The HTTP scheme is applied inside
+    cyberintegrations and is not visible; its successor ciaops uses HTTP Basic auth
+    (username, api_key), see data-providers/external-import/group-ib-ti/datasource.yml.
+    README.md:221 also mentions an IP allow-list on the API side (403 otherwise).
+  secret_settings: [TI_API_USERNAME, TI_API_TOKEN, TI_API_PROXY_PASSWORD]
+  references:
+    - "src/settings.py:151-156"
+    - "src/config.py:42-52"
+    - "src/lib/external_import.py:134-137"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: |
+    Group-IB Threat Intelligence license; it must cover the API endpoints
+    (collections) the user wants to reach.
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link "https://www.group-ib.com"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: '"ensure that you have an active Threat Intelligence license to access the interface and that it covers the API endpoints you wish to reach"; requirement "Active Group-IB Threat Intelligence license"'
+      reference: "README.md:51, README.md:58"
+    - source: settings
+      statement: TI_API_USERNAME and TI_API_TOKEN are required, without default
+      reference: "src/settings.py:151-156"
+    - source: code
+      statement: 'adapter.py header "TERMS OF USE" only covers the sample code (provided as-is), not the data'
+      reference: "src/adapter.py:2-9"
+    - source: other
+      statement: The API documentation linked from the README redirects to the Group-IB SSO login (customers only)
+      reference: https://tap.group-ib.com/hc/api?scope=integrations
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest (Commercial) and the README both require an active Group-IB TI
+    license; credentials are mandatory and the documentation sits behind the customer
+    SSO. No free tier is mentioned. Sources agree.
+
+settings:
+  - name: TI_API_URL
+    default: https://tap.group-ib.com/api/v2/
+    purpose: Base URL of the Group-IB TI API, passed to TIAdapter (api_url)
+    reference: "src/settings.py:147-150"
+  - name: TI_API_USERNAME
+    default: null
+    purpose: API user name (credential)
+    reference: "src/settings.py:151-153"
+  - name: TI_API_TOKEN
+    default: null
+    purpose: API token (secret)
+    reference: "src/settings.py:154-156"
+  - name: TI_API_PROXY_IP / TI_API_PROXY_PORT / TI_API_PROXY_PROTOCOL / TI_API_PROXY_USERNAME / TI_API_PROXY_PASSWORD
+    default: null
+    purpose: Optional proxy for the API calls
+    reference: "src/settings.py:159-178"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT4H
+    purpose: Interval between two runs (compared with state.last_run)
+    reference: "src/settings.py:51-55, src/lib/external_import.py:300-306"
+  - name: TI_API_COLLECTIONS_<COLLECTION>_ENABLE
+    default: "false"
+    purpose: Enables one of the 31 collections of COLLECTION_MAP; only enabled collections are polled
+    reference: "src/settings.py:216-219, src/config.py:424-456, src/lib/external_import.py:115-128"
+  - name: TI_API_COLLECTIONS_<COLLECTION>_DEFAULT_DATE
+    default: null (described as "last 3 days")
+    purpose: First-run start date (YYYY-MM-DD) of a collection; consumed inside the SDK (not referenced by connector code)
+    reference: "src/settings.py:212-215, README.md:113-128"
+  - name: TI_API_COLLECTIONS_<COLLECTION>_USE_HUNTING_RULES
+    default: "false"
+    purpose: Apply portal hunting rules (apt/threat, hi/threat); consumed inside the SDK, effect not visible
+    reference: "src/settings.py:228-231, src/settings.py:487-490"
+  - name: TI_API_COLLECTIONS_<COLLECTION>_TTL
+    default: "per collection (2 to 90 days, or null)"
+    purpose: Indicator validity (transform only)
+    reference: "src/lib/external_import.py:370-373"
+  - name: TI_API_COLLECTIONS_<COLLECTION>_LOCAL_CUSTOM_TAG
+    default: null
+    purpose: Custom label; not read by the connector code (maybe by the SDK)
+    reference: "src/settings.py:220-223"
+  - name: TI_API_EXTRA_SETTINGS_IGNORE_NON_MALWARE_DDOS / _IGNORE_NON_INDICATOR_THREATS
+    default: "true / false"
+    purpose: Client-side filtering of portions of attacks/ddos and apt|hi/threat
+    reference: "src/settings.py:185-192, src/lib/external_import.py:195-227"
+  - name: TI_API_EXTRA_SETTINGS_INTRUSION_SET_INSTEAD_OF_THREAT_ACTOR
+    default: "false"
+    purpose: Build intrusion-set instead of threat-actor (transform only)
+    reference: "src/settings.py:193-196, src/main.py:154"
+  - name: TI_API_EXTRA_SETTINGS_ENABLE_STATEMENT_MARKING
+    default: "false"
+    purpose: Add a Group-IB statement marking (transform only)
+    reference: "src/settings.py:205-208, src/main.py:273-279"
+  - name: src/docs/configs/mapping.json (file, not a setting)
+    default: shipped with the connector
+    purpose: Per-collection key mapping given to the SDK to reshape each raw item into the event dict read by main.py
+    reference: "src/config.py:23-25, src/config.py:116, src/lib/external_import.py:142"
+
+endpoints:
+  count: 3
+  list:
+    - id: 1
+      method: GET
+      url: "{TI_API_URL}sequence_list (inferred, inside cyberintegrations)"
+      parameters:
+        - "date: TI_API_COLLECTIONS_<COLLECTION>_DEFAULT_DATE (inferred)"
+        - "collection: collection slug (inferred)"
+      pagination: none
+      purpose: |
+        Presumed bootstrap that turns the first-run start date into an initial
+        seqUpdate when the state has no cursor for a collection. Not visible in the
+        connector code; inferred from the successor SDK ciaops (group-ib-ti analysis).
+      access_pattern: auxiliary
+      called_from: ["src/lib/external_import.py:315 (inside TIAdapter.create_generators)"]
+      response:
+        format: json
+        description: |
+          unknown in this code base (SDK not vendored). In ciaops: {"list": {<collection>: <seqUpdate>}}.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{TI_API_URL}{collection}/updated (inferred, inside cyberintegrations)"
+      parameters:
+        - "seqUpdate: cursor of the collection, from state (`sequpdate`) then from each portion"
+        - "other filters (hunting rules...) set by the SDK from the collection settings: unknown"
+      pagination: cursor_token
+      purpose: |
+        Main data: one generator per enabled collection (31 possible slugs,
+        src/config.py:424-456) yielding portions of full records newer than the
+        stored seqUpdate.
+      access_pattern: incremental_listing
+      called_from:
+        - "src/lib/external_import.py:315 (generator creation)"
+        - "src/lib/external_import.py:407 (one request per portion)"
+      response:
+        format: json
+        description: |
+          Portion object exposing `sequpdate` (next cursor, src/lib/external_import.py:459)
+          and `parse_portion(...)` (src/lib/external_import.py:195-227), which reshapes
+          each item with the collection template of src/docs/configs/mapping.json into an
+          event dict with keys `threat_report`, `file`, `network`, `yara_report`,
+          `suricata_report`, `cvssv3`/`cvssv2`, `malware_report`, `threat_actor`,
+          `vulnerability`, `ungrouped`, `evaluation` (tlp...), `mitre_matrix`, `date`
+          (src/main.py:102-115). The raw record id is mapped as `threat_report.id`
+          for threat collections (src/docs/configs/mapping.json:5).
+        schema: |
+          {"count": 1234, "seqUpdate": 1751234567890123,
+           "items": [{"id": "...", "seqUpdate": 1751234567890100, "evaluation": {"tlp": "amber"}, "...": "..."}]}
+          (raw shape inferred from ciaops; not visible here)
+        existing_model: null
+      data_types:
+        - type: report
+          condition: event has threat_report (apt/threat, hi/threat)
+          built_at: ["src/adapter.py:1569", "src/data_to_stix2.py:952"]
+        - type: threat-actor
+          condition: event has threat_actor and not TI_API_EXTRA_SETTINGS_INTRUSION_SET_INSTEAD_OF_THREAT_ACTOR
+          built_at: ["src/adapter.py:902", "src/data_to_stix2.py:621"]
+        - type: intrusion-set
+          condition: TI_API_EXTRA_SETTINGS_INTRUSION_SET_INSTEAD_OF_THREAT_ACTOR
+          built_at: ["src/adapter.py:1015", "src/data_to_stix2.py:669"]
+        - type: location
+          condition: actor country / targeted countries
+          built_at: ["src/adapter.py:571", "src/data_to_stix2.py:997"]
+        - type: malware
+          condition: event has malware_report
+          built_at: ["src/adapter.py:622", "src/adapter.py:641", "src/adapter.py:668", "src/data_to_stix2.py:715"]
+        - type: attack-pattern
+          condition: event has mitre_matrix (names from endpoint 3)
+          built_at: ["src/adapter.py:845", "src/data_to_stix2.py:916"]
+        - type: vulnerability
+          condition: event has vulnerability (CVE lists, osi/vulnerability)
+          built_at: ["src/adapter.py:736", "src/adapter.py:761", "src/adapter.py:791", "src/data_to_stix2.py:885"]
+        - type: domain-name
+          condition: event has network.network_list[].domain (not an IPv4)
+          built_at: ["src/adapter.py:1309", "src/adapter.py:520", "src/data_to_stix2.py:550"]
+        - type: url
+          condition: event has network.network_list[].url
+          built_at: ["src/adapter.py:1335", "src/adapter.py:536", "src/data_to_stix2.py:527"]
+        - type: ipv4-addr
+          condition: event has network ip-address (or a domain that is an IPv4); also IPv6 values (bug)
+          built_at: ["src/adapter.py:552", "src/data_to_stix2.py:504"]
+        - type: file
+          condition: event has file.file_list hashes
+          built_at: ["src/adapter.py:1142", "src/adapter.py:1200", "src/data_to_stix2.py:447"]
+        - type: email-addr
+          condition: event has ungrouped emails (attacks/phishing_kit)
+          built_at: ["src/adapter.py:1709", "src/data_to_stix2.py:572"]
+        - type: indicator
+          condition: |
+            per collection: network and file IOCs for apt|hi/threat, apt|hi/threat_actor,
+            malware/malware; URLs for attacks/phishing_group; emails for attacks/phishing_kit;
+            YARA and Suricata rules for malware/signature, malware/yara (src/main.py:70-100)
+          built_at: ["src/data_to_stix2.py:365", "src/data_to_stix2.py:414", "src/data_to_stix2.py:465", "src/adapter.py:1607", "src/adapter.py:1655"]
+        - type: relationship
+          condition: between the objects of one event (based-on, indicates, related-to...)
+          built_at: ["src/data_to_stix2.py:231"]
+    - id: 3
+      method: GET
+      url: "{TI_API_URL}common/matrix/vocab/techniques"
+      parameters: []
+      pagination: none
+      purpose: |
+        Reference data: MITRE technique id -> name map used to name attack patterns.
+        Cached on disk by the SDK decorator cache_data (ttl=1, unit unknown) in
+        src/docs/cache/mitre_cache.json.
+      access_pattern: auxiliary
+      called_from: ["src/lib/external_import.py:321-326", "src/lib/external_import.py:25-27"]
+      response:
+        format: json
+        description: |
+          Object with `AttackPattern`: {key: {"mitreId": "T1059", "name": "..."}}; names
+          like "[Tactic->Technique]" are stripped to the technique (src/lib/external_import.py:30-35).
+        schema: |
+          {"AttackPattern": {"<key>": {"mitreId": "T1059", "name": "[Execution->Command and Scripting Interpreter]"}}}
+        existing_model: null
+      data_types: []
+
+data_types:
+  - type: threat-actor
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: intrusion-set
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: campaign
+    declared: true
+    produced: false
+    endpoints: []
+  - type: malware
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: infrastructure
+    declared: true
+    produced: false
+    endpoints: []
+  - type: report
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: location
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: attack-pattern
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+  - type: vulnerability
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: url
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: file
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: email-addr
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: indicator
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2]
+data_types_notes: |
+  Declared but never built: campaign and infrastructure (no constructor in
+  src/data_to_stix2.py). Built but not declared: report, location, attack-pattern,
+  vulnerability, url, file, email-addr, indicator, relationship. The connector scope
+  lists ipv6-addr (src/settings.py:35-46) but IPv6 values are built as stix2.IPv4Address
+  (src/data_to_stix2.py:504) while the indicator pattern uses ipv6-addr
+  (src/data_to_stix2.py:497-498): a bug, no ipv6-addr is ever produced. Collections
+  such as compromised/*, ioc/common, malware/cnc, suspicious_ip/* only produce what
+  their mapping.json template fills (network/file blocks...), without indicators
+  (all *_is_ioc flags stay False, src/main.py:62-100), although the README maps
+  ioc/common and suspicious_ip/* to indicators (README.md:174-177). The author
+  identity and TLP/statement markings are left out (src/main.py:269-279).
+
+state:
+  stored: |
+    Dict: {"last_run": <unix int>, "<collection slug>": {"sequpdate": <int>, ...other
+    keys produced by the SDK (prepared_data)}}, updated after every portion
+    (src/lib/external_import.py:458-464) and `last_run` at the end of a run
+    (src/lib/external_import.py:482). Example:
+    {"last_run": 1764748800, "apt/threat": {"sequpdate": 1751234567890123}}.
+  references:
+    - "src/lib/external_import.py:78, 143"
+    - "src/lib/external_import.py:237-267"
+    - "src/lib/external_import.py:458-464"
+    - "src/lib/external_import.py:482"
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, int] (collection slug -> seqUpdate)"
+    rationale: |
+      The source's own position marker is the opaque, monotonic seqUpdate of each
+      collection, already stored per collection today. A datetime would lose
+      precision and require the sequence_list bootstrap on every run.
+  poll_new_ids:
+    endpoints: [1, 2]
+    id_field: "item `id` (e.g. threat_report.id for threat collections), prefixed by the collection slug"
+    next_cursor: |
+      For each enabled collection, start from the stored seqUpdate (or bootstrap it
+      from DEFAULT_DATE via endpoint 1), read portions until an empty one, and keep
+      the `sequpdate` of the last portion as the collection's next cursor.
+  extract:
+    endpoints: []
+    description: |
+      No per-id read is used or visible: the listing already returns full records, so
+      extract must return the record cached during poll_new_ids (with its collection),
+      plus the MITRE map of endpoint 3 as shared reference data.
+  native_data_model: |
+    GroupIbEvent: {collection: str, id: str, sequpdate: int, event: dict (the
+    mapping.json-shaped dict with threat_report, threat_actor, malware_report,
+    mitre_matrix, network, file, yara_report, suricata_report, vulnerability,
+    cvssv3/cvssv2, ungrouped, evaluation, date)}; plus MitreVocabulary {mitre_id: name}.
+  contract_gaps:
+    - Up to 31 independent collections with their own seqUpdate cursor, settings and Work; the provider must multiplex them (dict cursor, ids prefixed by collection) or be instantiated per collection.
+    - No per-id endpoint in the code; extract must serve records cached by poll_new_ids.
+    - The listing returns new AND updated records; an id can come back with a higher seqUpdate.
+    - The transport and record reshaping (mapping.json templates, parse_portion filters) live in the cyberintegrations SDK, so the native model depends on a vendor library that is not vendored.
+    - MITRE vocabulary is shared reference data fetched once per run, not per id.
+    - Connector is deprecated; the rewrite should probably target group-ib-ti instead.
+
+documentation:
+  urls:
+    - url: https://tap.group-ib.com/hc/api?scope=integrations
+      found_in: "README.md:247"
+      reachable: false
+      access: login
+      is_api_documentation: true
+    - url: https://tap.group-ib.com/hc/api?scope=integrations&q=en%2FIntegrations%2FDetailed%20collections%20info
+      found_in: "README.md:248"
+      reachable: not_checked
+      access: login
+      is_api_documentation: true
+    - url: https://www.group-ib.com
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    The API help center redirects to the Group-IB SSO (customers only). The
+    cyberintegrations SDK source is not in the repository and its PyPI page could not
+    be read, so the routes of endpoints 1 and 2 are inferred from the successor SDK
+    ciaops (see data-providers/external-import/group-ib-ti/datasource.yml).
+
+open_questions:
+  - Which routes, parameters, retries, timeouts and auth scheme does cyberintegrations 0.14.1 actually use (sequence_list + {collection}/updated with HTTP Basic, as in ciaops)?
+  - TIAdapter is built once in __init__ with the state of that moment (src/lib/external_import.py:133-144); does create_generators reuse the seqUpdate reached by the previous run of the same process, or restart from the initial state every run?
+  - Errors during a run are swallowed and last_run is still stored (src/lib/external_import.py:472-482); is a partial run expected to resume only from the per-portion seqUpdate?
+  - Is there a per-id route ({collection}/{id}) usable by extract, and does it return the same shape as the /updated items?
+  - Which SDK settings consume LOCAL_CUSTOM_TAG, USE_HUNTING_RULES, DEFAULT_DATE, SCHEDULE_TIME, TIME_OUTPUT_FORMAT and IGNORE_NON_INDICATOR_THREAT_REPORTS (never read by the connector code)?
+  - Terms of use of the Group-IB data (redistribution, sharing) are not stated.

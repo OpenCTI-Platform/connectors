@@ -1,0 +1,76 @@
+schema_version: 1
+connector:
+  name: swimlane
+  path: external-import/swimlane
+  data_source: Swimlane SOAR (customer instance, REST API)
+datasource_hint: data-providers/external-import/swimlane/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: case-incident
+    main_artefact: case-incident
+    stream_signal: "Single search of one application's records, src/swimlane_client/api_client.py:61-67"
+    enabled_by: null
+    extract_endpoints:
+      - method: POST
+        url: "{SWIMLANE_API_BASE_URL}/api/app/{SWIMLANE_APPLICATION_ID}/record/search"
+        role: listing
+        ref: "src/swimlane_client/api_client.py:61-67"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "records carry modifiedDate / modified, read in src/connector/converter_to_stix.py:110-112"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The search is sent with an empty filter list and pageNumber 0 only
+        (src/swimlane_client/api_client.py:62-66): a capped first-page snapshot
+        each run. No date filter, no lookup by id called. state last_run is
+        written but never read (src/connector/connector.py:61).
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation could be read (the connector links none; the
+        vendor page tried returned 404). Available is set equal to used. The
+        search body accepts "filters" and the datasource analysis suggests a
+        per-record GET exists, but neither is verified.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "SWIMLANE_MAX_RECORDS (default 100) pageSize, first page only, src/connector/settings.py:51-55"
+      max_lookback: unknown
+
+documentation:
+  - url: https://swimlane.com
+    found_in: "__metadata__/connector_manifest.json:20"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - "Which filter syntax does the Swimlane record search accept on modifiedDate, and does it support sorting and paging? Public API docs were not found."
+  - "Is there a GET record by id endpoint (/api/app/{appId}/record/{id}) and a way to list ids only?"
+  - "Available level is probably higher than 0 (search API with filters) but is unverified."

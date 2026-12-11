@@ -1,0 +1,233 @@
+schema_version: 4
+connector:
+  name: cpe
+  path: external-import/cpe
+  data_source: NIST National Vulnerability Database (NVD) - CPE API 2.0
+  provider_class: CpeStixDataProvider
+  summary: >-
+    Imports the NVD CPE dictionary (Common Platform Enumeration) as STIX 2.1
+    Software observables, with a full import on the first run (or after 120 days)
+    and then the CPEs modified since the last run.
+
+manifest:
+  title: NIST NVD CPE
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Vulnerability & Exploit Awareness]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types: []
+  # The manifest only says "CPE data ... converts to STIX2" (__metadata__/connector_manifest.json:4-5)
+  # without naming a STIX type; the README (README.md:7, 33) names Software objects.
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    A single paged API route (base URL + startIndex) filtered on the server by
+    lastModStartDate / lastModEndDate (src/cpe/connector.py:125-140), returning full
+    CPE records in `products` (src/cpe/connector.py:196). The date filter is used on
+    every run except the first one and runs more than 120 days apart, where the whole
+    dictionary is listed without a filter (src/cpe/connector.py:376-396). The code never
+    asks for one CPE by its id (the NVD CPE API has a cpeNameId parameter, but it is not
+    used anywhere in the code).
+
+client:
+  library: requests
+  library_version: unknown
+  wrapper: null
+  retries: "urllib3 Retry(total=4, backoff_factor=6, status_forcelist=[429, 500, 502, 503, 504]) mounted on https:// only, src/cpe/connector.py:51-55"
+  timeouts: "none, session.get without timeout, src/cpe/connector.py:56"
+  rate_limiting: "fixed time.sleep(6) after each page, src/cpe/connector.py:273, src/cpe/connector.py:307"
+  proxy: "none in the code (requests honours the HTTP(S)_PROXY environment variables)"
+  ssl_verification: "default (verified), not configurable, src/cpe/connector.py:56"
+  references: ["src/cpe/connector.py:32-65"]
+
+authentication:
+  mechanism: api_key_header
+  details: "Header `apiKey: <CPE_API_KEY>` plus a User-Agent OpenCTI-cpe-connector/1.0.0 (src/cpe/connector.py:47-50). NIST_API_KEY is accepted as a deprecated alias, CPE_API_KEY taking precedence (src/cpe/settings.py:86-96)."
+  secret_settings: [CPE_API_KEY, NIST_API_KEY]
+  references: ["src/cpe/connector.py:30", "src/cpe/connector.py:47-50", "src/cpe/settings.py:46-48"]
+
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: true
+  free_tier: null
+  paid_offer: null
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free", subscription_link null'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "The CPE repository is maintained by NIST NVD and is freely available"
+      reference: "README.md:31"
+    - source: readme
+      statement: "NIST NVD API key required, requested on the NVD API key request page; higher rate limits with a key"
+      reference: "README.md:40, README.md:193-194"
+    - source: settings
+      statement: "CPE_API_KEY is a required setting (no default)"
+      reference: "src/cpe/settings.py:46-48"
+    - source: vendor_page
+      statement: "Page answered but WebFetch only rendered its title (NVD - Home): rate limits and terms not readable"
+      reference: "https://nvd.nist.gov/developers/start-here"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest says Free and the README says the CPE dictionary is freely available;
+    the only requirement is an NVD API key, requested for free. Nothing in the
+    connector mentions a paid plan. The terms of use of the NVD data could not be read.
+
+settings:
+  - name: CPE_BASE_URL
+    default: https://services.nvd.nist.gov/rest/json/cpes/2.0
+    purpose: URL of the NVD CPE API route
+    reference: "src/cpe/settings.py:42-45"
+  - name: CPE_API_KEY
+    default: null
+    purpose: NVD API key, sent in the apiKey header (required)
+    reference: "src/cpe/settings.py:46-48"
+  - name: NIST_API_KEY
+    default: null
+    purpose: Deprecated alias of CPE_API_KEY
+    reference: "src/cpe/settings.py:86-96"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT6H
+    purpose: Minimum time between two delta imports (the loop itself wakes up every 60 s, src/cpe/connector.py:412)
+    reference: "src/cpe/settings.py:31-34"
+  - name: CPE_INTERVAL
+    default: null
+    purpose: Deprecated interval in hours, migrated to CONNECTOR_DURATION_PERIOD
+    reference: "src/cpe/settings.py:73-84"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{CPE_BASE_URL}"
+      parameters:
+        - "startIndex (always; page offset, i * resultsPerPage)"
+        - "lastModStartDate (delta import only; last_run as YYYY-MM-DDTHH:MM:SSZ)"
+        - "lastModEndDate (delta import only; current run time)"
+      pagination: offset_limit
+      purpose: >-
+        List the CPEs (whole dictionary on the first run or after 120 days, CPEs
+        modified between last_run and now otherwise). A first call at startIndex=0 reads
+        totalResults and resultsPerPage to compute the number of pages.
+      access_pattern: incremental_listing
+      called_from:
+        - "src/cpe/connector.py:81"
+        - "src/cpe/connector.py:104"
+        - "src/cpe/connector.py:255-266"
+        - "src/cpe/connector.py:287-300"
+      response:
+        format: json
+        description: |
+          NVD CPE API 2.0 page. Read: resultsPerPage, startIndex, totalResults
+          (src/cpe/connector.py:82-86), products[].cpe.cpeName, .deprecated, .titles[].lang /
+          .title (src/cpe/connector.py:196-243). The CPE 2.3 string is split on ":" to get
+          the part (h = hardware, skipped), vendor, product, version and language
+          (src/cpe/connector.py:152-182). Deprecated and hardware CPEs are dropped.
+        schema: |
+          {
+            "resultsPerPage": 10000, "startIndex": 0, "totalResults": 1300000,
+            "products": [
+              {"cpe": {"cpeName": "cpe:2.3:a:vendor:product:1.0:*:*:*:*:*:*:*",
+                       "cpeNameId": "uuid", "deprecated": false, "lastModified": "...",
+                       "titles": [{"title": "Vendor Product 1.0", "lang": "en"}]}}
+            ]
+          }
+        existing_model: null
+      data_types:
+        - type: software
+          condition: "CPE not deprecated and part != h (hardware)"
+          built_at: ["src/cpe/connector.py:213-221"]
+
+data_types:
+  - type: software
+    declared: false
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  The manifest only speaks of "CPE data" converted to STIX2 without naming a STIX type,
+  so no type is declared there; the README states Software objects (README.md:7, 33),
+  which matches the only object built (src/cpe/connector.py:213). Hardware CPEs and
+  deprecated CPEs are filtered out (src/cpe/connector.py:208-211). No identity, marking
+  or relationship is built by the connector.
+
+state:
+  stored: "last_run: int, Unix timestamp (seconds) of the start of the last successful run, e.g. {\"last_run\": 1764720000}; only written on success"
+  references: ["src/cpe/connector.py:343-348", "src/cpe/connector.py:365-375"]
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The API filters on lastModStartDate / lastModEndDate, and the connector already
+      stores the start time of the last successful run. A datetime cursor maps directly
+      onto it (None means full import). The NVD limits the lastMod range to 120 days,
+      which is why the connector falls back to a full import beyond that
+      (src/cpe/connector.py:376-379); a provider could instead split the range in
+      120-day windows.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: products[].cpe.cpeName (or cpeNameId)
+    next_cursor: |
+      The end of the queried window (the time of the poll, used as lastModEndDate),
+      as today with current_run (src/cpe/connector.py:285-287).
+  extract:
+    endpoints: []
+    description: |
+      The listing already returns the full records; extract would read the record
+      from the page fetched in poll_new_ids. A per-id call would be possible with the
+      NVD cpeNameId / cpeMatchString parameters but is not in the code, and would cost
+      one rate-limited request per CPE (1M+ entries on a full import, README.md:195).
+  native_data_model: |
+    NvdCpeProduct: cpe_name (str), cpe_name_id (str), deprecated (bool),
+    titles (list of {title, lang}), last_modified (datetime); plus the parsed CPE 2.3
+    fields (part, vendor, product, version, language).
+  contract_gaps:
+    - "The listing returns full records: extract must serve them from a cache filled by poll_new_ids, or re-query the API per id (one rate-limited call per CPE)."
+    - "Full import of the whole dictionary (1M+ CPEs, about 6 s per page) on the first run and whenever the cursor is older than 120 days, because of the NVD 120-day lastMod range limit."
+    - "Filtering (deprecated, hardware) happens after the fetch; ids of filtered CPEs would still be polled."
+
+documentation:
+  urls:
+    - url: https://nvd.nist.gov/developers/start-here
+      found_in: "src/cpe/connector.py:60"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://nvd.nist.gov/developers/request-an-api-key
+      found_in: "README.md:40"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://nvd.nist.gov/products/cpe
+      found_in: "README.md:31"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://nvd.nist.gov/general/brief-history
+      found_in: "README.md:27"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    The start-here page answered but WebFetch only rendered its title ("NVD - Home"),
+    so its content could not be read; it is marked as API documentation from the way
+    the code cites it. The endpoint (services.nvd.nist.gov) was not fetched.
+
+open_questions:
+  - "Terms of use of the NVD data (public domain, NVD notice/attribution requirement): not stated in the connector and the NVD pages could not be read."
+  - "requests is not pinned in src/requirements.txt (it comes through pycti): the version is unknown."
+  - "The first page is downloaded twice: _get_request_params calls startIndex=0 (src/cpe/connector.py:255-256 / 287-288), then the loop fetches startIndex=0 again (src/cpe/connector.py:264-266 / 296-300)."
+  - "No timeout on session.get (src/cpe/connector.py:56): a hung connection blocks the run indefinitely."
+  - "Paging relies on the server default resultsPerPage (no resultsPerPage sent); if the total changes during a long full import, records may be skipped or duplicated by offset paging."
+  - "languages is passed as a single string (possibly empty) to stix2.Software (src/cpe/connector.py:218), whereas STIX defines a list: to check how stix2 normalises it."

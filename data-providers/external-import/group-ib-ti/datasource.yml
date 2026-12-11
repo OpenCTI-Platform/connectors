@@ -1,0 +1,565 @@
+schema_version: 4
+connector:
+  name: group-ib-ti
+  path: external-import/group-ib-ti
+  data_source: Group-IB Threat Intelligence (TI portal API, tap.group-ib.com/api/v2)
+  provider_class: GroupIbTiStixDataProvider
+  summary: >-
+    Pulls up to 31 Group-IB TI collections (APT / cybercrime reports and actors,
+    malware, C2, IOCs, attacks, compromised accounts and cards, dark-web, OSI leaks,
+    vulnerabilities, suspicious IPs) through the Group-IB `ciaops` SDK, using the
+    per-collection `/<collection>/updated` incremental feed driven by a `seqUpdate`
+    cursor, and converts each event into STIX 2.1 objects.
+
+manifest:
+  title: Group-IB Threat Intelligence
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases:
+    - Adversary & Campaign Insights
+    - Vulnerability & Exploit Awareness
+    - Fraud, Financial Crime & Cryptocurrency Monitoring
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: threat-actor
+      as_stated: threat actors / threat actor and APT profiles
+    - type: intrusion-set
+      as_stated: intrusion sets
+    - type: campaign
+      as_stated: campaigns
+    - type: malware
+      as_stated: malware
+    - type: infrastructure
+      as_stated: its command-and-control infrastructure / C2 infrastructure
+    - type: indicator
+      as_stated: IOCs
+    - type: vulnerability
+      as_stated: vulnerabilities
+    - type: incident
+      as_stated: phishing and DDoS activity / attack activity
+    - type: user-account
+      as_stated: compromised credentials
+    - type: payment-card
+      as_stated: compromised ... payment cards / compromised cards
+    - type: note
+      as_stated: dark-web and public-source leaks (interpretation; no single STIX type named)
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: defined_not_used
+  lookup_by_id_reference: "ciaops==1.1.0 pollers/ti.py:30 (TIPoller.search_feed_by_id, GET {TI_API_URL}{collection}/{feed_id}; library code, never called by the connector)"
+  refresh: null
+  rationale: |
+    Every enabled collection is read through ciaops TIPoller.create_update_generator
+    (ciaops pollers/ti.py:304), which loops on GET {TI_API_URL}{collection}/updated
+    with the server-side cursor `seqUpdate` (ciaops generators/ti.py:25,57-71) and
+    stops on an empty portion (generators/ti.py:50). Each portion carries full
+    records (`items`) plus the next `seqUpdate`. The connector builds the
+    generators at src/connector/connector.py:243 and consumes them at
+    src/connector/connector.py:278 and :338, persisting the cursor per portion
+    (src/connector/connector.py:486-487). The bootstrap call `sequence_list`
+    (date -> seqUpdate) and the MITRE vocabulary call are auxiliary. ciaops also
+    exposes a per-id read (`{collection}/{feed_id}`, pollers/ti.py:30) that the
+    connector never uses.
+
+client:
+  library: ciaops (Group-IB vendor SDK, built on requests)
+  library_version: "ciaops==1.1.0 (src/requirements.txt:2); requests version not pinned by the connector"
+  wrapper: "src/client/api_client.py:8 (build_ti_adapter -> ciaops TIAdapter, ciaops adapters/opencti_adapter.py:25; HTTP in ciaops pollers/base.py:64 Poller)"
+  retries: |
+    In ciaops: urllib3 Retry(total=6, backoff_factor=1, status_forcelist=[429,500,502,503,504])
+    mounted on the session (pollers/base.py:100-114, const.py:41-43), plus 3 extra
+    retries with exponential backoff (2s base) on gzip ContentDecodingError
+    (pollers/base.py:36-61, const.py:47-48). In the connector: transient network
+    errors abort the collection and resume next run from the stored cursor
+    (src/connector/connector.py:149-174, 359-382).
+  timeouts: "120 s per request (ciaops const.py:44, pollers/base.py:176)"
+  rate_limiting: |
+    No explicit limiter on TI update feeds (RATE_LIMIT_DELAY const.py:45 is only used by
+    the ASM generator). 429 handled by urllib3 Retry. 1 s sleep between collections when
+    the generators are created (src/connector/connector.py:243 sleep_amount=1,
+    ciaops adapters/opencti_adapter.py:262).
+  proxy: "configurable: TI_API_PROXY_IP / _PORT / _PROTOCOL / _USERNAME / _PASSWORD (src/connector/settings.py:240-247, src/connector/connector.py:50-56; applied in ciaops adapters/opencti_adapter.py:69-70, pollers/base.py:227-305)"
+  ssl_verification: "always on, not configurable (ciaops adapters/opencti_adapter.py:68 set_verify(True))"
+  references:
+    - "src/client/api_client.py:24"
+    - "src/connector/connector.py:67-78"
+    - "src/connector/connector.py:243"
+    - "src/support/mitre_mapper.py:19-23"
+
+authentication:
+  mechanism: basic
+  details: |
+    HTTP Basic auth with the TI portal profile email as user and the API token as
+    password (ciaops pollers/base.py:85 HTTPBasicAuth(username, api_key)). A
+    User-Agent "SCRIPT/OpenCTI/GroupIB_TI_OpenCTI_Connector_2.0.0/<username>/ciaops_1.1.0"
+    is set (pollers/base.py:322-347, src/connector/settings.py:901-905).
+  secret_settings: [TI_API_TOKEN, TI_API_USERNAME, TI_API_PROXY_PASSWORD]
+  references:
+    - "src/connector/settings.py:650-651"
+    - "src/connector/connector.py:68-71"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: |
+    Group-IB Threat Intelligence license; each collection must be covered by the
+    customer's license ("a deployment ingests only the feeds it is licensed for").
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:15"
+    - source: manifest
+      statement: '"please ensure that you have an active Threat Intelligence license covering the API endpoints you intend to reach"; "a deployment ingests only the feeds it is licensed for"'
+      reference: "__metadata__/connector_manifest.json:4"
+    - source: manifest
+      statement: 'subscription_link "https://www.group-ib.com"'
+      reference: "__metadata__/connector_manifest.json:22"
+    - source: readme
+      statement: '"ensure that you have an active Threat Intelligence license to access the interface and that it covers the API endpoints you wish to reach"; requirement "Active Threat Intelligence license"'
+      reference: "README.md:20-21, README.md:110"
+    - source: settings
+      statement: TI_API_USERNAME (portal profile email) and TI_API_TOKEN are required fields without default
+      reference: "src/connector/settings.py:650-651"
+    - source: vendor_page
+      statement: Home page mentions no price or free tier for Threat Intelligence; only a "Talk to sales" call-to-action
+      reference: https://www.group-ib.com
+    - source: other
+      statement: The API documentation (help center) redirects to the Group-IB SSO login, so it is reserved to customers
+      reference: https://tap.group-ib.com/hc/api?scope=integrations&q=en%2FIntegrations%2FStarting%20Guide%2FInitial%20Steps%2FInitial%20Steps
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest (Commercial), its description and the README all state that an
+    active Group-IB TI license is required, per collection. The settings require a
+    portal account and an API token, and even the API documentation sits behind
+    the customer SSO. No free tier is mentioned anywhere. All sources agree.
+
+settings:
+  - name: TI_API_URL
+    default: https://tap.group-ib.com/api/v2/
+    purpose: Base URL of the Group-IB TI API (urljoin with the endpoint path, ciaops pollers/base.py:155)
+    reference: "src/connector/settings.py:646-649"
+  - name: TI_API_USERNAME
+    default: null
+    purpose: TI portal profile email, Basic-auth user
+    reference: "src/connector/settings.py:650"
+  - name: TI_API_TOKEN
+    default: null
+    purpose: TI API token, Basic-auth password (secret)
+    reference: "src/connector/settings.py:651"
+  - name: TI_API_PROXY_IP / TI_API_PROXY_PORT / TI_API_PROXY_PROTOCOL / TI_API_PROXY_USERNAME / TI_API_PROXY_PASSWORD
+    default: null
+    purpose: Optional HTTP(S) proxy for the API calls
+    reference: "src/connector/settings.py:240-247, 546-551"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT4H
+    purpose: Interval between two runs (schedule_iso)
+    reference: "src/connector/settings.py:722-725, src/connector/connector.py:42, 235-238"
+  - name: TI_API_COLLECTIONS_<SLUG>_ENABLE
+    default: "false"
+    purpose: Enables one of the 31 collections (slug list in COLLECTION_MAP); only enabled collections are polled
+    reference: "src/connector/settings.py:255-257, 975-1007, src/connector/connector.py:58-62"
+  - name: TI_API_COLLECTIONS_<SLUG>_DEFAULT_DATE
+    default: null (ciaops falls back to today - 3 days)
+    purpose: First-run start date (YYYY-MM-DD) converted to a seqUpdate through sequence_list; ignored once a cursor is stored
+    reference: "src/connector/settings.py:258-263; ciaops adapters/opencti_adapter.py:82-92"
+  - name: TI_API_COLLECTIONS_<SLUG>_USE_HUNTING_RULES
+    default: null
+    purpose: Sent as `apply_hunting_rules` query parameter on /updated (server-side filtering by portal hunting rules)
+    reference: "src/connector/settings.py:273-277; ciaops adapters/opencti_adapter.py:132-154, generators/ti.py:61"
+  - name: TI_API_COLLECTIONS_COMPROMISED_ACCOUNT_GROUP_UNIQUE / _COMBOLIST / _PROBABLE_CORPORATE_ACCESS
+    default: null
+    purpose: Sent as `unique`, `combolist`, `probable_corporate_access` query parameters on compromised/account_group/updated
+    reference: "src/connector/settings.py:374-387, 464-469; ciaops adapters/opencti_adapter.py:144-168, generators/ti.py:64-66"
+  - name: TI_API_COLLECTIONS_<SLUG>_TTL
+    default: null (365 days downstream)
+    purpose: Indicator validity, transform only
+    reference: "src/connector/settings.py:264-268, src/connector/connector.py:311-319"
+  - name: TI_API_EXTRA_SETTINGS_IGNORE_NON_MALWARE_DDOS / _IGNORE_NON_INDICATOR_THREATS / _IGNORE_NON_INDICATOR_THREAT_REPORTS
+    default: "false"
+    purpose: Client-side filtering of parsed events of attacks/ddos, apt/threat, hi/threat
+    reference: "src/connector/settings.py:395-403, src/connector/connector.py:114-146"
+  - name: TI_API_EXTRA_SETTINGS_INTRUSION_SET_INSTEAD_OF_THREAT_ACTOR
+    default: "false"
+    purpose: Emit intrusion-set instead of threat-actor in the default flow (transform only)
+    reference: "src/connector/settings.py:391-394, src/connector/connector.py:323-327"
+  - name: src/docs/configs/mapping.json (file, not a setting)
+    default: shipped with the connector
+    purpose: Per-collection key mapping handed to ciaops (set_keys) to reshape each raw item into the event dict consumed by the adapters
+    reference: "src/connector/settings.py:782-784, 916; ciaops adapters/opencti_adapter.py:184-192"
+
+endpoints:
+  count: 3
+  list:
+    - id: 1
+      method: GET
+      url: "{TI_API_URL}sequence_list"
+      parameters:
+        - "date: TI_API_COLLECTIONS_<SLUG>_DEFAULT_DATE or today-3d (YYYY-MM-DD)"
+        - "collection: collection slug (e.g. apt/threat)"
+        - "apply_hunting_rules: not passed by the adapter (None, dropped)"
+      pagination: none
+      purpose: |
+        Bootstrap only: translate the start date into the initial `seqUpdate` of a
+        collection when the connector state has no cursor for it.
+      access_pattern: auxiliary
+      called_from:
+        - "src/connector/connector.py:243"
+        - "ciaops adapters/opencti_adapter.py:111"
+        - "ciaops pollers/ti.py:229-266"
+      response:
+        format: json
+        description: |
+          Object with `list`: {collection slug: seqUpdate int}. Only the entry of the
+          requested collection is read. A missing value makes the collection skipped
+          ("There is no data for last three days", ciaops adapters/opencti_adapter.py:195-209).
+        schema: |
+          {"list": {"apt/threat": 1751234567890123}}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{TI_API_URL}{collection}/updated"
+      parameters:
+        - "seqUpdate: cursor (from state or endpoint 1), then from each portion"
+        - "apply_hunting_rules: TI_API_COLLECTIONS_<SLUG>_USE_HUNTING_RULES"
+        - "unique / combolist / probable_corporate_access: compromised/account_group options"
+        - "is_tailored / apply_has_exploit / parse_events: read from settings by ciaops but not declared in the connector schema (normally None)"
+        - "df / dt / q / limit: always None, dropped (ciaops generators/base.py:29-35)"
+      pagination: cursor_token
+      purpose: |
+        Main data: incremental listing of new or updated records of one collection
+        since `seqUpdate`. Called once per enabled collection (31 possible slugs,
+        src/connector/settings.py:975-1007), page after page until an empty portion.
+      access_pattern: incremental_listing
+      called_from:
+        - "src/connector/connector.py:243 (generator creation)"
+        - "src/connector/connector.py:278, 338 (generator consumption, one request per portion)"
+        - "ciaops adapters/opencti_adapter.py:223"
+        - "ciaops generators/ti.py:27-55"
+      response:
+        format: json
+        description: |
+          Portion object: `count`, `seqUpdate` (next cursor) and `items` (list of full
+          records). ciaops Parser (generators/base.py:113-153) keeps `items` and
+          `seqUpdate`; the connector calls `parse_portion(use_alternative_parser=True)`
+          (src/connector/connector.py:146), which reshapes each item with the
+          collection's template from src/docs/configs/mapping.json into an event dict
+          with keys such as `threat_report`, `threat_actor`, `malware_report`,
+          `mitre_matrix`, `network`, `file`, `yara_report`, `suricata_report`,
+          `vulnerability`, `cvssv3`/`cvssv2`, `ungrouped`, `evaluation` (tlp,
+          severity, reliability), `date` (src/pipeline/collect_intelligence.py:29-42),
+          or a collection-specific shape for the special handlers
+          (src/pipeline/collection_dispatch.py:50-108). Each item has an upstream `id`
+          (src/connector/connector.py:398-407).
+        schema: |
+          {"count": 1234, "seqUpdate": 1751234567890123,
+           "items": [{"id": "...", "seqUpdate": 1751234567890100, "evaluation": {"tlp": "amber", ...}, ...}]}
+        existing_model: null
+      data_types:
+        - type: report
+          condition: apt/threat, hi/threat (when related objects exist), hi/open_threats
+          built_at: ["src/models/report.py:78", "src/adapters/stix_adapter_sdo_mixin.py:1519", "src/adapters/stix_adapter_osi_hi_mixin.py:819"]
+        - type: note
+          condition: report/profile notes (apt|hi threat, threat_actor, malware/malware) and every special handler (ddos, deface, phishing, compromised/*, darkweb, malware/cnc, config, ioc/primary, osi/*, hi/open_threats)
+          built_at: ["src/models/report.py:63", "src/models/report.py:222", "src/adapters/stix_adapter_core_mixin.py:229"]
+        - type: threat-actor
+          condition: default flow unless TI_API_EXTRA_SETTINGS_INTRUSION_SET_INSTEAD_OF_THREAT_ACTOR; several special handlers
+          built_at: ["src/models/sdo.py:85", "src/adapters/stix_adapter_sdo_mixin.py:387", "src/adapters/stix_adapter_sdo_mixin.py:724", "src/adapters/stix_adapter_special_mixin.py:323"]
+        - type: intrusion-set
+          condition: TI_API_EXTRA_SETTINGS_INTRUSION_SET_INSTEAD_OF_THREAT_ACTOR (default flow, malware/cnc)
+          built_at: ["src/models/sdo.py:130", "src/adapters/stix_adapter_sdo_mixin.py:889", "src/adapters/stix_adapter_special_mixin.py:315"]
+        - type: malware
+          condition: when the event carries malware data
+          built_at: ["src/models/sdo.py:175", "src/adapters/stix_adapter_sdo_mixin.py:247", "src/adapters/stix_adapter_special_mixin.py:292"]
+        - type: attack-pattern
+          condition: when the event carries a mitre_matrix (names resolved from endpoint 3)
+          built_at: ["src/models/sdo.py:364", "src/adapters/stix_adapter_sdo_mixin.py:446", "src/adapters/stix_adapter_sdo_mixin.py:648"]
+        - type: vulnerability
+          condition: CVE lists of reports/actors, osi/vulnerability, hi/open_threats
+          built_at: ["src/models/sdo.py:329", "src/adapters/stix_adapter_sdo_mixin.py:538", "src/adapters/stix_adapter_osi_hi_mixin.py:265"]
+        - type: indicator
+          condition: IOC collections/fields (apt|hi threat, malware/*, ioc/primary, malware/cnc, phishing, CNC_AS_INDICATOR, OBSERVABLES_AS_INDICATORS...)
+          built_at: ["src/models/_common.py:327", "src/models/indicators.py:37", "src/models/indicators.py:91"]
+        - type: location
+          condition: actor countries, targeted regions, compromised/* and attack locations
+          built_at: ["src/models/location.py:36", "src/models/location.py:52"]
+        - type: identity
+          condition: targeted sectors/organizations (TARGETED_ENTITIES_AS_SDO), impersonated brands (BRAND_AS_IDENTITY)
+          built_at: ["src/models/sdo.py:43", "src/adapters/stix_adapter_sdo_mixin.py:171", "src/adapters/stix_adapter_special_mixin.py:1755"]
+        - type: incident
+          condition: attacks/ddos and attacks/deface (CREATE_INCIDENT), compromised/*, malware/config, osi/git_repository, osi/public_leak
+          built_at: ["src/models/report.py:171", "src/adapters/stix_adapter_compromised_mixin.py:246", "src/adapters/stix_adapter_special_mixin.py:949"]
+        - type: relationship
+          condition: between objects of the same event
+          built_at: ["src/models/_common.py:200"]
+        - type: domain-name
+          condition: network IOCs / targets / CnC
+          built_at: ["src/models/indicators.py:184"]
+        - type: url
+          condition: network IOCs / targets / CnC / leak links
+          built_at: ["src/models/indicators.py:160"]
+        - type: ipv4-addr
+          condition: network IOCs / targets / CnC / suspicious_ip/*
+          built_at: ["src/models/indicators.py:136-137"]
+        - type: ipv6-addr
+          condition: IPv6 values
+          built_at: ["src/models/indicators.py:136-137"]
+        - type: file
+          condition: file hashes (reports, malware, phishing kits, leaks)
+          built_at: ["src/models/indicators.py:74"]
+        - type: email-addr
+          condition: compromised/spd, attacks/phishing_kit, osi/git_repository (AUTHOR_EMAIL_OBSERVABLES), ungrouped emails
+          built_at: ["src/models/indicators.py:207"]
+        - type: user-account
+          condition: compromised/account_group, compromised/spd, compromised/discord, compromised/messenger, darkweb/forums
+          built_at: ["src/models/indicators.py:239"]
+        - type: payment-card
+          condition: compromised/bank_card_group, compromised/masked_card, compromised/spd
+          built_at: ["src/models/indicators.py:304"]
+        - type: bank-account
+          condition: compromised/spd (IBAN)
+          built_at: ["src/models/indicators.py:348"]
+    - id: 3
+      method: GET
+      url: "{TI_API_URL}common/matrix/vocab/techniques"
+      parameters: []
+      pagination: none
+      purpose: |
+        Reference data: MITRE ATT&CK technique id -> name map, used to name the
+        attack-pattern objects. Cached on disk for 1 day (src/support/mitre_mapper.py:12-16,
+        ciaops decorators.py:83-101).
+      access_pattern: auxiliary
+      called_from:
+        - "src/connector/connector.py:245"
+        - "src/support/mitre_mapper.py:21"
+        - "ciaops pollers/ti.py:104-138"
+      response:
+        format: json
+        description: |
+          Object with `AttackPattern`: {key: {mitreId, name}}; names like
+          "[Enterprise->Phishing]" are reduced to the leaf name.
+        schema: |
+          {"AttackPattern": {"<key>": {"mitreId": "T1566", "name": "[Enterprise->Phishing]"}}}
+        existing_model: null
+      data_types: []
+
+data_types:
+  - type: report
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: note
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: threat-actor
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: intrusion-set
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: campaign
+    declared: true
+    produced: false
+    endpoints: []
+  - type: malware
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: infrastructure
+    declared: true
+    produced: false
+    endpoints: []
+  - type: attack-pattern
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+  - type: vulnerability
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: location
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: incident
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: url
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: ipv6-addr
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: file
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: email-addr
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: user-account
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: payment-card
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: bank-account
+    declared: false
+    produced: true
+    endpoints: [2]
+data_types_notes: |
+  Declared but never built: `campaign` (no Campaign constructor anywhere in src/)
+  and `infrastructure` (C2 "infrastructure" is emitted as domain-name / url /
+  ipv4-addr / ipv6-addr / file observables and indicators, e.g. malware/cnc in
+  src/adapters/stix_adapter_special_mixin.py:210, not as an Infrastructure SDO).
+  Built but not explicitly declared: report, attack-pattern, location, identity
+  (sectors, organizations, brands), relationship, the SCOs domain-name / url /
+  ipv4-addr / ipv6-addr / file / email-addr (arguably covered by "IOCs"), and
+  bank-account (compromised/spd). "phishing and DDoS activity" maps to incident
+  only for attacks/ddos and attacks/deface (phishing collections emit observables,
+  indicators, identity and note, no incident). "dark-web and public-source leaks"
+  map to note + user-account (darkweb/forums) and incident + url + file + note
+  (osi/*). attack-pattern objects come from the event's mitre_matrix (endpoint 2)
+  with names from endpoint 3. payment-card and bank-account are OpenCTI custom
+  observables built with pycti.CustomObservablePaymentCard / CustomObservableBankAccount.
+  Author identity (src/models/_common.py:136), TLP and statement marking
+  definitions are left out as instructed.
+
+state:
+  stored: |
+    Dict in the OpenCTI connector state:
+    {"last_run": <epoch seconds int>,
+     "<collection slug>": {"current_date": "YYYY-MM-DD", "sequpdate": <int seqUpdate>}, ...}
+    e.g. {"last_run": 1764748800, "apt/threat": {"current_date": "2022-01-01", "sequpdate": 175123456789}}.
+    The cursor is written after each processed portion (page), `last_run` after the
+    whole run. The state dict is handed to ciaops by reference and refreshed each run.
+  references:
+    - "src/connector/connector.py:39, 77"
+    - "src/connector/connector.py:188-198"
+    - "src/connector/connector.py:223"
+    - "src/connector/connector.py:242"
+    - "src/connector/connector.py:486-487"
+    - "ciaops adapters/opencti_adapter.py:94-116, 229"
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, int] (collection slug -> seqUpdate)"
+    rationale: |
+      The source's own position marker is the opaque, monotonic `seqUpdate` token,
+      one per collection; dates are only used to bootstrap it (endpoint 1). A single
+      datetime cannot resume 31 independent feeds. Alternative: one provider
+      instance per collection with an `int` cursor, which matches the per-collection
+      Work and state entries of today's connector.
+  poll_new_ids:
+    endpoints: [1, 2]
+    id_field: "item `id` (upstream record id), qualified by the collection slug, e.g. \"apt/threat:<id>\""
+    next_cursor: |
+      For each enabled collection: start from the stored seqUpdate, or call
+      sequence_list with DEFAULT_DATE (or today - 3 days) on the first run. Page
+      on /updated with seqUpdate = the previous portion's `seqUpdate` until an empty
+      portion; the next cursor of the collection is the `seqUpdate` of the last
+      non-empty portion.
+  extract:
+    endpoints: []
+    description: |
+      /updated already returns full records, so extract should return the record
+      kept from the listing (cache filled by poll_new_ids). A true per-id read
+      exists in ciaops (GET {collection}/{feed_id}, pollers/ti.py:30) but is unused
+      today; using it would double the number of calls and its response shape
+      equivalence with /updated items must be checked. Endpoint 3 (MITRE names) must
+      also be fetched outside the pure transform (in poll_new_ids, or injected as
+      provider reference data).
+  native_data_model: |
+    GroupIbEvent: collection (slug), id, seq_update, raw item (dict as returned in
+    `items`), and the event dict reshaped by mapping.json (ciaops parse_portion with
+    use_alternative_parser) - keys threat_report, threat_actor, malware_report,
+    mitre_matrix, network, file, yara_report, suricata_report, vulnerability,
+    cvssv3/cvssv2, ungrouped, evaluation, date - or the collection-specific shape for
+    special handlers. One model per family of collections (reports/actors, malware,
+    attacks, compromised, osi, suspicious_ip, ioc) would be needed for typed models;
+    no Pydantic model exists today.
+  contract_gaps:
+    - Up to 31 independent collections, each with its own seqUpdate cursor, its own Work and its own settings; one provider must either multiplex them (dict cursor, ids prefixed by collection) or be instantiated per collection.
+    - The cursor advances per portion (page), not per record; a portion is acknowledged only after all its events are sent (src/connector/connector.py:486), so a crash re-reads the whole portion.
+    - /updated returns new AND updated records; the same id can come back with a higher seqUpdate, so ids are not "new only" and must not be deduplicated away.
+    - First-run bootstrap needs an extra call (sequence_list) that turns a date into a seqUpdate; a missing value silently skips the collection.
+    - Records are reshaped by a mapping file (src/docs/configs/mapping.json) inside ciaops before the transform; that parsing is pure but ties the native model to ciaops.
+    - The transform depends on reference data (MITRE technique names, endpoint 3, cached 1 day).
+    - Client-side filters (IGNORE_NON_MALWARE_DDOS, IGNORE_NON_INDICATOR_THREATS, IGNORE_NON_INDICATOR_THREAT_REPORTS) drop records after listing (src/connector/connector.py:114-146).
+    - extract has no natural endpoint in use; the per-id read exists only in the SDK.
+
+documentation:
+  urls:
+    - url: https://tap.group-ib.com/hc/api?scope=integrations&q=en%2FIntegrations%2FStarting%20Guide%2FInitial%20Steps%2FInitial%20Steps
+      found_in: "README.md:21, __metadata__/connector_manifest.json:4"
+      reachable: true
+      access: login
+      is_api_documentation: true
+    - url: https://tap.group-ib.com/hc/api?scope=integrations&q=en%2FIntegrations%2FCollections%20Overview%2FCollections%20Overview
+      found_in: "README.md:344"
+      reachable: not_checked
+      access: login
+      is_api_documentation: true
+    - url: https://www.group-ib.com
+      found_in: "__metadata__/connector_manifest.json:22"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://tap.group-ib.com/service_desk
+      found_in: "README.md:1386"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+  notes: |
+    The help-center URL redirects to the Group-IB SSO login (sso.group-ib.com), so
+    the API documentation is customer-only; the redirect was not followed. The
+    Collections Overview page is on the same help center, assumed login-only (not
+    fetched). The only public, inspectable description of the endpoints is the
+    ciaops 1.1.0 SDK source (pollers/ti.py, generators/ti.py). The "is API
+    documentation" flags rely on the URL paths (hc/api) and the README wording.
+
+open_questions:
+  - Is `seqUpdate` strictly monotonic per collection, and can a record be returned twice within one /updated session (dedup needed in poll_new_ids)?
+  - Does `{collection}/{feed_id}` (ciaops search_feed_by_id) return the same record shape as an item of `{collection}/updated` for all 31 collections, so that extract could use it?
+  - Page size of /updated (no `limit` sent) and server-side rate limits/quotas per license are not documented in the code.
+  - What are the terms of use of the Group-IB TI data (redistribution, retention, sharing within OpenCTI)? The license text is not public.
+  - "The manifest declares campaigns and C2 infrastructure: should the rewrite emit campaign / infrastructure objects, or should the manifest be corrected?"
+  - Does /updated also signal deleted or withdrawn records (e.g. a flag in items), which the connector ignores today?
+  - "is_tailored, apply_has_exploit and parse_events are read by ciaops from the settings but not declared in the connector schema: are they meant to be supported?"

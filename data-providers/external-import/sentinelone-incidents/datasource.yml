@@ -1,0 +1,292 @@
+schema_version: 4
+connector:
+  name: sentinelone-incidents
+  path: external-import/sentinelone-incidents
+  data_source: SentinelOne Singularity management console API v2.1 (customer tenant)
+  provider_class: SentineloneIncidentsStixDataProvider
+  summary: >-
+    Imports the SentinelOne threats (EDR alerts) of one account created after a cursor as
+    STIX incidents, with the affected endpoint, MITRE ATT&CK attack patterns, file hash
+    indicators and the analyst notes of each threat.
+
+manifest:
+  title: SentinelOne Incidents
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Detection & Response Enablement]
+  solution_categories: [Endpoint Detection & Response]
+  declared_data_types:
+    - type: incident
+      as_stated: "Imports SentinelOne EDR alerts as STIX Incidents / An Incident with all pivotal information"
+    - type: unknown
+      as_stated: "Observable of the affected endpoint / linked endpoint observables (type not stated; the code builds a user-account)"
+    - type: attack-pattern
+      as_stated: "Attack Patterns corresponding to the MITRE Attack Patterns identified for the Incident"
+    - type: note
+      as_stated: "Notes based on the actual notes made for the Incident"
+    - type: indicator
+      as_stated: "Indicators for any hashes of malicious files"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    GET /web/api/v2.1/threats is a paged listing (limit=50, skip offset) of full threat
+    records sorted by createdAt descending, filtered on the server only by accountIds
+    (src/external_import_connector/s1_client.py:19-21, 116-123). The "since" filter is
+    applied on the client: the walk stops at the first record whose
+    threatInfo.createdAt <= cursor (src/external_import_connector/s1_client.py:212-218).
+    It is still an incremental listing returning full records, with a client-side stop
+    condition instead of a server-side date filter. The per-threat notes endpoint
+    (src/external_import_connector/s1_client.py:22, 242-265) is keyed by the threat id
+    but returns the notes, not the threat: it is an enrichment (auxiliary). No endpoint
+    returning one threat by its id is called or defined in the code.
+
+client:
+  library: requests
+  library_version: "<=2.33.0 (src/requirements.txt:2)"
+  wrapper: "src/external_import_connector/s1_client.py:74"
+  retries: "on HTTP 429 only: recursive exponential backoff 2, 4, 8... s up to SENTINELONE_INCIDENTS_MAX_API_ATTEMPTS (default 3) (src/external_import_connector/s1_client.py:334-348); transport errors and other non-2xx return None without retry (src/external_import_connector/s1_client.py:319-325, 386-389); 401 raises SentinelOnePermissionError (src/external_import_connector/s1_client.py:328-331)"
+  timeouts: "(10 s connect, 30 s read), hard-coded (src/external_import_connector/s1_client.py:10, 317)"
+  rate_limiting: "reactive only, backoff on 429 (src/external_import_connector/s1_client.py:334)"
+  proxy: "none explicit (requests honours HTTP(S)_PROXY environment variables)"
+  ssl_verification: "requests default (verify=True), not configurable"
+  references:
+    - "src/external_import_connector/s1_client.py:312-318"
+    - "src/external_import_connector/s1_client.py:123"
+    - "src/external_import_connector/s1_client.py:256"
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    Header "Authorization: APIToken <token>"; the "APIToken " prefix is added when the
+    configured value lacks it (src/external_import_connector/config_variables.py:59-63,
+    src/external_import_connector/s1_client.py:294-298). The token is a SentinelOne
+    console user API token; SENTINELONE_INCIDENTS_ACCOUNT_ID scopes the listing.
+  secret_settings: [SENTINELONE_INCIDENTS_API_KEY]
+  references:
+    - "src/external_import_connector/config_variables.py:50-63"
+    - "src/external_import_connector/s1_client.py:297"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "SentinelOne Singularity EDR platform (commercial product; plan names not stated in the connector)"
+  data_terms: "The data is the customer's own EDR telemetry, governed by the SentinelOne customer agreement (not stated in the connector)"
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"; subscription_link https://www.sentinelone.com/'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Requires a SentinelOne console account, its account ID and a user API token; community-driven, not supported by SentinelOne."
+      reference: "README.md:7, 34-52"
+    - source: settings
+      statement: "SENTINELONE_INCIDENTS_URL (tenant console URL), SENTINELONE_INCIDENTS_API_KEY and SENTINELONE_INCIDENTS_ACCOUNT_ID are mandatory."
+      reference: "src/external_import_connector/config_variables.py:55-84"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The source is the customer's SentinelOne tenant, available only with a paid
+    SentinelOne EDR subscription; the manifest says Commercial and every credential
+    setting is mandatory. The data is the user's own alerts, but access requires the
+    vendor's commercial product, hence subscription rather than self_hosted.
+
+settings:
+  - name: SENTINELONE_INCIDENTS_URL
+    default: null
+    purpose: Tenant console base URL (trailing / stripped)
+    reference: "src/external_import_connector/config_variables.py:77-84"
+  - name: SENTINELONE_INCIDENTS_API_KEY
+    default: null
+    purpose: Console API token sent as "APIToken <token>"
+    reference: "src/external_import_connector/config_variables.py:50-63"
+  - name: SENTINELONE_INCIDENTS_ACCOUNT_ID
+    default: null
+    purpose: accountIds filter of the threats listing
+    reference: "src/external_import_connector/config_variables.py:65-74"
+  - name: SENTINELONE_INCIDENTS_MAX_API_ATTEMPTS
+    default: 3
+    purpose: Retries on HTTP 429
+    reference: "src/external_import_connector/config_variables.py:87-97"
+  - name: SENTINELONE_INCIDENTS_IMPORT_START_DATE
+    default: null
+    purpose: Cursor of the first run (full ISO-8601 datetime, mandatory)
+    reference: "src/external_import_connector/config_variables.py:108-159"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: null
+    purpose: Interval between runs (mandatory, ISO-8601 duration)
+    reference: "src/external_import_connector/config_variables.py:99-106"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: GET
+      url: "{SENTINELONE_INCIDENTS_URL}/web/api/v2.1/threats"
+      parameters:
+        - "limit=50"
+        - "sortBy=createdAt"
+        - "sortOrder=desc"
+        - "accountIds={SENTINELONE_INCIDENTS_ACCOUNT_ID}"
+        - "skip=<offset> (from the second page)"
+      pagination: offset_limit
+      purpose: List the account's threats, newest first, until one created at or before the cursor
+      access_pattern: incremental_listing
+      called_from: ["src/external_import_connector/s1_client.py:116-123", "src/external_import_connector/connector.py:196"]
+      response:
+        format: json
+        description: |
+          {"data": [threat...], "pagination": {"totalItems": n}}. Fields read per threat:
+          threatInfo.threatId (fallback top-level id), threatInfo.createdAt (cursor),
+          threatInfo.identifiedAt (incident created), threatInfo.threatName,
+          threatInfo.mitigationStatusDescription, threatInfo.sha256 / sha1 / md5,
+          agentRealtimeInfo.agentComputerName / accountName / accountId,
+          indicators[].category / description / tactics[].techniques[].name / link.
+          Paging ends on an empty page or skip >= totalItems
+          (src/external_import_connector/s1_client.py:145-149, 236-237).
+        schema: |
+          {"data": [{"id": "str", "threatInfo": {"threatId": "str", "createdAt": "ISO",
+            "identifiedAt": "ISO", "threatName": "str", "mitigationStatusDescription": "str",
+            "sha256": "str", "sha1": "str", "md5": "str"},
+            "agentRealtimeInfo": {"agentComputerName": "str", "accountName": "str", "accountId": "str"},
+            "indicators": [{"category": "str", "description": "str",
+              "tactics": [{"techniques": [{"name": "T1059", "link": "url"}]}]}]}],
+           "pagination": {"totalItems": 0, "nextCursor": "str?"}}
+        existing_model: null
+      data_types:
+        - type: incident
+          condition: null
+          built_at: ["src/external_import_connector/converter_to_stix.py:110"]
+        - type: user-account
+          condition: "agentRealtimeInfo.agentComputerName present (account_type hostname)"
+          built_at: ["src/external_import_connector/converter_to_stix.py:157"]
+        - type: attack-pattern
+          condition: "indicators[].tactics[].techniques[] with a name"
+          built_at: ["src/external_import_connector/converter_to_stix.py:205"]
+        - type: indicator
+          condition: "threatInfo.sha256 / sha1 / md5 present (one per hash)"
+          built_at: ["src/external_import_connector/converter_to_stix.py:268"]
+        - type: relationship
+          condition: "user-account related-to incident, incident uses attack-pattern, incident related-to indicator"
+          built_at: ["src/external_import_connector/converter_to_stix.py:164", "src/external_import_connector/converter_to_stix.py:215", "src/external_import_connector/converter_to_stix.py:277", "src/external_import_connector/converter_to_stix.py:289"]
+    - id: 2
+      method: GET
+      url: "{SENTINELONE_INCIDENTS_URL}/web/api/v2.1/threats/{threat_id}/notes"
+      parameters: ["limit=1000", "sortBy=createdAt", "sortOrder=desc"]
+      pagination: none
+      purpose: Analyst notes of one threat (first 1000 only)
+      access_pattern: auxiliary
+      called_from: ["src/external_import_connector/s1_client.py:253-256", "src/external_import_connector/connector.py:324"]
+      response:
+        format: json
+        description: |
+          {"data": [note...]}; fields read: text, creator, createdAt
+          (src/external_import_connector/converter_to_stix.py:233-236). A failure yields
+          an empty list and the incident is sent without its notes.
+        schema: |
+          {"data": [{"text": "str", "creator": "str", "createdAt": "ISO"}]}
+        existing_model: null
+      data_types:
+        - type: note
+          condition: null
+          built_at: ["src/external_import_connector/converter_to_stix.py:237"]
+
+data_types:
+  - type: incident
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: user-account
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: attack-pattern
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: note
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  The manifest's "Observable of the affected endpoint" does not name a type; the code
+  models the host as a user-account with account_type "hostname" and
+  user_id "<computer name> - <account id>" (src/external_import_connector/converter_to_stix.py:157-162),
+  not as a hostname / x-opencti-hostname observable. Relationships are built but not
+  declared. The "external reference" declared in the manifest is a property of the
+  incident, not an object. Indicators are file-hash patterns only; no file observable is
+  built. Author identity and TLP:RED marking are left out
+  (src/external_import_connector/connector.py:358-359).
+
+state:
+  stored: 'last_run: second-precision UTC string captured before the fetch, e.g. {"last_run": "2026-01-01T00:00:00Z"}; only advanced when the fetch and every incident succeeded'
+  references:
+    - "src/external_import_connector/connector.py:73-74"
+    - "src/external_import_connector/connector.py:84-89"
+    - "src/external_import_connector/connector.py:149-166"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      Threats are sorted by createdAt and the stop condition is createdAt <= cursor, so a
+      datetime cursor matches the source. Using the max threatInfo.createdAt seen (instead
+      of the wall clock before the fetch) would avoid clock skew between OpenCTI and the
+      tenant.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: "threatInfo.threatId (fallback id)"
+    next_cursor: |
+      Today: the wall-clock time captured before the fetch, only stored when the fetch
+      and processing were complete. Proposed: max(threatInfo.createdAt) of the polled
+      threats, or the previous cursor when none.
+  extract:
+    endpoints: [2]
+    description: |
+      The listing returns the full threat record, so extract reuses it (kept from
+      poll_new_ids) and calls GET /threats/{id}/notes to add the notes. A true per-id
+      fetch of the threat would need GET /web/api/v2.1/threats?ids={id}, not in the code.
+  native_data_model: |
+    SentinelOneThreat(threat_id, threat_info: ThreatInfo(created_at, identified_at,
+    threat_name, mitigation_status_description, sha256, sha1, md5),
+    agent_realtime_info: AgentInfo(agent_computer_name, account_name, account_id),
+    indicators: list[ThreatIndicator(category, description, tactics: list[Tactic(techniques: list[Technique(name, link)])])],
+    notes: list[ThreatNote(text, creator, created_at)]).
+  contract_gaps:
+    - "No per-id threat fetch in the code: extract must either keep the listing records in memory or add a GET /threats?ids= call (to be checked in the API)."
+    - "The date filter is client-side (sorted listing walked until createdAt <= cursor) with skip/limit offset paging; new threats arriving during the walk shift the offsets (duplicates). A server-side createdAt__gt filter and cursor paging may exist but are not used."
+    - "Notes are capped at 1000 per threat without paging."
+    - "One incident that always fails conversion holds the cursor forever (poison message): the whole window is re-fetched every run (src/external_import_connector/connector.py:150-166)."
+
+documentation:
+  urls:
+    - url: https://www.sentinelone.com/
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No API documentation link in the connector. The SentinelOne v2.1 API documentation is
+    served inside each tenant console (behind login), so it was not fetched.
+
+open_questions:
+  - "Does /web/api/v2.1/threats accept createdAt__gt and cursor pagination (pagination.nextCursor) in the tenant API version? Using them would replace the client-side stop and skip offset paging."
+  - "Is there a maximum `skip` value on the threats listing that would truncate a large first-run backfill?"
+  - "Should the affected endpoint be a hostname observable rather than a user-account with account_type hostname?"
+  - "Should a permanently failing incident hold the cursor forever (today it does), or be skipped after N attempts?"
+  - "Notes beyond the first 1000 per threat are ignored: is paging needed?"

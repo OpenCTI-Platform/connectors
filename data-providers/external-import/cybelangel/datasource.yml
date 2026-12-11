@@ -1,0 +1,289 @@
+schema_version: 4
+connector:
+  name: cybelangel
+  path: external-import/cybelangel
+  data_source: CybelAngel platform API (threat-intelligence claimed attacks)
+  provider_class: CybelangelStixDataProvider
+  summary: >-
+    Lists the CybelAngel "claimed attacks" (ransomware / DDoS claims) published
+    since the last run and turns each one into intrusion sets, campaigns, victim
+    and sector identities, country locations and targets / attributed-to
+    relationships.
+
+manifest:
+  title: CybelAngel
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: intrusion-set
+      as_stated: Intrusion Sets for the threat actors
+    - type: location
+      as_stated: Locations for the targeted countries
+    - type: identity
+      as_stated: Identity objects for the victim organizations and impacted industries
+    - type: campaign
+      as_stated: "a Campaign per (threat actor, victim) pair"
+    - type: relationship
+      as_stated: "the corresponding `targets` / `attributed-to` relationships"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    GET {api_url}/api/v1/threat-intelligence/claimed-attacks (connector.py:284-294)
+    is filtered on the server by start_date / end_date (connector.py:226-272),
+    sorted by claimed_at desc, paged with limit/skip (connector.py:278-287, :362)
+    and returns full records, read directly (connector.py:342-360): an
+    incremental_listing. The OAuth2 token request (connector.py:70-119) is
+    auxiliary. No per-attack endpoint is called or defined.
+
+client:
+  library: requests
+  library_version: "~=2.32"
+  wrapper: null
+  retries: |
+    Token: up to 3 attempts, 5 s apart (connector.py:70-119). Listing: up to 3
+    attempts on network error or non-200, 5 s apart (connector.py:293-338); on 401
+    the token is renewed and the counter reset (connector.py:309-325).
+  timeouts: "(10, 60) connect/read on every call (connector.py:95, :294)"
+  rate_limiting: "none; the README notes the quota of 2,000 tokens per month and that the token is reused within a run (README.md:12-15)"
+  proxy: "none in code (requests honours HTTP(S)_PROXY environment variables)"
+  ssl_verification: "default (verify=True), not configurable"
+  references:
+    - "src/connector/connector.py:91-96"
+    - "src/connector/connector.py:294"
+
+authentication:
+  mechanism: oauth2_client_credentials
+  details: |
+    POST {CYBELANGEL_AUTH_URL} (default https://auth.cybelangel.com/oauth/token)
+    with a JSON body {client_id, client_secret, audience, grant_type:
+    client_credentials} and a browser User-Agent (connector.py:72-96). The
+    audience is CYBELANGEL_AUDIENCE, or CYBELANGEL_API_URL + "/" when unset
+    (connector.py:27-31). The access_token is then sent as
+    "Authorization: Bearer <token>" (connector.py:217-220); re-authentication on
+    401 (connector.py:309-325). Token valid 1 hour (README.md:12-15).
+  secret_settings: [CYBELANGEL_CLIENT_ID, CYBELANGEL_CLIENT_SECRET]
+  references:
+    - "src/connector/connector.py:70-119"
+    - "src/connector/connector.py:217-220"
+    - "src/connector/settings.py:37-56"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: CybelAngel platform (API client credentials of a CybelAngel customer); access through the vendor's sales contact
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link "https://cybelangel.com/contact-us/"'
+      reference: "__metadata__/connector_manifest.json:13,20"
+    - source: readme
+      statement: "Requires a CybelAngel API client (client_id / client_secret); up to 2,000 tokens per month"
+      reference: "README.md:12-15"
+    - source: settings
+      statement: OAuth2 client id and secret are mandatory
+      reference: "src/connector/settings.py:37-42"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest states Commercial with a "contact us" subscription link, and the
+    API needs customer OAuth2 credentials. No free tier is mentioned anywhere.
+
+settings:
+  - name: CYBELANGEL_CLIENT_ID
+    default: null (mandatory)
+    purpose: OAuth2 client id
+    reference: "src/connector/settings.py:37"
+  - name: CYBELANGEL_CLIENT_SECRET
+    default: null (mandatory)
+    purpose: OAuth2 client secret (secret)
+    reference: "src/connector/settings.py:40"
+  - name: CYBELANGEL_API_URL
+    default: https://platform.cybelangel.com
+    purpose: Base URL of the platform API, and default audience
+    reference: "src/connector/settings.py:43"
+  - name: CYBELANGEL_AUTH_URL
+    default: https://auth.cybelangel.com/oauth/token
+    purpose: OAuth2 token endpoint
+    reference: "src/connector/settings.py:47"
+  - name: CYBELANGEL_AUDIENCE
+    default: "null (falls back to CYBELANGEL_API_URL + '/')"
+    purpose: OAuth2 audience
+    reference: "src/connector/settings.py:51"
+  - name: CYBELANGEL_MARKING
+    default: TLP:AMBER+STRICT
+    purpose: TLP marking of every object
+    reference: "src/connector/settings.py:57"
+  - name: CYBELANGEL_FETCH_PERIOD
+    default: "7"
+    purpose: Days to look back on the first run, or "all" for no date filter (connector.py:249-272)
+    reference: "src/connector/settings.py:64"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT6H
+    purpose: Interval between two runs (schedule_iso, connector.py:746-749)
+    reference: "src/connector/settings.py:28"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: POST
+      url: "{CYBELANGEL_AUTH_URL}"
+      parameters: [client_id, client_secret, audience, grant_type]
+      pagination: none
+      purpose: Get an OAuth2 access token (client credentials), at the start of a run and on 401
+      access_pattern: auxiliary
+      called_from: ["src/connector/connector.py:91", "src/connector/connector.py:199", "src/connector/connector.py:314"]
+      response:
+        format: json
+        description: |
+          {"access_token": "..."}; only access_token is read (connector.py:98-101).
+        schema: |
+          {"access_token": "string", "token_type": "Bearer", "expires_in": 3600}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{CYBELANGEL_API_URL}/api/v1/threat-intelligence/claimed-attacks"
+      parameters: [limit, skip, sort_by, sort_order, start_date, end_date]
+      pagination: offset_limit
+      purpose: List the claimed attacks of a period, most recent first
+      access_pattern: incremental_listing
+      called_from: ["src/connector/connector.py:284-294"]
+      response:
+        format: json
+        description: |
+          {"claimed_attacks": [...]}, 50 per page (limit=50, connector.py:279).
+          Fields read per attack: id (logs only), claimed_at
+          ("%Y-%m-%dT%H:%M:%S[.%f]Z"), category, threat_actors[], countries[],
+          industries[], victims[], domains[] (paired with victims when the two
+          lists have the same length) (connector.py:388-489). Paging stops on an
+          empty page or on the first attack older than the since date
+          (connector.py:343-358).
+        schema: |
+          {"claimed_attacks": [{"id": "string", "claimed_at": "2024-01-01T00:00:00.000Z",
+            "category": "ransomware", "threat_actors": ["string"], "countries": ["string"],
+            "industries": ["string"], "victims": ["string"], "domains": ["string"]}]}
+        existing_model: null
+      data_types:
+        - type: intrusion-set
+          condition: one per threat actor
+          built_at: ["src/connector/connector.py:472"]
+        - type: location
+          condition: one per country
+          built_at: ["src/connector/connector.py:441"]
+        - type: identity
+          condition: "class identities per industry; organization identities per victim (contact_information = domain)"
+          built_at: ["src/connector/connector.py:457", "src/connector/connector.py:573", "src/connector/connector.py:162"]
+        - type: campaign
+          condition: "one per victim, or one generic campaign when there is no victim"
+          built_at: ["src/connector/connector.py:497", "src/connector/connector.py:581"]
+        - type: relationship
+          condition: "targets (campaign / intrusion set to victim, location, sector) and attributed-to (campaign to intrusion set)"
+          built_at: ["src/connector/connector.py:180", "src/connector/connector.py:510-565", "src/connector/connector.py:594-676"]
+
+data_types:
+  - type: intrusion-set
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: location
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: identity
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: campaign
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: relationship
+    declared: true
+    produced: true
+    endpoints: [2]
+data_types_notes: |
+  Manifest and code agree. The CybelAngel author identity (connector.py:121-147)
+  and the TLP marking (connector.py:36-68) are added to every bundle
+  (connector.py:414) and are left out here. The manifest says "a Campaign per
+  (threat actor, victim) pair", but the code builds one campaign per victim,
+  named after the first threat actor only and attributed to every intrusion
+  set (connector.py:429-433, :579-637).
+
+state:
+  stored: |
+    {"last_run": "<ISO 8601 UTC datetime of the run start>"}, e.g.
+    "2026-12-03T10:00:00.123456+00:00", written only when the whole run succeeds
+    (connector.py:700, :715-716).
+  references: ["src/connector/connector.py:705-716"]
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The listing filters on start_date / end_date and the records carry
+      claimed_at; the connector already stores a datetime.
+  poll_new_ids:
+    endpoints: [1, 2]
+    id_field: id (claimed attack id)
+    next_cursor: |
+      The end_date sent to the API (run start time), or the max claimed_at of the
+      polled attacks; unchanged when the run fails. First run: now minus
+      CYBELANGEL_FETCH_PERIOD days at midnight, or no date filter for "all".
+  extract:
+    endpoints: []
+    description: |
+      The listing returns full records; extract returns the attack cached by
+      poll_new_ids. No per-id endpoint is known from the code.
+  native_data_model: |
+    ClaimedAttack Pydantic model: id, claimed_at (datetime), category,
+    threat_actors, countries, industries, victims, domains (lists of str).
+  contract_gaps:
+    - No lookup by id visible in the code; extract must read from a cache filled by poll_new_ids.
+    - "Offset paging on a list sorted by claimed_at desc: claims published while paging shift the pages (duplicates, possibly a missed record at a page boundary)."
+
+documentation:
+  urls:
+    - url: https://developers.cybelangel.com/docs/cybelangel-platform-api
+      found_in: "README.md:76"
+      reachable: false
+      access: unknown
+      is_api_documentation: true
+    - url: https://developers.cybelangel.com/docs/cybelangel-platform-api/b6b6c2d4906e9-authentication
+      found_in: "README.md:16"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://platform.cybelangel.com/
+      found_in: "README.md:4"
+      reachable: not_checked
+      access: login
+      is_api_documentation: false
+    - url: https://cybelangel.com/contact-us/
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    Checked 2026-12-03: the API documentation root (README.md:76) answers 404;
+    the authentication page answers but is rendered by JavaScript (only the title
+    "Authentication | Reports API" was readable), so the claimed-attacks route,
+    its parameters and an id route could not be confirmed.
+
+open_questions:
+  - "Does the API offer GET .../claimed-attacks/{id}? Not visible in the code."
+  - "On a persistent 401 the attempt counter is reset to 0 after each successful re-authentication (connector.py:309-325), so the loop can run forever and burn the 2,000 tokens per month quota."
+  - Are start_date / end_date applied to claimed_at or to another date (ingestion date)? Late-published claims with an older claimed_at could be missed, and the client-side stop at connector.py:353-358 assumes claimed_at.
+  - "The manifest promises one campaign per (threat actor, victim) pair; the code makes one per victim named after the first actor only. Which one is intended?"
+  - Terms of use of the CybelAngel data (redistribution inside OpenCTI) are not stated.

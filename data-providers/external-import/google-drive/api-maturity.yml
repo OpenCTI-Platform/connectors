@@ -1,0 +1,109 @@
+schema_version: 1
+connector:
+  name: google-drive
+  path: external-import/google-drive
+  data_source: Google Drive API v3 (folder chosen by the user)
+datasource_hint: data-providers/external-import/google-drive/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: report
+    main_artefact: report
+    stream_signal: "Single feed: one folder (GOOGLE_DRIVE_FOLDER_NAME), one state key last_file_processed, src/google-drive.py:171-247"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "https://www.googleapis.com/drive/v3/files (q='{folder}' in parents and modifiedTime > '{last_file_processed}', orderBy=modifiedTime asc)"
+        role: listing
+        ref: "src/google-drive.py:201-221"
+      - method: GET
+        url: "https://www.googleapis.com/drive/v3/files/{fileId}?alt=media"
+        role: lookup_by_id
+        ref: "src/google-drive.py:240-245"
+    enrich_endpoints:
+      - method: GET
+        url: "https://www.googleapis.com/drive/v3/files (folder name resolved to id)"
+        purpose: Resolve the folder name to its id
+        ref: "src/google-drive.py:186-196"
+    record_mutability: mutable
+    mutability_evidence:
+      - "Payload field modifiedTime requested and used as cursor, src/google-drive.py:217-218, src/google-drive.py:247"
+      - "Drive files are user documents that can be edited in place"
+    used:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/google-drive.py:240"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "src/google-drive.py:205-221"
+      filter_complete: true
+      rationale: |
+        The folder is listed with modifiedTime > last_file_processed
+        (src/google-drive.py:205), ordered ascending. The listing returns
+        only file ids and metadata, not content; content is fetched by id with
+        files.get_media (src/google-drive.py:240). The filter is on the update
+        date, so complete. Qualifiers: nextPageToken is never followed (cap
+        1000 per run, src/google-drive.py:216-222) and the strict ">" on the
+        cursor may skip files sharing the same timestamp.
+    available:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://developers.google.com/drive/api/guides/search-files"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "https://developers.google.com/drive/api/guides/search-files"
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        The search guide documents the modifiedTime query term, orderBy
+        modifiedTime and the fields parameter to restrict the response (ids
+        only). Files are fetched by id with files.get / get_media. The guide
+        does not state which edits bump modifiedTime.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "pageSize=1000 per call; nextPageToken not followed by the connector (src/google-drive.py:216-222)"
+      max_lookback: none
+
+documentation:
+  - url: https://developers.google.com/drive/api/guides/search-files
+    found_in: "not in the connector; vendor developer page for the Drive API files.list query"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://developers.google.com/drive/api
+    found_in: "README.md:195"
+    reachable: true
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 3
+  max_used_level: 3
+  streams_with_gap: []
+
+open_questions:
+  - Does every edit of a file (content, rename, move) bump modifiedTime? The search guide is silent.
+  - "nextPageToken is never followed (src/google-drive.py:222), and the strict '>' cursor can skip files sharing a modifiedTime at a page boundary: is this acceptable?"
+  - Trashed files and shared drives are not handled (no trashed = false, no supportsAllDrives): are they in scope?

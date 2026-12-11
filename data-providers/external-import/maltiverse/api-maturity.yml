@@ -1,0 +1,110 @@
+schema_version: 1
+connector:
+  name: maltiverse
+  path: external-import/maltiverse
+  data_source: Maltiverse TAXII 2.1 server (api.maltiverse.com, now part of Lumu)
+datasource_hint: data-providers/external-import/maltiverse/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: bundle
+    main_artefact: bundle
+    stream_signal: "one stream: each collection listed in MALTIVERSE_FEEDS is read with the same get_objects() call, src/connector/connector.py:57-63"
+    enabled_by: MALTIVERSE_FEEDS
+    extract_endpoints:
+      - method: GET
+        url: "https://api.maltiverse.com/taxii2/{api_root}/collections/{collection_id}/objects/"
+        role: listing
+        ref: "src/connector/connector.py:60-63"
+    enrich_endpoints:
+      - method: GET
+        url: "https://api.maltiverse.com/taxii2/"
+        purpose: TAXII discovery, to find the default API root
+        ref: "src/connector/connector.py:52-58"
+      - method: GET
+        url: "{default_api_root}/collections/"
+        purpose: list collections, filtered client side on MALTIVERSE_FEEDS
+        ref: "src/connector/connector.py:57-59"
+    record_mutability: unknown
+    mutability_evidence:
+      - "The connector forwards the TAXII objects untouched and never inspects them (src/connector/connector.py:62-64); STIX objects carry a modified field but nothing tells whether Maltiverse republishes them."
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        get_objects() is called with no added_after, no limit and no paging
+        (src/connector/connector.py:63): the first page of each collection is
+        re-downloaded every run. last_run in the state only schedules the next
+        run (src/connector/connector.py:72) and is never sent to the source. The
+        lookup of an object by id is never called. Level 0.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "TAXII 2.1 spec, GET {api-root}/collections/{id}/objects/{object-id}/, https://docs.oasis-open.org/cti/taxii/v2.1/taxii-v2.1.html (not fetched; server support unverified)"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "TAXII 2.1 spec, added_after on Get Objects (date_added of each object version); server support unverified"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: low
+      rationale: |
+        The Maltiverse documentation (maltiverse.com/docs) is a JavaScript
+        application and could not be read, so this relies on the TAXII 2.1
+        standard the server claims to implement. Get Objects takes added_after
+        and a new version of an object gets a new date_added, so the filter
+        follows updates. It returns full objects; the standard offers no
+        ids-only listing, so level 2.
+    gap: |
+      Pass added_after (the X-TAXII-Date-Added-Last of the previous run, kept
+      per collection) and follow more/next paging: level 2.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "unknown, pages of an unknown size; more/next are ignored by the connector (src/connector/connector.py:62-64)"
+      max_lookback: unknown
+
+documentation:
+  - url: https://maltiverse.com/docs
+    found_in: "README.md:174"
+    reachable: true
+    access: unknown
+    is_api_documentation: false
+  - url: https://docs.oasis-open.org/cti/taxii/v2.1/taxii-v2.1.html
+    found_in: "TAXII 2.1 standard, implemented through taxii2-client (src/requirements.txt:2)"
+    reachable: not_checked
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: [bundle]
+
+open_questions:
+  - Does the Maltiverse TAXII server support added_after, paging (more/next) and the object lookup by id as the TAXII 2.1 standard requires, and what is the page size?
+  - Do Maltiverse objects change after publication (new versions, new date_added), or are they immutable?
+  - Which STIX types do the collections contain, and is the TAXII envelope accepted as a bundle (src/connector/connector.py:62-64)?
