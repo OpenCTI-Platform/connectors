@@ -1,6 +1,7 @@
 FROM python:3.12-alpine
 
 # Copy the connector
+COPY requirements.txt /opt/opencti-connector-beaconbeagle/requirements.txt
 COPY src /opt/opencti-connector-beaconbeagle
 
 # Install Python modules and runtime tools in a single layer.

@@ -1,6 +1,7 @@
 FROM python:3.12-alpine
 
 # Copy the connector
+COPY requirements.txt /opt/opencti-connector-modat/requirements.txt
 COPY src /opt/opencti-connector-modat
 
 # Install Python modules

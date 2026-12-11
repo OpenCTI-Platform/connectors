@@ -2,6 +2,7 @@ FROM python:3.12-alpine
 ENV CONNECTOR_TYPE=STREAM
 
 # Copy the connector
+COPY requirements.txt /opt/opencti-connector-malanta-attribution/requirements.txt
 COPY src /opt/opencti-connector-malanta-attribution
 
 # Install Python modules

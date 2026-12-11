@@ -2,6 +2,7 @@ FROM python:3.12-alpine
 ENV CONNECTOR_TYPE=INTERNAL_ENRICHMENT
 
 # Copy the worker
+COPY requirements.txt /opt/opencti-connector-intezer-sandbox/requirements.txt
 COPY src /opt/opencti-connector-intezer-sandbox
 
 # Install Python modules

@@ -8,7 +8,7 @@ RUN apk --no-cache upgrade && \
 
 # Install needed python packages
 WORKDIR /opt/opencti-connector-arcsight
-COPY src/requirements.txt /opt/opencti-connector-arcsight/requirements.txt
+COPY requirements.txt /opt/opencti-connector-arcsight/requirements.txt
 RUN pip3 install --no-cache-dir -r requirements.txt && \
     apk del git build-base libffi-dev libxml2-dev libxslt-dev
 

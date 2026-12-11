@@ -11,6 +11,7 @@ RUN apk --no-cache upgrade && \
     ca-certificates \
     libffi
 
+COPY requirements.txt /opt/opencti-connector-checkfirst-import-connector/requirements.txt
 COPY src /opt/opencti-connector-checkfirst-import-connector
 
 RUN apk add --no-cache --virtual .build-deps \

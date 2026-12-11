@@ -1,6 +1,7 @@
 FROM python:3.12-alpine
 
 # Copy the connector
+COPY requirements.txt /opt/opencti-connector-elastic-security-intel/requirements.txt
 COPY src /opt/opencti-connector-elastic-security-intel
 
 # Install Python modules

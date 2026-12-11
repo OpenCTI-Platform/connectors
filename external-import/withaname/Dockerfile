@@ -1,6 +1,7 @@
 FROM python:3.12-alpine
 ENV CONNECTOR_TYPE=EXTERNAL_IMPORT
 
+COPY requirements.txt /opt/opencti-connector-withaname/requirements.txt
 COPY src /opt/opencti-connector-withaname
 WORKDIR /opt/opencti-connector-withaname
 

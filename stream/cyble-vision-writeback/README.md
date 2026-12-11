@@ -66,7 +66,7 @@ Copy `config.yml.sample` to `src/config.yml` and fill in the values, then instal
 connector:
 
 ```shell
-pip3 install -r src/requirements.txt
+pip3 install -r requirements.txt
 cd src
 python3 main.py
 ```

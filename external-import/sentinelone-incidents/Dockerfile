@@ -1,6 +1,7 @@
 FROM python:3.12-alpine
 ENV CONNECTOR_TYPE=EXTERNAL_IMPORT
 
+COPY requirements.txt /opt/connector-sentinelone-incidents/requirements.txt
 COPY src /opt/connector-sentinelone-incidents
 
 RUN apk --no-cache upgrade && \

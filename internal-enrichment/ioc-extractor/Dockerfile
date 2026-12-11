@@ -2,6 +2,7 @@ FROM python:3.12-alpine
 ENV CONNECTOR_TYPE=INTERNAL_ENRICHMENT
 
 # Copy the connector
+COPY requirements.txt /opt/opencti-connector-ioc-extractor/requirements.txt
 COPY src /opt/opencti-connector-ioc-extractor
 WORKDIR /opt/opencti-connector-ioc-extractor
 

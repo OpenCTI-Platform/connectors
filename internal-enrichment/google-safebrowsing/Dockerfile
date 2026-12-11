@@ -1,6 +1,7 @@
 FROM python:3.12-alpine
 
 # Copy the connector
+COPY requirements.txt /opt/opencti-connector-google-safebrowsing/requirements.txt
 COPY src /opt/opencti-connector-google-safebrowsing
 WORKDIR /opt/opencti-connector-google-safebrowsing
 
