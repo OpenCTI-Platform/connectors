@@ -39,6 +39,10 @@ PAGES = {
     # anchor, prose lists wrap each item in a paragraph with a link.
     "wiz_vuln_pain": "https://www.wiz.io/blog/"
     "eight-questions-to-measure-vulnerability-remediation-pain",
+    # Tailwind "prose" body whose IOC table sits in a scroll wrapper
+    # (div.max-w-[90vw].overflow-x-auto), with the MITRE section after it.
+    "wiz_soco404": "https://www.wiz.io/blog/"
+    "soco404-multiplatform-cryptomining-campaign-uses-fake-error-pages-to-hide-payload",
     "reversinglabs": "https://www.reversinglabs.com/blog/ai-agents-containment",
     "reversinglabs_takeover": "https://www.reversinglabs.com/blog/"
     "ai-domain-takeover-takeaway",
@@ -713,6 +717,32 @@ def test_prose_list_items_with_links_are_kept():
     assert any("micropatching" in (link or "") for link in links)
     # The post's tag list is not the article's last paragraph.
     assert "#Research" not in article.text
+
+
+def test_ioc_table_in_a_scroll_wrapper_is_kept_whole():
+    # The readability fallback stored the table as <p> pairs and cut the
+    # article at row 26: the last rows (wallets, pools) and the MITRE
+    # section were lost without an error.
+    article = _article("wiz_soco404")
+    document = lxml.html.fromstring(article.html)
+    tables = document.xpath("//table")
+    assert len(tables) == 1
+    rows = [
+        [re.sub(r"\s+", " ", cell.text_content()).strip() for cell in row]
+        for row in tables[0].iter("tr")
+    ]
+    assert rows[0] == ["Indicator", "Description"]
+    assert len(rows) == 42 and all(len(row) == 2 for row in rows)
+    assert [
+        "11bd2c9f9e2397c9a16e0990e4ed2cf0679498fe0fd418a3dfdac60b5c160ee5",
+        "SHA-256 of WinRing0.sys",
+    ] in rows
+    assert rows[-1][0].startswith("8BmVXbfs") and rows[-1][0].endswith("VadeyZ")
+    assert rows[-1][1] == "Attacker\u2019s crypto wallet address"
+    # The article goes on after the table.
+    following = tables[0].xpath("following::h2")
+    assert following and following[0].text_content().startswith("MITRE ATT&CK")
+    assert "T1543.003" in article.text
 
 
 def test_empty_heading_fillers_and_list_paragraphs_are_unwrapped():
