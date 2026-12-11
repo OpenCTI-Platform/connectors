@@ -1,12 +1,17 @@
 import csv
 import io
 import json
+import re
 import sys
 import time
 import traceback
 
 from pycti import OpenCTIConnectorHelper, OpenCTIStix2
 from settings import ConnectorSettings
+
+# Leading characters that spreadsheet applications treat specially.
+_SPECIAL_LEADING_CHARS = ("=", "+", "-", "@")
+_PLAIN_NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?")
 
 
 class ExportFileCsv:
@@ -124,6 +129,22 @@ class ExportFileCsv:
             return ""
         return ""
 
+    @staticmethod
+    def _sanitize_cell(text) -> str:
+        """Return ``text`` as a CSV cell that spreadsheets display as plain text.
+
+        A cell that starts with ``=``, ``+``, ``-`` or ``@`` (after any leading
+        tab/CR/LF, which are dropped in that case) is prefixed with a single
+        quote. Plain numbers such as ``-5`` and every other cell are unchanged.
+        """
+        text = str(text)
+        stripped = text.lstrip("\t\r\n")
+        if stripped[:1] in _SPECIAL_LEADING_CHARS and not _PLAIN_NUMBER.fullmatch(
+            stripped
+        ):
+            return "'" + stripped
+        return text
+
     @classmethod
     def _extract_hash(cls, value, algorithm):
         """Return the hash for ``algorithm`` from a STIX ``hashes`` list."""
@@ -176,7 +197,9 @@ class ExportFileCsv:
         for entity in data:
             try:
                 row = [
-                    self._render_cell(entity, source_key, sub_field)
+                    self._sanitize_cell(
+                        self._render_cell(entity, source_key, sub_field)
+                    )
                     for _, source_key, sub_field in expanded_specs
                 ]
                 csv_data.append(row)
