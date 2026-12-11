@@ -12,7 +12,7 @@ from otx_client import OTX_SECTIONS, OtxGeneral, OtxPulse
 
 NOTE_TITLE = "AlienVault OTX Enrichment Results"
 
-# Only the IPv4 section of OTX carries a reputation and a geolocation
+# Only the IPv4 section of OTX carries a reputation
 _IPV4_SECTION = OTX_SECTIONS["IPv4-Addr"]
 
 # Characters that Markdown reads as formatting, links, HTML or table cells
@@ -81,11 +81,11 @@ def render_summary(section: str, general: OtxGeneral) -> str:
     """Render the Markdown content of the enrichment note.
 
     One `##` heading per non-empty section, in this order: General (the OTX section that
-    answered, and the reputation), Geolocation, Tags, Malware families, MITRE ATT&CK
-    IDs and Targeted industries. The reputation and the geolocation exist for IPv4
-    addresses only, and only the fields OTX has are shown (a reputation of 0 is shown).
-    The lists are the union over the pulses. The targeted countries and the indicator
-    value are not rendered, and the title is not repeated.
+    answered, and the reputation), Tags, Malware families, MITRE ATT&CK IDs and
+    Targeted industries. The reputation exists for IPv4 addresses only, and only the
+    fields OTX has are shown (a reputation of 0 is shown). The lists are the union over
+    the pulses. The geolocation, the targeted countries and the indicator value are not
+    rendered, and the title is not repeated.
 
     Args:
         section: OTX API section that answered (`IPv4`, `domain`, `hostname` or `url`).
@@ -104,16 +104,6 @@ def render_summary(section: str, general: OtxGeneral) -> str:
                 [
                     ("Type", section),
                     ("OTX reputation", general.reputation if is_ipv4 else None),
-                ]
-            ),
-        ),
-        (
-            "Geolocation",
-            _fields(
-                [
-                    ("City", general.city if is_ipv4 else None),
-                    ("Region", general.region if is_ipv4 else None),
-                    ("Country", general.country_name if is_ipv4 else None),
                 ]
             ),
         ),

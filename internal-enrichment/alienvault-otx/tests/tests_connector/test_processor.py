@@ -572,7 +572,7 @@ class TestTransform:
         changed = OtxLookup(
             lookup.section,
             lookup.page_path,
-            lookup.general.model_copy(update={"country_name": "Germany"}),
+            lookup.general.model_copy(update={"reputation": 5}),
         )
 
         first = processor.transform(lookup, _make_message())[3]

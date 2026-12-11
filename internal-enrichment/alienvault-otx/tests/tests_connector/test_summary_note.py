@@ -2,7 +2,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from connector.summary_note import NOTE_TITLE, _escape_markdown, render_summary
+from connector.summary_note import (
+    NOTE_TITLE,
+    _escape_markdown,
+    _fields,
+    render_summary,
+)
 from otx_client import OtxGeneral
 
 RESOURCES = Path(__file__).parent.parent / "resources"
@@ -11,10 +16,6 @@ IPV4_SUMMARY = """## General
 
 - **Type**: IPv4
 - **OTX reputation**: 0
-
-## Geolocation
-
-- **Country**: Netherlands
 
 ## Tags
 
@@ -94,24 +95,20 @@ def test_output_has_no_trailing_newline_and_does_not_repeat_the_title():
         ("url", "general_url_known.json"),
     ],
 )
-def test_other_sections_have_no_reputation_and_no_geolocation(section, fixture):
+def test_other_sections_have_no_reputation(section, fixture):
     summary = render_summary(section, load_general(fixture))
 
     assert summary.startswith(f"## General\n\n- **Type**: {section}")
     assert "OTX reputation" not in summary
-    assert "Geolocation" not in summary
 
 
-def test_reputation_and_geolocation_are_ignored_outside_the_ipv4_section():
+def test_reputation_is_ignored_outside_the_ipv4_section():
     general = load_general("general_ipv4_known.json")
     assert general.reputation == 0
-    assert general.country_name == "Netherlands"
 
     summary = render_summary("domain", general)
 
     assert "OTX reputation" not in summary
-    assert "Geolocation" not in summary
-    assert "Netherlands" not in summary
 
 
 def test_general_section_is_the_only_one_for_a_known_indicator_without_details():
@@ -205,31 +202,21 @@ def test_no_pulse_gives_only_the_general_section():
     assert render_summary("url", make_general()) == "## General\n\n- **Type**: url"
 
 
-def test_partial_geolocation_shows_only_the_present_fields():
-    general = make_general({"id": "1"}, city="Amsterdam", country_name="Netherlands")
-
-    assert render_summary("IPv4", general) == (
-        "## General\n\n- **Type**: IPv4\n\n"
-        "## Geolocation\n\n- **City**: Amsterdam\n- **Country**: Netherlands"
+@pytest.mark.parametrize("section", ["IPv4", "domain", "hostname", "url"])
+def test_geolocation_values_are_never_rendered(section):
+    general = make_general(
+        {"id": "1"},
+        city="Amsterdam",
+        region="North Holland",
+        country_name="Netherlands",
     )
 
-
-def test_geolocation_lists_city_region_country_in_that_order():
-    general = make_general(city="Amsterdam", region="North Holland", country_name="NL")
-
-    assert render_summary("IPv4", general).endswith(
-        "## Geolocation\n\n"
-        "- **City**: Amsterdam\n- **Region**: North Holland\n- **Country**: NL"
-    )
-
-
-def test_ipv4_without_geolocation_fields_has_no_geolocation_section():
-    general = make_general({"tags": ["a"]}, reputation=5)
-
-    summary = render_summary("IPv4", general)
+    summary = render_summary(section, general)
 
     assert "Geolocation" not in summary
-    assert "- **OTX reputation**: 5" in summary
+    assert "Amsterdam" not in summary
+    assert "North Holland" not in summary
+    assert "Netherlands" not in summary
 
 
 @pytest.mark.parametrize(
@@ -253,9 +240,6 @@ def test_special_characters_are_escaped_in_every_rendered_value():
             "attack_ids": ["T1_0"],
             "industries": ["R&D*"],
         },
-        city="Saint_Louis",
-        region="[R]",
-        country_name="C*",
     )
 
     summary = render_summary("IPv4", general)
@@ -271,9 +255,6 @@ def test_special_characters_are_escaped_in_every_rendered_value():
         "- Bot\\_Net",
         "- T1\\_0",
         "- R&D\\*",
-        "- **City**: Saint\\_Louis",
-        "- **Region**: \\[R\\]",
-        "- **Country**: C\\*",
     ):
         assert escaped in summary.splitlines()
 
@@ -286,9 +267,6 @@ def test_whitespace_inside_values_is_collapsed_to_one_space():
             "attack_ids": ["T1\t027"],
             "industries": ["Oil \n\n and Gas"],
         },
-        city="New\nYork",
-        region="North\t\tHolland",
-        country_name="Nether\n\nlands",
     )
 
     summary = render_summary("IPv4", general)
@@ -297,12 +275,6 @@ def test_whitespace_inside_values_is_collapsed_to_one_space():
         "## General",
         "",
         "- **Type**: IPv4",
-        "",
-        "## Geolocation",
-        "",
-        "- **City**: New York",
-        "- **Region**: North Holland",
-        "- **Country**: Nether lands",
         "",
         "## Tags",
         "",
@@ -331,12 +303,11 @@ def test_values_that_differ_only_by_whitespace_or_case_are_one_item():
 
 
 def test_a_value_that_is_only_whitespace_is_skipped():
-    general = make_general({"id": "1"}, city="x")
+    general = make_general({"id": "1"})
     # The models drop blank values: build the pulse around them to stay safe
     pulse = general.pulse_info.pulses[0].model_copy(update={"tags": [" \n\t ", "a"]})
     general = general.model_copy(
         update={
-            "city": " \n ",
             "pulse_info": general.pulse_info.model_copy(update={"pulses": [pulse]}),
         }
     )
@@ -392,3 +363,19 @@ def test_the_indicator_value_is_not_in_the_content(section, fixture, indicator):
 
     assert general.indicator not in summary
     assert indicator not in summary
+
+
+def test_fields_escape_markdown_and_skip_blank_values():
+    lines = _fields(
+        [
+            ("Type", "IPv4 *bold* [x]"),
+            ("Blank", "  \n\t "),
+            ("Missing", None),
+            ("Count", 0),
+        ]
+    )
+
+    assert lines == [
+        "- **Type**: IPv4 \\*bold\\* \\[x\\]",
+        "- **Count**: 0",
+    ]

@@ -193,11 +193,11 @@ def _assert_enriched_bundle(
     assert len(notes) == 1
     assert notes[0]["abstract"] == "AlienVault OTX Enrichment Results"
     assert notes[0]["content"].startswith("## General\n\n- **Type**: ")
-    # Reputation and geolocation only for IPv4, even though these tests answer every
-    # type with the IPv4 fixture
+    # Reputation only for IPv4, even though these tests answer every type with the
+    # IPv4 fixture, and no geolocation at all
     is_ipv4 = entity_type == "IPv4-Addr"
     assert ("- **OTX reputation**: 0" in notes[0]["content"]) is is_ipv4
-    assert ("## Geolocation" in notes[0]["content"]) is is_ipv4
+    assert "## Geolocation" not in notes[0]["content"]
     assert notes[0]["object_refs"] == [entity_id]
     assert notes[0]["created_by_ref"] == AUTHOR_ID
     assert notes[0]["object_marking_refs"] == [markings[0]["id"]]
