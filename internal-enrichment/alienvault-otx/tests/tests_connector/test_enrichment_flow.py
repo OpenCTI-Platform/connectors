@@ -16,7 +16,7 @@ from connectors_sdk import ConfigValidationError, InternalEnrichmentConnector
 from connectors_sdk.exceptions.error import DataRetrievalError
 from connectors_sdk.models import URL, DomainName, IPV4Address
 from otx_client import OtxClient, OtxGeneral
-from pycti import Identity, OpenCTIConnectorHelper
+from pycti import Identity, Location, OpenCTIConnectorHelper
 
 PATCH_HELPER = "connectors_sdk.connectors.internal_enrichment.internal_enrichment_connector.OpenCTIConnectorHelper"
 
@@ -24,6 +24,7 @@ RESOURCES = Path(__file__).parent.parent / "resources"
 KNOWN = OtxGeneral.model_validate_json(
     (RESOURCES / "general_ipv4_known.json").read_text()
 )
+KNOWN_WITH_CITY = KNOWN.model_copy(update={"city": "Amsterdam"})
 UNKNOWN = OtxGeneral.model_validate_json(
     (RESOURCES / "general_ipv4_unknown.json").read_text()
 )
@@ -355,6 +356,83 @@ class TestInScope:
         connector.callback(_make_data(tlp=None))
 
         assert processor.client.get_general.call_count == 2
+
+
+class TestGeolocation:
+    @staticmethod
+    def _assert_geolocation(helper: MagicMock) -> list[str]:
+        """Country, city and the three located-at links, all authored and marked."""
+        objects = _sent_objects(helper)
+        by_id = {obj["id"]: obj for obj in objects}
+        ip_id = ENTITIES["IPv4-Addr"]["id"]
+        country_id = Location.generate_id(KNOWN.country_name, "Country")
+        city_id = Location.generate_id("Amsterdam", "City")
+        marking_id = next(
+            obj["id"] for obj in objects if obj["type"] == "marking-definition"
+        )
+
+        locations = [obj for obj in objects if obj["type"] == "location"]
+        assert {loc["id"] for loc in locations} == {country_id, city_id}
+        assert by_id[country_id]["country"] == KNOWN.country_name
+        assert by_id[city_id]["name"] == "Amsterdam"
+
+        relationships = [obj for obj in objects if obj["type"] == "relationship"]
+        assert sorted((r["source_ref"], r["target_ref"]) for r in relationships) == (
+            sorted([(ip_id, country_id), (ip_id, city_id), (city_id, country_id)])
+        )
+        for relationship in relationships:
+            assert relationship["relationship_type"] == "located-at"
+            assert relationship["created_by_ref"] == AUTHOR_ID
+            assert relationship["object_marking_refs"] == [marking_id]
+            assert "start_time" not in relationship
+            assert "stop_time" not in relationship
+        assert _dangling_references(objects) == []
+        return sorted(obj["id"] for obj in locations + relationships)
+
+    def test_manual_ipv4_bundle_holds_the_locations_and_links(self):
+        helper = _make_helper()
+        connector, _ = _make_connector(helper, general=KNOWN_WITH_CITY)
+
+        connector.callback(_make_data())
+
+        helper.send_stix2_bundle.assert_called_once()
+        self._assert_geolocation(helper)
+
+    def test_playbook_ipv4_bundle_holds_the_locations_and_links(self):
+        helper = _make_helper(playbook=True)
+        connector, _ = _make_connector(helper, general=KNOWN_WITH_CITY)
+
+        connector.callback(_make_data(playbook=True))
+
+        helper.send_stix2_bundle.assert_called_once()
+        self._assert_geolocation(helper)
+
+    @pytest.mark.parametrize("entity_type", ["Domain-Name", "Url"])
+    @pytest.mark.parametrize("playbook", [False, True])
+    def test_other_types_get_no_location_nor_relationship(self, entity_type, playbook):
+        helper = _make_helper(playbook=playbook)
+        connector, _ = _make_connector(
+            helper,
+            _make_settings({"scope": "IPv4-Addr,Domain-Name,Url"}),
+            general=KNOWN_WITH_CITY,
+        )
+
+        connector.callback(_make_data(entity_type, playbook=playbook))
+
+        types = {obj["type"] for obj in _sent_objects(helper)}
+        assert "location" not in types
+        assert "relationship" not in types
+
+    def test_enriching_twice_gives_the_same_ids(self):
+        ids = []
+        for _ in range(2):
+            helper = _make_helper()
+            connector, _ = _make_connector(helper, general=KNOWN_WITH_CITY)
+            connector.callback(_make_data())
+            ids.append(self._assert_geolocation(helper))
+
+        assert ids[0] == ids[1]
+        assert len(ids[0]) == 5
 
 
 class TestHostnameFallback:
