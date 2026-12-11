@@ -47,13 +47,13 @@ def load_env_file(env_file: Path | None) -> Path | None:
     return path
 
 
-def describe_settings_error(error: ValidationError) -> str:
+def describe_settings_error(error: ValidationError, subject: str = "provider settings") -> str:
     """Name each invalid variable and why, without the input values."""
     problems = [
         f"{'.'.join(str(part) for part in problem['loc']) or 'settings'}: {problem['msg']}"
         for problem in error.errors()
     ]
-    return "Invalid provider settings, " + "; ".join(problems)
+    return f"Invalid {subject}, " + "; ".join(problems)
 
 
 def build_provider(provider_class: ProviderClass) -> StixDataProvider[Any, Any, Any]:
