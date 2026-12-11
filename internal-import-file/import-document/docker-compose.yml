@@ -14,4 +14,5 @@ services:
       # - CONNECTOR_LOG_LEVEL=error
       # - IMPORT_DOCUMENT_CREATE_INDICATOR=false
       # - IMPORT_DOCUMENT_MODE=import # Set to analysis for the content mapping mode ("Ask new mapping")
+      # - IMPORT_DOCUMENT_ENTITY_CACHE_TTL=PT1H # How long the entities to look for are kept before listing them all again
     restart: always
