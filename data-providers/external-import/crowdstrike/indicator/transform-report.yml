@@ -1,4 +1,4 @@
-schema_version: 3
+schema_version: 4
 connector: crowdstrike
 stream: indicator
 eligible: true
@@ -63,14 +63,14 @@ left_to_connector:
   - {what: "indicator skipped when published_date is older than the setting indicator_*_max_age of its type", connector_code: "importer.py:578 _is_indicator_too_old"}
   - {what: "object_refs returned for reports (create_object_refs), unused by the indicator importer", connector_code: "builder.py:592"}
   - {what: "objects of several indicators batched in one bundle (500 indicators)", connector_code: "importer.py:554-576"}
-stix_gaps:
-  - {concept: "labels on an observable (STIX 2.1 SCOs have no labels property; the indicator keeps them)", connector_code: "observables.py:37 x_opencti_labels", data: "indicator labels"}
-  - {concept: "user-agent observable (type STIX 2.1 does not define)", connector_code: "builder.py:118, utils/observables.py:238 CustomObservableUserAgent", data: "indicators of type user_agent: no indicator nor observable is built"}
-  - {concept: "cryptocurrency-wallet observable (type STIX 2.1 does not define)", connector_code: "builder.py:123-124, utils/observables.py:183 CustomObservableCryptocurrencyWallet", data: "indicators of type bitcoin_address and coin_address: no indicator nor observable is built"}
+discrepancies:
+  - {kind: opencti_property, connector: "x_opencti_labels", data: "indicator labels on an observable (STIX 2.1 SCOs have no labels nor external_references; the indicator keeps the labels)", connector_code: "observables.py:37", outcome: not_carried}
+  - {kind: opencti_object_type, connector: "CustomObservableUserAgent", data: "indicators of type user_agent: no indicator nor observable is built", connector_code: "builder.py:118, utils/observables.py:238", outcome: not_carried}
+  - {kind: opencti_object_type, connector: "CustomObservableCryptocurrencyWallet", data: "indicators of type bitcoin_address and coin_address: no indicator nor observable is built", connector_code: "builder.py:123-124, utils/observables.py:183", outcome: not_carried}
+  - {kind: relationship_type, connector: "based-on indicator -> observable (create_based_on_relationships)", data: "STIX 2.1 suggests based-on from an indicator towards observed-data only (check 202); built as related-to indicator -> observable", connector_code: "builder.py:328", outcome: related-to}
+  - {kind: relationship_type, connector: "indicates indicator -> vulnerability (create_indicates_relationships)", data: "STIX 2.1 does not suggest indicates towards a vulnerability (check 202); built as related-to indicator -> vulnerability", connector_code: "builder.py:582", outcome: related-to}
 dropped:
   - {connector: "builder.py:456 x_opencti_main_observable_type", reason: "the STIX type of the indicator's main observable is the object type its pattern states"}
-  - {connector: "builder.py:328 based-on indicator -> observable (create_based_on_relationships)", reason: "STIX 2.1 suggests based-on from an indicator towards observed-data only (check 202); built as related-to indicator -> observable instead"}
-  - {connector: "builder.py:582 indicates indicator -> vulnerability (create_indicates_relationships)", reason: "STIX 2.1 does not suggest indicates towards a vulnerability (check 202); built as related-to indicator -> vulnerability instead"}
   - {connector: "builder.py:205 attack patterns of the Mitre ATTCK/<tactic>/<technique> labels, and their indicates", reason: "native model gap not filled (build-report.yml): the MITRE technique id needs the ATT&CK dataset lookup; no attack pattern is built, as the connector does when the dataset is unavailable (builder.py:222-232)"}
   - {connector: "builder.py:160 kill chain absent from CS_KILL_CHAIN_TO_LOCKHEED_MARTIN_CYBER_KILL_CHAIN", reason: "logged and skipped, as the connector does"}
   - {connector: "builder.py:151 indicator type without observable factory (password, username, port...)", reason: "the connector discards the whole indicator (importer.py:749): every creator builds nothing"}

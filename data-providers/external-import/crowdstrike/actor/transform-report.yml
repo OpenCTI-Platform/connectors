@@ -1,4 +1,4 @@
-schema_version: 3
+schema_version: 4
 connector: crowdstrike
 stream: actor
 eligible: true
@@ -43,7 +43,7 @@ left_to_connector:                        # {what, connector_code}
   - {what: "object_marking_refs, TLP marking definition", connector_code: "builder.py"}
   - {what: "confidence", connector_code: "builder.py"}
   - {what: "pycti ids (IntrusionSet, Location, Identity, AttackPattern, Malware, StixCoreRelationship generate_id)", connector_code: "utils/__init__.py"}
-stix_gaps: []
+discrepancies: []
 dropped:
   - {connector: "utils:695 x_opencti_aliases [country code]", reason: "the code is already the location's country property"}
   - {connector: "builder.py:197 unsupported motivation value", reason: "logged and skipped, as the connector does"}
