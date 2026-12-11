@@ -8,6 +8,7 @@ Table of Contents
     - [Requirements](#requirements)
   - [Configuration variables](#configuration-variables)
   - [Deployment](#deployment)
+    - [OpenCTI catalog](#opencti-catalog)
     - [Docker Deployment](#docker-deployment)
     - [Manual Deployment](#manual-deployment)
   - [Usage](#usage)
@@ -47,9 +48,19 @@ connector. For more information regarding variables, please refer to
 
 ## Deployment
 
+### OpenCTI catalog
+
+On a platform running the OpenCTI connector manager, deploy the connector from **Integrations → Catalog → Cyble
+Vision**. The deployment form is generated from
+[`__metadata__/connector_config_schema.json`](__metadata__/connector_config_schema.json): fill in at least
+`CYBLE_VISION_API_TOKEN`, and optionally the lookback (`CYBLE_VISION_IMPORT_SINCE`), TLP marking and alert services.
+Run the connector under its own OpenCTI user if you plan to deploy the
+[Cyble Vision Writeback](../../stream/cyble-vision-writeback) connector, which needs that user's ID.
+
 ### Docker Deployment
 
-Build the Docker image from the provided `Dockerfile`:
+The image is published on Docker Hub as `opencti/connector-cyble-vision`. To build it yourself instead, use the
+provided `Dockerfile`:
 
 ```shell
 docker build . -t opencti/connector-cyble-vision:latest

@@ -28,9 +28,7 @@ class CybleVisionWritebackConnector:
         cfg = config.cyble_vision_writeback
         # The user(s) the import connector runs as: their Incidents are the
         # only ones written back, and their own updates are never echoed.
-        self.import_user_ids = {
-            user_id.strip() for user_id in cfg.import_user_ids if user_id.strip()
-        }
+        self.import_user_ids = cfg.import_user_id_set
         self.client = CybleVisionClient(
             base_url=str(cfg.api_base_url),
             api_token=cfg.api_token.get_secret_value(),

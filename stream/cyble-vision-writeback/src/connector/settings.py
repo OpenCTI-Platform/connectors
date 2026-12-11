@@ -11,7 +11,13 @@ from connectors_sdk import (
     BaseStreamConnectorSettings,
     ListFromString,
 )
+from connectors_sdk.settings.annotated_types import parse_comma_separated_list
 from pydantic import Field, HttpUrl, SecretStr, field_validator
+
+
+def split_ids(value: str) -> list[str]:
+    """Split a comma-separated list of IDs, dropping blanks."""
+    return [part.strip() for part in value.split(",") if part.strip()]
 
 
 class StreamConnectorConfig(BaseStreamConnectorConfig):
@@ -30,8 +36,7 @@ class StreamConnectorConfig(BaseStreamConnectorConfig):
         default=["Incident"],
     )
     live_stream_id: str = Field(
-        description="ID of the live stream to listen to. 'live' is the global stream; a stream filtered on Incidents labelled 'cyble' reduces traffic.",
-        default="live",
+        description="ID of the live stream to listen to, created in Data sharing → Live streams. A stream filtered on entity type Incident and label 'cyble' keeps traffic low; 'live' listens to the global stream.",
     )
     live_stream_listen_delete: bool = Field(
         description="Listen to delete events. Disabled by default, since write-back never deletes anything in Vision.",
@@ -53,20 +58,30 @@ class CybleVisionWritebackConfig(BaseConfigModel):
     api_token: SecretStr = Field(
         description="Cyble Vision API bearer token with permission to update alerts.",
     )
-    import_user_ids: ListFromString = Field(
-        description="ID(s) of the OpenCTI user the Cyble Vision import connector runs as (required). Only Incidents created by this user are written back, and changes made by this user are never echoed back to Vision.",
-        default=[],
+    import_user_ids: str = Field(
+        description="ID of the OpenCTI user the Cyble Vision import connector runs as (comma-separated if several). Only Incidents created by this user are written back, and changes made by this user are never echoed back to Vision.",
     )
 
-    # The OpenCTI UI cannot render a list setting without a default, so the
-    # field defaults to empty and is required here instead. BaseConfigModel
-    # validates defaults, so an unset value still fails at startup.
-    @field_validator("import_user_ids")
+    # A string rather than a list: the OpenCTI catalog shows a list setting
+    # only with a default, and this one must stay required in the deploy form.
+    # Input is still parsed like the SDK's ListFromString (comma-separated
+    # string, YAML list or JSON array) and stored as a clean comma-separated
+    # string.
+    @field_validator("import_user_ids", mode="before")
     @classmethod
-    def _require_import_user_ids(cls, value: list[str]) -> list[str]:
-        if not value:
+    def _normalise_import_user_ids(cls, value: object) -> str:
+        if not isinstance(value, (str, list)):
+            raise ValueError("expected a comma-separated string or a list of IDs")
+        ids = [str(i).strip() for i in parse_comma_separated_list(value)]
+        ids = [i for i in ids if i]
+        if not ids:
             raise ValueError("at least one import user ID is required")
-        return value
+        return ",".join(ids)
+
+    @property
+    def import_user_id_set(self) -> set[str]:
+        """The import user IDs, split on commas."""
+        return set(split_ids(self.import_user_ids))
 
 
 class ConnectorSettings(BaseStreamConnectorSettings):

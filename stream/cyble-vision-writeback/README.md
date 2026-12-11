@@ -8,6 +8,7 @@ Table of Contents
     - [Requirements](#requirements)
   - [Configuration variables](#configuration-variables)
   - [Deployment](#deployment)
+    - [OpenCTI catalog](#opencti-catalog)
     - [Docker Deployment](#docker-deployment)
     - [Manual Deployment](#manual-deployment)
   - [Usage](#usage)
@@ -40,21 +41,31 @@ connector. For more information regarding variables, please refer to
 Two settings deserve attention:
 
 - `CONNECTOR_ID` must be different from the import connector's ID.
+- `CONNECTOR_LIVE_STREAM_ID` (required) is the ID of the live stream to listen to, created beforehand in
+  **Data sharing → Live streams** (see [Usage](#usage)).
 - `CYBLE_VISION_WRITEBACK_IMPORT_USER_IDS` (required) must contain the ID of the OpenCTI user the import connector
   runs as. Only Incidents created by that user are written back, and that user's own updates are never echoed back.
 
 ## Deployment
 
+### OpenCTI catalog
+
+On a platform running the OpenCTI connector manager, deploy the connector from **Integrations → Catalog → Cyble
+Vision Writeback**, after creating the live stream described in [Usage](#usage). The deployment form is generated from
+[`__metadata__/connector_config_schema.json`](__metadata__/connector_config_schema.json) and requires
+`CONNECTOR_LIVE_STREAM_ID`, `CYBLE_VISION_WRITEBACK_API_TOKEN` and `CYBLE_VISION_WRITEBACK_IMPORT_USER_IDS`.
+
 ### Docker Deployment
 
-Build the Docker image from the provided `Dockerfile`:
+The image is published on Docker Hub as `opencti/connector-cyble-vision-writeback`. To build it yourself instead, use
+the provided `Dockerfile`:
 
 ```shell
 docker build . -t opencti/connector-cyble-vision-writeback:latest
 ```
 
-Set the variables in `docker-compose.yml` (at least `OPENCTI_URL`, `OPENCTI_TOKEN` and
-`CYBLE_VISION_WRITEBACK_API_TOKEN`), add the service to the OpenCTI `docker-compose.yml` and start it:
+Set the variables in `docker-compose.yml` (at least `OPENCTI_URL`, `OPENCTI_TOKEN`, `CONNECTOR_LIVE_STREAM_ID`,
+`CYBLE_VISION_WRITEBACK_API_TOKEN` and `CYBLE_VISION_WRITEBACK_IMPORT_USER_IDS`), add the service to the OpenCTI `docker-compose.yml` and start it:
 
 ```shell
 docker compose up -d
@@ -73,9 +84,9 @@ python3 main.py
 
 ## Usage
 
-The connector listens to the live stream set in `CONNECTOR_LIVE_STREAM_ID` (`live`, the global stream, by default).
-To reduce traffic, create a live stream in **Data sharing → Live streams** filtered on entity type `Incident` and
-label `cyble`, and use its ID.
+The connector listens to the live stream set in `CONNECTOR_LIVE_STREAM_ID`. Create one in
+**Data sharing → Live streams** filtered on entity type `Incident` and label `cyble`, and use its ID. `live`, the
+global stream, also works but sends the connector every change made on the platform.
 
 Stream history is not replayed on first start (`CONNECTOR_LIVE_STREAM_RECOVER=false`): only changes made after the
 connector starts are written back. Enabling recovery replays past Incident edits and writes each of them to Vision.

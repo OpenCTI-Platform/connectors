@@ -7,7 +7,7 @@ connector:
   name: 'Cyble Vision Writeback' # optional (default: 'Cyble Vision Writeback')
   scope: 'Incident' # optional (default: 'Incident')
   log_level: 'error' # optional (default: 'error')
-  live_stream_id: 'live' # optional, ID of the live stream created in the OpenCTI UI (default: 'live')
+  live_stream_id: 'ChangeMe' # ID of the live stream created in Data sharing → Live streams
   live_stream_listen_delete: false # optional (default: false)
   live_stream_recover: false # optional (default: false)
 
