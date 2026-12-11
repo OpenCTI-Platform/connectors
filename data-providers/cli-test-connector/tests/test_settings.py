@@ -4,7 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from shared.config import load_config
-from test_connector.settings import ToolSettings
+from cli_test_connector.settings import ToolSettings
 
 
 def test_defaults() -> None:
@@ -19,7 +19,7 @@ def test_default_output_is_the_output_folder_of_the_tool(tmp_path: Path, monkeyp
     output = load_config(ToolSettings).output_dir
 
     assert output.is_absolute()
-    assert output.parts[-2:] == ("test-connector", "output")
+    assert output.parts[-2:] == ("cli-test-connector", "output")
 
 
 def test_default_output_is_the_same_from_any_working_directory(
@@ -38,8 +38,8 @@ def test_default_output_is_the_same_from_any_working_directory(
 
 
 def test_values_from_the_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("TEST_CONNECTOR_OUTPUT_DIR", str(tmp_path))
-    monkeypatch.setenv("TEST_CONNECTOR_LOG_LEVEL", "DEBUG")
+    monkeypatch.setenv("CLI_TEST_CONNECTOR_OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setenv("CLI_TEST_CONNECTOR_LOG_LEVEL", "DEBUG")
 
     settings = load_config(ToolSettings)
 
@@ -48,7 +48,7 @@ def test_values_from_the_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: 
 
 
 def test_invalid_log_level_raises(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("TEST_CONNECTOR_LOG_LEVEL", "VERBOSE")
+    monkeypatch.setenv("CLI_TEST_CONNECTOR_LOG_LEVEL", "VERBOSE")
 
     with pytest.raises(ValidationError):
         load_config(ToolSettings)

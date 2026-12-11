@@ -8,24 +8,24 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from shared.config import load_config
-from test_connector.loading import (
+from cli_test_connector.loading import (
     EnvFileMissingError,
     SettingsError,
     build_provider,
     describe_settings_error,
     load_env_file,
 )
-from test_connector.logs import configure_logging, error_line
-from test_connector.output import BundleWriter
-from test_connector.providers import (
+from cli_test_connector.logs import configure_logging, error_line
+from cli_test_connector.output import BundleWriter
+from cli_test_connector.providers import (
     UnknownProviderError,
     find_provider_class,
     installed_entry_points,
     installed_provider_names,
 )
-from test_connector.run import run
-from test_connector.settings import ToolSettings
-from test_connector.start_date import InvalidStartDateError, parse_start_date
+from cli_test_connector.run import run
+from cli_test_connector.settings import ToolSettings
+from cli_test_connector.start_date import InvalidStartDateError, parse_start_date
 
 LOGGER = logging.getLogger(__name__)
 
@@ -48,7 +48,7 @@ def positive_int(value: str) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="test-connector",
+        prog="cli-test-connector",
         description=(
             "Run one data provider end to end (poll, extract, transform) from a start "
             "date, and save each bundle as a JSON file."

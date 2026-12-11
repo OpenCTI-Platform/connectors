@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from shared.config import load_config
 from shared.stix_data_provider import StixDataProvider
-from test_connector.providers import ProviderClass
+from cli_test_connector.providers import ProviderClass
 
 LOGGER = logging.getLogger(__name__)
 

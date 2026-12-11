@@ -14,9 +14,9 @@ def error_line(error: BaseException) -> str:
 def configure_logging(level: str) -> None:
     """Write the tool's own log lines to standard error from ``level`` on.
 
-    Only the ``test_connector`` loggers are set: the providers keep their own. Calling it
+    Only the ``cli_test_connector`` loggers are set: the providers keep their own. Calling it
     again only changes the level."""
-    logger = logging.getLogger("test_connector")
+    logger = logging.getLogger("cli_test_connector")
     if not logger.handlers:
         handler = logging.StreamHandler(sys.stderr)
         handler.setFormatter(logging.Formatter(LOG_FORMAT))

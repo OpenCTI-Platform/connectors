@@ -9,7 +9,7 @@ from typing import Any
 from stix2 import Bundle
 
 from shared.stix_data_provider import StixDataProvider
-from test_connector.logs import error_line
+from cli_test_connector.logs import error_line
 
 LOGGER = logging.getLogger(__name__)
 

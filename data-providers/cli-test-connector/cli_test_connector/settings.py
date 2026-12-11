@@ -20,7 +20,7 @@ class ToolSettings(BaseSettings):
 
     output_dir: Path = Field(
         default=TOOL_DIR / "output",
-        validation_alias="TEST_CONNECTOR_OUTPUT_DIR",
+        validation_alias="CLI_TEST_CONNECTOR_OUTPUT_DIR",
         description=(
             "Folder where the bundles are written, one sub-folder per provider. Default: "
             "output/ in the tool's folder; a relative value is relative to the current directory."
@@ -28,6 +28,6 @@ class ToolSettings(BaseSettings):
     )
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = Field(
         default="INFO",
-        validation_alias="TEST_CONNECTOR_LOG_LEVEL",
+        validation_alias="CLI_TEST_CONNECTOR_LOG_LEVEL",
         description="Level of the log written to standard error.",
     )

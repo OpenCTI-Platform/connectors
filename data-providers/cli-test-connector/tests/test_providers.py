@@ -2,7 +2,7 @@ from importlib.metadata import EntryPoint
 
 import pytest
 
-from test_connector.providers import (
+from cli_test_connector.providers import (
     UnknownProviderError,
     find_provider_class,
     installed_provider_names,
@@ -29,7 +29,7 @@ def test_unknown_name_lists_the_installed_names() -> None:
     assert "missing" in message
     assert "another-provider, fake-provider" in message
     assert "must be installed in the environment of the tool" in message
-    assert "uv run --no-project --with-editable data-providers/test-connector" in message
+    assert "uv run --no-project --with-editable data-providers/cli-test-connector" in message
     assert error.value.installed == ["another-provider", "fake-provider"]
 
 

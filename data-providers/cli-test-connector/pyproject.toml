@@ -1,5 +1,5 @@
 [project]
-name = "test-connector"
+name = "cli-test-connector"
 version = "0.1.0"
 description = "Run one StixDataProvider end to end from the command line and save its bundles as JSON files"
 requires-python = ">=3.11, <3.13"
@@ -18,14 +18,14 @@ dev = [
 data-providers-shared = { path = "../shared", editable = true }
 
 [project.scripts]
-test-connector = "test_connector.cli:main"
+cli-test-connector = "cli_test_connector.cli:main"
 
 [build-system]
 requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["test_connector"]
+packages = ["cli_test_connector"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

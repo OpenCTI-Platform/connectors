@@ -1,4 +1,4 @@
-# test-connector
+# cli-test-connector
 
 Runs one data provider end to end from the command line: it polls from a start
 date, extracts and transforms every id returned, and writes each bundle as a JSON
@@ -11,20 +11,20 @@ point (group `stix_data_providers`); it does not depend on the folder layout.
 From the root of the repository:
 
 ```shell
-uv run --no-project --with-editable data-providers/test-connector \
+uv run --no-project --with-editable data-providers/cli-test-connector \
   --with-editable data-providers/external-import/vulnerability-lookup/vulnerability \
-  test-connector vulnerability-lookup-vulnerability --since 2026-12-01 --limit 2
+  cli-test-connector vulnerability-lookup-vulnerability --since 2026-12-01 --limit 2
 ```
 
-- `--no-project --with-editable data-providers/test-connector` puts the tool in a
+- `--no-project --with-editable data-providers/cli-test-connector` puts the tool in a
   temporary environment, with its dependencies. Do not use `--project` here: the tool's
   own `.venv` script ignores the providers added with `--with-editable`. The first run
   builds that environment; `uv` keeps it in its cache afterwards.
 - `--with-editable <provider dir>` installs a provider in that same environment. Repeat
   it to install several providers together; providers whose libraries conflict cannot
   share an environment, run them one at a time.
-- `test-connector <name>` is the provider's entry point name, for example
-  `crowdstrike-actor`. `test-connector --list` prints the installed names.
+- `cli-test-connector <name>` is the provider's entry point name, for example
+  `crowdstrike-actor`. `cli-test-connector --list` prints the installed names.
 
 Options:
 
@@ -51,10 +51,10 @@ cp data-providers/external-import/crowdstrike/actor/.env.sample .env
 The tool's own parameters are read from the same file, under their own names
 (see [`.env.sample`](.env.sample)):
 
-- `TEST_CONNECTOR_OUTPUT_DIR`: where the bundles are written. Default: `output/` in this
-  tool's folder (`data-providers/test-connector/output/`), whatever the directory the tool
+- `CLI_TEST_CONNECTOR_OUTPUT_DIR`: where the bundles are written. Default: `output/` in this
+  tool's folder (`data-providers/cli-test-connector/output/`), whatever the directory the tool
   is run from. A relative value is relative to the current directory.
-- `TEST_CONNECTOR_LOG_LEVEL`: `DEBUG`, `INFO` (default), `WARNING` or `ERROR`.
+- `CLI_TEST_CONNECTOR_LOG_LEVEL`: `DEBUG`, `INFO` (default), `WARNING` or `ERROR`.
 
 Secrets are never logged.
 
@@ -63,7 +63,7 @@ Secrets are never logged.
 Each bundle is one file, in a folder per provider:
 
 ```
-data-providers/test-connector/output/<provider>/<YYYYMMDDTHHMMSSZ>-<bundle id>.json
+data-providers/cli-test-connector/output/<provider>/<YYYYMMDDTHHMMSSZ>-<bundle id>.json
 ```
 
 The date and time are the UTC time of the write. The file holds the bundle, as
@@ -78,7 +78,7 @@ and a summary. `DEBUG` adds the detail of each step.
 
 An error is one line, `<ExceptionType>: <message>`, with the id when it concerns one
 (`Element <id> failed, skipped: ...`). The traceback is not shown at `INFO`: set
-`TEST_CONNECTOR_LOG_LEVEL=DEBUG` to see it.
+`CLI_TEST_CONNECTOR_LOG_LEVEL=DEBUG` to see it.
 
 ## Exit codes
 
@@ -94,7 +94,7 @@ An error is one line, `<ExceptionType>: <message>`, with the id when it concerns
 
 ```shell
 uv run pytest -q
-uv run mypy test_connector
+uv run mypy cli_test_connector
 ```
 
 The tests are offline: they use a fake provider and never call a source.
