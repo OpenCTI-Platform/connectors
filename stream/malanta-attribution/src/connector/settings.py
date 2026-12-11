@@ -2,8 +2,8 @@
 
 from connectors_sdk import (
     BaseConfigModel,
-    BaseConnectorSettings,
     BaseStreamConnectorConfig,
+    BaseStreamConnectorSettings,
     ListFromString,
 )
 from pydantic import Field
@@ -92,7 +92,7 @@ class MalantaAttributionConfig(BaseConfigModel):
     )
 
 
-class ConnectorSettings(BaseConnectorSettings):
+class ConnectorSettings(BaseStreamConnectorSettings):
     """Full settings: OpenCTI connection, connector behaviour, and mapping."""
 
     connector: StreamConnectorConfig = Field(default_factory=StreamConnectorConfig)
