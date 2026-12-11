@@ -27,6 +27,32 @@ from stix2.v21.base import _STIXBase21
 from rosti_reports.client import RostiReportsClient
 from rosti_reports.models import RostiReport
 from rosti_reports.settings import RostiReportsSettings
+from rosti_reports.transform import (
+    AttackPatternsCreator,
+    CampaignsCreator,
+    CoursesOfActionCreator,
+    DomainNamesCreator,
+    EmailAddressesCreator,
+    FilesCreator,
+    IndicatorCreator,
+    IntrusionSetsCreator,
+    IPv4AddressesCreator,
+    IPv6AddressesCreator,
+    MutexesCreator,
+    ReportCreator,
+    UrlsCreator,
+    VulnerabilitiesCreator,
+    link_domain_name_to_ipv4_addr,
+    link_domain_name_to_ipv6_addr,
+    link_indicator_to_domain_name,
+    link_indicator_to_email_addr,
+    link_indicator_to_file,
+    link_indicator_to_ipv4_addr,
+    link_indicator_to_ipv6_addr,
+    link_indicator_to_mutex,
+    link_indicator_to_url,
+    link_objects_to_report,
+)
 
 POLL_OVERLAP = timedelta(minutes=5)
 DEFAULT_LOOKBACK = timedelta(days=30)
@@ -113,7 +139,36 @@ class RostiReportsDataProvider(StixDataProvider[RostiReport, RostiReportsSetting
         return "Rösti reports"
 
     def get_object_creators(self) -> list[StixObjectCreator[RostiReport, _STIXBase21]]:
-        raise NotImplementedError("The STIX transform of Rösti reports is not written yet")
+        return [
+            ReportCreator(),
+            IndicatorCreator(),
+            IPv4AddressesCreator(),
+            IPv6AddressesCreator(),
+            DomainNamesCreator(),
+            UrlsCreator(),
+            EmailAddressesCreator(),
+            MutexesCreator(),
+            FilesCreator(),
+            AttackPatternsCreator(),
+            CoursesOfActionCreator(),
+            IntrusionSetsCreator(),
+            CampaignsCreator(),
+            VulnerabilitiesCreator(),
+        ]
 
     def add_relationships(self, data: RostiReport, bundle: Bundle) -> Bundle:
-        raise NotImplementedError("The STIX transform of Rösti reports is not written yet")
+        relationships = [
+            *link_indicator_to_ipv4_addr(data, bundle),
+            *link_indicator_to_ipv6_addr(data, bundle),
+            *link_indicator_to_domain_name(data, bundle),
+            *link_indicator_to_url(data, bundle),
+            *link_indicator_to_email_addr(data, bundle),
+            *link_indicator_to_mutex(data, bundle),
+            *link_indicator_to_file(data, bundle),
+            *link_domain_name_to_ipv4_addr(data, bundle),
+            *link_domain_name_to_ipv6_addr(data, bundle),
+        ]
+        linked = Bundle(objects=[*bundle.get("objects", []), *relationships])
+        reports = link_objects_to_report(data, linked)
+        others = [obj for obj in linked.get("objects", []) if obj["type"] != "report"]
+        return Bundle(objects=[*reports, *others])
