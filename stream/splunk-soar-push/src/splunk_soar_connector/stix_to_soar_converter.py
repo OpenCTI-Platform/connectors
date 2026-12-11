@@ -353,6 +353,8 @@ def convert_observable_to_artifact(
                 artifact["cef"]["fileHashSHA256"] = hashes["SHA-256"]
             if "SHA-1" in hashes:
                 artifact["cef"]["fileHashSHA1"] = hashes["SHA-1"]
+            if "SHA-512" in hashes:
+                artifact["cef"]["fileHashSHA512"] = hashes["SHA-512"]
 
         elif obs_type == "email-addr":
             value = observable.get("value", "")

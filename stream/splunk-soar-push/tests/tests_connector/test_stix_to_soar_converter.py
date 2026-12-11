@@ -182,3 +182,26 @@ def test_incident_conversion_uses_configured_low_score_severity(
     soar_event = convert_incident_to_soar_event(bundle, helper, config)
 
     assert soar_event["artifacts"][0]["severity"] == "informational"
+
+
+@pytest.mark.parametrize(
+    "key, cef_field",
+    [
+        ("MD5", "fileHashMD5"),
+        ("'SHA-1'", "fileHashSHA1"),
+        ("'SHA-256'", "fileHashSHA256"),
+        ("'SHA-512'", "fileHashSHA512"),
+    ],
+)
+def test_indicator_with_file_hash_pattern_becomes_file_artifact(
+    helper: MagicMock, key: str, cef_field: str
+) -> None:
+    hash_value = "0094c9465c7e996fad0b14db7e2b23132e8f1e114b22c98e0e265122a7507822"
+    indicator = make_indicator(f"[file:hashes.{key} = '{hash_value}']")
+
+    artifacts = convert_indicator_to_artifact(indicator, helper, "low")
+
+    assert len(artifacts) == 1
+    artifact = artifacts[0]
+    assert artifact["label"] != "indicator"
+    assert artifact["cef"][cef_field] == hash_value
