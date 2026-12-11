@@ -58,9 +58,12 @@ def describe_settings_error(error: ValidationError) -> str:
 
 def build_provider(provider_class: ProviderClass) -> StixDataProvider[Any, Any, Any]:
     """Load the settings type the provider exposes, then build the provider from them."""
+    LOGGER.info("Loading the settings of %s", provider_class.__name__)
     try:
         settings = load_config(provider_class.get_settings_type())
     except ValidationError as error:
         # From None: the chained error would print the input values.
         raise SettingsError(describe_settings_error(error)) from None
-    return provider_class.from_settings(settings)
+    provider = provider_class.from_settings(settings)
+    LOGGER.info("Built the provider %s", provider.name)
+    return provider

@@ -1,11 +1,13 @@
 """Write each bundle as one JSON file, in a folder of the provider."""
 
-import re
+import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
 from stix2 import Bundle
+
+LOGGER = logging.getLogger(__name__)
 
 FILE_TIME_FORMAT = "%Y%m%dT%H%M%SZ"
 
@@ -32,4 +34,5 @@ class BundleWriter:
         stamp = self.clock().astimezone(UTC).strftime(FILE_TIME_FORMAT)
         path = self.folder / f"{stamp}-{bundle.id}.json"
         path.write_text(bundle.serialize(pretty=True), encoding="utf-8")
+        LOGGER.info("Wrote %s", path)
         return path
