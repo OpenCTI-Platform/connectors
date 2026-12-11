@@ -1837,6 +1837,98 @@ def test_drops_no_banner_or_back_link_without_the_page_url():
     assert _prepare(html, BLOG_POST) != html
 
 
+_CONTACT_PANEL_HTML = (
+    '<div class="main-nav__report"><div class="main-nav__report-title">'
+    'Report an incident</div><div class="main-nav__report-content">'
+    "<p>Get 24/7 incident response assistance from our global team</p>"
+    '<ul><li>APAC: <a href="tel:+6531594398">+65 3159 4398</a></li>'
+    '<li>EU: <a href="tel:+31208905559">+31 20 890 55 59</a></li></ul>'
+    "</div></div>"
+)
+
+
+def _header_post(header: str, body_extra: str = "") -> str:
+    """A post with no <header>, <article> or <main>: a div.header, the title
+    and an article column of headed sections under a lead."""
+    return (
+        f"<html><head><title>{NAME}</title></head><body>{header}"
+        f'<div class="hero"><h1>{NAME}</h1></div>'
+        '<div class="row"><div class="post-column">'
+        '<div class="intro"><div class="lead">Lead paragraph of the report.</div>'
+        "</div>"
+        + "".join(
+            f'<div class="section"><h2>Section {i}</h2><div class="modules">'
+            + "".join(
+                f"<p>Paragraph {j} of section {i} on the ransomware campaign.</p>"
+                for j in range(4)
+            )
+            + "</div></div>"
+            for i in range(6)
+        )
+        + f"{body_extra}</div></div></body></html>"
+    )
+
+
+def test_drops_a_header_contact_panel_and_keeps_the_section_headings():
+    html = _header_post(f'<div class="header">{_CONTACT_PANEL_HTML}</div>')
+    article = extract_article(BLOG_POST, html)
+    for text in (article.text, article.html):
+        assert "24/7 incident response" not in text
+        assert "Report an incident" not in text
+        assert "tel:" not in text
+    assert article.html.startswith("<p>Lead paragraph of the report.</p>")
+    assert [f"<h2>Section {i}</h2>" in article.html for i in range(6)] == [True] * 6
+
+
+def test_drops_a_contact_panel_with_no_header_class_before_the_title():
+    panel = (
+        '<div class="incident"><p>Under attack? Call us.</p>'
+        '<a href="tel:+33100000000">+33 1 00 00 00 00</a> '
+        '<a href="mailto:ir@example.com">ir@example.com</a></div>'
+    )
+    prepared = _prepare(_titled_post(panel), BLOG_POST)
+    assert "Under attack" not in prepared
+    assert "tel:" not in prepared
+    assert "Closing words of the article." in prepared
+
+
+def test_keeps_a_contact_list_inside_the_article_body():
+    # The contact section of an advisory, after the title.
+    contacts = (
+        '<div class="contacts"><p>Report incidents to the CERT:</p><ul>'
+        '<li><a href="tel:+33100000000">+33 1 00 00 00 00</a></li>'
+        '<li><a href="mailto:cert@example.com">cert@example.com</a></li></ul></div>'
+    )
+    html = _titled_post("", contacts)
+    assert _prepare(html, BLOG_POST) == html
+
+
+def test_keeps_a_header_div_that_wraps_the_title():
+    html = (
+        f"<html><head><title>{NAME}</title></head><body>"
+        f'<div class="header"><h1>{NAME}</h1></div>'
+        "<div><article>"
+        + "".join(
+            f"<p>Paragraph {i} of the report on the ransomware campaign.</p>"
+            for i in range(20)
+        )
+        + "</article></div></body></html>"
+    )
+    assert _prepare(html, BLOG_POST) == html
+
+
+def test_keeps_a_post_header_title_block():
+    # The article's own title block is not page chrome.
+    html = _titled_post('<div class="post-header"><p>By the research team</p></div>')
+    assert _prepare(html, BLOG_POST) == html
+
+
+def test_drops_no_header_panel_without_the_page_url():
+    html = _header_post(f'<div class="header">{_CONTACT_PANEL_HTML}</div>')
+    assert "tel:+6531594398" in _prepare(html)
+    assert "tel:+6531594398" not in _prepare(html, BLOG_POST)
+
+
 def _div_grid(rows: list[list[str]], classes: str = "table") -> str:
     """An Adobe Edge Delivery Services table: a div of row divs of cell divs."""
     return (

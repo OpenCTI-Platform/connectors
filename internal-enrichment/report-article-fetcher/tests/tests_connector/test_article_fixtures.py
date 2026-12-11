@@ -66,6 +66,11 @@ PAGES = {
     # Adobe Edge Delivery Services: the indicator table is a div.table grid.
     "recordedfuture_ghostframe": "https://www.recordedfuture.com/blog/"
     "ghostframe-esxi-implant-settra-ransomware",
+    # A div.header (no <header>, <article> or <main>) holding an
+    # incident-response panel with tel: links before the title.
+    "groupib_patchwork": "https://www.group-ib.com/blog/patchwork-exposed/",
+    "groupib_predictions": "https://www.group-ib.com/blog/"
+    "cybersecurity-predictions-2027/",
 }
 CODE = r"<code[^>]*>(.*?)</code>"
 
@@ -735,3 +740,51 @@ def test_empty_heading_fillers_and_list_paragraphs_are_unwrapped():
     assert document.xpath("//div[@class='prose']")
     assert "#APT" not in document.text_content()
     assert document.xpath("//p/a[text()='CVE-1']")
+
+
+@pytest.mark.parametrize(
+    "name,lead,count,first,last",
+    [
+        (
+            "groupib_patchwork",
+            "Group-IB Threat Intelligence researchers uncovered two exposed",
+            14,
+            "Introduction",
+            "Recommendations",
+        ),
+        (
+            "groupib_predictions",
+            "Group-IB CEO Dmitry Volkov",
+            15,
+            "Introduction",
+            "Frequently asked questions",
+        ),
+    ],
+)
+def test_header_contact_panel_is_dropped_and_section_headings_kept(
+    name, lead, count, first, last
+):
+    # The panel's "main-nav__report" block matched trafilatura's article
+    # path first: its wild-text recovery stored the panel first and no
+    # heading of the body.
+    article = _article(name)
+    assert article.html.startswith(f"<p>{lead}")
+    for text in (article.text, article.html):
+        assert "24/7 incident response" not in text
+        assert "tel:" not in text
+    lines = [line.strip() for line in article.text.splitlines() if line.strip()]
+    assert "Report an incident" not in lines
+    document = lxml.html.fromstring(article.html)
+    headings = [
+        re.sub(r"\s+", " ", heading.text_content()).strip()
+        for heading in document.iter("h2")
+    ]
+    assert len(headings) >= count
+    assert first in headings
+    assert any(heading.startswith(last) for heading in headings)
+
+
+def test_identical_status_lines_of_each_prediction_are_kept():
+    # trafilatura's wild-text recovery collapsed the identical bold lines.
+    article = _article("groupib_predictions")
+    assert len(re.findall(r"Status: (?:Emerging|Already underway)", article.text)) == 11

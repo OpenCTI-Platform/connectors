@@ -3247,6 +3247,105 @@ def _drop_navigation_links(document: lxml.etree._Element, url: str) -> int:
     return dropped
 
 
+# A class token or id that names the site's page header, whole ("header",
+# "main-nav") or as the block prefix of a BEM or dashed name
+# ("main-nav__report", "site-header-inner"). "post-header" or
+# "entry-header" (the article's own title block) does not match. A
+# navbar inside a <nav> or a <header> is left to trafilatura, which already
+# discards those elements.
+_PAGE_CHROME = re.compile(
+    r"(?:header|site-header|masthead|main-nav)(?:(?:__|-)[\w-]*)?",
+    re.IGNORECASE,
+)
+# Links of a contact panel: telephone numbers and email addresses.
+_CONTACT_SCHEMES = ("tel:", "mailto:")
+# Longest text of a contact panel (a sentence and a few numbers).
+_CONTACT_PANEL = 400
+
+
+def _page_chrome(element: lxml.etree._Element) -> bool:
+    """The element's class or id names the site's page header."""
+    names = (element.get("class") or "").split() + (element.get("id") or "").split()
+    return any(_PAGE_CHROME.fullmatch(name) for name in names)
+
+
+def _contact_panel(element: lxml.etree._Element) -> bool:
+    """A short block whose links are all telephone or email links."""
+    links = list(element.iter("a"))
+    return (
+        bool(links)
+        and all(
+            (link.get("href") or "").strip().lower().startswith(_CONTACT_SCHEMES)
+            for link in links
+        )
+        and _length(element.text_content()) <= _CONTACT_PANEL
+    )
+
+
+def _drop_page_header(document: lxml.etree._Element, url: str) -> int:
+    """Remove the page header and contact panels that precede the article.
+
+    A site whose header is a <div class="header"> (not a <header> element)
+    holding an incident-response panel (a sentence and tel: links, Group-IB):
+    trafilatura took the panel's "main-nav__report" block for the article
+    (BODY_XPATH matches a class starting with "main"), fell back to its
+    wild-text recovery, which keeps no heading, and stored the panel first.
+    A div, section, aside, nav or list that comes before the title in
+    document order (the first <h1> outside a link, or the main article
+    when the page has no <h1>) is removed when its class or id names the
+    page header (_page_chrome) or when it is a contact panel
+    (_contact_panel). A block that holds the title or the main article is
+    kept, and nothing after the title is a candidate: a contact list of an
+    advisory's body stays. Returns the number removed.
+    """
+    if get_fld(url, fail_silently=True) is None:
+        return 0
+    main = _main_article(document)
+    if main is None or main is document:
+        return 0
+    title = next(
+        (
+            heading
+            for heading in document.iter("h1")
+            if not any(ancestor.tag == "a" for ancestor in heading.iterancestors())
+        ),
+        main,
+    )
+    order = {node: index for index, node in enumerate(document.iter())}
+    start = min(order[title], order[main])
+    protected = {*title.iterancestors(), *main.iterancestors(), main, title}
+    dropped = 0
+    for element in list(document.iter("div", "section", "aside", "nav", "ul")):
+        if order.get(element, start) >= start or element in protected:
+            continue
+        if element.getroottree().getroot() is not document:
+            continue  # dropped with an earlier block
+        if _page_chrome(element) or _contact_panel(element):
+            element.drop_tree()
+            dropped += 1
+    if dropped and not document.xpath("//article|//main"):
+        # With the header gone no block matches trafilatura's article paths:
+        # its wild-text recovery keeps no heading. The article column (the
+        # widest block around the main article that does not hold the
+        # title: the lead and the body, not the hero) is named an
+        # <article>, so the main pass takes it.
+        column = main
+        while (
+            column.getparent() is not None
+            and column.getparent().tag == "div"
+            and title not in column.getparent().iter()
+        ):
+            column = column.getparent()
+        if column.tag == "div":
+            column.tag = "article"
+            # A lead written as a bare <div> of text (the intro above the
+            # first section) is skipped by the main pass: it becomes a <p>.
+            for block in column.iter("div"):
+                if len(block) == 0 and (block.text or "").strip():
+                    block.tag = "p"
+    return dropped
+
+
 # A bracketed insert ("[ Join webinar: ... ]") holds at most this much text.
 _INSERT_TEXT = 200
 
@@ -3497,6 +3596,15 @@ def _prepare(html: str, url: str = "") -> str:
       section, before the article's <h1>: trafilatura kept it as the first
       paragraph. Removed when the page's URL is known
       (_drop_navigation_links).
+    - A page header written as a <div class="header"> (not a <header>)
+      holding an incident-response panel with tel: links, before the
+      article's <h1>: trafilatura took the panel for the article, kept it
+      first and dropped every heading of the body. A block before the title
+      whose class names the page header, or a contact panel, is removed
+      when the page's URL is known (_drop_page_header). When the page then
+      has no <article> or <main>, its article column becomes an <article>
+      and its bare text <div>s paragraphs, so trafilatura's main pass reads
+      it with its headings.
     - Code shown by a syntax highlighter with a line-number gutter (Crayon,
       SyntaxHighlighter, Pygments, GitHub...) is a <table>: trafilatura
       kept the numbers as a column of paragraphs and each line of code as
@@ -3607,6 +3715,10 @@ def _prepare(html: str, url: str = "") -> str:
     navigation = _drop_navigation_links(document, url)
     if navigation:
         LOGGER.debug("Dropped %d navigation link(s) before the title", navigation)
+        changed = True
+    header = _drop_page_header(document, url)
+    if header:
+        LOGGER.debug("Dropped %d page header block(s) before the title", header)
         changed = True
     inserts = _drop_bracketed_inserts(document, url)
     if inserts:
