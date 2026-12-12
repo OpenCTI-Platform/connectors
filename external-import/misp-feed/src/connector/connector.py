@@ -596,6 +596,7 @@ class MispFeed:
 
         for tag in tags:
             if tag["name"] not in {
+                "tlp:clear",
                 "tlp:white",
                 "tlp:green",
                 "tlp:amber",
