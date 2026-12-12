@@ -120,7 +120,16 @@ def test_process_attribute_without_comment(attribute_type, value):
 
 @pytest.mark.parametrize(
     "tag_name",
-    ["tlp:clear", "tlp:white", "tlp:green", "tlp:amber", "tlp:amber+strict", "tlp:red"],
+    [
+        "tlp:clear",
+        "tlp:white",
+        "tlp:green",
+        "tlp:amber",
+        "tlp:amber+strict",
+        "tlp:red",
+        "TLP:CLEAR",
+        "TLP:Amber",
+    ],
 )
 def test_resolve_tags_skips_tlp_tags(tag_name):
     """TLP tags become markings, so they must not also be added as labels."""
