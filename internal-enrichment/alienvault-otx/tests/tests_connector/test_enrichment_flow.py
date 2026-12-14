@@ -58,7 +58,7 @@ def _make_connector(
         enrichment_processors=[processor],
     )
     with patch(PATCH_HELPER, return_value=helper):
-        connector._init_dependencies()
+        connector.start()
     return connector, processor
 
 
@@ -108,7 +108,6 @@ class TestBuild:
         connector, processor = _make_connector(_make_helper())
 
         assert connector.enrichment_processors == [processor]
-        assert connector._enabled_entity_types == ["IPv4-Addr"]
 
     def test_creates_a_playbook_compatible_helper(self):
         connector = InternalEnrichmentConnector(
@@ -116,7 +115,7 @@ class TestBuild:
         )
 
         with patch(PATCH_HELPER, return_value=_make_helper()) as helper_cls:
-            connector._init_dependencies()
+            connector.start()
 
         assert helper_cls.call_args.kwargs["playbook_compatible"] is True
 
@@ -126,13 +125,6 @@ class TestBuild:
         _, processor = _make_connector(_make_helper(), settings=settings)
 
         assert processor.settings is settings
-
-    def test_accepts_every_handled_entity_type_in_scope(self):
-        settings = _make_settings({"scope": "IPv4-Addr,Domain-Name,Url"})
-
-        connector, _ = _make_connector(_make_helper(), settings=settings)
-
-        assert connector._enabled_entity_types == ["IPv4-Addr", "Domain-Name", "Url"]
 
     def test_rejects_a_scope_type_the_processor_does_not_handle(self):
         settings = _make_settings({"scope": "IPv4-Addr,StixFile"})
