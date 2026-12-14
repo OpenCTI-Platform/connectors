@@ -11,15 +11,15 @@ about IVRE.
 
 """
 
-import os
 import re
 from typing import Dict
 
-import yaml
+from connector.settings import ConnectorSettings
+from connectors_sdk import InternalEnrichmentConnector
 from ivre import config as ivre_config
 from ivre.db import MetaDB
 from ivre.utils import HEX
-from pycti import OpenCTIConnectorHelper, get_config_variable
+from pycti import OpenCTIConnectorHelper
 
 DATABASES = [
     ("data", "data"),
@@ -39,62 +39,33 @@ TOR_CERT_SUBJECT = re.compile("^commonName=www\\.[a-z2-7]{8,20}\\.(net|com)$", f
 
 
 class IvreConnector:
-    """The conector object. Instanciate and .start()."""
+    """The connector object. Instantiate and .run()."""
 
-    def __init__(self):
-        """Instantiate the connector helper from the configuration"""
-        config_file_path = os.path.join(
-            os.path.dirname(os.path.abspath(__file__)), "config.yml"
-        )
-        if os.path.isfile(config_file_path):
-            with open(config_file_path, encoding="utf-8") as fdesc:
-                config = yaml.load(fdesc, Loader=yaml.FullLoader)
-        else:
-            config = {}
-        self.helper = OpenCTIConnectorHelper(config)
-        self.use_data = get_config_variable(
-            "IVRE_USE_DATA", ["ivre", "use_data"], default=True
-        )
-        self.use_passive = get_config_variable(
-            "IVRE_USE_PASSIVE", ["ivre", "use_passive"], default=True
-        )
-        self.use_passive_as = get_config_variable(
-            "IVRE_USE_PASSIVE_AS", ["ivre", "use_passive_as"], default=True
-        )
-        self.use_passive_domain = get_config_variable(
-            "IVRE_USE_PASSIVE_DOMAIN", ["ivre", "use_passive_domain"], default=True
-        )
-        self.use_scans = get_config_variable(
-            "IVRE_USE_SCANS", ["ivre", "use_scans"], default=True
-        )
-        self.use_scans_as = get_config_variable(
-            "IVRE_USE_SCANS_AS", ["ivre", "use_scans_as"], default=False
-        )
-        self.use_scans_domain = get_config_variable(
-            "IVRE_USE_SCANS_DOMAIN", ["ivre", "use_scans_domain"], default=False
-        )
+    def __init__(self, config: ConnectorSettings, helper: OpenCTIConnectorHelper):
+        """Initialize the connector from its settings and the OpenCTI helper."""
+        self.config = config
+        self.helper = helper
+
+        ivre_settings = config.ivre
+        self.use_data = ivre_settings.use_data
+        self.use_passive = ivre_settings.use_passive
+        self.use_passive_as = ivre_settings.use_passive_as
+        self.use_passive_domain = ivre_settings.use_passive_domain
+        self.use_scans = ivre_settings.use_scans
+        self.use_scans_as = ivre_settings.use_scans_as
+        self.use_scans_domain = ivre_settings.use_scans_domain
+
+        # Database URLs not set in the connector settings fall back to the
+        # ones of the IVRE configuration (e.g. /etc/ivre.conf), if any.
         self.dbase = MetaDB(
-            get_config_variable(
-                "IVRE_DB_URL",
-                ["ivre", "db_url"],
-                config,
-                default=ivre_config.DB if hasattr(ivre_config, "DB") else None,
-            ),
+            ivre_settings.db_url or getattr(ivre_config, "DB", None),
             urls={
                 attr: url
                 for attr, url in (
                     (
                         attr,
-                        get_config_variable(
-                            f"IVRE_DB_URL_{name.upper()}",
-                            ["ivre", f"db_url_{name}"],
-                            config,
-                            default=(
-                                getattr(ivre_config, f"DB_{attr.upper()}")
-                                if hasattr(ivre_config, f"DB_{attr.upper()}")
-                                else None
-                            ),
-                        ),
+                        getattr(ivre_settings, f"db_url_{name}")
+                        or getattr(ivre_config, f"DB_{attr.upper()}", None),
                     )
                     for name, attr in DATABASES
                 )
@@ -102,11 +73,9 @@ class IvreConnector:
             },
         )
         self.databases = {name: getattr(self.dbase, attr) for name, attr in DATABASES}
-        self.ivre_instance_name = get_config_variable(
-            "CONNECTOR_NAME", ["connector", "name"], config, default="IVRE"
-        )
+        self.ivre_instance_name = config.connector.name
         self.confidence = self.helper.connect_confidence_level
-        self.max_tlp = get_config_variable("IVRE_MAX_TLP", ["ivre", "max_tlp"], config)
+        self.max_tlp = config.connector.max_tlp
 
     @property
     def ivre_entity(self):
@@ -547,12 +516,15 @@ class IvreConnector:
         observable = data["enrichment_entity"]
 
         # Extract TLP
-        tlp = "TLP:CLEAR"
-        for marking_definition in observable["objectMarking"]:
-            if marking_definition["definition_type"] == "TLP":
-                tlp = marking_definition["definition"]
+        tlp_levels = [
+            marking_definition["definition"]
+            for marking_definition in observable.get("objectMarking", [])
+            if marking_definition["definition_type"] == "TLP"
+        ]
 
-        if not OpenCTIConnectorHelper.check_max_tlp(tlp, self.max_tlp):
+        if not InternalEnrichmentConnector.is_entity_tlp_allowed(
+            tlp_levels, self.max_tlp
+        ):
             raise ValueError(
                 "Do not send any data, TLP of the observable is greater than MAX TLP"
             )
@@ -564,10 +536,6 @@ class IvreConnector:
         if self.use_scans:
             self.process_scans_observable(observable)
 
-    def start(self):
+    def run(self):
         """Starts the connector."""
         self.helper.listen(message_callback=self._process_message)
-
-
-if __name__ == "__main__":
-    IvreConnector().start()
