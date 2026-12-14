@@ -1,34 +1,21 @@
 import base64
-import logging
-import os
-import time
+import traceback
 from typing import Dict
 
 import requests
-import yaml
+from connector import ConnectorSettings
 from intelix import intelixlookup
-from pycti import OpenCTIConnectorHelper, get_config_variable
+from pycti import OpenCTIConnectorHelper
 
 
 class ConnectorStart:
-    def __init__(self):
-        # Instantiate the connector helper from config
-        config_file_path = os.path.dirname(os.path.abspath(__file__)) + "/config.yml"
-        config = (
-            yaml.load(open(config_file_path), Loader=yaml.FullLoader)
-            if os.path.isfile(config_file_path)
-            else {}
-        )
-        self.helper = OpenCTIConnectorHelper(config)
-        self.client_id = get_config_variable(
-            "INTELIX_CLIENT_ID", ["intelix", "intelix_client_id"], config
-        )
-        self.client_secret = get_config_variable(
-            "INTELIX_CLIENT_SECRET", ["intelix", "intelix_client_secret"], config
-        )
-        self.intelix_region_uri = get_config_variable(
-            "INTELIX_REGION_URI", ["intelix", "intelix_region_uri"], config
-        )
+    def __init__(self, settings: ConnectorSettings, helper: OpenCTIConnectorHelper):
+        self.settings = settings
+        self.helper = helper
+        self.client_id = settings.intelix.client_id
+        self.client_secret = settings.intelix.client_secret.get_secret_value()
+        self.intelix_region_uri = str(settings.intelix.region_uri).rstrip("/")
+        self.max_tlp = f"TLP:{settings.connector.max_tlp.value.upper()}"
         self.token = self._get_token()
 
     def _get_token(self):
@@ -51,6 +38,15 @@ class ConnectorStart:
         observable_id = observable["standard_id"]
         observable_value = observable["observable_value"]
         observable_type = observable["entity_type"]
+        for marking in observable.get("objectMarking") or []:
+            if marking.get("definition_type") == "TLP" and not (
+                OpenCTIConnectorHelper.check_max_tlp(
+                    marking["definition"], self.max_tlp
+                )
+            ):
+                raise ValueError(
+                    "Do not send any data, TLP of the observable is greater than MAX TLP"
+                )
         self.helper.log_info(observable)
         analysis = intelixlookup(
             self.token, observable_value, self.intelix_region_uri, observable_type
@@ -90,9 +86,10 @@ class ConnectorStart:
 
 if __name__ == "__main__":
     try:
-        openctitest = ConnectorStart()
-        openctitest.start()
-    except Exception as e:
-        logging.info(e)
-        time.sleep(10)
-        exit(0)
+        settings = ConnectorSettings()
+        helper = OpenCTIConnectorHelper(config=settings.to_helper_config())
+        connector = ConnectorStart(settings=settings, helper=helper)
+        connector.start()
+    except Exception:
+        traceback.print_exc()
+        exit(1)
