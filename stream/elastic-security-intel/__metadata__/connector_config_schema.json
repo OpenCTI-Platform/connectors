@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://www.filigran.io/connectors/elastic-security-intel_config.schema.json",
+  "type": "object",
+  "properties": {
+    "OPENCTI_URL": {
+      "description": "The base URL of the OpenCTI instance.",
+      "format": "uri",
+      "maxLength": 2083,
+      "minLength": 1,
+      "type": "string"
+    },
+    "OPENCTI_TOKEN": {
+      "description": "The API token to connect to OpenCTI.",
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
+    },
+    "CONNECTOR_NAME": {
+      "default": "Elastic Security Intel",
+      "description": "The name of the connector.",
+      "type": "string"
+    },
+    "CONNECTOR_SCOPE": {
+      "default": [
+        "elastic-security-intel"
+      ],
+      "description": "Not used by this stream connector: the filters of the live stream decide which data is sent to Elastic.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "CONNECTOR_LOG_LEVEL": {
+      "default": "error",
+      "description": "The minimum level of logs to display.",
+      "enum": [
+        "debug",
+        "info",
+        "warn",
+        "warning",
+        "error"
+      ],
+      "type": "string"
+    },
+    "CONNECTOR_TYPE": {
+      "const": "STREAM",
+      "default": "STREAM",
+      "type": "string"
+    },
+    "CONNECTOR_LIVE_STREAM_ID": {
+      "description": "The ID of the live stream to connect to.",
+      "type": "string"
+    },
+    "CONNECTOR_LIVE_STREAM_LISTEN_DELETE": {
+      "default": true,
+      "description": "Whether to listen for delete events on the live stream.",
+      "type": "boolean"
+    },
+    "CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES": {
+      "default": true,
+      "description": "Whether to ignore dependencies when processing events from the live stream.",
+      "type": "boolean"
+    },
+    "CONNECTOR_LIVE_STREAM_START_TIMESTAMP": {
+      "default": null,
+      "description": "Stream position to start from, as epoch milliseconds (13 digits). Only applied on the connector's first run (no existing state).",
+      "type": "integer"
+    },
+    "CONNECTOR_LIVE_STREAM_RECOVER": {
+      "default": true,
+      "description": "Whether to replay historical events from the database on first start (recover/backfill). Enabled by default: on its first run the connector replays all existing data (up to 'live_stream_recover_iso_date' if set) before switching to live events. Set to false to only process new events from now on. Only applied on the connector's first run (no existing state).",
+      "type": "boolean"
+    },
+    "CONNECTOR_LIVE_STREAM_RECOVER_ISO_DATE": {
+      "default": null,
+      "description": "ISO 8601 date up to which historical events are replayed when recover is enabled. Leave empty to replay all existing data. Ignored when recover is disabled. Only applied on the connector's first run (no existing state).",
+      "format": "date-time",
+      "type": "string"
+    },
+    "ELASTIC_SECURITY_URL": {
+      "description": "Elasticsearch URL, for example `https://host:9200`.",
+      "type": "string"
+    },
+    "ELASTIC_SECURITY_API_KEY": {
+      "description": "Elasticsearch API key (Base64 encoded id:api_key).",
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
+    },
+    "ELASTIC_SECURITY_CLIENT_CERT": {
+      "default": null,
+      "description": "Path to the client certificate file (PEM format).",
+      "type": "string"
+    },
+    "ELASTIC_SECURITY_CLIENT_KEY": {
+      "default": null,
+      "description": "Path to the client key file (PEM format).",
+      "type": "string"
+    },
+    "ELASTIC_SECURITY_CA_CERT": {
+      "default": null,
+      "description": "Path to the CA certificate file used to verify SSL certificates.",
+      "type": "string"
+    },
+    "ELASTIC_SECURITY_VERIFY_SSL": {
+      "default": true,
+      "description": "Whether to verify SSL certificates.",
+      "type": "boolean"
+    },
+    "ELASTIC_SECURITY_INDEX_NAME": {
+      "default": "logs-ti_custom_opencti.indicator",
+      "description": "Name of the threat intelligence index (custom index with proper mappings).",
+      "type": "string"
+    },
+    "ELASTIC_SECURITY_KIBANA_URL": {
+      "default": null,
+      "description": "Kibana URL for SIEM rules. Auto-detected from the Elasticsearch URL if not set.",
+      "type": "string"
+    },
+    "ELASTIC_SECURITY_OPENCTI_EXTERNAL_URL": {
+      "default": null,
+      "description": "Public URL of OpenCTI used for reference links in Elastic documents (not for API calls). Uses the OpenCTI URL if not set.",
+      "type": "string"
+    },
+    "ELASTIC_SECURITY_BATCH_SIZE": {
+      "default": 100,
+      "description": "Number of observables per Elasticsearch bulk request (minimum 1).",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "OPENCTI_URL",
+    "OPENCTI_TOKEN",
+    "CONNECTOR_LIVE_STREAM_ID",
+    "ELASTIC_SECURITY_URL",
+    "ELASTIC_SECURITY_API_KEY"
+  ],
+  "additionalProperties": true
+}

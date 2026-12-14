@@ -3,16 +3,15 @@ opencti:
   token: 'ChangeMe'
 
 connector:
-  type: 'STREAM'
   id: 'ChangeMe'
-  name: 'Sekoia'
-  scope: 'Sekoia'
-  log_level: 'info'
+  #name: 'Sekoia.io Intel Stream'
+  #scope: 'indicator'
+  #log_level: 'error'
   live_stream_id: 'ChangeMe' # ID of the live stream created in the OpenCTI UI
-  live_stream_listen_delete: true
-  live_stream_no_dependencies: true
+  #live_stream_listen_delete: true
+  #live_stream_no_dependencies: true
 
 sekoia_intel:
   url: 'ChangeMe' # The URL of the Sekoia Server
   apikey: 'ChangeMe' # Token for bearer auth
-  ioc_collection_uuid: 'from_OpenCTI'
+  ioc_collection_uuid: 'ChangeMe'

@@ -2,10 +2,12 @@ from typing import Literal
 
 from connectors_sdk import (
     BaseConfigModel,
-    BaseConnectorSettings,
     BaseInternalEnrichmentConnectorConfig,
+    BaseInternalEnrichmentConnectorSettings,
+    DeprecatedField,
     ListFromString,
 )
+from connectors_sdk.models.enums import TLPLevel as ConnectorTLPLevel
 from pydantic import Field, HttpUrl, SecretStr
 
 TLPLevel = Literal["clear", "white", "green", "amber", "amber+strict", "red"]
@@ -28,6 +30,13 @@ class InternalEnrichmentConnectorConfig(BaseInternalEnrichmentConnectorConfig):
             "so this is off by default."
         ),
         default=False,
+    )
+    max_tlp: ConnectorTLPLevel = Field(
+        description=(
+            "The highest TLP of the entities the connector is allowed to enrich. "
+            "Entities marked with a higher TLP are skipped and never sent to the external source."
+        ),
+        default=ConnectorTLPLevel.AMBER_STRICT,
     )
 
 
@@ -62,9 +71,11 @@ class IPGeolocationConfig(BaseConfigModel):
         description="Request the hostname of the IP address (paid plans, no extra credit).",
         default=True,
     )
-    max_tlp_level: TLPLevel = Field(
+    max_tlp_level: str | None = DeprecatedField(
+        deprecated="Use 'CONNECTOR_MAX_TLP' in the 'connector' section instead.",
+        new_namespace="connector",
+        new_namespaced_var="max_tlp",
         description="Highest TLP of the observables the connector sends to IPGeolocation.io.",
-        default="amber+strict",
     )
     tlp_level: TLPLevel = Field(
         description="TLP marking applied to the objects the connector creates.",
@@ -97,7 +108,7 @@ class IPGeolocationConfig(BaseConfigModel):
     )
 
 
-class ConnectorSettings(BaseConnectorSettings):
+class ConnectorSettings(BaseInternalEnrichmentConnectorSettings):
     """Settings of the IPGeolocation.io connector, read from environment variables or `config.yml`."""
 
     connector: InternalEnrichmentConnectorConfig = Field(

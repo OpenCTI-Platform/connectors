@@ -10,10 +10,10 @@ from datetime import date, datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
-import requests
 import responses
 import urllib3
 from api_client.client import MISPClient
+from connectors_sdk import ProviderApiTimeoutError
 from pydantic import HttpUrl
 
 # Minimal HTTP response: empty JSON array (valid MISP restSearch response)
@@ -85,7 +85,7 @@ def _add_pymisp_init_mocks(rsps: responses.RequestsMock, base_url: str) -> None:
 @pytest.mark.parametrize(
     ("server_delay_seconds", "client_timeout_seconds", "expected_exception"),
     [
-        (1, 0.5, pytest.raises(requests.exceptions.Timeout)),
+        (1, 0.5, pytest.raises(ProviderApiTimeoutError)),
         (0.5, 1.0, does_not_raise()),
     ],
 )
@@ -108,6 +108,7 @@ def test_search_events_timeout_behavior(
                 url=HttpUrl(base_url),
                 key="test-api-key",
                 timeout=client_timeout_seconds,
+                retry=0,
             )
 
             gen = client.search_events(
@@ -310,7 +311,10 @@ def test_date_from_fallback_on_the_wire() -> None:
 def test_insecure_request_warning_is_silenced_when_ssl_verify_is_off(
     mock_pymisp, mock_disable_warnings
 ) -> None:
-    MISPClient(url=HttpUrl("https://misp.local"), key="k", timeout=1, verify_ssl=False)
+    client = MISPClient(
+        url=HttpUrl("https://misp.local"), key="k", timeout=1, verify_ssl=False
+    )
+    client._client  # PyMISP is created on first use
 
     mock_disable_warnings.assert_called_once_with(
         urllib3.exceptions.InsecureRequestWarning
@@ -323,7 +327,10 @@ def test_insecure_request_warning_is_silenced_when_ssl_verify_is_off(
 def test_insecure_request_warning_is_kept_when_ssl_verify_is_on(
     mock_pymisp, mock_disable_warnings
 ) -> None:
-    MISPClient(url=HttpUrl("https://misp.local"), key="k", timeout=1, verify_ssl=True)
+    client = MISPClient(
+        url=HttpUrl("https://misp.local"), key="k", timeout=1, verify_ssl=True
+    )
+    client._client  # PyMISP is created on first use
 
     mock_disable_warnings.assert_not_called()
     assert mock_pymisp.call_args.kwargs["ssl"] is True
