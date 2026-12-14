@@ -5,8 +5,10 @@
 | Error Observability | 2026-12-14 | Total |
 
 > **Proof of concept.** Splits the Risk Lists out of the `recorded-future`
-> connector and reads them from the Fusion v3 API. Not tested against the real
-> Recorded Future API yet.
+> connector and reads them from the Fusion v3 API. Tested on 2026-12-14 against
+> the real Recorded Future API and a local OpenCTI (ip, domain, url and
+> vulnerability lists). The hash list was converted but not ingested in OpenCTI,
+> and a list outside the subscription was only simulated.
 
 ## Introduction
 

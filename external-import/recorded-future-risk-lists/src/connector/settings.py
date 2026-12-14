@@ -85,6 +85,7 @@ class RecordedFutureConfig(BaseConfigModel):
 
     token: SecretStr = Field(
         description="Recorded Future API token (`X-RFToken`).",
+        min_length=1,
     )
     tlp: TLPLevel = Field(
         description="TLP marking applied to every imported object.",
