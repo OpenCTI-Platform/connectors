@@ -1,5 +1,4 @@
 import os
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -10,7 +9,6 @@ from connectors_sdk import (
     ConfigValidationError,
 )
 from connectors_sdk.models.enums import TLPLevel
-from connectors_sdk.settings._settings_loader import _SettingsLoader
 from pydantic import SecretStr
 
 
@@ -122,23 +120,16 @@ def test_settings_should_use_documented_defaults():
 
 
 def test_settings_should_load_documented_environment_variables(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
 ):
     """
     Test that the environment variables documented in the README are resolved by the
     real settings loader (`BaseConnectorSettings._load_config_dict` is not overridden).
-    The connector location is moved to an empty temporary directory so that no real
-    `config.yml` or `.env` file is read.
     """
-    # Given: The documented environment variables, and no config.yml / .env file
+    # Given: The documented environment variables
     for name in list(os.environ):
         if name.upper().startswith(("OPENCTI_", "CONNECTOR_", "ALIENVAULT_OTX_")):
             monkeypatch.delenv(name)
-    monkeypatch.setattr(
-        _SettingsLoader,
-        "_get_connector_main_path",
-        classmethod(lambda cls: tmp_path / "src" / "main.py"),
-    )
     monkeypatch.setenv("OPENCTI_URL", "http://localhost:8080")
     monkeypatch.setenv("OPENCTI_TOKEN", "test-token")
     monkeypatch.setenv("ALIENVAULT_OTX_API_KEY", "test-api-key")
