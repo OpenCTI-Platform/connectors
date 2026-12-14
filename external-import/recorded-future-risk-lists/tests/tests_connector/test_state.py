@@ -20,6 +20,13 @@ def test_connector_state_has_one_etag_per_risk_list():
     )
 
 
+def test_connector_state_has_one_settings_fingerprint_per_risk_list():
+    """The processor stores the fingerprint of the settings next to the ETag."""
+    assert {f"{risk_list}_settings" for risk_list in RiskList} <= set(
+        ConnectorState.model_fields
+    )
+
+
 def test_connector_state_fields_are_json_serializable():
     """OpenCTI persists the state as JSON between two runs."""
     state = ConnectorState(last_run=datetime(2024, 1, 1, tzinfo=UTC), ip_etag='"abc"')

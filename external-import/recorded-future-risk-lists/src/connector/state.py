@@ -7,7 +7,10 @@ class ConnectorState(ExternalImportConnectorState):
     """Checkpoints of each risk list.
 
     - `<RiskList value>_etag`: ETag of the last imported file. A list whose
-      Fusion file still has the same ETag is not downloaded again.
+      Fusion file still has the same ETag is not downloaded again, unless the
+      settings that shape the imported objects changed.
+    - `<RiskList value>_settings`: fingerprint of those settings when the file
+      was imported.
     """
 
     ip_etag: str | None = None
@@ -15,6 +18,11 @@ class ConnectorState(ExternalImportConnectorState):
     url_etag: str | None = None
     hash_etag: str | None = None
     vulnerability_etag: str | None = None
+    ip_settings: str | None = None
+    domain_settings: str | None = None
+    url_settings: str | None = None
+    hash_settings: str | None = None
+    vulnerability_settings: str | None = None
 
     def load(self, force: bool = False) -> None:
         """Load the state, dropping the checkpoints a failed run left in memory.

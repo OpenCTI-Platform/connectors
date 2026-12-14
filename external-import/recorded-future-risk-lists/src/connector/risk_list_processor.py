@@ -1,6 +1,7 @@
 """Import one Recorded Future risk list."""
 
 import csv
+import hashlib
 import ipaddress
 import json
 from collections import Counter
@@ -99,6 +100,23 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
     def _etag_field(self) -> str:
         return f"{self.risk_list}_etag"
 
+    @property
+    def _settings_field(self) -> str:
+        return f"{self.risk_list}_settings"
+
+    @property
+    def _settings_fingerprint(self) -> str:
+        """Fingerprint of the settings that change the objects built from a row."""
+        config = self.settings.recorded_future_risk_lists
+        relevant = {
+            "tlp": str(config.tlp),
+            "risk_list_threshold": config.risk_list_threshold,
+            "riskrules_as_label": config.riskrules_as_label,
+            "risklist_as_label": config.risklist_as_label,
+            "related_entities": sorted(self.related_entity_types),
+        }
+        return hashlib.sha256(json.dumps(relevant, sort_keys=True).encode()).hexdigest()
+
     def process(self) -> None:
         """Run the pipeline, recording an unexpected failure before it propagates."""
         try:
@@ -138,7 +156,13 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
             ErrorStore().record_error(to_connector_error(err))
             return []
 
-        if self._etag and self._etag == getattr(self.state, self._etag_field):
+        # The ETag only says that the file did not change: a different threshold,
+        # label or TLP builds other objects from the same rows
+        if (
+            self._etag
+            and self._etag == getattr(self.state, self._etag_field)
+            and self._settings_fingerprint == getattr(self.state, self._settings_field)
+        ):
             self.logger.info(
                 "Risk list unchanged since the last run, skipping it",
                 meta={"risk_list": self.risk_list, "etag": self._etag},
@@ -184,7 +208,8 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
                     yield [self.author, self.tlp_marking, *objects.values()]
                     objects = {}
 
-        except (ApiClientError, OSError, csv.Error) as err:
+        # UnicodeDecodeError: a byte that is not UTF-8 in the file
+        except (ApiClientError, OSError, csv.Error, UnicodeDecodeError) as err:
             complete = False
             self.logger.warning(
                 "Risk list download failed, it will be read again on the next run",
@@ -209,6 +234,7 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
             # reading the same file again would fail on the same rows
             # collect() leaves no ETag when it skipped the list: keep the saved one
             setattr(self.state, self._etag_field, self._etag)
+            setattr(self.state, self._settings_field, self._settings_fingerprint)
 
         self.logger.info(
             "Risk list processed", meta={"risk_list": self.risk_list, **stats}

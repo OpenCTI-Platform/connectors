@@ -32,7 +32,9 @@ Risk Lists from one connector to the other does not duplicate anything.
 
 - One OpenCTI work per risk list, so each list shows its own progress.
 - A `HEAD /fusion/v3/files/{path}` reads the ETag of the file first. A list
-  whose ETag did not change since the last successful run is not downloaded.
+  whose ETag did not change since the last successful run is not downloaded,
+  unless a setting that shapes the objects changed since (threshold, TLP, labels,
+  related entity types): the list is then imported again.
   A list whose ETag changed is imported again in full, whatever the `LastSeen`
   of its rows: a risk score or its rules can change without `LastSeen` moving.
   Objects keep the same ids, so this updates them and creates no duplicate.
@@ -76,7 +78,7 @@ read again on the next run, and its error is reported:
 | Recorded Future server error (5xx) | `api.server` | ERROR |
 | Request timeout | `api.timeout` | ERROR |
 | Recorded Future unreachable (network, DNS, TLS) | `api.connection` | ERROR |
-| Download cut short or CSV unreadable | `api.invalid_response` | ERROR |
+| Download cut short, CSV unreadable or file not in UTF-8 | `api.invalid_response` | ERROR |
 | Other HTTP error | `api.unknown` | ERROR |
 | Rows of a list that cannot be converted (one error per list, the rows are in the logs) | `data.conversion` | WARNING |
 | Any other failure | `other.unknown` | CRITICAL |
