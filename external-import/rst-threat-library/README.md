@@ -1,86 +1,96 @@
 # OpenCTI RST Threat Library Connector
 
-Ingests intrusion sets, malware, tools, and campaigns from the **RST Cloud Threat Library REST API** (`https://api.rstcloud.net/v1`) into OpenCTI, and keeps them in sync as upstream objects change.
+Imports intrusion sets, malware, tools and campaigns from the **RST Cloud Threat Library** into OpenCTI.
+
+Table of Contents
+
+- [OpenCTI RST Threat Library Connector](#opencti-rst-threat-library-connector)
+  - [Introduction](#introduction)
+  - [Installation](#installation)
+    - [Requirements](#requirements)
+  - [Configuration variables](#configuration-variables)
+  - [Deployment](#deployment)
+    - [Docker Deployment](#docker-deployment)
+    - [Manual Deployment](#manual-deployment)
+  - [Behavior](#behavior)
+  - [Debugging](#debugging)
 
 ## Introduction
 
-The connector polls `GET /threat-objects/<type>` for each configured type and upserts the results into OpenCTI keyed on `standard_id`.
+The connector reads `GET /threat-objects/<type>` of the RST Cloud API for each configured object type
+(`intrusion-sets`, `malware`, `tools`, `campaigns`) and sends the objects to OpenCTI.
+It only imports data. It never reads or changes data in OpenCTI.
 
-It follows the Filigran **connectors-sdk** external-import contract:
-
-- `ExternalImportConnector.start()` owns scheduling, state load/save, and `last_run`
-- one `ThreatObjectImportProcessor` per configured object type (WorkManager bundle send)
-- optional `MergeSplitProcessor` (last) for alias merge/split via OpenCTI `stix.merge` / alias updates
-
-Imports are sent through the SDK `WorkManager` (`send_stix2_bundle` with `cleanup_inconsistent_bundle`).
+An RST Cloud Threat Library API key is required. See the [RST Cloud website](https://www.rstcloud.com/rst-threat-library/).
 
 ## Installation
 
 ### Requirements
 
-- OpenCTI Platform >= 7.261124.0 with a working worker
-- Python >= 3.11 (for manual deployment)
-- An RST Cloud Threat Library API key
-- Docker / Docker Compose
-- `pycti` and `connectors-sdk` pinned to the same OpenCTI release in `src/requirements.txt`
+- Python >= 3.11
+- OpenCTI Platform >= 7.261210.0
+- [`pycti`](https://pypi.org/project/pycti/) library matching your OpenCTI version
+- [`connectors-sdk`](https://github.com/OpenCTI-Platform/connectors.git@master#subdirectory=connectors-sdk) library matching your OpenCTI version
 
-### Configuration variables
+## Configuration variables
 
-Configuration is set either in `docker-compose.yml` (Docker) or in `config.yml` (manual deployment). See `config.yml.sample` for a full annotated example. Field descriptions and examples are also defined on the Pydantic models in `src/connector/settings.py` and mirrored in `__metadata__/connector_config_schema.json`.
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-#### OpenCTI environment variables
+_The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
+For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://filigran.io/docs/deploy/integrations/how-they-run/)._
 
-| Parameter     | config.yml | Docker environment variable | Mandatory | Example                 | Description                                      |
-| ------------- | ---------- | --------------------------- | --------- | ----------------------- | ------------------------------------------------ |
-| OpenCTI URL   | `url`      | `OPENCTI_URL`               | Yes       | `http://localhost:8080` | URL of the OpenCTI platform.                     |
-| OpenCTI Token | `token`    | `OPENCTI_TOKEN`             | Yes       | `ChangeMe`              | Admin / API token used to bootstrap the connector. |
+## Deployment
 
-#### Base connector environment variables
+### Docker Deployment
 
-| Parameter                      | config.yml                                   | Docker environment variable                              | Default             | Mandatory | Example                                      | Description                                                                 |
-| ------------------------------ | -------------------------------------------- | -------------------------------------------------------- | ------------------- | --------- | -------------------------------------------- | --------------------------------------------------------------------------- |
-| Connector ID                   | `id`                                         | `CONNECTOR_ID`                                           | /                   | Yes       | `b7f9a6b4-6b2a-4c3f-9f7b-8b5e5b6f2d1a`       | Unique UUID v4 for this connector instance.                                 |
-| Connector Type                 | `type`                                       | `CONNECTOR_TYPE`                                         | `EXTERNAL_IMPORT`   | No        | `EXTERNAL_IMPORT`                            | Must be `EXTERNAL_IMPORT`.                                                  |
-| Connector Name                 | `name`                                       | `CONNECTOR_NAME`                                         | `RST Threat Library`| No        | `RST Threat Library`                         | Display name in OpenCTI.                                                    |
-| Connector Scope                | `scope`                                      | `CONNECTOR_SCOPE`                                        | /                   | Yes       | `intrusion-set,malware,tool,campaign`        | STIX domain types emitted.                                                  |
-| Log Level                      | `log_level`                                  | `CONNECTOR_LOG_LEVEL`                                    | `error`             | No        | `info`                                       | `debug`, `info`, `warn`, or `error`.                                        |
-| Duration Period                | `duration_period`                            | `CONNECTOR_DURATION_PERIOD`                              | `PT1H`              | No        | `PT1H`                                       | ISO-8601 interval between runs.                                             |
-| TLP Level                      | `tlp_level`                                  | `CONNECTOR_TLP_LEVEL`                                    | `clear`             | No        | `amber`                                      | TLP applied to imported objects. The marking definition is sent with each bundle. |
+Build a Docker image using the provided `Dockerfile`.
 
-#### Connector extra parameters
-
-| Parameter                         | config.yml                          | Docker environment variable                          | Default                                      | Mandatory | Example                                      | Description                                                                 |
-| --------------------------------- | ----------------------------------- | ---------------------------------------------------- | -------------------------------------------- | --------- | -------------------------------------------- | --------------------------------------------------------------------------- |
-| API base URL                      | `baseurl`                           | `RST_THREAT_LIBRARY_BASEURL`                         | `https://api.rstcloud.net/v1`                | No        | `https://api.rstcloud.net/v1`                | RST Cloud API root.                                                         |
-| API key                           | `apikey`                            | `RST_THREAT_LIBRARY_APIKEY`                          | /                                            | Yes       | `ChangeMe`                                   | RST Cloud Threat Library API key.                                           |
-| Auth header name                  | `auth_header`                       | `RST_THREAT_LIBRARY_AUTH_HEADER`                     | `x-api-key`                                  | No        | `x-api-key`                                  | HTTP header carrying the API key.                                           |
-| HTTP proxy                        | `proxy`                             | `RST_THREAT_LIBRARY_PROXY`                           | *(empty)*                                    | No        | `http://proxy.example.com:8080`              | Forward HTTP proxy URL. Empty = direct egress.                              |
-| Verify TLS                        | `ssl_verify`                        | `RST_THREAT_LIBRARY_SSL_VERIFY`                      | `true`                                       | No        | `true`                                       | Verify TLS certificates.                                                    |
-| Connect timeout                   | `contimeout`                        | `RST_THREAT_LIBRARY_CONTIMEOUT`                      | `30`                                         | No        | `30`                                         | HTTP connect timeout in seconds.                                            |
-| Read timeout                      | `readtimeout`                       | `RST_THREAT_LIBRARY_READTIMEOUT`                     | `120`                                        | No        | `600`                                        | HTTP read timeout in seconds.                                               |
-| HTTP fetch retries                | `retry`                             | `RST_THREAT_LIBRARY_RETRY`                           | `2`                                          | No        | `10`                                         | Per-request retry count.                                                    |
-| OpenCTI push max retries          | `max_retries`                       | `RST_THREAT_LIBRARY_MAX_RETRIES`                     | `3`                                          | No        | `3`                                          | Attempts when pushing to OpenCTI (minimum 1).                               |
-| OpenCTI push retry delay          | `retry_delay`                       | `RST_THREAT_LIBRARY_RETRY_DELAY`                     | `10`                                         | No        | `10`                                         | Initial retry delay in seconds (minimum 1s between OpenCTI push retries).   |
-| OpenCTI push backoff multiplier   | `retry_backoff_multiplier`          | `RST_THREAT_LIBRARY_RETRY_BACKOFF_MULTIPLIER`        | `2.0`                                        | No        | `2.0`                                        | Exponential backoff multiplier.                                             |
-| OpenCTI push batch size           | `opencti_batch_size`                | `RST_THREAT_LIBRARY_OPENCTI_BATCH_SIZE`              | `200`                                        | No        | `200`                                        | Max objects per OpenCTI push (large deltas are flushed in chunks).          |
-| Object types to pull              | `object_types`                      | `RST_THREAT_LIBRARY_OBJECT_TYPES`                    | `intrusion-sets,malware,tools,campaigns`     | No        | `intrusion-sets,malware,tools,campaigns`     | Comma-separated paths under `/threat-objects/`.                             |
-| Sort field                        | `order_by`                          | `RST_THREAT_LIBRARY_ORDER_BY`                        | `modified`                                   | No        | `modified`                                   | Must be `modified` (cursor is based on it).                                 |
-| Sort direction                    | `order_mode`                        | `RST_THREAT_LIBRARY_ORDER_MODE`                      | `desc`                                       | No        | `desc`                                       | `asc` or `desc`.                                                            |
-| Page size                         | `page_size`                         | `RST_THREAT_LIBRARY_PAGE_SIZE`                       | `100`                                        | No        | `20`                                         | `limit` per request.                                                        |
-| Alias merge/split                 | `merge_split`                       | `RST_THREAT_LIBRARY_MERGE_SPLIT`                     | `false`                                      | No        | `false`                                      | Optional reconcile for intrusion sets, malware, tools, and campaigns.       |
-| Respect local user edits          | `respect_user_edits`                | `RST_THREAT_LIBRARY_RESPECT_USER_EDITS`              | `false`                                      | No        | `false`                                      | Preserve higher-confidence OpenCTI edits.                                   |
-| Intrusion-set import confidence   | `intrusion_set_default_confidence`  | `RST_THREAT_LIBRARY_INTRUSION_SET_DEFAULT_CONFIDENCE`| *(unset)*                                    | No        | `80`                                         | When set (0–100), replaces upstream confidence on intrusion sets.           |
-| Sync labels on import             | `sync_labels`                       | `RST_THREAT_LIBRARY_SYNC_LABELS`                     | `RST Threat Library`                         | No        | `RST Threat Library`                         | Labels merged on import; scopes merge/split.                                |
-| Reconcile exclude labels          | `reconcile_exclude_labels`          | `RST_THREAT_LIBRARY_RECONCILE_EXCLUDE_LABELS`        | *(empty)*                                    | No        | `MITRE,manual`                               | Labels excluded from merge/split fusion.                                    |
-| Reconcile createdBy allowlist     | `reconcile_allow_created_by`        | `RST_THREAT_LIBRARY_RECONCILE_ALLOW_CREATED_BY`      | *(empty)*                                    | No        | `identity--…`                                | If set, fuse only entities with these `createdBy` IDs.                      |
-| Initial backfill cutoff           | `import_from_date`                  | `RST_THREAT_LIBRARY_IMPORT_FROM_DATE`                | *(empty)*                                    | No        | `2024-01-01`                                 | `YYYY-MM-DD`. Empty = full history on first run.                            |
-
-### Recommended values (RST API reliability)
-
-For deep pagination (especially `tools`), these reduce `504 Gateway Timeout` and `IncompleteRead` errors:
-
-```env
-RST_THREAT_LIBRARY_PAGE_SIZE=20
-RST_THREAT_LIBRARY_READTIMEOUT=600
-RST_THREAT_LIBRARY_RETRY=10
+```shell
+docker build . -t opencti/connector-rst-threat-library:latest
 ```
+
+Replace the environment variables in `docker-compose.yml` with the values of your environment, then start the container:
+
+```shell
+docker compose up -d
+```
+
+### Manual Deployment
+
+Create a file `config.yml` based on the provided `config.yml.sample` and replace the `ChangeMe` values.
+
+Install the dependencies, preferably in a virtual environment:
+
+```shell
+pip3 install -r src/requirements.txt
+```
+
+Then start the connector from the `src` directory:
+
+```shell
+python3 main.py
+```
+
+## Behavior
+
+For each object type, the connector sends the objects in bundles of at most `page_size` objects.
+Each bundle contains the author (`RST Cloud`), the TLP marking set in `CONNECTOR_TLP_LEVEL` and the objects.
+
+- **Deterministic ids.** The STIX ids are built from the object name. The ids of RST Cloud are not used.
+  Running the connector again updates the same objects. It does not create duplicates.
+- **First run.** Only the objects modified in the last 30 days are imported (`import_since`, default `P30D`).
+  To import the whole catalogue, set `import_since` to an early date, for example `2000-01-01`,
+  or to `null` in `config.yml`.
+- **Next runs.** The connector remembers the newest `modified` date of each object type.
+  It asks RST Cloud only for the objects modified since this date.
+- **Failures.** If the API fails, the run fails and nothing is saved. The next run starts again from the last
+  successful checkpoint, so nothing is lost. If one object cannot be converted, it is skipped with a warning,
+  and the checkpoint of its type is not moved. The next run tries it again.
+- **Edits made in OpenCTI.** The connector does not set any confidence on the objects.
+  OpenCTI decides if an update replaces the existing data, from the confidence level of the connector user.
+- **Unset dates.** RST Cloud sends `1970-01-01` or `5138-11-16` when `first_seen` or `last_seen` is not set.
+  These dates are not imported.
+
+## Debugging
+
+Set `CONNECTOR_LOG_LEVEL` to `debug` to see more details in the logs.
