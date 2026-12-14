@@ -20,6 +20,7 @@
   "subscription_link": "https://www.fortinet.com/products/endpoint-security/fortiedr",
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/stream/fortiedr",
   "manager_supported": true,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-fortiedr",
   "container_type": "STREAM"

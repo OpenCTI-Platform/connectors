@@ -260,4 +260,4 @@ Log output includes:
 ### Resources
 
 - [HarfangLab Documentation](https://docs.harfanglab.io/)
-- [OpenCTI Connectors Documentation](https://docs.opencti.io/latest/deployment/connectors/)
+- [OpenCTI Connectors Documentation](https://filigran.io/docs/deploy/integrations/how-they-run/)

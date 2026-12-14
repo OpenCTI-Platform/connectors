@@ -295,5 +295,5 @@ logging messages can be added using
 OpenCTI documentation for connectors:
 
 - [OpenCTI Ecosystem](https://filigran.notion.site/OpenCTI-Ecosystem-868329e9fb734fca89692b2ed6087e76)
-- [Connectors Deployment](https://docs.opencti.io/latest/deployment/connectors/)
-- [Connectors Development](https://docs.opencti.io/latest/development/connectors/)
+- [Connectors Deployment](https://filigran.io/docs/deploy/integrations/how-they-run/)
+- [Connectors Development](https://filigran.io/docs/develop/build/connector/)

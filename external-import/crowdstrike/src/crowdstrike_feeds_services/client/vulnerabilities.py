@@ -46,7 +46,11 @@ class VulnerabilitiesAPI(BaseCrowdstrikeClient):
 
         response = self.cs_intel.get_vulnerabilities(ids=ids)
 
-        self.handle_api_error(response)
+        # A 403 (permission denied) is only logged: the details are skipped.
+        self.handle_api_error(
+            response,
+            raise_on_error=(response or {}).get("status_code") != 403,
+        )
         self.helper.connector_logger.info(
             f"Getting detailed vulnerability data for {len(ids)} vulnerabilities..."
         )

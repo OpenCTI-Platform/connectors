@@ -736,7 +736,7 @@ def _connector(enabled=True, scope="stixfile,indicator"):
     connector.stix_objects_list = []
     connector.converter_to_stix = ConverterToStix(connector.helper)
     connector.client = MagicMock()
-    connector.max_tlp = "TLP:RED"
+    connector.settings = SimpleNamespace(connector=SimpleNamespace(max_tlp="red"))
     connector.yara_hunt_enabled = enabled
     connector.yara_hunt_window_days = 30
     connector.yara_hunt_timeout = 1800
@@ -796,7 +796,7 @@ class TestConnector:
 
     def test_tlp_above_max_blocks_hunt(self):
         connector = _connector()
-        connector.max_tlp = "TLP:GREEN"
+        connector.settings.connector.max_tlp = "green"
         message = _message()
         message["enrichment_entity"]["objectMarking"] = [{"definition": "TLP:RED"}]
         with patch("polyswarm_enrichment.connector.YaraHunter") as hunter:
@@ -805,7 +805,7 @@ class TestConnector:
 
     def test_unresolved_marking_fails_closed(self):
         connector = _connector()
-        connector.max_tlp = "TLP:AMBER"
+        connector.settings.connector.max_tlp = "amber"
         message = _message()
         message["stix_entity"]["object_marking_refs"] = [
             "marking-definition--00000000-0000-4000-8000-000000000000"

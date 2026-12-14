@@ -311,7 +311,7 @@ def _connector(client, imphash_max=10, ttp_max=10, scope="stixfile,attack-patter
         imphash_max=imphash_max,
         ttp_max=ttp_max,
     )
-    connector.max_tlp = "TLP:RED"
+    connector.settings = SimpleNamespace(connector=SimpleNamespace(max_tlp="red"))
     connector.replace_with_lower_score = True
     connector._last_ioc_data = _IOC_NOT_FETCHED
     connector._send_bundle = MagicMock(return_value="[CONNECTOR] sent")
@@ -410,7 +410,7 @@ class TestAttackPatternHook:
     def test_tlp_above_max_is_refused_before_any_lookup(self):
         client = _make_client()
         connector = _connector(client)
-        connector.max_tlp = "TLP:GREEN"
+        connector.settings.connector.max_tlp = "green"
         message = _ap_message(entity={"object_marking_refs": [TLP_AMBER]})
         assert "exceeds" in connector.process_message(message)
         client.polyswarm.search_by_metadata.assert_not_called()
@@ -418,7 +418,7 @@ class TestAttackPatternHook:
     def test_unresolvable_marking_fails_closed(self):
         client = _make_client()
         connector = _connector(client)
-        connector.max_tlp = "TLP:GREEN"
+        connector.settings.connector.max_tlp = "green"
         message = _ap_message(
             entity={"object_marking_refs": ["marking-definition--custom"]},
             event_type=None,

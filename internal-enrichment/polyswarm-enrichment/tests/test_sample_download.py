@@ -300,7 +300,7 @@ class TestConnectorWiring:
 
 def _process(download, entity_type, client, entity_extra=None, observable_extra=None):
     connector = _connector(download=download, client=client)
-    connector.max_tlp = "TLP:RED"
+    connector.settings = SimpleNamespace(connector=SimpleNamespace(max_tlp="red"))
     connector.replace_with_lower_score = True
     connector.ioc_enabled = False
     connector.helper.connect_scope = "stixfile,artifact"
