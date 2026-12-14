@@ -38,54 +38,36 @@ def test_settings_should_be_internal_enrichment_connector_settings():
 
 
 @pytest.mark.parametrize(
-    "settings_dict",
+    "connector, alienvault_otx",
     [
         pytest.param(
             {
-                "opencti": {
-                    "url": "http://localhost:8080",
-                    "token": "test-token",
-                },
-                "connector": {
-                    "id": "connector-id",
-                    "name": "Test Connector",
-                    "scope": "IPv4-Addr, Domain-Name, Url",
-                    "log_level": "error",
-                    "auto": True,
-                    "max_tlp": "TLP:CLEAR",
-                },
-                "alienvault_otx": {
-                    "api_base_url": "http://test.com",
-                    "api_key": "test-api-key",
-                },
+                "id": "connector-id",
+                "name": "Test Connector",
+                "scope": "IPv4-Addr, Domain-Name, Url",
+                "log_level": "error",
+                "auto": True,
+                "max_tlp": "TLP:CLEAR",
             },
+            {"api_base_url": "http://test.com"},
             id="full_valid_settings_dict",
         ),
-        pytest.param(
-            {
-                "opencti": {
-                    "url": "http://localhost:8080",
-                    "token": "test-token",
-                },
-                "alienvault_otx": {
-                    "api_key": "test-api-key",
-                },
-            },
-            id="minimal_valid_settings_dict",
-        ),
+        pytest.param(None, None, id="minimal_valid_settings_dict"),
     ],
 )
-def test_settings_should_accept_valid_input(settings_dict):
+def test_settings_should_accept_valid_input(make_settings, connector, alienvault_otx):
     """
     Test that `ConnectorSettings` (implementation of `BaseConnectorSettings` from `connectors-sdk`) accepts valid input.
-    For the test purpose, `BaseConnectorSettings._load_config_dict` is overridden to return
-    a fake but valid dict (instead of the env/config vars parsed from `config.yml`, `.env` or env vars).
+    For the test purpose, `BaseConnectorSettings._load_config_dict` is overridden (by the
+    `make_settings` fixture) to return a fake but valid dict (instead of the env/config
+    vars parsed from `config.yml`, `.env` or env vars).
 
-    :param settings_dict: The dict to use as `ConnectorSettings` input
+    :param connector: The `connector` section overriding the defaults of `make_settings`
+    :param alienvault_otx: The `alienvault_otx` section overriding the defaults of `make_settings`
     """
     # Given: Valid input
     # When: We create a ConnectorSettings instance with valid input data
-    settings = _fake_settings_class(settings_dict)()
+    settings = make_settings(connector=connector, alienvault_otx=alienvault_otx)
 
     # Then: The ConnectorSettings instance should be created successfully
     assert isinstance(settings.opencti, BaseConfigModel) is True
@@ -93,19 +75,14 @@ def test_settings_should_accept_valid_input(settings_dict):
     assert isinstance(settings.alienvault_otx, BaseConfigModel) is True
 
 
-def test_settings_should_use_documented_defaults():
+def test_settings_should_use_documented_defaults(make_settings):
     """
     Test that the defaults documented in the README, `config.yml.sample` and
     `docker-compose.yml` are the ones of `ConnectorSettings`.
     """
     # Given: Only the required settings
-    settings_dict = {
-        "opencti": {"url": "http://localhost:8080", "token": "test-token"},
-        "alienvault_otx": {"api_key": "test-api-key"},
-    }
-
     # When: We create a ConnectorSettings instance
-    settings = _fake_settings_class(settings_dict)()
+    settings = make_settings()
 
     # Then: The documented defaults apply
     assert settings.connector.type == "INTERNAL_ENRICHMENT"
@@ -150,15 +127,9 @@ def test_settings_should_load_documented_environment_variables(
     assert settings.connector.scope == ["IPv4-Addr", "Url"]
 
 
-def test_settings_should_split_the_scope():
+def test_settings_should_split_the_scope(make_settings):
     """Test that a comma-separated scope is parsed as a list of entity types."""
-    settings_dict = {
-        "opencti": {"url": "http://localhost:8080", "token": "test-token"},
-        "connector": {"scope": "IPv4-Addr,Domain-Name, Url"},
-        "alienvault_otx": {"api_key": "test-api-key"},
-    }
-
-    settings = _fake_settings_class(settings_dict)()
+    settings = make_settings(connector={"scope": "IPv4-Addr,Domain-Name, Url"})
 
     assert settings.connector.scope == ["IPv4-Addr", "Domain-Name", "Url"]
 
