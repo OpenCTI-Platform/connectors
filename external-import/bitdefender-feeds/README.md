@@ -37,12 +37,12 @@ The following configuration variables are optional.
 |---------------------|-------------|--------------|
 | BITDEFENDER_MIN_CONFIDENCE  | min_confidence | Number; defines the minimal confidence level (1-99) for the feed entry to be imported. Default is 75. |
 | BITDEFENDER_MIN_SEVERITY    | min_severity | Number; defines the minimal severity level (1-99) for the feed entry to be imported. Default is 1 |
-| BITDEFENDER_INCLUDE_REVOKED | include_revoked | String, defines whether to include the indicators for revoked entries. Can be "true" (include), "false" (exclude those; default), and "only (only import those entries) |
+| BITDEFENDER_INCLUDE_REVOKED | include_revoked | String, defines whether to include the indicators for revoked entries. Can be "true" (include), "false" (exclude those; default), and "only (only import those entries). Note that since the indicators in OpenCTI are shared, if this value is set to true/only the revoked indicators may make a non-malicuous an object which was created by another feed, which another feed still maintained as malicious. |
 | BITDEFENDER_EXCLUDE_RELATED_INDICATORS | exclude_related_indicators | Boolean, defines whether to exclude the related indicators (which provide relationship data). By default those are included |
 | BITDEFENDER_INCLUDE_SUSPICIOUS | include_suspicious | String, defines whether to include the entries which are marked as suspicious. Can be "true" (include), "false" (exclude those; default), and "only (only import those entries) |
 | BITDEFENDER_DETECTION | detection | Boolean, set `x_opencti_detection` on created indicators. Default: `false`. |
-| BITDEFENDER_CREATE_MALWARE_OBJECTS | create_malware_objects | Boolean, create a Malware entity for each file detection (`true`, default), or only Malware family entities (`false`). |
-| BITDEFENDER_TLP_LEVEL | tlp_level | Default marking for imported indicators, observables, Malware entities and relationships: `clear`, `white`, `green`, `amber`, `amber+strict`, or `red` (default). |
+| BITDEFENDER_CREATE_MALWARE_OBJECTS | create_malware_objects | Boolean, create a Malware entity for each file detection (`true`, default), or only Malware family entities (`false`). Bitdefender feeds generally contain tens of thousands of new malware a day, so you can set it to false if you do not want a large number of Malware entries in OpenCTI. |
+| BITDEFENDER_TLP_LEVEL | tlp_level | Default marking for imported indicators, observables, Malware entities and relationships: `clear`, `white`, `green`, `amber`, `amber+strict` (default), or `red`. |
 
 
 The settings `BITDEFENDER_MIN_CONFIDENCE` and `BITDEFENDER_MIN_SEVERITY` work together; an indicator must match both minimum levels to be imported. Both have values ranged from 1 (minimal) to 99 (maximum). Please note that if you're importing all feeds, setting the minimum confidence and severity to 1 would result in large amount of data - make sure your OpenCTI instance is scaled appropriately to handle it.
