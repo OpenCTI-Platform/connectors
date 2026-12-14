@@ -119,10 +119,15 @@ def redirecting_server(self_signed_server):
     server.shutdown()
 
 
+@pytest.mark.parametrize(
+    "lookup,list_creation_count", [("[]", 1), ('[{"guid": "list-guid"}]', 0)]
+)
 @pytest.mark.parametrize("ssl_verify", [True, False])
 @pytest.mark.parametrize("operation", ["create", "delete"])
-def test_every_request_uses_the_ssl_verify_setting(monkeypatch, operation, ssl_verify):
-    response = MagicMock(status_code=200, text='[{"guid": "list-guid"}]')
+def test_every_request_uses_the_ssl_verify_setting(
+    monkeypatch, operation, ssl_verify, lookup, list_creation_count
+):
+    response = MagicMock(status_code=200, text=lookup)
     response.json.return_value = [{"guid": "list-guid"}]
     calls = []
     for method in ("get", "post", "delete"):
@@ -132,6 +137,10 @@ def test_every_request_uses_the_ssl_verify_setting(monkeypatch, operation, ssl_v
 
     getattr(_lr_list("https://lr.example.com", ssl_verify), operation)("id", PAYLOAD)
 
+    list_creations = [
+        call for call in calls[1].call_args_list if call.args[0].endswith("/lists/")
+    ]
+    assert len(list_creations) == list_creation_count
     made = [call for mock in calls for call in mock.call_args_list]
     assert made
     assert all(call.kwargs["verify"] is ssl_verify for call in made)
