@@ -199,6 +199,18 @@ def test_unreadable_risk_list_is_skipped(connector_settings):
     assert list(processor.collect()) == []
 
 
+@pytest.mark.parametrize(
+    "error", [ApiServerError("Server error"), ApiForbiddenError("Forbidden")]
+)
+def test_skipped_risk_list_keeps_the_saved_etag(connector_settings, error):
+    state = ConnectorState(ip_etag='"v1"')
+    processor = _processor(connector_settings, state=state)
+    processor.client.get_etag.side_effect = error
+
+    assert list(processor.transform(processor.collect())) == []
+    assert state.ip_etag == '"v1"'
+
+
 def test_failed_download_keeps_rows_read_but_not_the_checkpoints(connector_settings):
     state = ConnectorState(ip_etag='"v1"')
     processor = _processor(connector_settings, state=state)
