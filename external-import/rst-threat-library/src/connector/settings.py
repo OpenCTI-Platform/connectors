@@ -111,27 +111,6 @@ class RstThreatLibraryConfig(BaseConfigModel):
         default="",
         examples=["", "http://proxy.example.com:8080"],
     )
-    max_retries: int = Field(
-        description="Maximum attempts when pushing bundles to OpenCTI.",
-        default=3,
-        ge=1,
-        examples=[3],
-    )
-    retry_delay: int = Field(
-        description=(
-            "Initial retry delay in seconds for OpenCTI push failures. "
-            "The connector sleeps at least 1 second between retries."
-        ),
-        default=10,
-        ge=0,
-        examples=[10],
-    )
-    retry_backoff_multiplier: float = Field(
-        description="Exponential backoff multiplier for OpenCTI push retries.",
-        default=2.0,
-        gt=0,
-        examples=[2.0],
-    )
     object_types: ListFromString = Field(
         description="Comma-separated threat-object paths to poll.",
         default="intrusion-sets,malware,tools,campaigns",
@@ -141,54 +120,6 @@ class RstThreatLibraryConfig(BaseConfigModel):
         description="Optional initial backfill cutoff (YYYY-MM-DD).",
         default="",
         examples=["", "2024-01-01"],
-    )
-    opencti_batch_size: int = Field(
-        description=(
-            "Max STIX objects per OpenCTI push. Large deltas are flushed in "
-            "chunks to bound memory and avoid oversized bundles."
-        ),
-        default=200,
-        gt=0,
-        examples=[100, 200, 500],
-    )
-    sync_labels: ListFromString = Field(
-        description="Labels merged on import; scopes merge/split.",
-        default="RST Threat Library",
-        examples=["RST Threat Library"],
-    )
-    reconcile_exclude_labels: ListFromString = Field(
-        description="Entities with these labels are excluded from merge/split fusion.",
-        default="",
-        examples=["", "MITRE,manual"],
-    )
-    reconcile_allow_created_by: ListFromString = Field(
-        description="If set, merge/split fuses only entities with these createdBy IDs.",
-        default="",
-        examples=["", "identity--11111111-1111-1111-1111-111111111111"],
-    )
-    merge_split: bool = Field(
-        description=(
-            "Enable alias merge/split reconcile for intrusion sets, malware, "
-            "tools, and campaigns via the OpenCTI API "
-            "(stix.merge / alias field updates)."
-        ),
-        default=False,
-        examples=[False, True],
-    )
-    respect_user_edits: bool = Field(
-        description="Preserve OpenCTI content when its confidence exceeds upstream.",
-        default=False,
-        examples=[False, True],
-    )
-    intrusion_set_default_confidence: int | None = Field(
-        description=(
-            "When set, replaces Threat Library confidence on imported "
-            "intrusion sets (STIX confidence / OpenCTI source confidence)."
-        ),
-        default=None,
-        ge=0,
-        le=100,
-        examples=[None, 80],
     )
 
 

@@ -24,15 +24,5 @@ rst_threat_library:
   order_by: 'modified' # optional; must be 'modified' (cursor is based on modified)
   order_mode: 'desc' # optional: 'asc' or 'desc' (default: 'desc')
   proxy: '' # optional forward HTTP proxy URL, e.g. 'http://proxy.example.com:8080'
-  max_retries: 3 # optional, OpenCTI push retries (default: 3)
-  retry_delay: 10 # optional, OpenCTI push retry delay seconds (default: 10)
-  retry_backoff_multiplier: 2.0 # optional (default: 2.0)
   object_types: 'intrusion-sets,malware,tools,campaigns' # optional
   import_from_date: '' # optional initial backfill cutoff, e.g. '2024-01-01'
-  opencti_batch_size: 200 # optional, max objects per OpenCTI push (default: 200)
-  sync_labels: 'RST Threat Library' # optional; scopes merge/split
-  reconcile_exclude_labels: '' # optional, e.g. 'MITRE,manual'
-  reconcile_allow_created_by: '' # optional, comma-separated identity IDs
-  merge_split: false # optional (default: false)
-  respect_user_edits: false # optional (default: false)
-  intrusion_set_default_confidence:  # optional (unset). When set (0–100), replaces upstream confidence on imported intrusion sets

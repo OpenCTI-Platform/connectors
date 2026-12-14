@@ -191,7 +191,7 @@ def test_settings_migrates_hyphen_namespace():
                     "rst-threat-library": {
                         "baseurl": "http://test.com",
                         "apikey": "migrated-key",
-                        "merge_split": True,
+                        "page_size": 50,
                     },
                 }
             )
@@ -200,7 +200,7 @@ def test_settings_migrates_hyphen_namespace():
     with pytest.warns(UserWarning, match="Deprecated setting 'rst-threat-library"):
         settings = FakeConnectorSettings()
     assert settings.rst_threat_library.apikey.get_secret_value() == "migrated-key"
-    assert settings.rst_threat_library.merge_split is True
+    assert settings.rst_threat_library.page_size == 50
 
 
 def test_settings_requires_api_key():
