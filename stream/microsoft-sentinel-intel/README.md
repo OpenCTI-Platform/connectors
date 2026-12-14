@@ -42,7 +42,7 @@ Key features:
 
 ### Requirements
 
-- OpenCTI Platform >= 7.260811.0-lts.2
+- OpenCTI Platform >= 7.260811.0-lts.3
 - Azure subscription with Microsoft Sentinel
 - Azure AD Application or Managed Identity with appropriate permissions
 

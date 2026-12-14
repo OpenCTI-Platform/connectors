@@ -30,7 +30,7 @@ OpenCTI.
 
 ## Requirements
 
-- OpenCTI Platform >= 7.260811.0-lts.2
+- OpenCTI Platform >= 7.260811.0-lts.3
 - A reachable FortiEDR Central Manager
 - A FortiEDR user with the REST API role enabled (the user must have logged in
   once to set its password)

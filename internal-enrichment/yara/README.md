@@ -38,7 +38,7 @@ When a YARA rule matches an artifact, the connector creates a relationship betwe
 
 ### Requirements
 
-- OpenCTI Platform >= 7.260811.0-lts.2
+- OpenCTI Platform >= 7.260811.0-lts.3
 - YARA rules imported as Indicators in OpenCTI
 
 ---
