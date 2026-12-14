@@ -80,21 +80,27 @@ def test_ip_row_becomes_indicator_observable_and_related_malware(connector_setti
     assert {"identity", "marking-definition"} <= set(stix)
 
 
-def test_rows_below_threshold_or_not_seen_since_last_import_are_skipped(
+def test_rows_below_threshold_are_skipped(connector_settings):
+    processor = _processor(connector_settings)
+
+    assert _objects(processor, [_ioc_row(name="1.1.1.1", risk="10")]) == []
+
+
+def test_every_row_of_a_changed_file_is_imported_whatever_its_last_seen(
     connector_settings,
 ):
-    state = ConnectorState(ip_last_seen=datetime(2026, 10, 1, tzinfo=UTC))
-    processor = _processor(connector_settings, state=state)
+    """A score can change without `LastSeen` moving: the ETag is the only filter."""
+    processor = _processor(connector_settings, state=ConnectorState(ip_etag='"v1"'))
 
     objects = _objects(
         processor,
         [
-            _ioc_row(name="1.1.1.1", risk="10"),
-            _ioc_row(name="2.2.2.2", last_seen="2026-09-01T00:00:00.000Z"),
+            _ioc_row(name="1.1.1.1", last_seen="2026-11-03T00:00:00.000Z"),
+            _ioc_row(name="2.2.2.2", risk="90", last_seen="2026-11-01T00:00:00.000Z"),
         ],
     )
 
-    assert objects == []
+    assert {"1.1.1.1", "2.2.2.2"} <= {getattr(o, "value", None) for o in objects}
 
 
 def test_last_run_does_not_filter_rows(connector_settings):
@@ -103,22 +109,6 @@ def test_last_run_does_not_filter_rows(connector_settings):
     processor = _processor(connector_settings, state=state)
 
     assert _objects(processor, [_ioc_row()]) != []
-
-
-def test_newest_last_seen_of_the_file_is_stored(connector_settings):
-    state = ConnectorState()
-    processor = _processor(connector_settings, state=state)
-
-    _objects(
-        processor,
-        [
-            _ioc_row(name="1.1.1.1", last_seen="2026-11-02T00:00:00.000Z"),
-            # Below the threshold, but still part of the file's horizon
-            _ioc_row(name="2.2.2.2", risk="10", last_seen="2026-11-03T00:00:00.000Z"),
-        ],
-    )
-
-    assert state.ip_last_seen == datetime(2026, 11, 3, tzinfo=UTC)
 
 
 def test_malformed_row_is_skipped_and_others_are_kept(connector_settings):
@@ -211,7 +201,7 @@ def test_skipped_risk_list_keeps_the_saved_etag(connector_settings, error):
     assert state.ip_etag == '"v1"'
 
 
-def test_failed_download_keeps_rows_read_but_not_the_checkpoints(connector_settings):
+def test_failed_download_keeps_rows_read_but_not_the_etag(connector_settings):
     state = ConnectorState(ip_etag='"v1"')
     processor = _processor(connector_settings, state=state)
     processor._etag = '"v2"'
@@ -224,7 +214,6 @@ def test_failed_download_keeps_rows_read_but_not_the_checkpoints(connector_setti
 
     assert "1.2.3.4" in {getattr(o, "value", None) for o in objects}
     assert state.ip_etag == '"v1"'
-    assert state.ip_last_seen is None
 
 
 def test_hash_and_url_related_entities_are_ignored(connector_settings):
