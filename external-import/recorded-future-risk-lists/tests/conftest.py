@@ -15,6 +15,7 @@ import pytest
 sys.path.append(os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from connector import ConnectorSettings
+from connectors_sdk import ErrorStore
 
 
 class FakeLogger:
@@ -82,3 +83,9 @@ class TestConnectorSettings(ConnectorSettings):
 def connector_settings() -> TestConnectorSettings:
     """A fresh `TestConnectorSettings` for each test."""
     return TestConnectorSettings()
+
+
+@pytest.fixture(autouse=True)
+def clear_error_store() -> None:
+    """Start every test with an empty `ErrorStore`, which is shared by the process."""
+    ErrorStore().clear()

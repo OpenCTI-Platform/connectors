@@ -1,5 +1,9 @@
 # OpenCTI Recorded Future Risk Lists Connector
 
+| Status | Date | Comment |
+|--------|------|---------|
+| Error Observability | 2026-12-14 | Total |
+
 > **Proof of concept.** Splits the Risk Lists out of the `recorded-future`
 > connector and reads them from the Fusion v3 API. Not tested against the real
 > Recorded Future API yet.
@@ -56,6 +60,30 @@ Expiration relies on the decay rules of OpenCTI, which lower the score of an
 indicator over time and revoke it once the score falls under the revoke score.
 If you need a removed IOC to stop being blocked sooner, adjust the decay rule
 that applies to these indicators on the platform.
+
+## Errors
+
+The connector reports the errors of each run to OpenCTI with the standard
+connector errors of `connectors_sdk`. A list that cannot be read is skipped and
+read again on the next run, and its error is reported:
+
+| Situation | Error code | Criticity |
+|-----------|------------|-----------|
+| Invalid token (401) | `api.authentication` | CRITICAL |
+| Access refused (403) while downloading a file | `api.authorization` | CRITICAL |
+| Fusion file not found (404) | `api.not_found` | CRITICAL |
+| Rate limit (429) | `api.rate_limit` | ERROR |
+| Recorded Future server error (5xx) | `api.server` | ERROR |
+| Request timeout | `api.timeout` | ERROR |
+| Recorded Future unreachable (network, DNS, TLS) | `api.connection` | ERROR |
+| Download cut short or CSV unreadable | `api.invalid_response` | ERROR |
+| Other HTTP error | `api.unknown` | ERROR |
+| Rows of a list that cannot be converted (one error per list, the rows are in the logs) | `data.conversion` | WARNING |
+| Any other failure | `other.unknown` | CRITICAL |
+
+A list outside the subscription (HTTP 403 when its ETag is read, or no
+Vulnerability module) is skipped with a warning and is not reported as an error:
+it is a documented case, and the default configuration asks for every list.
 
 ## Configuration variables
 
