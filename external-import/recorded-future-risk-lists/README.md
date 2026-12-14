@@ -41,6 +41,18 @@ Risk Lists from one connector to the other does not duplicate anything.
   network error) is skipped with a warning and read again on the next run; the
   other lists are not affected.
 
+## IOC expiration
+
+The connector never sets `valid_until` on the indicators it creates, as the
+`recorded-future` connector does not. An IOC that Recorded Future removes from a
+risk list is not deleted and does not expire by itself: the connector only reads
+the current content of each list, so it cannot see a removal.
+
+Expiration relies on the decay rules of OpenCTI, which lower the score of an
+indicator over time and revoke it once the score falls under the revoke score.
+If you need a removed IOC to stop being blocked sooner, adjust the decay rule
+that applies to these indicators on the platform.
+
 ## Configuration variables
 
 See [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md). The
