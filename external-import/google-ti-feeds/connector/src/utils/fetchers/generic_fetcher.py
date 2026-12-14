@@ -200,6 +200,21 @@ class GenericFetcher:
             )
             return []
 
+    async def fetch_raw(self, **endpoint_params: Any) -> Any | None:
+        """Fetch the response as returned by the API, without model or response key.
+
+        Args:
+            **endpoint_params: Endpoint URL parameters and query parameters
+
+        Returns:
+            The decoded JSON response, or None if no data
+
+        Raises:
+            Configured exception class: If there's an error fetching the response
+
+        """
+        return await self._make_api_call(endpoint_params, use_raw_response=True)
+
     async def fetch_full_response(self, **endpoint_params: Any) -> Any | None:
         """Fetch the complete response model from the endpoint.
 
