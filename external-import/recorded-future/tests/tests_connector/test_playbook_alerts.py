@@ -118,7 +118,10 @@ def test_run_first_run_starts_one_day_before_in_utc():
 
 # Scenario: when the search fails the old checkpoint is kept
 def test_run_keeps_checkpoint_when_search_fails():
-    connector = _build_connector({}, search_error=RuntimeError("boom"))
+    connector = _build_connector(
+        {"last_playbook_alerts_run_domain_abuse": "old"},
+        search_error=RuntimeError("boom"),
+    )
 
     connector.run()
 
@@ -127,7 +130,7 @@ def test_run_keeps_checkpoint_when_search_fails():
 
 def _run_with_alert_error(error):
     summary = MagicMock(title="t", playbook_alert_id="a1", category="domain_abuse")
-    connector = _build_connector({})
+    connector = _build_connector({"last_playbook_alerts_run_domain_abuse": "old"})
     api = connector.api_recorded_future
     api.get_playbook_id.side_effect = lambda **_: setattr(
         api, "playbook_alerts_summaries", [summary]
@@ -156,6 +159,7 @@ def test_run_skips_alert_failing_permanently():
     [
         (requests.exceptions.ConnectionError(), True),
         (requests.exceptions.Timeout(), True),
+        (requests.exceptions.ChunkedEncodingError(), True),
         (requests.exceptions.HTTPError(response=MagicMock(status_code=503)), True),
         (requests.exceptions.HTTPError(response=MagicMock(status_code=429)), True),
         (requests.exceptions.HTTPError(response=MagicMock(status_code=404)), False),
@@ -196,7 +200,7 @@ def test_alert_below_threshold_is_skipped_only_when_new(existing, skipped):
 
 # Scenario: a failing lookup is treated as temporary so the checkpoint is kept
 def test_lookup_failure_keeps_checkpoint():
-    connector = _build_connector({})
+    connector = _build_connector({"last_playbook_alerts_run_domain_abuse": "old"})
     connector.playbook_alert_priority_threshold = {"domain_abuse": "High"}
     connector.helper.api.incident.read.side_effect = RuntimeError("platform down")
     summary = MagicMock(title="t", playbook_alert_id="a1", category="domain_abuse")
@@ -219,3 +223,17 @@ def test_lookup_failure_keeps_checkpoint():
         connector.run()
 
     connector.helper.set_state.assert_not_called()
+
+
+# Scenario: a first run that fails keeps its initial bound for the retry
+def test_run_first_run_failure_persists_initial_bound():
+    connector = _build_connector({}, search_error=RuntimeError("boom"))
+    fixed = datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=pytz.UTC)
+
+    with patch("rflib.rf_playbook_alerts.datetime.datetime") as dt:
+        dt.now.return_value = fixed
+        connector.run()
+
+    connector.helper.set_state.assert_called_once_with(
+        {"last_playbook_alerts_run_domain_abuse": "2026-01-01T03:04:05"}
+    )

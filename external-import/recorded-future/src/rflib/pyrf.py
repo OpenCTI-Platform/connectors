@@ -426,7 +426,12 @@ class RecordedFutureApiClient:
             status = error.response.status_code if error.response is not None else 0
             return status == 429 or status >= 500
         return isinstance(
-            error, (requests.exceptions.ConnectionError, requests.exceptions.Timeout)
+            error,
+            (
+                requests.exceptions.ConnectionError,
+                requests.exceptions.Timeout,
+                requests.exceptions.ChunkedEncodingError,
+            ),
         )
 
     def get_image_alert(self, image_id):

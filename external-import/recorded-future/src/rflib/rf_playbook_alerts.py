@@ -101,9 +101,11 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
             if current_state is not None and state_key in current_state:
                 trigger_from = current_state[state_key]
             else:
-                trigger_from = (timestamp - datetime.timedelta(days=1)).strftime(
-                    "%Y-%m-%dT%H:%M:%S"
-                )
+                # Persist the initial bound: a retry after a temporary failure must
+                # search the same window instead of a later one
+                initial_from = timestamp - datetime.timedelta(days=1)
+                self.update_state(playbook_type, initial_from)
+                trigger_from = initial_from.strftime("%Y-%m-%dT%H:%M:%S")
             try:
                 self.api_recorded_future.get_playbook_id(
                     category=playbook_type,
