@@ -21,5 +21,8 @@ WORKDIR /opt/opencti-connector-abuseipdb-taxii
 RUN pip3 install --no-cache-dir -r requirements.txt && \
     apk del git build-base libffi-dev libxml2-dev libxslt-dev
 
+RUN addgroup -S connector && adduser -S connector -G connector
+USER connector
+
 # Expose and entrypoint
 ENTRYPOINT ["python", "main.py"]
