@@ -36,6 +36,11 @@ _ERROR_MAP: tuple[tuple[type[Exception], type[ConnectorError]], ...] = (
     (requests.exceptions.Timeout, ProviderApiTimeoutError),
     (requests.exceptions.ConnectionError, ProviderApiConnectionError),
     (csv.Error, ProviderApiInvalidResponseError),
+    # A download cut short, or a body that cannot be decoded
+    (requests.exceptions.ChunkedEncodingError, ProviderApiInvalidResponseError),
+    (requests.exceptions.ContentDecodingError, ProviderApiInvalidResponseError),
+    # The file is not UTF-8
+    (UnicodeDecodeError, ProviderApiInvalidResponseError),
 )
 
 

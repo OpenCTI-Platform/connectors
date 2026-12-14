@@ -286,11 +286,71 @@ def test_bundles_are_split_and_shared_entities_deduplicated(
 
 
 def test_unchanged_risk_list_is_not_downloaded(connector_settings):
-    processor = _processor(connector_settings, state=ConnectorState(ip_etag='"v1"'))
+    state = ConnectorState(ip_etag='"v1"')
+    processor = _processor(connector_settings, state=state)
+    state.ip_settings = processor._settings_fingerprint
     processor.client.get_etag.return_value = '"v1"'
 
     assert list(processor.collect()) == []
     processor.client.iter_csv_rows.assert_not_called()
+
+
+def test_list_is_imported_again_when_the_settings_changed(connector_settings):
+    """The same file builds other objects with another threshold, label or TLP."""
+    state = ConnectorState(ip_etag='"v1"')
+    before = _processor(connector_settings, state=state)
+    state.ip_settings = before._settings_fingerprint
+    processor = _processor(
+        _with(connector_settings, risk_list_threshold=25), state=state
+    )
+    processor.client.get_etag.return_value = '"v1"'
+    processor.client.iter_csv_rows.return_value = iter([_ioc_row()])
+
+    assert list(processor.collect()) != []
+    processor.client.iter_csv_rows.assert_called_once()
+
+
+def test_list_saved_before_the_fingerprint_existed_is_imported_again(
+    connector_settings,
+):
+    processor = _processor(connector_settings, state=ConnectorState(ip_etag='"v1"'))
+    processor.client.get_etag.return_value = '"v1"'
+
+    list(processor.collect())
+
+    processor.client.iter_csv_rows.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"tlp": "red"},
+        {"risk_list_threshold": 25},
+        {"riskrules_as_label": True},
+        {"risklist_as_label": True},
+        {"risklist_related_entities": [RelatedEntityType.MALWARE]},
+    ],
+)
+def test_every_setting_shaping_the_objects_changes_the_fingerprint(
+    connector_settings, change
+):
+    base = _processor(connector_settings)._settings_fingerprint
+
+    assert _processor(_with(connector_settings, **change))._settings_fingerprint != base
+
+
+def test_ignored_related_entities_do_not_change_the_fingerprint(connector_settings):
+    """`Hash` and `URL` are ignored, so adding them builds the same objects."""
+    base = _processor(connector_settings)._settings_fingerprint
+    settings = _with(
+        connector_settings,
+        risklist_related_entities=[
+            *connector_settings.recorded_future_risk_lists.risklist_related_entities,
+            RelatedEntityType.HASH,
+        ],
+    )
+
+    assert _processor(settings)._settings_fingerprint == base
 
 
 def test_changed_risk_list_stores_its_etag_once_imported(connector_settings):
@@ -302,6 +362,7 @@ def test_changed_risk_list_stores_its_etag_once_imported(connector_settings):
     _objects(processor, processor.collect())
 
     assert state.ip_etag == '"v2"'
+    assert state.ip_settings == processor._settings_fingerprint
 
 
 def test_risk_list_outside_the_subscription_is_skipped(connector_settings):
@@ -468,3 +529,20 @@ def test_unexpected_failure_is_reported_and_propagates(connector_settings):
             processor.process()
 
     assert _recorded() == [("other.unknown", "[KeyError] 'Name'")]
+
+
+def test_file_that_is_not_utf8_keeps_rows_read_and_is_reported(connector_settings):
+    state = ConnectorState(ip_etag='"v1"')
+    processor = _processor(connector_settings, state=state)
+    processor._etag = '"v2"'
+
+    def rows():
+        yield _ioc_row()
+        raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+
+    objects = _objects(processor, rows())
+
+    assert "1.2.3.4" in {getattr(o, "value", None) for o in objects}
+    assert state.ip_etag == '"v1"'
+    assert state.ip_settings is None
+    assert [e.code for e in ErrorStore().get_errors()] == ["api.invalid_response"]

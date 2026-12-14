@@ -31,6 +31,12 @@ from connectors_sdk import (
         (requests.exceptions.ConnectTimeout("slow"), "api.timeout"),
         (requests.exceptions.ConnectionError("down"), "api.connection"),
         (csv.Error("bad csv"), "api.invalid_response"),
+        (requests.exceptions.ChunkedEncodingError("cut short"), "api.invalid_response"),
+        (requests.exceptions.ContentDecodingError("bad body"), "api.invalid_response"),
+        (
+            UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"),
+            "api.invalid_response",
+        ),
         (OSError("No space left on device"), "other.unknown"),
         (KeyError("Name"), "other.unknown"),
     ],
