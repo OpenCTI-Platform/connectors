@@ -91,7 +91,7 @@ def _make_connector(client=None, scope=None):
     connector.stix_objects_list = []
     connector.converter_to_stix = ConverterToStix(connector.helper)
     connector.client = client or MagicMock()
-    connector.max_tlp = "TLP:RED"
+    connector.settings = SimpleNamespace(connector=SimpleNamespace(max_tlp="red"))
     connector.replace_with_lower_score = True
     connector.ioc_enabled = False
     connector.network_related_files_max = 10
@@ -187,7 +187,7 @@ class TestRouting:
 
     def test_tlp_check_applies_to_network_observables(self):
         connector = _make_connector()
-        connector.max_tlp = "TLP:GREEN"
+        connector.settings.connector.max_tlp = "green"
         message = _message("IPv4-Addr", "8.8.8.8")
         message["enrichment_entity"]["objectMarking"] = [{"definition": "TLP:RED"}]
         assert "max_tlp" in connector.process_message(message)
@@ -799,7 +799,7 @@ class TestTlpGateStandardIds:
     @pytest.mark.parametrize("ref", [TLP_AMBER_ID, TLP_AMBER_STRICT_ID, TLP_RED_ID])
     def test_standard_ref_above_max_tlp_blocks_lookup(self, ref):
         connector = _make_connector()
-        connector.max_tlp = "TLP:GREEN"
+        connector.settings.connector.max_tlp = "green"
         message = _message("Url", "https://example.com/")
         message["stix_entity"]["object_marking_refs"] = [ref]
         assert "max_tlp" in connector.process_message(message)
@@ -807,7 +807,7 @@ class TestTlpGateStandardIds:
 
     def test_standard_ref_within_max_tlp_allows_lookup(self):
         connector = _make_connector()
-        connector.max_tlp = "TLP:AMBER"
+        connector.settings.connector.max_tlp = "amber"
         connector.client.lookup_network_observable.return_value = {
             "scan": None,
             "related_files": [],
@@ -820,7 +820,7 @@ class TestTlpGateStandardIds:
 
     def test_every_marking_is_checked_not_just_the_first(self):
         connector = _make_connector()
-        connector.max_tlp = "TLP:AMBER"
+        connector.settings.connector.max_tlp = "amber"
         message = _message("IPv4-Addr", "8.8.8.8")
         message["enrichment_entity"]["objectMarking"] = [
             {"definition": "TLP:GREEN", "standard_id": TLP_GREEN_ID},
@@ -831,7 +831,7 @@ class TestTlpGateStandardIds:
 
     def test_unresolved_marking_fails_closed_below_red(self, capsys):
         connector = _make_connector()
-        connector.max_tlp = "TLP:AMBER"
+        connector.settings.connector.max_tlp = "amber"
         message = _message("Domain-Name", "wicar.org")
         message["stix_entity"]["object_marking_refs"] = [
             "marking-definition--11111111-2222-4333-8444-555555555555"
@@ -844,7 +844,7 @@ class TestTlpGateStandardIds:
 
     def test_unresolved_marking_from_playbook_returns_original_bundle(self):
         connector = _make_connector()
-        connector.max_tlp = "TLP:GREEN"
+        connector.settings.connector.max_tlp = "green"
         message = _message("Domain-Name", "wicar.org", event_type=None)
         message["stix_entity"]["object_marking_refs"] = ["marking-definition--x"]
         connector.process_message(message)
@@ -866,7 +866,7 @@ class TestTlpGateStandardIds:
     def test_marking_resolved_from_bundled_definition(self):
         custom_red = "marking-definition--99999999-2222-4333-8444-555555555555"
         connector = _make_connector()
-        connector.max_tlp = "TLP:AMBER"
+        connector.settings.connector.max_tlp = "amber"
         message = _message("Domain-Name", "wicar.org")
         message["stix_entity"]["object_marking_refs"] = [custom_red]
         message["stix_objects"].append(
@@ -884,7 +884,7 @@ class TestTlpGateStandardIds:
     def test_resolved_non_tlp_marking_does_not_block(self):
         pap = "marking-definition--77777777-2222-4333-8444-555555555555"
         connector = _make_connector()
-        connector.max_tlp = "TLP:AMBER"
+        connector.settings.connector.max_tlp = "amber"
         connector.client.lookup_network_observable.return_value = {
             "scan": None,
             "related_files": [],

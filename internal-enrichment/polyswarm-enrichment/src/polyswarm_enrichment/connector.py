@@ -20,6 +20,8 @@ import json
 import traceback
 from datetime import datetime, timezone
 
+from connectors_sdk import InternalEnrichmentConnector
+from connectors_sdk.models.enums import TLPLevel
 from polyswarm_enrichment.attack_pattern_handler import AttackPatternHandler
 from polyswarm_enrichment.client_api import (
     NETWORK_OBSERVABLE_TYPES,
@@ -77,8 +79,6 @@ class ConnectorTemplate:
         self.helper = helper
 
         ps = settings.polyswarm
-        # max_tlp: refuse enrichment for observables above this TLP level
-        self.max_tlp = f"TLP:{settings.connector.max_tlp.upper()}"
         # replace_with_lower_score: if False, skip score update when existing score is higher
         self.replace_with_lower_score = ps.replace_with_lower_score
         # Network IOC extraction config (#43)
@@ -1255,22 +1255,24 @@ class ConnectorTemplate:
             entity_tlps, unresolved_markings = self._get_tlps(
                 observable, opencti_entity, self.stix_objects_list
             )
-            for entity_tlp in entity_tlps:
-                if not OpenCTIConnectorHelper.check_max_tlp(entity_tlp, self.max_tlp):
-                    self.helper.connector_logger.info(
-                        "[CONNECTOR] Skipping: observable TLP exceeds configured max_tlp",
-                        {"entity_tlp": entity_tlp, "max_tlp": self.max_tlp},
-                    )
-                    return "Observable TLP exceeds configured max_tlp"
+            max_tlp = self.settings.connector.max_tlp
+            if not InternalEnrichmentConnector.is_entity_tlp_allowed(
+                entity_tlps, max_tlp
+            ):
+                self.helper.connector_logger.info(
+                    "[CONNECTOR] Skipping: observable TLP exceeds configured max_tlp",
+                    {"entity_tlp": entity_tlps, "max_tlp": max_tlp},
+                )
+                return "Observable TLP exceeds configured max_tlp"
 
             # URL, domain and IP observables take the lookup path
             if opencti_entity.get("entity_type") in NETWORK_OBSERVABLE_TYPES:
                 # Fail closed: a marking that can't be resolved may be above max_tlp
-                if unresolved_markings and self.max_tlp != "TLP:RED":
+                if unresolved_markings and TLPLevel(max_tlp) != TLPLevel.RED:
                     self.helper.connector_logger.info(
                         "[CONNECTOR] Skipping: observable has a marking that can't "
                         "be resolved to a TLP, nothing sent to PolySwarm",
-                        {"markings": unresolved_markings, "max_tlp": self.max_tlp},
+                        {"markings": unresolved_markings, "max_tlp": max_tlp},
                     )
                     if not data.get("event_type"):
                         self._send_bundle(self.stix_objects_list)

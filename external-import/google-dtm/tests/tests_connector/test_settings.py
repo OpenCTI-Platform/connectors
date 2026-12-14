@@ -27,6 +27,7 @@ from src.google_dtm_connector import ConnectorSettings
                     "import_start_date": "P10D",
                     "alert_type": "Email,Message",
                     "alert_severity": "high,medium",
+                    "monitor_ids": "monitorA, monitorB",
                     "import_passwords": False,
                 },
             },
@@ -75,6 +76,10 @@ def test_settings_should_accept_valid_input(settings_dict):
         "import_passwords", True
     )
     assert settings.google_dtm.import_passwords is expected_import_passwords
+    expected_monitor_ids = (
+        ["monitorA", "monitorB"] if "monitor_ids" in settings_dict["google_dtm"] else []
+    )
+    assert settings.google_dtm.monitor_ids == expected_monitor_ids
 
 
 @pytest.mark.parametrize(

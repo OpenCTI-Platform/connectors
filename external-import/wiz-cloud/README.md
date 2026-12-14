@@ -22,14 +22,17 @@ This connector polls the Wiz GraphQL API (`issuesV2`) and converts each threat d
 ## Requirements
 
 - OpenCTI Platform
-- A Wiz **service account** (client credentials) with the `read:issues` scope, plus `read:vulnerabilities` when importing vulnerability findings
+- A Wiz **service account** (client credentials) with these scopes:
+  - `read:issues`
+  - `read:threat_issues` (*Threat Issues: Read a threat, list threats*). Without it, Wiz returns no `THREAT_DETECTION` issue and no error, so every run ends with nothing to ingest
+  - `read:vulnerabilities`, when importing vulnerability findings
 - Your tenant GraphQL endpoint (Wiz portal, Tenant Info), e.g. `https://api.us17.app.wiz.io/graphql`
 
 ## Configuration variables
 
 Find all the configuration variables available here: [Connector Configurations](https://github.com/OpenCTI-Platform/connectors/blob/master/external-import/wiz-cloud/__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector. For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/).
+The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector. For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://filigran.io/docs/deploy/integrations/how-they-run/).
 
 ## Deployment
 

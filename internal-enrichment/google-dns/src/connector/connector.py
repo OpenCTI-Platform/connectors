@@ -172,48 +172,49 @@ class GoogleDNSConnector:
         return objects
 
     def _process_message(self, data: Dict) -> str:
-        domain = data["enrichment_entity"]
-        # Handle 'NS' records
-        self.helper.log_debug("Getting 'NS' records via Google Public DNS")
-        ns_records = self.dns_client.ns(domain["observable_value"])
-        if any(ns_records):
-            ns_objects = self._build_nameservers(domain, ns_records)
-            bundle = Bundle(objects=ns_objects).serialize()
-            self.helper.send_stix2_bundle(bundle)
+        sent_bundle = False
+        try:
+            domain = data["enrichment_entity"]
+            errors = []
 
-        # Handle any 'A' records
-        self.helper.log_debug("Getting 'A' records via Google Public DNS")
-        a_records = self.dns_client.a(domain["observable_value"])
-        if any(a_records):
-            ipv4_objects = self._build_ip_addrs(domain, a_records)
-            bundle = Bundle(objects=ipv4_objects).serialize()
-            self.helper.send_stix2_bundle(bundle)
+            for record_type, get_records, build_objects in (
+                ("NS", self.dns_client.ns, self._build_nameservers),
+                ("A", self.dns_client.a, self._build_ip_addrs),
+                ("CNAME", self.dns_client.cname, self._build_cname_domains),
+                ("MX", self.dns_client.mx, self._build_mx_domains),
+                ("TXT", self.dns_client.txt, self._build_txt_objects),
+            ):
+                self.helper.log_debug(
+                    f"Getting '{record_type}' records via Google Public DNS"
+                )
+                try:
+                    records = get_records(domain["observable_value"])
+                except Exception as err:
+                    # Keep going with the other record types, the error is raised
+                    # at the end of the run
+                    self.helper.connector_logger.warning(
+                        "Google Public DNS query failed, trying the next record type",
+                        meta={"record_type": record_type, "error": str(err)},
+                    )
+                    errors.append(err)
+                    continue
+                if any(records):
+                    objects = build_objects(domain, records)
+                    bundle = Bundle(objects=objects).serialize()
+                    sent_bundle = True
+                    self.helper.send_stix2_bundle(bundle)
 
-        # Handle any 'CNAME' records
-        self.helper.log_debug("Getting 'CNAME' records via Google Public DNS")
-        cname_records = self.dns_client.cname(domain["observable_value"])
-        if any(cname_records):
-            domain_objects = self._build_cname_domains(domain, cname_records)
-            bundle = Bundle(objects=domain_objects).serialize()
-            self.helper.send_stix2_bundle(bundle)
+            if errors:
+                raise errors[0]
 
-        # Handle any 'MX' records
-        self.helper.log_debug("Getting 'MX' records via Google Public DNS")
-        mx_records = self.dns_client.mx(domain["observable_value"])
-        if any(mx_records):
-            domain_objects = self._build_mx_domains(domain, mx_records)
-            bundle = Bundle(objects=domain_objects).serialize()
-            self.helper.send_stix2_bundle(bundle)
-
-        # Handle any 'TXT' records
-        self.helper.log_debug("Getting 'TXT' records via Google Public DNS")
-        txt_records = self.dns_client.txt(domain["observable_value"])
-        if any(txt_records):
-            txt_objects = self._build_txt_objects(domain, txt_records)
-            bundle = Bundle(objects=txt_objects).serialize()
-            self.helper.send_stix2_bundle(bundle)
-
-        return "Done"
+            return "Done"
+        except Exception:
+            # A playbook waits for a bundle: send the original objects back
+            if not sent_bundle and self.helper.playbook is not None:
+                bundle = self.helper.stix2_create_bundle(data["stix_objects"])
+                self.helper.send_stix2_bundle(bundle)
+            # pycti catches the error and reports it to OpenCTI
+            raise
 
     def start(self) -> None:
         self.helper.log_info("Google DNS connector started")

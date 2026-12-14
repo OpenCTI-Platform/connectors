@@ -3,6 +3,7 @@
 | Status | Date | Comment |
 |--------|------|---------|
 | Filigran Verified | -    | -       |
+| Error Observability | 2026-12-01 | Partial |
 
 The OpenCTI CrowdStrike connector can be used to import knowledge from the CrowdStrike
 Falcon platform. The connector leverages the Intel APIs to get information about
@@ -96,7 +97,7 @@ There are a number of configuration options, which are set either in `docker-com
 | Report Guess Relations      | crowdstrike.report_guess_relations      | `CROWDSTRIKE_REPORT_GUESS_RELATIONS`         | false                                                | No        | Auto-create relationships between entities.                                      |
 | Report Extract IOCs         | crowdstrike.report_extract_iocs         | `CROWDSTRIKE_REPORT_EXTRACT_IOCS`            |                                                      | No        | Comma-separated list of IOC types to extract from report text as Observables. Supported: `ipv4`, `ipv6`, `domain`, `url`, `md5`, `sha1`, `sha256`. Empty to disable. |
 | Indicator Start Timestamp   | crowdstrike.indicator_start_timestamp   | `CROWDSTRIKE_INDICATOR_START_TIMESTAMP`      | (30 days ago)                                        | No        | Unix timestamp. Empty = 30 days ago. 0 = ALL indicators.                         |
-| Indicator Exclude Types     | crowdstrike.indicator_exclude_types     | `CROWDSTRIKE_INDICATOR_EXCLUDE_TYPES`        | hash_ion,hash_md5,hash_sha1,password,username        | No        | Comma-separated indicator types to exclude.                                      |
+| Indicator Exclude Types     | crowdstrike.indicator_exclude_types     | `CROWDSTRIKE_INDICATOR_EXCLUDE_TYPES`        | hash_ion,hash_md5,hash_sha1,hash_sha256,hash_sha512,password,username | No        | Comma-separated indicator types to exclude.                                      |
 | Default Score               | crowdstrike.default_x_opencti_score     | `CROWDSTRIKE_DEFAULT_X_OPENCTI_SCORE`        | 50                                                   | No        | Default x_opencti_score for indicators.                                          |
 | Low Score                   | crowdstrike.indicator_low_score         | `CROWDSTRIKE_INDICATOR_LOW_SCORE`            | 40                                                   | No        | Score for low confidence indicators.                                             |
 | Low Score Labels            | crowdstrike.indicator_low_score_labels  | `CROWDSTRIKE_INDICATOR_LOW_SCORE_LABELS`     | MaliciousConfidence/Low                              | No        | Labels that trigger low score.                                                   |
@@ -151,7 +152,7 @@ Configure the connector in `docker-compose.yml`:
       #- CROWDSTRIKE_ATTACK_ENTERPRISE_URL=https://raw.githubusercontent.com/mitre-attack/attack-stix-data/refs/heads/master/enterprise-attack/enterprise-attack-17.1.json
       - CROWDSTRIKE_REPORT_INCLUDE_TYPES=notice,tipper,intelligence report,periodic report
       - CROWDSTRIKE_REPORT_TYPE=threat-report
-      - CROWDSTRIKE_INDICATOR_EXCLUDE_TYPES=hash_ion,hash_md5,hash_sha1,password,username
+      - CROWDSTRIKE_INDICATOR_EXCLUDE_TYPES=hash_ion,hash_md5,hash_sha1,hash_sha256,hash_sha512,password,username
       - CROWDSTRIKE_INDICATOR_IP_MAX_AGE=P90D
       - CROWDSTRIKE_INDICATOR_DOMAIN_MAX_AGE=P365D
       - CROWDSTRIKE_INDICATOR_URL_MAX_AGE=P60D
@@ -339,7 +340,7 @@ Log output includes:
 
 - **API Regions**: Use appropriate base URL for your CrowdStrike region
 - **Start Timestamps**: Setting to 0 imports ALL historical data (use with caution)
-- **Excluded Types**: Consider excluding weak hash types (MD5, SHA1) to reduce noise
+- **Excluded Types**: `hash_ion`, `hash_md5`, `hash_sha1`, `hash_sha256`, `hash_sha512`, `password` and `username` are excluded by default to reduce noise; remove `hash_md5`, `hash_sha1` or `hash_sha256` from `CROWDSTRIKE_INDICATOR_EXCLUDE_TYPES` to enable importing those supported hash types. The other listed types remain unsupported.
 - **TLP Marking**: Default is `amber+strict` reflecting CrowdStrike's data sensitivity
 - **Subscription Required**: Active CrowdStrike Falcon Intelligence subscription required
 

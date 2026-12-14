@@ -4,8 +4,17 @@ import sys
 from unittest.mock import MagicMock
 
 import pytest
+from connectors_sdk import ErrorStore
 
 sys.path.append(os.path.join(os.path.dirname(__file__), "..", "src"))
+
+
+@pytest.fixture(autouse=True)
+def clear_error_store():
+    """The ErrorStore is shared by the whole process: start each test empty."""
+    ErrorStore().clear()
+    yield
+    ErrorStore().clear()
 
 
 @pytest.fixture
