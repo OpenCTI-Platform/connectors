@@ -529,6 +529,42 @@ _SLASH_SLUG_BY_ENV_SLUG = {
     slug.replace("/", "_"): slug for slug in COLLECTION_DISPLAY_LABEL
 }
 
+# Default of every per-collection on/off option, as the adapters read it with
+# ``get_setting_bool(collection, key, default=...)``. The schema publishes the
+# same value, so the manager UI shows the real state and an option can be
+# turned off (a ``None`` default showed an unchecked box that meant "on").
+# Options left out keep ``None``: the upstream API filters
+# (``use_hunting_rules``, ``unique``, ``combolist``,
+# ``probable_corporate_access``) are only forwarded to Group-IB when set.
+COLLECTION_BOOL_DEFAULTS: dict[str, bool] = {
+    "add_threat_actor_label_to_observables": False,
+    "all_observables_as_indicators": True,
+    "author_email_observables": True,
+    "brand_as_identity": True,
+    "cnc_as_indicator": True,
+    "create_incident": True,
+    "description_in_external_references": False,
+    "full_data": False,
+    "include_brand_labels": True,
+    "include_context_label": True,
+    "include_cybercriminal_label": True,
+    "include_expertise_labels": True,
+    "include_malware_labels": True,
+    "include_malware_threat_actor_labels": True,
+    "include_nation_state_label": True,
+    "include_original_in_note": False,
+    "include_passwords": False,
+    "include_source_type_labels": True,
+    "include_text_in_note": True,
+    "include_threat_actor_labels": True,
+    "include_translation_in_note": True,
+    "observables_as_indicators": True,
+    "redact_message_text": False,
+    "store_report_labels_in_note": False,
+    "target_observables": True,
+    "targeted_entities_as_sdo": True,
+}
+
 
 def _flat_ti_api_fields() -> dict[str, Any]:
     """Build the flat ``ti_api`` field definitions from the field catalogues.
@@ -565,6 +601,8 @@ def _flat_ti_api_fields() -> dict[str, Any]:
             info = CollectionSettings.model_fields[key]
             if key == "enable":
                 annotation, default = bool, False
+            elif key in COLLECTION_BOOL_DEFAULTS:
+                annotation, default = bool, COLLECTION_BOOL_DEFAULTS[key]
             else:
                 # Unset (None) is meaningful: the call sites carry their own
                 # per-key defaults (``get_setting_bool(..., default=True)``) and
