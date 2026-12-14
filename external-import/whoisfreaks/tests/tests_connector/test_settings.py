@@ -5,7 +5,11 @@ from typing import Any
 
 import pytest
 from connector import ConnectorSettings
-from connectors_sdk import BaseConfigModel, ConfigValidationError
+from connectors_sdk import (
+    BaseConfigModel,
+    BaseExternalImportConnectorSettings,
+    ConfigValidationError,
+)
 
 VALID = {
     "opencti": {"url": "http://localhost:8080", "token": "test-token"},
@@ -84,3 +88,11 @@ def test_whoisfreaks_rejects_unsupported_feed_types(field, value):
 
     with pytest.raises(ConfigValidationError, match="Error validating configuration"):
         _fake_settings(settings_dict)
+
+
+def test_settings_are_external_import_settings():
+    """The catalog reads the connector type from the settings class, not from `CONNECTOR_TYPE`."""
+    settings = _fake_settings(VALID)
+
+    assert isinstance(settings, BaseExternalImportConnectorSettings)
+    assert settings.connector.type == "EXTERNAL_IMPORT"

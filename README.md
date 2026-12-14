@@ -6,7 +6,7 @@
 
 The following repository is used to store the OpenCTI connectors for the platform integration with other tools and
 applications. To know how to enable connectors on OpenCTI, please read
-the [dedicated documentation](https://docs.opencti.io/latest/deployment/connectors).
+the [dedicated documentation](https://filigran.io/docs/deploy/integrations/how-they-run/).
 
 ## Connectors list and statuses
 

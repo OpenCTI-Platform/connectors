@@ -1,3 +1,4 @@
+import traceback
 from typing import Any
 
 import pytest
@@ -161,3 +162,19 @@ def test_settings_should_raise_when_invalid_input(settings_dict, field_name):
     with pytest.raises(ConfigValidationError) as err:
         FakeConnectorSettings()
     assert str("Error validating configuration") in str(err)
+
+
+def test_settings_should_not_print_the_password_in_the_whole_traceback(monkeypatch):
+    """The real loader, with a password and no username: nothing may echo the password."""
+    password = "s3cret-password-value"
+    monkeypatch.setenv("OPENCTI_URL", "http://localhost:8080")
+    monkeypatch.setenv("OPENCTI_TOKEN", "test-token")
+    monkeypatch.setenv("URLHAUS_SPAMHAUS_PASSWORD", password)
+
+    with pytest.raises(ConfigValidationError) as err:
+        ConnectorSettings()
+
+    # The traceback of the error and of every error it was raised from
+    rendered = "".join(traceback.format_exception(err.value))
+    assert "URLHAUS_SPAMHAUS_USERNAME" in rendered
+    assert password not in rendered

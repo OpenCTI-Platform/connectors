@@ -4,22 +4,22 @@ opencti:
 
 connector:
   id: 'ChangeMe'
-  # name: 'IPGeolocation.io'
-  # scope: 'IPv4-Addr,IPv6-Addr'
-  # log_level: 'error'
-  # auto: false # every lookup spends API credits
+  # name: 'IPGeolocation.io' # Optional (default: 'IPGeolocation.io')
+  # scope: 'IPv4-Addr,IPv6-Addr' # Optional (default: ['IPv4-Addr', 'IPv6-Addr'])
+  # log_level: 'error' # Optional (default: 'error')
+  # auto: false # Optional (default: false), every lookup spends API credits
+  # max_tlp: 'TLP:AMBER+STRICT' # Optional (default: 'TLP:AMBER+STRICT'), replaces the deprecated ipgeolocation.max_tlp_level
 
 ipgeolocation:
   api_key: 'ChangeMe'
-  # api_base_url: 'https://api.ipgeolocation.io'
-  # timeout: 30
-  # include_security: true # threat score and VPN, proxy, Tor flags (paid plans, 2 extra credits)
-  # include_abuse: true # abuse contact (paid plans, 1 extra credit)
-  # include_hostname: true # hostname (paid plans, no extra credit)
-  # max_tlp_level: 'amber+strict' # 'clear', 'white', 'green', 'amber', 'amber+strict' or 'red'
-  # tlp_level: 'clear' # marking of the objects the connector creates
-  # create_labels: true
-  # create_relationships: true
-  # create_indicator: false # indicators often feed detection tools: enable on purpose
-  # indicator_threshold: 50
-  # create_note: true
+  # api_base_url: 'https://api.ipgeolocation.io' # Optional (default: 'https://api.ipgeolocation.io')
+  # timeout: 30 # Optional (default: 30)
+  # include_security: true # Optional (default: true), threat score and VPN, proxy, Tor flags (paid plans, 2 extra credits)
+  # include_abuse: true # Optional (default: true), abuse contact (paid plans, 1 extra credit)
+  # include_hostname: true # Optional (default: true), hostname (paid plans, no extra credit)
+  # tlp_level: 'clear' # Optional (default: 'clear'), marking of the objects the connector creates
+  # create_labels: true # Optional (default: true)
+  # create_relationships: true # Optional (default: true)
+  # create_indicator: false # Optional (default: false), indicators often feed detection tools: enable on purpose
+  # indicator_threshold: 50 # Optional (default: 50)
+  # create_note: true # Optional (default: true)
