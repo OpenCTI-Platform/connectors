@@ -5,7 +5,7 @@ from typing import Any
 from unittest.mock import MagicMock, call
 
 import pytest
-from connector import AlienVaultOtxProcessor, ConnectorSettings
+from connector import AlienVaultOtxProcessor
 from connector.observable_note import ObservableNote
 from connector.processor import OtxLookup
 from connector.summary_note import NOTE_TITLE, render_summary
@@ -51,25 +51,11 @@ def load_general(name: str) -> OtxGeneral:
     return OtxGeneral.model_validate_json((RESOURCES / name).read_text())
 
 
-def _make_settings() -> ConnectorSettings:
-    class FakeConnectorSettings(ConnectorSettings):
-        @classmethod
-        def _load_config_dict(cls, _, handler) -> dict[str, Any]:
-            return handler(
-                {
-                    "opencti": {"url": "http://localhost:8080", "token": "test-token"},
-                    "connector": {},
-                    "alienvault_otx": {"api_key": "test-api-key"},
-                }
-            )
-
-    return FakeConnectorSettings()
-
-
-def _make_processor() -> AlienVaultOtxProcessor:
+@pytest.fixture
+def processor(make_settings) -> AlienVaultOtxProcessor:
     """A processor wired as the connector does, with a mocked OTX client."""
     processor = AlienVaultOtxProcessor()
-    processor.inject_dependencies(settings=_make_settings())
+    processor.inject_dependencies(settings=make_settings())
     processor.post_init()
     processor.client = MagicMock(spec=OtxClient)
     return processor
@@ -135,27 +121,23 @@ def _make_message_of_type(entity_type: str) -> EnrichmentMessage:
 
 
 class TestPostInit:
-    def test_builds_the_client_from_the_settings(self):
+    def test_builds_the_client_from_the_settings(self, make_settings):
         processor = AlienVaultOtxProcessor()
-        processor.inject_dependencies(settings=_make_settings())
+        processor.inject_dependencies(settings=make_settings())
 
         processor.post_init()
 
         assert isinstance(processor.client, OtxClient)
         assert processor.client.session_headers == {"X-OTX-API-KEY": "test-api-key"}
 
-    def test_author_is_the_one_of_the_alienvault_external_import(self):
-        processor = _make_processor()
-
+    def test_author_is_the_one_of_the_alienvault_external_import(self, processor):
         author = processor.author.to_stix2_object()
 
         assert author.name == "AlienVault"
         assert author.identity_class == "organization"
         assert author.id == Identity.generate_id("AlienVault", "organization")
 
-    def test_marking_is_tlp_clear(self):
-        processor = _make_processor()
-
+    def test_marking_is_tlp_clear(self, processor):
         marking = processor.tlp_marking.to_stix2_object()
 
         assert marking["x_opencti_definition"] == "TLP:CLEAR"
@@ -163,9 +145,10 @@ class TestPostInit:
 
 class TestCollect:
     @pytest.mark.parametrize("entity_type", list(CASES))
-    def test_fetches_the_general_section_of_the_entity_value(self, entity_type):
+    def test_fetches_the_general_section_of_the_entity_value(
+        self, processor, entity_type
+    ):
         _, value, section, _, fixture = CASES[entity_type]
-        processor = _make_processor()
         general = load_general(fixture)
         processor.client.get_general.return_value = general
 
@@ -177,8 +160,9 @@ class TestCollect:
         processor.client.get_general.assert_called_once_with(section, value)
 
     @pytest.mark.parametrize("entity_type", list(CASES))
-    def test_returns_none_when_otx_does_not_have_the_indicator(self, entity_type):
-        processor = _make_processor()
+    def test_returns_none_when_otx_does_not_have_the_indicator(
+        self, processor, entity_type
+    ):
         processor.client.get_general.return_value = None
 
         assert processor.collect(_make_message(entity_type)) is None
@@ -186,8 +170,7 @@ class TestCollect:
         processor.client.get_general.assert_called_once()
 
     @pytest.mark.parametrize("entity_type", ["IPv4-Addr", "Url"])
-    def test_no_fallback_for_an_unknown_ipv4_or_url(self, entity_type):
-        processor = _make_processor()
+    def test_no_fallback_for_an_unknown_ipv4_or_url(self, processor, entity_type):
         processor.client.get_general.return_value = load_general(
             "general_ipv4_unknown.json"
         )
@@ -197,8 +180,7 @@ class TestCollect:
         assert result.general.pulse_info.count == 0
         processor.client.get_general.assert_called_once()
 
-    def test_known_domain_does_not_query_hostname(self):
-        processor = _make_processor()
+    def test_known_domain_does_not_query_hostname(self, processor):
         general = load_general("general_domain_known.json")
         processor.client.get_general.return_value = general
 
@@ -210,8 +192,7 @@ class TestCollect:
             "domain", "malicious.example"
         )
 
-    def test_domain_without_pulse_falls_back_on_hostname(self):
-        processor = _make_processor()
+    def test_domain_without_pulse_falls_back_on_hostname(self, processor):
         domain = load_general("general_domain_unknown.json")
         hostname = load_general("general_hostname_known.json")
         processor.client.get_general.side_effect = [domain, hostname]
@@ -225,8 +206,7 @@ class TestCollect:
             call("hostname", SUBDOMAIN),
         ]
 
-    def test_domain_without_pulse_in_both_sections_gives_no_pulse(self):
-        processor = _make_processor()
+    def test_domain_without_pulse_in_both_sections_gives_no_pulse(self, processor):
         domain = load_general("general_domain_unknown.json")
         processor.client.get_general.side_effect = [domain, domain]
 
@@ -235,8 +215,7 @@ class TestCollect:
         assert result.general.pulse_info.count == 0
         assert processor.client.get_general.call_count == 2
 
-    def test_hostname_rejected_by_otx_keeps_the_domain_answer(self):
-        processor = _make_processor()
+    def test_hostname_rejected_by_otx_keeps_the_domain_answer(self, processor):
         domain = load_general("general_domain_unknown.json")
         processor.client.get_general.side_effect = [domain, None]
 
@@ -245,15 +224,13 @@ class TestCollect:
         assert result == OtxLookup("domain", "domain", domain)
         assert result.section == "domain"
 
-    def test_domain_rejected_by_otx_does_not_query_hostname(self):
-        processor = _make_processor()
+    def test_domain_rejected_by_otx_does_not_query_hostname(self, processor):
         processor.client.get_general.return_value = None
 
         assert processor.collect(_make_message("Domain-Name", SUBDOMAIN)) is None
         processor.client.get_general.assert_called_once_with("domain", SUBDOMAIN)
 
-    def test_lets_the_fallback_error_through_unwrapped(self):
-        processor = _make_processor()
+    def test_lets_the_fallback_error_through_unwrapped(self, processor):
         error = DataRetrievalError("Failed to fetch the OTX hostname")
         processor.client.get_general.side_effect = [
             load_general("general_domain_unknown.json"),
@@ -265,8 +242,7 @@ class TestCollect:
 
         assert err.value is error
 
-    def test_lets_the_client_error_through_unwrapped(self):
-        processor = _make_processor()
+    def test_lets_the_client_error_through_unwrapped(self, processor):
         error = DataRetrievalError("Failed to fetch the OTX IPv4 192.0.2.10")
         processor.client.get_general.side_effect = error
 
@@ -276,10 +252,9 @@ class TestCollect:
         assert err.value is error
 
     def test_logs_the_lookup_at_debug_with_the_message_context(
-        self, caplog: pytest.LogCaptureFixture
+        self, processor, caplog: pytest.LogCaptureFixture
     ):
         caplog.set_level(logging.DEBUG)
-        processor = _make_processor()
         processor.client.get_general.return_value = None
 
         processor.collect(_make_message())
@@ -299,10 +274,9 @@ class TestCollect:
         ]
 
     def test_logs_the_hostname_fallback_at_debug_with_its_section(
-        self, caplog: pytest.LogCaptureFixture
+        self, processor, caplog: pytest.LogCaptureFixture
     ):
         caplog.set_level(logging.DEBUG)
-        processor = _make_processor()
         processor.client.get_general.side_effect = [
             load_general("general_domain_unknown.json"),
             load_general("general_hostname_known.json"),
@@ -325,8 +299,9 @@ class TestCollect:
             }
         ]
 
-    def test_negative_pulse_count_is_unknown_and_falls_back_on_hostname(self):
-        processor = _make_processor()
+    def test_negative_pulse_count_is_unknown_and_falls_back_on_hostname(
+        self, processor
+    ):
         domain = OtxGeneral.model_validate({"pulse_info": {"count": -1}})
         hostname = load_general("general_hostname_known.json")
         processor.client.get_general.side_effect = [domain, hostname]
@@ -352,10 +327,9 @@ def _lookup(fixture: str, entity_type: str | None = None) -> OtxLookup:
 class TestTransform:
     @pytest.mark.parametrize("entity_type", list(CASES))
     def test_known_indicator_gives_author_marking_observable_and_note(
-        self, entity_type
+        self, processor, entity_type
     ):
         model, _, _, _, fixture = CASES[entity_type]
-        processor = _make_processor()
 
         result = processor.transform(
             _lookup(fixture, entity_type), _make_message(entity_type)
@@ -369,10 +343,9 @@ class TestTransform:
 
     @pytest.mark.parametrize("entity_type", list(CASES))
     def test_observable_has_the_id_of_the_entity_and_the_otx_reference(
-        self, entity_type
+        self, processor, entity_type
     ):
         _, value, _, page_url, fixture = CASES[entity_type]
-        processor = _make_processor()
         message = _make_message(entity_type)
 
         observable = processor.transform(_lookup(fixture, entity_type), message)[2]
@@ -384,8 +357,7 @@ class TestTransform:
             "external_references"
         ] == [{"source_name": "AlienVault OTX", "url": page_url}]
 
-    def test_domain_known_through_hostname_links_to_the_hostname_page(self):
-        processor = _make_processor()
+    def test_domain_known_through_hostname_links_to_the_hostname_page(self, processor):
         message = _make_message("Domain-Name", SUBDOMAIN)
 
         observable = processor.transform(
@@ -403,24 +375,21 @@ class TestTransform:
             }
         ]
 
-    def test_hostname_answer_without_pulse_gives_nothing(self):
-        processor = _make_processor()
+    def test_hostname_answer_without_pulse_gives_nothing(self, processor):
         lookup = OtxLookup(
             "hostname", "hostname", load_general("general_domain_unknown.json")
         )
 
         assert processor.transform(lookup, _make_message("Domain-Name")) == []
 
-    def test_transform_makes_no_network_call(self):
-        processor = _make_processor()
-
+    def test_transform_makes_no_network_call(self, processor):
         processor.transform(_lookup("general_hostname_known.json"), _make_message())
 
         assert processor.client.mock_calls == []
 
-    def test_observable_leaves_the_author_and_markings_of_the_entity_untouched(self):
-        processor = _make_processor()
-
+    def test_observable_leaves_the_author_and_markings_of_the_entity_untouched(
+        self, processor
+    ):
         observable = processor.transform(
             _lookup("general_ipv4_known.json", "IPv4-Addr"), _make_message()
         )[2]
@@ -429,28 +398,27 @@ class TestTransform:
         assert "object_marking_refs" not in stix
         assert "created_by_ref" not in json.dumps(stix)
 
-    def test_unknown_indicator_gives_nothing(self):
-        processor = _make_processor()
+    def test_unknown_indicator_gives_nothing(self, processor):
         lookup = _lookup("general_ipv4_unknown.json", "IPv4-Addr")
         assert lookup.general.pulse_info.count == 0
 
         assert processor.transform(lookup, _make_message()) == []
 
-    def test_negative_pulse_count_gives_nothing(self):
-        processor = _make_processor()
+    def test_negative_pulse_count_gives_nothing(self, processor):
         lookup = OtxLookup(
             "IPv4", "ip", OtxGeneral.model_validate({"pulse_info": {"count": -1}})
         )
 
         assert processor.transform(lookup, _make_message()) == []
 
-    def test_no_data_gives_nothing(self):
-        assert _make_processor().transform(None, _make_message()) == []
+    def test_no_data_gives_nothing(self, processor):
+        assert processor.transform(None, _make_message()) == []
 
     @pytest.mark.parametrize("entity_type", list(CASES))
-    def test_note_is_attached_to_the_observable_with_the_summary(self, entity_type):
+    def test_note_is_attached_to_the_observable_with_the_summary(
+        self, processor, entity_type
+    ):
         _, _, _, _, fixture = CASES[entity_type]
-        processor = _make_processor()
         lookup = _lookup(fixture, entity_type)
         message = _make_message(entity_type)
 
@@ -468,18 +436,14 @@ class TestTransform:
             processor.tlp_marking.to_stix2_object()["id"]
         ]
 
-    def test_note_has_no_created_date_of_its_own(self):
-        processor = _make_processor()
-
+    def test_note_has_no_created_date_of_its_own(self, processor):
         note = processor.transform(
             _lookup("general_ipv4_known.json", "IPv4-Addr"), _make_message()
         )[3]
 
         assert note.created is None
 
-    def test_note_uses_the_section_that_answered(self):
-        processor = _make_processor()
-
+    def test_note_uses_the_section_that_answered(self, processor):
         note = processor.transform(
             _lookup("general_hostname_known.json"),
             _make_message("Domain-Name", SUBDOMAIN),
@@ -488,8 +452,9 @@ class TestTransform:
         assert "- **Type**: hostname" in note.content
         assert "Geolocation" not in note.content
 
-    def test_note_id_is_the_pycti_one_of_the_content_and_the_observable_id(self):
-        processor = _make_processor()
+    def test_note_id_is_the_pycti_one_of_the_content_and_the_observable_id(
+        self, processor
+    ):
         lookup = _lookup("general_ipv4_known.json", "IPv4-Addr")
         message = _make_message()
 
@@ -505,8 +470,9 @@ class TestTransform:
         assert first.id == second.id == expected
         assert first.to_stix2_object().id == second.to_stix2_object().id == expected
 
-    def test_note_content_sent_is_the_summary_without_the_observable_id(self):
-        processor = _make_processor()
+    def test_note_content_sent_is_the_summary_without_the_observable_id(
+        self, processor
+    ):
         lookup = _lookup("general_ipv4_known.json", "IPv4-Addr")
         message = _make_message()
 
@@ -516,8 +482,7 @@ class TestTransform:
         assert stix["content"] == render_summary(lookup.section, lookup.general)
         assert message.stix_entity.id not in stix["content"]
 
-    def test_two_observables_with_the_same_summary_get_different_notes(self):
-        processor = _make_processor()
+    def test_two_observables_with_the_same_summary_get_different_notes(self, processor):
         lookup = _lookup("general_domain_known.json", "Domain-Name")
         # A summary with nothing but its `General` section, shared by many domains
         bare = OtxLookup(
@@ -534,8 +499,7 @@ class TestTransform:
         assert first.content == second.content == "## General\n\n- **Type**: domain"
         assert first.id != second.id
 
-    def test_note_is_not_attached_to_anything_but_its_observable(self):
-        processor = _make_processor()
+    def test_note_is_not_attached_to_anything_but_its_observable(self, processor):
         lookup = _lookup("general_ipv4_known.json", "IPv4-Addr")
 
         note = processor.transform(lookup, _make_message())[3]
@@ -545,8 +509,7 @@ class TestTransform:
         with pytest.raises(ValueError, match="exactly one object"):
             ObservableNote(abstract=NOTE_TITLE, content="x", objects=[note, note])
 
-    def test_note_id_does_not_depend_on_the_order_of_the_pulses(self):
-        processor = _make_processor()
+    def test_note_id_does_not_depend_on_the_order_of_the_pulses(self, processor):
         lookup = _lookup("general_ipv4_known.json", "IPv4-Addr")
         pulses = lookup.general.pulse_info.pulses
         reordered = OtxLookup(
@@ -566,8 +529,7 @@ class TestTransform:
 
         assert first.id == second.id
 
-    def test_note_id_changes_when_the_otx_data_changes(self):
-        processor = _make_processor()
+    def test_note_id_changes_when_the_otx_data_changes(self, processor):
         lookup = _lookup("general_ipv4_known.json", "IPv4-Addr")
         changed = OtxLookup(
             lookup.section,
@@ -582,9 +544,10 @@ class TestTransform:
         assert first.id != second.id
 
     @pytest.mark.parametrize("entity_type", list(CASES))
-    def test_every_reference_of_the_result_resolves_in_the_bundle(self, entity_type):
+    def test_every_reference_of_the_result_resolves_in_the_bundle(
+        self, processor, entity_type
+    ):
         _, _, _, _, fixture = CASES[entity_type]
-        processor = _make_processor()
         message = _make_message(entity_type)
 
         result = processor.transform(_lookup(fixture, entity_type), message)
@@ -604,8 +567,7 @@ class TestTransform:
 
 
 class TestProcess:
-    def test_known_indicator_gives_author_marking_and_observable(self):
-        processor = _make_processor()
+    def test_known_indicator_gives_author_marking_and_observable(self, processor):
         processor.client.get_general.return_value = load_general(
             "general_ipv4_known.json"
         )
@@ -616,8 +578,9 @@ class TestProcess:
         assert len(result) == 4
         assert isinstance(result[3], Note)
 
-    def test_subdomain_known_only_in_hostname_gives_the_enriched_observable(self):
-        processor = _make_processor()
+    def test_subdomain_known_only_in_hostname_gives_the_enriched_observable(
+        self, processor
+    ):
         processor.client.get_general.side_effect = [
             load_general("general_domain_unknown.json"),
             load_general("general_hostname_known.json"),
@@ -630,8 +593,7 @@ class TestProcess:
         assert isinstance(result[3], Note)
         assert "- **Type**: hostname" in result[3].content
 
-    def test_subdomain_unknown_in_both_sections_gives_nothing(self):
-        processor = _make_processor()
+    def test_subdomain_unknown_in_both_sections_gives_nothing(self, processor):
         processor.client.get_general.return_value = load_general(
             "general_domain_unknown.json"
         )
@@ -642,8 +604,7 @@ class TestProcess:
     @pytest.mark.parametrize(
         "general", [None, load_general("general_ipv4_unknown.json")]
     )
-    def test_unknown_indicator_gives_nothing(self, general):
-        processor = _make_processor()
+    def test_unknown_indicator_gives_nothing(self, processor, general):
         processor.client.get_general.return_value = general
 
         assert processor.process(_make_message()) == []
