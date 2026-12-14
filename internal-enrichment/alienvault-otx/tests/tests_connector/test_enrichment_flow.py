@@ -10,7 +10,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 from connector import AlienVaultOtxProcessor, ConnectorSettings
 from connectors_sdk import ConfigValidationError, InternalEnrichmentConnector
-from pycti import OpenCTIConnectorHelper
 
 PATCH_HELPER = "connectors_sdk.connectors.internal_enrichment.internal_enrichment_connector.OpenCTIConnectorHelper"
 
@@ -22,44 +21,25 @@ IPV6_ID = "ipv6-addr--2a9e1b2e-1c3b-5b5e-8f4a-2b8f0f9e8d7d"
 RELATED_ID = "x-opencti-text--0a2c6d1e-3f5b-5d7a-9c1e-4b6d8f0a2c4e"
 
 
-def _make_settings(connector: dict[str, Any] | None = None) -> ConnectorSettings:
-    """Build real settings, with the given `connector` section over the defaults."""
+@pytest.fixture
+def make_connector(make_settings):
+    """Return a factory of connectors wired to a mocked helper and a spied processor."""
 
-    class FakeConnectorSettings(ConnectorSettings):
-        @classmethod
-        def _load_config_dict(cls, _, handler) -> dict[str, Any]:
-            return handler(
-                {
-                    "opencti": {"url": "http://localhost:8080", "token": "test-token"},
-                    "connector": connector or {},
-                    "alienvault_otx": {"api_key": "test-api-key"},
-                }
-            )
+    def _make_connector(
+        helper: MagicMock, settings: ConnectorSettings | None = None
+    ) -> tuple[InternalEnrichmentConnector, AlienVaultOtxProcessor]:
+        processor = AlienVaultOtxProcessor()
+        # Spy on the placeholder: it stands for the future OTX call
+        processor.collect = MagicMock(wraps=processor.collect)
+        connector = InternalEnrichmentConnector(
+            settings=settings or make_settings(),
+            enrichment_processors=[processor],
+        )
+        with patch(PATCH_HELPER, return_value=helper):
+            connector.start()
+        return connector, processor
 
-    return FakeConnectorSettings()
-
-
-def _make_helper(playbook: bool = False) -> MagicMock:
-    helper = MagicMock()
-    helper.playbook = {"playbook_id": "playbook--1"} if playbook else None
-    helper.stix2_create_bundle.side_effect = OpenCTIConnectorHelper.stix2_create_bundle
-    helper.send_stix2_bundle.return_value = ["bundle"]
-    return helper
-
-
-def _make_connector(
-    helper: MagicMock, settings: ConnectorSettings | None = None
-) -> tuple[InternalEnrichmentConnector, AlienVaultOtxProcessor]:
-    processor = AlienVaultOtxProcessor()
-    # Spy on the placeholder: it stands for the future OTX call
-    processor.collect = MagicMock(wraps=processor.collect)
-    connector = InternalEnrichmentConnector(
-        settings=settings or _make_settings(),
-        enrichment_processors=[processor],
-    )
-    with patch(PATCH_HELPER, return_value=helper):
-        connector.start()
-    return connector, processor
+    return _make_connector
 
 
 ENTITIES = {
@@ -104,40 +84,42 @@ def _sent_objects(helper: MagicMock) -> list[dict[str, Any]]:
 
 
 class TestBuild:
-    def test_builds_with_the_default_scope(self):
-        connector, processor = _make_connector(_make_helper())
+    def test_builds_with_the_default_scope(self, make_helper, make_connector):
+        connector, processor = make_connector(make_helper())
 
         assert connector.enrichment_processors == [processor]
 
-    def test_creates_a_playbook_compatible_helper(self):
+    def test_creates_a_playbook_compatible_helper(self, make_settings, make_helper):
         connector = InternalEnrichmentConnector(
-            settings=_make_settings(), enrichment_processors=[AlienVaultOtxProcessor()]
+            settings=make_settings(), enrichment_processors=[AlienVaultOtxProcessor()]
         )
 
-        with patch(PATCH_HELPER, return_value=_make_helper()) as helper_cls:
+        with patch(PATCH_HELPER, return_value=make_helper()) as helper_cls:
             connector.start()
 
         assert helper_cls.call_args.kwargs["playbook_compatible"] is True
 
-    def test_injects_the_settings_into_the_processor(self):
-        settings = _make_settings()
+    def test_injects_the_settings_into_the_processor(
+        self, make_settings, make_helper, make_connector
+    ):
+        settings = make_settings()
 
-        _, processor = _make_connector(_make_helper(), settings=settings)
+        _, processor = make_connector(make_helper(), settings=settings)
 
         assert processor.settings is settings
 
-    def test_rejects_a_scope_type_the_processor_does_not_handle(self):
-        settings = _make_settings({"scope": "IPv4-Addr,StixFile"})
+    def test_rejects_a_scope_type_the_processor_does_not_handle(self, make_settings):
+        settings = make_settings({"scope": "IPv4-Addr,StixFile"})
 
         with pytest.raises(ConfigValidationError, match="StixFile"):
             InternalEnrichmentConnector(
                 settings=settings, enrichment_processors=[AlienVaultOtxProcessor()]
             )
 
-    def test_start_listens_with_the_callback(self):
-        helper = _make_helper()
+    def test_start_listens_with_the_callback(self, make_settings, make_helper):
+        helper = make_helper()
         connector = InternalEnrichmentConnector(
-            settings=_make_settings(), enrichment_processors=[AlienVaultOtxProcessor()]
+            settings=make_settings(), enrichment_processors=[AlienVaultOtxProcessor()]
         )
 
         with patch(PATCH_HELPER, return_value=helper):
@@ -148,10 +130,12 @@ class TestBuild:
 
 class TestInScope:
     @pytest.mark.parametrize("entity_type", ["IPv4-Addr", "Domain-Name", "Url"])
-    def test_manual_in_scope_calls_the_placeholder_and_sends_nothing(self, entity_type):
-        helper = _make_helper()
-        connector, processor = _make_connector(
-            helper, _make_settings({"scope": "IPv4-Addr,Domain-Name,Url"})
+    def test_manual_in_scope_calls_the_placeholder_and_sends_nothing(
+        self, make_settings, make_helper, make_connector, entity_type
+    ):
+        helper = make_helper()
+        connector, processor = make_connector(
+            helper, make_settings({"scope": "IPv4-Addr,Domain-Name,Url"})
         )
 
         result = connector.callback(_make_data(entity_type))
@@ -160,9 +144,11 @@ class TestInScope:
         processor.collect.assert_called_once()
         helper.send_stix2_bundle.assert_not_called()
 
-    def test_playbook_in_scope_sends_the_original_bundle_once(self):
-        helper = _make_helper(playbook=True)
-        connector, processor = _make_connector(helper)
+    def test_playbook_in_scope_sends_the_original_bundle_once(
+        self, make_helper, make_connector
+    ):
+        helper = make_helper(playbook=True)
+        connector, processor = make_connector(helper)
         data = _make_data(playbook=True)
         original = [dict(obj) for obj in data["stix_objects"]]
 
@@ -173,17 +159,21 @@ class TestInScope:
         assert _sent_objects(helper) == original
 
     @pytest.mark.parametrize("tlp", [None, "TLP:CLEAR", "TLP:GREEN", "TLP:AMBER"])
-    def test_entities_up_to_max_tlp_reach_the_processor(self, tlp):
-        helper = _make_helper()
-        connector, processor = _make_connector(helper)
+    def test_entities_up_to_max_tlp_reach_the_processor(
+        self, make_helper, make_connector, tlp
+    ):
+        helper = make_helper()
+        connector, processor = make_connector(helper)
 
         connector.callback(_make_data(tlp=tlp))
 
         processor.collect.assert_called_once()
 
-    def test_entity_without_tlp_reaches_the_processor_after_a_marked_one(self):
-        helper = _make_helper()
-        connector, processor = _make_connector(helper)
+    def test_entity_without_tlp_reaches_the_processor_after_a_marked_one(
+        self, make_helper, make_connector
+    ):
+        helper = make_helper()
+        connector, processor = make_connector(helper)
 
         connector.callback(_make_data(tlp="TLP:AMBER"))
         connector.callback(_make_data(tlp=None))
@@ -193,9 +183,11 @@ class TestInScope:
 
 class TestOutOfScope:
     @pytest.mark.parametrize("entity_type", ["Domain-Name", "Url", "IPv6-Addr"])
-    def test_manual_out_of_scope_never_reaches_the_processor(self, entity_type):
-        helper = _make_helper()
-        connector, processor = _make_connector(helper)
+    def test_manual_out_of_scope_never_reaches_the_processor(
+        self, make_helper, make_connector, entity_type
+    ):
+        helper = make_helper()
+        connector, processor = make_connector(helper)
 
         result = connector.callback(_make_data(entity_type))
 
@@ -205,10 +197,10 @@ class TestOutOfScope:
 
     @pytest.mark.parametrize("entity_type", ["Domain-Name", "Url", "IPv6-Addr"])
     def test_playbook_out_of_scope_sends_the_original_bundle_unchanged(
-        self, entity_type
+        self, make_helper, make_connector, entity_type
     ):
-        helper = _make_helper(playbook=True)
-        connector, processor = _make_connector(helper)
+        helper = make_helper(playbook=True)
+        connector, processor = make_connector(helper)
         data = _make_data(entity_type, playbook=True)
         original = [dict(obj) for obj in data["stix_objects"]]
 
@@ -218,9 +210,9 @@ class TestOutOfScope:
         helper.send_stix2_bundle.assert_called_once()
         assert _sent_objects(helper) == original
 
-    def test_scope_is_checked_before_tlp(self):
-        helper = _make_helper(playbook=True)
-        connector, processor = _make_connector(helper)
+    def test_scope_is_checked_before_tlp(self, make_helper, make_connector):
+        helper = make_helper(playbook=True)
+        connector, processor = make_connector(helper)
 
         result = connector.callback(
             _make_data("IPv6-Addr", tlp="TLP:RED", playbook=True)
@@ -232,9 +224,11 @@ class TestOutOfScope:
 
 class TestMaxTlp:
     @pytest.mark.parametrize("tlp", ["TLP:RED", "TLP:AMBER+STRICT"])
-    def test_manual_entity_above_max_tlp_never_reaches_the_processor(self, tlp):
-        helper = _make_helper()
-        connector, processor = _make_connector(helper)
+    def test_manual_entity_above_max_tlp_never_reaches_the_processor(
+        self, make_helper, make_connector, tlp
+    ):
+        helper = make_helper()
+        connector, processor = make_connector(helper)
 
         result = connector.callback(_make_data(tlp=tlp))
 
@@ -242,9 +236,11 @@ class TestMaxTlp:
         processor.collect.assert_not_called()
         helper.send_stix2_bundle.assert_not_called()
 
-    def test_playbook_entity_above_max_tlp_sends_the_original_bundle(self):
-        helper = _make_helper(playbook=True)
-        connector, processor = _make_connector(helper)
+    def test_playbook_entity_above_max_tlp_sends_the_original_bundle(
+        self, make_helper, make_connector
+    ):
+        helper = make_helper(playbook=True)
+        connector, processor = make_connector(helper)
         data = _make_data(tlp="TLP:RED", playbook=True)
         original = [dict(obj) for obj in data["stix_objects"]]
 
@@ -254,20 +250,24 @@ class TestMaxTlp:
         helper.send_stix2_bundle.assert_called_once()
         assert _sent_objects(helper) == original
 
-    def test_a_lower_max_tlp_from_the_settings_is_applied(self):
-        helper = _make_helper()
-        connector, processor = _make_connector(
-            helper, _make_settings({"max_tlp": "TLP:GREEN"})
+    def test_a_lower_max_tlp_from_the_settings_is_applied(
+        self, make_settings, make_helper, make_connector
+    ):
+        helper = make_helper()
+        connector, processor = make_connector(
+            helper, make_settings({"max_tlp": "TLP:GREEN"})
         )
 
         connector.callback(_make_data(tlp="TLP:AMBER"))
 
         processor.collect.assert_not_called()
 
-    def test_a_higher_max_tlp_from_the_settings_is_applied(self):
-        helper = _make_helper()
-        connector, processor = _make_connector(
-            helper, _make_settings({"max_tlp": "TLP:RED"})
+    def test_a_higher_max_tlp_from_the_settings_is_applied(
+        self, make_settings, make_helper, make_connector
+    ):
+        helper = make_helper()
+        connector, processor = make_connector(
+            helper, make_settings({"max_tlp": "TLP:RED"})
         )
 
         connector.callback(_make_data(tlp="TLP:RED"))
