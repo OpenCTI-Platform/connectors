@@ -106,6 +106,9 @@ def _raise_if_incomplete(
     """
     Raise one error when a step of the event failed.
 
+    The message lists every recorded error, so a later failure (for example the
+    publication) is not hidden behind the first one.
+
     :param action: "creation" or "update", used in the message
     :param event: MISP event already saved, attached to the error
     :param errors: Errors recorded while processing the event
@@ -115,7 +118,7 @@ def _raise_if_incomplete(
     if errors:
         raise MispApiHandlerError(
             f"MISP event {action} incomplete: {len(errors)} step(s) failed: "
-            f"{errors[0]}",
+            + "; ".join(str(error) for error in errors),
             event=event,
         ) from errors[0]
 
@@ -192,24 +195,30 @@ class MispApiHandler:
         Publish a MISP event using PyMISP's native publish method.
 
         :param event: Event data dictionary (must contain 'id' or 'uuid')
-        :raises MispApiHandlerError: When MISP refuses to publish the event
-            (the event itself is already saved, it is attached to the error)
+        :raises MispApiHandlerError: When the publication fails or MISP refuses
+            it (the event itself is already saved, it is attached to the error)
         """
         event_id = event.get("id") or event.get("uuid")
         try:
-            self.misp.publish(event_id, alert=self.config.misp.publish_alert)
-            self.helper.connector_logger.info(
-                "Successfully published MISP event",
-                {
-                    "event_id": event.get("id"),
-                    "event_uuid": event.get("uuid"),
-                    "alert": self.config.misp.publish_alert,
-                },
-            )
+            response = self.misp.publish(event_id, alert=self.config.misp.publish_alert)
         except Exception as err:
             raise MispApiHandlerError(
                 f"Failed to publish MISP event: {str(err)}", event=event
             ) from err
+        # PyMISP does not raise on a 4xx answer (for example a 403 when the
+        # user may not publish): it returns {"errors": (status, body)}
+        if isinstance(response, Mapping) and response.get("errors"):
+            raise MispApiHandlerError(
+                f"Failed to publish MISP event: {response['errors']}", event=event
+            )
+        self.helper.connector_logger.info(
+            "Successfully published MISP event",
+            {
+                "event_id": event.get("id"),
+                "event_uuid": event.get("uuid"),
+                "alert": self.config.misp.publish_alert,
+            },
+        )
 
     def _find_hidden_event_report(self, event_id, report_uuid, meta: Dict):
         """

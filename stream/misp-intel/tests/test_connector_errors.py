@@ -519,6 +519,13 @@ FOREIGN_MISP_REFERENCE = {
     "external_id": "other-misp-event-uuid",
     "url": "https://misp.example.com/events/view/other-misp-event-uuid",
 }
+# The same container exported to another MISP instance by another connector
+OTHER_INSTANCE_MISP_REFERENCE = {
+    "id": "other-instance-ref",
+    "source_name": "MISP",
+    "external_id": CONTAINER_ID,
+    "url": "https://other-misp.example.com/events/view/7",
+}
 
 
 def _container_with_misp_reference():
@@ -596,6 +603,47 @@ def test_delete_leaves_a_foreign_misp_reference_alone(connector):
     connector.api.delete_event.assert_called_once_with(CONTAINER_ID, hard=True)
     connector.helper.connector_logger.warning.assert_not_called()
     connector.helper.connector_logger.error.assert_not_called()
+
+
+def test_delete_skips_the_reference_of_another_misp_instance(connector):
+    connector.helper.api.stix_domain_object.read.return_value = {
+        "id": CONTAINER_ID,
+        "externalReferences": [
+            dict(OTHER_INSTANCE_MISP_REFERENCE),
+            dict(OWN_MISP_REFERENCE),
+        ],
+    }
+    connector.api.delete_event.return_value = True
+
+    assert connector._delete_misp_event(CONTAINER_ID) is True
+
+    domain_object = connector.helper.api.stix_domain_object
+    domain_object.remove_external_reference.assert_called_once_with(
+        id=CONTAINER_ID, external_reference_id="ext-ref"
+    )
+
+
+@pytest.mark.parametrize(
+    "reference",
+    [
+        OTHER_INSTANCE_MISP_REFERENCE,
+        {**OWN_MISP_REFERENCE, "source_name": "misp-import"},
+        {**OWN_MISP_REFERENCE, "url": None},
+    ],
+    ids=["other-instance", "other-source-name", "no-url"],
+)
+def test_delete_leaves_a_reference_not_created_by_this_connector(connector, reference):
+    connector.helper.api.stix_domain_object.read.return_value = {
+        "id": CONTAINER_ID,
+        "externalReferences": [dict(reference)],
+    }
+    connector.api.delete_event.return_value = True
+
+    assert connector._delete_misp_event(CONTAINER_ID) is True
+
+    domain_object = connector.helper.api.stix_domain_object
+    domain_object.remove_external_reference.assert_not_called()
+    connector.api.delete_event.assert_called_once_with(CONTAINER_ID, hard=True)
 
 
 @pytest.mark.parametrize("ext_refs", [None, [], {"edges": []}])

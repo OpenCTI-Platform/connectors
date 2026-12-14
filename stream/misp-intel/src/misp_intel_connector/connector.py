@@ -546,12 +546,16 @@ class MispIntelConnector:
 
         # Look for this connector's own MISP external reference: the MISP event
         # was created with the container ID as UUID, so its reference has the
-        # container ID as external_id. Other MISP references (for example the
-        # ones of the MISP import connector) must be left alone.
+        # container ID as external_id, and its URL points to the configured MISP
+        # instance. Other MISP references (the ones of the MISP import connector,
+        # or of another instance the container is exported to) must be left
+        # alone.
+        own_url_prefix = f"{self.config.misp.url}/events/view/"
         for ext_ref in ext_refs:
             if (
                 ext_ref.get("source_name") == "MISP"
                 and ext_ref.get("external_id") == container_id
+                and (ext_ref.get("url") or "").startswith(own_url_prefix)
             ):
                 # Remove this external reference from the container
                 self.helper.api.stix_domain_object.remove_external_reference(

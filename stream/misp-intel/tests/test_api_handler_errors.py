@@ -214,6 +214,57 @@ def test_update_event_raises_when_the_publication_fails(api_handler, config):
     assert err.value.event["uuid"] == EVENT_UUID
 
 
+PUBLISH_REFUSED = {
+    "errors": (403, {"name": "You do not have permission to publish"}),
+}
+
+
+def test_create_event_raises_when_misp_refuses_the_publication(api_handler, config):
+    config.misp.publish_on_create = True
+    api_handler.misp.add_event.return_value = _created_event_response()
+    api_handler.misp.publish.return_value = PUBLISH_REFUSED
+
+    with pytest.raises(MispApiHandlerError) as err:
+        api_handler.create_event({"info": "Test container"})
+
+    assert "Failed to publish MISP event" in str(err.value)
+    assert "You do not have permission to publish" in str(err.value)
+    assert err.value.event["uuid"] == EVENT_UUID
+    # A refused publication is not logged as a success
+    for call in api_handler.helper.connector_logger.info.call_args_list:
+        assert call.args[0] != "Successfully published MISP event"
+
+
+def test_update_event_raises_when_misp_refuses_the_publication(api_handler, config):
+    config.misp.publish_on_update = True
+    api_handler.misp.get_event.return_value = _existing_event()
+    api_handler.misp.update_event.return_value = _created_event_response()
+    api_handler.misp.publish.return_value = PUBLISH_REFUSED
+
+    with pytest.raises(MispApiHandlerError) as err:
+        api_handler.update_event(EVENT_UUID, {"info": "Test container"})
+
+    assert "Failed to publish MISP event" in str(err.value)
+    assert "You do not have permission to publish" in str(err.value)
+    assert err.value.event["uuid"] == EVENT_UUID
+    for call in api_handler.helper.connector_logger.info.call_args_list:
+        assert call.args[0] != "Successfully published MISP event"
+
+
+def test_create_event_logs_an_accepted_publication(api_handler, config):
+    config.misp.publish_on_create = True
+    api_handler.misp.add_event.return_value = _created_event_response()
+    api_handler.misp.publish.return_value = {"saved": True, "success": True}
+
+    result = api_handler.create_event({"info": "Test container"})
+
+    assert result["uuid"] == EVENT_UUID
+    messages = [
+        call.args[0] for call in api_handler.helper.connector_logger.info.call_args_list
+    ]
+    assert "Successfully published MISP event" in messages
+
+
 def test_create_event_does_not_publish_when_disabled(api_handler):
     api_handler.misp.add_event.return_value = _created_event_response()
 
@@ -623,6 +674,8 @@ def test_publication_failure_is_combined_with_a_failed_item(api_handler, config)
     # The first recorded step (the report) is the cause, the publication follows
     assert err.value.__cause__.__cause__ is report_cause
     assert "add boom" in str(err.value)
+    # The publication reason is not hidden behind the first error
+    assert "publish refused" in str(err.value)
     api_handler.misp.publish.assert_called_once()
 
 
@@ -639,6 +692,7 @@ def test_update_publication_failure_is_combined_with_a_failed_item(api_handler, 
 
     _assert_incomplete(err, 2)
     assert "object boom" in str(err.value)
+    assert "publish refused" in str(err.value)
 
 
 def test_failing_lookup_and_failing_add_raise_an_error(api_handler, helper):
