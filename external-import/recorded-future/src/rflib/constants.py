@@ -75,6 +75,7 @@ SUPPORTED_PLAYBOOK_ALERT_CATEGORIES = [
     "identity_novel_exposures",
     "code_repo_leakage",
     "cyber_vulnerability",
+    "third_party_risk",
 ]
 
 
