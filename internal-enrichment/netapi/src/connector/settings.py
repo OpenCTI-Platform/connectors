@@ -1,11 +1,11 @@
-"""Typed settings of the NetAPI connector (connectors-sdk BaseConnectorSettings)."""
+"""Typed settings of the NetAPI connector (connectors-sdk BaseInternalEnrichmentConnectorSettings)."""
 
 from typing import Literal
 
 from connectors_sdk import (
     BaseConfigModel,
-    BaseConnectorSettings,
     BaseInternalEnrichmentConnectorConfig,
+    BaseInternalEnrichmentConnectorSettings,
     ListFromString,
 )
 from pydantic import Field, HttpUrl, SecretStr, field_validator
@@ -102,7 +102,7 @@ class NetAPIConfig(BaseConfigModel):
     )
 
 
-class ConnectorSettings(BaseConnectorSettings):
+class ConnectorSettings(BaseInternalEnrichmentConnectorSettings):
     """Settings of the NetAPI connector, read from environment variables or `config.yml`."""
 
     connector: InternalEnrichmentConnectorConfig = Field(

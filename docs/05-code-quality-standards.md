@@ -670,7 +670,7 @@ Describe how the connector behaves, what it does, when it runs, etc.
 ## Additional Resources
 
 - [External API Documentation](https://...)
-- [OpenCTI Documentation](https://docs.opencti.io)
+- [OpenCTI Documentation](https://filigran.io/docs/opencti/)
 ```
 
 ### Inline Documentation

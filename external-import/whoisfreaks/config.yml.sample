@@ -3,38 +3,38 @@ opencti:
   token: 'ChangeMe'
 
 connector:
-  type: 'EXTERNAL_IMPORT'
   id: 'ChangeMe'                    # generate: python3 -c "import uuid; print(uuid.uuid4())"
-  name: 'WhoisFreaks'
-  scope: 'indicator,domain-name'
-  log_level: 'info'
-  duration_period: 'PT24H'
+  #name: 'WhoisFreaks' # Optional (default: 'WhoisFreaks')
+  #scope: 'indicator,domain-name' # Optional (default: ['indicator', 'domain-name'])
+  #log_level: 'error' # Optional (default: 'error')
+  #duration_period: 'P1D' # Optional (default: 'P1D')
 
 whoisfreaks:
   api_key: 'ChangeMe'
-  api_base_url: 'https://files.whoisfreaks.com/v3.4/stream'
-  status_api_base_url: 'https://files.whoisfreaks.com'
+  #api_base_url: 'https://files.whoisfreaks.com/v3.4/stream' # Optional (default: 'https://files.whoisfreaks.com/v3.4/stream')
+  #status_api_base_url: 'https://files.whoisfreaks.com' # Optional (default: 'https://files.whoisfreaks.com')
 
   # Toggle by subscription. Only list feeds your plan includes.
   # Threat feeds: malware, phishing, spam
-  feed_types: 'malware,phishing,spam'
+  #feed_types: 'malware,phishing,spam' # Optional (default: ['malware', 'phishing', 'spam'])
 
   # NRD feeds: nrd_gtld_with_whois, nrd_cctld_with_whois,
   #            nrd_gtld_without_whois, nrd_cctld_without_whois
-  nrd_feed_types: 'nrd_gtld_with_whois,nrd_cctld_with_whois,nrd_gtld_without_whois,nrd_cctld_without_whois'
+  #nrd_feed_types: 'nrd_gtld_with_whois,nrd_cctld_with_whois,nrd_gtld_without_whois,nrd_cctld_without_whois' # Optional (default: all four)
+  #nrd_base_url: 'https://files.whoisfreaks.com/v3.3/stream/domainer' # Optional (default: 'https://files.whoisfreaks.com/v3.3/stream/domainer')
 
   # Scale: page size, timeouts, retries, checkpoint frequency
-  page_limit: 5000
-  threat_timeout: 180
-  nrd_timeout: 180
-  max_retries: 5
-  retry_backoff_seconds: 2.0
-  checkpoint_every_pages: 10
+  #page_limit: 5000 # Optional (default: 5000)
+  #threat_timeout: 180 # Optional (default: 180)
+  #nrd_timeout: 180 # Optional (default: 180)
+  #max_retries: 5 # Optional (default: 5)
+  #retry_backoff_seconds: 2.0 # Optional (default: 2.0)
+  #checkpoint_every_pages: 10 # Optional (default: 10)
 
   # Absolute ISO-8601 datetime or relative duration (e.g. P30D)
-  import_since: 'P1D'
+  #import_since: 'P1D' # Optional (default: 'P1D')
 
-  tlp_level: 'clear'
+  #tlp_level: 'clear' # Optional (default: 'clear')
 
   # false recommended for high-volume NRD (observables only)
-  create_indicators_for_nrd: false
+  #create_indicators_for_nrd: false # Optional (default: false)
