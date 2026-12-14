@@ -10,15 +10,9 @@ from pydantic import SecretStr, ValidationError
 # OTX can be slow: the SDK retries a timed-out GET, so a stuck OTX costs several times this
 REQUEST_TIMEOUT = 60
 
-# OTX section of each supported entity type, as used in `/api/v1/indicators/<section>/...`
-OTX_SECTIONS = {"IPv4-Addr": "IPv4", "Domain-Name": "domain", "Url": "url"}
-
-# OTX files subdomains (`www.example.com`) under `hostname`, not `domain`: it is queried
-# as a fallback for a domain name, so it is not the section of any entity type
-OTX_HOSTNAME_SECTION = "hostname"
-
-# Every section `OtxClient.get_general` accepts
-ALLOWED_SECTIONS = frozenset({*OTX_SECTIONS.values(), OTX_HOSTNAME_SECTION})
+# Every section `OtxClient.get_general` accepts, as used in
+# `/api/v1/indicators/<section>/...`
+ALLOWED_SECTIONS = frozenset({"IPv4", "domain", "hostname", "url"})
 
 
 class _RedirectError(requests.RequestException):
