@@ -2848,11 +2848,119 @@
       "support_version": ">=6.8.12",
       "subscription_link": "https://www.cyfirma.com/start-now",
       "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/cyfirma",
-      "manager_supported": false,
+      "manager_supported": true,
       "error_observability": false,
       "container_version": "rolling",
       "container_image": "opencti/connector-cyfirma",
-      "container_type": "EXTERNAL_IMPORT"
+      "container_type": "EXTERNAL_IMPORT",
+      "config_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://www.filigran.io/connectors/cyfirma_config.schema.json",
+        "type": "object",
+        "properties": {
+          "OPENCTI_URL": {
+            "description": "The base URL of the OpenCTI instance.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "OPENCTI_TOKEN": {
+            "description": "The API token to connect to OpenCTI.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "CONNECTOR_NAME": {
+            "default": "CYFIRMA",
+            "description": "The name of the connector.",
+            "type": "string"
+          },
+          "CONNECTOR_SCOPE": {
+            "default": [
+              "cyfirma"
+            ],
+            "description": "The scope of the connector.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "CONNECTOR_LOG_LEVEL": {
+            "default": "error",
+            "description": "The minimum level of logs to display.",
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "warning",
+              "error"
+            ],
+            "type": "string"
+          },
+          "CONNECTOR_TYPE": {
+            "const": "EXTERNAL_IMPORT",
+            "default": "EXTERNAL_IMPORT",
+            "type": "string"
+          },
+          "CONNECTOR_DURATION_PERIOD": {
+            "default": "PT1H",
+            "description": "The period of time to await between two runs of the connector.",
+            "format": "duration",
+            "type": "string"
+          },
+          "CYFIRMA_API_BASE_URL": {
+            "description": "API base URL.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "CYFIRMA_API_KEY": {
+            "description": "API key for authentication.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "CYFIRMA_TAILORED_IOCS": {
+            "default": true,
+            "description": "Whether to fetch tailored IOCs.",
+            "type": "boolean"
+          },
+          "CYFIRMA_LOOK_BACK_DAYS": {
+            "default": 7,
+            "description": "Number of days to look back for fetching IOCs.",
+            "maximum": 7,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "CYFIRMA_TLP_LEVEL": {
+            "default": "clear",
+            "description": "Default TLP level of the imported entities.",
+            "enum": [
+              "clear",
+              "white",
+              "green",
+              "amber",
+              "amber+strict",
+              "red"
+            ],
+            "type": "string"
+          },
+          "CYFIRMA_TAILORED_VULNERABILITIES": {
+            "default": true,
+            "description": "Whether to fetch tailored vulnerabilities.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "OPENCTI_URL",
+          "OPENCTI_TOKEN",
+          "CYFIRMA_API_BASE_URL",
+          "CYFIRMA_API_KEY"
+        ],
+        "additionalProperties": true
+      }
     },
     {
       "title": "HarfangLab Incidents",
@@ -3659,7 +3767,7 @@
       "support_version": ">=6.8.12",
       "subscription_link": "https://scanmalware.com",
       "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/scanmalware",
-      "manager_supported": false,
+      "manager_supported": true,
       "error_observability": false,
       "container_version": "rolling",
       "container_image": "opencti/connector-scanmalware",
@@ -7626,7 +7734,7 @@
       "support_version": ">=6.8.13",
       "subscription_link": null,
       "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/greedybear",
-      "manager_supported": false,
+      "manager_supported": true,
       "error_observability": false,
       "container_version": "rolling",
       "container_image": "opencti/connector-greedybear",
@@ -7645,7 +7753,9 @@
           },
           "OPENCTI_TOKEN": {
             "description": "The API token to connect to OpenCTI.",
-            "type": "string"
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
           },
           "CONNECTOR_NAME": {
             "default": "GreedyBear",
@@ -10294,7 +10404,7 @@
       "support_version": ">=6.8.12",
       "subscription_link": "https://threatlandscape.io",
       "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/threatlandscape",
-      "manager_supported": false,
+      "manager_supported": true,
       "error_observability": false,
       "container_version": "rolling",
       "container_image": "opencti/connector-threatlandscape",
@@ -10305,19 +10415,21 @@
         "type": "object",
         "properties": {
           "OPENCTI_URL": {
-            "description": "The base URL of the OpenCTI platform.",
+            "description": "The base URL of the OpenCTI instance.",
             "format": "uri",
             "maxLength": 2083,
             "minLength": 1,
             "type": "string"
           },
           "OPENCTI_TOKEN": {
-            "description": "The API token of the OpenCTI user representing the connector.",
-            "type": "string"
+            "description": "The API token to connect to OpenCTI.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
           },
           "CONNECTOR_NAME": {
             "default": "Threat Landscape",
-            "description": "The name of the connector as displayed in OpenCTI.",
+            "description": "The name of the connector.",
             "type": "string"
           },
           "CONNECTOR_SCOPE": {
@@ -10333,20 +10445,15 @@
               "identity",
               "location"
             ],
-            "description": "The STIX object types this connector imports. Adjust to match the selected feed (e.g. use 'indicator,identity' for the ioc feed).",
+            "description": "The STIX object types this connector imports. Adjust to match the selected feed (e.g. 'indicator,identity' for the 'ioc' feed).",
             "items": {
               "type": "string"
             },
             "type": "array"
           },
-          "CONNECTOR_TYPE": {
-            "const": "EXTERNAL_IMPORT",
-            "default": "EXTERNAL_IMPORT",
-            "type": "string"
-          },
           "CONNECTOR_LOG_LEVEL": {
-            "default": "info",
-            "description": "Minimum log level to display. Use debug for troubleshooting.",
+            "default": "error",
+            "description": "The minimum level of logs to display.",
             "enum": [
               "debug",
               "info",
@@ -10356,28 +10463,39 @@
             ],
             "type": "string"
           },
+          "CONNECTOR_TYPE": {
+            "const": "EXTERNAL_IMPORT",
+            "default": "EXTERNAL_IMPORT",
+            "type": "string"
+          },
           "CONNECTOR_DURATION_PERIOD": {
             "default": "PT1H",
-            "description": "ISO 8601 duration defining the interval between connector runs.",
+            "description": "The period of time to await between two runs of the connector.",
             "format": "duration",
             "type": "string"
           },
           "THREATLANDSCAPE_API_BASE_URL": {
             "default": "https://api.threatlandscape.io/rest/v1",
-            "description": "Base URL of the Threat Landscape REST API. Override only if using a custom deployment.",
+            "description": "Base URL of the Threat Landscape REST API.",
             "format": "uri",
             "maxLength": 2083,
             "minLength": 1,
             "type": "string"
           },
           "THREATLANDSCAPE_API_KEY": {
-            "description": "API key for authenticating with the Threat Landscape API.",
+            "description": "API key sent in the 'apikey' request header.",
             "format": "password",
             "type": "string",
             "writeOnly": true
           },
+          "THREATLANDSCAPE_IMPORT_SINCE": {
+            "default": "P30D",
+            "description": "Lookback window applied on the first run only. Expressed as an ISO 8601 duration (e.g. P30D for 30 days, P365D for 1 year). Subsequent runs use the seq_id cursor and ignore this value.",
+            "format": "duration",
+            "type": "string"
+          },
           "THREATLANDSCAPE_FEED": {
-            "description": "Feed to ingest. 'intelligence' ingests full STIX bundles from both OSINT and darknet sources. 'intelligence-osint' restricts to OSINT only. 'intelligence-darknet' restricts to darknet only. 'ioc' ingests lean actionable indicators from the IOC feed.",
+            "description": "Which Threat Landscape API feed to ingest. 'intelligence' ingests full STIX bundles from both OSINT and darknet sources. 'intelligence-osint' restricts to OSINT bundles only. 'intelligence-darknet' restricts to darknet bundles only. 'ioc' ingests lean actionable indicators from the IOC API.",
             "enum": [
               "intelligence",
               "intelligence-osint",
@@ -10386,15 +10504,9 @@
             ],
             "type": "string"
           },
-          "THREATLANDSCAPE_IMPORT_SINCE": {
-            "default": "P30D",
-            "description": "ISO 8601 duration for the initial lookback window on the first run only. Subsequent runs use a sequence cursor and ignore this value.",
-            "format": "duration",
-            "type": "string"
-          },
           "THREATLANDSCAPE_PAGE_SIZE": {
             "default": 100,
-            "description": "Number of records fetched per API request.",
+            "description": "Number of bundles to fetch per API request.",
             "maximum": 1000,
             "minimum": 1,
             "type": "integer"
@@ -11839,11 +11951,170 @@
       "support_version": ">=7.260722.0",
       "subscription_link": null,
       "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/metras-feed",
-      "manager_supported": false,
+      "manager_supported": true,
       "error_observability": false,
       "container_version": "rolling",
       "container_image": "opencti/connector-metras-feed",
-      "container_type": "EXTERNAL_IMPORT"
+      "container_type": "EXTERNAL_IMPORT",
+      "config_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://www.filigran.io/connectors/metras-feed_config.schema.json",
+        "type": "object",
+        "properties": {
+          "OPENCTI_URL": {
+            "description": "The base URL of the OpenCTI instance.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "OPENCTI_TOKEN": {
+            "description": "The API token to connect to OpenCTI.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "CONNECTOR_NAME": {
+            "default": "Metras-Feed",
+            "description": "The name of the connector.",
+            "examples": [
+              "Metras-Feed"
+            ],
+            "type": "string"
+          },
+          "CONNECTOR_SCOPE": {
+            "default": [
+              "Metras"
+            ],
+            "description": "The scope of the connector.",
+            "examples": [
+              "Metras"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "CONNECTOR_LOG_LEVEL": {
+            "default": "error",
+            "description": "The minimum level of logs to display.",
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "warning",
+              "error"
+            ],
+            "type": "string"
+          },
+          "CONNECTOR_TYPE": {
+            "const": "EXTERNAL_IMPORT",
+            "default": "EXTERNAL_IMPORT",
+            "type": "string"
+          },
+          "CONNECTOR_DURATION_PERIOD": {
+            "default": "PT1H",
+            "description": "ISO-8601 duration (e.g. 'PT1H') representing the period between two runs.",
+            "examples": [
+              "PT1H"
+            ],
+            "format": "duration",
+            "type": "string"
+          },
+          "METRAS_API_BASE_URL": {
+            "default": "https://api.metras.sa/api",
+            "description": "Base URL of the Metras API.",
+            "examples": [
+              "https://api.metras.sa/api"
+            ],
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "METRAS_API_KEY": {
+            "description": "Metras API key (X-API-KEY header).",
+            "examples": [
+              "ChangeMe"
+            ],
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "METRAS_VERIFY_SSL": {
+            "default": true,
+            "description": "Verify TLS certificates.",
+            "examples": [
+              true
+            ],
+            "type": "boolean"
+          },
+          "METRAS_IMPORT_ALERTS": {
+            "default": true,
+            "description": "Import EDR alerts.",
+            "examples": [
+              true
+            ],
+            "type": "boolean"
+          },
+          "METRAS_IMPORT_BINARIES": {
+            "default": true,
+            "description": "Import binaries as StixFile.",
+            "examples": [
+              true
+            ],
+            "type": "boolean"
+          },
+          "METRAS_IMPORT_ENDPOINTS": {
+            "default": true,
+            "description": "Import endpoints as System identities.",
+            "examples": [
+              true
+            ],
+            "type": "boolean"
+          },
+          "METRAS_BINARY_MALICIOUS_ONLY": {
+            "default": true,
+            "description": "Only import banned/unsigned binaries (reduces noise).",
+            "examples": [
+              true
+            ],
+            "type": "boolean"
+          },
+          "METRAS_PAGE_SIZE": {
+            "default": 50,
+            "description": "Records per page.",
+            "examples": [
+              50
+            ],
+            "maximum": 500,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "METRAS_TLP_LEVEL": {
+            "description": "TLP marking applied to imported objects.",
+            "enum": [
+              "clear",
+              "white",
+              "green",
+              "amber",
+              "amber+strict",
+              "red"
+            ],
+            "type": "string",
+            "default": "amber",
+            "examples": [
+              "amber"
+            ]
+          }
+        },
+        "required": [
+          "OPENCTI_URL",
+          "OPENCTI_TOKEN",
+          "METRAS_API_KEY"
+        ],
+        "additionalProperties": true
+      }
     },
     {
       "title": "MISP",
@@ -12524,11 +12795,311 @@
       "support_version": ">=7.260803.0",
       "subscription_link": null,
       "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/email-cases-importer",
-      "manager_supported": false,
+      "manager_supported": true,
       "error_observability": false,
       "container_version": "rolling",
       "container_image": "opencti/connector-email-cases-importer",
-      "container_type": "EXTERNAL_IMPORT"
+      "container_type": "EXTERNAL_IMPORT",
+      "config_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://www.filigran.io/connectors/email-cases-importer_config.schema.json",
+        "type": "object",
+        "properties": {
+          "OPENCTI_URL": {
+            "description": "The base URL of the OpenCTI instance.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "OPENCTI_TOKEN": {
+            "description": "The API token to connect to OpenCTI.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "CONNECTOR_NAME": {
+            "default": "Email Cases Importer",
+            "description": "The name of the connector.",
+            "type": "string"
+          },
+          "CONNECTOR_SCOPE": {
+            "default": [
+              "email-cases-importer"
+            ],
+            "description": "The scope of the connector.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "CONNECTOR_LOG_LEVEL": {
+            "default": "error",
+            "description": "The minimum level of logs to display.",
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "warning",
+              "error"
+            ],
+            "type": "string"
+          },
+          "CONNECTOR_TYPE": {
+            "const": "EXTERNAL_IMPORT",
+            "default": "EXTERNAL_IMPORT",
+            "type": "string"
+          },
+          "CONNECTOR_DURATION_PERIOD": {
+            "default": "PT5M",
+            "description": "The period of time to await between two runs of the connector.",
+            "format": "duration",
+            "type": "string"
+          },
+          "EMAIL_CASES_PROTOCOL": {
+            "default": "imap",
+            "description": "Email protocol to use.",
+            "enum": [
+              "imap",
+              "microsoft_graph",
+              "gmail",
+              "ews"
+            ],
+            "type": "string"
+          },
+          "EMAIL_CASES_IMAP_HOST": {
+            "default": null,
+            "description": "IMAP server hostname.",
+            "type": "string"
+          },
+          "EMAIL_CASES_IMAP_PORT": {
+            "default": 993,
+            "description": "IMAP server port.",
+            "type": "integer"
+          },
+          "EMAIL_CASES_IMAP_USERNAME": {
+            "default": null,
+            "description": "IMAP username.",
+            "type": "string"
+          },
+          "EMAIL_CASES_IMAP_PASSWORD": {
+            "default": null,
+            "description": "IMAP password.",
+            "type": "string"
+          },
+          "EMAIL_CASES_IMAP_FOLDER": {
+            "default": "INBOX",
+            "description": "IMAP folder to monitor.",
+            "type": "string"
+          },
+          "EMAIL_CASES_IMAP_USE_SSL": {
+            "default": true,
+            "description": "Use SSL/TLS for IMAP.",
+            "type": "boolean"
+          },
+          "EMAIL_CASES_GRAPH_TENANT_ID": {
+            "default": null,
+            "description": "Azure AD tenant ID.",
+            "type": "string"
+          },
+          "EMAIL_CASES_GRAPH_CLIENT_ID": {
+            "default": null,
+            "description": "Azure AD client ID.",
+            "type": "string"
+          },
+          "EMAIL_CASES_GRAPH_CLIENT_SECRET": {
+            "default": null,
+            "description": "Azure AD client secret.",
+            "type": "string"
+          },
+          "EMAIL_CASES_GRAPH_USER_ID": {
+            "default": null,
+            "description": "Mailbox user ID or UPN.",
+            "type": "string"
+          },
+          "EMAIL_CASES_GMAIL_CREDENTIALS_FILE": {
+            "default": null,
+            "description": "Path to Google service account credentials JSON.",
+            "type": "string"
+          },
+          "EMAIL_CASES_GMAIL_USER_ID": {
+            "default": "me",
+            "description": "Gmail user ID (default: 'me').",
+            "type": "string"
+          },
+          "EMAIL_CASES_EWS_SERVER": {
+            "default": null,
+            "description": "Exchange server URL. Leave empty to use Autodiscover.",
+            "type": "string"
+          },
+          "EMAIL_CASES_EWS_USERNAME": {
+            "default": null,
+            "description": "Exchange username.",
+            "type": "string"
+          },
+          "EMAIL_CASES_EWS_PASSWORD": {
+            "default": null,
+            "description": "Exchange password.",
+            "type": "string"
+          },
+          "EMAIL_CASES_EWS_AUTH_TYPE": {
+            "default": "NTLM",
+            "description": "EWS auth type.",
+            "enum": [
+              "NTLM",
+              "OAuth2"
+            ],
+            "type": "string"
+          },
+          "EMAIL_CASES_SENDER_ADDRESS": {
+            "description": "Sender email address to monitor.",
+            "type": "string"
+          },
+          "EMAIL_CASES_SUBJECT_FILTERS": {
+            "contentMediaType": "application/json",
+            "contentSchema": {
+              "items": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "description": "JSON array of subject filters. An empty array (\"[]\") means \"accept any subject\" (no subject-level filtering). Example: [{\"type\":\"exact\",\"value\":\"Security Alert\"},{\"type\":\"regex\",\"value\":\"INC-\\\\d+\"}]",
+            "type": "string"
+          },
+          "EMAIL_CASES_THREAD_TRACKING_STRATEGY": {
+            "default": "provider_thread_id",
+            "description": "Thread tracking strategy.",
+            "enum": [
+              "provider_thread_id",
+              "message_headers",
+              "subject_matching"
+            ],
+            "type": "string"
+          },
+          "EMAIL_CASES_START_DATE": {
+            "default": null,
+            "description": "Optional starting date used ONLY on the first fetch cycle (when no prior state exists), as an ISO-8601 date (e.g. '2026-04-01') or duration relative to now (e.g. 'P30D' for 30 days ago). Later cycles resume from the last run timestamp stored in state. Leave empty to let the email server return the most recent N emails on first run.",
+            "pattern": "^(?:(?!0000|0001|9999)(?:\\d{4}-(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|\\d{4}-(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|\\d{4}-02-(?:0[1-9]|1\\d|2[0-8])|(?:\\d\\d(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29)(?:[T ](?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|[+-](?:[01]\\d|2[0-3])(?::?[0-5]\\d)?)?)?|P(?!$)(?:\\d{1,3}Y)?(?:\\d{1,3}M)?(?:\\d{1,3}W)?(?:\\d{1,4}D)?(?:T(?=\\d)(?:\\d{1,4}H)?(?:\\d{1,4}M)?(?:\\d{1,4}(?:\\.\\d+)?S)?)?)$",
+            "type": "string"
+          },
+          "EMAIL_CASES_PASSWORD_PREFIX": {
+            "default": "---BEGIN PASSWORD---",
+            "description": "Prefix marker for password in email body.",
+            "type": "string"
+          },
+          "EMAIL_CASES_PASSWORD_SUFFIX": {
+            "default": "---END PASSWORD---",
+            "description": "Suffix marker for password in email body.",
+            "type": "string"
+          },
+          "EMAIL_CASES_PASSWORD_STRIP_WHITESPACE": {
+            "default": false,
+            "description": "Strip all spaces, tabs, and newlines from extracted passwords. Useful when HTML rendering or email line wrapping inserts whitespace within the password between the prefix and suffix markers.",
+            "type": "boolean"
+          },
+          "EMAIL_CASES_DISPLAY_SENDER_NAMES": {
+            "default": true,
+            "description": "Show sender and recipient display names in case content (e.g. 'NCSC UK <contact@ncsc.gov.uk>' instead of just 'contact@ncsc.gov.uk').",
+            "type": "boolean"
+          },
+          "EMAIL_CASES_EMAIL_FETCH_TIMEOUT": {
+            "default": 120,
+            "description": "Timeout in seconds for a single email fetch cycle. Prevents the connector from hanging on unresponsive mail servers.",
+            "type": "integer"
+          },
+          "EMAIL_CASES_DEFAULT_SEVERITY": {
+            "default": "medium",
+            "description": "Default severity for created cases.",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ],
+            "type": "string"
+          },
+          "EMAIL_CASES_DEFAULT_PRIORITY": {
+            "default": "P3",
+            "description": "Default priority for created cases.",
+            "enum": [
+              "P1",
+              "P2",
+              "P3",
+              "P4"
+            ],
+            "type": "string"
+          },
+          "EMAIL_CASES_CASE_PREFIX": {
+            "default": null,
+            "description": "Optional prefix for case names.",
+            "type": "string"
+          },
+          "EMAIL_CASES_LABELS": {
+            "default": [],
+            "description": "Comma-separated labels always added to cases (e.g. 'NCSC UK,Email Alert').",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "EMAIL_CASES_SUBJECT_RULES": {
+            "contentMediaType": "application/json",
+            "contentSchema": {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "default": "[]",
+            "description": "JSON array of subject-based rules. Each rule can add labels, set response_types, severity, priority, and apply a case_template. Example: [{\"match_type\":\"contains\",\"value\":\"Threat Alert\",\"labels\":[\"Threat Alert\"],\"response_types\":[\"ransomware\"],\"severity\":\"critical\",\"priority\":\"P1\",\"case_template\":\"My Template\"}]",
+            "type": "string"
+          },
+          "EMAIL_CASES_SENDER_RULES": {
+            "contentMediaType": "application/json",
+            "contentSchema": {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "default": "[]",
+            "description": "JSON array of sender-based rules. Each rule matches on sender email and can set author, marking, assignees, and participants. Example: [{\"sender\":\"alerts@ncsc.gov.uk\",\"author\":\"NCSC UK\",\"marking\":\"TLP:AMBER\",\"assignees\":[\"analyst@company.com\"],\"participants\":[\"soc-team@company.com\"]}]",
+            "type": "string"
+          },
+          "EMAIL_CASES_MAX_EMAILS_PER_CYCLE": {
+            "default": 50,
+            "description": "Maximum emails to process per import cycle.",
+            "type": "integer"
+          },
+          "EMAIL_CASES_TLS_VERIFY": {
+            "default": true,
+            "description": "Verify TLS certificates.",
+            "type": "boolean"
+          },
+          "EMAIL_CASES_MAX_ATTACHMENT_SIZE_MB": {
+            "default": 25,
+            "description": "Maximum attachment size in MB.",
+            "type": "integer"
+          },
+          "EMAIL_CASES_ATTACHMENT_STORE_IN_OPENCTI": {
+            "default": true,
+            "description": "Upload attachments as Artifacts to OpenCTI.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "OPENCTI_URL",
+          "OPENCTI_TOKEN",
+          "EMAIL_CASES_SENDER_ADDRESS",
+          "EMAIL_CASES_SUBJECT_FILTERS"
+        ],
+        "additionalProperties": true
+      }
     },
     {
       "title": "Recorded Future ASI",
@@ -12750,11 +13321,114 @@
       "support_version": ">=6.8.12",
       "subscription_link": null,
       "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/opencti-stream",
-      "manager_supported": false,
+      "manager_supported": true,
       "error_observability": false,
       "container_version": "rolling",
       "container_image": "opencti/connector-opencti-stream",
-      "container_type": "EXTERNAL_IMPORT"
+      "container_type": "EXTERNAL_IMPORT",
+      "config_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://www.filigran.io/connectors/opencti-stream_config.schema.json",
+        "type": "object",
+        "properties": {
+          "OPENCTI_URL": {
+            "description": "The base URL of the OpenCTI instance.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "OPENCTI_TOKEN": {
+            "description": "The API token to connect to OpenCTI.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "CONNECTOR_NAME": {
+            "default": "OpenCTI Stream",
+            "description": "The name of the connector.",
+            "type": "string"
+          },
+          "CONNECTOR_SCOPE": {
+            "default": [
+              "opencti-stream"
+            ],
+            "description": "The scope of the connector.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "CONNECTOR_LOG_LEVEL": {
+            "default": "error",
+            "description": "The minimum level of logs to display.",
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "warning",
+              "error"
+            ],
+            "type": "string"
+          },
+          "CONNECTOR_TYPE": {
+            "const": "EXTERNAL_IMPORT",
+            "default": "EXTERNAL_IMPORT",
+            "type": "string"
+          },
+          "CONNECTOR_DURATION_PERIOD": {
+            "default": "PT1M",
+            "description": "Period between scheduled health checks of the SSE consumer thread. The thread itself runs continuously; this only controls how often the watchdog verifies it is alive and restarts it if it has died.",
+            "format": "duration",
+            "type": "string"
+          },
+          "CONNECTOR_LIVE_STREAM_OPENCTI_URL": {
+            "default": null,
+            "description": "URL of the OpenCTI instance whose live stream to consume. Defaults to `OPENCTI_URL` (the OpenCTI the connector is registered with) when unset. Set this to point at a remote / source OpenCTI different from the one this connector pushes bundles to.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "CONNECTOR_LIVE_STREAM_OPENCTI_TOKEN": {
+            "default": null,
+            "description": "API token for the OpenCTI instance whose live stream to consume. Defaults to `OPENCTI_TOKEN` when unset. Required when `live_stream_opencti_url` points to a remote instance with a different auth context.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "CONNECTOR_LIVE_STREAM_ID": {
+            "description": "The OpenCTI live stream to subscribe to. Use 'live' for the global live stream, 'raw' for the raw stream, or the UUID of a stream collection.",
+            "type": "string"
+          },
+          "CONNECTOR_LIVE_STREAM_LISTEN_DELETE": {
+            "default": false,
+            "description": "Whether to subscribe to delete events. Disabled by default since this connector only forwards create/update (upsert) events.",
+            "type": "boolean"
+          },
+          "CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES": {
+            "default": false,
+            "description": "Whether to receive only the event's own object from the stream (without dependent objects). False by default so dependencies are included and forwarded together with each event.",
+            "type": "boolean"
+          },
+          "STREAM_DEFAULT_APPLICANT_ID": {
+            "default": null,
+            "description": "The default applicant ID to use when a stream event does not have an `origin.user_id`. Defaults to `None`, which means the connector will not set an applicant ID in that case.",
+            "type": "string"
+          },
+          "STREAM_INCLUDE_FILES": {
+            "default": false,
+            "description": "Whether to embed the content of the files attached to each object (base64-encoded) in the forwarded bundle, so that the target instance also receives the files. Files are downloaded from the OpenCTI the stream is read from. Disabled by default because it increases the size of every bundle carrying files.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "OPENCTI_URL",
+          "OPENCTI_TOKEN",
+          "CONNECTOR_LIVE_STREAM_ID"
+        ],
+        "additionalProperties": true
+      }
     },
     {
       "title": "Recorded Future",
@@ -15809,11 +16483,105 @@
       "support_version": ">=6.8.0",
       "subscription_link": "https://www.aitmfeed.com/subscribe",
       "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/lab539-aitm-feed",
-      "manager_supported": false,
+      "manager_supported": true,
       "error_observability": false,
       "container_version": "rolling",
       "container_image": "opencti/connector-lab539-aitm-feed",
-      "container_type": "EXTERNAL_IMPORT"
+      "container_type": "EXTERNAL_IMPORT",
+      "config_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://www.filigran.io/connectors/lab539-aitm-feed_config.schema.json",
+        "type": "object",
+        "properties": {
+          "OPENCTI_URL": {
+            "description": "The base URL of the OpenCTI instance.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "OPENCTI_TOKEN": {
+            "description": "The API token to connect to OpenCTI.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "CONNECTOR_NAME": {
+            "default": "Lab539 AiTM Feed",
+            "description": "The name of the connector.",
+            "type": "string"
+          },
+          "CONNECTOR_SCOPE": {
+            "default": [
+              "ipv4-addr",
+              "ipv6-addr",
+              "domain-name"
+            ],
+            "description": "The scope of the connector, e.g. 'ipv4-addr,ipv6-addr,domain-name'.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "CONNECTOR_LOG_LEVEL": {
+            "default": "info",
+            "description": "The minimum level of logs to display.",
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "warning",
+              "error"
+            ],
+            "type": "string"
+          },
+          "CONNECTOR_TYPE": {
+            "const": "EXTERNAL_IMPORT",
+            "default": "EXTERNAL_IMPORT",
+            "type": "string"
+          },
+          "CONNECTOR_DURATION_PERIOD": {
+            "default": "PT15M",
+            "description": "The period of time to await between two runs of the connector.",
+            "format": "duration",
+            "type": "string"
+          },
+          "AITM_FEED_API_KEY": {
+            "description": "Lab539 AiTM Feed API key.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "AITM_FEED_API_BASE_URL": {
+            "default": "https://aitm.lab539.io/v1.0",
+            "description": "Base URL of the Lab539 AiTM Feed API.",
+            "type": "string"
+          },
+          "AITM_FEED_TLP_LEVEL": {
+            "default": "amber",
+            "description": "TLP marking level applied to all imported objects.",
+            "enum": [
+              "white",
+              "green",
+              "amber",
+              "amber+strict",
+              "red"
+            ],
+            "type": "string"
+          },
+          "AITM_FEED_FIRST_RUN_LOOKBACK_DAYS": {
+            "default": 7,
+            "description": "Number of days of historical data to import on first run.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "OPENCTI_URL",
+          "OPENCTI_TOKEN",
+          "AITM_FEED_API_KEY"
+        ],
+        "additionalProperties": true
+      }
     },
     {
       "title": "Valhalla",
@@ -19379,7 +20147,7 @@
       "support_version": ">=7.261002.0",
       "subscription_link": "https://whoisfreaks.com/pricing",
       "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/whoisfreaks",
-      "manager_supported": false,
+      "manager_supported": true,
       "error_observability": false,
       "container_version": "rolling",
       "container_image": "opencti/connector-whoisfreaks",
@@ -19548,7 +20316,7 @@
           "WHOISFREAKS_IMPORT_SINCE": {
             "default": "P1D",
             "description": "Latest-snapshot floor date; snapshots older than this date are skipped. This does not trigger historical backfill. Accepts an ISO-8601 date-time or relative duration such as P7D.",
-            "format": "date-time",
+            "pattern": "^(?:(?!0000|0001|9999)(?:\\d{4}-(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|\\d{4}-(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|\\d{4}-02-(?:0[1-9]|1\\d|2[0-8])|(?:\\d\\d(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29)(?:[T ](?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|[+-](?:[01]\\d|2[0-3])(?::?[0-5]\\d)?)?)?|P(?!$)(?:\\d{1,3}Y)?(?:\\d{1,3}M)?(?:\\d{1,3}W)?(?:\\d{1,4}D)?(?:T(?=\\d)(?:\\d{1,4}H)?(?:\\d{1,4}M)?(?:\\d{1,4}(?:\\.\\d+)?S)?)?)$",
             "type": "string"
           },
           "WHOISFREAKS_TLP_LEVEL": {
@@ -40091,7 +40859,7 @@
       "support_version": ">=6.8.12",
       "subscription_link": null,
       "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/stream/malanta-attribution",
-      "manager_supported": false,
+      "manager_supported": true,
       "error_observability": false,
       "container_version": "rolling",
       "container_image": "opencti/connector-malanta-attribution",
@@ -40159,6 +40927,22 @@
             "default": true,
             "description": "Whether to ignore dependencies when processing events from the live stream.",
             "type": "boolean"
+          },
+          "CONNECTOR_LIVE_STREAM_START_TIMESTAMP": {
+            "default": null,
+            "description": "Stream position to start from, as epoch milliseconds (13 digits). Only applied on the connector's first run (no existing state).",
+            "type": "integer"
+          },
+          "CONNECTOR_LIVE_STREAM_RECOVER": {
+            "default": true,
+            "description": "Whether to replay historical events from the database on first start (recover/backfill). Enabled by default: on its first run the connector replays all existing data (up to 'live_stream_recover_iso_date' if set) before switching to live events. Set to false to only process new events from now on. Only applied on the connector's first run (no existing state).",
+            "type": "boolean"
+          },
+          "CONNECTOR_LIVE_STREAM_RECOVER_ISO_DATE": {
+            "default": null,
+            "description": "ISO 8601 date up to which historical events are replayed when recover is enabled. Leave empty to replay all existing data. Ignored when recover is disabled. Only applied on the connector's first run (no existing state).",
+            "format": "date-time",
+            "type": "string"
           },
           "MALANTA_ATTRIBUTION_LABEL_PREFIX": {
             "default": "apt:",
@@ -44320,11 +45104,177 @@
       "support_version": ">=7.260722.0",
       "subscription_link": null,
       "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/stream/metras-stream",
-      "manager_supported": false,
+      "manager_supported": true,
       "error_observability": false,
       "container_version": "rolling",
       "container_image": "opencti/connector-metras-stream",
-      "container_type": "STREAM"
+      "container_type": "STREAM",
+      "config_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://www.filigran.io/connectors/metras-stream_config.schema.json",
+        "type": "object",
+        "properties": {
+          "OPENCTI_URL": {
+            "description": "The base URL of the OpenCTI instance.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "OPENCTI_TOKEN": {
+            "description": "The API token to connect to OpenCTI.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "CONNECTOR_NAME": {
+            "default": "Metras-Stream",
+            "description": "The name of the connector.",
+            "examples": [
+              "Metras-Stream"
+            ],
+            "type": "string"
+          },
+          "CONNECTOR_SCOPE": {
+            "default": [
+              "Metras"
+            ],
+            "description": "The scope of the connector.",
+            "examples": [
+              "Metras"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "CONNECTOR_LOG_LEVEL": {
+            "default": "error",
+            "description": "The minimum level of logs to display.",
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "warning",
+              "error"
+            ],
+            "type": "string"
+          },
+          "CONNECTOR_TYPE": {
+            "const": "STREAM",
+            "default": "STREAM",
+            "type": "string"
+          },
+          "CONNECTOR_LIVE_STREAM_ID": {
+            "description": "UUID of the OpenCTI live stream collection to consume (must be created and activated in Data > Data sharing > Live streams).",
+            "examples": [
+              "00000000-0000-0000-0000-000000000000"
+            ],
+            "type": "string"
+          },
+          "CONNECTOR_LIVE_STREAM_LISTEN_DELETE": {
+            "default": true,
+            "description": "Whether to listen for delete events on the live stream.",
+            "type": "boolean"
+          },
+          "CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES": {
+            "default": true,
+            "description": "Whether to ignore dependencies when processing events from the live stream.",
+            "type": "boolean"
+          },
+          "CONNECTOR_LIVE_STREAM_START_TIMESTAMP": {
+            "default": null,
+            "description": "Stream position to start from, as epoch milliseconds (13 digits). Only applied on the connector's first run (no existing state).",
+            "type": "integer"
+          },
+          "CONNECTOR_LIVE_STREAM_RECOVER": {
+            "default": true,
+            "description": "Whether to replay historical events from the database on first start (recover/backfill). Enabled by default: on its first run the connector replays all existing data (up to 'live_stream_recover_iso_date' if set) before switching to live events. Set to false to only process new events from now on. Only applied on the connector's first run (no existing state).",
+            "type": "boolean"
+          },
+          "CONNECTOR_LIVE_STREAM_RECOVER_ISO_DATE": {
+            "default": null,
+            "description": "ISO 8601 date up to which historical events are replayed when recover is enabled. Leave empty to replay all existing data. Ignored when recover is disabled. Only applied on the connector's first run (no existing state).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "METRAS_API_BASE_URL": {
+            "default": "https://api.metras.sa/api",
+            "description": "Base URL of the Metras API.",
+            "examples": [
+              "https://api.metras.sa/api"
+            ],
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "METRAS_API_KEY": {
+            "description": "Metras API key (X-API-KEY header).",
+            "examples": [
+              "ChangeMe"
+            ],
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "METRAS_VERIFY_SSL": {
+            "default": true,
+            "description": "Verify TLS certificates.",
+            "examples": [
+              true
+            ],
+            "type": "boolean"
+          },
+          "METRAS_BLOCKLIST_ACTION": {
+            "default": "ALERT",
+            "description": "Action for pushed blocklists.",
+            "enum": [
+              "ALERT",
+              "BLOCK"
+            ],
+            "examples": [
+              "ALERT"
+            ],
+            "type": "string"
+          },
+          "METRAS_BLOCKLIST_PLATFORM": {
+            "default": "windows",
+            "description": "Default OS platform for blocklists.",
+            "enum": [
+              "windows",
+              "linux",
+              "darwin"
+            ],
+            "examples": [
+              "windows"
+            ],
+            "type": "string"
+          },
+          "METRAS_BLOCKLIST_SEVERITY": {
+            "default": "Medium",
+            "description": "Default severity for blocklists.",
+            "enum": [
+              "Informational",
+              "Low",
+              "Medium",
+              "High",
+              "Critical"
+            ],
+            "examples": [
+              "Medium"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "OPENCTI_URL",
+          "OPENCTI_TOKEN",
+          "CONNECTOR_LIVE_STREAM_ID",
+          "METRAS_API_KEY"
+        ],
+        "additionalProperties": true
+      }
     },
     {
       "title": "Atlassian Jira",
