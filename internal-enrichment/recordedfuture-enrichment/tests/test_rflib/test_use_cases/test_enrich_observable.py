@@ -6,12 +6,14 @@ from connectors_sdk.models import (
     DomainName,
     File,
     Indicator,
+    IntrusionSet,
     IPV4Address,
     IPV6Address,
     Malware,
     Note,
     Organization,
     Relationship,
+    ThreatActorGroup,
 )
 from connectors_sdk.models.enums import TLPLevel
 from pycti import Indicator as PyctiIndicator
@@ -288,3 +290,37 @@ def test_linked_file_hash_pattern_quotes_hash_key_only_when_required(
     octi_objects = enricher.process_observable_enrichment(enrichment)
 
     assert_file_hash_indicator(octi_objects, file_hash, expected_pattern)
+
+
+@pytest.mark.parametrize("convert", [False, True])
+@pytest.mark.parametrize(
+    "flag,is_actor",
+    [(False, False), ("false", False), (None, False), (True, True), ("TrUe", True)],
+)
+def test_linked_organization_threat_actor_flag(convert, flag, is_actor):
+    enricher = make_enricher(threshold=0)
+    enricher.threat_actor_to_intrusion_set = convert
+    link = {"type": "type:Organization", "name": "ACME"}
+    if flag is not None:
+        link["attributes"] = [
+            {"id": "threat_actor", "value": flag},
+            {"id": "other", "value": True},
+        ]
+    enrichment = make_enrichment().model_copy(update={"links": [Link(**link)]})
+
+    objects = enricher.process_observable_enrichment(enrichment)
+
+    indicator = next(obj for obj in objects if isinstance(obj, Indicator))
+    if is_actor:
+        actor_type = IntrusionSet if convert else ThreatActorGroup
+        actor = next(obj for obj in objects if isinstance(obj, actor_type))
+        assert get_relationship(objects, "indicates", indicator, actor)
+    else:
+        organization = next(
+            obj
+            for obj in objects
+            if isinstance(obj, Organization) and obj.name == "ACME"
+        )
+        observable = next(obj for obj in objects if isinstance(obj, IPV4Address))
+        assert get_relationship(objects, "related-to", organization, observable)
+        assert not get_relationship(objects, "indicates", indicator, organization)

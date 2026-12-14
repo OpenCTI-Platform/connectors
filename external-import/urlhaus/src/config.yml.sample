@@ -7,12 +7,14 @@ connector:
   id: 'ChangeMe'
   name: 'Abuse.ch URLhaus'
   scope: 'urlhaus'
-  confidence_level: 40 # From 0 (Unknown) to 100 (Fully trusted)
-  update_existing_data: false
   log_level: 'info'
 
 urlhaus:
-  csv_url: 'https://urlhaus.abuse.ch/downloads/csv_recent/'
+  # Authentication: set the community Auth-Key, the Spamhaus commercial credentials, or both
+  auth_key: 'ChangeMe' # Community mode, from https://auth.abuse.ch
+  # spamhaus_username: 'ChangeMe' # Commercial mode, from the Spamhaus Customer Portal
+  # spamhaus_password: 'ChangeMe'
+  # spamhaus_import_from: 'P30D' # Commercial mode, first run only: ISO-8601 date or duration
   default_x_opencti_score: 80  # Optional: Defaults to 80
   import_offline: true
   interval: 3

@@ -8,7 +8,7 @@ on:
       - 'lts/*'
     tags:
       # Global version tags only (e.g. 7.260529.0 , 7.260529.0-lts.0).
-      # Per-connector tags (mitre/v2.3.1) and SDK tags (connectors-sdk/v*)
+      # Per-connector tags (mitre/v2.3.1) and SDK tags (connectors-sdk/<version>)
       # do NOT match these patterns because glob '*' excludes '/'.
       - '[0-9]*.[0-9]*.[0-9]*'
       - '[0-9]*.[0-9]*.[0-9]*-lts*'

@@ -18,6 +18,7 @@ class ActorsAPI(BaseCrowdstrikeClient):
         sort: str | None = None,
         fql_filter: str | None = None,
         fields: str | list[str] | None = "__basic__",
+        raise_on_error: bool = False,
     ) -> Optional[dict]:
         """
         Get info about actors that match provided FQL filters.
@@ -43,7 +44,9 @@ class ActorsAPI(BaseCrowdstrikeClient):
 
         response = self.cs_intel.query_actor_entities(parameters=kwargs)
 
-        self.handle_api_error(cast(dict[str, Any], response))
+        self.handle_api_error(
+            cast(dict[str, Any], response), raise_on_error=raise_on_error
+        )
         self.helper.connector_logger.debug(
             "ActorsAPI.get_combined_actor_entities",
             {
@@ -68,7 +71,11 @@ class ActorsAPI(BaseCrowdstrikeClient):
         """
         response = self.cs_intel.query_mitre_attacks(id=str(actor_id))
 
-        self.handle_api_error(cast(dict[str, Any], response))
+        # A 403 (permission denied) is only logged: the TTPs are optional data.
+        self.handle_api_error(
+            cast(dict[str, Any], response),
+            raise_on_error=cast(dict[str, Any], response).get("status_code") != 403,
+        )
         self.helper.connector_logger.info(
             f"Getting MITRE attacks for actor ID: {actor_id}..."
         )

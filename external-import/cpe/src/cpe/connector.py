@@ -107,15 +107,20 @@ class CPEConnector:
 
     def _get_date_iso(self, timestamp: int) -> str:
         """
-        Converts a timestamp to a date in ISO format
+        Converts a timestamp to a UTC date in ISO 8601 format
+
+        The "Z" suffix is used instead of "+00:00": the date is put unencoded in the
+        query string, where a "+" is decoded as a space and rejected by the NIST API.
 
         Args:
             timestamp (int): The timestamp to convert
 
         Returns:
-            str: The date formatted as "AAAA-MM-JJTHH:MM:SS.ss"
+            str: The date formatted as "YYYY-MM-DDTHH:MM:SSZ"
         """
-        return datetime.fromtimestamp(timestamp, tz=timezone.utc).isoformat()
+        return datetime.fromtimestamp(timestamp, tz=timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        )
 
     def _get_api_url(self, start_index, start_date, end_date) -> str:
         """
@@ -176,32 +181,39 @@ class CPEConnector:
             "language": language,
         }
 
-    def _json_to_stix(self, json_objects: list) -> list:
+    def _json_to_stix(self, json_objects: dict) -> list:
         """
         Converts a JSON object to a STIX2 object
 
         Args:
             self
-            json_objects (list): The JSON objects to convert
+            json_objects (dict): A NVD CPE API page, whose `products` are converted
 
         Returns:
             list: A list of STIX2 objects
         """
         self.helper.log_info("Converting JSON objects to STIX2 objects...")
-        nb_results = json_objects["resultsPerPage"]
+        products = json_objects.get("products", [])
+        results_per_page = json_objects.get("resultsPerPage")
+        # NVD may announce more records than it returns (#8767): trust `products`.
+        if results_per_page is not None and results_per_page != len(products):
+            self.helper.connector_logger.warning(
+                "NVD page holds a different number of products than resultsPerPage",
+                {"results_per_page": results_per_page, "products": len(products)},
+            )
         stix_objects = []
-        for i in range(nb_results):
-            cpename = json_objects["products"][i]["cpe"]["cpeName"]
+        for product in products:
+            cpename = product["cpe"]["cpeName"]
             cpe_infos = self._get_cpe_infos(cpename)
             if (
-                json_objects["products"][i]["cpe"]["deprecated"] is False
+                product["cpe"]["deprecated"] is False
                 and cpe_infos["is_hardware"] is False
             ):
                 self.helper.log_debug(f"Creating a software for the CPE: {cpename}")
                 software = stix2.Software(
                     type="software",
                     spec_version="2.1",
-                    name=self._get_cpe_title(json_objects["products"][i]["cpe"]),
+                    name=self._get_cpe_title(product["cpe"]),
                     cpe=cpename,
                     languages=cpe_infos["language"],
                     vendor=cpe_infos["vendor"],

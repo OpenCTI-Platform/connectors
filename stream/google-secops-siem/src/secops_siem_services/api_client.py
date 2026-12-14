@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Any, List, Optional
 from google.auth.transport import requests as ChronicleRequests
 from google.oauth2 import service_account
 from requests import Response
-from requests.exceptions import ConnectionError, HTTPError, Timeout
+from requests.exceptions import HTTPError, RequestException
 
 if TYPE_CHECKING:
     from pycti import OpenCTIConnectorHelper
@@ -13,6 +13,13 @@ if TYPE_CHECKING:
 
 SECOPS_SIEM_API_BASE_URL = "https://chronicle.googleapis.com"
 SCOPES = ["https://www.googleapis.com/auth/cloud-platform"]
+
+# Statuses saying that only the sent entities are rejected (payload too large,
+# unprocessable): they are skipped with a warning and the stream goes on. Every
+# other error status is raised, as it may come from the configuration or the
+# credentials and would fail the following requests too (a 400 can come from
+# the configuration, e.g. a log type missing from the instance).
+OBJECT_LEVEL_ERROR_STATUS_CODES = {413, 422}
 
 
 class SecOpsEntitiesClient:
@@ -201,70 +208,50 @@ class SecOpsEntitiesClient:
         Ingests a list of entities by making an HTTP POST request to the configured Chronicle URL.
 
         This method constructs a request payload with the provided entities and sends it to the Chronicle SIEM platform.
-        It includes robust error handling to log and manage common issues like HTTP errors, timeouts, and connection errors.
+        Entities rejected by the API are logged as a warning and skipped; every other failure is raised.
 
         :param entities:
             A list of entities to be ingested. Each entity is expected to be a dictionary containing the relevant
             data required by the Chronicle API.
 
         :return:
-            A boolean indicating the success of the operation (True if the ingestion was successful and the API
-            returned a 200 status code, None otherwise).
+            True if the ingestion was successful (the API returned a 200 status code), False if the
+            API rejected the entities (status in OBJECT_LEVEL_ERROR_STATUS_CODES), None for any other
+            non-error status.
 
         :raises:
-            No explicit exceptions are raised directly from this method. Errors are caught, logged, and result
-            in a return value of None. These include:
+            Every other failure is raised, so that it reaches pycti and stops the stream
+            without moving past the failed message:
 
-            - RetryError: If maximum retries are exceeded during the request.
-            - HTTPError: For HTTP errors (e.g., 4xx, 5xx responses).
-            - Timeout: If the request times out.
-            - ConnectionError: For network-related connection issues.
-            - Exception: For any other unexpected errors.
-
-        Error logging:
-            Errors are logged using `self.helper.connector_logger` with appropriate log levels and error details.
+            - HTTPError: for any other HTTP error status, including a 429 after all retries.
+            - RequestException: for network errors (timeout, connection error) or when no
+              response was received.
+            - google.auth.exceptions.GoogleAuthError: if the credentials cannot be refreshed.
         """
+        response = self._send_request(entities=entities, retry_status_forcelist=[429])
+
+        if response is None:
+            raise RequestException(
+                "[API] Request failed after retries with no response received."
+            )
+
+        if response.status_code == 200:
+            # Google returns True for response.ok when the request is successful
+            return response.ok
+
         try:
-            response = self._send_request(
-                entities=entities, retry_status_forcelist=[429]
-            )
-
-            if response is not None and response.status_code == 200:
-                # Google returns True for response.ok when the request is successful
-                return response.ok
-            else:
-                if response is not None:
-                    response.raise_for_status()
-                else:
-                    self.helper.connector_logger.error(
-                        "[API] Request failed after retries with no response received."
-                    )
-                    return None
-
+            response.raise_for_status()
         except HTTPError as err:
-            self.helper.connector_logger.error(
-                "An HTTP error occurred during data handling",
-                {"http_error": str(err)},
-            )
-            return None
-
-        except Timeout as err:
-            self.helper.connector_logger.error(
-                "A timeout error has occurred during data handling",
-                {"timeout_error": str(err)},
-            )
-            return None
-
-        except ConnectionError as err:
-            self.helper.connector_logger.error(
-                "A connection error occurred during data handling",
-                {"connection_error": str(err)},
-            )
-            return None
-
-        except Exception as err:
-            self.helper.connector_logger.error(
-                "An unexpected error occurred during data handling",
-                {"error": str(err)},
-            )
-            return None
+            if err.response is not None and (
+                err.response.status_code in OBJECT_LEVEL_ERROR_STATUS_CODES
+            ):
+                # Only these entities are rejected: the stream goes on
+                self.helper.connector_logger.warning(
+                    "[API] Entities rejected by SecOps SIEM, skipped",
+                    {"http_error": str(err)},
+                )
+                return False
+            # Systemic error (credentials, configuration, quota, outage): let it
+            # reach pycti so the stream stops and resumes no later than this message
+            raise
+        return None

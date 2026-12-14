@@ -1,5 +1,7 @@
+import re
 from typing import TYPE_CHECKING
 
+from virustotal.client import VirusTotalQuotaExceededError
 from virustotal.processors.entity import EntityProcessor
 
 if TYPE_CHECKING:
@@ -45,18 +47,22 @@ class FileProcessor(EntityProcessor):
                 self.opencti_entity["entity_type"] == "StixFile"
                 and not self.opencti_entity.get("name")
             )
-            builder.create_indicator_based_on(
-                self.connector.file_indicator_config,
-                f"""[file:hashes.'SHA-256' = '{attributes["sha256"]}']""",
-            )
+            self._create_hash_indicator(builder, attributes)
 
         builder.update_labels()
 
         if self.connector.file_import_yara:
             for yara in attributes.get("crowdsourced_yara_results", []):
-                ruleset = self.connector._retrieve_yara_ruleset(
-                    yara.get("ruleset_id", "No ruleset id provided")
-                )
+                try:
+                    ruleset = self.connector._retrieve_yara_ruleset(
+                        yara.get("ruleset_id", "No ruleset id provided")
+                    )
+                except VirusTotalQuotaExceededError:
+                    self.helper.connector_logger.warning(
+                        "[VirusTotal] Quota exceeded, skipping YARA ruleset",
+                        {"ruleset_id": yara.get("ruleset_id")},
+                    )
+                    continue
                 builder.create_yara(
                     yara,
                     ruleset,
@@ -94,6 +100,34 @@ class FileProcessor(EntityProcessor):
             "Unable to enrich the observable: it has no SHA-256, SHA-1, or MD5 hash."
         )
 
+    def _create_hash_indicator(
+        self, builder: "VirusTotalBuilder", attributes: dict
+    ) -> None:
+        """Create the file Indicator from the best hash known for the file.
+
+        VT can omit "sha256" from the report, so for each algorithm the value
+        already on the observable is the fallback. That value is user-editable,
+        hence the format check before it goes into the STIX pattern.
+        """
+        known_hashes = self.stix_entity.get("hashes", {})
+        for algo, vt_key, length in (
+            ("SHA-256", "sha256", 64),
+            ("SHA-1", "sha1", 40),
+            ("MD5", "md5", 32),
+        ):
+            value = attributes.get(vt_key) or known_hashes.get(algo)
+            if value and re.fullmatch(rf"[0-9a-fA-F]{{{length}}}", value):
+                builder.create_indicator_based_on(
+                    self.connector.file_indicator_config,
+                    f"[file:hashes.'{algo}' = '{value}']",
+                )
+                return
+
+        self.helper.connector_logger.warning(
+            "[VirusTotal] No valid hash available, indicator not created",
+            meta={"hash": self._resolve_hash()},
+        )
+
     def _upload_artifact_and_recheck(self, hash_value: str) -> dict | None:
         """Upload an unseen Artifact to VT and wait for analysis to complete.
 
@@ -117,8 +151,7 @@ class FileProcessor(EntityProcessor):
             f"The file {hash_value} was not found in VirusTotal repositories. "
             "Beginning upload and analysis."
         )
-        self.helper.api.work.to_received(self.helper.work_id, message)
-        self.helper.log_debug(message)
+        self._report_progress(message)
 
         artifact_url = (
             f"{self.helper.opencti_url.rstrip('/')}/storage/get/{file_meta['id']}"
@@ -134,6 +167,8 @@ class FileProcessor(EntityProcessor):
             analysis_id = self.client.upload_artifact(file_meta["name"], artifact)
             # Queuing the file info call triggers more immediate analysis.
             self.client.get_file_info(hash_value)
+        except VirusTotalQuotaExceededError:
+            raise
         except Exception as err:
             raise ValueError(
                 "[VirusTotal] Error uploading artifact to VirusTotal."
@@ -141,6 +176,8 @@ class FileProcessor(EntityProcessor):
 
         try:
             self.client.check_upload_status("artifact", hash_value, analysis_id)
+        except VirusTotalQuotaExceededError:
+            raise
         except Exception as err:
             raise ValueError(
                 "[VirusTotal] Error waiting for VirusTotal to analyse artifact."
