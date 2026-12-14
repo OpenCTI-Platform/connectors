@@ -12,41 +12,28 @@ from connectors_sdk.models import (
     OrganizationAuthor,
     TLPMarking,
 )
-from otx_client import OTX_HOSTNAME_SECTION, OTX_SECTIONS, OtxClient, OtxGeneral
+from otx_client import OtxClient, OtxGeneral
 
 OTX_INDICATOR_PAGE_URL = "https://otx.alienvault.com/indicator/{path}/{value}"
 
 
-@dataclass(frozen=True)
-class _ObservableType:
-    """How an observable type is looked up in OTX and rebuilt.
+# OTX section and connectors-sdk model of each supported entity type. Keyed by the
+# lowercase entity type: the SDK matches entity types case-insensitively, and OpenCTI
+# sends `IPv4-Addr` where STIX says `ipv4-addr`
+OBSERVABLE_TYPES: dict[
+    str, tuple[str, type[IPV4Address] | type[DomainName] | type[URL]]
+] = {
+    "ipv4-addr": ("IPv4", IPV4Address),
+    "domain-name": ("domain", DomainName),
+    "url": ("url", URL),
+}
 
-    Attributes:
-        section: OTX API section (`IPv4`, `domain` or `url`).
-        page_path: Path of the indicator page on the OTX website (`ip`, `domain` or `url`).
-        model: The connectors-sdk model of the observable.
-        fallback: OTX API section and website page path queried when `section` knows
-            no pulse of the indicator, `None` when there is none.
-    """
-
-    section: str
-    page_path: str
-    model: type[IPV4Address] | type[DomainName] | type[URL]
-    fallback: tuple[str, str] | None = None
-
-
-# Keyed by the lowercase entity type: the SDK matches entity types case-insensitively,
-# and OpenCTI sends `IPv4-Addr` where STIX says `ipv4-addr`
-OBSERVABLE_TYPES = {
-    "ipv4-addr": _ObservableType(OTX_SECTIONS["IPv4-Addr"], "ip", IPV4Address),
-    # OTX files subdomains under `hostname`: `domain` answers 200 with no pulse for them
-    "domain-name": _ObservableType(
-        OTX_SECTIONS["Domain-Name"],
-        "domain",
-        DomainName,
-        fallback=(OTX_HOSTNAME_SECTION, "hostname"),
-    ),
-    "url": _ObservableType(OTX_SECTIONS["Url"], "url", URL),
+# Path of the indicator page on the OTX website, by OTX section
+OTX_PAGE_PATHS = {
+    "IPv4": "ip",
+    "domain": "domain",
+    "hostname": "hostname",
+    "url": "url",
 }
 
 
@@ -83,10 +70,6 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         self.author = OrganizationAuthor(name="AlienVault")
         self.tlp_marking = TLPMarking(level="clear")
 
-    @staticmethod
-    def _observable_type(message: EnrichmentMessage) -> _ObservableType:
-        return OBSERVABLE_TYPES[message.enrichment_entity.entity_type.lower()]
-
     def collect(self, message: EnrichmentMessage) -> OtxLookup | None:
         """Fetch the OTX `general` section of the entity.
 
@@ -99,27 +82,25 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             such indicator or rejects its value. `OtxClient` raises
             `DataRetrievalError` on any other failure, the fallback call included.
         """
-        observable_type = self._observable_type(message)
+        section, _ = OBSERVABLE_TYPES[message.enrichment_entity.entity_type.lower()]
         self.logger.debug(
             "Fetching the OTX general section",
-            meta={**message.to_log_metadata(), "section": observable_type.section},
+            meta={**message.to_log_metadata(), "section": section},
         )
         value = message.stix_entity.value
-        general = self.client.get_general(observable_type.section, value)
+        general = self.client.get_general(section, value)
         if general is None:
             return None
-        lookup = OtxLookup(observable_type.page_path, general)
-        if general.pulse_info.is_known or observable_type.fallback is None:
-            return lookup
-        fallback_section, fallback_page_path = observable_type.fallback
-        self.logger.debug(
-            "Domain unknown to OTX, looking it up as a hostname",
-            meta={**message.to_log_metadata(), "section": fallback_section},
-        )
-        fallback_general = self.client.get_general(fallback_section, value)
-        if fallback_general is None:
-            return lookup
-        return OtxLookup(fallback_page_path, fallback_general)
+        # OTX files subdomains under `hostname`: `domain` answers 200 with no pulse for them
+        if section == "domain" and not general.pulse_info.is_known:
+            self.logger.debug(
+                "Domain unknown to OTX, looking it up as a hostname",
+                meta={**message.to_log_metadata(), "section": "hostname"},
+            )
+            hostname_general = self.client.get_general("hostname", value)
+            if hostname_general is not None:
+                return OtxLookup(OTX_PAGE_PATHS["hostname"], hostname_general)
+        return OtxLookup(OTX_PAGE_PATHS[section], general)
 
     def transform(
         self, data: OtxLookup | None, message: EnrichmentMessage
@@ -135,12 +116,12 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         """
         if data is None or not data.general.pulse_info.is_known:
             return []
-        observable_type = self._observable_type(message)
+        _, model = OBSERVABLE_TYPES[message.enrichment_entity.entity_type.lower()]
         value = message.stix_entity.value
         # The value is kept as is, so that the model has the id of the entity received:
         # it replaces it in the bundle and OpenCTI merges it with the entity it holds.
         # No author and no marking are set, to leave those of the entity untouched.
-        observable = observable_type.model(
+        observable = model(
             value=value,
             external_references=[
                 ExternalReference(
