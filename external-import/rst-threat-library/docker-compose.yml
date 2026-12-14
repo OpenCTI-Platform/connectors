@@ -1,30 +1,27 @@
-version: "3"
+version: '3'
 services:
   connector-rst-threat-library:
     image: opencti/connector-rst-threat-library:latest
     environment:
-      - OPENCTI_URL=http://opencti:8080
+      # Generic parameters (connection with OpenCTI)
+      - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
+      # Common parameters for connectors of type EXTERNAL_IMPORT
       - CONNECTOR_ID=ChangeMe
-      - CONNECTOR_NAME=RST Threat Library
-      - CONNECTOR_SCOPE=intrusion-set,malware,tool,campaign
-      - CONNECTOR_LOG_LEVEL=info
-      - CONNECTOR_DURATION_PERIOD=PT1H
-      - CONNECTOR_TLP_LEVEL=clear
-      - CONNECTOR_QUEUE_THRESHOLD=500
-      - RST_THREAT_LIBRARY_BASEURL=https://api.rstcloud.net/v1
-      - RST_THREAT_LIBRARY_APIKEY=ChangeMe
-      - RST_THREAT_LIBRARY_AUTH_HEADER=x-api-key
-      - RST_THREAT_LIBRARY_PROXY=
-      - RST_THREAT_LIBRARY_SSL_VERIFY=true
-      - RST_THREAT_LIBRARY_CONTIMEOUT=30
-      - RST_THREAT_LIBRARY_READTIMEOUT=120
-      - RST_THREAT_LIBRARY_RETRY=2
-      - RST_THREAT_LIBRARY_OBJECT_TYPES=intrusion-sets,malware,tools,campaigns
-      - RST_THREAT_LIBRARY_ORDER_BY=modified
-      - RST_THREAT_LIBRARY_ORDER_MODE=desc
-      - RST_THREAT_LIBRARY_PAGE_SIZE=100
-      - RST_THREAT_LIBRARY_IMPORT_FROM_DATE=
+      # - CONNECTOR_NAME=RST Threat Library # optional (default: 'RST Threat Library')
+      # - CONNECTOR_SCOPE=intrusion-set,malware,tool,campaign # optional
+      # - CONNECTOR_LOG_LEVEL=error # optional (default: 'error')
+      # - CONNECTOR_DURATION_PERIOD=PT1H # optional, ISO-8601 interval between two runs (default: 'PT1H')
+      # - CONNECTOR_TLP_LEVEL=clear # optional, available values: 'clear', 'white', 'green', 'amber', 'amber+strict', 'red' (default: 'clear')
+      # Custom parameters for connector-rst-threat-library
+      - RST_THREAT_LIBRARY_API_KEY=ChangeMe
+      # - RST_THREAT_LIBRARY_BASE_URL=https://api.rstcloud.net/v1 # optional
+      # - RST_THREAT_LIBRARY_AUTH_HEADER=x-api-key # optional
+      # - RST_THREAT_LIBRARY_OBJECT_TYPES=intrusion-sets,malware,tools,campaigns # optional
+      # - RST_THREAT_LIBRARY_IMPORT_SINCE=P30D # optional, first run only (default: 'P30D')
+      # - RST_THREAT_LIBRARY_PAGE_SIZE=100 # optional
+      # - RST_THREAT_LIBRARY_TIMEOUT=120 # optional, seconds
+      # - RST_THREAT_LIBRARY_RETRY=3 # optional
+      # - RST_THREAT_LIBRARY_SSL_VERIFY=true # optional
+      # - RST_THREAT_LIBRARY_PROXY=http://proxy.example.com:8080 # optional
     restart: always
-    depends_on:
-      - opencti

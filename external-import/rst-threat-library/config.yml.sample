@@ -1,28 +1,24 @@
 opencti:
-  url: 'http://localhost:8080' # example: 'http://localhost:8080'
-  token: 'ChangeMe' # OpenCTI admin / API token
+  url: 'http://localhost'
+  token: 'ChangeMe'
 
 connector:
   type: 'EXTERNAL_IMPORT'
-  id: 'ChangeMe' # example UUID v4: 'b7f9a6b4-6b2a-4c3f-9f7b-8b5e5b6f2d1a'
+  id: 'ChangeMe'
   name: 'RST Threat Library' # optional (default: 'RST Threat Library')
-  scope: 'intrusion-set,malware,tool,campaign' # STIX domain types emitted
-  log_level: 'error' # optional: 'debug', 'info', 'warn', 'error' (default: 'error')
-  duration_period: 'PT1H' # optional, ISO-8601 interval between runs (default: 'PT1H')
-  tlp_level: 'clear' # optional: clear, white, green, amber, amber+strict, red (default: 'clear')
-  # queue_threshold is the OpenCTI helper setting (CONNECTOR_QUEUE_THRESHOLD, default 500).
+  scope: 'intrusion-set,malware,tool,campaign' # optional
+  log_level: 'error' # optional (default: 'error')
+  duration_period: 'PT1H' # optional, interval in ISO-8601 format between two runs of the connector (default: 'PT1H')
+  tlp_level: 'clear' # optional, available values: 'clear', 'white', 'green', 'amber', 'amber+strict', 'red' (default: 'clear')
 
 rst_threat_library:
-  baseurl: 'https://api.rstcloud.net/v1' # optional (default: 'https://api.rstcloud.net/v1')
-  apikey: 'ChangeMe' # RST Cloud Threat Library API key
-  auth_header: 'x-api-key' # optional (default: 'x-api-key')
-  contimeout: 30 # optional, HTTP connect timeout seconds (default: 30)
-  readtimeout: 120 # optional, HTTP read timeout seconds (default: 120; try 600 for deep pages)
-  retry: 2 # optional, per-request HTTP retries (default: 2; try 10 for reliability)
-  ssl_verify: true # optional (default: true)
-  page_size: 100 # optional (default: 100; try 20 for reliability)
-  order_by: 'modified' # optional; must be 'modified' (cursor is based on modified)
-  order_mode: 'desc' # optional: 'asc' or 'desc' (default: 'desc')
-  proxy: '' # optional forward HTTP proxy URL, e.g. 'http://proxy.example.com:8080'
-  object_types: 'intrusion-sets,malware,tools,campaigns' # optional
-  import_from_date: '' # optional initial backfill cutoff, e.g. '2024-01-01'
+  api_key: 'ChangeMe'
+  # base_url: 'https://api.rstcloud.net/v1' # optional (default: 'https://api.rstcloud.net/v1')
+  # auth_header: 'x-api-key' # optional, header used to send the API key (default: 'x-api-key')
+  # object_types: 'intrusion-sets,malware,tools,campaigns' # optional (default: all four types)
+  # import_since: 'P30D' # optional, first run only (default: 'P30D')
+  # page_size: 100 # optional (default: 100)
+  # timeout: 120 # optional, seconds (default: 120)
+  # retry: 3 # optional (default: 3)
+  # ssl_verify: true # optional (default: true)
+  # proxy: 'http://proxy.example.com:8080' # optional (default: none)

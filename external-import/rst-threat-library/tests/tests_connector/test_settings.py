@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -5,93 +6,107 @@ from connector import ConnectorSettings
 from connectors_sdk import ConfigValidationError
 
 
-@pytest.mark.parametrize(
-    "settings_dict",
-    [
-        pytest.param(
-            {
-                "opencti": {"url": "http://localhost:8080", "token": "test-token"},
-                "connector": {
-                    "id": "connector-id",
-                    "name": "RST Threat Library",
-                    "scope": "test, connector",
-                    "log_level": "error",
-                    "duration_period": "PT5M",
-                },
-                "rst_threat_library": {
-                    "baseurl": "http://test.com",
-                    "apikey": "test-api-key",
-                },
-            },
-            id="full_valid_settings_dict",
-        ),
-        pytest.param(
-            {
-                "opencti": {"url": "http://localhost:8080", "token": "test-token"},
-                "connector": {"id": "connector-id", "scope": "test, connector"},
-                "rst_threat_library": {
-                    "baseurl": "http://test.com",
-                    "apikey": "test-api-key",
-                },
-            },
-            id="minimal_valid_settings_dict",
-        ),
-    ],
-)
-def test_settings_should_accept_valid_input(settings_dict: dict[str, Any]):
+def _settings(rst: dict[str, Any] | None = None, connector: dict | None = None):
+    config = {
+        "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+        "connector": {"id": "connector-id", **(connector or {})},
+        "rst_threat_library": {"api_key": "test-api-key", **(rst or {})},
+    }
+
     class FakeConnectorSettings(ConnectorSettings):
         @classmethod
         def _load_config_dict(cls, _, handler) -> dict[str, Any]:
-            return handler(settings_dict)
+            return handler(config)
 
-    settings = FakeConnectorSettings()
-
-    assert settings.opencti is not None
-    assert settings.connector is not None
-    assert settings.rst_threat_library is not None
+    return FakeConnectorSettings()
 
 
-def test_settings_accepts_tlp_level():
-    class FakeConnectorSettings(ConnectorSettings):
-        @classmethod
-        def _load_config_dict(cls, _, handler) -> dict[str, Any]:
-            return handler(
-                {
-                    "opencti": {"url": "http://localhost:8080", "token": "test-token"},
-                    "connector": {
-                        "id": "connector-id",
-                        "scope": "intrusion-set",
-                        "tlp_level": "amber+strict",
-                    },
-                    "rst_threat_library": {
-                        "baseurl": "http://test.com",
-                        "apikey": "test-api-key",
-                    },
-                }
-            )
+def test_defaults():
+    settings = _settings()
 
-    settings = FakeConnectorSettings()
+    rst = settings.rst_threat_library
+    assert str(rst.base_url) == "https://api.rstcloud.net/v1"
+    assert rst.auth_header == "x-api-key"
+    assert rst.object_types == ["intrusion-sets", "malware", "tools", "campaigns"]
+    assert rst.page_size == 100
+    assert rst.timeout == 120
+    assert rst.retry == 3
+    assert rst.ssl_verify is True
+    assert rst.proxy is None
+    assert settings.connector.name == "RST Threat Library"
+    assert settings.connector.scope == ["intrusion-set", "malware", "tool", "campaign"]
+    assert settings.connector.duration_period == timedelta(hours=1)
+    assert settings.connector.tlp_level == "clear"
+
+
+def test_import_since_defaults_to_30_days_ago():
+    since = _settings().rst_threat_library.import_since
+
+    expected = datetime.now(timezone.utc) - timedelta(days=30)
+    assert abs(since - expected) < timedelta(minutes=1)
+
+
+def test_import_since_accepts_absolute_date():
+    since = _settings(
+        {"import_since": "2024-01-01T00:00:00Z"}
+    ).rst_threat_library.import_since
+
+    assert since == datetime(2024, 1, 1, tzinfo=timezone.utc)
+
+
+def test_import_since_accepts_none():
+    assert _settings({"import_since": None}).rst_threat_library.import_since is None
+
+
+def test_tlp_level_stays_in_connector_section():
+    settings = _settings(connector={"tlp_level": "amber+strict"})
 
     assert settings.connector.tlp_level == "amber+strict"
     assert settings.to_helper_config()["connector"]["tlp_level"] == "amber+strict"
 
 
-def test_settings_rejects_unknown_tlp_level():
+def test_rejects_unknown_tlp_level():
+    with pytest.raises(ConfigValidationError):
+        _settings(connector={"tlp_level": "purple"})
+
+
+def test_object_types_from_comma_separated_string():
+    settings = _settings({"object_types": "malware, tools"})
+
+    assert settings.rst_threat_library.object_types == ["malware", "tools"]
+
+
+def test_rejects_unknown_object_type():
+    with pytest.raises(ConfigValidationError):
+        _settings({"object_types": "malware,reports"})
+
+
+@pytest.mark.parametrize("page_size", [0, -1, 1001])
+def test_rejects_invalid_page_size(page_size):
+    with pytest.raises(ConfigValidationError):
+        _settings({"page_size": page_size})
+
+
+@pytest.mark.parametrize("page_size", [1, 1000])
+def test_accepts_page_size_bounds(page_size):
+    assert _settings({"page_size": page_size}).rst_threat_library.page_size == page_size
+
+
+@pytest.mark.parametrize("field, value", [("timeout", 0), ("retry", -1)])
+def test_rejects_invalid_timeout_and_retry(field, value):
+    with pytest.raises(ConfigValidationError):
+        _settings({field: value})
+
+
+def test_api_key_is_required():
     class FakeConnectorSettings(ConnectorSettings):
         @classmethod
         def _load_config_dict(cls, _, handler) -> dict[str, Any]:
             return handler(
                 {
-                    "opencti": {"url": "http://localhost:8080", "token": "test-token"},
-                    "connector": {
-                        "id": "connector-id",
-                        "scope": "intrusion-set",
-                        "tlp_level": "black",
-                    },
-                    "rst_threat_library": {
-                        "baseurl": "http://test.com",
-                        "apikey": "test-api-key",
-                    },
+                    "opencti": {"url": "http://localhost:8080", "token": "t"},
+                    "connector": {"id": "connector-id"},
+                    "rst_threat_library": {},
                 }
             )
 
@@ -99,137 +114,24 @@ def test_settings_rejects_unknown_tlp_level():
         FakeConnectorSettings()
 
 
-@pytest.mark.parametrize(
-    "settings_dict, field_name",
-    [
-        pytest.param(
-            {},
-            "settings",
-            id="empty_settings_dict",
-        ),
-        pytest.param(
-            {
-                "opencti": {"url": "http://localhost:PORT", "token": "test-token"},
-                "connector": {
-                    "id": "connector-id",
-                    "name": "RST Threat Library",
-                    "scope": "test, connector",
-                    "log_level": "error",
-                    "duration_period": "PT5M",
-                },
-                "rst_threat_library": {
-                    "baseurl": "http://test.com",
-                    "apikey": "test-api-key",
-                },
-            },
-            "opencti.url",
-            id="invalid_opencti_url",
-        ),
-        pytest.param(
-            {
-                "opencti": {"url": "http://localhost:8080", "token": "test-token"},
-                "connector": {"name": "RST Threat Library", "scope": "test, connector"},
-                "rst_threat_library": {
-                    "baseurl": "http://test.com",
-                    "apikey": "test-api-key",
-                },
-            },
-            "connector.id",
-            id="missing_connector_id",
-        ),
-    ],
-)
-def test_settings_should_raise_when_invalid_input(
-    settings_dict: dict[str, Any],
-    field_name: str,
-):
-    class FakeConnectorSettings(ConnectorSettings):
-        @classmethod
-        def _load_config_dict(cls, _, handler) -> dict[str, Any]:
-            return handler(settings_dict)
+def test_api_key_is_masked():
+    settings = _settings()
 
-    with pytest.raises(ConfigValidationError) as err:
-        FakeConnectorSettings()
-
-    assert "Error validating configuration" in str(err.value)
+    assert "test-api-key" not in repr(settings.rst_threat_library)
+    assert settings.rst_threat_library.api_key.get_secret_value() == "test-api-key"
 
 
-def test_settings_rejects_negative_retry():
+def test_invalid_opencti_url():
     class FakeConnectorSettings(ConnectorSettings):
         @classmethod
         def _load_config_dict(cls, _, handler) -> dict[str, Any]:
             return handler(
                 {
-                    "opencti": {"url": "http://localhost:8080", "token": "test-token"},
-                    "connector": {
-                        "id": "connector-id",
-                        "scope": "intrusion-set",
-                    },
-                    "rst_threat_library": {
-                        "baseurl": "http://test.com",
-                        "apikey": "test-api-key",
-                        "retry": -1,
-                    },
+                    "opencti": {"url": "not a url", "token": "t"},
+                    "connector": {"id": "connector-id"},
+                    "rst_threat_library": {"api_key": "k"},
                 }
             )
 
     with pytest.raises(ConfigValidationError):
         FakeConnectorSettings()
-
-
-def test_settings_migrates_hyphen_namespace():
-    class FakeConnectorSettings(ConnectorSettings):
-        @classmethod
-        def _load_config_dict(cls, _, handler) -> dict[str, Any]:
-            return handler(
-                {
-                    "opencti": {"url": "http://localhost:8080", "token": "test-token"},
-                    "connector": {
-                        "id": "connector-id",
-                        "scope": "intrusion-set",
-                    },
-                    "rst-threat-library": {
-                        "baseurl": "http://test.com",
-                        "apikey": "migrated-key",
-                        "page_size": 50,
-                    },
-                }
-            )
-
-    # Hyphen namespace is deprecated on purpose; migration emits UserWarnings.
-    with pytest.warns(UserWarning, match="Deprecated setting 'rst-threat-library"):
-        settings = FakeConnectorSettings()
-    assert settings.rst_threat_library.apikey.get_secret_value() == "migrated-key"
-    assert settings.rst_threat_library.page_size == 50
-
-
-def test_settings_requires_api_key():
-    class FakeConnectorSettings(ConnectorSettings):
-        @classmethod
-        def _load_config_dict(cls, _, handler) -> dict[str, Any]:
-            return handler(
-                {
-                    "opencti": {"url": "http://localhost:8080", "token": "test-token"},
-                    "connector": {
-                        "id": "connector-id",
-                        "scope": "intrusion-set",
-                    },
-                    "rst_threat_library": {
-                        "baseurl": "http://test.com",
-                        "apikey": "",
-                    },
-                }
-            )
-
-    with pytest.raises((ConfigValidationError, ValueError)):
-        FakeConnectorSettings()
-
-
-def test_config_json_schema_includes_connector_id_and_password_apikey():
-    schema = ConnectorSettings.config_json_schema(connector_name="RST Threat Library")
-    assert "CONNECTOR_ID" in schema["properties"]
-    assert schema["properties"]["CONNECTOR_ID"]["type"] == "string"
-    assert "CONNECTOR_ID" in schema["required"]
-    apikey = schema["properties"]["RST_THREAT_LIBRARY_APIKEY"]
-    assert apikey.get("format") == "password"
-    assert apikey.get("writeOnly") is True

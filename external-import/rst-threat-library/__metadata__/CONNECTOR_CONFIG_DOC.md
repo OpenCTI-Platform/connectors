@@ -1,42 +1,26 @@
 # Connector Configurations
 
-Below is an exhaustive list of the environment variables supported by the RST
-Threat Library connector. Required values must be supplied before starting the
-connector.
+Below is an exhaustive enumeration of all configurable parameters available, each accompanied by detailed explanations of their purposes, default behaviors, and usage guidelines to help you understand and utilize them effectively.
 
 ### Type: `object`
 
 | Property | Type | Required | Possible values | Default | Description |
 | -------- | ---- | -------- | --------------- | ------- | ----------- |
-| OPENCTI_URL | `string` | Yes | URL | | The base URL of the OpenCTI instance. |
-| OPENCTI_TOKEN | `string` | Yes | string | | The API token used to connect to OpenCTI. |
-| CONNECTOR_ID | `string` | Yes | UUID v4 | | A UUID v4 to identify the connector in OpenCTI. |
-| CONNECTOR_TYPE | `const` | | `EXTERNAL_IMPORT` | `"EXTERNAL_IMPORT"` | The OpenCTI connector type. |
-| CONNECTOR_NAME | `string` | | string | `"RST Threat Library"` | The connector name displayed in OpenCTI. |
-| CONNECTOR_SCOPE | `array` | | string | `["intrusion-set", "malware", "tool", "campaign"]` | The scope of the connector: STIX domain types emitted (`intrusion-set`, `malware`, `tool`, `campaign`). |
-| CONNECTOR_LOG_LEVEL | `string` | | `debug`, `info`, `warn`, `warning`, `error` | `"error"` | The minimum level of logs to display. |
-| CONNECTOR_DURATION_PERIOD | `string` | | ISO-8601 duration | `"PT1H"` | The period between connector runs. |
-| CONNECTOR_TLP_LEVEL | `string` | | `clear`, `white`, `green`, `amber`, `amber+strict`, `red` | `"clear"` | TLP marking applied to imported objects. The marking definition is included in each bundle. |
-| RST_THREAT_LIBRARY_BASEURL | `string` | | URL | `"https://api.rstcloud.net/v1"` | The RST Cloud Threat Library API base URL. |
-| RST_THREAT_LIBRARY_APIKEY | `string` (password) | Yes | string | | The RST Cloud Threat Library API key. |
-| RST_THREAT_LIBRARY_AUTH_HEADER | `string` | | string | `"x-api-key"` | The HTTP header used to send the API key. |
-| RST_THREAT_LIBRARY_PROXY | `string` | | URL or empty string | `""` | Optional forward HTTP proxy URL. An empty value uses direct egress. |
-| RST_THREAT_LIBRARY_SSL_VERIFY | `boolean` | | `true`, `false` | `true` | Whether TLS certificates are verified for API requests. |
-| RST_THREAT_LIBRARY_CONTIMEOUT | `integer` | | Positive integer | `30` | HTTP connection timeout in seconds. |
-| RST_THREAT_LIBRARY_READTIMEOUT | `integer` | | Positive integer | `120` | HTTP read timeout in seconds. |
-| RST_THREAT_LIBRARY_RETRY | `integer` | | Non-negative integer | `2` | Number of retries for each RST API request. |
-| RST_THREAT_LIBRARY_MAX_RETRIES | `integer` | | Positive integer (≥ 1) | `3` | Maximum attempts when sending data to OpenCTI (at least one). |
-| RST_THREAT_LIBRARY_RETRY_DELAY | `integer` | | Non-negative integer | `10` | Initial delay in seconds before retrying an OpenCTI push. The connector sleeps at least 1 second between retries. |
-| RST_THREAT_LIBRARY_RETRY_BACKOFF_MULTIPLIER | `number` | | Positive number | `2.0` | Exponential backoff multiplier for OpenCTI push retries. |
-| RST_THREAT_LIBRARY_OPENCTI_BATCH_SIZE | `integer` | | Positive integer | `200` | Max STIX objects per OpenCTI worker bundle push. |
-| RST_THREAT_LIBRARY_OBJECT_TYPES | `string` | | Comma-separated string | `"intrusion-sets,malware,tools,campaigns"` | Threat-object API paths to poll. |
-| RST_THREAT_LIBRARY_ORDER_BY | `string` | | `"modified"` | `"modified"` | Must be `modified` so the incremental cursor matches API ordering. |
-| RST_THREAT_LIBRARY_ORDER_MODE | `string` | | `asc`, `desc` | `"desc"` | Direction used to order API results. |
-| RST_THREAT_LIBRARY_PAGE_SIZE | `integer` | | Positive integer | `100` | Maximum number of threat objects requested per page. |
-| RST_THREAT_LIBRARY_MERGE_SPLIT | `boolean` | | `true`, `false` | `false` | Optional alias merge/split for intrusion sets, malware, tools, and campaigns. |
-| RST_THREAT_LIBRARY_RESPECT_USER_EDITS | `boolean` | | `true`, `false` | `false` | Whether higher-confidence OpenCTI edits are preserved. |
-| RST_THREAT_LIBRARY_INTRUSION_SET_DEFAULT_CONFIDENCE | `integer` | | `0` to `100` | | Optional confidence value that replaces upstream confidence on imported intrusion sets. |
-| RST_THREAT_LIBRARY_SYNC_LABELS | `string` | | Comma-separated string | `"RST Threat Library"` | Labels applied during import and used to scope merge/split reconciliation. |
-| RST_THREAT_LIBRARY_RECONCILE_EXCLUDE_LABELS | `string` | | Comma-separated string | `""` | Labels that exclude entities from merge/split fusion. |
-| RST_THREAT_LIBRARY_RECONCILE_ALLOW_CREATED_BY | `string` | | Comma-separated identity IDs | `""` | When set, only entities created by these identities may be fused. |
-| RST_THREAT_LIBRARY_IMPORT_FROM_DATE | `string` | | Date in `YYYY-MM-DD` format or empty string | `""` | Initial backfill cutoff. An empty value imports the full available history. |
+| OPENCTI_URL | `string` | ✅ | Format: [`uri`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) |  | The base URL of the OpenCTI instance. |
+| OPENCTI_TOKEN | `string` | ✅ | Format: [`password`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) |  | The API token to connect to OpenCTI. |
+| RST_THREAT_LIBRARY_API_KEY | `string` | ✅ | Format: [`password`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) |  | RST Cloud Threat Library API key. |
+| CONNECTOR_NAME | `string` |  | string | `"RST Threat Library"` | The name of the connector. |
+| CONNECTOR_SCOPE | `array` |  | string | `["intrusion-set", "malware", "tool", "campaign"]` | The scope of the connector, e.g. the type of entities it imports. |
+| CONNECTOR_LOG_LEVEL | `string` |  | `debug` `info` `warn` `warning` `error` | `"error"` | The minimum level of logs to display. |
+| CONNECTOR_TYPE | `const` |  | `EXTERNAL_IMPORT` | `"EXTERNAL_IMPORT"` |  |
+| CONNECTOR_DURATION_PERIOD | `string` |  | Format: [`duration`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) | `"PT1H"` | Time to wait between two runs of the connector, as an ISO 8601 duration (e.g. `PT1H` for one hour). |
+| CONNECTOR_TLP_LEVEL | `string` |  | `clear` `white` `green` `amber` `amber+strict` `red` | `"clear"` | TLP marking applied to every object imported by this connector. |
+| RST_THREAT_LIBRARY_BASE_URL | `string` |  | Format: [`uri`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) | `"https://api.rstcloud.net/v1"` | RST Cloud API base URL. |
+| RST_THREAT_LIBRARY_AUTH_HEADER | `string` |  | string | `"x-api-key"` | Name of the HTTP header used to send the API key. |
+| RST_THREAT_LIBRARY_OBJECT_TYPES | `array` |  | string | `["intrusion-sets", "malware", "tools", "campaigns"]` | Threat object types to import. Allowed values: intrusion-sets, malware, tools, campaigns. |
+| RST_THREAT_LIBRARY_IMPORT_SINCE | `string` |  | [`^(?:(?!0000\|0001\|9999)(?:\d{4}-(?:0[13578]\|1[02])-(?:0[1-9]\|[12]\d\|3[01])\|\d{4}-(?:0[469]\|11)-(?:0[1-9]\|[12]\d\|30)\|\d{4}-02-(?:0[1-9]\|1\d\|2[0-8])\|(?:\d\d(?:0[48]\|[2468][048]\|[13579][26])\|(?:[02468][048]\|[13579][26])00)-02-29)(?:[T ](?:[01]\d\|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z\|[+-](?:[01]\d\|2[0-3])(?::?[0-5]\d)?)?)?\|P(?!$)(?:\d{1,3}Y)?(?:\d{1,3}M)?(?:\d{1,3}W)?(?:\d{1,4}D)?(?:T(?=\d)(?:\d{1,4}H)?(?:\d{1,4}M)?(?:\d{1,4}(?:\.\d+)?S)?)?)$`](https://regex101.com/?regex=%5E%28%3F%3A%28%3F%210000%7C0001%7C9999%29%28%3F%3A%5Cd%7B4%7D-%28%3F%3A0%5B13578%5D%7C1%5B02%5D%29-%28%3F%3A0%5B1-9%5D%7C%5B12%5D%5Cd%7C3%5B01%5D%29%7C%5Cd%7B4%7D-%28%3F%3A0%5B469%5D%7C11%29-%28%3F%3A0%5B1-9%5D%7C%5B12%5D%5Cd%7C30%29%7C%5Cd%7B4%7D-02-%28%3F%3A0%5B1-9%5D%7C1%5Cd%7C2%5B0-8%5D%29%7C%28%3F%3A%5Cd%5Cd%28%3F%3A0%5B48%5D%7C%5B2468%5D%5B048%5D%7C%5B13579%5D%5B26%5D%29%7C%28%3F%3A%5B02468%5D%5B048%5D%7C%5B13579%5D%5B26%5D%2900%29-02-29%29%28%3F%3A%5BT+%5D%28%3F%3A%5B01%5D%5Cd%7C2%5B0-3%5D%29%3A%5B0-5%5D%5Cd%28%3F%3A%3A%5B0-5%5D%5Cd%28%3F%3A%5C.%5Cd%2B%29%3F%29%3F%28%3F%3AZ%7C%5B%2B-%5D%28%3F%3A%5B01%5D%5Cd%7C2%5B0-3%5D%29%28%3F%3A%3A%3F%5B0-5%5D%5Cd%29%3F%29%3F%29%3F%7CP%28%3F%21%24%29%28%3F%3A%5Cd%7B1%2C3%7DY%29%3F%28%3F%3A%5Cd%7B1%2C3%7DM%29%3F%28%3F%3A%5Cd%7B1%2C3%7DW%29%3F%28%3F%3A%5Cd%7B1%2C4%7DD%29%3F%28%3F%3AT%28%3F%3D%5Cd%29%28%3F%3A%5Cd%7B1%2C4%7DH%29%3F%28%3F%3A%5Cd%7B1%2C4%7DM%29%3F%28%3F%3A%5Cd%7B1%2C4%7D%28%3F%3A%5C.%5Cd%2B%29%3FS%29%3F%29%3F%29%24) | `"P30D"` | The start date (ISO 8601 format) for importing data. Can be either absolute e.g., a given date like '2023-01-01T00:00:00Z' or relative e.g., a given period of time like 'P30D' (meaning '30 days ago'). Used on the first run of each object type only; later runs resume from the connector state. When empty, the whole catalogue is imported. |
+| RST_THREAT_LIBRARY_PAGE_SIZE | `integer` |  | `0 < x <= 1000` | `100` | Number of objects asked per API request. It is also the maximum size of a bundle. |
+| RST_THREAT_LIBRARY_TIMEOUT | `integer` |  | `0 < x ` | `120` | Timeout of one API request, in seconds. |
+| RST_THREAT_LIBRARY_RETRY | `integer` |  | `0 <= x ` | `3` | Number of retries of an API request on a temporary error (HTTP 408, 429 and 5xx). |
+| RST_THREAT_LIBRARY_SSL_VERIFY | `boolean` |  | boolean | `true` | Verify the TLS certificate of the API. |
+| RST_THREAT_LIBRARY_PROXY | `string` |  | string | `null` | Optional HTTP proxy URL used for the API requests. |
