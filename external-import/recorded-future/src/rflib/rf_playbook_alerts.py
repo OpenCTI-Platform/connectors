@@ -7,8 +7,16 @@ import requests
 import stix2
 from pycti import StixCoreRelationship
 
-from .constants import SUPPORTED_PLAYBOOK_ALERT_CATEGORIES, TLP_MAP
+from .constants import (
+    PLAYBOOK_ALERT_PRIORITIES,
+    SUPPORTED_PLAYBOOK_ALERT_CATEGORIES,
+    TLP_MAP,
+)
 from .utils import make_markdown_table
+
+
+class OpenCTILookupError(Exception):
+    """The OpenCTI lookup of an existing Incident failed (temporary)."""
 
 
 class RecordedFuturePlaybookAlertConnector(threading.Thread):
@@ -147,7 +155,10 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
                             str("Dismissed : ")
                             + playbook_alert["data"]["playbook_alert_id"]
                         )
-                except requests.exceptions.RequestException as err:
+                except (
+                    requests.exceptions.RequestException,
+                    OpenCTILookupError,
+                ) as err:
                     # Temporary failure (network, 429, 5xx): retry the whole window
                     failed += 1
                     self.helper.connector_logger.warning(
@@ -181,6 +192,18 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
     def debug(self, text):
         if self.debug_var:
             self.helper.connector_logger.error(text)
+
+    def _is_new_below_threshold(self, playbook_alert, incident_id, category):
+        """An updated alert below the threshold only updates an existing Incident."""
+        priority = playbook_alert["data"]["panel_status"]["priority"]
+        threshold = self.playbook_alert_priority_threshold[category]
+        if priority in PLAYBOOK_ALERT_PRIORITIES[threshold]:
+            return False
+        try:
+            existing = self.helper.api.incident.read(id=incident_id)
+        except Exception as err:
+            raise OpenCTILookupError(str(err)) from err
+        return existing is None
 
     def update_state(self, playbook_type, timestamp):
         current_state = self.helper.get_state() or {}
@@ -330,6 +353,10 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
             external_references=[stix_external_ref],
             created_by_ref=self.author["id"],
         )
+        if self._is_new_below_threshold(
+            playbook_alert, stix_incident["id"], "cyber_vulnerability"
+        ):
+            return
         bundle_objects.append(stix_incident)
 
         stix_vulnerability = stix2.Vulnerability(
@@ -399,6 +426,10 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
             external_references=[stix_external_ref],
             created_by_ref=self.author["id"],
         )
+        if self._is_new_below_threshold(
+            playbook_alert, stix_incident["id"], "code_repo_leakage"
+        ):
+            return
         bundle_objects.append(stix_incident)
 
         summary_content = ""
@@ -534,6 +565,10 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
             labels=["Identity Novel Exposures"],
             created_by_ref=self.author["id"],
         )
+        if self._is_new_below_threshold(
+            playbook_alert, stix_incident["id"], "identity_novel_exposures"
+        ):
+            return
         bundle_objects.append(stix_incident)
         summary_content = ""
         summary_content = (
@@ -750,6 +785,10 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
             labels=["Domain Abuse"],
             created_by_ref=self.author["id"],
         )
+        if self._is_new_below_threshold(
+            playbook_alert, stix_incident["id"], "domain_abuse"
+        ):
+            return
         bundle_objects.append(stix_incident)
         stix_url = stix2.DomainName(
             value=playbook_alert["data"]["panel_status"]["entity_name"],

@@ -76,3 +76,11 @@ SUPPORTED_PLAYBOOK_ALERT_CATEGORIES = [
     "code_repo_leakage",
     "cyber_vulnerability",
 ]
+
+
+# Priorities imported for each playbook alert priority threshold
+PLAYBOOK_ALERT_PRIORITIES = {
+    "High": ["High"],
+    "Moderate": ["High", "Moderate"],
+    "Informational": ["High", "Moderate", "Informational"],
+}

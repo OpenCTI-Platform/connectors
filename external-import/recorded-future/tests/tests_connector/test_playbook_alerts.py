@@ -164,3 +164,58 @@ def test_run_skips_alert_failing_permanently():
 )
 def test_is_transient_error(error, transient):
     assert RecordedFutureApiClient._is_transient_error(error) is transient
+
+
+def _alert(priority):
+    return {"data": {"panel_status": {"priority": priority}}}
+
+
+# Scenario: an alert within the threshold never triggers an OpenCTI lookup
+def test_alert_within_threshold_is_not_looked_up():
+    connector = _build_connector({})
+    connector.playbook_alert_priority_threshold = {"domain_abuse": "Moderate"}
+
+    assert not connector._is_new_below_threshold(_alert("High"), "id", "domain_abuse")
+    connector.helper.api.incident.read.assert_not_called()
+
+
+# Scenario: an alert below the threshold is skipped only if its Incident is unknown
+@pytest.mark.parametrize("existing, skipped", [(None, True), ({"id": "x"}, False)])
+def test_alert_below_threshold_is_skipped_only_when_new(existing, skipped):
+    connector = _build_connector({})
+    connector.playbook_alert_priority_threshold = {"domain_abuse": "High"}
+    connector.helper.api.incident.read.return_value = existing
+
+    result = connector._is_new_below_threshold(
+        _alert("Informational"), "incident--1", "domain_abuse"
+    )
+
+    assert result is skipped
+    connector.helper.api.incident.read.assert_called_once_with(id="incident--1")
+
+
+# Scenario: a failing lookup is treated as temporary so the checkpoint is kept
+def test_lookup_failure_keeps_checkpoint():
+    connector = _build_connector({})
+    connector.playbook_alert_priority_threshold = {"domain_abuse": "High"}
+    connector.helper.api.incident.read.side_effect = RuntimeError("platform down")
+    summary = MagicMock(title="t", playbook_alert_id="a1", category="domain_abuse")
+    api = connector.api_recorded_future
+    api.get_playbook_id.side_effect = lambda **_: setattr(
+        api, "playbook_alerts_summaries", [summary]
+    )
+    api.get_complete_playbook_alert.return_value = {
+        "data": {
+            "panel_status": {"status": "New", "priority": "Informational"},
+            "playbook_alert_id": "a1",
+        }
+    }
+
+    with patch.object(
+        RecordedFuturePlaybookAlertConnector,
+        "create_incident_from_playbook_alert_domain_abuse",
+        lambda self, alert: self._is_new_below_threshold(alert, "i", "domain_abuse"),
+    ):
+        connector.run()
+
+    connector.helper.set_state.assert_not_called()

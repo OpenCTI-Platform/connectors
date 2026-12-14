@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 import requests
 from pycti import OpenCTIConnectorHelper
 
-from .constants import SUPPORTED_PLAYBOOK_ALERT_CATEGORIES
+from .constants import PLAYBOOK_ALERT_PRIORITIES, SUPPORTED_PLAYBOOK_ALERT_CATEGORIES
 
 
 class RecordedFutureApiError(Exception):
@@ -272,16 +272,11 @@ class RecordedFutureApiClient:
 
         Raises on any API failure so the caller keeps its checkpoint.
         """
-        priority_matrix = {
-            "High": ["High"],
-            "Moderate": ["High", "Moderate"],
-            "Informational": ["High", "Moderate", "Informational"],
-        }
         summaries = {}
         # The updated pass has no priority filter: an alert downgraded below the
         # threshold must still reach OpenCTI to update its Incident.
         for created_or_updated, order_by, priorities in [
-            ("created", "created", priority_matrix[priority_threshold]),
+            ("created", "created", PLAYBOOK_ALERT_PRIORITIES[priority_threshold]),
             ("updated", "modified", None),
         ]:
             from_api = 0
