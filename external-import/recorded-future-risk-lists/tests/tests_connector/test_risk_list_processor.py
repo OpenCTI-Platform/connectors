@@ -1,13 +1,19 @@
 import json
-from datetime import UTC, datetime
-from unittest.mock import MagicMock
+from datetime import datetime, timezone
+from unittest.mock import MagicMock, patch
 
 import pycti
 import pytest
 from connector import ConnectorState, RiskListProcessor
 from connector import risk_list_processor as module
 from connector.settings import RelatedEntityType, RiskList
-from connectors_sdk import ApiForbiddenError, ApiNotFoundError, ApiServerError
+from connectors_sdk import (
+    ApiForbiddenError,
+    ApiNotFoundError,
+    ApiServerError,
+    BaseDataProcessor,
+    ErrorStore,
+)
 
 
 def _processor(settings, risk_list=RiskList.IP, state=None):
@@ -105,7 +111,7 @@ def test_every_row_of_a_changed_file_is_imported_whatever_its_last_seen(
 
 def test_last_run_does_not_filter_rows(connector_settings):
     """`last_run` is the end of the previous run: rows seen during it count."""
-    state = ConnectorState(last_run=datetime(2026, 12, 1, tzinfo=UTC))
+    state = ConnectorState(last_run=datetime(2026, 12, 1, tzinfo=timezone.utc))
     processor = _processor(connector_settings, state=state)
 
     assert _objects(processor, [_ioc_row()]) != []
@@ -404,3 +410,61 @@ def test_risk_list_label_is_added_to_the_risk_rule_labels(connector_settings):
         "Historical Botnet",
         "risk-list:ip",
     }
+
+
+def _recorded():
+    return [(e.code, str(e)) for e in ErrorStore().get_errors()]
+
+
+def test_unreadable_risk_list_is_reported_with_its_standard_code(connector_settings):
+    processor = _processor(connector_settings)
+    processor.client.get_etag.side_effect = ApiNotFoundError("Not found")
+
+    list(processor.collect())
+
+    assert _recorded() == [("api.not_found", "Not found")]
+
+
+def test_risk_list_outside_the_subscription_is_not_reported(connector_settings):
+    processor = _processor(connector_settings, RiskList.VULNERABILITY)
+    processor.client.get_etag.side_effect = ApiForbiddenError("Forbidden")
+
+    list(processor.collect())
+
+    assert _recorded() == []
+
+
+def test_failed_download_is_reported_with_its_standard_code(connector_settings):
+    processor = _processor(connector_settings)
+    processor._etag = '"v2"'
+
+    def rows():
+        yield _ioc_row()
+        raise ApiServerError("Server error")
+
+    _objects(processor, rows())
+
+    assert _recorded() == [("api.server", "Server error")]
+
+
+def test_rows_that_fail_are_reported_once_per_list(connector_settings):
+    processor = _processor(connector_settings)
+
+    _objects(
+        processor,
+        [_ioc_row(name="not-an-ip"), _ioc_row(name="also-not-an-ip")],
+    )
+
+    assert _recorded() == [
+        ("data.conversion", "2 rows of the ip risk list could not be converted")
+    ]
+
+
+def test_unexpected_failure_is_reported_and_propagates(connector_settings):
+    processor = _processor(connector_settings)
+
+    with patch.object(BaseDataProcessor, "process", side_effect=KeyError("Name")):
+        with pytest.raises(KeyError):
+            processor.process()
+
+    assert _recorded() == [("other.unknown", "[KeyError] 'Name'")]

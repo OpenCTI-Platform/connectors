@@ -7,14 +7,13 @@ from collections import Counter
 from collections.abc import Generator, Iterable
 from datetime import datetime
 
-from connector.settings import (
-    UNSUPPORTED_RELATED_ENTITY_TYPES,
-    ConnectorSettings,
-    RelatedEntityType,
-    RiskList,
+from connectors_sdk import (
+    ApiClientError,
+    ApiForbiddenError,
+    BaseDataProcessor,
+    DataConversionError,
+    ErrorStore,
 )
-from connector.state import ConnectorState
-from connectors_sdk import ApiClientError, ApiForbiddenError, BaseDataProcessor
 from connectors_sdk.models import (
     URL,
     AttackPattern,
@@ -32,6 +31,15 @@ from connectors_sdk.models import (
     Vulnerability,
 )
 from recorded_future_client import FusionClient
+
+from connector.errors import to_connector_error
+from connector.settings import (
+    UNSUPPORTED_RELATED_ENTITY_TYPES,
+    ConnectorSettings,
+    RelatedEntityType,
+    RiskList,
+)
+from connector.state import ConnectorState
 
 # Fusion files Recorded Future builds for OpenCTI, the ones the legacy
 # recorded-future connector reads through /v2/fusion/files
@@ -91,6 +99,16 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
     def _etag_field(self) -> str:
         return f"{self.risk_list}_etag"
 
+    def process(self) -> None:
+        """Run the pipeline, recording an unexpected failure before it propagates."""
+        try:
+            super().process()
+        except Exception as err:
+            # The connector swallows it to keep the schedule running, and reports
+            # the recorded errors to OpenCTI
+            ErrorStore().record_error(to_connector_error(err))
+            raise
+
     def collect(self) -> Iterable[dict[str, str]]:
         """Return the rows of the risk list, or none when it did not change."""
         path = FUSION_PATHS[self.risk_list]
@@ -102,12 +120,14 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
             ):
                 raise ApiForbiddenError("No access to the Vulnerability module")
             self._etag = self.client.get_etag(path)
+
         except ApiForbiddenError:
             self.logger.warning(
                 "Risk list not included in the subscription, skipping it",
                 meta={"risk_list": self.risk_list},
             )
             return []
+
         except (ApiClientError, OSError) as err:
             # Skips only this list: raising would also discard the checkpoints
             # of the lists already imported in this run
@@ -115,13 +135,16 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
                 "Could not read the risk list, skipping it until the next run",
                 meta={"risk_list": self.risk_list, "error": str(err)},
             )
+            ErrorStore().record_error(to_connector_error(err))
             return []
+
         if self._etag and self._etag == getattr(self.state, self._etag_field):
             self.logger.info(
                 "Risk list unchanged since the last run, skipping it",
                 meta={"risk_list": self.risk_list, "etag": self._etag},
             )
             return []
+
         return self.client.iter_csv_rows(path)
 
     def transform(
@@ -152,6 +175,7 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
                         },
                     )
                     continue
+
                 if row_objects:
                     stats["imported"] += 1
                 # Deduplicates the entities shared by many rows (malware, TTPs...)
@@ -159,20 +183,33 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
                 if len(objects) >= MAX_BUNDLE_OBJECTS:
                     yield [self.author, self.tlp_marking, *objects.values()]
                     objects = {}
+
         except (ApiClientError, OSError, csv.Error) as err:
             complete = False
             self.logger.warning(
                 "Risk list download failed, it will be read again on the next run",
                 meta={"risk_list": self.risk_list, "error": str(err)},
             )
+            ErrorStore().record_error(to_connector_error(err))
+
         if objects:
             yield [self.author, self.tlp_marking, *objects.values()]
-        if complete:
+
+        if stats["failed"]:
+            # One error per list: the rows are listed in the warnings above
+            ErrorStore().record_error(
+                DataConversionError(
+                    f"{stats['failed']} rows of the {self.risk_list} risk list "
+                    "could not be converted"
+                )
+            )
+
+        if complete and self._etag is not None:
             # Rows that failed are not retried: conversion is deterministic, so
             # reading the same file again would fail on the same rows
             # collect() leaves no ETag when it skipped the list: keep the saved one
-            if self._etag is not None:
-                setattr(self.state, self._etag_field, self._etag)
+            setattr(self.state, self._etag_field, self._etag)
+
         self.logger.info(
             "Risk list processed", meta={"risk_list": self.risk_list, **stats}
         )
@@ -183,6 +220,7 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
         """Convert one row, or return no object when it is filtered out."""
         config = self.settings.recorded_future_risk_lists
         risk_score = _parse_score(row.get("Risk"))
+
         # A missing score counts as 0 against the threshold, as in the legacy connector
         if (
             config.risk_list_threshold is not None
@@ -212,6 +250,7 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
                 author=self.author,
                 markings=[self.tlp_marking],
             )
+
             return [
                 vulnerability,
                 *related,
@@ -242,6 +281,7 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
             author=self.author,
             markings=[self.tlp_marking],
         )
+
         return [
             indicator,
             observable,
@@ -292,6 +332,7 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
                     f"[ipv6-addr:value = '{value}']",
                     "IPv6-Addr",
                 )
+
             case RiskList.DOMAIN:
                 return (
                     DomainName(
@@ -303,6 +344,7 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
                     f"[domain-name:value = '{value}']",
                     "Domain-Name",
                 )
+
             case RiskList.URL:
                 escaped = value.replace("\\", "\\\\").replace("'", "\\'")
                 return (
@@ -315,6 +357,7 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
                     f"[url:value = '{escaped}']",
                     "Url",
                 )
+
             case RiskList.HASH:
                 algorithm = HASH_ALGORITHMS.get(len(value))
                 if algorithm is None:
@@ -332,6 +375,7 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
                     f"[file:hashes.{key} = '{value}']",
                     "StixFile",
                 )
+
         raise ValueError(f"No observable for risk list {self.risk_list}")
 
     def _triggered_rules(self, row: dict[str, str]) -> list[Rule]:
@@ -405,12 +449,14 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
                                     author=self.author,
                                     markings=[self.tlp_marking],
                                 )
+
                             case RelatedEntityType.THREAT_ACTOR:
                                 yield ThreatActorGroup(
                                     name=name,
                                     author=self.author,
                                     markings=[self.tlp_marking],
                                 )
+
                             case RelatedEntityType.MITRE_ATTACK_IDENTIFIER:
                                 yield AttackPattern(
                                     name=name,

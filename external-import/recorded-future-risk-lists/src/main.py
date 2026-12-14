@@ -2,13 +2,17 @@
 
 import traceback
 
-from connector import ConnectorSettings, ConnectorState, RiskListProcessor
-from connectors_sdk import ExternalImportConnector
+from connector import (
+    ConnectorSettings,
+    ConnectorState,
+    RiskListProcessor,
+    RiskListsConnector,
+)
 
 if __name__ == "__main__":
     try:
         settings = ConnectorSettings()
-        connector = ExternalImportConnector(
+        connector = RiskListsConnector(
             settings=settings,
             state=ConnectorState(),
             # One processor, so one OpenCTI work, per risk list
