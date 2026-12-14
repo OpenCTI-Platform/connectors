@@ -111,3 +111,28 @@ def test_upstream_filter_stays_unset(monkeypatch):
     config = ConfigConnector()
 
     assert config.get_collection_settings("compromised_account_group", "unique") is None
+
+
+def test_global_setting_still_applies_when_collection_is_unset(monkeypatch):
+    """An unset collection option falls back to the global extra setting."""
+    monkeypatch.setenv("TI_API_EXTRA_SETTINGS_INCLUDE_NATION_STATE_LABEL", "false")
+    config = ConfigConnector()
+
+    assert config.get_setting_bool("apt/threat", "include_nation_state_label") is False
+
+
+def test_explicit_collection_setting_wins_over_global(monkeypatch):
+    monkeypatch.setenv("TI_API_EXTRA_SETTINGS_INCLUDE_NATION_STATE_LABEL", "false")
+    monkeypatch.setenv(
+        "TI_API_COLLECTIONS_APT_THREAT_INCLUDE_NATION_STATE_LABEL", "true"
+    )
+    config = ConfigConnector()
+
+    assert config.get_setting_bool("apt/threat", "include_nation_state_label") is True
+
+
+def test_unset_collection_option_reads_as_unset():
+    """Direct readers (``get_collection_settings``) keep seeing ``None``."""
+    config = ConfigConnector()
+
+    assert config.get_collection_settings("osi_public_leak", "full_data") is None

@@ -565,6 +565,14 @@ COLLECTION_BOOL_DEFAULTS: dict[str, bool] = {
     "targeted_entities_as_sdo": True,
 }
 
+# Flat ``ti_api`` field names of the options above, per collection.
+_COLLECTION_BOOL_FIELDS = frozenset(
+    f"collections_{env_slug}_{key}"
+    for env_slug, extra_keys in _COLLECTION_EXTRA_KEYS.items()
+    for key in extra_keys.split()
+    if key in COLLECTION_BOOL_DEFAULTS
+)
+
 
 def _flat_ti_api_fields() -> dict[str, Any]:
     """Build the flat ``ti_api`` field definitions from the field catalogues.
@@ -828,10 +836,18 @@ class ConfigConnector:
         that no declared field owns (retired collection, typo, or a real but
         undocumented key) is still applied - as an unvalidated raw value - and
         can be reported by ``_warn_unknown_collection_keys``.
+
+        A per-collection on/off option that was not set explicitly is exposed
+        as ``None``, not as its schema default: ``get_setting`` then falls
+        back to the global ``extra_settings`` value before the call-site
+        default (collection -> global -> default).
         """
+        explicit = ti_api.model_fields_set
         for name, value in ti_api:
             if isinstance(value, SecretStr):
                 value = value.get_secret_value()
+            if name in _COLLECTION_BOOL_FIELDS and name not in explicit:
+                value = None
             setattr(self, f"ti_api_{name}", value)
 
     def _warn_unknown_collection_keys(self) -> None:
