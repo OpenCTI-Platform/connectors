@@ -14,9 +14,6 @@ The Sekoia.io Intel connector streams OpenCTI indicators to Sekoia.io IOC collec
   - [Installation](#installation)
     - [Requirements](#requirements)
   - [Configuration variables](#configuration-variables)
-    - [OpenCTI environment variables](#opencti-environment-variables)
-    - [Base connector environment variables](#base-connector-environment-variables)
-    - [Connector extra parameters environment variables](#connector-extra-parameters-environment-variables)
   - [Deployment](#deployment)
     - [Docker Deployment](#docker-deployment)
     - [Manual Deployment](#manual-deployment)
@@ -49,33 +46,7 @@ Key features:
 
 There are a number of configuration options, which are set either in `docker-compose.yml` (for Docker) or in `config.yml` (for manual deployment).
 
-### OpenCTI environment variables
-
-| Parameter     | config.yml | Docker environment variable | Mandatory | Description                                          |
-|---------------|------------|-----------------------------|-----------|------------------------------------------------------|
-| OpenCTI URL   | url        | `OPENCTI_URL`               | Yes       | The URL of the OpenCTI platform.                     |
-| OpenCTI Token | token      | `OPENCTI_TOKEN`             | Yes       | The default admin token set in the OpenCTI platform. |
-
-### Base connector environment variables
-
-| Parameter                      | config.yml                | Docker environment variable             | Default | Mandatory | Description                                                                    |
-|--------------------------------|---------------------------|-----------------------------------------|---------|-----------|--------------------------------------------------------------------------------|
-| Connector ID                   | id                        | `CONNECTOR_ID`                          |         | Yes       | A unique `UUIDv4` identifier for this connector instance.                      |
-| Connector Type                 | type                      | `CONNECTOR_TYPE`                        | STREAM  | Yes       | Should always be set to `STREAM` for this connector.                           |
-| Connector Name                 | name                      | `CONNECTOR_NAME`                        |         | Yes       | Name of the connector.                                                         |
-| Connector Scope                | scope                     | `CONNECTOR_SCOPE`                       |         | Yes       | The scope of the connector.                                                    |
-| Live Stream ID                 | live_stream_id            | `CONNECTOR_LIVE_STREAM_ID`              |         | Yes       | The Live Stream ID of the stream created in the OpenCTI interface.             |
-| Live Stream Listen Delete      | live_stream_listen_delete | `CONNECTOR_LIVE_STREAM_LISTEN_DELETE`   | true    | Yes       | Listen to delete events.                                                       |
-| Live Stream No Dependencies    | live_stream_no_dependencies| `CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES`| true    | Yes       | Set to `true` unless synchronizing between OpenCTI platforms.                  |
-| Log Level                      | log_level                 | `CONNECTOR_LOG_LEVEL`                   | info    | No        | Determines the verbosity of the logs.                                          |
-
-### Connector extra parameters environment variables
-
-| Parameter            | config.yml                   | Docker environment variable        | Default | Mandatory | Description                                                |
-|----------------------|------------------------------|------------------------------------|---------|-----------|------------------------------------------------------------|
-| Sekoia URL           | sekoia_intel.url             | `SEKOIA_INTEL_URL`                 |         | Yes       | Sekoia.io API URL.                                         |
-| Sekoia API Key       | sekoia_intel.apikey          | `SEKOIA_INTEL_APIKEY`              |         | Yes       | Sekoia.io API key.                                         |
-| IOC Collection UUID  | sekoia_intel.ioc_collection_uuid | `SEKOIA_INTEL_IOC_COLLECTION_UUID` |     | Yes       | UUID of the Sekoia.io IOC collection.                      |
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
 ## Deployment
 
@@ -98,14 +69,13 @@ Configure the connector in `docker-compose.yml`:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
       - CONNECTOR_ID=ChangeMe
-      - CONNECTOR_TYPE=STREAM
-      - CONNECTOR_NAME=Sekoia Intel
-      - CONNECTOR_SCOPE=sekoia
-      - CONNECTOR_LOG_LEVEL=info
-      - CONNECTOR_LIVE_STREAM_ID=ChangeMe
-      - CONNECTOR_LIVE_STREAM_LISTEN_DELETE=true
-      - CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES=true
-      - SEKOIA_INTEL_URL=https://api.sekoia.io
+      #- CONNECTOR_NAME=Sekoia.io Intel Stream
+      #- CONNECTOR_SCOPE=indicator
+      #- CONNECTOR_LOG_LEVEL=error
+      - CONNECTOR_LIVE_STREAM_ID=ChangeMe # ID of the live stream created in the OpenCTI UI
+      #- CONNECTOR_LIVE_STREAM_LISTEN_DELETE=true
+      #- CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES=true
+      - SEKOIA_INTEL_URL=ChangeMe
       - SEKOIA_INTEL_APIKEY=ChangeMe
       - SEKOIA_INTEL_IOC_COLLECTION_UUID=ChangeMe
     restart: always
@@ -119,7 +89,7 @@ docker compose up -d
 
 ### Manual Deployment
 
-1. Create `config.yml` based on `config.yml.sample`.
+1. Create `src/config.yml` based on `src/config.yml.sample`, or set the same variables as in `docker-compose.yml` in the environment.
 
 2. Install dependencies:
 

@@ -327,7 +327,7 @@ class TestUrlRefusals:
         """pycti's real check_max_tlp, given one TLP name per marking (#7955)."""
         c = _url_connector()
         c.helper.check_max_tlp = OpenCTIConnectorHelper.check_max_tlp
-        c.max_tlp = "TLP:AMBER"
+        c.config.connector.max_tlp = "amber"
         opencti = _opencti_url()
         opencti["objectMarking"] = [
             {"definition_type": m.split(":")[0], "definition": m} for m in markings
@@ -350,7 +350,7 @@ class TestUrlRefusals:
         """An empty stix_objects list must not bypass the TLP limit (#8351)."""
         c = _url_connector()
         c.helper.check_max_tlp = OpenCTIConnectorHelper.check_max_tlp
-        c.max_tlp = "TLP:AMBER"
+        c.config.connector.max_tlp = "amber"
         opencti = _opencti_url()
         opencti["objectMarking"] = [{"definition_type": "TLP", "definition": tlp}]
         with patch("connector.polyswarm_connector.time.sleep"):
@@ -377,7 +377,7 @@ class TestUrlRefusals:
         """The entity's own TLP marking is read in any case."""
         c = _url_connector()
         c.helper.check_max_tlp = OpenCTIConnectorHelper.check_max_tlp
-        c.max_tlp = "TLP:AMBER"
+        c.config.connector.max_tlp = "amber"
         opencti = _opencti_url()
         opencti["objectMarking"] = [marking]
         with patch("connector.polyswarm_connector.time.sleep"):
@@ -394,7 +394,7 @@ class TestUrlRefusals:
         """A TLP marking only present in the bundle is still enforced."""
         c = _url_connector()
         c.helper.check_max_tlp = OpenCTIConnectorHelper.check_max_tlp
-        c.max_tlp = "TLP:AMBER"
+        c.config.connector.max_tlp = "amber"
         marking = {
             "type": "marking-definition",
             "id": "marking-definition--00000000-0000-4000-8000-000000000001",
@@ -445,7 +445,7 @@ class TestUrlRefusals:
         """TLP is read from x_opencti_definition, name or definition.tlp."""
         c = _url_connector()
         c.helper.check_max_tlp = OpenCTIConnectorHelper.check_max_tlp
-        c.max_tlp = "TLP:AMBER"
+        c.config.connector.max_tlp = "amber"
         marking = dict(
             marking,
             type="marking-definition",
@@ -476,7 +476,7 @@ class TestUrlRefusals:
         """A well-known TLP id is enforced even when its object is absent."""
         c = _url_connector()
         c.helper.check_max_tlp = OpenCTIConnectorHelper.check_max_tlp
-        c.max_tlp = "TLP:AMBER"
+        c.config.connector.max_tlp = "amber"
         entity = _url_entity()
         entity["object_marking_refs"] = [MarkingDefinition.generate_id("TLP", tlp)]
         with patch("connector.polyswarm_connector.time.sleep"):
@@ -493,7 +493,7 @@ class TestUrlRefusals:
         """A bundled object reusing the TLP:RED id cannot relabel it."""
         c = _url_connector()
         c.helper.check_max_tlp = OpenCTIConnectorHelper.check_max_tlp
-        c.max_tlp = "TLP:AMBER"
+        c.config.connector.max_tlp = "amber"
         marking = {
             "type": "marking-definition",
             "id": MarkingDefinition.generate_id("TLP", "TLP:RED"),
@@ -511,7 +511,7 @@ class TestUrlRefusals:
         """The STIX entity's own refs count even when the OpenCTI ids differ."""
         c = _url_connector()
         c.helper.check_max_tlp = OpenCTIConnectorHelper.check_max_tlp
-        c.max_tlp = "TLP:AMBER"
+        c.config.connector.max_tlp = "amber"
         marking = {
             "type": "marking-definition",
             "id": "marking-definition--00000000-0000-4000-8000-000000000003",

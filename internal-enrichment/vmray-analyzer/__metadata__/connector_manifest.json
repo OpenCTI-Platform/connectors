@@ -20,6 +20,7 @@
   "subscription_link": "https://www.vmray.com/vmray-analyzer/",
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/vmray-analyzer",
   "manager_supported": false,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-vmray-analyzer",
   "container_type": "INTERNAL_ENRICHMENT"

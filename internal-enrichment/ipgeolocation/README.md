@@ -35,42 +35,12 @@ For each observable, the connector makes one request to the IPGeolocation.io [IP
 
 ## Configuration variables
 
-Configuration comes from environment variables or from `config.yml` (see `config.yml.sample`).
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-### OpenCTI environment variables
+_The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
+For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
 
-| Parameter     | config.yml      | Docker environment variable | Mandatory | Description                                          |
-|---------------|-----------------|-----------------------------|-----------|------------------------------------------------------|
-| OpenCTI URL   | `opencti.url`   | `OPENCTI_URL`               | Yes       | The URL of the OpenCTI platform.                     |
-| OpenCTI Token | `opencti.token` | `OPENCTI_TOKEN`             | Yes       | The default admin token set in the OpenCTI platform. |
-
-### Base connector environment variables
-
-| Parameter       | config.yml            | Docker environment variable | Default               | Mandatory | Description                                                                 |
-|-----------------|-----------------------|-----------------------------|-----------------------|-----------|-----------------------------------------------------------------------------|
-| Connector ID    | `connector.id`        | `CONNECTOR_ID`              |                       | Yes       | A unique `UUIDv4` identifier for this connector instance.                   |
-| Connector Name  | `connector.name`      | `CONNECTOR_NAME`            | `IPGeolocation.io`    | No        | Name of the connector.                                                      |
-| Connector Scope | `connector.scope`     | `CONNECTOR_SCOPE`           | `IPv4-Addr,IPv6-Addr` | No        | The observable types the connector enriches.                                |
-| Log Level       | `connector.log_level` | `CONNECTOR_LOG_LEVEL`       | `error`               | No        | `debug`, `info`, `warn` or `error`.                                         |
-| Auto            | `connector.auto`      | `CONNECTOR_AUTO`            | `false`               | No        | Enrich new observables automatically. Every lookup spends API credits.      |
-
-### Connector extra parameters environment variables
-
-| Parameter            | config.yml                           | Docker environment variable            | Default                         | Mandatory | Description                                                                                       |
-|----------------------|--------------------------------------|----------------------------------------|---------------------------------|-----------|---------------------------------------------------------------------------------------------------|
-| API key              | `ipgeolocation.api_key`              | `IPGEOLOCATION_API_KEY`                |                                 | Yes       | IPGeolocation.io API key.                                                                         |
-| API base URL         | `ipgeolocation.api_base_url`         | `IPGEOLOCATION_API_BASE_URL`           | `https://api.ipgeolocation.io`  | No        | IPGeolocation.io API base URL.                                                                    |
-| Timeout              | `ipgeolocation.timeout`              | `IPGEOLOCATION_TIMEOUT`                | `30`                            | No        | HTTP request timeout in seconds.                                                                  |
-| Include security     | `ipgeolocation.include_security`     | `IPGEOLOCATION_INCLUDE_SECURITY`       | `true`                          | No        | Request the threat score and VPN, proxy, Tor, relay, bot, spam and attacker flags (paid plans, 2 extra credits). |
-| Include abuse        | `ipgeolocation.include_abuse`        | `IPGEOLOCATION_INCLUDE_ABUSE`          | `true`                          | No        | Request the abuse contact (paid plans, 1 extra credit).                                           |
-| Include hostname     | `ipgeolocation.include_hostname`     | `IPGEOLOCATION_INCLUDE_HOSTNAME`       | `true`                          | No        | Request the hostname (paid plans, no extra credit).                                               |
-| Max TLP level        | `ipgeolocation.max_tlp_level`        | `IPGEOLOCATION_MAX_TLP_LEVEL`          | `amber+strict`                  | No        | Highest TLP of the observables sent to IPGeolocation.io: `clear`, `white`, `green`, `amber`, `amber+strict` or `red`. |
-| TLP level            | `ipgeolocation.tlp_level`            | `IPGEOLOCATION_TLP_LEVEL`              | `clear`                         | No        | TLP marking of the objects the connector creates.                                                 |
-| Create labels        | `ipgeolocation.create_labels`        | `IPGEOLOCATION_CREATE_LABELS`          | `true`                          | No        | Add labels to the observable.                                                                     |
-| Create relationships | `ipgeolocation.create_relationships` | `IPGEOLOCATION_CREATE_RELATIONSHIPS`   | `true`                          | No        | Link the observable to its country, city, autonomous system, organizations and hostname.          |
-| Create indicator     | `ipgeolocation.create_indicator`     | `IPGEOLOCATION_CREATE_INDICATOR`       | `false`                         | No        | Create an indicator when the risk score reaches the threshold. Off by default: indicators often feed detection tools. |
-| Indicator threshold  | `ipgeolocation.indicator_threshold`  | `IPGEOLOCATION_INDICATOR_THRESHOLD`    | `50`                            | No        | Risk score (0-100) from which an indicator is created.                                            |
-| Create note          | `ipgeolocation.create_note`          | `IPGEOLOCATION_CREATE_NOTE`            | `true`                          | No        | Attach a note with the full enrichment report.                                                    |
+`IPGEOLOCATION_MAX_TLP_LEVEL` is deprecated: use `CONNECTOR_MAX_TLP` instead (default: `TLP:AMBER+STRICT`).
 
 ## Deployment
 
@@ -134,6 +104,6 @@ Set `CONNECTOR_LOG_LEVEL=debug` for detailed logs. API errors (invalid key, used
 
 ## Additional information
 
-- Observables with a TLP above `max_tlp_level` are never sent to IPGeolocation.io.
+- Observables with a TLP above `CONNECTOR_MAX_TLP` are never sent to IPGeolocation.io.
 - Private and reserved addresses (such as `10.0.0.1`) are skipped without calling the API.
 - Support: support@ipgeolocation.io

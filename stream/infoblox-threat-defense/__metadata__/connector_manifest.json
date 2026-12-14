@@ -20,6 +20,7 @@
   "subscription_link": "https://www.infoblox.com/products/threat-defense/",
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/stream/infoblox-threat-defense",
   "manager_supported": false,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-infoblox-threat-defense",
   "container_type": "STREAM"

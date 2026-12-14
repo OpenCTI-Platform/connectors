@@ -3,6 +3,7 @@
 | Status | Date | Comment |
 |--------|------|---------|
 | Filigran Verified | -    | -       |
+| Error Observability | 2026-12-01 | Partial |
 
 The OpenCTI Datasets connector imports reference data from the OpenCTI datasets repository to pre-populate your OpenCTI instance with foundational entities.
 
