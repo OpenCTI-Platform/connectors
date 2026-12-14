@@ -45,7 +45,7 @@ class BitdefenderConfig(BaseConfigModel):
     )
 
     feeds: ListFromString = Field(
-        description="Comma-separated list of feeds to download and import."
+        description="Comma-separated list of feeds to download and import.", default=[]
     )
 
     min_confidence: int = Field(
@@ -107,7 +107,7 @@ class BitdefenderConfig(BaseConfigModel):
         "red",
     ] = Field(
         description="Default TLP level of the imported entities.",
-        default="red",
+        default="amber+strict",
     )
 
     @field_validator("api_key")
