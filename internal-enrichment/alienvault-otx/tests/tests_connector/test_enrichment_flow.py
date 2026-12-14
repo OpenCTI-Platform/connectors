@@ -16,7 +16,7 @@ from connectors_sdk import ConfigValidationError, InternalEnrichmentConnector
 from connectors_sdk.exceptions.error import DataRetrievalError
 from connectors_sdk.models import URL, DomainName, IPV4Address
 from otx_client import OtxClient, OtxGeneral
-from pycti import Identity, OpenCTIConnectorHelper
+from pycti import Identity
 
 PATCH_HELPER = "connectors_sdk.connectors.internal_enrichment.internal_enrichment_connector.OpenCTIConnectorHelper"
 
@@ -71,47 +71,28 @@ ENTITIES = {
 }
 
 
-def _make_settings(connector: dict[str, Any] | None = None) -> ConnectorSettings:
-    """Build real settings, with the given `connector` section over the defaults."""
+@pytest.fixture
+def make_connector(make_settings):
+    """Return a factory of started connectors, wired to a mocked helper and OTX client."""
 
-    class FakeConnectorSettings(ConnectorSettings):
-        @classmethod
-        def _load_config_dict(cls, _, handler) -> dict[str, Any]:
-            return handler(
-                {
-                    "opencti": {"url": "http://localhost:8080", "token": "test-token"},
-                    "connector": connector or {},
-                    "alienvault_otx": {"api_key": "test-api-key"},
-                }
-            )
+    def _make_connector(
+        helper: MagicMock,
+        settings: ConnectorSettings | None = None,
+        general: OtxGeneral | None = KNOWN,
+    ) -> tuple[InternalEnrichmentConnector, AlienVaultOtxProcessor]:
+        processor = AlienVaultOtxProcessor()
+        connector = InternalEnrichmentConnector(
+            settings=settings or make_settings(),
+            enrichment_processors=[processor],
+        )
+        with patch(PATCH_HELPER, return_value=helper):
+            connector.start()
+        # Replace the OTX client built in `post_init()`: no network
+        processor.client = MagicMock(spec=OtxClient)
+        processor.client.get_general.return_value = general
+        return connector, processor
 
-    return FakeConnectorSettings()
-
-
-def _make_helper(playbook: bool = False) -> MagicMock:
-    helper = MagicMock()
-    helper.playbook = {"playbook_id": "playbook--1"} if playbook else None
-    helper.stix2_create_bundle.side_effect = OpenCTIConnectorHelper.stix2_create_bundle
-    helper.send_stix2_bundle.return_value = ["bundle"]
-    return helper
-
-
-def _make_connector(
-    helper: MagicMock,
-    settings: ConnectorSettings | None = None,
-    general: OtxGeneral | None = KNOWN,
-) -> tuple[InternalEnrichmentConnector, AlienVaultOtxProcessor]:
-    """Build the connector, then replace the OTX client built in `post_init()`."""
-    processor = AlienVaultOtxProcessor()
-    connector = InternalEnrichmentConnector(
-        settings=settings or _make_settings(),
-        enrichment_processors=[processor],
-    )
-    with patch(PATCH_HELPER, return_value=helper):
-        connector._init_dependencies()
-    processor.client = MagicMock(spec=OtxClient)
-    processor.client.get_general.return_value = general
-    return connector, processor
+    return _make_connector
 
 
 def _make_data(
@@ -192,48 +173,42 @@ def _assert_enriched_bundle(
 
 
 class TestBuild:
-    def test_builds_with_the_default_scope(self):
-        connector, processor = _make_connector(_make_helper())
+    def test_builds_with_the_processor(self, make_helper, make_connector):
+        connector, processor = make_connector(make_helper())
 
         assert connector.enrichment_processors == [processor]
-        assert connector._enabled_entity_types == ["IPv4-Addr"]
 
-    def test_creates_a_playbook_compatible_helper(self):
+    def test_creates_a_playbook_compatible_helper(self, make_settings, make_helper):
         connector = InternalEnrichmentConnector(
-            settings=_make_settings(), enrichment_processors=[AlienVaultOtxProcessor()]
+            settings=make_settings(), enrichment_processors=[AlienVaultOtxProcessor()]
         )
 
-        with patch(PATCH_HELPER, return_value=_make_helper()) as helper_cls:
-            connector._init_dependencies()
+        with patch(PATCH_HELPER, return_value=make_helper()) as helper_cls:
+            connector.start()
 
         assert helper_cls.call_args.kwargs["playbook_compatible"] is True
 
-    def test_injects_the_settings_into_the_processor(self):
-        settings = _make_settings()
+    def test_injects_the_settings_into_the_processor(
+        self, make_settings, make_helper, make_connector
+    ):
+        settings = make_settings()
 
-        _, processor = _make_connector(_make_helper(), settings=settings)
+        _, processor = make_connector(make_helper(), settings=settings)
 
         assert processor.settings is settings
 
-    def test_accepts_every_handled_entity_type_in_scope(self):
-        settings = _make_settings({"scope": "IPv4-Addr,Domain-Name,Url"})
-
-        connector, _ = _make_connector(_make_helper(), settings=settings)
-
-        assert connector._enabled_entity_types == ["IPv4-Addr", "Domain-Name", "Url"]
-
-    def test_rejects_a_scope_type_the_processor_does_not_handle(self):
-        settings = _make_settings({"scope": "IPv4-Addr,StixFile"})
+    def test_rejects_a_scope_type_the_processor_does_not_handle(self, make_settings):
+        settings = make_settings({"scope": "IPv4-Addr,StixFile"})
 
         with pytest.raises(ConfigValidationError, match="StixFile"):
             InternalEnrichmentConnector(
                 settings=settings, enrichment_processors=[AlienVaultOtxProcessor()]
             )
 
-    def test_start_listens_with_the_callback(self):
-        helper = _make_helper()
+    def test_start_listens_with_the_callback(self, make_settings, make_helper):
+        helper = make_helper()
         connector = InternalEnrichmentConnector(
-            settings=_make_settings(), enrichment_processors=[AlienVaultOtxProcessor()]
+            settings=make_settings(), enrichment_processors=[AlienVaultOtxProcessor()]
         )
 
         with patch(PATCH_HELPER, return_value=helper):
@@ -244,10 +219,12 @@ class TestBuild:
 
 class TestInScope:
     @pytest.mark.parametrize("entity_type", ["IPv4-Addr", "Domain-Name", "Url"])
-    def test_manual_known_indicator_sends_the_enriched_bundle_once(self, entity_type):
-        helper = _make_helper()
-        connector, processor = _make_connector(
-            helper, _make_settings({"scope": "IPv4-Addr,Domain-Name,Url"})
+    def test_manual_known_indicator_sends_the_enriched_bundle_once(
+        self, make_settings, make_helper, make_connector, entity_type
+    ):
+        helper = make_helper()
+        connector, processor = make_connector(
+            helper, make_settings({"scope": "IPv4-Addr,Domain-Name,Url"})
         )
         data = _make_data(entity_type)
         original = [dict(obj) for obj in data["stix_objects"]]
@@ -260,10 +237,12 @@ class TestInScope:
         _assert_enriched_bundle(helper, entity_type, original)
 
     @pytest.mark.parametrize("entity_type", ["IPv4-Addr", "Domain-Name", "Url"])
-    def test_playbook_known_indicator_sends_the_enriched_bundle_once(self, entity_type):
-        helper = _make_helper(playbook=True)
-        connector, processor = _make_connector(
-            helper, _make_settings({"scope": "IPv4-Addr,Domain-Name,Url"})
+    def test_playbook_known_indicator_sends_the_enriched_bundle_once(
+        self, make_settings, make_helper, make_connector, entity_type
+    ):
+        helper = make_helper(playbook=True)
+        connector, processor = make_connector(
+            helper, make_settings({"scope": "IPv4-Addr,Domain-Name,Url"})
         )
         data = _make_data(entity_type, playbook=True)
         original = [dict(obj) for obj in data["stix_objects"]]
@@ -275,9 +254,11 @@ class TestInScope:
         _assert_enriched_bundle(helper, entity_type, original)
 
     @pytest.mark.parametrize("general", [None, UNKNOWN])
-    def test_manual_without_data_sends_nothing(self, general):
-        helper = _make_helper()
-        connector, processor = _make_connector(helper, general=general)
+    def test_manual_without_data_sends_nothing(
+        self, make_helper, make_connector, general
+    ):
+        helper = make_helper()
+        connector, processor = make_connector(helper, general=general)
 
         result = connector.callback(_make_data())
 
@@ -286,9 +267,11 @@ class TestInScope:
         helper.send_stix2_bundle.assert_not_called()
 
     @pytest.mark.parametrize("general", [None, UNKNOWN])
-    def test_playbook_without_data_sends_the_original_bundle_once(self, general):
-        helper = _make_helper(playbook=True)
-        connector, processor = _make_connector(helper, general=general)
+    def test_playbook_without_data_sends_the_original_bundle_once(
+        self, make_helper, make_connector, general
+    ):
+        helper = make_helper(playbook=True)
+        connector, processor = make_connector(helper, general=general)
         data = _make_data(playbook=True)
         original = [dict(obj) for obj in data["stix_objects"]]
 
@@ -298,9 +281,11 @@ class TestInScope:
         helper.send_stix2_bundle.assert_called_once()
         assert _sent_objects(helper) == original
 
-    def test_manual_failure_is_raised_and_sends_nothing(self):
-        helper = _make_helper()
-        connector, processor = _make_connector(helper)
+    def test_manual_failure_is_raised_and_sends_nothing(
+        self, make_helper, make_connector
+    ):
+        helper = make_helper()
+        connector, processor = make_connector(helper)
         processor.client.get_general.side_effect = DataRetrievalError("OTX is down")
 
         with pytest.raises(DataRetrievalError, match="OTX is down"):
@@ -308,9 +293,11 @@ class TestInScope:
 
         helper.send_stix2_bundle.assert_not_called()
 
-    def test_playbook_failure_is_raised_and_sends_the_original_bundle_once(self):
-        helper = _make_helper(playbook=True)
-        connector, processor = _make_connector(helper)
+    def test_playbook_failure_is_raised_and_sends_the_original_bundle_once(
+        self, make_helper, make_connector
+    ):
+        helper = make_helper(playbook=True)
+        connector, processor = make_connector(helper)
         processor.client.get_general.side_effect = DataRetrievalError("OTX is down")
         data = _make_data(playbook=True)
         original = [dict(obj) for obj in data["stix_objects"]]
@@ -322,17 +309,21 @@ class TestInScope:
         assert _sent_objects(helper) == original
 
     @pytest.mark.parametrize("tlp", [None, "TLP:CLEAR", "TLP:GREEN", "TLP:AMBER"])
-    def test_entities_up_to_max_tlp_reach_the_processor(self, tlp):
-        helper = _make_helper()
-        connector, processor = _make_connector(helper)
+    def test_entities_up_to_max_tlp_reach_the_processor(
+        self, make_helper, make_connector, tlp
+    ):
+        helper = make_helper()
+        connector, processor = make_connector(helper)
 
         connector.callback(_make_data(tlp=tlp))
 
         processor.client.get_general.assert_called_once()
 
-    def test_entity_without_tlp_reaches_the_processor_after_a_marked_one(self):
-        helper = _make_helper()
-        connector, processor = _make_connector(helper)
+    def test_entity_without_tlp_reaches_the_processor_after_a_marked_one(
+        self, make_helper, make_connector
+    ):
+        helper = make_helper()
+        connector, processor = make_connector(helper)
 
         connector.callback(_make_data(tlp="TLP:AMBER"))
         connector.callback(_make_data(tlp=None))
@@ -341,9 +332,11 @@ class TestInScope:
 
 
 class TestHostnameFallback:
-    def test_manual_domain_known_through_hostname_links_to_the_hostname_page(self):
-        helper = _make_helper()
-        connector, processor = _make_connector(helper, _make_settings(DOMAIN_SCOPE))
+    def test_manual_domain_known_through_hostname_links_to_the_hostname_page(
+        self, make_settings, make_helper, make_connector
+    ):
+        helper = make_helper()
+        connector, processor = make_connector(helper, make_settings(DOMAIN_SCOPE))
         processor.client.get_general.side_effect = [DOMAIN_UNKNOWN, HOSTNAME_KNOWN]
         data = _make_data("Domain-Name")
         original = [dict(obj) for obj in data["stix_objects"]]
@@ -361,10 +354,10 @@ class TestHostnameFallback:
         )
 
     def test_playbook_domain_known_through_hostname_sends_the_enriched_bundle_once(
-        self,
+        self, make_settings, make_helper, make_connector
     ):
-        helper = _make_helper(playbook=True)
-        connector, processor = _make_connector(helper, _make_settings(DOMAIN_SCOPE))
+        helper = make_helper(playbook=True)
+        connector, processor = make_connector(helper, make_settings(DOMAIN_SCOPE))
         processor.client.get_general.side_effect = [DOMAIN_UNKNOWN, HOSTNAME_KNOWN]
         data = _make_data("Domain-Name", playbook=True)
         original = [dict(obj) for obj in data["stix_objects"]]
@@ -376,10 +369,12 @@ class TestHostnameFallback:
             helper, "Domain-Name", original, reference_url=HOSTNAME_REFERENCE_URL
         )
 
-    def test_known_domain_never_queries_hostname_and_links_to_the_domain_page(self):
-        helper = _make_helper()
-        connector, processor = _make_connector(
-            helper, _make_settings(DOMAIN_SCOPE), general=KNOWN
+    def test_known_domain_never_queries_hostname_and_links_to_the_domain_page(
+        self, make_settings, make_helper, make_connector
+    ):
+        helper = make_helper()
+        connector, processor = make_connector(
+            helper, make_settings(DOMAIN_SCOPE), general=KNOWN
         )
         data = _make_data("Domain-Name")
         original = [dict(obj) for obj in data["stix_objects"]]
@@ -389,10 +384,12 @@ class TestHostnameFallback:
         processor.client.get_general.assert_called_once()
         _assert_enriched_bundle(helper, "Domain-Name", original)
 
-    def test_manual_domain_unknown_in_both_sections_sends_nothing(self):
-        helper = _make_helper()
-        connector, processor = _make_connector(
-            helper, _make_settings(DOMAIN_SCOPE), general=DOMAIN_UNKNOWN
+    def test_manual_domain_unknown_in_both_sections_sends_nothing(
+        self, make_settings, make_helper, make_connector
+    ):
+        helper = make_helper()
+        connector, processor = make_connector(
+            helper, make_settings(DOMAIN_SCOPE), general=DOMAIN_UNKNOWN
         )
 
         result = connector.callback(_make_data("Domain-Name"))
@@ -401,10 +398,12 @@ class TestHostnameFallback:
         assert processor.client.get_general.call_count == 2
         helper.send_stix2_bundle.assert_not_called()
 
-    def test_playbook_domain_unknown_in_both_sections_sends_the_original_once(self):
-        helper = _make_helper(playbook=True)
-        connector, processor = _make_connector(
-            helper, _make_settings(DOMAIN_SCOPE), general=DOMAIN_UNKNOWN
+    def test_playbook_domain_unknown_in_both_sections_sends_the_original_once(
+        self, make_settings, make_helper, make_connector
+    ):
+        helper = make_helper(playbook=True)
+        connector, processor = make_connector(
+            helper, make_settings(DOMAIN_SCOPE), general=DOMAIN_UNKNOWN
         )
         data = _make_data("Domain-Name", playbook=True)
         original = [dict(obj) for obj in data["stix_objects"]]
@@ -415,10 +414,12 @@ class TestHostnameFallback:
         helper.send_stix2_bundle.assert_called_once()
         assert _sent_objects(helper) == original
 
-    def test_domain_rejected_by_otx_never_queries_hostname(self):
-        helper = _make_helper()
-        connector, processor = _make_connector(
-            helper, _make_settings(DOMAIN_SCOPE), general=None
+    def test_domain_rejected_by_otx_never_queries_hostname(
+        self, make_settings, make_helper, make_connector
+    ):
+        helper = make_helper()
+        connector, processor = make_connector(
+            helper, make_settings(DOMAIN_SCOPE), general=None
         )
 
         result = connector.callback(_make_data("Domain-Name"))
@@ -427,9 +428,11 @@ class TestHostnameFallback:
         processor.client.get_general.assert_called_once()
         helper.send_stix2_bundle.assert_not_called()
 
-    def test_manual_hostname_failure_is_raised_and_sends_nothing(self):
-        helper = _make_helper()
-        connector, processor = _make_connector(helper, _make_settings(DOMAIN_SCOPE))
+    def test_manual_hostname_failure_is_raised_and_sends_nothing(
+        self, make_settings, make_helper, make_connector
+    ):
+        helper = make_helper()
+        connector, processor = make_connector(helper, make_settings(DOMAIN_SCOPE))
         processor.client.get_general.side_effect = [
             DOMAIN_UNKNOWN,
             DataRetrievalError("OTX hostname is down"),
@@ -440,9 +443,11 @@ class TestHostnameFallback:
 
         helper.send_stix2_bundle.assert_not_called()
 
-    def test_playbook_hostname_failure_is_raised_and_sends_the_original_once(self):
-        helper = _make_helper(playbook=True)
-        connector, processor = _make_connector(helper, _make_settings(DOMAIN_SCOPE))
+    def test_playbook_hostname_failure_is_raised_and_sends_the_original_once(
+        self, make_settings, make_helper, make_connector
+    ):
+        helper = make_helper(playbook=True)
+        connector, processor = make_connector(helper, make_settings(DOMAIN_SCOPE))
         processor.client.get_general.side_effect = [
             DOMAIN_UNKNOWN,
             DataRetrievalError("OTX hostname is down"),
@@ -459,9 +464,11 @@ class TestHostnameFallback:
 
 class TestOutOfScope:
     @pytest.mark.parametrize("entity_type", ["Domain-Name", "Url", "IPv6-Addr"])
-    def test_manual_out_of_scope_never_calls_otx(self, entity_type):
-        helper = _make_helper()
-        connector, processor = _make_connector(helper)
+    def test_manual_out_of_scope_never_calls_otx(
+        self, make_helper, make_connector, entity_type
+    ):
+        helper = make_helper()
+        connector, processor = make_connector(helper)
 
         result = connector.callback(_make_data(entity_type))
 
@@ -471,10 +478,10 @@ class TestOutOfScope:
 
     @pytest.mark.parametrize("entity_type", ["Domain-Name", "Url", "IPv6-Addr"])
     def test_playbook_out_of_scope_sends_the_original_bundle_unchanged(
-        self, entity_type
+        self, make_helper, make_connector, entity_type
     ):
-        helper = _make_helper(playbook=True)
-        connector, processor = _make_connector(helper)
+        helper = make_helper(playbook=True)
+        connector, processor = make_connector(helper)
         data = _make_data(entity_type, playbook=True)
         original = [dict(obj) for obj in data["stix_objects"]]
 
@@ -484,9 +491,9 @@ class TestOutOfScope:
         helper.send_stix2_bundle.assert_called_once()
         assert _sent_objects(helper) == original
 
-    def test_scope_is_checked_before_tlp(self):
-        helper = _make_helper(playbook=True)
-        connector, processor = _make_connector(helper)
+    def test_scope_is_checked_before_tlp(self, make_helper, make_connector):
+        helper = make_helper(playbook=True)
+        connector, processor = make_connector(helper)
 
         result = connector.callback(
             _make_data("IPv6-Addr", tlp="TLP:RED", playbook=True)
@@ -498,9 +505,11 @@ class TestOutOfScope:
 
 class TestMaxTlp:
     @pytest.mark.parametrize("tlp", ["TLP:RED", "TLP:AMBER+STRICT"])
-    def test_manual_entity_above_max_tlp_never_calls_otx(self, tlp):
-        helper = _make_helper()
-        connector, processor = _make_connector(helper)
+    def test_manual_entity_above_max_tlp_never_calls_otx(
+        self, make_helper, make_connector, tlp
+    ):
+        helper = make_helper()
+        connector, processor = make_connector(helper)
 
         result = connector.callback(_make_data(tlp=tlp))
 
@@ -508,9 +517,11 @@ class TestMaxTlp:
         processor.client.get_general.assert_not_called()
         helper.send_stix2_bundle.assert_not_called()
 
-    def test_playbook_entity_above_max_tlp_sends_the_original_bundle(self):
-        helper = _make_helper(playbook=True)
-        connector, processor = _make_connector(helper)
+    def test_playbook_entity_above_max_tlp_sends_the_original_bundle(
+        self, make_helper, make_connector
+    ):
+        helper = make_helper(playbook=True)
+        connector, processor = make_connector(helper)
         data = _make_data(tlp="TLP:RED", playbook=True)
         original = [dict(obj) for obj in data["stix_objects"]]
 
@@ -520,20 +531,24 @@ class TestMaxTlp:
         helper.send_stix2_bundle.assert_called_once()
         assert _sent_objects(helper) == original
 
-    def test_a_lower_max_tlp_from_the_settings_is_applied(self):
-        helper = _make_helper()
-        connector, processor = _make_connector(
-            helper, _make_settings({"max_tlp": "TLP:GREEN"})
+    def test_a_lower_max_tlp_from_the_settings_is_applied(
+        self, make_settings, make_helper, make_connector
+    ):
+        helper = make_helper()
+        connector, processor = make_connector(
+            helper, make_settings({"max_tlp": "TLP:GREEN"})
         )
 
         connector.callback(_make_data(tlp="TLP:AMBER"))
 
         processor.client.get_general.assert_not_called()
 
-    def test_a_higher_max_tlp_from_the_settings_is_applied(self):
-        helper = _make_helper()
-        connector, processor = _make_connector(
-            helper, _make_settings({"max_tlp": "TLP:RED"})
+    def test_a_higher_max_tlp_from_the_settings_is_applied(
+        self, make_settings, make_helper, make_connector
+    ):
+        helper = make_helper()
+        connector, processor = make_connector(
+            helper, make_settings({"max_tlp": "TLP:RED"})
         )
 
         connector.callback(_make_data(tlp="TLP:RED"))
