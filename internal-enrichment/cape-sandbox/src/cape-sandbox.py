@@ -25,6 +25,44 @@ from pycti import (
 from stix2 import DomainName, IPv4Address
 
 
+def get_ttp_pairs(report: dict) -> list[tuple[str, str]]:
+    """Return the (signature, ATT&CK ID) pairs of a CAPEv2 report.
+
+    Current CAPEv2 groups the IDs of a signature in a list:
+    {"signature": ..., "ttps": [...]}. Older versions had one entry per ID:
+    {"signature": ..., "ttp": ...}. Both formats are read.
+    """
+    pairs = []
+    for entry in report.get("ttps") or []:
+        signature = entry.get("signature")
+        if "ttps" in entry:
+            attack_ids = entry.get("ttps") or []
+        else:
+            attack_ids = [entry.get("ttp")]
+        for attack_id in attack_ids:
+            if signature and attack_id:
+                pairs.append((signature, attack_id))
+    return pairs
+
+
+def get_detection_families(detections) -> list[str]:
+    """Return the malware families detected in a CAPEv2 report.
+
+    Current CAPEv2 returns a list: [{"family": ..., "details": [...]}].
+    Older versions returned the family name as a string. Both formats are read.
+    """
+    if not detections:
+        return []
+    if isinstance(detections, str):
+        return [detections]
+    families = []
+    for detection in detections:
+        family = detection.get("family") if isinstance(detection, dict) else None
+        if family and family not in families:
+            families.append(family)
+    return families
+
+
 class CapeSandboxConnector:
     def __init__(self):
         # Instantiate the connector helper from config
@@ -172,11 +210,9 @@ class CapeSandboxConnector:
             external_reference_id=external_reference["id"],
         )
 
-        # Create label if family was detected
-        if "detections" in report and report["detections"]:
-            label = self.helper.api.label.create(
-                value=report["detections"], color="#0059f7"
-            )
+        # Create a label for each detected family
+        for family in get_detection_families(report.get("detections")):
+            label = self.helper.api.label.create(value=family, color="#0059f7")
             self.helper.api.stix_cyber_observable.add_label(
                 id=final_observable["id"], label_id=label["id"]
             )
@@ -201,10 +237,7 @@ class CapeSandboxConnector:
             bundle_objects.append(note)
 
         # Attach the TTPs
-        for tactic_dict in report["ttps"]:
-            attack_id = tactic_dict["ttp"]
-            signature = tactic_dict["signature"]
-
+        for signature, attack_id in get_ttp_pairs(report):
             attack_pattern = stix2.AttackPattern(
                 id=AttackPattern.generate_id(signature, attack_id),
                 created_by_ref=self.identity,
