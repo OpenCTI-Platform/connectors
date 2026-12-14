@@ -187,7 +187,9 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
         if complete:
             # Rows that failed are not retried: conversion is deterministic, so
             # reading the same file again would fail on the same rows
-            setattr(self.state, self._etag_field, self._etag)
+            # collect() leaves no ETag when it skipped the list: keep the saved one
+            if self._etag is not None:
+                setattr(self.state, self._etag_field, self._etag)
             setattr(self.state, self._last_seen_field, newest_last_seen)
         self.logger.info(
             "Risk list processed", meta={"risk_list": self.risk_list, **stats}
