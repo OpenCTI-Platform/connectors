@@ -12,8 +12,6 @@ import pytest
 from connectors_sdk.exceptions.error import DataRetrievalError
 from otx_client import (
     ALLOWED_SECTIONS,
-    OTX_HOSTNAME_SECTION,
-    OTX_SECTIONS,
     REQUEST_TIMEOUT,
     OtxClient,
     OtxGeneral,
@@ -137,13 +135,6 @@ def test_request_timeout_should_be_60_seconds():
     assert client._timeout == 60
 
 
-def test_otx_sections_should_map_the_supported_entity_types():
-    # Given the supported entity types
-    # When reading the mapping
-    # Then each one has its OTX section
-    assert OTX_SECTIONS == {"IPv4-Addr": "IPv4", "Domain-Name": "domain", "Url": "url"}
-
-
 def test_get_general_should_send_the_api_key_header(otx, make_client):
     # Given OTX answers
     otx.script(_Step(body=_fixture("general_ipv4_unknown.json")))
@@ -196,12 +187,10 @@ def test_get_general_should_encode_the_value_in_the_path(
     assert otx.requests[0]["path"] == expected_path
 
 
-def test_allowed_sections_should_add_hostname_to_the_entity_sections():
-    # Given the sections of the entity types and the hostname fallback
-    # When reading the sections the client accepts
-    # Then hostname is accepted although it is the section of no entity type
-    assert OTX_HOSTNAME_SECTION == "hostname"
-    assert "hostname" not in OTX_SECTIONS.values()
+def test_allowed_sections_should_be_the_sections_the_connector_queries():
+    # Given the client
+    # When reading the sections it accepts
+    # Then they are the sections of the supported entity types and the hostname fallback
     assert ALLOWED_SECTIONS == {"IPv4", "domain", "hostname", "url"}
 
 

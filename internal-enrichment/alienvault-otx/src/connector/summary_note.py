@@ -8,12 +8,12 @@ data gives the same note content, whatever the order of the pulses.
 import re
 from collections.abc import Callable, Iterable
 
-from otx_client import OTX_SECTIONS, OtxGeneral, OtxPulse
+from otx_client import OtxGeneral, OtxPulse
 
 NOTE_TITLE = "AlienVault OTX Enrichment Results"
 
 # Only the IPv4 section of OTX carries a reputation and a geolocation
-_IPV4_SECTION = OTX_SECTIONS["IPv4-Addr"]
+_IPV4_SECTION = "IPv4"
 
 # Characters that Markdown reads as formatting, links, HTML or table cells
 _MARKDOWN_SPECIAL = re.compile(r"([\\`*_\[\]<>|#])")
