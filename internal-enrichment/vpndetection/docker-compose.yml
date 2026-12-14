@@ -1,0 +1,20 @@
+version: '3'
+services:
+  connector-vpndetection:
+    image: opencti/connector-vpndetection:latest
+    environment:
+      # Generic parameters (connection with OpenCTI)
+      - OPENCTI_URL=http://localhost
+      - OPENCTI_TOKEN=ChangeMe
+      # Common parameters for connectors of type INTERNAL_ENRICHMENT
+      # - CONNECTOR_ID=0220df24-20d1-4094-b8fe-38d0b6f139ce
+      # - CONNECTOR_NAME=VPNDetection
+      # - CONNECTOR_SCOPE=IPv4-Addr,IPv6-Addr
+      # - CONNECTOR_LOG_LEVEL=error
+      # - CONNECTOR_AUTO=false # Each enrichment is one VPNDetection lookup
+      # - CONNECTOR_MAX_TLP=green # Available values: clear, white, green, amber, amber+strict, red
+      # Custom parameters for connector-vpndetection
+      # - VPNDETECTION_API_KEY=ChangeMe # Optional: a free key keeps the VPN flag (https://vpndetection.io/terms, https://vpndetection.io/privacy)
+      # - VPNDETECTION_API_BASE_URL=https://api.vpndetection.io
+      # - VPNDETECTION_TLP_LEVEL=clear # Available values: clear, white, green, amber, amber+strict, red
+    restart: always

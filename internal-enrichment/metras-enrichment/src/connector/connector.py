@@ -14,6 +14,8 @@ from connectors_sdk import InternalEnrichmentConnector
 from metras_client import MetrasAPIError, MetrasClient
 from pycti import OpenCTIConnectorHelper
 
+_AUTH_STATUS = (401, 403)
+
 
 class MetrasEnrichmentConnector:
 
@@ -41,6 +43,7 @@ class MetrasEnrichmentConnector:
         )
         self.converter = ConverterToStix(helper)
         self._errors = []
+        self._auth_error: MetrasAPIError | None = None
         self._successes = 0
 
     # ------------------------------------------------------------------ #
@@ -87,6 +90,8 @@ class MetrasEnrichmentConnector:
                 meta={"error": str(exc)},
             )
             self._errors.append(str(exc))
+            if isinstance(exc, MetrasAPIError) and exc.status_code in _AUTH_STATUS:
+                self._auth_error = exc
             return None
 
     # ------------------------------------------------------------------ #
@@ -141,6 +146,7 @@ class MetrasEnrichmentConnector:
                 return f"[CONNECTOR] {obs_type} not in scope; original bundle returned"
 
             self._errors, self._successes = [], 0
+            self._auth_error = None
             handlers = {
                 "ipv4-addr": self._enrich_ipv4,
                 "stixfile": self._enrich_file,
@@ -162,6 +168,10 @@ class MetrasEnrichmentConnector:
                     "[CONNECTOR] All Metras lookups failed",
                     meta={"error": self._errors[0]},
                 )
+                if self._auth_error:
+                    # A rejected API key is not "no data": raise it so the work
+                    # shows the error (the original bundle is sent below).
+                    raise self._auth_error
                 self._send_bundle(stix_objects)
                 return "[CONNECTOR] All Metras lookups failed; original bundle returned"
 
@@ -177,6 +187,8 @@ class MetrasEnrichmentConnector:
                 "[CONNECTOR] Error", meta={"error": str(err)}
             )
             self._send_bundle(stix_objects)
+            if isinstance(err, MetrasAPIError) and err.status_code in _AUTH_STATUS:
+                raise
             return (
                 f"[CONNECTOR] Error during enrichment ({err}); original bundle returned"
             )
