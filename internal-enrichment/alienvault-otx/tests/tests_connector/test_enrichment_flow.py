@@ -84,7 +84,7 @@ def _sent_objects(helper: MagicMock) -> list[dict[str, Any]]:
 
 
 class TestBuild:
-    def test_builds_with_the_default_scope(self, make_helper, make_connector):
+    def test_builds_with_the_processor(self, make_helper, make_connector):
         connector, processor = make_connector(make_helper())
 
         assert connector.enrichment_processors == [processor]
