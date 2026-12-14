@@ -197,9 +197,7 @@ class StixMaker:
 
         # Create the object if it is not cached
         if cache_entry not in self.cached_object_ids:
-            values["id"] = obj_id
-            values["allow_custom"] = True
-            obj = creator_class(**values)
+            obj = creator_class(id=obj_id, allow_custom=True, **values)
             self.cached_object_ids[cache_entry] = obj.id
             self.cached_objects[obj.id] = obj
             obj_id = self.cached_object_ids[cache_entry]
@@ -743,10 +741,12 @@ class StixMakerPrivate:
             )
             indicatordata["labels"].append(threat_label)
 
-        indicatordata["id"] = self.maker.helper.api.indicator.generate_id_from_data(
-            indicatordata
+        stix_indicator = stix2.Indicator(
+            id=self.maker.helper.api.indicator.generate_id_from_data(indicatordata),
+            **indicatordata,
+            allow_custom=True,
         )
-        stix_indicator = stix2.Indicator(**indicatordata, allow_custom=True)
+
         stix_bundle.append(stix_indicator)
 
         # Link file to indicator
@@ -782,10 +782,11 @@ class StixMakerPrivate:
             if self.tags is not None:
                 malwaredata["labels"] = self.tags
 
-            malwaredata["id"] = self.maker.helper.api.malware.generate_id_from_data(
-                malwaredata
+            stix_malware = stix2.Malware(
+                id=self.maker.helper.api.malware.generate_id_from_data(malwaredata),
+                **malwaredata,
             )
-            stix_malware = stix2.Malware(**malwaredata)
+
             stix_bundle.append(stix_malware)
 
             # Link indicator to malware
@@ -949,8 +950,12 @@ class StixMakerPrivate:
                 if part
             )
 
-        indicatordata["id"] = pycti.Indicator.generate_id(indicatordata["pattern"])
-        stix_indicator = stix2.Indicator(**indicatordata, allow_custom=True)
+        stix_indicator = stix2.Indicator(
+            id=pycti.Indicator.generate_id(indicatordata["pattern"]),
+            allow_custom=True,
+            **indicatordata,
+        )
+
         stix_bundle.append(stix_indicator)
 
         stix_bundle.append(
@@ -1020,9 +1025,11 @@ class StixMakerPrivate:
                 if part
             )
 
-        indicatordata["allow_custom"] = True
-        indicatordata["id"] = pycti.Indicator.generate_id(indicatordata["pattern"])
-        stix_indicator = stix2.Indicator(**indicatordata)
+        stix_indicator = stix2.Indicator(
+            id=pycti.Indicator.generate_id(indicatordata["pattern"]),
+            allow_custom=True,
+            **indicatordata,
+        )
 
         stix_bundle.append(stix_obj)
         stix_bundle.append(stix_indicator)
