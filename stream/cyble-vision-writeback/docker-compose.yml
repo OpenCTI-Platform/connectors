@@ -11,7 +11,7 @@ services:
       # - CONNECTOR_NAME=Cyble Vision Writeback # optional (default: 'Cyble Vision Writeback')
       # - CONNECTOR_SCOPE=Incident # optional (default: 'Incident')
       # - CONNECTOR_LOG_LEVEL=error # optional (default: 'error')
-      # - CONNECTOR_LIVE_STREAM_ID=live # optional, ID of the live stream created in the OpenCTI UI (default: 'live')
+      - CONNECTOR_LIVE_STREAM_ID=ChangeMe # ID of the live stream created in Data sharing → Live streams
       # - CONNECTOR_LIVE_STREAM_LISTEN_DELETE=false # optional (default: false)
       # - CONNECTOR_LIVE_STREAM_RECOVER=false # optional (default: false)
       # Custom parameters for connector-cyble-vision-writeback
