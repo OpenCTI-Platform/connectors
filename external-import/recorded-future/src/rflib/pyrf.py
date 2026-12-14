@@ -419,8 +419,20 @@ class RecordedFutureApiClient:
                 "Exception occured when trying to reach RecordedFuture's API : ",
                 {"error": str(e)},
             )
+            # A temporary failure is raised so the caller retries the alert later
+            if self._is_transient_error(e):
+                raise
         except Exception as err:
             self.helper.connector_logger.error(err)
+
+    @staticmethod
+    def _is_transient_error(error):
+        if isinstance(error, requests.exceptions.HTTPError):
+            status = error.response.status_code if error.response is not None else 0
+            return status == 429 or status >= 500
+        return isinstance(
+            error, (requests.exceptions.ConnectionError, requests.exceptions.Timeout)
+        )
 
     def get_image_alert(self, image_id):
         try:

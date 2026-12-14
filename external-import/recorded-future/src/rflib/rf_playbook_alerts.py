@@ -3,6 +3,7 @@ import threading
 
 import pycti
 import pytz
+import requests
 import stix2
 from pycti import StixCoreRelationship
 
@@ -122,6 +123,8 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
                     playbook_alert = (
                         self.api_recorded_future.get_complete_playbook_alert(plb_alert)
                     )
+                    if playbook_alert is None:
+                        raise ValueError("Playbook alert could not be retrieved")
                     if playbook_alert["data"]["panel_status"]["status"] != "Dismissed":
                         if plb_alert.category == "identity_novel_exposures":
                             self.create_incident_from_playbook_alert_identity_novel_exposures(
@@ -144,14 +147,24 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
                             str("Dismissed : ")
                             + playbook_alert["data"]["playbook_alert_id"]
                         )
-                except Exception as err:
+                except requests.exceptions.RequestException as err:
+                    # Temporary failure (network, 429, 5xx): retry the whole window
                     failed += 1
-                    self.helper.connector_logger.error(err)
+                    self.helper.connector_logger.warning(
+                        "Playbook alert failed, will be retried",
+                        meta={"alert": plb_alert.playbook_alert_id, "error": str(err)},
+                    )
+                except Exception as err:
+                    # Permanent failure: skip this alert, retrying would not help
+                    self.helper.connector_logger.warning(
+                        "Playbook alert skipped",
+                        meta={"alert": plb_alert.playbook_alert_id, "error": str(err)},
+                    )
 
             if failed:
                 # Reprocessing is safe (deterministic IDs): retry the same window
                 self.helper.connector_logger.warning(
-                    "Playbook alerts failed, checkpoint kept",
+                    "Playbook alerts to retry, checkpoint kept",
                     meta={"category": playbook_type, "failed": failed},
                 )
                 continue

@@ -3,6 +3,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 import pytz
+import requests
 from rflib.pyrf import RecordedFutureApiClient
 from rflib.rf_playbook_alerts import RecordedFuturePlaybookAlertConnector
 
@@ -124,16 +125,42 @@ def test_run_keeps_checkpoint_when_search_fails():
     connector.helper.set_state.assert_not_called()
 
 
-# Scenario: an alert that fails to be fetched keeps the old checkpoint
-def test_run_keeps_checkpoint_when_an_alert_fails():
+def _run_with_alert_error(error):
     summary = MagicMock(title="t", playbook_alert_id="a1", category="domain_abuse")
     connector = _build_connector({})
     api = connector.api_recorded_future
     api.get_playbook_id.side_effect = lambda **_: setattr(
         api, "playbook_alerts_summaries", [summary]
     )
-    connector.api_recorded_future.get_complete_playbook_alert.return_value = None
-
+    api.get_complete_playbook_alert.side_effect = error
     connector.run()
+    return connector
+
+
+# Scenario: a temporary failure on an alert keeps the old checkpoint
+def test_run_keeps_checkpoint_when_an_alert_fails_temporarily():
+    connector = _run_with_alert_error(requests.exceptions.ConnectionError("down"))
 
     connector.helper.set_state.assert_not_called()
+
+
+# Scenario: a permanent failure on an alert skips it and advances the checkpoint
+def test_run_skips_alert_failing_permanently():
+    connector = _run_with_alert_error(ValueError("bad alert"))
+
+    connector.helper.set_state.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "error, transient",
+    [
+        (requests.exceptions.ConnectionError(), True),
+        (requests.exceptions.Timeout(), True),
+        (requests.exceptions.HTTPError(response=MagicMock(status_code=503)), True),
+        (requests.exceptions.HTTPError(response=MagicMock(status_code=429)), True),
+        (requests.exceptions.HTTPError(response=MagicMock(status_code=404)), False),
+        (requests.exceptions.InvalidURL(), False),
+    ],
+)
+def test_is_transient_error(error, transient):
+    assert RecordedFutureApiClient._is_transient_error(error) is transient
