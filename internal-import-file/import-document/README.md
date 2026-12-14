@@ -218,6 +218,8 @@ Entities are matched against the OpenCTI knowledge base using name and aliases:
 | Tool | `name`, `aliases` | cmd.exe | Linux tool `at` excluded (false positives) |
 | Vulnerability | `name` | CVE-2020-0688 | Requires CVE connector |
 
+A name or alias matches only as a whole word. Aliases of countries are case-sensitive, every other name is not.
+
 ### Extractable observables
 
 Observables are extracted using regex patterns and the `ioc_finder` library:
