@@ -1,271 +1,193 @@
-import json
-from unittest.mock import MagicMock
-
 import pytest
-from connector.converter_to_stix import ConverterToStix
+from connector.converter_to_stix import ConversionError, ConverterToStix, present_date
+from connectors_sdk.models import OrganizationAuthor, TLPMarking
+from pycti import Campaign, IntrusionSet, Malware, Tool
+from rst_threat_library_client.models import (
+    RstCampaign,
+    RstIntrusionSet,
+    RstMalware,
+    RstThreatObject,
+    RstTool,
+)
+
+BASE = {
+    "name": "Snarky Spider",
+    "modified": "2026-05-05T12:47:08.272Z",
+    "created": "2026-05-02T14:49:18.256Z",
+    "standard_id": "intrusion-set--00000000-0000-4000-8000-000000000000",
+}
 
 
 @pytest.fixture
-def converter():
-    helper = MagicMock()
-    helper.connector_logger = MagicMock()
-    return ConverterToStix(helper=helper)
-
-
-def test_item_to_sdo_applies_configured_tlp_and_ignores_source_markings():
-    helper = MagicMock()
-    helper.connector_logger = MagicMock()
-    converter = ConverterToStix(helper=helper, tlp_level="amber")
-    item = {
-        "standard_id": "intrusion-set--c8d782e1-6566-4c2b-a9f8-87a757c379a4",
-        "entity_type": "Intrusion-Set",
-        "name": "APT Example",
-        "objectMarking": [
-            {"standard_id": "marking-definition--fa42a846-8d90-4e51-bc29-71d5b4802168"}
-        ],
-    }
-
-    sdo = converter.item_to_sdo(item, "intrusion-sets", [])
-
-    payload = json.loads(sdo.serialize())
-    assert payload["object_marking_refs"] == [converter.tlp_marking.id]
-    assert converter.tlp_marking.type == "marking-definition"
-    assert (
-        "marking-definition--fa42a846-8d90-4e51-bc29-71d5b4802168"
-        not in payload["object_marking_refs"]
+def converter() -> ConverterToStix:
+    return ConverterToStix(
+        author=OrganizationAuthor(name="RST Cloud"),
+        marking=TLPMarking(level="amber"),
     )
 
 
-def test_item_to_sdo_builds_intrusion_set_with_upstream_id(converter):
-    item = {
-        "standard_id": "intrusion-set--c8d782e1-6566-4c2b-a9f8-87a757c379a4",
-        "entity_type": "Intrusion-Set",
-        "name": "APT Example",
-        "description": "Test intrusion set",
-        "confidence": 75,
-        "aliases": ["Example Group"],
-        "objectLabel": ["RST Threat Library"],
-    }
+def test_intrusion_set_uses_deterministic_id_not_rst_id(converter):
+    item = RstIntrusionSet.model_validate(BASE)
 
-    sdo = converter.item_to_sdo(item, "intrusion-sets", ["RST Threat Library"])
+    stix = converter.to_sdk_model(item).to_stix2_object()
 
-    assert sdo is not None
-    payload = json.loads(sdo.serialize())
-    assert payload["id"] == item["standard_id"]
-    assert payload["name"] == "APT Example"
-    assert payload["aliases"] == ["Example Group"]
-    assert payload["confidence"] == 75
-    assert "RST Threat Library" in payload["labels"]
+    assert stix.id == IntrusionSet.generate_id(name="Snarky Spider")
+    assert stix.id != BASE["standard_id"]
 
 
-def test_item_to_sdo_sets_created_by_ref_when_identity_is_valid(converter):
-    item = {
-        "standard_id": "intrusion-set--c8d782e1-6566-4c2b-a9f8-87a757c379a4",
-        "entity_type": "Intrusion-Set",
-        "name": "APT Example",
-        "createdBy": {
-            "standard_id": "identity--a1b2c3d4-e5f6-4789-a012-3456789abcde",
-            "name": "RST Cloud",
-        },
-    }
+def test_author_and_marking_are_set(converter):
+    item = RstIntrusionSet.model_validate(BASE)
 
-    sdo = converter.item_to_sdo(item, "intrusion-sets", [])
+    model = converter.to_sdk_model(item)
+    stix = model.to_stix2_object()
 
-    assert sdo is not None
-    payload = json.loads(sdo.serialize())
-    assert payload["created_by_ref"] == (
-        "identity--a1b2c3d4-e5f6-4789-a012-3456789abcde"
-    )
+    assert stix.created_by_ref == converter.author.id
+    assert stix.object_marking_refs == [converter.marking.id]
 
 
-def test_item_to_sdo_omits_created_by_ref_when_identity_is_invalid(converter):
-    item = {
-        "standard_id": "intrusion-set--c8d782e1-6566-4c2b-a9f8-87a757c379a4",
-        "entity_type": "Intrusion-Set",
-        "name": "APT Example",
-        "createdBy": {
-            "standard_id": "identity--not-a-uuid",
-            "name": "Bad ID",
-        },
-    }
-
-    sdo = converter.item_to_sdo(item, "intrusion-sets", [])
-
-    assert sdo is not None
-    payload = json.loads(sdo.serialize())
-    assert "created_by_ref" not in payload
-
-
-def test_item_to_sdo_returns_none_when_standard_id_missing(converter):
-    item = {"entity_type": "Malware", "name": "No ID Malware"}
-
-    assert converter.item_to_sdo(item, "malware", []) is None
-    converter.helper.connector_logger.warning.assert_called()
-
-
-def test_build_identity_uses_upstream_standard_id(converter):
-    identity = converter.build_identity(
+def test_intrusion_set_fields(converter):
+    item = RstIntrusionSet.model_validate(
         {
-            "standard_id": "identity--a1b2c3d4-e5f6-4789-a012-3456789abcde",
-            "name": "RST Cloud",
+            **BASE,
+            "aliases": ["UNC6661"],
+            "description": "text",
+            "objectLabel": ["label-a"],
+            "goals": ["steal data"],
+            "primary_motivation": "personal-gain",
+            "secondary_motivations": ["coercion"],
+            "resource_level": "organization",
         }
     )
 
-    payload = json.loads(identity.serialize())
-    assert payload["id"] == "identity--a1b2c3d4-e5f6-4789-a012-3456789abcde"
-    assert payload["name"] == "RST Cloud"
-    assert payload["identity_class"] == "organization"
+    stix = converter.to_sdk_model(item).to_stix2_object()
+
+    assert stix.aliases == ["UNC6661"]
+    assert stix.description == "text"
+    assert stix.labels == ["label-a"]
+    assert stix.goals == ["steal data"]
+    assert stix.primary_motivation == "personal-gain"
+    assert stix.secondary_motivations == ["coercion"]
+    assert stix.resource_level == "organization"
 
 
-def test_build_identity_honors_upstream_identity_class(converter):
-    identity = converter.build_identity(
+def test_unset_dates_are_dropped(converter):
+    item = RstIntrusionSet.model_validate(
         {
-            "standard_id": "identity--a1b2c3d4-e5f6-4789-a012-3456789abcde",
-            "name": "Analyst",
-            "identity_class": "individual",
+            **BASE,
+            "first_seen": "1970-01-01T00:00:00.000Z",
+            "last_seen": "5138-11-16T09:46:40.000Z",
         }
     )
 
-    payload = json.loads(identity.serialize())
-    assert payload["identity_class"] == "individual"
+    stix = converter.to_sdk_model(item).to_stix2_object()
+
+    assert not hasattr(stix, "first_seen")
+    assert not hasattr(stix, "last_seen")
 
 
-def test_build_identity_skips_malformed_standard_id(converter):
-    identity = converter.build_identity(
+def test_real_dates_are_kept(converter):
+    item = RstIntrusionSet.model_validate(
         {
-            "standard_id": "identity--not-a-uuid",
-            "name": "Bad ID",
+            **BASE,
+            "first_seen": "2025-10-01T00:00:00Z",
+            "last_seen": "2026-04-01T00:00:00Z",
         }
     )
 
-    assert identity is None
-    converter.helper.connector_logger.warning.assert_called()
-    args = converter.helper.connector_logger.warning.call_args.args
-    assert args[0] == "Skipping invalid createdBy identity"
+    stix = converter.to_sdk_model(item).to_stix2_object()
+
+    assert stix.first_seen.year == 2025
+    assert stix.last_seen.year == 2026
 
 
-def test_build_identity_skips_invalid_identity_class(converter):
-    identity = converter.build_identity(
+def test_present_date_none():
+    assert present_date(None) is None
+
+
+def test_external_reference_without_source_name_is_skipped(converter):
+    item = RstIntrusionSet.model_validate(
         {
-            "standard_id": "identity--a1b2c3d4-e5f6-4789-a012-3456789abcde",
-            "name": "RST Cloud",
-            "identity_class": "not-a-valid-class",
+            **BASE,
+            "externalReferences": [
+                {"url": "https://example.com/no-source"},
+                {
+                    "source_name": "vendor",
+                    "url": "https://example.com/a",
+                    "external_id": "X1",
+                },
+            ],
         }
     )
 
-    assert identity is None
-    converter.helper.connector_logger.warning.assert_called()
+    stix = converter.to_sdk_model(item).to_stix2_object()
+
+    assert len(stix.external_references) == 1
+    assert stix.external_references[0].source_name == "vendor"
+    assert stix.external_references[0].external_id == "X1"
 
 
-def test_build_external_references_skips_missing_source_name(converter):
-    refs = converter.build_external_references(
-        [
-            {"url": "https://example.com/no-source"},
-            {
-                "source_name": "RST Cloud",
-                "url": "https://example.com/ok",
-                "external_id": "abc",
-            },
-        ]
-    )
-
-    assert len(refs) == 1
-    payload = json.loads(refs[0].serialize())
-    assert payload["source_name"] == "RST Cloud"
-    assert payload["url"] == "https://example.com/ok"
-    assert payload["external_id"] == "abc"
-
-
-_UNSET_FIRST_SEEN = "1970-01-01T00:00:00.000Z"
-_UNSET_LAST_SEEN = "5138-11-16T09:46:40.000Z"
-_SID = "c8d782e1-6566-4c2b-a9f8-87a757c379a4"
-
-
-def test_intrusion_set_omits_unset_dates_and_keeps_real_ones(converter):
-    unset = converter.item_to_sdo(
+def test_malware(converter):
+    item = RstMalware.model_validate(
         {
-            "standard_id": f"intrusion-set--{_SID}",
-            "entity_type": "Intrusion-Set",
-            "name": "Papermill",
-            "first_seen": _UNSET_FIRST_SEEN,
-            "last_seen": _UNSET_LAST_SEEN,
-        },
-        "intrusion-sets",
-        [],
+            **BASE,
+            "name": "Emotet",
+            "is_family": False,
+            "malware_types": ["trojan"],
+            "capabilities": ["steals-authentication-credentials"],
+            "architecture_execution_envs": ["x86-64"],
+            "implementation_languages": ["c"],
+        }
     )
-    unset_payload = json.loads(unset.serialize())
-    assert "first_seen" not in unset_payload
-    assert "last_seen" not in unset_payload
 
-    dated = converter.item_to_sdo(
+    stix = converter.to_sdk_model(item).to_stix2_object()
+
+    assert stix.id == Malware.generate_id(name="Emotet")
+    assert stix.is_family is False
+    assert stix.malware_types == ["trojan"]
+    assert stix.capabilities == ["steals-authentication-credentials"]
+    assert stix.architecture_execution_envs == ["x86-64"]
+    assert stix.implementation_languages == ["c"]
+
+
+def test_tool(converter):
+    item = RstTool.model_validate(
         {
-            "standard_id": f"intrusion-set--{_SID}",
-            "entity_type": "Intrusion-Set",
-            "name": "Papermill",
-            "aliases": ["Paper Mill"],
-            "first_seen": "2020-03-01T00:00:00.000Z",
-            "last_seen": "",
-        },
-        "intrusion-sets",
-        [],
+            **BASE,
+            "name": "Mimikatz",
+            "tool_types": ["credential-exploitation"],
+            "tool_version": "2.2",
+        }
     )
-    dated_payload = json.loads(dated.serialize())
-    assert dated_payload["aliases"] == ["Paper Mill"]
-    assert dated_payload["first_seen"].startswith("2020-03-01")
-    assert "last_seen" not in dated_payload
+
+    stix = converter.to_sdk_model(item).to_stix2_object()
+
+    assert stix.id == Tool.generate_id(name="Mimikatz")
+    assert stix.tool_types == ["credential-exploitation"]
+    assert stix.tool_version == "2.2"
 
 
-def test_malware_copies_aliases_and_only_real_dates(converter):
-    sdo = converter.item_to_sdo(
-        {
-            "standard_id": f"malware--{_SID}",
-            "entity_type": "Malware",
-            "name": "Example Malware",
-            "is_family": True,
-            "aliases": ["ex-mal"],
-            "first_seen": _UNSET_FIRST_SEEN,
-            "last_seen": "2022-01-15T00:00:00.000Z",
-        },
-        "malware",
-        [],
+def test_campaign(converter):
+    item = RstCampaign.model_validate(
+        {**BASE, "name": "Operation X", "objective": "steal", "aliases": ["opx"]}
     )
-    payload = json.loads(sdo.serialize())
-    assert payload["aliases"] == ["ex-mal"]
-    assert "first_seen" not in payload
-    assert payload["last_seen"].startswith("2022-01-15")
+
+    stix = converter.to_sdk_model(item).to_stix2_object()
+
+    assert stix.id == Campaign.generate_id(name="Operation X")
+    assert stix.objective == "steal"
+    assert stix.aliases == ["opx"]
 
 
-def test_tool_and_campaign_copy_aliases(converter):
-    tool = converter.item_to_sdo(
-        {
-            "standard_id": f"tool--{_SID}",
-            "entity_type": "Tool",
-            "name": "Example Tool",
-            "aliases": ["ex-tool"],
-        },
-        "tools",
-        [],
-    )
-    tool_payload = json.loads(tool.serialize())
-    assert tool_payload["aliases"] == ["ex-tool"]
-    assert "first_seen" not in tool_payload
-    assert "last_seen" not in tool_payload
+def test_unknown_vocabulary_value_is_accepted(converter):
+    item = RstMalware.model_validate({**BASE, "malware_types": ["brand-new-type"]})
 
-    campaign = converter.item_to_sdo(
-        {
-            "standard_id": f"campaign--{_SID}",
-            "entity_type": "Campaign",
-            "name": "Pasteswitch",
-            "aliases": ["Paste Switch"],
-            "first_seen": _UNSET_FIRST_SEEN,
-            "last_seen": _UNSET_LAST_SEEN,
-            "objective": "Initial access",
-        },
-        "campaigns",
-        [],
-    )
-    campaign_payload = json.loads(campaign.serialize())
-    assert campaign_payload["aliases"] == ["Paste Switch"]
-    assert campaign_payload["objective"] == "Initial access"
-    assert "first_seen" not in campaign_payload
-    assert "last_seen" not in campaign_payload
+    stix = converter.to_sdk_model(item).to_stix2_object()
+
+    assert stix.malware_types == ["brand-new-type"]
+
+
+def test_unsupported_type_raises_conversion_error(converter):
+    item = RstThreatObject.model_validate(BASE)
+
+    with pytest.raises(ConversionError):
+        converter.to_sdk_model(item)
