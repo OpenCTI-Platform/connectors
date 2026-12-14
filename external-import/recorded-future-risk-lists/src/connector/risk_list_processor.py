@@ -8,6 +8,14 @@ from collections import Counter
 from collections.abc import Generator, Iterable
 from datetime import datetime
 
+from connector.errors import to_connector_error
+from connector.settings import (
+    UNSUPPORTED_RELATED_ENTITY_TYPES,
+    ConnectorSettings,
+    RelatedEntityType,
+    RiskList,
+)
+from connector.state import ConnectorState
 from connectors_sdk import (
     ApiClientError,
     ApiForbiddenError,
@@ -32,15 +40,6 @@ from connectors_sdk.models import (
     Vulnerability,
 )
 from recorded_future_client import FusionClient
-
-from connector.errors import to_connector_error
-from connector.settings import (
-    UNSUPPORTED_RELATED_ENTITY_TYPES,
-    ConnectorSettings,
-    RelatedEntityType,
-    RiskList,
-)
-from connector.state import ConnectorState
 
 # Fusion files Recorded Future builds for OpenCTI, the ones the legacy
 # recorded-future connector reads through /v2/fusion/files

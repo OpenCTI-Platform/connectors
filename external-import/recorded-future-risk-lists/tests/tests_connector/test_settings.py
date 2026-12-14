@@ -128,6 +128,14 @@ def test_settings_should_accept_valid_input(settings_dict):
         pytest.param(
             {
                 "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+                "recorded_future_risk_lists": {"token": ""},
+            },
+            "recorded_future_risk_lists.token",
+            id="empty_token",
+        ),
+        pytest.param(
+            {
+                "opencti": {"url": "http://localhost:8080", "token": "test-token"},
                 "recorded_future_risk_lists": {
                     "token": "test-token",
                     "risk_lists": "ip,asn",

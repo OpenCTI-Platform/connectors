@@ -63,6 +63,7 @@
     "RECORDED_FUTURE_RISK_LISTS_TOKEN": {
       "description": "Recorded Future API token (`X-RFToken`).",
       "format": "password",
+      "minLength": 1,
       "type": "string",
       "writeOnly": true
     },
