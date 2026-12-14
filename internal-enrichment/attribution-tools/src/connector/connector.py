@@ -8,7 +8,6 @@ from typing import Dict
 from urllib.parse import urljoin
 
 import pycti
-import yaml
 
 # Import attribution_tools parser:
 # https://github.com/WithSecureLabs/opencti-attribution-tools
@@ -17,98 +16,49 @@ from attribution_tools import parsers
 # Import attributionToolsModel
 from attribution_tools.attribution_model import AttributionToolsModel
 from attribution_tools.train_attribution_model import TrainingAttributionToolsModel
+from connector.dataexport import DataExport
+from connector.settings import ConnectorSettings
 from cron_converter import Cron
-from dataexport import DataExport
-from pycti import (
-    OpenCTIApiClient,
-    OpenCTIConnectorHelper,
-    StixCoreRelationship,
-    get_config_variable,
-)
+from pycti import OpenCTIApiClient, OpenCTIConnectorHelper, StixCoreRelationship
 from stix2 import Bundle, Note, Relationship
 
-TRAINING_DATA_PATH = os.path.dirname(os.path.abspath(__file__)) + "/data/training_data"
+# Training data is kept under `src/data/training_data` (mounted as a volume in Docker)
+TRAINING_DATA_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "data",
+    "training_data",
+)
 N_MAX_DATASET_FILES = 3
 
 
-class AttributionTools:
-    def __init__(self) -> None:
-        config_file_path = os.path.dirname(os.path.abspath(__file__)) + "/config.yml"
-        config = (
-            yaml.load(open(config_file_path), Loader=yaml.FullLoader)
-            if os.path.isfile(config_file_path)
-            else {}
-        )
+class AttributionToolsConnector:
+    def __init__(self, config: ConnectorSettings, helper: OpenCTIConnectorHelper):
+        """Initialization of the connector"""
+        self.config = config
+        self.helper = helper
 
         self.attribution_model = None
 
-        # getting settings from config yml
+        # getting settings from the validated connector settings
         ## training schedule
-        self.cron = Cron(
-            get_config_variable(
-                "ATTRIBUTIONTOOLS_MODEL_TRAINING_CRON_UTC",
-                ["attributiontools", "model_training_cron_utc"],
-                config,
-            )
-        )
+        self.cron = Cron(self.config.attributiontools.model_training_cron_utc)
         ## n_threads for training data querying
-        self.n_query_threads = get_config_variable(
-            "ATTRIBUTIONTOOLS_N_TRAINING_QUERY_THREADS",
-            ["attributiontools", "n_training_query_threads"],
-            config,
-            isNumber=True,
-        )
-        if self.n_query_threads < 1:
-            raise ValueError(
-                f"ATTRIBUTIONTOOLS_N_TRAINING_QUERY_THREADS invalid number: {self.n_query_threads}. Should be > 0."
-            )
+        self.n_query_threads = self.config.attributiontools.n_training_query_threads
         ## default confidence for created relations
         self.default_relation_confidence = float(
-            get_config_variable(
-                "ATTRIBUTIONTOOLS_DEFAULT_RELATION_CONFIDENCE",
-                ["attributiontools", "default_relation_confidence"],
-                config,
-            )
+            self.config.attributiontools.default_relation_confidence
         )
-        if (
-            self.default_relation_confidence < 0
-            or self.default_relation_confidence > 100
-        ):
-            raise ValueError(
-                f"ATTRIBUTIONTOOLS_DEFAULT_RELATION_CONFIDENCE invalid number: {self.default_relation_confidence}. Should be 0-100."
-            )
-        self.automatic_relation_creation: bool = get_config_variable(
-            "ATTRIBUTIONTOOLS_AUTOMATIC_RELATION_CREATION",
-            ["attributiontools", "automatic_relation_creation"],
-            config,
+        self.automatic_relation_creation: bool = (
+            self.config.attributiontools.automatic_relation_creation
         )
-        if not isinstance(self.automatic_relation_creation, bool):
-            raise ValueError(
-                f"ATTRIBUTIONTOOLS_RELATION_CREATION_PROBABILITY_TRESHOLD is not a boolean: {self.automatic_relation_creation}"
-            )
         ## threshold of prediction probablity to create a relation
-        self.relation_creation_probability_treshold = float(
-            get_config_variable(
-                "ATTRIBUTIONTOOLS_RELATION_CREATION_PROBABILITY_TRESHOLD",
-                ["attributiontools", "relation_creation_probability_treshold"],
-                config,
-            )
+        self.relation_creation_probability_treshold = (
+            self.config.attributiontools.relation_creation_probability_treshold
         )
-        if (
-            self.relation_creation_probability_treshold < 0
-            or self.relation_creation_probability_treshold > 1
-        ):
-            raise ValueError(
-                f"ATTRIBUTIONTOOLS_RELATION_CREATION_PROBABILITY_TRESHOLD invalid number: {self.relation_creation_probability_treshold}. Should be 0-1."
-            )
         ## Stix ID of relation creator organization (WithSecure)
-        self.identity_id = get_config_variable(
-            "ATTRIBUTIONTOOLS_CREATOR_ORG_IDENTITY_ID",
-            ["attributiontools", "creator_org_identity_id"],
-            config,
-        )
-
-        self.helper = OpenCTIConnectorHelper(config)
+        self.identity_id = self.config.attributiontools.creator_org_identity_id
+        ## Highest TLP of the incidents the connector is allowed to process
+        self.max_tlp = f"TLP:{self.config.connector.max_tlp.value.upper()}"
 
         self.client = OpenCTIApiClient(
             url=self.helper.get_opencti_url(), token=self.helper.get_opencti_token()
@@ -119,8 +69,19 @@ class AttributionTools:
         self.helper.log_info(f"Model retraining schedule set to {self.cron}")
 
     def _process_message(self, data: Dict):
+        enrichment_entity = data["enrichment_entity"]
+        # Refuse to process an incident marked with a TLP above CONNECTOR_MAX_TLP
+        tlp = "TLP:CLEAR"
+        for marking_definition in enrichment_entity.get("objectMarking", []):
+            if marking_definition["definition_type"] == "TLP":
+                tlp = marking_definition["definition"]
+        if not OpenCTIConnectorHelper.check_max_tlp(tlp, self.max_tlp):
+            raise ValueError(
+                "Do not send any data, TLP of the incident is greater than MAX TLP"
+            )
+
         # get standard_id for the incident where user triggered the attribution tool
-        incident_standard_id = data["enrichment_entity"]["standard_id"]
+        incident_standard_id = enrichment_entity["standard_id"]
 
         # get the incident entity and all first neighbours as bundle
         bundle: Dict = self.dataexport.export_entity(
@@ -165,7 +126,7 @@ class AttributionTools:
                     description=(
                         "[AUTOMATIC ENRICHMENT] Relationship created automatically by the attribution-tools connector by WithSecure."
                         f"\n\nConfidence: {prediction_probability}"
-                        f"\n\nPrediction rank: {i+1}."
+                        f"\n\nPrediction rank: {i + 1}."
                     ),
                     source_ref=incident_standard_id,
                     target_ref=predicted_standard_ids[i],
@@ -369,8 +330,3 @@ class AttributionTools:
         )
         scheduled_training_thread.start()
         self.helper.listen(message_callback=self._process_message)
-
-
-if __name__ == "__main__":
-    attribution_tools = AttributionTools()
-    attribution_tools.start()

@@ -1,7 +1,7 @@
 import uuid
 from typing import Dict, List, Optional
 
-from custom_attributes import (
+from connector.custom_attributes import (
     CUSTOM_ATTRIBUTES,
     CUSTOM_ATTRIBUTES_NO_NAME,
     CUSTOM_ATTRIBUTES_OBSERVABLE,
