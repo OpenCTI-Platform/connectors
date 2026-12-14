@@ -1,27 +1,22 @@
 # coding: utf-8
 
-import os
-import sys
 import time
-from typing import Dict
+from typing import TYPE_CHECKING, Dict
 
 import magic
 import stix2
-import yaml
-from pycti import OpenCTIConnectorHelper, StixCoreRelationship, get_config_variable
+from connectors_sdk import InternalEnrichmentConnector
+from pycti import OpenCTIConnectorHelper, StixCoreRelationship
 from unpac_me_api_client import UnpacMeApi, UnpacMeStatus
+
+if TYPE_CHECKING:
+    from connector.settings import ConnectorSettings
 
 
 class UnpacMeConnector:
-    def __init__(self):
-        # Instantiate the connector helper from config
-        config_file_path = os.path.dirname(os.path.abspath(__file__)) + "/config.yml"
-        config = (
-            yaml.load(open(config_file_path), Loader=yaml.FullLoader)
-            if os.path.isfile(config_file_path)
-            else {}
-        )
-        self.helper = OpenCTIConnectorHelper(config)
+    def __init__(self, config: "ConnectorSettings", helper: OpenCTIConnectorHelper):
+        self.config = config
+        self.helper = helper
 
         self.identity = self.helper.api.identity.create(
             type="Organization",
@@ -29,51 +24,20 @@ class UnpacMeConnector:
             description="UnpacMe",
         )["standard_id"]
 
-        self.octi_api_url = get_config_variable(
-            "OPENCTI_URL", ["opencti", "url"], config
-        )
-        if isinstance(self.octi_api_url, str):
-            self.octi_api_url = self.octi_api_url.rstrip("/")
+        self.octi_api_url = str(config.opencti.url).rstrip("/")
 
-        # Get URL and private from config, use to instantiate the client
-        user_agent = get_config_variable(
-            "UNPAC_ME_USER_AGENT",
-            ["unpac_me", "user_agent"],
-            config,
+        unpac_me = config.unpac_me
+        self.private = unpac_me.private
+        self.unpacme_client = UnpacMeApi(
+            api_key=unpac_me.api_key.get_secret_value(),
+            user_agent=unpac_me.user_agent,
         )
-        api_key = get_config_variable(
-            "UNPAC_ME_API_KEY",
-            ["unpac_me", "api_key"],
-            config,
-        )
-        self.private = get_config_variable(
-            "UNPAC_ME_PRIVATE",
-            ["unpac_me", "private"],
-            config,
-        )
-        self.unpacme_client = UnpacMeApi(api_key=api_key, user_agent=user_agent)
 
         # Other config settings
-        self.family_color = get_config_variable(
-            "UNPAC_ME_FAMILY_COLOR",
-            ["unpac_me", "family_color"],
-            config,
-        )
-        self.default_tag_color = get_config_variable(
-            "UNPAC_ME_FAMILY_COLOR",
-            ["unpac_me", "tag_color"],
-            config,
-        )
-        self.less_noise = get_config_variable(
-            "UNPAC_ME_LESS_NOISE",
-            ["unpac_me", "less_noise"],
-            config,
-        )
-        self.max_tlp = get_config_variable(
-            "UNPAC_ME_MAX_TLP",
-            ["unpac_me", "max_tlp"],
-            config,
-        )
+        self.family_color = unpac_me.family_color
+        self.default_tag_color = unpac_me.tag_color
+        self.less_noise = unpac_me.less_noise
+        self.max_tlp = config.connector.max_tlp
 
     def _process_results(self, observable, results):
         bundle_objects = []
@@ -214,12 +178,15 @@ class UnpacMeConnector:
         observable = data["enrichment_entity"]
 
         # Extract TLP
-        tlp = "TLP:CLEAR"
-        for marking_definition in observable["objectMarking"]:
-            if marking_definition["definition_type"] == "TLP":
-                tlp = marking_definition["definition"]
+        tlp_levels = [
+            marking_definition["definition"]
+            for marking_definition in observable["objectMarking"]
+            if marking_definition["definition_type"] == "TLP"
+        ]
 
-        if not OpenCTIConnectorHelper.check_max_tlp(tlp, self.max_tlp):
+        if not InternalEnrichmentConnector.is_entity_tlp_allowed(
+            tlp_levels, self.max_tlp
+        ):
             raise ValueError(
                 "Do not send any data, TLP of the observable is greater than MAX TLP"
             )
@@ -228,13 +195,3 @@ class UnpacMeConnector:
     # Start the main loop
     def start(self):
         self.helper.listen(message_callback=self._process_message)
-
-
-if __name__ == "__main__":
-    try:
-        unpac_me = UnpacMeConnector()
-        unpac_me.start()
-    except Exception as e:
-        print(e)
-        time.sleep(10)
-        sys.exit(0)
