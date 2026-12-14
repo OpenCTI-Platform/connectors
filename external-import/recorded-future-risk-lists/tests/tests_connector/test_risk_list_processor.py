@@ -131,6 +131,33 @@ def test_malformed_row_is_skipped_and_others_are_kept(connector_settings):
     assert "3.3.3.3" in {getattr(o, "value", None) for o in objects}
 
 
+@pytest.mark.parametrize(
+    "risk_list, row",
+    [
+        (RiskList.IP, _ioc_row(name="9.9.9.9", links='{"hits": [null]}')),
+        (
+            RiskList.VULNERABILITY,
+            {"Name": "CVE-2025-0002", "Risk": "80", "EvidenceDetails": "[null]"},
+        ),
+    ],
+)
+def test_row_with_a_null_entry_is_skipped_and_others_are_kept(
+    connector_settings, risk_list, row
+):
+    processor = _processor(connector_settings, risk_list)
+    good = (
+        _ioc_row(name="3.3.3.3")
+        if risk_list == RiskList.IP
+        else {"Name": "CVE-2025-0003", "Risk": "80"}
+    )
+
+    objects = _objects(processor, [row, good])
+
+    names = {getattr(o, "value", None) or getattr(o, "name", None) for o in objects}
+    assert good["Name"] in names
+    assert row["Name"] not in names
+
+
 def test_row_without_risk_score_is_imported_when_no_threshold(connector_settings):
     processor = _processor(_with(connector_settings, risk_list_threshold=None))
     row = _ioc_row(risk="")

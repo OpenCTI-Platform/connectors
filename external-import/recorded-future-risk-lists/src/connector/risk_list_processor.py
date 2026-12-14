@@ -158,7 +158,7 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
                         stats["not_seen_since_last_import"] += 1
                         continue
                     row_objects = self._convert_row(row, last_seen, stats)
-                except (KeyError, TypeError, ValueError) as err:
+                except (AttributeError, KeyError, TypeError, ValueError) as err:
                     stats["failed"] += 1
                     self.logger.warning(
                         "Skipping risk list row that could not be converted",
