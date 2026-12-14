@@ -108,6 +108,11 @@ class RecordedFutureConfig(BaseConfigModel):
         description="Add the triggered risk rules as labels.",
         default=False,
     )
+    risklist_as_label: bool = Field(
+        description="Add the name of the risk list as a label, "
+        "for example `risk-list:ip`.",
+        default=False,
+    )
     risklist_related_entities: Annotated[
         list[RelatedEntityType], BeforeValidator(parse_comma_separated_list)
     ] = Field(

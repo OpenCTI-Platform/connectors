@@ -361,3 +361,57 @@ def test_only_the_first_links_hit_is_read_as_in_the_legacy_connector(
     }
 
     assert "Emotet" in names and "TrickBot" not in names
+
+
+def test_no_risk_list_label_by_default(connector_settings):
+    processor = _processor(connector_settings)
+
+    stix = [o.to_stix2_object() for o in _objects(processor, [_ioc_row()])]
+
+    assert all("labels" not in s for s in stix if s["type"] != "relationship")
+
+
+@pytest.mark.parametrize("risk_list", list(RiskList))
+def test_risk_list_name_is_a_label_when_enabled(connector_settings, risk_list):
+    processor = _processor(_with(connector_settings, risklist_as_label=True), risk_list)
+    row = {
+        RiskList.IP: _ioc_row(),
+        RiskList.DOMAIN: _ioc_row(name="example.com"),
+        RiskList.URL: _ioc_row(name="http://example.com/a"),
+        RiskList.HASH: _ioc_row(name="a" * 64),
+        RiskList.VULNERABILITY: {
+            "Name": "CVE-2025-0001",
+            "Risk": "99",
+            "EvidenceDetails": "[]",
+            "LastSeen": "2026-11-01T00:00:00.000Z",
+        },
+    }[risk_list]
+
+    stix = [o.to_stix2_object() for o in _objects(processor, [row])]
+
+    labelled = {
+        s["type"]
+        for s in stix
+        if f"risk-list:{risk_list}" in s.get("labels", s.get("x_opencti_labels", []))
+    }
+    expected = (
+        {"vulnerability"} if risk_list == RiskList.VULNERABILITY else {"indicator"}
+    )
+    assert expected <= labelled
+    if risk_list != RiskList.VULNERABILITY:
+        assert len(labelled) == 2  # the indicator and its observable
+
+
+def test_risk_list_label_is_added_to_the_risk_rule_labels(connector_settings):
+    processor = _processor(
+        _with(connector_settings, risklist_as_label=True, riskrules_as_label=True)
+    )
+
+    stix = [o.to_stix2_object() for o in _objects(processor, [_ioc_row()])]
+
+    indicator = next(s for s in stix if s["type"] == "indicator")
+    assert set(indicator["labels"]) == {
+        "Recent C&C Server",
+        "Historical Botnet",
+        "risk-list:ip",
+    }
