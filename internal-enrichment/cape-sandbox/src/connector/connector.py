@@ -2,9 +2,7 @@
 import datetime
 import io
 import json
-import os
 import re
-import sys
 import time
 from typing import Dict
 from urllib.parse import urlparse
@@ -14,27 +12,16 @@ import pycti
 import pyzipper
 import requests
 import stix2
-import yaml
-from pycti import (
-    AttackPattern,
-    Note,
-    OpenCTIConnectorHelper,
-    StixCoreRelationship,
-    get_config_variable,
-)
+from connector.settings import ConnectorSettings
+from connectors_sdk import InternalEnrichmentConnector
+from pycti import AttackPattern, Note, OpenCTIConnectorHelper, StixCoreRelationship
 from stix2 import DomainName, IPv4Address
 
 
 class CapeSandboxConnector:
-    def __init__(self):
-        # Instantiate the connector helper from config
-        config_file_path = os.path.dirname(os.path.abspath(__file__)) + "/config.yml"
-        config = (
-            yaml.load(open(config_file_path), Loader=yaml.FullLoader)
-            if os.path.isfile(config_file_path)
-            else {}
-        )
-        self.helper = OpenCTIConnectorHelper(config)
+    def __init__(self, config: ConnectorSettings, helper: OpenCTIConnectorHelper):
+        self.config = config
+        self.helper = helper
 
         self.identity = self.helper.api.identity.create(
             type="Organization",
@@ -42,63 +29,26 @@ class CapeSandboxConnector:
             description="CAPEv2 Sandbox.",
         )["standard_id"]
 
-        self.octi_api_url = get_config_variable(
-            "OPENCTI_URL", ["opencti", "url"], config
+        cape_sandbox = config.cape_sandbox
+        self.octi_api_url = str(config.opencti.url).rstrip("/")
+        self.cape_api_url = str(cape_sandbox.url).rstrip("/")
+        self.token = (
+            cape_sandbox.token.get_secret_value() if cape_sandbox.token else None
         )
-        if isinstance(self.octi_api_url, str):
-            self.octi_api_url = self.octi_api_url.rstrip("/")
-        self.cape_api_url = get_config_variable(
-            "CAPE_SANDBOX_URL", ["cape_sandbox", "url"], config
-        )
-        if isinstance(self.cape_api_url, str):
-            self.cape_api_url = self.cape_api_url.rstrip("/")
-        self.token = get_config_variable(
-            "CAPE_SANDBOX_TOKEN", ["cape_sandbox", "token"], config
-        )
-        self.max_tlp = get_config_variable(
-            "CAPE_SANDBOX_MAX_TLP", ["cape_sandbox", "max_tlp"], config
-        )
-        self.less_noise = get_config_variable(
-            "CAPE_SANDBOX_LESS_NOISE", ["cape_sandbox", "less_noise"], config
-        )
-        self._cooldown_time = get_config_variable(
-            "CAPE_SANDBOX_COOLDOWN_TIME", ["cape_sandbox", "cooldown_time"], config
-        )
-        self._max_retries = get_config_variable(
-            "CAPE_SANDBOX_MAX_RETRIES",
-            ["cape_sandbox", "max_retries"],
-            config,
-            default=10,
-            isNumber=True,
-        )
+        self.max_tlp = config.connector.max_tlp
+        self.less_noise = cape_sandbox.less_noise
+        self._cooldown_time = cape_sandbox.cooldown_time
+        self._max_retries = cape_sandbox.max_retries
 
-        self.headers = {"Authorization": f"Token {self.token}"}
+        self.headers = {"Authorization": f"Token {self.token}"} if self.token else {}
 
         # Analysis options
-
-        self.route = get_config_variable(
-            "CAPE_SANDBOX_ROUTE", ["cape_sandbox", "route"], config
-        )
-
-        self.try_extract = get_config_variable(
-            "CAPE_SANDBOX_TRY_EXTRACT", ["cape_sandbox", "try_extract"], config
-        )
-
-        self.options = get_config_variable(
-            "CAPE_SANDBOX_OPTIONS", ["cape_sandbox", "options"], config
-        )
-
-        self.timeout = get_config_variable(
-            "CAPE_SANDBOX_TIMEOUT", ["cape_sandbox", "timeout"], config
-        )
-
-        self.enforce_timeout = get_config_variable(
-            "CAPE_SANDBOX_ENFORCE_TIMEOUT", ["cape_sandbox", "enforce_timeout"], config
-        )
-
-        self.priority = get_config_variable(
-            "CAPE_SANDBOX_PRIORITY", ["cape_sandbox", "priority"], config
-        )
+        self.route = cape_sandbox.route
+        self.try_extract = cape_sandbox.try_extract
+        self.options = cape_sandbox.options
+        self.timeout = cape_sandbox.timeout
+        self.enforce_timeout = cape_sandbox.enforce_timeout
+        self.priority = cape_sandbox.priority
 
     def _send_knowledge(self, observable, report):
         bundle_objects = []
@@ -654,11 +604,14 @@ class CapeSandboxConnector:
         observable = data["enrichment_entity"]
 
         # Extract TLP
-        tlp = "TLP:CLEAR"
-        for marking_definition in observable["objectMarking"]:
-            if marking_definition["definition_type"] == "TLP":
-                tlp = marking_definition["definition"]
-        if not OpenCTIConnectorHelper.check_max_tlp(tlp, self.max_tlp):
+        tlp_levels = [
+            marking_definition["definition"]
+            for marking_definition in observable["objectMarking"]
+            if marking_definition["definition_type"] == "TLP"
+        ]
+        if not InternalEnrichmentConnector.is_entity_tlp_allowed(
+            tlp_levels, self.max_tlp
+        ):
             raise ValueError(
                 "Do not send any data, TLP of the observable is greater than MAX TLP"
             )
@@ -748,13 +701,3 @@ class CapeSandboxConnector:
     # Start the main loop
     def start(self):
         self.helper.listen(message_callback=self._process_message)
-
-
-if __name__ == "__main__":
-    try:
-        cape_sandbox = CapeSandboxConnector()
-        cape_sandbox.start()
-    except Exception as e:
-        print(e)
-        time.sleep(10)
-        sys.exit(0)
