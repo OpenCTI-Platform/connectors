@@ -117,7 +117,7 @@ def test_settings_should_apply_defaults():
     assert settings.connector.live_stream_listen_delete is True
     assert settings.connector.live_stream_no_dependencies is True
     assert settings.connector.consumer_count == 5
-    assert settings.logrhythm.ssl_verify is False
+    assert settings.logrhythm.ssl_verify is True
     assert settings.logrhythm.list_name == "prefix"
     assert settings.logrhythm.ignore_types == [
         "label",

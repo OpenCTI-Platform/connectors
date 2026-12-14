@@ -95,14 +95,16 @@ class LogrhythmList:
         get_headers = {"name": name}
         get_headers.update(self.headers)
         req = requests.get(
-            self.logrhythm_url + "/lists/", headers=get_headers, verify=False
+            self.logrhythm_url + "/lists/",
+            headers=get_headers,
+            verify=self.logrhythm_ssl_verify,
         )
         if req.status_code != 200 or len(req.text) <= 2:
             reqP = requests.post(
                 self.logrhythm_url + "/lists/",
                 headers=self.headers,
                 json=json.loads(post_body),
-                verify=False,
+                verify=self.logrhythm_ssl_verify,
             )
             return reqP.json()[0].get("guid")
         else:
@@ -130,7 +132,10 @@ class LogrhythmList:
         )
         url = self.logrhythm_url + f"/lists/{GUID}/items/"
         r = requests.post(
-            url, headers=self.headers, json=json.loads(item_post), verify=False
+            url,
+            headers=self.headers,
+            json=json.loads(item_post),
+            verify=self.logrhythm_ssl_verify,
         )
         print("Items Results", r.status_code)
         if r.status_code == 404:
@@ -167,7 +172,12 @@ class LogrhythmList:
         )
 
         url = self.logrhythm_url + f"/lists/{GUID}/items/"
-        r = requests.delete(url, headers=self.headers, json=item_post)
+        r = requests.delete(
+            url,
+            headers=self.headers,
+            json=item_post,
+            verify=self.logrhythm_ssl_verify,
+        )
 
         if r.status_code == 404:
             id = self.check_create_list(self.get_type(payload))

@@ -95,8 +95,8 @@
       "writeOnly": true
     },
     "LOGRHYTHM_SSL_VERIFY": {
-      "default": false,
-      "description": "Intended to verify the SSL certificate of the LogRhythm API. Currently not applied: list lookup, list creation and item creation requests never verify the certificate, and item deletion requests always do.",
+      "default": true,
+      "description": "Whether to verify the SSL certificate of the LogRhythm API. Set to `false` only for a LogRhythm instance with a self-signed certificate.",
       "type": "boolean"
     },
     "LOGRHYTHM_ENTITY": {
