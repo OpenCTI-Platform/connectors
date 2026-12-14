@@ -142,13 +142,13 @@ Any of them can be set in three interchangeable ways:
 * **`config.yml`** — the same settings in YAML, e.g. `intel471.backend` (see [`src/config.yml.sample`](src/config.yml.sample)).
 
 _The `opencti` and `connector` options are the same as for any other connector.
-For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
+For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://filigran.io/docs/deploy/integrations/how-they-run/)._
 
 ## Installation
 
 The connector is published in OpenCTI's in-platform **connector catalog (marketplace)**, which is the quickest route: the platform deploys and runs it for you, and every setting is entered through the connector's configuration form in the UI instead of a file. Alternatively, deploy it yourself with Docker or as a stand-alone process — see [Running locally](#running-locally).
 
-For the general installation process, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/).
+For the general installation process, please refer to [OpenCTI's documentation on connectors](https://filigran.io/docs/deploy/integrations/how-they-run/).
 
 ## Running locally
 

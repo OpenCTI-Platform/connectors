@@ -333,7 +333,7 @@ Luminar provides:
 
 - [Cognyte Website](https://www.cognyte.com/)
 - [Luminar Platform](https://www.cyberluminar.com/)
-- [OpenCTI Documentation](https://docs.opencti.io/)
+- [OpenCTI Documentation](https://filigran.io/docs/opencti/)
 
 ### Scoring
 

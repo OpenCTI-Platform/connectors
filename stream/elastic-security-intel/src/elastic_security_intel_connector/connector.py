@@ -340,7 +340,7 @@ class ElasticSecurityIntelConnector:
         Process incoming stream messages
 
         The data structure follows the OpenCTI stream format documented at:
-        https://docs.opencti.io/latest/development/connectors/#additional-implementations
+        https://filigran.io/docs/develop/build/connector/
 
         :param msg: Message event from stream
         """

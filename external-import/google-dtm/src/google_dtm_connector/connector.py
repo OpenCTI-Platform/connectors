@@ -64,9 +64,12 @@ class GoogleDTMConnector:
             self.helper,
             tlp=self.config.google_dtm.tlp,
             import_passwords=self.config.google_dtm.import_passwords,
+            no_file_trigger_import=self.config.google_dtm.no_file_trigger_import,
         )
 
-    def _collect_intelligence(self, since_date) -> tuple[list[Any], Any | None]:
+    def _collect_intelligence(
+        self, since_date, monitor_ids_changed=False
+    ) -> tuple[list[Any], Any | None]:
         """
         Collect intelligence from the source and convert into STIX object
         :return: List of STIX objects
@@ -77,7 +80,19 @@ class GoogleDTMConnector:
             since_date=since_date,
             alert_severity=self.config.google_dtm.alert_severity,
             alert_type=self.config.google_dtm.alert_type,
+            monitor_ids=self.config.google_dtm.monitor_ids,
         )
+
+        # An empty incremental poll is normal: only a new monitor list can point at a typo
+        if (
+            monitor_ids_changed
+            and self.config.google_dtm.monitor_ids
+            and not dtm_alerts
+        ):
+            self.helper.connector_logger.warning(
+                "No alert returned since the monitor IDs changed, one of them may be wrong",
+                {"monitor_ids": self.config.google_dtm.monitor_ids},
+            )
 
         self.helper.connector_logger.info(
             f"Going to convert and ingest {len(dtm_alerts)} alerts"
@@ -116,6 +131,10 @@ class GoogleDTMConnector:
             now_utc_str = now.strftime("%Y-%m-%dT%H:%M:%SZ")
             current_timestamp = int(datetime.timestamp(now))
             current_state = self.helper.get_state()
+            monitor_ids = sorted(self.config.google_dtm.monitor_ids)
+            monitor_ids_changed = (current_state or {}).get(
+                "monitor_ids", []
+            ) != monitor_ids
 
             if current_state is not None and "last_alert_date" in current_state:
                 last_alert_date = current_state["last_alert_date"]
@@ -143,7 +162,8 @@ class GoogleDTMConnector:
 
             # Performing the collection of intelligence
             stix_objects, most_recent_alert = self._collect_intelligence(
-                since_date=last_alert_date
+                since_date=last_alert_date,
+                monitor_ids_changed=monitor_ids_changed,
             )
 
             if len(stix_objects):
@@ -183,6 +203,7 @@ class GoogleDTMConnector:
                 current_state["last_run"] = now_utc_str
             else:
                 current_state = {"last_run": now_utc_str}
+            current_state["monitor_ids"] = monitor_ids
             if most_recent_alert:
                 current_state["last_alert_date"] = most_recent_alert
 

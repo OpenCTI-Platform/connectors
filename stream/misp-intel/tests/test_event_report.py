@@ -12,7 +12,11 @@ import logging
 from unittest.mock import MagicMock, call, patch
 
 import pytest
-from misp_intel_connector.api_handler import LEGACY_DESCRIPTION_COMMENT, MispApiHandler
+from misp_intel_connector.api_handler import (
+    LEGACY_DESCRIPTION_COMMENT,
+    MispApiHandler,
+    MispApiHandlerError,
+)
 from misp_intel_connector.stix_to_misp_converter import (
     STIXtoMISPConverter,
     description_report_uuid,
@@ -302,9 +306,12 @@ def test_create_event_survives_a_failing_report_call(
     }
     api_handler.misp.add_event_report.configure_mock(**side_effect)
 
-    result = api_handler.create_event(event_data)
+    with pytest.raises(MispApiHandlerError) as err:
+        api_handler.create_event(event_data)
 
-    assert result["uuid"] == EVENT_UUID
+    # The event is saved and still published, the error is raised at the end
+    assert err.value.__cause__ is not None
+    assert err.value.event["uuid"] == EVENT_UUID
     api_handler.misp.publish.assert_called_once()
     helper.connector_logger.warning.assert_called_once()
     message = helper.connector_logger.warning.call_args[0][0]
@@ -637,9 +644,11 @@ def test_update_event_survives_a_failing_restore(
         _prepare_update(api_handler, _existing_event([deleted_report]))
     api_handler.misp.direct_call.configure_mock(**side_effect)
 
-    result = api_handler.update_event(EVENT_UUID, event_data)
+    with pytest.raises(MispApiHandlerError) as err:
+        api_handler.update_event(EVENT_UUID, event_data)
 
-    assert result["uuid"] == EVENT_UUID
+    assert err.value.__cause__ is not None
+    assert err.value.event["uuid"] == EVENT_UUID
     api_handler.misp.publish.assert_called_once()
     api_handler.misp.add_event_report.assert_not_called()
     api_handler.misp.update_event_report.assert_not_called()
@@ -674,9 +683,11 @@ def test_update_event_treats_a_non_success_restore_response_as_failed(
     )
     api_handler.misp.direct_call.return_value = response
 
-    result = api_handler.update_event(EVENT_UUID, event_data)
+    with pytest.raises(MispApiHandlerError) as err:
+        api_handler.update_event(EVENT_UUID, event_data)
 
-    assert result["uuid"] == EVENT_UUID
+    assert err.value.__cause__ is not None
+    assert err.value.event["uuid"] == EVENT_UUID
     api_handler.misp.direct_call.assert_called_once_with(RESTORE_URL, {})
     api_handler.misp.publish.assert_called_once()
     api_handler.misp.add_event_report.assert_not_called()
@@ -708,9 +719,12 @@ def test_update_event_does_not_restore_a_deleted_report_without_id(
     assert getattr(deleted_report, "id", None) is None
     _prepare_update(api_handler, _existing_event([deleted_report]))
 
-    result = api_handler.update_event(EVENT_UUID, event_data)
+    with pytest.raises(MispApiHandlerError) as err:
+        api_handler.update_event(EVENT_UUID, event_data)
 
-    assert result["uuid"] == EVENT_UUID
+    assert "no id" in str(err.value)
+    assert err.value.__cause__ is not None
+    assert err.value.event["uuid"] == EVENT_UUID
     api_handler.misp.direct_call.assert_not_called()
     api_handler.misp.publish.assert_called_once()
     api_handler.misp.add_event_report.assert_not_called()
@@ -789,9 +803,11 @@ def test_update_event_survives_a_failing_report_call(
     _prepare_update(api_handler, _existing_event([_existing_report("Old content")]))
     api_handler.misp.update_event_report.configure_mock(**side_effect)
 
-    result = api_handler.update_event(EVENT_UUID, event_data)
+    with pytest.raises(MispApiHandlerError) as err:
+        api_handler.update_event(EVENT_UUID, event_data)
 
-    assert result["uuid"] == EVENT_UUID
+    assert err.value.__cause__ is not None
+    assert err.value.event["uuid"] == EVENT_UUID
     api_handler.misp.publish.assert_called_once()
     helper.connector_logger.warning.assert_called_once()
     meta = helper.connector_logger.warning.call_args[1]["meta"]
@@ -823,9 +839,12 @@ def test_update_event_skips_a_hidden_report_of_another_event(
         "Old content", deleted=True, event_id="42"
     )
 
-    result = api_handler.update_event(EVENT_UUID, event_data)
+    with pytest.raises(MispApiHandlerError) as err:
+        api_handler.update_event(EVENT_UUID, event_data)
 
-    assert result["uuid"] == EVENT_UUID
+    assert "another MISP event" in str(err.value)
+    assert isinstance(err.value.__cause__.__cause__, ValueError)
+    assert err.value.event["uuid"] == EVENT_UUID
     api_handler.misp.direct_call.assert_not_called()
     api_handler.misp.add_event_report.assert_not_called()
     api_handler.misp.update_event_report.assert_not_called()
@@ -949,8 +968,10 @@ def test_update_event_keeps_the_legacy_attribute_when_report_sync_fails(
     api_handler.misp.get_event_report.return_value = {"errors": ["Invalid report"]}
     api_handler.misp.add_event_report.configure_mock(**side_effect)
 
-    api_handler.update_event(EVENT_UUID, event_data)
+    with pytest.raises(MispApiHandlerError) as err:
+        api_handler.update_event(EVENT_UUID, event_data)
 
+    assert err.value.__cause__ is not None
     api_handler.misp.delete_attribute.assert_not_called()
 
 
@@ -981,9 +1002,11 @@ def test_update_event_survives_a_failing_legacy_attribute_deletion(
     _prepare_update(api_handler, _event_with_legacy_attribute([_existing_report()]))
     api_handler.misp.delete_attribute.configure_mock(**side_effect)
 
-    result = api_handler.update_event(EVENT_UUID, event_data)
+    with pytest.raises(MispApiHandlerError) as err:
+        api_handler.update_event(EVENT_UUID, event_data)
 
-    assert result["uuid"] == EVENT_UUID
+    assert err.value.__cause__ is not None
+    assert err.value.event["uuid"] == EVENT_UUID
     api_handler.misp.publish.assert_called_once()
     helper.connector_logger.warning.assert_called_once()
     message = helper.connector_logger.warning.call_args[0][0]

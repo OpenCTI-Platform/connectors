@@ -30,12 +30,12 @@ _Note: The OpenCTI SIEM Rules Connector only works with SIEM Rules Web. It does 
 
 ### Configoration
 
-If you are unfamiliar with how to install OpenCTI Connectors, [you should read the official documentation here](https://docs.opencti.io/latest/deployment/connectors/).
+If you are unfamiliar with how to install OpenCTI Connectors, [you should read the official documentation here](https://filigran.io/docs/deploy/integrations/how-they-run/).
 
 Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md).
 
 _The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
-For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
+For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://filigran.io/docs/deploy/integrations/how-they-run/)._
 
 Set `CONNECTOR_ID` to a unique UUIDv4 for each deployment.
 
