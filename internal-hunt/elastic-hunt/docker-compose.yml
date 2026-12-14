@@ -1,0 +1,20 @@
+version: '3'
+services:
+  connector-elastic-hunt:
+    image: opencti/connector-elastic-hunt:latest
+    environment:
+      # Generic parameters (connection with OpenCTI)
+      - OPENCTI_URL=http://localhost
+      - OPENCTI_TOKEN=CHANGEME
+      # Common parameters for connectors of type INTERNAL_HUNT
+      - CONNECTOR_ID=CHANGEME
+      - CONNECTOR_NAME=Elastic # optional, the source name analysts see (default: 'Elastic')
+      - CONNECTOR_SCOPE=ipv4,ipv6,domain,url,md5,sha1,sha256 # optional, kinds of value searched
+      - CONNECTOR_LOG_LEVEL=error # optional (default: 'error')
+      # Elasticsearch
+      - ELASTIC_HUNT_URL=https://elastic:9200
+      - ELASTIC_HUNT_INDEX=logs-* # optional (default: 'logs-*')
+      - ELASTIC_HUNT_API_KEY=CHANGEME # optional, or ELASTIC_HUNT_USERNAME and ELASTIC_HUNT_PASSWORD
+      - ELASTIC_HUNT_RETENTION_DAYS=30 # optional, how many days of events the indices keep
+      - ELASTIC_HUNT_KIBANA_URL=https://kibana:5601 # optional, to link analysts to Discover
+    restart: always

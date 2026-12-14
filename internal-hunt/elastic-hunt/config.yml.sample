@@ -1,0 +1,18 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  type: 'INTERNAL_HUNT'
+  id: 'ChangeMe'
+  name: 'Elastic' # optional, the source name analysts see (default: 'Elastic')
+  scope: 'ipv4,ipv6,domain,url,md5,sha1,sha256' # optional, kinds of value searched
+  log_level: 'error' # optional (default: 'error')
+
+elastic_hunt:
+  url: 'https://elastic:9200'
+  index: 'logs-*' # optional (default: 'logs-*')
+  api_key: 'ChangeMe' # optional, or username and password
+  verify_ssl: true # optional (default: true)
+  retention_days: 30 # optional, how many days of events the indices keep
+  kibana_url: 'https://kibana:5601' # optional, to link analysts to Discover
