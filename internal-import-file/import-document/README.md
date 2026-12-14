@@ -220,6 +220,8 @@ Entities are matched against the OpenCTI knowledge base using name and aliases:
 
 A name or alias matches only as a whole word. Aliases of countries are case-sensitive, every other name is not.
 
+The connector keeps the names and aliases it looks for in memory. For each file, it only fetches the entities updated since the previous one, and it lists them all again once `IMPORT_DOCUMENT_ENTITY_CACHE_TTL` (one hour by default) has passed. An entity deleted or merged in the meantime is skipped when it is matched. Set `IMPORT_DOCUMENT_ENTITY_CACHE_TTL=PT0S` to list them all for every file.
+
 ### Extractable observables
 
 Observables are extracted using regex patterns and the `ioc_finder` library:
