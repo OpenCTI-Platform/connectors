@@ -16,6 +16,5 @@ services:
 #      - IMPORT_EXTERNAL_REFERENCE_TIMESTAMP_FILES=false # Timestamp imported files to prevent overwriting versions
 #      - IMPORT_EXTERNAL_REFERENCE_CACHE_SIZE=32 # Size of the LRU URL cache to avoid fetching the same object repeatedly
 #      - IMPORT_EXTERNAL_REFERENCE_CACHE_TTL=3600 # Time-to-live (in seconds) for cache entries
-#      - IMPORT_EXTERNAL_REFERENCE_BROWSER_WORKER_COUNT=4 # Number of browser worker threads to use
 #      - IMPORT_EXTERNAL_REFERENCE_MAX_DOWNLOAD_SIZE=52428800 # Maximum download size in bytes (50 MB)
     restart: always

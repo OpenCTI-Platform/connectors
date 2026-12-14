@@ -8,6 +8,9 @@ from datetime import datetime, timezone
 from connector.settings import ConnectorSettings
 from pycti import OpenCTIConnectorHelper
 
+# Seconds between two checks of the interval
+CHECK_PERIOD = 60
+
 
 def days_to_seconds(days):
     return int(days) * 24 * 60 * 60
@@ -71,6 +74,7 @@ class OpenCTI:
         return bundle
 
     def process_data(self):
+        work_id = None
         try:
             timestamp = int(time.time())
             current_state = self.helper.get_state()
@@ -100,7 +104,9 @@ class OpenCTI:
                             data = self.creator_removal(data)
                         self.send_bundle(work_id, data)
                     except Exception as e:
-                        self.helper.log_error(str(e))
+                        self.helper.log_error(
+                            f"Bundle of {url} skipped until the next run: {e}"
+                        )
                 message = f"Connector successfully run, storing last_run as {timestamp}"
                 self.helper.log_info(message)
                 self.helper.set_state({"last_run": timestamp})
@@ -122,25 +128,25 @@ class OpenCTI:
             sys.exit(0)
         except Exception as e:
             self.helper.log_error(str(e))
+            if work_id is not None:
+                # The work is closed in error, then pycti receives the error
+                self.helper.api.work.to_processed(work_id, str(e), True)
+            raise
 
     def send_bundle(self, work_id: str, data: dict) -> None:
-        try:
-            self.helper.send_stix2_bundle(
-                json.dumps(data),
-                entities_types=self.helper.connect_scope,
-                update=True,
-                work_id=work_id,
-            )
-        except Exception as e:
-            self.helper.log_error(f"Error while sending bundle: {e}")
+        self.helper.send_stix2_bundle(
+            json.dumps(data),
+            entities_types=self.helper.connect_scope,
+            update=True,
+            work_id=work_id,
+        )
 
     def run(self):
         self.helper.log_info("Fetching OpenCTI datasets...")
-        get_run_and_terminate = getattr(self.helper, "get_run_and_terminate", None)
-        if callable(get_run_and_terminate) and self.helper.get_run_and_terminate():
-            self.process_data()
-            self.helper.force_ping()
-        else:
-            while True:
-                self.process_data()
-                time.sleep(60)
+        self.helper.schedule_process(
+            message_callback=self.process_data,
+            # Up to release 7.261127.0, run() called process_data every 60
+            # seconds in a "while True" loop. Keep that cadence: process_data
+            # checks the configured interval (in days) itself.
+            duration_period=CHECK_PERIOD,
+        )

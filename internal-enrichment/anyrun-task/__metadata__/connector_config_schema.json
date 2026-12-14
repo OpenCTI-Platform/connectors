@@ -12,7 +12,9 @@
     },
     "OPENCTI_TOKEN": {
       "description": "The API token to connect to OpenCTI.",
-      "type": "string"
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
     },
     "CONNECTOR_NAME": {
       "default": "ANY.RUN task",
@@ -52,16 +54,34 @@
       "description": "Whether the connector should run automatically when an entity is created or updated.",
       "type": "boolean"
     },
+    "CONNECTOR_MAX_TLP": {
+      "description": "The highest TLP of the entities the connector is allowed to enrich. Not checked yet: the connector enriches entities of any TLP.",
+      "enum": [
+        "clear",
+        "white",
+        "green",
+        "amber",
+        "amber+strict",
+        "red"
+      ],
+      "type": "string",
+      "default": null
+    },
     "ANYRUN_API_KEY": {
-      "description": "ANY.RUN Sandbox API-KEY. See 'Generate API KEY' section in the README file.",
+      "description": "ANY.RUN Sandbox API-KEY. See 'Generate API-KEY' section in the README file.",
       "format": "password",
       "type": "string",
       "writeOnly": true
     },
+    "ANYRUN_ENABLE_IOC": {
+      "default": true,
+      "description": "Add found indicators to the OpenCTI Indicators and Observables tab.",
+      "type": "boolean"
+    },
     "ANYRUN_OPT_TIMEOUT": {
       "default": null,
-      "type": "integer",
-      "description": "Select analysis completion time. Size range: 10-660 seconds."
+      "description": "Select analysis completion time. Size range: 10-660 seconds.",
+      "type": "integer"
     },
     "ANYRUN_OPT_NETWORK_CONNECT": {
       "default": true,
@@ -80,7 +100,7 @@
     },
     "ANYRUN_GEO": {
       "default": "fastest",
-      "description": "TOR geolocation option. Example: US, AU",
+      "description": "TOR geolocation option. Example: US, AU.",
       "type": "string"
     },
     "ANYRUN_MITM": {
@@ -100,12 +120,12 @@
     },
     "ANYRUN_PRIVACY_TYPE": {
       "default": "bylink",
-      "description": "Privacy settings.",
+      "description": "Privacy settings. Supports: public, bylink, owner, byteam.",
       "enum": [
         "public",
         "bylink",
         "owner",
-        "team"
+        "byteam"
       ],
       "type": "string"
     },
@@ -116,12 +136,12 @@
     },
     "ANYRUN_ENV_LOCALE": {
       "default": "en-US",
-      "description": "Operation system's language. Use locale identifier or country name (Ex: en-US or Brazil). Case-insensitive.",
+      "description": "Operation system's language. Use locale identifier or country name (Ex: 'en-US' or 'Brazil'). Case-insensitive.",
       "type": "string"
     },
     "ANYRUN_OS_TYPE": {
       "default": "windows",
-      "description": "Operating system.",
+      "description": "Operating system of the analysis environment. Supports: windows, linux, android.",
       "enum": [
         "windows",
         "linux",
@@ -131,17 +151,18 @@
     },
     "ANYRUN_ENV_VERSION": {
       "default": "10",
-      "description": "Windows environment version.",
+      "description": "Windows only. Version of OS.",
       "enum": [
         "7",
         "10",
-        "11"
+        "11",
+        "server 2025"
       ],
       "type": "string"
     },
     "ANYRUN_ENV_BITNESS": {
       "default": "64",
-      "description": "Operating system bitness: 32 or 64 for Windows, 64 for Linux and Android.",
+      "description": "Windows only. Bitness of Operation System. Supports 32, 64.",
       "enum": [
         "32",
         "64"
@@ -150,16 +171,21 @@
     },
     "ANYRUN_ENV_TYPE": {
       "default": "complete",
-      "description": "Windows environment type. You can select development env for OS Windows 10 x64. For all other cases, complete env is required.",
+      "description": "Windows only. Environment preset type. You can select development env for OS Windows 10 x64. For all other cases, complete env is required.",
       "enum": [
         "complete",
         "development"
       ],
       "type": "string"
     },
+    "ANYRUN_OBJ_FORCE_ELEVATION": {
+      "default": true,
+      "description": "Windows only. Forces the file to execute with elevated privileges and an elevated token (for PE32, PE32+, PE64 files only).",
+      "type": "boolean"
+    },
     "ANYRUN_OBJ_EXT_STARTFOLDER": {
       "default": "temp",
-      "description": "Start object from.",
+      "description": "Windows and Linux only. Start object from. Windows supports: desktop, home, downloads, appdata, temp, windows, root. Linux supports: desktop, home, downloads, temp.",
       "enum": [
         "desktop",
         "home",
@@ -171,19 +197,9 @@
       ],
       "type": "string"
     },
-    "ANYRUN_OBJ_EXT_CMD": {
-      "default": "",
-      "description": "Optional command-line arguments for the analyzed object. Use an empty string '' to apply the default behavior.",
-      "type": "string"
-    },
-    "ANYRUN_OBJ_FORCE_ELEVATION": {
-      "default": true,
-      "description": "Forces the file to execute with elevated privileges and an elevated token (for PE32, PE32+, PE64 files only).",
-      "type": "boolean"
-    },
     "ANYRUN_OBJ_EXT_BROWSER": {
       "default": "Google Chrome",
-      "description": "Browser name.",
+      "description": "Windows and Linux only, for the Url analysis. Browser name. Windows supports: Google Chrome, Mozilla Firefox, Internet Explorer, Microsoft Edge. Linux supports: Google Chrome, Mozilla Firefox.",
       "enum": [
         "Google Chrome",
         "Mozilla Firefox",
@@ -194,8 +210,13 @@
     },
     "ANYRUN_RUN_AS_ROOT": {
       "default": true,
-      "description": "Run file with superuser privileges.",
+      "description": "Linux only. Run file with superuser privileges.",
       "type": "boolean"
+    },
+    "ANYRUN_OBJ_EXT_CMD": {
+      "default": "",
+      "description": "Windows, Linux and Android only. Optional command-line arguments for the analyzed object. Leave it empty to apply the default behavior.",
+      "type": "string"
     }
   },
   "required": [

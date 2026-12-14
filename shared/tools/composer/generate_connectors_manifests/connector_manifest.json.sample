@@ -16,6 +16,7 @@
   "subscription_link": "CHANGEME or null",
   "source_code": "CHANGEME",
   "manager_supported": false,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-CONNECTOR_NAME",
   "container_type": "CHANGEME"

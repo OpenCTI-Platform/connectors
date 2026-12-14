@@ -55,7 +55,7 @@ This internal enrichment connector submits Artifact files and URLs to Hatching T
 Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
 _The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
-For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
+For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://filigran.io/docs/deploy/integrations/how-they-run/)._
 
 ---
 
@@ -87,6 +87,7 @@ services:
       #- HATCHING_TRIAGE_SANDBOX_BOTNET_COLOR=#f79e00
       #- HATCHING_TRIAGE_SANDBOX_CAMPAIGN_COLOR=#7a01e5
       #- HATCHING_TRIAGE_SANDBOX_TAG_COLOR=#54483b
+      #- HATCHING_TRIAGE_SANDBOX_MAX_ATTEMPTS=5
     restart: always
 ```
 

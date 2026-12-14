@@ -1,7 +1,7 @@
 from connectors_sdk import (
     BaseConfigModel,
-    BaseConnectorSettings,
     BaseInternalEnrichmentConnectorConfig,
+    BaseInternalEnrichmentConnectorSettings,
     DeprecatedField,
     ListFromString,
 )
@@ -49,9 +49,9 @@ class VulnersConfig(BaseConfigModel):
     )
 
 
-class ConnectorSettings(BaseConnectorSettings):
+class ConnectorSettings(BaseInternalEnrichmentConnectorSettings):
     """
-    Override `BaseConnectorSettings` to include the internal-enrichment connector
+    Override `BaseInternalEnrichmentConnectorSettings` to include the internal-enrichment connector
     configuration and the Vulners-specific configuration.
     """
 

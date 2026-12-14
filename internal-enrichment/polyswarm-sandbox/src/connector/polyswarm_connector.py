@@ -25,6 +25,7 @@ from connector.url_utils import (
     url_has_query_or_fragment,
     url_has_userinfo,
 )
+from connectors_sdk import InternalEnrichmentConnector
 from pycti import MarkingDefinition, OpenCTIConnectorHelper
 
 # Names that all mean PolySwarm's public community: an account's community list
@@ -81,7 +82,6 @@ class PolySwarmConnector:
         self._local = threading.local()
 
         ps = config.polyswarm
-        self.max_tlp = f"TLP:{config.connector.max_tlp.upper()}"
         self.replace_with_lower_score = ps.replace_with_lower_score
 
         self.polyswarm_client = PolySwarmClient(
@@ -392,12 +392,12 @@ class PolySwarmConnector:
     ) -> dict | None:
         """Return a "skipped" result when the entity's TLP exceeds max_tlp (#38).
 
-        check_max_tlp takes one TLP name ("TLP:GREEN"), not a list of marking
-        ids, so each TLP marking on the entity is checked (the #7955 fix).
+        The TLP names ("TLP:GREEN"), not the marking ids, are checked with the
+        SDK's is_entity_tlp_allowed (the #7955 fix).
         ``entity`` is the STIX entity being enriched; its own
         object_marking_refs are checked too.
         """
-        max_tlp = self.max_tlp
+        max_tlp = self.config.connector.max_tlp
         if max_tlp:
             # The limit is always evaluated, whether or not the message carries
             # a STIX bundle. Markings come from the OpenCTI entity and, when
@@ -433,7 +433,9 @@ class PolySwarmConnector:
                 if isinstance(o, dict) and o.get("id") in entity_ids:
                     refs += o.get("object_marking_refs") or []
             tlp_levels += [by_id[r] for r in refs if r in by_id]
-            if any(not self.helper.check_max_tlp(tlp, max_tlp) for tlp in tlp_levels):
+            if not InternalEnrichmentConnector.is_entity_tlp_allowed(
+                tlp_levels, max_tlp
+            ):
                 self.helper.connector_logger.info(
                     f"[CONNECTOR] {self._enrich_ctx} Skipping: TLP exceeds max_tlp={max_tlp}"
                 )

@@ -21,6 +21,7 @@
   "subscription_link": "https://www.vmray.com/vmray-platform/",
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/vmray-platform",
   "manager_supported": false,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-vmray-platform",
   "container_type": "EXTERNAL_IMPORT"
