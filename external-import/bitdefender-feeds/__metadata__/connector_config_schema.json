@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://www.filigran.io/connectors/bitdefender_feeds_config.schema.json",
+  "$id": "https://www.filigran.io/connectors/bitdefender-feeds_config.schema.json",
   "type": "object",
   "properties": {
     "OPENCTI_URL": {
@@ -22,15 +22,25 @@
       "type": "string"
     },
     "CONNECTOR_SCOPE": {
-      "default": ["Bitdefender"],
+      "default": [
+        "Bitdefender"
+      ],
       "description": "The scope of the connector.",
-      "items": {"type": "string"},
+      "items": {
+        "type": "string"
+      },
       "type": "array"
     },
     "CONNECTOR_LOG_LEVEL": {
-      "default": "info",
+      "default": "error",
       "description": "The minimum level of logs to display.",
-      "enum": ["debug", "info", "warn", "warning", "error"],
+      "enum": [
+        "debug",
+        "info",
+        "warn",
+        "warning",
+        "error"
+      ],
       "type": "string"
     },
     "CONNECTOR_TYPE": {
@@ -40,93 +50,105 @@
     },
     "CONNECTOR_DURATION_PERIOD": {
       "default": "PT1H",
-      "description": "The period between connector runs.",
+      "description": "The time to await between next run.",
       "format": "duration",
       "type": "string"
     },
     "BITDEFENDER_API_KEY": {
       "description": "Bitdefender Threat Intelligence API key.",
       "format": "password",
-      "minLength": 1,
       "type": "string",
       "writeOnly": true
     },
-    "BITDEFENDER_FEEDS": {
-      "description": "Bitdefender reputation feeds to import. When supplied as an environment variable, use a comma-separated list such as file,web,ip.",
-      "items": {
-        "type": "string"
-      },
-      "minItems": 1,
-      "type": "array"
-    },
     "BITDEFENDER_HTTP_TIMEOUT_SECONDS": {
       "default": 600,
-      "description": "HTTP timeout in seconds for downloading feeds.",
-      "minimum": 1,
+      "description": "HTTP timeout in seconds for requesting feeds.",
       "type": "integer"
     },
     "BITDEFENDER_VERIFY_TLS": {
       "default": true,
-      "description": "Verify the server TLS certificate when downloading feeds.",
+      "description": "Whether to verify the TLS certificate when downloading the feeds.",
       "type": "boolean"
+    },
+    "BITDEFENDER_FEEDS": {
+      "description": "Comma-separated list of feeds to download and import.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
     },
     "BITDEFENDER_MIN_CONFIDENCE": {
       "default": 75,
-      "description": "Minimum confidence level of imported feed entries (1–99). Entries must also meet the minimum severity.",
-      "minimum": 1,
+      "description": "Minimum confidence value for the feed entry to be imported (1-99).",
       "maximum": 99,
-      "type": "integer"
-    },
-    "BITDEFENDER_MAX_LOOKBACK_INTERVAL": {
-      "default": 3600,
-      "description": "Maximum lookback interval in seconds for feed retrieval (60-86400)",
-      "minimum": 60,
-      "maximum": 86400,
+      "minimum": 1,
       "type": "integer"
     },
     "BITDEFENDER_MIN_SEVERITY": {
       "default": 1,
-      "description": "Minimum severity level of imported feed entries (1–99). Entries must also meet the minimum confidence.",
-      "minimum": 1,
+      "description": "Minimum severity value for the feed entry to be imported (1-99).",
       "maximum": 99,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "BITDEFENDER_MAX_LOOKBACK_INTERVAL": {
+      "default": 86400,
+      "description": "Maximum lookback interval in seconds for feed retrieval (60-86400).",
+      "maximum": 86400,
+      "minimum": 60,
       "type": "integer"
     },
     "BITDEFENDER_EXCLUDE_RELATED_INDICATORS": {
       "default": false,
-      "description": "Exclude related indicators from the imported feeds.",
+      "description": "Whether to exclude related indicators from import.",
       "type": "boolean"
     },
     "BITDEFENDER_EXCLUDE_SIMILAR_FILES": {
       "default": false,
-      "description": "Exclude similar-file indicators from the file reputation feed.",
+      "description": "Whether to exclude similar files indicators from import (only for file feed).",
       "type": "boolean"
     },
     "BITDEFENDER_INCLUDE_SUSPICIOUS": {
       "default": "false",
-      "description": "Whether to import suspicious file-feed entries: true (include), false (exclude), or only (import only suspicious entries).",
-      "enum": ["true", "false", "only"],
+      "description": "Whether to import suspicious entries from a file feed (true - yes, false - no, only - only suspicious).",
+      "enum": [
+        "true",
+        "false",
+        "only"
+      ],
       "type": "string"
     },
     "BITDEFENDER_INCLUDE_REVOKED": {
       "default": "false",
-      "description": "Whether to import revoked entries: true (include), false (exclude), or only (import only revoked entries).",
-      "enum": ["true", "false", "only"],
+      "description": "Whether to import revoked indicators (true - import, false - do not import, only - import only revoked).",
+      "enum": [
+        "true",
+        "false",
+        "only"
+      ],
       "type": "string"
     },
     "BITDEFENDER_DETECTION": {
       "default": false,
-      "description": "Set x_opencti_detection on imported indicators.",
+      "description": "Value to pass for x_opencti_detection value.",
       "type": "boolean"
     },
     "BITDEFENDER_CREATE_MALWARE_OBJECTS": {
       "default": true,
-      "description": "Create Malware entities for individual file detections (true), or only for malware families (false).",
+      "description": "Create Malware object for each malware indicator (True) or only for malware families (False).",
       "type": "boolean"
     },
     "BITDEFENDER_TLP_LEVEL": {
-      "default": "clear",
-      "description": "Default TLP marking applied to imported intelligence objects and relationships.",
-      "enum": ["clear", "white", "green", "amber", "amber+strict", "red"],
+      "default": "red",
+      "description": "Default TLP level of the imported entities.",
+      "enum": [
+        "clear",
+        "white",
+        "green",
+        "amber",
+        "amber+strict",
+        "red"
+      ],
       "type": "string"
     }
   },
