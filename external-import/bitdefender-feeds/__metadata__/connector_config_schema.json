@@ -71,6 +71,7 @@
       "type": "boolean"
     },
     "BITDEFENDER_FEEDS": {
+      "default": [],
       "description": "Comma-separated list of feeds to download and import.",
       "items": {
         "type": "string"
@@ -139,7 +140,7 @@
       "type": "boolean"
     },
     "BITDEFENDER_TLP_LEVEL": {
-      "default": "red",
+      "default": "amber+strict",
       "description": "Default TLP level of the imported entities.",
       "enum": [
         "clear",
@@ -155,8 +156,7 @@
   "required": [
     "OPENCTI_URL",
     "OPENCTI_TOKEN",
-    "BITDEFENDER_API_KEY",
-    "BITDEFENDER_FEEDS"
+    "BITDEFENDER_API_KEY"
   ],
   "additionalProperties": true
 }
