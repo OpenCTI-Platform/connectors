@@ -13,6 +13,8 @@ DATA = {"enrichment_entity": {"id": "observable-id", "observable_value": "exampl
 
 def make_connector(proxy_http=None, proxy_https=None):
     connector = LastInfoSecEnrichment.__new__(LastInfoSecEnrichment)
+    connector.config = MagicMock()
+    connector.config.connector.max_tlp.value = "amber"
     connector.helper = MagicMock()
     connector.helper.send_stix2_bundle.return_value = ["bundle"]
     connector.api_url = "https://api.client.lastinfosec.com/v2"
