@@ -18,4 +18,5 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | RECORDED_FUTURE_RISK_LISTS_RISK_LISTS | `array` |  | `ip` `domain` `url` `hash` `vulnerability` | `["ip", "domain", "url", "hash", "vulnerability"]` | Comma-separated risk lists to import. Available: ip, domain, url, hash, vulnerability. |
 | RECORDED_FUTURE_RISK_LISTS_RISK_LIST_THRESHOLD | `integer` |  | `0 <= x <= 100` | `70` | Minimum risk score (0-100) of an imported entry. Leave empty to import every entry. |
 | RECORDED_FUTURE_RISK_LISTS_RISKRULES_AS_LABEL | `boolean` |  | boolean | `false` | Add the triggered risk rules as labels. |
+| RECORDED_FUTURE_RISK_LISTS_RISKLIST_AS_LABEL | `boolean` |  | boolean | `false` | Add the name of the risk list as a label, for example `risk-list:ip`. |
 | RECORDED_FUTURE_RISK_LISTS_RISKLIST_RELATED_ENTITIES | `array` |  | `Malware` `Threat Actor` `MitreAttackIdentifier` `Hash` `URL` | `["Malware", "Threat Actor", "MitreAttackIdentifier"]` | Comma-separated related entity types to import. Available: Malware, Threat Actor, MitreAttackIdentifier. Hash and URL, accepted by the `recorded-future` connector, are ignored. |

@@ -36,6 +36,9 @@ Risk Lists from one connector to the other does not duplicate anything.
 - Rows below `RECORDED_FUTURE_RISK_LISTS_RISK_LIST_THRESHOLD` are skipped, and
   so are rows whose `LastSeen` is older than the newest `LastSeen` of the last
   file imported for that list.
+- With `RECORDED_FUTURE_RISK_LISTS_RISKLIST_AS_LABEL=true`, the name of the list
+  is added as a label (`risk-list:ip`, `risk-list:domain`, ...) on the
+  indicators, their observables and the vulnerabilities, so they can be filtered.
 - A list outside the subscription (HTTP 403, typically the vulnerability list)
   is skipped with a warning. A list that cannot be read (other HTTP error,
   network error) is skipped with a warning and read again on the next run; the

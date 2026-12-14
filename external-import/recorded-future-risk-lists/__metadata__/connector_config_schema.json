@@ -114,6 +114,11 @@
       "description": "Add the triggered risk rules as labels.",
       "type": "boolean"
     },
+    "RECORDED_FUTURE_RISK_LISTS_RISKLIST_AS_LABEL": {
+      "default": false,
+      "description": "Add the name of the risk list as a label, for example `risk-list:ip`.",
+      "type": "boolean"
+    },
     "RECORDED_FUTURE_RISK_LISTS_RISKLIST_RELATED_ENTITIES": {
       "default": [
         "Malware",

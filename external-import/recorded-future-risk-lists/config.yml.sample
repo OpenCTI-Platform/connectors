@@ -14,4 +14,5 @@ recorded_future_risk_lists:
   risk_lists: 'ip,domain,url,hash,vulnerability' # optional (default: all)
   risk_list_threshold: 70 # optional, minimum risk score (default: 70)
   riskrules_as_label: false # optional (default: false)
+  risklist_as_label: false # optional (default: false)
   risklist_related_entities: 'Malware,Threat Actor,MitreAttackIdentifier' # optional (default: all)

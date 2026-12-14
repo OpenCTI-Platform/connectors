@@ -11,5 +11,6 @@ services:
       # - RECORDED_FUTURE_RISK_LISTS_RISK_LISTS=ip,domain,url,hash,vulnerability
       # - RECORDED_FUTURE_RISK_LISTS_RISK_LIST_THRESHOLD=70
       # - RECORDED_FUTURE_RISK_LISTS_RISKRULES_AS_LABEL=false
+      # - RECORDED_FUTURE_RISK_LISTS_RISKLIST_AS_LABEL=false
       # - RECORDED_FUTURE_RISK_LISTS_RISKLIST_RELATED_ENTITIES=Malware,Threat Actor,MitreAttackIdentifier
     restart: always

@@ -212,8 +212,12 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
         rules = self._triggered_rules(row)
         description = self._description(rules)
         labels = (
-            [str(rule["rule"]) for rule in rules] if config.riskrules_as_label else None
+            [str(rule["rule"]) for rule in rules] if config.riskrules_as_label else []
         )
+        list_labels = (
+            [f"risk-list:{self.risk_list}"] if config.risklist_as_label else []
+        )
+        labels = (labels + list_labels) or None
         related = list(self._related_entities(row.get("Links")))
 
         if self.risk_list == RiskList.VULNERABILITY:
@@ -241,7 +245,9 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
                 ),
             ]
 
-        observable, pattern, observable_type = self._observable(row["Name"])
+        observable, pattern, observable_type = self._observable(
+            row["Name"], list_labels or None
+        )
         indicator = Indicator(
             name=row["Name"],
             pattern=pattern,
@@ -277,21 +283,29 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
             ),
         ]
 
-    def _observable(self, value: str) -> tuple[BaseIdentifiedEntity, str, str]:
+    def _observable(
+        self, value: str, labels: list[str] | None
+    ) -> tuple[BaseIdentifiedEntity, str, str]:
         """Return the observable, the indicator pattern and the observable type."""
         match self.risk_list:
             case RiskList.IP:
                 if ipaddress.ip_network(value, strict=False).version == 4:
                     return (
                         IPV4Address(
-                            value=value, author=self.author, markings=[self.tlp_marking]
+                            value=value,
+                            author=self.author,
+                            markings=[self.tlp_marking],
+                            labels=labels,
                         ),
                         f"[ipv4-addr:value = '{value}']",
                         "IPv4-Addr",
                     )
                 return (
                     IPV6Address(
-                        value=value, author=self.author, markings=[self.tlp_marking]
+                        value=value,
+                        author=self.author,
+                        markings=[self.tlp_marking],
+                        labels=labels,
                     ),
                     f"[ipv6-addr:value = '{value}']",
                     "IPv6-Addr",
@@ -299,7 +313,10 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
             case RiskList.DOMAIN:
                 return (
                     DomainName(
-                        value=value, author=self.author, markings=[self.tlp_marking]
+                        value=value,
+                        author=self.author,
+                        markings=[self.tlp_marking],
+                        labels=labels,
                     ),
                     f"[domain-name:value = '{value}']",
                     "Domain-Name",
@@ -307,7 +324,12 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
             case RiskList.URL:
                 escaped = value.replace("\\", "\\\\").replace("'", "\\'")
                 return (
-                    URL(value=value, author=self.author, markings=[self.tlp_marking]),
+                    URL(
+                        value=value,
+                        author=self.author,
+                        markings=[self.tlp_marking],
+                        labels=labels,
+                    ),
                     f"[url:value = '{escaped}']",
                     "Url",
                 )
@@ -323,6 +345,7 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
                         hashes={algorithm: value},
                         author=self.author,
                         markings=[self.tlp_marking],
+                        labels=labels,
                     ),
                     f"[file:hashes.{key} = '{value}']",
                     "StixFile",
