@@ -7,6 +7,13 @@ from collections import Counter
 from collections.abc import Generator, Iterable
 from datetime import datetime
 
+from connector.settings import (
+    UNSUPPORTED_RELATED_ENTITY_TYPES,
+    ConnectorSettings,
+    RelatedEntityType,
+    RiskList,
+)
+from connector.state import ConnectorState
 from connectors_sdk import ApiClientError, ApiForbiddenError, BaseDataProcessor
 from connectors_sdk.models import (
     URL,
@@ -25,14 +32,6 @@ from connectors_sdk.models import (
     Vulnerability,
 )
 from recorded_future_client import FusionClient
-
-from connector.settings import (
-    UNSUPPORTED_RELATED_ENTITY_TYPES,
-    ConnectorSettings,
-    RelatedEntityType,
-    RiskList,
-)
-from connector.state import ConnectorState
 
 # Fusion files Recorded Future builds for OpenCTI, the ones the legacy
 # recorded-future connector reads through /v2/fusion/files
@@ -92,10 +91,6 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
     def _etag_field(self) -> str:
         return f"{self.risk_list}_etag"
 
-    @property
-    def _last_seen_field(self) -> str:
-        return f"{self.risk_list}_last_seen"
-
     def collect(self) -> Iterable[dict[str, str]]:
         """Return the rows of the risk list, or none when it did not change."""
         path = FUSION_PATHS[self.risk_list]
@@ -135,8 +130,6 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
         """Convert rows to STIX and yield them in bundles of bounded size."""
         stats: Counter[str] = Counter()
         objects: dict[str, BaseIdentifiedEntity] = {}
-        previous_last_seen = getattr(self.state, self._last_seen_field)
-        newest_last_seen = previous_last_seen
         complete = True
         try:
             for row in rows:
@@ -145,19 +138,9 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
                     stats["empty"] += 1
                     continue
                 try:
-                    last_seen = _parse_date(row.get("LastSeen"))
-                    if last_seen and (
-                        newest_last_seen is None or last_seen > newest_last_seen
-                    ):
-                        newest_last_seen = last_seen
-                    if (
-                        last_seen
-                        and previous_last_seen
-                        and last_seen < previous_last_seen
-                    ):
-                        stats["not_seen_since_last_import"] += 1
-                        continue
-                    row_objects = self._convert_row(row, last_seen, stats)
+                    row_objects = self._convert_row(
+                        row, _parse_date(row.get("LastSeen")), stats
+                    )
                 except (AttributeError, KeyError, TypeError, ValueError) as err:
                     stats["failed"] += 1
                     self.logger.warning(
@@ -190,7 +173,6 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
             # collect() leaves no ETag when it skipped the list: keep the saved one
             if self._etag is not None:
                 setattr(self.state, self._etag_field, self._etag)
-            setattr(self.state, self._last_seen_field, newest_last_seen)
         self.logger.info(
             "Risk list processed", meta={"risk_list": self.risk_list, **stats}
         )

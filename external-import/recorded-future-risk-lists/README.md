@@ -29,13 +29,14 @@ Risk Lists from one connector to the other does not duplicate anything.
 - One OpenCTI work per risk list, so each list shows its own progress.
 - A `HEAD /fusion/v3/files/{path}` reads the ETag of the file first. A list
   whose ETag did not change since the last successful run is not downloaded.
+  A list whose ETag changed is imported again in full, whatever the `LastSeen`
+  of its rows: a risk score or its rules can change without `LastSeen` moving.
+  Objects keep the same ids, so this updates them and creates no duplicate.
 - The file is streamed to a temporary file, then read row by row: memory does
   not grow with the size of the list.
 - Rows are sent in bundles of about 5,000 objects, with the entities shared by
   several rows (malware, techniques) sent once per bundle.
-- Rows below `RECORDED_FUTURE_RISK_LISTS_RISK_LIST_THRESHOLD` are skipped, and
-  so are rows whose `LastSeen` is older than the newest `LastSeen` of the last
-  file imported for that list.
+- Rows below `RECORDED_FUTURE_RISK_LISTS_RISK_LIST_THRESHOLD` are skipped.
 - With `RECORDED_FUTURE_RISK_LISTS_RISKLIST_AS_LABEL=true`, the name of the list
   is added as a label (`risk-list:ip`, `risk-list:domain`, ...) on the
   indicators, their observables and the vulnerabilities, so they can be filtered.
