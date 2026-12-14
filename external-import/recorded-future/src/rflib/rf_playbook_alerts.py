@@ -88,33 +88,31 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
         current_state = self.helper.get_state()
         for playbook_type in self.playbook_categories:
             self.api_recorded_future.playbook_alerts_summaries = []
-            if (
-                current_state is not None
-                and str("last_playbook_alerts_run_" + playbook_type) in current_state
-            ):
-                current_state_datetime = datetime.datetime.strptime(
-                    current_state[str("last_playbook_alerts_run_" + playbook_type)],
-                    "%Y-%m-%dT%H:%M:%S",
-                )
-                self.api_recorded_future.get_playbook_id(
-                    category=playbook_type,
-                    trigger_from=current_state_datetime.strftime("%Y-%m-%dT%H:%M:%S"),
-                    trigger_to=timestamp.strftime("%Y-%m-%dT%H:%M:%S"),
-                    priority_threshold=self.playbook_alert_priority_threshold[
-                        playbook_type
-                    ],
-                )
+            state_key = "last_playbook_alerts_run_" + playbook_type
+            if current_state is not None and state_key in current_state:
+                trigger_from = current_state[state_key]
             else:
+                trigger_from = (timestamp - datetime.timedelta(days=1)).strftime(
+                    "%Y-%m-%dT%H:%M:%S"
+                )
+            try:
                 self.api_recorded_future.get_playbook_id(
                     category=playbook_type,
-                    trigger_from=(
-                        datetime.datetime.today() - datetime.timedelta(days=1)
-                    ).strftime("%Y-%m-%dT%H:%M:%S"),
+                    trigger_from=trigger_from,
                     trigger_to=timestamp.strftime("%Y-%m-%dT%H:%M:%S"),
                     priority_threshold=self.playbook_alert_priority_threshold[
                         playbook_type
                     ],
                 )
+            except Exception as err:
+                # Keep the old checkpoint so the next run searches the same window
+                self.helper.connector_logger.exception(
+                    "Playbook alert search failed",
+                    meta={"category": playbook_type, "error": str(err)},
+                )
+                continue
+
+            failed = 0
 
             for plb_alert in self.api_recorded_future.playbook_alerts_summaries:
                 try:
@@ -147,11 +145,20 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
                             + playbook_alert["data"]["playbook_alert_id"]
                         )
                 except Exception as err:
+                    failed += 1
                     self.helper.connector_logger.error(err)
-                self.update_state(plb_alert.category)
 
-        for playbook_type in self.playbook_categories:
-            self.update_state(playbook_type)
+            if failed:
+                # Reprocessing is safe (deterministic IDs): retry the same window
+                self.helper.connector_logger.warning(
+                    "Playbook alerts failed, checkpoint kept",
+                    meta={"category": playbook_type, "failed": failed},
+                )
+                continue
+
+            # Same instant as the search window end: alerts triggered during the
+            # run are fetched by the next one.
+            self.update_state(playbook_type, timestamp)
 
         message = (
             f"{self.helper.connect_name} connector successfully run for Playbook Alerts"
@@ -162,32 +169,12 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
         if self.debug_var:
             self.helper.connector_logger.error(text)
 
-    def update_state(self, playbook_type):
-        timestamp_checkpoint = datetime.datetime.now(pytz.timezone("UTC"))
+    def update_state(self, playbook_type, timestamp):
         current_state = self.helper.get_state() or {}
-        if (
-            current_state is not None
-            and str("last_playbook_alerts_run_" + playbook_type) in current_state
-        ):
-            last_playbook_alerts_run = timestamp_checkpoint.strftime(
-                "%Y-%m-%dT%H:%M:%S"
-            )
-
-            current_state.update(
-                {"last_playbook_alerts_run_" + playbook_type: last_playbook_alerts_run}
-            )
-            self.helper.set_state(current_state)
-        else:
-            last_playbook_alerts_run = timestamp_checkpoint.strftime(
-                "%Y-%m-%dT%H:%M:%S"
-            )
-
-            current_state = self.helper.get_state() or {}
-            current_state.update(
-                {"last_playbook_alerts_run_" + playbook_type: last_playbook_alerts_run}
-            )
-
-            self.helper.set_state(current_state)
+        current_state["last_playbook_alerts_run_" + playbook_type] = timestamp.strftime(
+            "%Y-%m-%dT%H:%M:%S"
+        )
+        self.helper.set_state(current_state)
 
     def create_incident_from_playbook_alert_cyber_vulnerability(self, playbook_alert):
         """
