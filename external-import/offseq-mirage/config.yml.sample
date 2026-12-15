@@ -11,8 +11,8 @@ connector:
   duration_period: 'PT6H'
 
 offseq_mirage:
-  # feed_url: 'https://feeds.offseq.com/mirage-feed/latest/stix/mirage.json'
-  # import_relationships: true
-  # create_observables: true
-  # tlp_level: 'clear'
-  # batch_size: 1000
+  feed_url: 'https://feeds.offseq.com/mirage-feed/latest/stix/mirage.json' # optional
+  import_relationships: true # optional (default: true)
+  create_observables: true # optional (default: true)
+  tlp_level: 'clear' # optional, available values: 'clear', 'white', 'green', 'amber', 'amber+strict', 'red' (default: 'clear')
+  batch_size: 1000 # optional, 100 to 5000 (default: 1000)

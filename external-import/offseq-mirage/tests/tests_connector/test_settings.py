@@ -1,7 +1,10 @@
+from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from connector import ConnectorSettings
+from connector.settings import MirageConfig
 from connectors_sdk import BaseExternalImportConnectorSettings, ConfigValidationError
 
 
@@ -38,3 +41,10 @@ def test_defaults_need_no_mirage_section():
 def test_invalid_values_fail_at_startup(mirage):
     with pytest.raises(ConfigValidationError):
         _settings(mirage)
+
+
+def test_sample_config_section_is_valid():
+    sample = yaml.safe_load(
+        (Path(__file__).parents[2] / "config.yml.sample").read_text()
+    )
+    assert _settings(sample["offseq_mirage"]).offseq_mirage == MirageConfig()
