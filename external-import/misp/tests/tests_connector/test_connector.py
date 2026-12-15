@@ -1292,7 +1292,12 @@ def _make_dated_event(
 
 
 def _run_process_events_against_date_from_search(
-    connector, events, state, buffering_after_flushes=None, fail_after_event=None
+    connector,
+    events,
+    state,
+    buffering_after_flushes=None,
+    fail_after_event=None,
+    converted_events=None,
 ):
     """Run `process_events` with the real batching and checkpoints, against a
     fake MISP search that behaves like `date_from`: the events whose `date` is
@@ -1318,6 +1323,8 @@ def _run_process_events_against_date_from_search(
                     raise ConnectionError("MISP page request failed")
 
     def convert(event, **kwargs):
+        if converted_events is not None:
+            converted_events.append(deepcopy(event))
         objects = [f"event-{event.Event.id}-object-{index}" for index in range(3)]
         return MagicMock(), [], objects
 
@@ -1348,6 +1355,7 @@ def _run_process_events_against_date_from_search(
             connector, "_check_and_add_entities_to_batch", side_effect=add_to_batch
         ),
         patch.object(connector, "_flush_batch_processor", side_effect=flush),
+        patch.object(connector, "_event_already_exists_in_opencti", return_value=True),
     ):
         mock_helper.get_state.return_value = dict(state)
         mock_wm.get_state.side_effect = lambda: dict(state)
@@ -1498,7 +1506,8 @@ def test_process_events_date_from_resumes_a_first_run_with_its_search_bound(
         ("2", 2, True, 8, True),  # the interrupted event
         ("3", 2, True, 8, True),  # after it
         ("2", 0, True, 8, False),  # the position, completed
-        ("1", 2, True, 12, True),  # before it, changed since the interruption
+        ("1", 2, True, 12, True),  # before it, changed since: sent again
+        ("1", 2, True, 10, True),  # changed in the same second as the highest
         ("1", 2, False, 8, True),  # no marker: state saved before it existed
     ],
 )
@@ -1516,7 +1525,7 @@ def test_validate_event_date_from_skips_the_events_handled_by_the_interrupted_ru
         "last_event_date": datetime(2026, 11, 30, tzinfo=timezone.utc).isoformat(),
         "remaining_objects_count": remaining_objects_count,
         "remaining_objects_event_id": "2",
-        "remaining_objects_max_event_date": datetime(
+        "remaining_objects_handled_max_event_date": datetime(
             2026, 12, 10, tzinfo=timezone.utc
         ).isoformat(),
         "remaining_objects_in_id_order": in_id_order,
@@ -1534,33 +1543,224 @@ def test_process_events_date_from_resends_an_event_changed_during_the_interrupti
     mock_opencti_connector_helper, mock_py_misp
 ):
     """
-    An event before the interrupted one is skipped when the run resumes, unless
-    it changed in the meantime: then it is sent again, and its new datetime
-    counts for the checkpoint saved at the end of the run.
+    An event before the interrupted one that changed while the run was
+    interrupted is sent again in the resumed run, even when its `date` is older
+    than the day of the next checkpoint (the next search would not return it).
+    It has its own checkpoint: the interrupted event resumes where it stopped.
     """
-    day = "2026-12-10"
     events = [
-        _make_dated_event("3", day, datetime(2026, 12, 10, 1, 3, tzinfo=timezone.utc)),
-        _make_dated_event("5", day, datetime(2026, 12, 10, 1, 5, tzinfo=timezone.utc)),
-        _make_dated_event("6", day, datetime(2026, 12, 10, 1, 6, tzinfo=timezone.utc)),
+        _make_dated_event(
+            "1", "2026-12-10", datetime(2026, 12, 10, 1, tzinfo=timezone.utc)
+        ),
+        _make_dated_event(
+            "2", "2026-12-10", datetime(2026, 12, 10, 2, tzinfo=timezone.utc)
+        ),
+        _make_dated_event(
+            "3", "2026-12-10", datetime(2026, 12, 10, 3, tzinfo=timezone.utc)
+        ),
+    ]
+    state = {"last_event_date": datetime(2026, 12, 9, tzinfo=timezone.utc).isoformat()}
+    first_run_sent, _ = _run_process_events_against_date_from_search(
+        _date_from_connector("timestamp"), events, state, buffering_after_flushes=5
+    )
+    assert first_run_sent == [f"event-1-object-{j}" for j in range(3)] + [
+        "event-2-object-0"
+    ]
+
+    # The next day, events 1 and 3 are updated during the interruption.
+    events[0] = _make_dated_event(
+        "1", "2026-12-10", datetime(2026, 12, 11, 5, tzinfo=timezone.utc)
+    )
+    events[2] = _make_dated_event(
+        "3", "2026-12-10", datetime(2026, 12, 11, 6, tzinfo=timezone.utc)
+    )
+    second_run_sent, _ = _run_process_events_against_date_from_search(
+        _date_from_connector("timestamp"), events, state
+    )
+
+    assert second_run_sent == (
+        [f"event-1-object-{j}" for j in range(3)]
+        + ["event-2-object-1", "event-2-object-2"]
+        + [f"event-3-object-{j}" for j in range(3)]
+    )
+    expected = datetime(2026, 12, 11, 6, 0, 1, tzinfo=timezone.utc).isoformat()
+    assert state["last_event_date"] == expected
+
+
+def test_process_events_date_from_resumes_a_resent_event_in_its_own_checkpoint(
+    mock_opencti_connector_helper, mock_py_misp
+):
+    """
+    An event sent again that is itself interrupted resumes from its own
+    checkpoint, and the position of the run does not move back.
+    """
+    events = [
+        _make_dated_event(
+            "1", "2026-12-10", datetime(2026, 12, 10, 1, tzinfo=timezone.utc)
+        ),
+        _make_dated_event(
+            "2", "2026-12-10", datetime(2026, 12, 10, 2, tzinfo=timezone.utc)
+        ),
     ]
     state = {"last_event_date": datetime(2026, 12, 9, tzinfo=timezone.utc).isoformat()}
     _run_process_events_against_date_from_search(
-        _date_from_connector("timestamp"), events, state, buffering_after_flushes=4
+        _date_from_connector("timestamp"), events, state, buffering_after_flushes=5
     )
-    assert state["remaining_objects_event_id"] == "5"
-
-    # Event 3 is updated while the run is interrupted.
     events[0] = _make_dated_event(
-        "3", day, datetime(2026, 12, 10, 3, 0, tzinfo=timezone.utc)
+        "1", "2026-12-10", datetime(2026, 12, 11, tzinfo=timezone.utc)
     )
+
+    second_run_sent, _ = _run_process_events_against_date_from_search(
+        _date_from_connector("timestamp"), events, state, buffering_after_flushes=2
+    )
+    assert second_run_sent == ["event-1-object-0"]
+    assert state["replayed_objects_count"] == 2
+    assert state["remaining_objects_event_id"] == "2"
+    assert state["remaining_objects_count"] == 2
+
+    third_run_sent, _ = _run_process_events_against_date_from_search(
+        _date_from_connector("timestamp"), events, state
+    )
+    assert third_run_sent == [
+        "event-1-object-1",
+        "event-1-object-2",
+        "event-2-object-1",
+        "event-2-object-2",
+    ]
+
+
+def test_process_events_date_from_restarts_an_interrupted_event_that_changed(
+    mock_opencti_connector_helper, mock_py_misp
+):
+    """
+    The saved position is only valid in the bundle of the event as it was: an
+    interrupted event that changed is sent again from its first object.
+    """
+    events = [
+        _make_dated_event(
+            "1", "2026-12-10", datetime(2026, 12, 10, 1, tzinfo=timezone.utc)
+        ),
+    ]
+    state = {"last_event_date": datetime(2026, 12, 9, tzinfo=timezone.utc).isoformat()}
+    _run_process_events_against_date_from_search(
+        _date_from_connector("timestamp"), events, state, buffering_after_flushes=2
+    )
+    events[0] = _make_dated_event(
+        "1", "2026-12-10", datetime(2026, 12, 10, 5, tzinfo=timezone.utc)
+    )
+
     sent, _ = _run_process_events_against_date_from_search(
         _date_from_connector("timestamp"), events, state
     )
 
-    assert sent[:3] == [f"event-3-object-{j}" for j in range(3)]
-    expected = datetime(2026, 12, 10, 3, 0, 1, tzinfo=timezone.utc).isoformat()
-    assert state["last_event_date"] == expected
+    assert sent == [f"event-1-object-{j}" for j in range(3)]
+
+
+def test_process_events_date_from_resends_an_event_with_its_new_attributes(
+    mock_opencti_connector_helper, mock_py_misp
+):
+    """
+    With attribute-level filtering, an event changed during the interruption
+    is sent again with the attributes added since, as master does.
+    """
+
+    def dated_event_with_attributes(event_id, modified, attributes):
+        timestamp = str(int(modified.timestamp()))
+        return EventRestSearchListItem.model_validate(
+            {
+                "Event": {
+                    "id": event_id,
+                    "date": "2026-12-10",
+                    "timestamp": timestamp,
+                    "Attribute": attributes,
+                }
+            }
+        )
+
+    def attribute(attribute_id, modified):
+        return {
+            "id": attribute_id,
+            "timestamp": str(int(modified.timestamp())),
+            "value": f"10.0.0.{attribute_id}",
+        }
+
+    old = datetime(2026, 12, 10, 1, tzinfo=timezone.utc)
+    events = [
+        dated_event_with_attributes(str(i), old.replace(hour=i), [attribute("1", old)])
+        for i in (1, 2, 3)
+    ]
+    config_dict = deepcopy(minimal_config_dict)
+    config_dict["misp"].update(
+        date_filter_field="date_from",
+        datetime_attribute="timestamp",
+        batch_count=1,
+        attribute_timestamp_filtering=True,
+    )
+    state = {
+        "last_event_date": datetime(2026, 12, 9, tzinfo=timezone.utc).isoformat(),
+        "last_attribute_timestamp": int(old.timestamp()) - 10,
+    }
+    _run_process_events_against_date_from_search(
+        fake_misp_connector(config_dict), events, state, buffering_after_flushes=4
+    )
+
+    new = datetime(2026, 12, 11, 5, tzinfo=timezone.utc)
+    events[0] = dated_event_with_attributes(
+        "1", new, [attribute("1", old), attribute("2", new)]
+    )
+    events[2] = dated_event_with_attributes(
+        "3", new.replace(hour=6), [attribute("1", old), attribute("3", new)]
+    )
+    converted: list = []
+    _run_process_events_against_date_from_search(
+        fake_misp_connector(config_dict), events, state, converted_events=converted
+    )
+
+    resent = [event for event in converted if event.Event.id == "1"]
+    assert resent
+    assert "2" in [item.id for item in resent[0].Event.Attribute]
+
+
+def test_process_events_date_from_progresses_when_an_earlier_event_keeps_changing(
+    mock_opencti_connector_helper, mock_py_misp
+):
+    """
+    An earlier event changed before every resumed run must not keep the run
+    from moving forward: every event is sent, and the changed event too.
+    """
+    day = "2026-12-10"
+    events = [
+        _make_dated_event(
+            str(i), day, datetime(2026, 12, 10, 1, i, tzinfo=timezone.utc)
+        )
+        for i in range(1, 7)
+    ]
+    state = {"last_event_date": datetime(2026, 12, 9, tzinfo=timezone.utc).isoformat()}
+    sent: list[str] = []
+    converted: list = []
+    run = 0
+    while run == 0 or state["remaining_objects_in_id_order"]:
+        assert run < 10, "the run does not complete"
+        if run:
+            events[0] = _make_dated_event(
+                "1", day, datetime(2026, 12, 10, 2 + run, tzinfo=timezone.utc)
+            )
+        run_sent, _ = _run_process_events_against_date_from_search(
+            _date_from_connector("timestamp"),
+            events,
+            state,
+            buffering_after_flushes=6,
+            converted_events=converted,
+        )
+        sent.extend(run_sent)
+        run += 1
+
+    for i in range(1, 7):
+        assert f"event-{i}-object-2" in sent
+    # The last change of event 1 was sent.
+    assert events[0].Event.timestamp in [
+        event.Event.timestamp for event in converted if event.Event.id == "1"
+    ]
 
 
 def test_process_events_date_from_keeps_the_highest_datetime_of_the_interrupted_run(
@@ -1617,23 +1817,63 @@ def test_process_events_date_from_does_not_resend_completed_events_after_a_failu
     assert second_run_sent == [f"event-3-object-{j}" for j in range(3)]
 
 
+@pytest.mark.parametrize("event_1_changes", [False, True])
+def test_process_events_date_from_does_not_resend_unchanged_events_or_stall(
+    mock_opencti_connector_helper, mock_py_misp, event_1_changes
+):
+    """
+    The event with the highest datetime of the interrupted run, and an event
+    already sent again, are not sent again on every resume: with a queue that
+    keeps buffering, the run still moves forward and completes.
+    """
+    day = "2026-12-10"
+    events = [
+        _make_dated_event("1", day, datetime(2026, 12, 8, tzinfo=timezone.utc)),
+        _make_dated_event("2", day, datetime(2026, 12, 10, tzinfo=timezone.utc)),
+        _make_dated_event("3", day, datetime(2026, 12, 9, tzinfo=timezone.utc)),
+        _make_dated_event("4", day, datetime(2026, 12, 9, tzinfo=timezone.utc)),
+    ]
+    state = {"last_event_date": datetime(2026, 12, 7, tzinfo=timezone.utc).isoformat()}
+    sent: list[str] = []
+    run = 0
+    while run == 0 or state["remaining_objects_in_id_order"]:
+        assert run < 12, "the run does not complete"
+        if run == 1 and event_1_changes:
+            events[0] = _make_dated_event(
+                "1", day, datetime(2026, 12, 12, tzinfo=timezone.utc)
+            )
+        run_sent, _ = _run_process_events_against_date_from_search(
+            _date_from_connector("timestamp"), events, state, buffering_after_flushes=4
+        )
+        sent.extend(run_sent)
+        run += 1
+
+    expected_events = (1, 1, 2, 3, 4) if event_1_changes else (1, 2, 3, 4)
+    assert sorted(sent) == sorted(
+        f"event-{i}-object-{j}" for i in expected_events for j in range(3)
+    )
+
+
 def test_process_events_date_from_drops_the_checkpoint_of_an_event_not_returned(
     mock_opencti_connector_helper, mock_py_misp
 ):
     """
     If the interrupted event is not returned again (deleted, or its date moved
     in MISP), the completed run drops its checkpoint, so that the next runs do
-    not keep skipping the events before it.
+    not keep applying its position.
     """
     events = [
         _make_dated_event(
-            "3", "2026-12-06", datetime(2026, 12, 9, tzinfo=timezone.utc)
+            "3", "2026-12-10", datetime(2026, 12, 9, tzinfo=timezone.utc)
         ),
     ]
     state = {
         "last_event_date": datetime(2026, 11, 30, tzinfo=timezone.utc).isoformat(),
         "remaining_objects_count": 2,
         "remaining_objects_event_id": "5",
+        "remaining_objects_max_event_date": datetime(
+            2026, 12, 10, tzinfo=timezone.utc
+        ).isoformat(),
         "remaining_objects_in_id_order": True,
     }
 
@@ -1643,7 +1883,12 @@ def test_process_events_date_from_drops_the_checkpoint_of_an_event_not_returned(
     )
     assert first_run_sent == []
     assert state["remaining_objects_count"] == 0
+    assert state["remaining_objects_in_id_order"] is False
 
+    # Event 3 changes: the position no longer applies, so it is sent.
+    events[0] = _make_dated_event(
+        "3", "2026-12-10", datetime(2026, 12, 11, tzinfo=timezone.utc)
+    )
     second_run_sent, _ = _run_process_events_against_date_from_search(
         _date_from_connector("timestamp"), events, state
     )
@@ -1667,7 +1912,8 @@ def test_save_event_checkpoint_event_date_depends_on_the_event_order(
 ):
     """
     The event datetime is only saved as `last_event_date` when MISP returns the
-    events in that datetime order.
+    events in that datetime order. Otherwise it is the date the run started
+    from.
     """
     config_dict = deepcopy(minimal_config_dict)
     config_dict["misp"]["date_filter_field"] = date_filter_field
@@ -1677,12 +1923,17 @@ def test_save_event_checkpoint_event_date_depends_on_the_event_order(
         "7", "2026-12-01", datetime(2026, 12, 8, tzinfo=timezone.utc)
     )
 
+    run_start = datetime(2026, 11, 30, tzinfo=timezone.utc)
+    connector._run_start_date = run_start
     with patch.object(connector, "work_manager") as mock_wm:
         mock_wm.get_state.return_value = {"remaining_objects_in_id_order": True}
         connector._save_event_checkpoint(event, 3)
 
     saved = mock_wm.update_state.call_args.kwargs["state_update"]
-    assert ("last_event_date" in saved) is saves_event_date
+    expected_date = (
+        connector._get_event_datetime(event) if saves_event_date else run_start
+    )
+    assert saved["last_event_date"] == expected_date.isoformat()
     # The marker of an earlier `date_from` run is reset in the other settings.
     assert saved["remaining_objects_in_id_order"] is not saves_event_date
     assert saved["remaining_objects_event_id"] == "7"

@@ -124,6 +124,8 @@ The MISP events can be retrieved either by:
 For instance, the connector can be run once (`CONNECTOR_RUN_AND_TERMINATE` set to `true`) to import all the MISP events by their creation date.
 Then, the connector can be reset and re-started in order to import periodically (`CONNECTOR_DURATION_PERIOD` set to any valid ISO-8601 duration) the events by their last update datetime, and so keeping OpenCTI data up-to-date.
 
+With `MISP_DATE_FILTER_FIELD` set to `date_from`, MISP returns the events in `Event.id` order. When `MISP_DATETIME_ATTRIBUTE` is a timestamp, a run interrupted before it completes (connector buffering or an error) is resumed from the same search date, after the last event it handled. An event already handled that changed in MISP during the interruption is sent by the next run.
+
 ### Batch Processing
 
 The connector uses a batch processing system to efficiently handle large volumes of STIX objects. Objects are collected and processed in batches of up to 9,999 items before being sent to OpenCTI.
