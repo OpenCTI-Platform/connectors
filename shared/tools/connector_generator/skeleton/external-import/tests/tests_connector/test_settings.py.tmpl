@@ -1,0 +1,21 @@
+from datetime import timedelta
+
+from connector import ConnectorSettings
+from connectors_sdk import BaseExternalImportConnectorSettings
+from connectors_sdk.models.enums import TLPLevel
+
+
+def test_settings_should_be_external_import_connector_settings():
+    assert issubclass(ConnectorSettings, BaseExternalImportConnectorSettings)
+
+
+def test_settings_should_apply_defaults_to_minimal_input(
+    settings_class, minimal_settings
+):
+    settings = settings_class(minimal_settings)()
+
+    assert settings.connector.name == "__TITLE__"
+    assert settings.connector.scope == __SCOPE__
+    assert settings.connector.duration_period == timedelta(hours=1)
+    assert settings.__SECTION__.tlp_level == TLPLevel.CLEAR
+    assert settings.__SECTION__.api_key.get_secret_value() == "test-api-key"

@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "__SLUG__"
+version = "0.1.0"
+description = __SHORT_DESCRIPTION_JSON__
+readme = "README.md"
+requires-python = ">=3.12,<3.13"  # connectors-sdk supports Python < 3.13
+dependencies = [
+  "pydantic==2.14.4",
+  "connectors-sdk @ git+https://github.com/OpenCTI-Platform/connectors.git@master#subdirectory=connectors-sdk",
+]
+
+[project.optional-dependencies]
+test = [
+  "pytest==9.1.1",
+]
+
+# The connector, found by `python -m connectors_sdk` (no main.py)
+[project.entry-points."opencti.connector"]
+__SLUG__ = "connector:declaration"
+
+# Inputs of the Dockerfile generator (shared/tools/connector_generator).
+# Uncomment to install system packages in the image:
+# [tool.opencti-connector.docker]
+# build-dependencies = ["git", "build-base"]   # removed after the install
+# runtime-dependencies = ["libmagic"]          # kept in the image
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

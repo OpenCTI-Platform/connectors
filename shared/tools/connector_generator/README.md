@@ -1,22 +1,38 @@
 # connector_generator (prototype)
 
 Throwaway prototype for the TDR *Minimal connector declaration and generated
-boilerplate*. It imports a connector's real `ConnectorSettings` and renders
-`docker-compose.yml`, `config.yml.sample`, `Dockerfile` and `.dockerignore` into an output
-directory. It never writes inside the connector.
+boilerplate*. One command, `mise run connector`, creates a connector and
+maintains the files derived from it. It never writes generated deployment files
+inside a connector.
 
 ```bash
-# An environment with the connector, installed against the local connectors-sdk
-uv venv --python 3.12 /tmp/generator-venv
-echo "connectors-sdk @ $PWD/connectors-sdk" > /tmp/sdk-override.txt
-uv pip install --python /tmp/generator-venv/bin/python --overrides /tmp/sdk-override.txt \
-  ./internal-enrichment/spur-enrichment-poc ./connectors-sdk
-
-/tmp/generator-venv/bin/python shared/tools/connector_generator/generate.py \
-  internal-enrichment/spur-enrichment-poc --out /tmp/out
+mise run connector new internal-enrichment my-source   # or external-import
+mise run connector check internal-enrichment/my-source
+mise run connector generate internal-enrichment/my-source --out /tmp/out
+mise run connector schema internal-enrichment/my-source
+mise run connector test internal-enrichment/my-source
 ```
 
-The connector must have a `pyproject.toml` with an `opencti.connector` entry point.
+| Command | What it does |
+|---|---|
+| `new <type> <slug>` | Scaffolds the connector from `skeleton/` (manifest, `pyproject.toml`, settings, state, processor with `TODO`s, tests, logo placeholder, README), formats it with the versions of `ci-requirements.txt`, then runs `check` and `schema`. Options: `--title`, `--description`, `--scope`. |
+| `check <dir>` | Fails (exit 1) when the manifest, `pyproject.toml`, the settings and the declaration disagree (see Findings). |
+| `generate <dir> --out <out>` | Writes `Dockerfile`, `.dockerignore`, `config.yml.sample` and `docker-compose.yml` into `<out>`, and runs `check`. |
+| `schema <dir>` | `connector_config_schema.json` and `CONNECTOR_CONFIG_DOC.md` (the `gs` task). |
+| `test <dir>` | The connector tests (`run_test.sh`, forced to run). |
+
+`check` and `generate` install the connector in a throwaway virtual environment,
+against this checkout's `connectors-sdk`. Nothing to set up by hand.
+
+Running a connector is not a development command: it is
+`python -m connectors_sdk <slug>` (the container entry point).
+
+After `new`, fill the `TODO`s: description, use cases and logo in the manifest,
+the settings of the source, `collect()` and `transform()`. The skeleton runs as it
+is (it imports nothing and sends nothing). Its tests are placeholders.
+
+`generate.py` is the implementation of `check` and `generate`; call it directly
+only from an environment where the connector is installed.
 
 ## Findings (spur-enrichment-poc, flashpoint-vulnerability)
 

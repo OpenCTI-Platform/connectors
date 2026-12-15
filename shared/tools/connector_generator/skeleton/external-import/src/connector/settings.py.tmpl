@@ -1,0 +1,62 @@
+from datetime import timedelta
+
+from connectors_sdk import (
+    BaseConfigModel,
+    BaseExternalImportConnectorConfig,
+    BaseExternalImportConnectorSettings,
+    DatetimeFromIsoString,
+    ListFromString,
+)
+from connectors_sdk.models.enums import TLPLevel
+from pydantic import Field, HttpUrl, SecretStr
+
+
+class ExternalImportConnectorConfig(BaseExternalImportConnectorConfig):
+    """Defaults of the connector section, common to every external import."""
+
+    id: str = Field(
+        description="The UUID of the connector.",
+        default="__UUID__",
+    )
+    name: str = Field(
+        description="The name of the connector.",
+        default="__TITLE__",
+    )
+    scope: ListFromString = Field(
+        description="The scope of the connector, e.g. the entity types it imports.",
+        default=__SCOPE__,
+    )
+    duration_period: timedelta = Field(
+        description="Time to wait between two runs, as an ISO 8601 duration "
+        "(e.g. `PT1H` for one hour). Mind the rate limits of the source.",
+        default=timedelta(hours=1),
+    )
+
+
+class __CLASS__Config(BaseConfigModel):
+    """Settings specific to this connector."""
+
+    # TODO: replace with what the source needs (credentials, filters, flags)
+    api_base_url: HttpUrl = Field(
+        description="API base URL.",
+        default="https://api.example.com",
+    )
+    api_key: SecretStr = Field(description="API key.")
+    start_date: DatetimeFromIsoString = Field(
+        description="Start date of the first run, as an ISO 8601 date or a relative "
+        "duration (e.g. `P30D` for 30 days ago). Later runs resume from the state.",
+        default="P30D",
+    )
+    tlp_level: TLPLevel = Field(
+        description="TLP marking applied to the objects created by the connector.",
+        default=TLPLevel.CLEAR,
+    )
+
+
+class ConnectorSettings(BaseExternalImportConnectorSettings):
+    """Settings of the connector: the common sections and the `__SECTION__` section."""
+
+    connector: ExternalImportConnectorConfig = Field(
+        default_factory=ExternalImportConnectorConfig
+    )
+    __SECTION__: __CLASS__Config = Field(default_factory=__CLASS__Config)

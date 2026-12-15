@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#MISE description="Create and maintain a connector: new, check, generate, schema, test (prototype)"
+#MISE dir="{{cwd}}"
+
+set -euo pipefail
+
+REPO_ROOT=$(git rev-parse --show-toplevel)
+exec uv run --quiet --python 3.12 --no-project \
+    python "$REPO_ROOT/shared/tools/connector_generator/cli.py" "$@"

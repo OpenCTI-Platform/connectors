@@ -1,0 +1,18 @@
+from connector import ConnectorSettings
+from connectors_sdk import BaseInternalEnrichmentConnectorSettings
+from connectors_sdk.models.enums import TLPLevel
+
+
+def test_settings_should_be_internal_enrichment_connector_settings():
+    assert issubclass(ConnectorSettings, BaseInternalEnrichmentConnectorSettings)
+
+
+def test_settings_should_apply_defaults_to_minimal_input(
+    settings_class, minimal_settings
+):
+    settings = settings_class(minimal_settings)()
+
+    assert settings.connector.name == "__TITLE__"
+    assert settings.connector.scope == __SCOPE__
+    assert settings.__SECTION__.tlp_level == TLPLevel.CLEAR
+    assert settings.__SECTION__.api_key.get_secret_value() == "test-api-key"

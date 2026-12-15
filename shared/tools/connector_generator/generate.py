@@ -403,7 +403,11 @@ def check_manifest(
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("connector_dir", type=Path)
-    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument(
+        "--out",
+        type=Path,
+        help="Directory of the generated files (none: only check the manifest)",
+    )
     args = parser.parse_args()
 
     connector_dir = args.connector_dir.resolve()
@@ -422,16 +426,19 @@ def main() -> int:
 
     settings = read_settings(ConnectorSettings)
 
-    args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / "docker-compose.yml").write_text(
-        generate_compose(slug, connector_type, settings)
-    )
-    (args.out / "config.yml.sample").write_text(generate_config_sample(settings))
-    (args.out / "Dockerfile").write_text(
-        generate_dockerfile(slug, build_dependencies, runtime_dependencies)
-    )
+    generated = 0
+    if args.out is not None:
+        args.out.mkdir(parents=True, exist_ok=True)
+        (args.out / "docker-compose.yml").write_text(
+            generate_compose(slug, connector_type, settings)
+        )
+        (args.out / "config.yml.sample").write_text(generate_config_sample(settings))
+        (args.out / "Dockerfile").write_text(
+            generate_dockerfile(slug, build_dependencies, runtime_dependencies)
+        )
 
-    (args.out / ".dockerignore").write_text(generate_dockerignore())
+        (args.out / ".dockerignore").write_text(generate_dockerignore())
+        generated = 4
 
     problems = check_manifest(
         manifest, settings, connector_type, pyproject, declaration
@@ -439,9 +446,10 @@ def main() -> int:
     for problem in problems:
         print(f"MANIFEST: {problem}")
     print(
-        f"generated 4 files in {args.out}; {len(problems)} manifest inconsistency(ies)"
+        (f"generated {generated} files in {args.out}" if generated else "checked")
+        + f"; {len(problems)} manifest inconsistency(ies)"
     )
-    return 0
+    return 1 if problems else 0
 
 
 if __name__ == "__main__":
