@@ -251,3 +251,54 @@ def test_no_native_model_is_saved_when_the_extract_fails() -> None:
     )
 
     assert [entry[0] for entry in saved] == ["a"]
+
+
+# --- run on given ids
+
+
+def test_run_on_an_id_does_not_poll_and_processes_only_that_id() -> None:
+    bundles, sink = collect()
+    provider = FakeProvider(ids=["a", "b"])
+
+    result = run(provider, None, sink, ids=["b"])
+
+    assert provider.cursors == []
+    assert provider.extracted == ["b"]
+    assert names(bundles) == ["Fake b"]
+    assert (result.polled, result.written, result.failed, result.exit_code) == (None, 1, 0, 0)
+
+
+def test_run_on_an_id_saves_the_native_model_when_asked() -> None:
+    _, sink = collect()
+    saved, native_sink = collect_native()
+
+    run(FakeProvider(), None, sink, clock=lambda: NOW, native_sink=native_sink, ids=["a"])
+
+    assert saved == [("a", "FakeNative", NOW)]
+
+
+def test_unknown_id_is_a_failed_element(caplog: pytest.LogCaptureFixture) -> None:
+    bundles, sink = collect()
+
+    result = run(FakeProvider(failing_extract=frozenset({"x"})), None, sink, ids=["x"])
+
+    assert bundles == []
+    assert (result.written, result.failed, result.exit_code) == (0, 1, 1)
+    assert "Element x failed" in caplog.text
+
+
+def test_run_on_an_id_says_the_poll_is_skipped_and_reports_no_polled_count(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="cli_test_connector")
+
+    run(FakeProvider(), None, collect()[1], ids=["a"])
+
+    messages = logged(caplog)
+    assert messages[0] == "Poll skipped, id given: a"
+    assert messages[-1] == "Done: 1 written, 0 failed"
+
+
+def test_run_without_ids_nor_date_is_refused() -> None:
+    with pytest.raises(ValueError, match="start date"):
+        run(FakeProvider(), None, collect()[1])
