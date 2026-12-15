@@ -1,6 +1,6 @@
 antlr4-python3-runtime
 datefinder==0.7.3
-idna==3.20
+idna==3.22
 pycti==7.261215.0
 python-dateutil==2.9.0.post0
 pytz==2025.2
