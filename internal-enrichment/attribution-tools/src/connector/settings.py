@@ -69,6 +69,10 @@ class AttributionToolsConfig(BaseConfigModel):
             "generated notes and relationships."
         ),
         default="identity--b0963901-cb74-56b2-9add-92c6d1a10332",
+        pattern=(
+            r"^identity--[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+            r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        ),
     )
 
     @field_validator("model_training_cron_utc")
@@ -81,16 +85,6 @@ class AttributionToolsConfig(BaseConfigModel):
             raise ValueError(
                 f"ATTRIBUTIONTOOLS_MODEL_TRAINING_CRON_UTC is not a valid cron expression: {err}"
             ) from err
-        return value
-
-    @field_validator("creator_org_identity_id")
-    @classmethod
-    def _validate_creator_org_identity_id(cls, value: str) -> str:
-        """Refuse an id that is not a STIX identity id."""
-        if not value.startswith("identity--"):
-            raise ValueError(
-                "ATTRIBUTIONTOOLS_CREATOR_ORG_IDENTITY_ID must be a STIX identity id (identity--<uuid>)"
-            )
         return value
 
 

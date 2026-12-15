@@ -142,6 +142,22 @@ def test_settings_should_apply_defaults():
             "attributiontools.creator_org_identity_id",
             id="invalid_creator_org_identity_id",
         ),
+        pytest.param(
+            {
+                "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+                "attributiontools": {"creator_org_identity_id": "identity--"},
+            },
+            "attributiontools.creator_org_identity_id",
+            id="empty_creator_org_identity_id_uuid",
+        ),
+        pytest.param(
+            {
+                "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+                "attributiontools": {"creator_org_identity_id": "identity--not-a-uuid"},
+            },
+            "attributiontools.creator_org_identity_id",
+            id="malformed_creator_org_identity_id_uuid",
+        ),
     ],
 )
 def test_settings_should_raise_when_invalid_input(settings_dict, field_name):

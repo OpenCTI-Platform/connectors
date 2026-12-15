@@ -99,6 +99,7 @@
     "ATTRIBUTIONTOOLS_CREATOR_ORG_IDENTITY_ID": {
       "default": "identity--b0963901-cb74-56b2-9add-92c6d1a10332",
       "description": "STIX id of the identity set as the creator of the generated notes and relationships.",
+      "pattern": "^identity--[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
       "type": "string"
     }
   },
