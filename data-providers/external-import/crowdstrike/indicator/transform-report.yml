@@ -23,6 +23,13 @@ mapping:
   - {connector: "builder.py:160 kill_chains -> CS_KILL_CHAIN_TO_LOCKHEED_MARTIN_CYBER_KILL_CHAIN", stix: "indicator.kill_chain_phases[lockheed-martin-cyber-kill-chain]"}
   - {connector: "importer.py:622 + builder.py:337 labels (normalized names, promoted prefixes removed, else every name)", stix: "indicator.labels"}
   - {connector: "importer.py:643-666 threat_types (else Threat Type/ labels) + domain_types + ip_address_types", stix: "indicator.indicator_types (values as is, open vocabulary)"}
+  # Attack patterns (builder.py:205-232, importer.py:625-637, utils/labels.py:140-185)
+  - {connector: "builder.py:205 Mitre ATTCK/<tactic>/<technique> labels -> attack patterns", stix: "attack-pattern: MITRE's own object, read from the shared MITRE ATT&CK store (MitreAttackCreator), by technique name or id"}
+  - {connector: "builder.py:583 indicates indicator -> attack pattern", stix: "relationship indicates, indicator -> attack-pattern (link_attack_patterns_to_indicator)"}
+  # Differences from the connector's attack patterns, none of them a loss of data:
+  - {connector: "builder.py:234 _create_attack_pattern rebuilds a minimal pattern from name and technique id (OpenCTI id, x_mitre_id)", stix: "difference: the full MITRE object is returned unchanged, with MITRE's id, description, kill chain phases, external references and its own x_mitre_* properties (passed through, not created)"}
+  - {connector: "attack_lookup.py:158 keeps the first pattern of a name, revoked or not", stix: "difference: revoked patterns are ignored, so a current pattern of the same name wins"}
+  - {connector: "attack_lookup.py:86 resolves names only: a label whose technique segment starts with an id (T1059.001) gives the id, which the lookup never finds, so the pattern is lost", stix: "difference: an id is matched against the mitre-attack external id of the patterns, so these labels resolve"}
   # Observable (builder.py:346, utils/observables.py)
   - {connector: "builder.py:91 type domain", stix: "domain-name.value"}
   - {connector: "builder.py:91 type email_address", stix: "email-addr.value"}
@@ -71,7 +78,6 @@ discrepancies:
   - {kind: relationship_type, connector: "indicates indicator -> vulnerability (create_indicates_relationships)", data: "STIX 2.1 does not suggest indicates towards a vulnerability (check 202); built as related-to indicator -> vulnerability", connector_code: "builder.py:582", outcome: related-to}
 dropped:
   - {connector: "builder.py:456 x_opencti_main_observable_type", reason: "the STIX type of the indicator's main observable is the object type its pattern states"}
-  - {connector: "builder.py:205 attack patterns of the Mitre ATTCK/<tactic>/<technique> labels, and their indicates", reason: "native model gap not filled (build-report.yml): the MITRE technique id needs the ATT&CK dataset lookup; no attack pattern is built, as the connector does when the dataset is unavailable (builder.py:222-232)"}
   - {connector: "builder.py:160 kill chain absent from CS_KILL_CHAIN_TO_LOCKHEED_MARTIN_CYBER_KILL_CHAIN", reason: "logged and skipped, as the connector does"}
   - {connector: "builder.py:151 indicator type without observable factory (password, username, port...)", reason: "the connector discards the whole indicator (importer.py:749): every creator builds nothing"}
   - {connector: "builder.py:431 indicator without published_date", reason: "the connector's indicator creation fails and is logged (builder.py:460): no indicator, the observable and other objects are kept"}
@@ -108,6 +114,11 @@ object_creators:
     native_fields: [targets]
     connector_code: "builder.py:256, utils:610"
     criticality: compulsory
+  - name: MitreAttackCreator
+    stix_type: attack-pattern
+    native_fields: [labels]
+    connector_code: "builder.py:205, importer.py:625, utils/labels.py:140, utils/attack_lookup.py"
+    criticality: nice_to_have
 links:
   - name: link_observable_to_indicator
     relationships:
@@ -145,11 +156,20 @@ links:
         source_found_by: ["type=indicator"]
         target_found_by: ["type=vulnerability", "name"]
         connector_code: "builder.py:582 (indicates)"
+  - name: link_attack_patterns_to_indicator
+    relationships:
+      - type: indicates
+        source: indicator
+        target: attack-pattern
+        decided_by: [labels]
+        source_found_by: ["type=indicator"]
+        target_found_by: ["type=attack-pattern", "the pattern the label resolves to in the MITRE ATT&CK store (name or id)"]
+        connector_code: "builder.py:583"
 native_model_gaps: []
 checks:
   install:    {result: passed}
   type_check: {result: passed}
-  unit_tests: {result: passed, detail: "120 passed, 2 deselected (integration)"}
+  unit_tests: {result: passed, detail: "151 passed, 2 deselected (integration)"}
 attempts: 1
 open_questions:
   - "Non-suggested relationship types are built as related-to (based-on to the observable, indicates to vulnerabilities), following the latest data-transformer-builder rule (commit e3dab19014); the rule in this run's instructions said to drop them."
