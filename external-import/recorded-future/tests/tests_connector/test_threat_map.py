@@ -60,6 +60,25 @@ def test_threat_map_skips_unconvertible_entity_and_imports_the_others():
     threat_map.helper.connector_logger.error.assert_not_called()
 
 
+# Scenario: A failing threat map import closes its work in error (issue #8942)
+def test_threat_map_failure_closes_work_in_error_and_keeps_checkpoint():
+    # Given a threat map whose API call fails after the work was opened
+    threat_map = _given_threat_map([])
+    threat_map.rfapi.get_threat_maps.side_effect = RuntimeError("API down")
+
+    # When the threat maps are imported
+    _when_threat_map_run(threat_map)
+
+    # Then the work is closed in error with the reason
+    threat_map.helper.api.work.to_processed.assert_called_once_with(
+        threat_map.helper.api.work.initiate_work.return_value,
+        "API down",
+        in_error=True,
+    )
+    # And the checkpoint is not advanced
+    threat_map.helper.set_state.assert_not_called()
+
+
 # ── Given helpers ────────────────────────────────────────────────────────────
 
 
