@@ -51,13 +51,21 @@ def build_parser() -> argparse.ArgumentParser:
         prog="cli-test-connector",
         description=(
             "Run one data provider end to end (poll, extract, transform) from a start "
-            "date, and save each bundle as a JSON file."
+            "date, or extract and transform one element by its id, and save each bundle "
+            "as a JSON file."
         ),
     )
     parser.add_argument(
         "provider", nargs="?", help="name of the provider, as in its entry point: crowdstrike-actor"
     )
     parser.add_argument("--since", help="start date, ISO 8601: a date without time zone is UTC")
+    parser.add_argument(
+        "--id",
+        help=(
+            "id of one element to extract and transform, without polling: cannot be "
+            "combined with --since nor --limit"
+        ),
+    )
     parser.add_argument(
         "--limit", type=positive_int, help="extract and transform at most this many ids"
     )
@@ -89,8 +97,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_OK
     if args.provider is None:
         parser.error("the name of a provider is required (see --list)")
-    if args.since is None:
-        parser.error("--since is required, for example --since 2026-12-01")
+    if args.id is not None and args.since is not None:
+        parser.error("--id and --since cannot be combined: an id is extracted without polling")
+    if args.id is not None and args.limit is not None:
+        parser.error("--id and --limit cannot be combined: --id processes one element")
+    if args.id is None and args.since is None:
+        parser.error("--since or --id is required, for example --since 2026-12-01")
 
     try:
         provider_class = find_provider_class(args.provider, installed_entry_points())
@@ -101,11 +113,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         LOGGER.error("Could not load the provider %s: %s", args.provider, error_line(error))
         LOGGER.debug("Traceback of the provider load", exc_info=error)
         return EXIT_NOT_RUN
-    try:
-        since = parse_start_date(args.since)
-    except InvalidStartDateError as error:
-        LOGGER.error("%s", error)
-        return EXIT_NOT_RUN
+    since = None
+    if args.since is not None:
+        try:
+            since = parse_start_date(args.since)
+        except InvalidStartDateError as error:
+            LOGGER.error("%s", error)
+            return EXIT_NOT_RUN
 
     try:
         load_env_file(args.env_file)
@@ -138,6 +152,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             writer.write,
             limit=args.limit,
             native_sink=native_writer.write if native_writer else None,
+            ids=None if args.id is None else [args.id],
         )
     except Exception as error:
         LOGGER.error("The poll failed, no file written: %s", error_line(error))
