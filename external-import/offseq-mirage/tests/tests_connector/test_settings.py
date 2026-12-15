@@ -2,7 +2,7 @@ from typing import Any
 
 import pytest
 from connector import ConnectorSettings
-from connectors_sdk import BaseConnectorSettings, ConfigValidationError
+from connectors_sdk import BaseExternalImportConnectorSettings, ConfigValidationError
 
 
 def _settings(mirage: dict[str, Any]) -> ConnectorSettings:
@@ -22,7 +22,7 @@ def _settings(mirage: dict[str, Any]) -> ConnectorSettings:
 
 def test_defaults_need_no_mirage_section():
     settings = _settings({})
-    assert isinstance(settings, BaseConnectorSettings)
+    assert isinstance(settings, BaseExternalImportConnectorSettings)
     assert (
         str(settings.offseq_mirage.feed_url)
         == "https://feeds.offseq.com/mirage-feed/latest/stix/mirage.json"
