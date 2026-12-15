@@ -12,6 +12,7 @@
 import io
 import json
 import string
+from datetime import datetime
 from urllib import parse
 
 import requests
@@ -37,6 +38,13 @@ ANALYST_NOTES_ATTACHMENT_ENDPOINT = API_BASE + "/analyst-note/attachment"
 ANALYST_NOTES_LOOKUP_ENDPOINT = API_BASE + "/analyst-note/lookup"
 
 
+def is_permanent_error(err: requests.exceptions.RequestException) -> bool:
+    """A client error other than a timeout or a rate limit will fail again on retry."""
+    response = getattr(err, "response", None)
+    status = response.status_code if response is not None else None
+    return status is not None and 400 <= status < 500 and status not in (408, 429)
+
+
 class RFClient:
     """class for talking to the RF API, specifically pulling analyst notes"""
 
@@ -50,14 +58,14 @@ class RFClient:
 
     def get_analyst_notes(
         self,
-        published: int,
+        published_since: datetime,
         pull_signatures: bool = False,
         insikt_only: bool = True,
         topic: str = None,
     ):
         """
         Pulls Analyst Notes from API
-        :param published:
+        :param published_since: only notes published at or after this date
         :param pull_signatures:
         :param insikt_only:
         :param topic:
@@ -65,7 +73,7 @@ class RFClient:
         :return: a list of dicts of notes
         """
         note_params = {
-            "published": f"-{published}h",
+            "published": f"[{published_since.strftime('%Y-%m-%dT%H:%M:%S.%fZ')},)",
         }
         if insikt_only:
             note_params["source"] = INSIKT_SOURCE
@@ -102,8 +110,12 @@ class RFClient:
                                 msg = f'[ANALYST NOTES] No attachment found for note: {attributes["title"]}'
                                 self.helper.connector_logger.error(msg)
                         except requests.exceptions.HTTPError as err:
-                            msg = f'[ANALYST NOTES] An exception occurred while retrieving PDF attachment of note: {attributes["title"]}, {str(err)}'
-                            self.helper.connector_logger.error(msg)
+                            if not is_permanent_error(err):
+                                raise
+                            self.helper.connector_logger.warning(
+                                "[ANALYST NOTES] PDF attachment not available, note imported without it",
+                                {"note_id": note["id"], "error": str(err)},
+                            )
 
                     elif (
                         pull_signatures
@@ -126,6 +138,11 @@ class RFClient:
                             if "403" in str(err):
                                 msg = "[ANALYST NOTES] Your API token does not have permission to pull Detection Rules"
                                 self.helper.connector_logger.error(msg)
+                            elif is_permanent_error(err):
+                                self.helper.connector_logger.warning(
+                                    "[ANALYST NOTES] Detection rule not available, note imported without it",
+                                    {"note_id": note["id"], "error": str(err)},
+                                )
                             else:
                                 raise err
                         except (KeyError, IndexError):
@@ -146,8 +163,17 @@ class RFClient:
                     res = self.session.post(
                         ANALYST_NOTES_LOOKUP_ENDPOINT + "/" + note["id"], json=payload
                     )
-                    res.raise_for_status()
-                    lookup_data = res.json()
+                    try:
+                        res.raise_for_status()
+                        lookup_data = res.json()
+                    except requests.exceptions.HTTPError as err:
+                        if not is_permanent_error(err):
+                            raise
+                        self.helper.connector_logger.warning(
+                            "[ANALYST NOTES] Note lookup failed, note imported without its events",
+                            {"note_id": note["id"], "error": str(err)},
+                        )
+                        lookup_data = {}
                     if lookup_data.get("attributes") and lookup_data["attributes"].get(
                         "events"
                     ):
