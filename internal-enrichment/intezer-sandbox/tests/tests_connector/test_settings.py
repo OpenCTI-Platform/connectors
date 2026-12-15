@@ -1,3 +1,4 @@
+from copy import deepcopy
 from typing import Any
 from uuid import UUID
 
@@ -160,10 +161,9 @@ def test_settings_should_raise_when_invalid_input(settings_dict):
 
 def test_settings_should_migrate_deprecated_intezer_sandbox_max_tlp():
     """The deprecated `intezer_sandbox.max_tlp` (`INTEZER_SANDBOX_MAX_TLP`) migrates to `connector.max_tlp`."""
-    settings_dict = {
-        **MINIMAL_VALID_SETTINGS_DICT,
-        "intezer_sandbox": {"api_key": "test-api-key", "max_tlp": "TLP:RED"},
-    }
+    # The SDK migration mutates the dict in place: never share nested dicts.
+    settings_dict = deepcopy(MINIMAL_VALID_SETTINGS_DICT)
+    settings_dict["intezer_sandbox"] = {"api_key": "test-api-key", "max_tlp": "TLP:RED"}
 
     with pytest.warns(UserWarning, match="intezer_sandbox.max_tlp"):
         settings = build_settings(settings_dict)
