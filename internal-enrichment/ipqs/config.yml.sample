@@ -4,7 +4,7 @@ opencti:
 
 connector:
   #id: 'f932fb5c-0d73-4aaf-8886-9703af64ef92' # Optional (default: 'f932fb5c-0d73-4aaf-8886-9703af64ef92')
-  #name: 'IPQS Fraud and Risk Scoring' # Optional (default: 'IPQS Fraud and Risk Scoring')
+  name: 'IPQS Fraud and Risk Scoring' # Optional (default: 'IPQS Fraud and Risk Scoring')
   # ``User-Account`` activates the Darkweb-Leak branch, ``Artifact`` the malware-file-scanner branch.
   #scope: 'IPv4-Addr,Email-Addr,Phone-Number,Domain-Name,Url,User-Account,Artifact' # Optional (default: ['IPv4-Addr', 'Email-Addr', 'Phone-Number', 'Domain-Name', 'Url', 'User-Account', 'Artifact'])
   #auto: false # Optional (default: false)
