@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "spur-enrichment"
+version = "0.1.0"
+description = "Spur enrichment connector for OpenCTI"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"  # connectors-sdk supports Python < 3.13
+dependencies = [
+  "pycountry==24.6.1",
+  "pydantic==2.14.0",
+  "requests~=2.33.0",
+  "connectors-sdk @ git+https://github.com/OpenCTI-Platform/connectors.git@master#subdirectory=connectors-sdk",
+]
+
+[project.optional-dependencies]
+test = [
+  "pytest==9.1.1",
+]
+
+# The connector, found by `python -m connectors_sdk` (no main.py)
+[project.entry-points."opencti.connector"]
+spur-enrichment = "connector:declaration"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

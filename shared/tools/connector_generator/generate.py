@@ -244,9 +244,7 @@ def generate_config_sample(settings: list[Setting]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def generate_dockerfile(
-    slug: str, system_dependencies: list[str], requirements: str = "requirements.txt"
-) -> str:
+def generate_dockerfile(slug: str, system_dependencies: list[str]) -> str:
     dependencies = " ".join(system_dependencies)
     return f"""ARG PYTHON_VERSION=3.12
 FROM python:${{PYTHON_VERSION}}-alpine AS base
@@ -260,19 +258,21 @@ ENV PYTHONUNBUFFERED=1
 
 # Install Python modules
 # hadolint ignore=DL3003
-RUN apk --no-cache upgrade && \\
+RUN apk update && apk upgrade && \\
     apk --no-cache add {dependencies}
 
-# Copy the connector
-COPY src /opt/opencti-connector-{slug}
+# Copy the connector (pyproject.toml declares README.md as its readme)
+COPY pyproject.toml README.md /opt/opencti-connector-{slug}/
+COPY src /opt/opencti-connector-{slug}/src
 WORKDIR /opt/opencti-connector-{slug}
 
-# Install Python dependencies and remove build dependencies
-RUN pip3 install --no-cache-dir -r {requirements} && \\
-    apk del {dependencies}
+# Install the connector, then drop the build inputs and build dependencies
+RUN pip3 install --no-cache-dir . && \\
+    apk del {dependencies} && \\
+    rm -rf src pyproject.toml README.md build
 
-# Expose and entrypoint
-ENTRYPOINT ["python", "-m", "connectors_sdk", "connector:declaration"]
+# The connector is found through its `opencti.connector` entry point
+ENTRYPOINT ["python", "-m", "connectors_sdk", "{slug}"]
 """
 
 

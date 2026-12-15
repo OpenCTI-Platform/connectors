@@ -13,13 +13,15 @@ ENV PYTHONUNBUFFERED=1
 RUN apk update && apk upgrade && \
     apk --no-cache add git build-base libffi-dev libxml2-dev libxslt-dev
 
-# Copy the connector
-COPY src /opt/opencti-connector-spur-enrichment
+# Copy the connector (pyproject.toml declares README.md as its readme)
+COPY pyproject.toml README.md /opt/opencti-connector-spur-enrichment/
+COPY src /opt/opencti-connector-spur-enrichment/src
 WORKDIR /opt/opencti-connector-spur-enrichment
 
-# Install Python dependencies and remove build dependencies
-RUN pip3 install --no-cache-dir -r requirements.txt && \
-    apk del git build-base libffi-dev libxml2-dev libxslt-dev
+# Install the connector, then drop the build inputs and build dependencies
+RUN pip3 install --no-cache-dir . && \
+    apk del git build-base libffi-dev libxml2-dev libxslt-dev && \
+    rm -rf src pyproject.toml README.md build
 
-# Expose and entrypoint
-ENTRYPOINT ["python", "-m", "connectors_sdk", "connector:declaration"]
+# The connector is found through its `opencti.connector` entry point
+ENTRYPOINT ["python", "-m", "connectors_sdk", "spur-enrichment"]
