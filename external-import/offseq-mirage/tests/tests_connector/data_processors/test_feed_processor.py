@@ -99,12 +99,13 @@ def test_bad_indicator_is_skipped_not_fatal(connector_settings, fake_logger):
     bundle = fixtures.bundle()
     bundle["objects"][1]["pattern"] = "[x-custom:value = 'a']"
     bundle["objects"][2].pop("valid_from")
-    p = _processor(connector_settings, fake_logger, bundle)
+    state = ConnectorState(last_bundle_id="bundle--previous")
+    p = _processor(connector_settings, fake_logger, bundle, state)
     objects = _objects(p)
     assert not [o for o in objects if isinstance(o, Indicator)]
     assert not [o for o in objects if isinstance(o, Relationship)]
     assert len(fake_logger.warnings) == 2
-    assert p.state.last_bundle_id == bundle["id"]
+    assert p.state.last_bundle_id == "bundle--previous"
 
 
 def test_bad_target_and_relationship_are_skipped_not_fatal(
@@ -118,6 +119,7 @@ def test_bad_target_and_relationship_are_skipped_not_fatal(
     assert len([o for o in objects if isinstance(o, Indicator)]) == 2
     assert not [o for o in objects if isinstance(o, Relationship)]
     assert len(fake_logger.warnings) == 2
+    assert p.state.last_bundle_id is None
 
 
 def test_batches_repeat_author_marking_and_used_targets(

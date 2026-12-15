@@ -122,7 +122,9 @@ class MirageFeedProcessor(BaseDataProcessor):
             objects[2:2] = used.values()
             yield objects
 
-        self.state.last_bundle_id = bundle_id
+        # Leave the checkpoint so the next run retries the objects that were skipped.
+        if not self.skipped:
+            self.state.last_bundle_id = bundle_id
         self.logger.info(
             "Mirage Feed imported",
             meta={

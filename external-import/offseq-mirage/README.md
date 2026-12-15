@@ -95,8 +95,9 @@ All STIX ids are generated deterministically, so repeated imports update the sam
 
 ## Debugging
 
-Set `CONNECTOR_LOG_LEVEL=debug`. A skipped indicator is logged at WARNING with its feed id and the
-reason; the rest of the run continues.
+Set `CONNECTOR_LOG_LEVEL=debug`. A feed object that fails to convert is logged at WARNING with its
+feed id and the reason. The rest of the run continues, and the bundle is not marked as imported, so the
+next run retries it.
 
 ## Additional information
 
