@@ -69,7 +69,7 @@ pip3 install -r src/requirements.txt
 Then, start the connector from the `src` directory:
 
 ```shell
-python3 main.py
+python3 -m connectors_sdk connector:declaration
 ```
 
 ## Usage

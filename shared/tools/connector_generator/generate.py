@@ -272,7 +272,7 @@ RUN pip3 install --no-cache-dir -r {requirements} && \\
     apk del {dependencies}
 
 # Expose and entrypoint
-ENTRYPOINT ["python", "main.py"]
+ENTRYPOINT ["python", "-m", "connectors_sdk", "connector:declaration"]
 """
 
 

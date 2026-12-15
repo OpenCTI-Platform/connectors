@@ -8,6 +8,7 @@ The connector configuration MUST use `pydantic` or `pydantic-settings` Python li
 """
 
 import errno
+import importlib
 import json
 import os
 import sys
@@ -56,17 +57,21 @@ class ConnectorConfigJsonSchemaBuilder:
 
     @staticmethod
     def _load_connector_settings() -> BaseModel:
-        try:  # Import from a packaged connector (with `src/__main__.py`)
-            from src import ConnectorSettings
-
-            return ConnectorSettings
-        except ImportError as err:
-            try:  # Import from a connector following our templates (with `src/main.py`)
-                from src.main import ConnectorSettings
-
-                return ConnectorSettings
-            except ImportError as e:
-                raise e from err
+        # Where `ConnectorSettings` is looked up, in order:
+        # - `src`: a packaged connector (with `src/__main__.py`)
+        # - `src.main`: a connector following our templates (with `src/main.py`)
+        # - `connector`: a connector without `main.py`, started by the connectors-sdk
+        #   runner (`python -m connectors_sdk`), whose `src/connector/` package
+        #   exposes `ConnectorSettings`
+        errors = []
+        for module_name in ("src", "src.main", "connector"):
+            try:
+                return importlib.import_module(module_name).ConnectorSettings
+            except (ImportError, AttributeError) as err:
+                errors.append(err)
+        raise ImportError(
+            "ConnectorSettings not found in src, src.main or connector"
+        ) from errors[0]
 
     @staticmethod
     def _create_metadata_directory():
