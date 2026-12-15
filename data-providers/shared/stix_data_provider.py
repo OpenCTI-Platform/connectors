@@ -2,6 +2,7 @@ import logging
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime
+from functools import cached_property
 from typing import Generic, Self
 
 from pydantic import BaseModel
@@ -10,6 +11,10 @@ from stix2 import Bundle
 from stix2.v21.base import _STIXBase21
 from typing_extensions import TypeVar  # default= needs Python 3.13 in typing
 
+from shared.config import load_config
+from shared.mitre_attack_settings import MitreAttackSettings
+from shared.mitre_attack_shared_memory_store import MitreAttackSharedStixMemoryStore
+from shared.shared_memory_store import SharedStixMemoryStore
 from shared.transformer import Criticality, StixObjectCreator, TransformError
 
 LOGGER = logging.getLogger(__name__)
@@ -34,6 +39,18 @@ class StixDataProvider(ABC, Generic[NativeDataModel, ProviderSettings, Cursor]):
     @abstractmethod
     def name(self) -> str:
         """Display name of the provider (source and stream), for the connector."""
+
+    @cached_property
+    def shared_stores(self) -> dict[str, SharedStixMemoryStore]:
+        """Reference data shared by the providers, by name, for ``get_object_creators``.
+
+        Built on the first access and kept on the instance, so a provider that never
+        reads it loads nothing. ``"mitre_attack"`` is the MITRE ATT&CK enterprise bundle,
+        read from its settings (URL or local file); a load failure raises here."""
+        mitre_attack = MitreAttackSharedStixMemoryStore.from_settings(
+            load_config(MitreAttackSettings)
+        )
+        return {"mitre_attack": mitre_attack}
 
     @abstractmethod
     def poll_new_ids(self, cursor: Cursor | None) -> PollResult[Cursor]:
