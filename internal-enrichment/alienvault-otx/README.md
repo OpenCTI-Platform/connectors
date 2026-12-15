@@ -168,19 +168,18 @@ For a known indicator, the connector sends:
 - the author `AlienVault`, an organization identity shared with the
   [AlienVault external import connector](../../external-import/alienvault/README.md) (same name, same
   STIX id);
-- the `TLP:CLEAR` marking definition;
+- the TLP marking definition of the note (see below);
 - the summary note, described below.
 
 #### Summary note
 
 The note is titled `AlienVault OTX Enrichment Results`, is attached to the observable, has the author
-`AlienVault` and the `TLP:CLEAR` marking. Its content is Markdown, with one `##` section per kind of
-data. A section with no data is left out, and the title and the indicator value are not repeated in the
-content:
+`AlienVault` and one TLP marking. Its content is Markdown, with one `##` section per kind of data. A
+section with no data is left out, and the title is not repeated in the content:
 
 | Section               | Content                                                                                            |
 |-----------------------|----------------------------------------------------------------------------------------------------|
-| `General`             | `Type`: the OTX section that answered (`IPv4`, `domain`, `hostname` or `url`). `OTX reputation`: IPv4 addresses only, when OTX gives one (a reputation of `0` is shown). |
+| `General`             | `Indicator`: the value of the observable. `Type`: the OTX section that answered (`IPv4`, `domain`, `hostname` or `url`). `OTX reputation`: IPv4 addresses only, when OTX gives one (a reputation of `0` is shown). |
 | `Geolocation`         | IPv4 addresses only: the `City`, `Region` and `Country` that OTX has.                              |
 | `Tags`                | The tags of the pulses that contain the indicator.                                                 |
 | `Malware families`    | The malware families of those pulses.                                                              |
@@ -192,6 +191,7 @@ Example, for an IPv4 address:
 ```markdown
 ## General
 
+- **Indicator**: 192.0.2.10
 - **Type**: IPv4
 - **OTX reputation**: 0
 
@@ -227,9 +227,14 @@ How the lists are built:
 - Whitespace inside a value (line breaks and tabs included) is collapsed to a single space, and the
   characters that Markdown would interpret (``\ ` * _ [ ] < > | #``) are escaped with a backslash.
 
-There is one note per observable. Its identifier is built from its title, its content and the
-identifier of the observable, so two observables never share a note, even when their summaries are
-identical. Enriching the same observable again with unchanged OTX data updates the same note. When the
+The note is marked with the most restrictive TLP among the TLP of the observable and the TLPs of the
+pulses it summarizes, so that it never shares data under a lighter TLP than its source. OTX pulses
+marked `white` count as `TLP:CLEAR`, and a missing or unknown TLP counts as `TLP:CLEAR`. For example,
+a `TLP:CLEAR` observable found in a `green` pulse gets a `TLP:GREEN` note, and a `TLP:AMBER`
+observable gets a `TLP:AMBER` note. Users who cannot see that TLP do not see the note.
+
+There is one note per observable. Its identifier is built from its title and its content, which names
+the indicator, so two observables never share a note. Enriching the same observable again with unchanged OTX data updates the same note. When the
 OTX data has changed, the content is different and a new note is created for that observable: the
 previous one is kept.
 

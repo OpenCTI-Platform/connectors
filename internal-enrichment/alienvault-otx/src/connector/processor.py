@@ -2,7 +2,6 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote
 
-from connector.observable_note import ObservableNote
 from connector.settings import ConnectorSettings
 from connector.summary_note import NOTE_TITLE, render_summary
 from connectors_sdk import BaseEnrichmentProcessor, EnrichmentMessage
@@ -11,9 +10,11 @@ from connectors_sdk.models import (
     DomainName,
     ExternalReference,
     IPV4Address,
+    Note,
     OrganizationAuthor,
     TLPMarking,
 )
+from connectors_sdk.models.enums import TLPLevel
 from otx_client import OtxClient, OtxGeneral
 
 OTX_INDICATOR_PAGE_URL = "https://otx.alienvault.com/indicator/{path}/{value}"
@@ -38,6 +39,15 @@ OTX_PAGE_PATHS = {
     "url": "url",
 }
 
+# The TLP levels from the least to the most restrictive. TLP:WHITE is TLP:CLEAR.
+TLP_ORDER = (
+    TLPLevel.CLEAR,
+    TLPLevel.GREEN,
+    TLPLevel.AMBER,
+    TLPLevel.AMBER_STRICT,
+    TLPLevel.RED,
+)
+
 
 @dataclass(frozen=True)
 class OtxLookup:
@@ -45,13 +55,11 @@ class OtxLookup:
 
     Attributes:
         section: OTX API section that answered (`IPv4`, `domain`, `hostname` or `url`).
-        page_path: Path of the indicator page on the OTX website of the section that
-            answered (`ip`, `domain`, `hostname` or `url`).
+            The path of the indicator page on the OTX website follows from it.
         general: The `general` section that answered.
     """
 
     section: str
-    page_path: str
     general: OtxGeneral
 
 
@@ -104,10 +112,8 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             )
             hostname_general = self.client.get_general("hostname", value)
             if hostname_general is not None:
-                return OtxLookup(
-                    "hostname", OTX_PAGE_PATHS["hostname"], hostname_general
-                )
-        return OtxLookup(section, OTX_PAGE_PATHS[section], general)
+                return OtxLookup("hostname", hostname_general)
+        return OtxLookup(section, general)
 
     def transform(
         self, data: OtxLookup | None, message: EnrichmentMessage
@@ -136,19 +142,51 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
                 ExternalReference(
                     source_name="AlienVault OTX",
                     url=OTX_INDICATOR_PAGE_URL.format(
-                        path=data.page_path, value=quote(value, safe="")
+                        path=OTX_PAGE_PATHS[data.section], value=quote(value, safe="")
                     ),
                 )
             ],
         )
-        # `created` is never set: the id of the note is built from its abstract, its
-        # content and the id of the observable, so the same OTX data on the same
+        note_marking = self._note_marking(data, message)
+        # `created` is never set: the id of the note is built from its abstract and its
+        # content, which names the indicator, so the same OTX data on the same
         # observable gives the same note, and two observables never share one
-        note = ObservableNote(
+        note = Note(
             abstract=NOTE_TITLE,
-            content=render_summary(data.section, data.general),
+            content=render_summary(data.section, data.general, indicator=value),
             objects=[observable],
             author=self.author,
-            markings=[self.tlp_marking],
+            markings=[note_marking],
         )
-        return [self.author, self.tlp_marking, observable, note]
+        return [self.author, note_marking, observable, note]
+
+    def _note_marking(self, data: OtxLookup, message: EnrichmentMessage) -> TLPMarking:
+        """Return the most restrictive TLP of the observable and of the pulses.
+
+        The note names the observable and merges data from every pulse, so it is never
+        marked less restrictively than any of them. A missing or unknown TLP (a custom
+        marking, a pulse without TLP) counts as TLP:CLEAR.
+
+        Returns:
+            The TLP:CLEAR marking of the connector when nothing is more restrictive,
+            a TLP marking of the most restrictive level otherwise.
+        """
+        tlps = [
+            *message.enrichment_entity.tlp_levels,
+            *(pulse.tlp for pulse in data.general.pulse_info.pulses if pulse.tlp),
+        ]
+        rank = max((self._tlp_rank(tlp) for tlp in tlps), default=0)
+        if rank == 0:
+            return self.tlp_marking
+        return TLPMarking(level=TLP_ORDER[rank])
+
+    @staticmethod
+    def _tlp_rank(tlp: str) -> int:
+        """Return the position of a TLP in `TLP_ORDER`, 0 for TLP:CLEAR or unknown."""
+        try:
+            level = TLPLevel(tlp)
+        except ValueError:
+            return 0
+        if level == TLPLevel.WHITE:
+            return 0
+        return TLP_ORDER.index(level)

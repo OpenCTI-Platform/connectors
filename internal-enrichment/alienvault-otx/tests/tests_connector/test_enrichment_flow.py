@@ -14,7 +14,7 @@ import pytest
 from connector import AlienVaultOtxProcessor, ConnectorSettings
 from connectors_sdk import ConfigValidationError, InternalEnrichmentConnector
 from connectors_sdk.exceptions.error import DataRetrievalError
-from connectors_sdk.models import URL, DomainName, IPV4Address
+from connectors_sdk.models import URL, DomainName, IPV4Address, TLPMarking
 from otx_client import OtxClient, OtxGeneral
 from pycti import Identity
 
@@ -146,8 +146,12 @@ def _assert_enriched_bundle(
     entity_type: str,
     original: list[dict[str, Any]],
     reference_url: str | None = None,
+    tlp: str = "green",
 ) -> None:
-    """The bundle sent holds the author, the marking, the observable and its note."""
+    """The bundle sent holds the author, the marking, the observable and its note.
+
+    `tlp` is the level expected on the note: the IPv4 fixture holds a TLP:GREEN pulse.
+    """
     objects = _sent_objects(helper)
     by_id = {obj["id"]: obj for obj in objects}
     entity_id = ENTITIES[entity_type]["id"]
@@ -165,15 +169,20 @@ def _assert_enriched_bundle(
             "url": reference_url or OTX_REFERENCE_URLS[entity_type],
         }
     ]
-    # The author and the TLP:CLEAR marking come with it
+    # The author and the marking of the note come with it
     assert by_id[AUTHOR_ID]["name"] == "AlienVault"
     markings = [obj for obj in objects if obj["type"] == "marking-definition"]
-    assert [marking["x_opencti_definition"] for marking in markings] == ["TLP:CLEAR"]
+    assert [marking["id"] for marking in markings] == [
+        TLPMarking(level=tlp).to_stix2_object()["id"]
+    ]
     # The note summarises the OTX answer and is attached to the entity only
     notes = [obj for obj in objects if obj["type"] == "note"]
     assert len(notes) == 1
     assert notes[0]["abstract"] == "AlienVault OTX Enrichment Results"
-    assert notes[0]["content"].startswith("## General\n\n- **Type**: ")
+    assert notes[0]["content"].startswith(
+        f"## General\n\n- **Indicator**: {ENTITIES[entity_type]['value']}\n"
+        "- **Type**: "
+    )
     # Reputation and geolocation only for IPv4, even though these tests answer every
     # type with the IPv4 fixture
     is_ipv4 = entity_type == "IPv4-Addr"
@@ -267,6 +276,16 @@ class TestInScope:
         processor.client.get_general.assert_called_once()
         helper.send_stix2_bundle.assert_called_once()
         _assert_enriched_bundle(helper, entity_type, original)
+
+    def test_note_of_an_amber_entity_is_marked_amber(self, make_helper, make_connector):
+        helper = make_helper()
+        connector, _ = make_connector(helper)
+        data = _make_data(tlp="TLP:AMBER")
+        original = [dict(obj) for obj in data["stix_objects"]]
+
+        connector.callback(data)
+
+        _assert_enriched_bundle(helper, "IPv4-Addr", original, tlp="amber")
 
     @pytest.mark.parametrize("general", [None, UNKNOWN])
     def test_manual_without_data_sends_nothing(
@@ -365,7 +384,11 @@ class TestHostnameFallback:
         ]
         helper.send_stix2_bundle.assert_called_once()
         _assert_enriched_bundle(
-            helper, "Domain-Name", original, reference_url=HOSTNAME_REFERENCE_URL
+            helper,
+            "Domain-Name",
+            original,
+            reference_url=HOSTNAME_REFERENCE_URL,
+            tlp="clear",
         )
 
     def test_playbook_domain_known_through_hostname_sends_the_enriched_bundle_once(
@@ -381,7 +404,11 @@ class TestHostnameFallback:
 
         helper.send_stix2_bundle.assert_called_once()
         _assert_enriched_bundle(
-            helper, "Domain-Name", original, reference_url=HOSTNAME_REFERENCE_URL
+            helper,
+            "Domain-Name",
+            original,
+            reference_url=HOSTNAME_REFERENCE_URL,
+            tlp="clear",
         )
 
     def test_known_domain_never_queries_hostname_and_links_to_the_domain_page(

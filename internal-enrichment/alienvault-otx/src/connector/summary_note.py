@@ -77,19 +77,22 @@ def _bullets(items: list[str]) -> list[str]:
     return [f"- {_escape_markdown(item)}" for item in cleaned if item]
 
 
-def render_summary(section: str, general: OtxGeneral) -> str:
+def render_summary(
+    section: str, general: OtxGeneral, indicator: str | None = None
+) -> str:
     """Render the Markdown content of the enrichment note.
 
-    One `##` heading per non-empty section, in this order: General (the OTX section that
-    answered, and the reputation), Geolocation, Tags, Malware families, MITRE ATT&CK
+    One `##` heading per non-empty section, in this order: General (the indicator, the
+    OTX section that answered, and the reputation), Geolocation, Tags, Malware families, MITRE ATT&CK
     IDs and Targeted industries. The reputation and the geolocation exist for IPv4
     addresses only, and only the fields OTX has are shown (a reputation of 0 is shown).
-    The lists are the union over the pulses. The targeted countries and the indicator
-    value are not rendered, and the title is not repeated.
+    The lists are the union over the pulses. The targeted countries are not rendered,
+    and the title is not repeated.
 
     Args:
         section: OTX API section that answered (`IPv4`, `domain`, `hostname` or `url`).
         general: The `general` section that answered.
+        indicator: The value of the enriched observable, left out when `None`.
 
     Returns:
         The Markdown text, with no trailing newline.
@@ -102,6 +105,7 @@ def render_summary(section: str, general: OtxGeneral) -> str:
             "General",
             _fields(
                 [
+                    ("Indicator", indicator),
                     ("Type", section),
                     ("OTX reputation", general.reputation if is_ipv4 else None),
                 ]
