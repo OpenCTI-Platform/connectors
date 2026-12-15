@@ -460,10 +460,10 @@ async def _pipe(reader, writer) -> None:
 
 
 async def _send_one_request_body(client_reader, upstream_writer, length: int):
-    """Forward `length` body bytes, then return at the client's next byte or EOF.
+    """Forward `length` body bytes, then return at the client's EOF.
 
-    One request per connection: the exchange ends after the body, and any
-    later bytes on the connection are not forwarded.
+    One request per connection: any later bytes on the connection are read and
+    dropped, so that they do not cut a response that is still streaming.
     """
     try:
         while length:
@@ -473,7 +473,8 @@ async def _send_one_request_body(client_reader, upstream_writer, length: int):
             upstream_writer.write(chunk)
             await upstream_writer.drain()
             length -= len(chunk)
-        await client_reader.read(1)
+        while await client_reader.read(_CHUNK_SIZE):
+            pass
     except OSError:
         pass
 

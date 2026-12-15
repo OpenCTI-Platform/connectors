@@ -144,6 +144,19 @@ def test_proxy_forwards_the_body_of_a_plain_http_request(fake_internet, local_se
     assert local_server.request_bodies == [b"hello=world"]
 
 
+def test_proxy_does_not_cut_a_response_when_the_client_sends_more_bytes(
+    fake_internet, local_server
+):
+    local_server.routes["/big"] = (200, {}, b"y" * 200_000)
+
+    answer = _talk_to_proxy(
+        b"GET http://allowed.test/big HTTP/1.1\r\nHost: allowed.test\r\n\r\n"
+        b"GET http://allowed.test/next HTTP/1.1\r\nHost: allowed.test\r\n\r\n"
+    )
+
+    assert answer.endswith(b"y" * 200_000)
+
+
 @pytest.mark.parametrize(
     "content_length",
     [
