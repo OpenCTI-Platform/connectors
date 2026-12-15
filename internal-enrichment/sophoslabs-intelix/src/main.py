@@ -89,7 +89,7 @@ class ConnectorStart:
         self.helper.listen(message_callback=self._process_message)
 
 
-if __name__ == "__main__":
+def main() -> None:
     try:
         settings = ConnectorSettings()
         helper = OpenCTIConnectorHelper(config=settings.to_helper_config())
@@ -103,7 +103,11 @@ if __name__ == "__main__":
             for error in e.__cause__.errors(include_input=False, include_url=False):
                 location = ".".join(str(part) for part in error["loc"])
                 print(f"  {location}: {error['msg']}", file=sys.stderr)
-        exit(1)
+        sys.exit(1)
     except Exception:
         traceback.print_exc()
-        exit(1)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
