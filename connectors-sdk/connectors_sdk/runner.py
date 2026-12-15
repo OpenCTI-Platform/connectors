@@ -11,7 +11,7 @@ The declaration is found either by an entry point of the group
 (not ``-m connectors_sdk.runner``, which would load the module twice)::
 
     python -m connectors_sdk                    # the only installed connector
-    python -m connectors_sdk spur-enrichment    # an entry point name
+    python -m connectors_sdk spur-enrichment-poc  # an entry point name
     python -m connectors_sdk connector:declaration
 """
 

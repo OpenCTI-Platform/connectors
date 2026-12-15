@@ -51,7 +51,7 @@
     },
     "CONNECTOR_AUTO": {
       "default": false,
-      "description": "Whether the connector should run automatically when an entity is created or updated. Each enrichment consumes one query of the Spur Context API quota.",
+      "description": "Whether the connector should run automatically when an entity is created or updated.",
       "type": "boolean"
     },
     "CONNECTOR_MAX_TLP": {

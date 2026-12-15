@@ -60,16 +60,16 @@ docker compose up -d
 
 Create a file `config.yml` based on the provided `config.yml.sample` and replace the `ChangeMe` values.
 
-Install the connector and its dependencies (preferably in a virtual environment):
+Install the required Python dependencies (preferably in a virtual environment):
 
 ```shell
-pip3 install .
+pip3 install -r src/requirements.txt
 ```
 
-Then, start it from the directory that contains `config.yml`:
+Then, start the connector from the `src` directory:
 
 ```shell
-python3 -m connectors_sdk spur-enrichment
+python3 main.py
 ```
 
 ## Usage

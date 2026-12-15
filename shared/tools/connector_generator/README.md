@@ -10,15 +10,15 @@ directory. It never writes inside the connector.
 uv venv --python 3.12 /tmp/generator-venv
 echo "connectors-sdk @ $PWD/connectors-sdk" > /tmp/sdk-override.txt
 uv pip install --python /tmp/generator-venv/bin/python --overrides /tmp/sdk-override.txt \
-  ./internal-enrichment/spur-enrichment ./connectors-sdk
+  ./internal-enrichment/spur-enrichment-poc ./connectors-sdk
 
 /tmp/generator-venv/bin/python shared/tools/connector_generator/generate.py \
-  internal-enrichment/spur-enrichment --out /tmp/out
+  internal-enrichment/spur-enrichment-poc --out /tmp/out
 ```
 
 The connector must have a `pyproject.toml` with an `opencti.connector` entry point.
 
-## Findings (spur-enrichment, flashpoint-vulnerability)
+## Findings (spur-enrichment-poc, flashpoint-vulnerability)
 
 - The settings class is enough to generate compose and config sample: same
   variable set as the committed files, plus what the SDK added since

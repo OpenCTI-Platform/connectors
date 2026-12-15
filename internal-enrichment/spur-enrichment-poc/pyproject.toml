@@ -3,7 +3,7 @@ requires = ["setuptools", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "spur-enrichment"
+name = "spur-enrichment-poc"
 version = "0.1.0"
 description = "Enrich IP addresses with Spur Context API intelligence: VPN, proxy and anonymization services, risks, autonomous system, location and client behaviors."
 readme = "README.md"
@@ -22,7 +22,7 @@ test = [
 
 # The connector, found by `python -m connectors_sdk` (no main.py)
 [project.entry-points."opencti.connector"]
-spur-enrichment = "connector:declaration"
+spur-enrichment-poc = "connector:declaration"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -1,3 +1,3 @@
-# Installs the connector with its `test` extra from pyproject.toml. run_test.sh
-# discovers connectors through this file and runs it from the repository root.
-./internal-enrichment/spur-enrichment/.[test]
+# Main dependencies needs to be installed
+-r ../src/requirements.txt
+pytest==9.1.1
