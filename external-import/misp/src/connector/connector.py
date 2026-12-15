@@ -83,6 +83,8 @@ class Misp:
         )
 
         self._current_bundle = None
+        # Search bound of the current run, see `_save_event_checkpoint()`.
+        self._run_start_date: datetime | None = None
 
     def _filter_event_attributes_by_timestamp(
         self,
@@ -272,16 +274,37 @@ class Misp:
                 event bundle, None if the attributes were not filtered
         """
         new_state: dict[str, str | int | None] = {
-            "last_event_date": self._get_event_datetime(event).isoformat(),
             "remaining_objects_count": remaining_objects_count,
             # `remaining_objects_count` is a position in the bundle of this event,
             # built with this attribute filter: both are needed to resume it.
             "remaining_objects_event_id": str(event.Event.id),
             "remaining_objects_attribute_filter": attribute_filter,
         }
+        if self._events_in_id_order_with_timestamp():
+            # `last_event_date` stays the date the run started from: it is the
+            # search bound and the threshold of `_validate_event`, and an event
+            # datetime is not a position in a run returned in `Event.id` order.
+            # It moves forward once the run completes. It is saved here too, as
+            # a first run computes it from the current time, which a resumed
+            # run would not find again. The position is the event id, marked so
+            # that a state saved before is not read as one.
+            if self._run_start_date is not None:
+                new_state["last_event_date"] = self._run_start_date.isoformat()
+            new_state["remaining_objects_in_id_order"] = True
+        else:
+            new_state["last_event_date"] = self._get_event_datetime(event).isoformat()
         if self.config.misp.datetime_attribute == "date":
             new_state["current_event_id"] = str(event.Event.id)
         self.work_manager.update_state(state_update=new_state)
+
+    def _events_in_id_order_with_timestamp(self) -> bool:
+        """Return True when MISP returns the events in `Event.id` order (the
+        `date_from` filter) while the connector tracks them with a timestamp
+        attribute, so the event datetimes do not grow along the run."""
+        return (
+            self.config.misp.date_filter_field == "date_from"
+            and self.config.misp.datetime_attribute != "date"
+        )
 
     def _get_partial_checkpoint(
         self, event: "EventRestSearchListItem"
@@ -404,6 +427,26 @@ class Misp:
         else:
             last_event_date = current_state.get("last_event_date")
             remaining_objects_count = current_state.get("remaining_objects_count")
+
+            resumed_event_id = current_state.get("remaining_objects_event_id")
+            if (
+                self._events_in_id_order_with_timestamp()
+                and remaining_objects_count
+                and current_state.get("remaining_objects_in_id_order")
+                and resumed_event_id is not None
+                and int(event.Event.id) < int(resumed_event_id)
+            ):
+                # The events come in `Event.id` order: those before the
+                # interrupted event were handled by the interrupted run.
+                self.logger.info(
+                    "Event already processed by the connector, skipping event",
+                    {
+                        "prefix": LOG_PREFIX,
+                        "event_id": event.Event.id,
+                        "resumed_event_id": resumed_event_id,
+                    },
+                )
+                return False
 
             if not last_event_date:
                 return True
@@ -662,6 +705,7 @@ class Misp:
                     "Connector has never run", {"last_event_date": last_event_date}
                 )
 
+            self._run_start_date = last_event_date
             filter_params = {
                 "date_field_filter": self.config.misp.date_filter_field,
                 "date_value_filter": last_event_date,
@@ -899,6 +943,30 @@ class Misp:
                                 "last_attribute_timestamp": int(max_attr_timestamp_seen)
                                 + 1,
                             },
+                        )
+
+                    resumed_state = self.work_manager.get_state()
+                    if self._events_in_id_order_with_timestamp() and resumed_state.get(
+                        "remaining_objects_count"
+                    ):
+                        # The interrupted event was not returned again (deleted
+                        # or moved out of the search in MISP): drop its
+                        # checkpoint so that the next runs stop skipping the
+                        # events before it.
+                        self.logger.warning(
+                            "Interrupted event not found again, dropping its checkpoint",
+                            {
+                                "prefix": LOG_PREFIX,
+                                "event_id": resumed_state.get(
+                                    "remaining_objects_event_id"
+                                ),
+                                "remaining_objects_count": resumed_state.get(
+                                    "remaining_objects_count"
+                                ),
+                            },
+                        )
+                        self.work_manager.update_state(
+                            state_update={"remaining_objects_count": 0}
                         )
 
                     if self.config.misp.datetime_attribute != "date":
