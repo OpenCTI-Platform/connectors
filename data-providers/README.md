@@ -171,8 +171,10 @@ provider's API, its output is an industry standard, STIX 2.1. Its transform:
   another service. `created` and `modified` come from the native model when it
   has them; ids are left to `stix2` (the connector rewrites them anyway);
 - builds every object with the **`stix2` library**, never as a dict;
-- outputs **standard STIX 2.1**, with no extension and no custom property.
-  What STIX 2.1 cannot express is not carried by the bundle;
+- outputs **standard STIX 2.1**, with no extension, and creates no custom property.
+  What STIX 2.1 cannot express is not carried by the bundle. An object taken from a
+  reference source (such as a MITRE ATT&CK attack pattern from a shared store) is
+  passed through as it is, with the custom properties it already has;
 - sets **no author, marking nor confidence**: the connector adds them;
 - builds **each object once** per element, even when several native fields
   name it, and each relationship from the native field that states it, with a
@@ -181,7 +183,8 @@ provider's API, its output is an industry standard, STIX 2.1. Its transform:
 Its tests check compliance with
 `shared.stix_compliance.compliance_errors(bundle)`: the bundle passes the
 OASIS validator, holds no relationship of a type STIX does not suggest, and no
-custom property or object.
+custom property or object, except on the objects passed to it as
+`passed_through` (the ids of the objects taken from a reference source).
 
 ### Single Connector — generic, written once
 

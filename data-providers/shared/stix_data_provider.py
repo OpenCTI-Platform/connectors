@@ -88,7 +88,9 @@ class StixDataProvider(ABC, Generic[NativeDataModel, ProviderSettings, Cursor]):
                 if creator.criticality is Criticality.COMPULSORY:
                     raise TransformError(f"Compulsory {name} failed") from error
                 LOGGER.warning("Nice-to-have %s failed, skipped", name, exc_info=error)
-        return self.add_relationships(data, Bundle(objects=objects))
+        # Custom properties already on an object taken from a reference source (the
+        # x_mitre_* of MITRE's patterns) are passed through; a creator never adds one.
+        return self.add_relationships(data, Bundle(objects=objects, allow_custom=True))
 
     @classmethod
     @abstractmethod

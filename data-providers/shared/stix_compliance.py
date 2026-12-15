@@ -11,20 +11,32 @@ tests only.
 """
 
 import json
+from collections.abc import Iterable
+from typing import Any
 
 from stix2 import Bundle, parse
 from stix2.exceptions import STIXError
+from stix2.v21.base import _STIXBase21
 
 # The validator tags each warning with the code of its check.
 RELATIONSHIP_TYPES_CHECK = "{202}"
 
 
-def compliance_errors(bundle: Bundle) -> list[str]:
+def _custom_content(obj: Any) -> list[str]:
+    """The custom properties of a parsed object, or its type when the object is custom."""
+    if not isinstance(obj, _STIXBase21):
+        return [f"custom object of type {obj['type']}"]
+    return [name for name in obj if name not in type(obj)._properties]
+
+
+def compliance_errors(bundle: Bundle, passed_through: Iterable[str] = ()) -> list[str]:
     """Errors of ``bundle``, and its relationships of a non-suggested type.
 
     Two checks: the OASIS validator, which only warns about custom properties
-    and objects, and ``stix2`` parsing without ``allow_custom``, which refuses
-    any custom property or object.
+    and objects, and the custom content of the objects. A transform never creates
+    a custom property or object, so any found on an object is an error, except on
+    the objects whose ids are in ``passed_through``: those taken unchanged from a
+    reference source (such as MITRE's attack patterns, with their ``x_mitre_*``).
     """
     from stix2validator import ValidationOptions, validate_parsed_json
 
@@ -39,7 +51,12 @@ def compliance_errors(bundle: Bundle) -> list[str]:
         if RELATIONSHIP_TYPES_CHECK in str(warning)
     ]
     try:
-        parse(payload, allow_custom=False)
+        parsed = parse(payload, allow_custom=True)
     except STIXError as error:
         errors.append(f"stix2: {error}")
+        return errors
+    allowed = set(passed_through)
+    for obj in parsed.objects:
+        if obj["id"] not in allowed and (custom := _custom_content(obj)):
+            errors.append(f"stix2: {obj['id']} has custom content: {', '.join(custom)}")
     return errors

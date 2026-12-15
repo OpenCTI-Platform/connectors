@@ -8,7 +8,7 @@ from typing import Any, Self
 import pytest
 from pydantic import BaseModel
 from pydantic_settings import BaseSettings
-from stix2 import Bundle
+from stix2 import AttackPattern, Bundle
 from stix2.v21.base import _STIXBase21
 
 from shared.mitre_attack_shared_memory_store import MitreAttackSharedStixMemoryStore
@@ -133,3 +133,18 @@ def test_failed_load_raises_at_access(monkeypatch: pytest.MonkeyPatch, tmp_path:
     monkeypatch.setenv("MITRE_ATTACK_LOCAL_FILE_PATH", str(tmp_path / "missing.json"))
     with pytest.raises(Exception):
         UsesMitre().get_object_creators()
+
+
+class PassesCustomThrough(WithSettingsType):
+    def get_object_creators(self) -> list[StixObjectCreator[Item, _STIXBase21]]:
+        class Creator(StixObjectCreator[Item, _STIXBase21]):
+            def transform(self, item: Item) -> list[_STIXBase21]:
+                return [AttackPattern(name="Technique", x_mitre_version="1.0", allow_custom=True)]
+
+        return [Creator()]
+
+
+def test_custom_property_already_on_an_object_reaches_the_bundle() -> None:
+    bundle = PassesCustomThrough().transform(Item(id="a"))
+    [pattern] = bundle["objects"]
+    assert pattern["x_mitre_version"] == "1.0"
