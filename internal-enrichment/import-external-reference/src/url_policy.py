@@ -420,13 +420,17 @@ class _CheckedProxyHandler(urllib.request.ProxyHandler):
     operator.
     """
 
+    def __init__(self, proxies, no: str = ""):
+        super().__init__(proxies)
+        self._no = no
+
     def proxy_open(self, req, proxy, type):
         if req.has_proxy():
             # urllib hands an http:// URL to an https:// proxy by opening the
             # request again as https: it was checked on the first pass.
             return None
         hostname, port = _proxied_destination(req)
-        if req.host and urllib.request.proxy_bypass(req.host):
+        if proxy_url_for(type, req.host or "", {type: proxy, "no": self._no}) is None:
             return None  # NO_PROXY: goes direct
         check_proxied_destination(hostname, port)
         setattr(req, _THROUGH_CHECKED_PROXY, True)
@@ -532,7 +536,7 @@ def build_checked_opener(
         socks_proxies["no"] = proxies["no"]
     opener = urllib.request.OpenerDirector()
     for handler in (
-        _CheckedProxyHandler(http_proxies),
+        _CheckedProxyHandler(http_proxies, proxies.get("no", "")),
         urllib.request.UnknownHandler(),
         _CheckedHTTPHandler(socks_proxies),
         _CheckedHTTPSHandler(ssl_context, socks_proxies),

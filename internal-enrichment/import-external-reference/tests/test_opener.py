@@ -111,6 +111,21 @@ def test_opener_connects_directly_to_no_proxy_hosts(
     assert upstream_proxy.requests == []
 
 
+def test_opener_honours_the_no_proxy_entry_of_the_given_mapping(
+    monkeypatch, fake_internet, upstream_proxy, local_server
+):
+    """NO_PROXY comes from the mapping, not from the live environment."""
+    for name in ("no_proxy", "NO_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+    local_server.routes["/report.pdf"] = (200, {}, b"%PDF-allowed")
+    proxies = {"http": upstream_proxy.url, "no": "allowed.test"}
+
+    build_checked_opener(proxies=proxies).open("http://allowed.test/report.pdf").close()
+
+    assert fake_internet.connections == [(ALLOWED_IP, 80)]
+    assert upstream_proxy.requests == []
+
+
 def test_opener_ignores_proxies_it_does_not_support(
     monkeypatch, fake_internet, local_server
 ):
