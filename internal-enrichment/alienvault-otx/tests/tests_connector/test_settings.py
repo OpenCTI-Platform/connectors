@@ -1,4 +1,5 @@
 import os
+from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -49,7 +50,11 @@ def test_settings_should_be_internal_enrichment_connector_settings():
                 "auto": True,
                 "max_tlp": "TLP:CLEAR",
             },
-            {"api_base_url": "http://test.com"},
+            {
+                "api_base_url": "http://test.com",
+                "import_pulses_as_reports": True,
+                "pulse_max_age": "P30D",
+            },
             id="full_valid_settings_dict",
         ),
         pytest.param(None, None, id="minimal_valid_settings_dict"),
@@ -94,6 +99,8 @@ def test_settings_should_use_documented_defaults(make_settings):
     assert str(settings.alienvault_otx.api_base_url) == "https://otx.alienvault.com/"
     assert isinstance(settings.alienvault_otx.api_key, SecretStr)
     assert settings.alienvault_otx.api_key.get_secret_value() == "test-api-key"
+    assert settings.alienvault_otx.import_pulses_as_reports is False
+    assert settings.alienvault_otx.pulse_max_age == timedelta(days=365)
 
 
 def test_settings_should_load_documented_environment_variables(
@@ -111,6 +118,8 @@ def test_settings_should_load_documented_environment_variables(
     monkeypatch.setenv("OPENCTI_TOKEN", "test-token")
     monkeypatch.setenv("ALIENVAULT_OTX_API_KEY", "test-api-key")
     monkeypatch.setenv("ALIENVAULT_OTX_API_BASE_URL", "http://otx.test")
+    monkeypatch.setenv("ALIENVAULT_OTX_IMPORT_PULSES_AS_REPORTS", "true")
+    monkeypatch.setenv("ALIENVAULT_OTX_PULSE_MAX_AGE", "P30D")
     monkeypatch.setenv("CONNECTOR_MAX_TLP", "TLP:GREEN")
     monkeypatch.setenv("CONNECTOR_AUTO", "true")
     monkeypatch.setenv("CONNECTOR_SCOPE", "IPv4-Addr,Url")
@@ -122,6 +131,8 @@ def test_settings_should_load_documented_environment_variables(
     assert str(settings.opencti.url) == "http://localhost:8080/"
     assert settings.alienvault_otx.api_key.get_secret_value() == "test-api-key"
     assert str(settings.alienvault_otx.api_base_url) == "http://otx.test/"
+    assert settings.alienvault_otx.import_pulses_as_reports is True
+    assert settings.alienvault_otx.pulse_max_age == timedelta(days=30)
     assert settings.connector.max_tlp == TLPLevel.GREEN
     assert settings.connector.auto is True
     assert settings.connector.scope == ["IPv4-Addr", "Url"]
@@ -179,6 +190,20 @@ def test_settings_should_split_the_scope(make_settings):
             },
             "alienvault_otx.api_base_url",
             id="invalid_api_base_url",
+        ),
+        pytest.param(
+            {
+                "opencti": {
+                    "url": "http://localhost:8080",
+                    "token": "test-token",
+                },
+                "alienvault_otx": {
+                    "api_key": "test-api-key",
+                    "pulse_max_age": "not-a-duration",
+                },
+            },
+            "alienvault_otx.pulse_max_age",
+            id="invalid_pulse_max_age",
         ),
         pytest.param(
             {
