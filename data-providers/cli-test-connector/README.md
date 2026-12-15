@@ -2,7 +2,7 @@
 
 Runs one data provider end to end from the command line: it polls from a start
 date, extracts and transforms every id returned, and writes each bundle as a JSON
-file. It sends nothing to OpenCTI and keeps no state between runs. It runs the
+file. With `--id`, it skips the poll and runs one element. It sends nothing to OpenCTI and keeps no state between runs. It runs the
 providers installed in the environment it is started in, found by their entry
 point (group `stix_data_providers`); it does not depend on the folder layout.
 
@@ -29,13 +29,26 @@ uv run --no-project --with-editable data-providers/cli-test-connector \
 Options:
 
 - `--since <date>`: start date, ISO 8601 (`2026-12-01` or `2026-12-01T00:00:00Z`).
-  A date without time zone is UTC. Required.
+  A date without time zone is UTC. Required unless `--id` is given.
+- `--id <id>`: extract and transform this one element, without polling, for example
+  to look at a record that failed or to compare it with the connector. One id only.
+  It cannot be combined with `--since` nor `--limit`: the tool stops with a usage error
+  (exit code 2) before reading any settings. The log says that the poll is skipped, and
+  the summary has no count of ids polled.
 - `--limit <n>`: extract and transform at most `n` ids: a first poll can return
   thousands of ids, and each extract is one call to the source.
 - `--save-native`: also write the native model of each element, next to its bundle
   (see [Output](#output)). Off by default.
 - `--env-file <path>`: load this file instead of the `.env` of the current directory.
 - `--list`: print the installed provider names and exit.
+
+Run one element by its id:
+
+```shell
+uv run --no-project --with-editable data-providers/cli-test-connector \
+  --with-editable data-providers/external-import/crowdstrike/indicator \
+  cli-test-connector crowdstrike-indicator --id hash_sha256_0056557cd10dd66c9da22fae07cbf491945626ce689ff65001816e8e4b105664 --save-native
+```
 
 ## Settings
 
@@ -111,7 +124,8 @@ An error is one line, `<ExceptionType>: <message>`, with the id when it concerns
 ## Exit codes
 
 - `0`: nothing failed (an empty poll is a success too).
-- `1`: the poll failed (no file is written), or one or more ids failed. Each failure
+- `1`: the poll failed (no file is written), or one or more ids failed (with `--id`, the
+  element failed or the source has no such id: no file is written). Each failure
   is logged as one line with its id; the other ids are still written.
 - `2`: the run did not start: bad usage, unknown provider, invalid date, missing
   env file, settings missing or invalid (the message names the variables), or the
