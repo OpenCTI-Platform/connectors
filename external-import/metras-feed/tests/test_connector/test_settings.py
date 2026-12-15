@@ -1,6 +1,7 @@
 """Settings (config-model) tests for the Metras Feed connector."""
 
-from connector.settings import MetrasConfig
+from connector.settings import ConnectorSettings, MetrasConfig
+from connectors_sdk import BaseExternalImportConnectorSettings
 from pydantic import SecretStr
 
 
@@ -19,3 +20,17 @@ def test_feed_defaults():
     assert cfg.binary_malicious_only is True
     assert cfg.page_size == 50
     assert cfg.tlp_level == "amber"
+
+
+def test_connector_settings_is_external_import():
+    assert issubclass(ConnectorSettings, BaseExternalImportConnectorSettings)
+
+
+def test_connector_settings_only_requires_opencti_and_api_key(monkeypatch):
+    monkeypatch.setenv("OPENCTI_URL", "http://localhost:8080")
+    monkeypatch.setenv("OPENCTI_TOKEN", "test-token")
+    monkeypatch.setenv("METRAS_API_KEY", "test-key")
+    settings = ConnectorSettings()
+    assert settings.connector.name == "Metras-Feed"
+    assert settings.connector.scope == ["Metras"]
+    assert settings.metras.api_key.get_secret_value() == "test-key"

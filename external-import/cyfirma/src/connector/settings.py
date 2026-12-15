@@ -3,8 +3,9 @@ from typing import Literal
 
 from connectors_sdk import (
     BaseConfigModel,
-    BaseConnectorSettings,
     BaseExternalImportConnectorConfig,
+    BaseExternalImportConnectorSettings,
+    ListFromString,
 )
 from pydantic import Field, HttpUrl, SecretStr
 
@@ -15,9 +16,17 @@ class ExternalImportConnectorConfig(BaseExternalImportConnectorConfig):
     to the configuration for connectors of type `EXTERNAL_IMPORT`.
     """
 
+    id: str = Field(
+        description="A UUID v4 to identify the connector in OpenCTI.",
+        default="9e53b238-260c-48d8-86af-d745bf4b1a52",
+    )
     name: str = Field(
         description="The name of the connector.",
         default="CYFIRMA",
+    )
+    scope: ListFromString = Field(
+        description="The scope of the connector.",
+        default=["cyfirma"],
     )
     duration_period: timedelta = Field(
         description="The period of time to await between two runs of the connector.",
@@ -59,9 +68,9 @@ class CyfirmaConfig(BaseConfigModel):
     )
 
 
-class ConnectorSettings(BaseConnectorSettings):
+class ConnectorSettings(BaseExternalImportConnectorSettings):
     """
-    Override `BaseConnectorSettings` to include `ExternalImportConnectorConfig` and `CyfirmaConfig`.
+    Override `BaseExternalImportConnectorSettings` to include `ExternalImportConnectorConfig` and `CyfirmaConfig`.
     """
 
     connector: ExternalImportConnectorConfig = Field(

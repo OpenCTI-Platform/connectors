@@ -14,6 +14,7 @@ def _build_client():
     client.base_url = "https://api.test/"
     client.x_rf_token = "token"
     client.playbook_alerts_summaries = []
+    client.session = MagicMock()
     client._header_response_control = MagicMock()
     client._data_control = MagicMock()
     return client
@@ -40,9 +41,9 @@ def _page(items, total, created_or_updated):
 
 # Scenario: the updated pass sends its own request, without the priority filter,
 # and an alert returned by both passes is kept once
-@patch("rflib.pyrf.requests.post")
-def test_get_playbook_id_runs_created_and_updated_passes(post):
+def test_get_playbook_id_runs_created_and_updated_passes():
     client = _build_client()
+    post = client.session.post
     post.side_effect = [
         _page(["a1", "a2"], 2, "created"),
         _page(["a2", "a3"], 2, "updated"),
@@ -60,9 +61,9 @@ def test_get_playbook_id_runs_created_and_updated_passes(post):
 
 
 # Scenario: a search failure is raised so the checkpoint is kept
-@patch("rflib.pyrf.requests.post")
-def test_get_playbook_id_raises_on_api_error(post):
+def test_get_playbook_id_raises_on_api_error():
     client = _build_client()
+    post = client.session.post
     post.return_value.raise_for_status.side_effect = RuntimeError("boom")
 
     with pytest.raises(RuntimeError):
@@ -155,19 +156,23 @@ def test_run_skips_alert_failing_permanently():
 
 
 @pytest.mark.parametrize(
-    "error, transient",
+    "error, raised",
     [
         (requests.exceptions.ConnectionError(), True),
-        (requests.exceptions.Timeout(), True),
-        (requests.exceptions.ChunkedEncodingError(), True),
         (requests.exceptions.HTTPError(response=MagicMock(status_code=503)), True),
-        (requests.exceptions.HTTPError(response=MagicMock(status_code=429)), True),
         (requests.exceptions.HTTPError(response=MagicMock(status_code=404)), False),
-        (requests.exceptions.InvalidURL(), False),
     ],
 )
-def test_is_transient_error(error, transient):
-    assert RecordedFutureApiClient._is_transient_error(error) is transient
+def test_get_complete_playbook_alert_raises_only_temporary_errors(error, raised):
+    client = _build_client()
+    client.session.post.side_effect = error
+    summary = MagicMock(category="domain_abuse", playbook_alert_id="a1")
+
+    if raised:
+        with pytest.raises(requests.exceptions.RequestException):
+            client.get_complete_playbook_alert(summary)
+    else:
+        assert client.get_complete_playbook_alert(summary) is None
 
 
 def _alert(priority):

@@ -4,6 +4,7 @@ import requests
 from pycti import OpenCTIConnectorHelper
 
 from .constants import PLAYBOOK_ALERT_PRIORITIES, SUPPORTED_PLAYBOOK_ALERT_CATEGORIES
+from .rf_client import RFSession, is_permanent_error
 
 
 class RecordedFutureApiError(Exception):
@@ -77,6 +78,7 @@ class RecordedFutureApiClient:
         priority_alerts_only: bool = False,
     ):
         self.x_rf_token = x_rf_token
+        self.session = RFSession({})
         self.base_url = base_url
         self.priorited_rules: list[PrioritiedRule] = []
         self.unfound_rf_rules_in_vocabularies: list[PrioritiedRule] = []
@@ -179,7 +181,7 @@ class RecordedFutureApiClient:
                 else ""
             )
 
-            response = requests.get(
+            response = self.session.get(
                 self.base_url + "v3/alerts",
                 headers={
                     "X-RFToken": self.x_rf_token,
@@ -295,7 +297,7 @@ class RecordedFutureApiClient:
                 }
                 if priorities:
                     search["priority"] = priorities
-                response = requests.post(
+                response = self.session.post(
                     str(self.base_url + "playbook-alert/search"),
                     headers={
                         "X-RFToken": self.x_rf_token,
@@ -360,7 +362,7 @@ class RecordedFutureApiClient:
 
             # for vulnerability, the endpoint doesn't correspond to alert category
             if playbook_alert_summary.category == "cyber_vulnerability":
-                response = requests.post(
+                response = self.session.post(
                     str(
                         self.base_url
                         + "playbook-alert/"
@@ -375,7 +377,7 @@ class RecordedFutureApiClient:
                     json={"panels": ["status", "summary", "log"]},
                 )
             else:
-                response = requests.post(
+                response = self.session.post(
                     str(
                         self.base_url
                         + "playbook-alert/"
@@ -415,28 +417,14 @@ class RecordedFutureApiClient:
                 {"error": str(e)},
             )
             # A temporary failure is raised so the caller retries the alert later
-            if self._is_transient_error(e):
+            if not is_permanent_error(e):
                 raise
         except Exception as err:
             self.helper.connector_logger.error(err)
 
-    @staticmethod
-    def _is_transient_error(error):
-        if isinstance(error, requests.exceptions.HTTPError):
-            status = error.response.status_code if error.response is not None else 0
-            return status == 429 or status >= 500
-        return isinstance(
-            error,
-            (
-                requests.exceptions.ConnectionError,
-                requests.exceptions.Timeout,
-                requests.exceptions.ChunkedEncodingError,
-            ),
-        )
-
     def get_image_alert(self, image_id):
         try:
-            response = requests.get(
+            response = self.session.get(
                 str(self.base_url + "v3/alerts/image"),
                 headers={
                     "X-RFToken": self.x_rf_token,
@@ -533,7 +521,7 @@ class RecordedFutureApiClient:
             from_api = 0
             self.alert_count = 1
             while from_api < self.alert_count:
-                response = requests.get(
+                response = self.session.get(
                     str(self.base_url + "v2/alert/rule"),
                     headers={
                         "X-RFToken": self.x_rf_token,
