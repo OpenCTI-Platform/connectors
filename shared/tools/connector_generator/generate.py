@@ -22,7 +22,6 @@ Nothing is written inside the connector directory.
 import argparse
 import enum
 import json
-import re
 import sys
 import typing
 from datetime import timedelta
@@ -54,6 +53,15 @@ class Setting(typing.NamedTuple):
     description: str
     choices: list[str]
     secret: bool
+    examples: list
+
+    @property
+    def shown(self):
+        """Value written in the generated files: the default, else the first example
+        (for a setting with no default or an empty list)."""
+        if (self.default is None or self.default == []) and self.examples:
+            return self.examples[0]
+        return self.default
 
     @property
     def env(self) -> str:
@@ -111,6 +119,7 @@ def read_settings(settings_class) -> list[Setting]:
                     description=field.description or "",
                     choices=_choices(field.annotation),
                     secret=_unwrap(field.annotation) is SecretStr,
+                    examples=list(field.examples or []),
                 )
             )
     # Required settings first inside each section, as in the templates.
@@ -154,10 +163,9 @@ def render_value(value) -> str | None:
 
 
 def short_description(setting: Setting) -> str:
-    """First sentence of the description, plus the allowed values."""
+    """Description (whitespace-normalised), plus the allowed values."""
     text = " ".join(setting.description.split())
-    # First sentence: a period followed by a capital, not an "e.g. ".
-    first = re.split(r"(?<!e\.g)(?<!i\.e)\. (?=[A-Z])", text)[0].rstrip(".")
+    first = text.rstrip(".")
     if setting.choices and len(setting.choices) <= 8:
         quoted = ", ".join(f"'{c}'" for c in setting.choices)
         first = f"{first}; one of {quoted}" if first else f"one of {quoted}"
@@ -206,7 +214,7 @@ def generate_compose(slug: str, connector_type: str, settings: list[Setting]) ->
         if setting.required:
             lines.append(f"      - {setting.env}={placeholder_for(setting)}")
         else:
-            value = render_value(setting.default)
+            value = render_value(setting.shown)
             lines.append(
                 f"      # - {setting.env}={value if value is not None else ''}{suffix}"
             )
@@ -230,8 +238,8 @@ def generate_config_sample(settings: list[Setting]) -> str:
                 f"  {setting.name}: {yaml_scalar(placeholder_for(setting), '')}"
             )
         else:
-            raw = render_value(setting.default)
-            value = yaml_scalar(raw, setting.default) if raw is not None else "null"
+            raw = render_value(setting.shown)
+            value = yaml_scalar(raw, setting.shown) if raw is not None else "null"
             lines.append(f"  # {setting.name}: {value}{suffix}")
     return "\n".join(lines) + "\n"
 

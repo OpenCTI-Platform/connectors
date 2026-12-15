@@ -27,6 +27,13 @@ class InternalEnrichmentConnectorConfig(BaseInternalEnrichmentConnectorConfig):
         description="The scope of the connector.",
         default=["IPv4-Addr", "IPv6-Addr"],
     )
+    auto: bool = Field(
+        description=(
+            "Whether the connector should run automatically when an entity is created "
+            "or updated. Each enrichment consumes one query of the Spur Context API quota."
+        ),
+        default=False,
+    )
 
 
 class SpurConfig(BaseConfigModel):
