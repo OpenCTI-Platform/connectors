@@ -2,9 +2,9 @@
 
 > **Status: under development (epic [#8537](https://github.com/OpenCTI-Platform/connectors/issues/8537)).**
 > The connector looks the observable up in AlienVault OTX, adds an external reference to its OTX
-> page, attaches a summary note to it and, for IPv4 addresses, adds the Country and City locations,
-> but it does **not create the country sightings yet**: they
-> are added by the next sub-issue of the epic. The configuration described here is the one of the
+> page, attaches a summary note to it, for IPv4 addresses adds the Country and City locations and,
+> for the recent pulses that contain it, adds the countries they target (linked to the observable,
+> or imported with the pulses as reports). The configuration described here is the one of the
 > final connector.
 
 Table of Contents
@@ -36,7 +36,8 @@ For an IPv4 address, a domain name or a URL, it adds:
 - a summary note (OTX reputation for IPv4 addresses, and the tags, malware families,
   MITRE ATT&CK IDs and targeted industries of the pulses that contain the indicator);
 - for an IPv4 address, a `Country` and a `City` with `located-at` relationships;
-- _(not implemented yet)_ sightings from the countries reported by OTX.
+- the countries targeted by the recent pulses that contain the indicator, as `related-to`
+  relationships from the observable or, when enabled, as one report per pulse.
 
 ## Installation
 
@@ -145,6 +146,9 @@ Whatever the trigger, the connector processes each entity in this order:
    No second call is made when the `domain` call is rejected (HTTP 400) or answers 404.
 4. **Enrichment**: the observable is enriched, and the summary note is attached to it, when OTX knows it.
    For an IPv4 address, the Country and City locations and the `located-at` relationships are added too.
+   The countries targeted by the pulses modified less than `ALIENVAULT_OTX_PULSE_MAX_AGE` before the
+   lookup are added as well: linked to the observable with `related-to` relationships or, with
+   `ALIENVAULT_OTX_IMPORT_PULSES_AS_REPORTS`, imported with those pulses as reports.
    The note is built from the answer of the `general` lookup: no other call is made.
 
 In a playbook, the connector always sends the bundle it received back, unchanged when it skips the
@@ -175,7 +179,10 @@ For a known indicator, the connector sends:
   STIX id);
 - the `TLP:CLEAR` marking definition;
 - the summary note, described below;
-- for an IPv4 address only, the locations that OTX gives, described below.
+- for an IPv4 address only, the locations that OTX gives, described below;
+- the countries targeted by the recent pulses, described below;
+- with `ALIENVAULT_OTX_IMPORT_PULSES_AS_REPORTS`, one report per recent pulse, with its author and its TLP
+  marking (described below).
 
 #### Locations (IPv4 addresses only)
 
@@ -194,6 +201,28 @@ The connector also creates these `located-at` relationships, when both ends exis
 A field that OTX does not return gives no entity and no relationship. The locations have the author
 `AlienVault` and the `TLP:CLEAR` marking, and carry no date, so a new enrichment updates the same
 objects instead of creating new ones. Domain names and URLs get no location.
+
+#### Targeted countries
+
+The pulses that contain the indicator list the countries they target (`targeted_countries`).
+
+| OTX data                         | OpenCTI entity | Notes                                                                                   |
+|----------------------------------|----------------|-----------------------------------------------------------------------------------------|
+| pulse `targeted_countries` item  | `Country`      | One country per distinct name. A country already built from the geolocation is not repeated. |
+| pulse (option on)                | `Report`       | One report per pulse, that holds the observable and the countries the pulse targets.    |
+| indicator (option off, default)  | `related-to` relationship | From the observable to each targeted country.                              |
+
+- Only the pulses **modified** less than `ALIENVAULT_OTX_PULSE_MAX_AGE` (default `P365D`) before the
+  lookup are used, whether the option is on or off. A pulse without a modification date is ignored.
+- OTX returns at most 50 pulses per indicator, so at most 50 reports are made.
+- A report has the id, the author and the TLP of the same pulse in the
+  [AlienVault external import connector](../../external-import/alienvault/README.md), so both
+  connectors converge on one report. Its labels are the tags of the pulse, split on commas. A pulse
+  without a name or a creation date gives no report.
+- The author of a report is the pulse author, an organization created by `AlienVault`. A missing TLP
+  or an unknown one is `TLP:CLEAR`, and `white` is the `TLP:CLEAR` marking of the connector.
+- No sighting is created. A sighting says that the indicator was observed in a place, whereas
+  `targeted_countries` says where an attack was aimed: it is not where the indicator was seen.
 
 #### Summary note
 
