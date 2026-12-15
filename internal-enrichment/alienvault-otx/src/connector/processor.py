@@ -1,8 +1,10 @@
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote
 
 from connector.observable_note import ObservableNote
+from connector.pulse_report import PulseReport
 from connector.settings import ConnectorSettings
 from connector.summary_note import NOTE_TITLE, render_summary
 from connectors_sdk import BaseEnrichmentProcessor, EnrichmentMessage
@@ -19,9 +21,11 @@ from connectors_sdk.models import (
     TLPMarking,
 )
 from connectors_sdk.models.enums import RelationshipType
-from otx_client import OtxClient, OtxGeneral
+from otx_client import OtxClient, OtxGeneral, OtxPulse
 
 OTX_INDICATOR_PAGE_URL = "https://otx.alienvault.com/indicator/{path}/{value}"
+OTX_PULSE_PAGE_URL = "https://otx.alienvault.com/pulse/{pulse_id}"
+AUTHOR_NAME = "AlienVault"
 
 
 # OTX section and connectors-sdk model of each supported entity type. Keyed by the
@@ -53,11 +57,14 @@ class OtxLookup:
         page_path: Path of the indicator page on the OTX website of the section that
             answered (`ip`, `domain`, `hostname` or `url`).
         general: The `general` section that answered.
+        fetched_at: When OTX answered (UTC). The age of the pulses is measured from
+            it, so that `transform()` never reads the clock.
     """
 
     section: str
     page_path: str
     general: OtxGeneral
+    fetched_at: datetime
 
 
 class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
@@ -67,7 +74,12 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
     does when at least one pulse contains it. A known indicator is rebuilt with an
     external reference to its OTX page, and a summary note is attached to it. An IPv4
     address is also linked (`located-at`) to the country and the city OTX places it in.
-    The country sightings are added by the next sub-issue of epic #8537.
+
+    The recent pulses that contain the indicator (modified less than `pulse_max_age`
+    before the lookup) give the countries they target. By default the indicator is
+    linked (`related-to`) to each of those countries. With `import_pulses_as_reports`,
+    each recent pulse is imported as a report instead, that holds the indicator and
+    the countries the pulse targets.
     """
 
     handled_entity_types = frozenset({"IPv4-Addr", "Domain-Name", "Url"})
@@ -88,10 +100,10 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         returned nothing (HTTP 400 or 404).
 
         Returns:
-            The `general` section, with the OTX section and the page it belongs to,
-            `None` when OTX has no such indicator or rejects its value. `OtxClient`
-            raises `DataRetrievalError` on any other failure, the fallback call
-            included.
+            The `general` section, with the OTX section and the page it belongs to
+            and the time of the answer, `None` when OTX has no such indicator or
+            rejects its value. `OtxClient` raises `DataRetrievalError` on any other
+            failure, the fallback call included.
         """
         section, _ = OBSERVABLE_TYPES[message.enrichment_entity.entity_type.lower()]
         self.logger.debug(
@@ -111,9 +123,14 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             hostname_general = self.client.get_general("hostname", value)
             if hostname_general is not None:
                 return OtxLookup(
-                    "hostname", OTX_PAGE_PATHS["hostname"], hostname_general
+                    "hostname",
+                    OTX_PAGE_PATHS["hostname"],
+                    hostname_general,
+                    datetime.now(timezone.utc),
                 )
-        return OtxLookup(section, OTX_PAGE_PATHS[section], general)
+        return OtxLookup(
+            section, OTX_PAGE_PATHS[section], general, datetime.now(timezone.utc)
+        )
 
     def transform(
         self, data: OtxLookup | None, message: EnrichmentMessage
@@ -122,13 +139,17 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
 
         An indicator is known to OTX when at least one pulse contains it: otherwise
         nothing is sent. The note is built from the `general` section already fetched:
-        no network call is made here.
+        no network call is made here, and the clock is not read.
 
         Returns:
             The author, the marking, the observable rebuilt with an OTX external
             reference and the summary note attached to it, followed for an IPv4
-            address by its locations and `located-at` relationships, or `[]` when OTX
-            does not know the indicator.
+            address by its locations and `located-at` relationships. Then come the
+            countries targeted by the recent pulses (the one of the geolocation is not
+            repeated), and either the `related-to` relationships from the observable
+            to each of them or, with `import_pulses_as_reports`, the authors and the
+            markings of the pulses and one report per pulse. `[]` when OTX does not
+            know the indicator.
         """
         if data is None or not data.general.pulse_info.is_known:
             return []
@@ -161,7 +182,180 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         locations: list[Any] = []
         if data.section == "IPv4":
             locations = self._geolocation(observable, data.general)
-        return [self.author, self.tlp_marking, observable, note, *locations]
+        recent_pulses = self._recent_pulses(data)
+        as_reports = self.settings.alienvault_otx.import_pulses_as_reports
+        if as_reports:
+            # A pulse that cannot be a report gives no report and no country
+            recent_pulses = self._reportable_pulses(recent_pulses, message)
+        pulse_countries, new_countries = self._targeted_countries(
+            recent_pulses,
+            [obj for obj in locations if isinstance(obj, Country)],
+        )
+        targeted: list[Any]
+        if as_reports:
+            targeted = self._pulse_reports(observable, pulse_countries)
+        else:
+            # Every targeted country, the geolocated one included, once
+            countries = {
+                country.id: country
+                for _, pulse_targets in pulse_countries
+                for country in pulse_targets
+            }
+            targeted = [
+                self._related_to(observable, country) for country in countries.values()
+            ]
+        return [
+            self.author,
+            self.tlp_marking,
+            observable,
+            note,
+            *locations,
+            *new_countries,
+            *targeted,
+        ]
+
+    def _recent_pulses(self, data: OtxLookup) -> list[OtxPulse]:
+        """Return the pulses modified at most `pulse_max_age` before the lookup.
+
+        A pulse modified exactly at the limit is kept. A pulse without a
+        modification date is ignored.
+        """
+        try:
+            cutoff = data.fetched_at - self.settings.alienvault_otx.pulse_max_age
+        except OverflowError:
+            # A duration longer than the clock can go back: every pulse is recent
+            cutoff = datetime.min.replace(tzinfo=timezone.utc)
+        return [
+            pulse
+            for pulse in data.general.pulse_info.pulses
+            if pulse.modified is not None and pulse.modified >= cutoff
+        ]
+
+    def _targeted_countries(
+        self, pulses: list[OtxPulse], geolocated: list[Country]
+    ) -> tuple[list[tuple[OtxPulse, list[Country]]], list[Country]]:
+        """Build one country per distinct name targeted by the pulses.
+
+        A country that the geolocation already built is reused, so that the result
+        holds one object per id.
+
+        Returns:
+            Each pulse with its countries (names as parsed, in order), and the
+            countries to add to the result, in first-seen order.
+        """
+        known = {country.id: country for country in geolocated}
+        new: dict[str, Country] = {}
+        per_pulse: list[tuple[OtxPulse, list[Country]]] = []
+        for pulse in pulses:
+            countries: dict[str, Country] = {}
+            for name in pulse.targeted_countries:
+                country = Country(
+                    name=name, author=self.author, markings=[self.tlp_marking]
+                )
+                if country.id in known:
+                    country = known[country.id]
+                else:
+                    known[country.id] = country
+                    new[country.id] = country
+                countries.setdefault(country.id, country)
+            per_pulse.append((pulse, list(countries.values())))
+        return per_pulse, list(new.values())
+
+    def _related_to(
+        self, observable: BaseIdentifiedEntity, country: Country
+    ) -> Relationship:
+        return Relationship(
+            type=RelationshipType.RELATED_TO,
+            source=observable,
+            target=country,
+            author=self.author,
+            markings=[self.tlp_marking],
+        )
+
+    def _pulse_author(self, pulse: OtxPulse) -> OrganizationAuthor:
+        """Return the author of a pulse report, as the AlienVault external import does."""
+        if not pulse.author_name:
+            return self.author
+        author = OrganizationAuthor(name=pulse.author_name, author=self.author)
+        # Same id as the connector author (name normalised): one object, no self link
+        return self.author if author.id == self.author.id else author
+
+    def _reportable_pulses(
+        self, pulses: list[OtxPulse], message: EnrichmentMessage
+    ) -> list[OtxPulse]:
+        """Drop, with a warning, the pulses with no name or no creation date."""
+        reportable = []
+        for pulse in pulses:
+            if not pulse.name or pulse.created is None:
+                self.logger.warning(
+                    "Pulse without a name or a creation date, no report made",
+                    meta={**message.to_log_metadata(), "pulse_id": pulse.id},
+                )
+                continue
+            reportable.append(pulse)
+        return reportable
+
+    def _pulse_marking(self, pulse: OtxPulse) -> TLPMarking:
+        """Return the marking of a pulse report.
+
+        `white` is the TLP:CLEAR marking of the connector (same id, so no second
+        object), and so is a missing or unknown TLP.
+        """
+        level = (pulse.tlp or "").strip().lower()
+        if level in ("green", "amber", "red"):
+            return TLPMarking(level=level)
+        return self.tlp_marking
+
+    def _pulse_reports(
+        self,
+        observable: BaseIdentifiedEntity,
+        pulse_countries: list[tuple[OtxPulse, list[Country]]],
+    ) -> list[Any]:
+        """Build one report per pulse, with the authors and markings they need.
+
+        The pulses are already filtered by `_reportable_pulses`: each has a name and a
+        creation date.
+
+        Returns:
+            The authors and the markings of the reports that are not already in the
+            result, then the reports.
+        """
+        authors: dict[str, OrganizationAuthor] = {}
+        markings: dict[str, TLPMarking] = {}
+        reports: list[PulseReport] = []
+        for pulse, countries in pulse_countries:
+            # Never true (see above): only narrows the types for the report below
+            if not pulse.name or pulse.created is None:
+                continue
+            author = self._pulse_author(pulse)
+            marking = self._pulse_marking(pulse)
+            if author is not self.author:
+                authors.setdefault(author.id, author)
+            if marking is not self.tlp_marking:
+                markings.setdefault(marking.id, marking)
+            reports.append(
+                PulseReport(
+                    name=pulse.name,
+                    publication_date=pulse.created,
+                    description=pulse.description,
+                    labels=pulse.tags or None,
+                    external_references=(
+                        [
+                            ExternalReference(
+                                source_name=AUTHOR_NAME,
+                                url=OTX_PULSE_PAGE_URL.format(pulse_id=pulse.id),
+                                external_id=pulse.id,
+                            )
+                        ]
+                        if pulse.id
+                        else None
+                    ),
+                    objects=[observable, *countries],
+                    author=author,
+                    markings=[marking],
+                )
+            )
+        return [*authors.values(), *markings.values(), *reports]
 
     def _relationship(
         self, source: BaseIdentifiedEntity, target: BaseIdentifiedEntity
