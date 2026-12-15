@@ -310,6 +310,11 @@ def test_open_socks_tunnel_refuses_a_proxy_url_without_a_host():
         open_socks_tunnel("socks5://:1080", ("allowed.test", 80), 1)
 
 
+def test_resolve_allowed_reports_an_invalid_name_as_a_lookup_failure():
+    with pytest.raises(socket.gaierror):
+        resolve_allowed("a" * 64 + ".test", 80)
+
+
 def test_usable_proxies_drops_proxy_schemes_it_cannot_speak():
     proxies = {"http": "ftp://proxy.corp:21", "https": "gopher://proxy.corp:70"}
 

@@ -114,7 +114,10 @@ def resolve_allowed(host: str, port: int) -> list[str]:
     if literal is not None:
         addresses = [literal]
     else:
-        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        try:
+            infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        except UnicodeError as error:  # an IDNA-invalid name is a lookup failure
+            raise socket.gaierror(str(error)) from error
         addresses = [ipaddress.ip_address(sockaddr[0]) for *_, sockaddr in infos]
     addresses = list(dict.fromkeys(addresses))
 

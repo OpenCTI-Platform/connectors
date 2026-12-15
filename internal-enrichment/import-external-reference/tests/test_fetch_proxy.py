@@ -293,6 +293,15 @@ def test_proxy_answers_bad_gateway_when_dns_fails(monkeypatch):
     assert _status_line(answer) == b"HTTP/1.1 502 Bad Gateway"
 
 
+def test_proxy_answers_bad_gateway_for_an_invalid_hostname():
+    """An IDNA-invalid name fails the lookup: a 502, not an unhandled error."""
+    answer = _talk_to_proxy(
+        b"GET http://" + b"a" * 64 + b".test/ HTTP/1.1\r\nHost: x\r\n\r\n"
+    )
+
+    assert _status_line(answer) == b"HTTP/1.1 502 Bad Gateway"
+
+
 def test_proxy_answers_bad_gateway_when_the_upstream_refuses(fake_internet):
     answer = _talk_to_proxy(b"GET http://proxy.test/ HTTP/1.1\r\nHost: x\r\n\r\n")
 
