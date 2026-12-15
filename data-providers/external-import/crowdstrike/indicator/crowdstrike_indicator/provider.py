@@ -16,13 +16,14 @@ Polling rules (shared by every provider):
 - ids are returned once per poll.
 """
 
+import logging
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any, Self
 
 from shared.stix_data_provider import PollResult, StixDataProvider
 from shared.transformer import StixObjectCreator
-from stix2 import Bundle
+from stix2 import Bundle, MemoryStore
 from stix2.v21.base import _STIXBase21
 
 from crowdstrike_indicator.client import CrowdStrikeAPIError, CrowdStrikeIndicatorsClient
@@ -32,14 +33,18 @@ from crowdstrike_indicator.transform import (
     IndicatorCreator,
     IntrusionSetsCreator,
     MalwareCreator,
+    MitreAttackCreator,
     ObservableCreator,
     SectorsCreator,
     VulnerabilitiesCreator,
+    link_attack_patterns_to_indicator,
     link_intrusion_sets_to_indicator,
     link_malware_to_indicator,
     link_observable_to_indicator,
     link_vulnerabilities_to_indicator,
 )
+
+LOGGER = logging.getLogger(__name__)
 
 POLL_OVERLAP = timedelta(minutes=5)
 DEFAULT_LOOKBACK = timedelta(days=30)
@@ -100,6 +105,7 @@ class CrowdStrikeIndicatorsDataProvider(
         # the life of the provider, as the connector's class-level cache
         # (related_actors/importer.py:15): indicators share few actors.
         self._actors_by_name: dict[str, dict[str, Any] | None] = {}
+        self._mitre_attack_unavailable = False
 
     @classmethod
     def get_settings_type(cls) -> type[CrowdStrikeIndicatorsSettings]:
@@ -176,6 +182,22 @@ class CrowdStrikeIndicatorsDataProvider(
     def name(self) -> str:
         return "CrowdStrike indicators"
 
+    def _mitre_attack_store(self) -> MemoryStore | None:
+        """The MITRE ATT&CK store, ``None`` when it cannot be loaded. The attack patterns
+        are nice-to-have: the failure is logged once, and not retried for the next
+        indicators, so that a bad URL does not download the bundle for every one."""
+        if self._mitre_attack_unavailable:
+            return None
+        try:
+            return self.shared_stores["mitre_attack"].get_store()
+        except Exception as error:
+            self._mitre_attack_unavailable = True
+            LOGGER.warning(
+                "MITRE ATT&CK dataset unavailable, no attack pattern is built",
+                exc_info=error,
+            )
+            return None
+
     def get_object_creators(self) -> list[StixObjectCreator[CrowdStrikeIndicator, _STIXBase21]]:
         return [
             IndicatorCreator(),
@@ -184,6 +206,7 @@ class CrowdStrikeIndicatorsDataProvider(
             MalwareCreator(),
             VulnerabilitiesCreator(),
             SectorsCreator(),
+            *([MitreAttackCreator(store)] if (store := self._mitre_attack_store()) else []),
         ]
 
     def add_relationships(self, data: CrowdStrikeIndicator, bundle: Bundle) -> Bundle:
@@ -192,5 +215,10 @@ class CrowdStrikeIndicatorsDataProvider(
             *link_intrusion_sets_to_indicator(data, bundle),
             *link_malware_to_indicator(data, bundle),
             *link_vulnerabilities_to_indicator(data, bundle),
+            *(
+                link_attack_patterns_to_indicator(data, bundle, store)
+                if (store := self._mitre_attack_store())
+                else []
+            ),
         ]
-        return Bundle(objects=[*bundle.get("objects", []), *relationships])
+        return Bundle(objects=[*bundle.get("objects", []), *relationships], allow_custom=True)

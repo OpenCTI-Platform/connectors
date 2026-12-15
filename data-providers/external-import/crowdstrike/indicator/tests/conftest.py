@@ -22,3 +22,11 @@ def crowdstrike_credentials() -> None:
     missing = [name for name in CREDENTIAL_VARIABLES if not os.environ.get(name)]
     if missing:
         pytest.skip(f"Missing environment variables: {', '.join(missing)}")
+
+
+@pytest.fixture(autouse=True)
+def local_mitre_attack_bundle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Read a small MITRE ATT&CK bundle from a file, so that no test downloads the real one."""
+    monkeypatch.setenv(
+        "MITRE_ATTACK_LOCAL_FILE_PATH", str(Path(__file__).parent / "fixtures" / "mitre_attack.json")
+    )

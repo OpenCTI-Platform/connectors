@@ -68,8 +68,14 @@ def of_type(bundle: Bundle, stix_type: str) -> list[Any]:
     return [obj for obj in objects(bundle) if obj["type"] == stix_type]
 
 
+def compliance(bundle: Bundle) -> list[str]:
+    """The bundle's errors, its attack patterns being MITRE's own objects, passed through."""
+    ids = [obj["id"] for obj in of_type(bundle, "attack-pattern")]
+    return compliance_errors(bundle, passed_through=ids)
+
+
 def label(obj: Any) -> str:
-    if obj["type"] in ("indicator", "intrusion-set", "malware", "vulnerability", "identity"):
+    if obj["type"] in ("indicator", "intrusion-set", "malware", "vulnerability", "identity", "attack-pattern"):
         return str(obj["name"])
     return str(obj["type"])
 
@@ -180,7 +186,7 @@ def test_each_indicator_type(cs_type: str, value: str, stix_type: str, pattern: 
     assert stix_indicator["pattern"] == pattern
     assert "extensions" not in stix_indicator
     assert links(bundle, "related-to") >= {(value, stix_type)}
-    assert compliance_errors(bundle) == []
+    assert compliance(bundle) == []
 
 
 @pytest.mark.parametrize(
@@ -342,9 +348,10 @@ def test_links_of_full_record() -> None:
         ("evil.example", "FANCY BEAR"),
         ("evil.example", "X-Agent"),
         ("evil.example", "Emotet"),
+        ("evil.example", "Data Obfuscation"),
     }
     relationships = of_type(bundle, "relationship")
-    assert len(relationships) == 6
+    assert len(relationships) == 7
     for rel in relationships:
         assert rel["created"] == PUBLISHED
         assert rel["modified"] == UPDATED
@@ -447,7 +454,7 @@ def test_observable_failure_keeps_the_indicator(monkeypatch: pytest.MonkeyPatch)
 
     assert len(of_type(bundle, "indicator")) == 1
     assert ("evil.example", "domain-name") not in links(bundle, "related-to")
-    assert len(links(bundle, "indicates")) == 3
+    assert len(links(bundle, "indicates")) == 4
 
 
 def test_compulsory_failure_fails_the_element() -> None:
@@ -472,7 +479,7 @@ def test_minimal_record_with_a_type_gives_its_observable() -> None:
 
     assert [obj["type"] for obj in objects(bundle)] == ["domain-name"]
     assert of_type(bundle, "domain-name")[0]["value"] == "evil.example"
-    assert compliance_errors(bundle) == []
+    assert compliance(bundle) == []
 
 
 def test_minimal_record_with_type_and_date() -> None:
@@ -483,7 +490,7 @@ def test_minimal_record_with_type_and_date() -> None:
         "indicator",
         "relationship",
     ]
-    assert compliance_errors(bundle) == []
+    assert compliance(bundle) == []
 
 
 @pytest.mark.parametrize(
@@ -492,7 +499,7 @@ def test_minimal_record_with_type_and_date() -> None:
     ids=["full", "minimal with a type"],
 )
 def test_compliance(item: CrowdStrikeIndicator) -> None:
-    assert compliance_errors(run(item)) == []
+    assert compliance(run(item)) == []
 
 
 def test_no_author_marking_nor_confidence() -> None:
@@ -515,6 +522,8 @@ def test_dates_come_from_the_record() -> None:
     bundle = run(indicator())
 
     for obj in objects(bundle):
+        if obj["type"] == "attack-pattern":
+            continue  # MITRE's own object, with MITRE's dates
         if "created" in obj:
             assert obj["created"] == PUBLISHED
             assert obj["modified"] == UPDATED

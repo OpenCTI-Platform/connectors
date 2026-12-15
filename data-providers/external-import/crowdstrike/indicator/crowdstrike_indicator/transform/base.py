@@ -137,6 +137,28 @@ def malware_families(indicator: CrowdStrikeIndicator) -> list[str]:
     return _promoted(indicator, "malware/")
 
 
+_ATTACK_PREFIXES = ("mitre attck/", "mitre att&ck/", "mitre attack/")
+_TECHNIQUE_ID = re.compile(r"^(T\d{4}(?:\.\d{3})?)\b", re.IGNORECASE)
+
+
+def attack_pattern_values(indicator: CrowdStrikeIndicator) -> list[str]:
+    """The technique of each ``Mitre ATTCK/<tactic>/<technique>`` label, once each, case
+    aside (labels.py:140-185): the last segment, reduced to its id (``T1059.001``) when
+    it starts with one, else the segment itself."""
+    values = []
+    for name in label_names(indicator):
+        prefix = next((p for p in _ATTACK_PREFIXES if name.lower().startswith(p)), None)
+        if prefix is None:
+            continue
+        parts = [part.strip() for part in name[len(prefix) :].strip("/").split("/")]
+        technique = next((part for part in reversed(parts) if part), "")
+        if not technique:
+            continue
+        found = _TECHNIQUE_ID.match(technique)
+        values.append(found.group(1).upper() if found else technique)
+    return _dedupe(values)
+
+
 def label_threat_types(indicator: CrowdStrikeIndicator) -> list[str]:
     """Values of the ``Threat Type/<type>`` labels (labels.py:177)."""
     return _promoted(indicator, "threat type/", "threat-type/")
