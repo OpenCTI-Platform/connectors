@@ -15,24 +15,48 @@ mise run connector test internal-enrichment/my-source
 
 | Command | What it does |
 |---|---|
-| `new <type> <slug>` | Scaffolds the connector from `skeleton/` (manifest, `pyproject.toml`, settings, state, processor with `TODO`s, tests, logo placeholder, README), formats it with the versions of `ci-requirements.txt`, then runs `check` and `schema`. Options: `--title`, `--description`, `--scope`. |
+| `new <type> <slug>` | Creates the connector from the Copier template `templates/connector` (manifest, `pyproject.toml`, settings, state, processor with `TODO`s, tests, logo placeholder, README), formats it with the versions of `ci-requirements.txt`, then runs `check` and `schema`. Options: `--title`, `--description`, `--scope`. |
 | `check <dir>` | Fails (exit 1) when the manifest, `pyproject.toml`, the settings and the declaration disagree (see Findings). |
-| `generate <dir> --out <out>` | Writes `Dockerfile`, `.dockerignore`, `config.yml.sample` and `docker-compose.yml` into `<out>`, and runs `check`. |
+| `generate <dir> --out <out>` | Renders the Copier template `templates/deployment` into `<out>`: `Dockerfile`, `.dockerignore`, `config.yml.sample` and `docker-compose.yml`. Also runs `check`. |
 | `schema <dir>` | `connector_config_schema.json` and `CONNECTOR_CONFIG_DOC.md` (the `gs` task). |
 | `test <dir>` | The connector tests (`run_test.sh`, forced to run). |
 
-`check` and `generate` install the connector in a throwaway virtual environment,
-against this checkout's `connectors-sdk`. Nothing to set up by hand.
+## How it is built
+
+```text
+connector_generator/
+├── cli.py                  the commands (`mise run connector ...`)
+├── introspect.py           reads a connector, writes the model of its settings (JSON)
+└── templates/              Copier templates (copier.yml + files/)
+    ├── connector/          a new connector, asks the questions of copier.yml
+    └── deployment/         the deployment files, no question: filled from the model
+```
+
+- Python reads (`introspect.py`: settings, manifest, `pyproject.toml`,
+  declaration) and Copier writes (the templates only lay out values that are
+  already computed). A change of layout is a change of a template.
+- `introspect.py` needs the connector installed, Copier does not: `check` and
+  `generate` run `introspect.py` in a throwaway virtual environment, against this
+  checkout's `connectors-sdk`. Nothing to set up by hand.
+- The template of a new connector also works without the CLI:
+  `copier copy shared/tools/connector_generator/templates/connector <type>/<slug>`
+  (it then asks every question, and you must give a UUID v4 as `connector_id`).
+  The CLI generates it, and runs the formatters and the checks.
+- Files that exist for one connector type only have a conditional name, for
+  example `{% if connector_type == 'external-import' %}state.py{% endif %}.jinja`.
+  Copier skips a file whose name is empty.
+- Titles and descriptions go through `tojson` in code and TOML, so any text
+  gives valid code (a `&` is written `\u0026`, which is the same string).
+- No `.copier-answers.yml` is written, so a connector directory holds no file
+  that is only there for the generator. `copier update` needs a template that is
+  tagged in its own git repository, which a subdirectory of this monorepo is not.
 
 Running a connector is not a development command: it is
 `python -m connectors_sdk <slug>` (the container entry point).
 
 After `new`, fill the `TODO`s: description, use cases and logo in the manifest,
-the settings of the source, `collect()` and `transform()`. The skeleton runs as it
-is (it imports nothing and sends nothing). Its tests are placeholders.
-
-`generate.py` is the implementation of `check` and `generate`; call it directly
-only from an environment where the connector is installed.
+the settings of the source, `collect()` and `transform()`. The new connector runs
+as it is (it imports nothing and sends nothing). Its tests are placeholders.
 
 ## Findings (spur-enrichment-poc, flashpoint-vulnerability)
 

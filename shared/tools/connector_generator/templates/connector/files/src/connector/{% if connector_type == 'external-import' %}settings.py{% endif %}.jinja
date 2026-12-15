@@ -16,15 +16,15 @@ class ExternalImportConnectorConfig(BaseExternalImportConnectorConfig):
 
     id: str = Field(
         description="The UUID of the connector.",
-        default="__UUID__",
+        default="{{ connector_id }}",
     )
     name: str = Field(
         description="The name of the connector.",
-        default="__TITLE__",
+        default={{ title | tojson }},
     )
     scope: ListFromString = Field(
         description="The scope of the connector, e.g. the entity types it imports.",
-        default=__SCOPE__,
+        default={{ scope_list | tojson }},
     )
     duration_period: timedelta = Field(
         description="Time to wait between two runs, as an ISO 8601 duration "
@@ -33,7 +33,7 @@ class ExternalImportConnectorConfig(BaseExternalImportConnectorConfig):
     )
 
 
-class __CLASS__Config(BaseConfigModel):
+class {{ class_name }}Config(BaseConfigModel):
     """Settings specific to this connector."""
 
     # TODO: replace with what the source needs (credentials, filters, flags)
@@ -54,9 +54,9 @@ class __CLASS__Config(BaseConfigModel):
 
 
 class ConnectorSettings(BaseExternalImportConnectorSettings):
-    """Settings of the connector: the common sections and the `__SECTION__` section."""
+    """Settings of the connector: the common sections and the `{{ section }}` section."""
 
     connector: ExternalImportConnectorConfig = Field(
         default_factory=ExternalImportConnectorConfig
     )
-    __SECTION__: __CLASS__Config = Field(default_factory=__CLASS__Config)
+    {{ section }}: {{ class_name }}Config = Field(default_factory={{ class_name }}Config)

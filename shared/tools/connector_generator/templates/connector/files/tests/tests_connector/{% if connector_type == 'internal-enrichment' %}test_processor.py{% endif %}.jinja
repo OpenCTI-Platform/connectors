@@ -1,11 +1,11 @@
 from unittest.mock import MagicMock
 
-from connector import __CLASS__Processor
+from connector import {{ class_name }}Processor
 
 
 def test_transform_should_return_nothing_without_data(settings_class, minimal_settings):
     # TODO: replace with real tests once `collect()` and `transform()` are written
-    processor = __CLASS__Processor()
+    processor = {{ class_name }}Processor()
     processor.inject_dependencies(settings_class(minimal_settings)())
     processor.post_init()
 

@@ -1,21 +1,18 @@
-"""Prototype: generate the boilerplate of a connector from its settings.
+"""Read a connector and describe it, for the Copier templates.
 
 Throwaway prototype for the TDR "Minimal connector declaration and generated
 boilerplate". It imports the connector's real `ConnectorSettings` class (the
-single source of truth for names, defaults and descriptions) and renders:
+single source of truth for names, defaults and descriptions) and writes a JSON
+model that `templates/deployment` renders into `docker-compose.yml`,
+`config.yml.sample`, `Dockerfile` and `.dockerignore`.
 
-- `docker-compose.yml`
-- `config.yml.sample`
-- `Dockerfile`
-- `.dockerignore`
-
-It also checks that the manifest fields derivable from the connector agree
-with what is committed.
+It also checks that the manifest, `pyproject.toml`, the settings and the
+declaration agree, and lists each mismatch under `problems`.
 
 Usage (from a Python environment where the connector and connectors-sdk are
 importable)::
 
-    python generate.py <connector_dir> --out <output_dir>
+    python introspect.py <connector_dir> --model <model.json>
 
 Reads from the connector's `pyproject.toml`: the `opencti.connector` entry point
 (checked against the manifest slug) and, optionally,
@@ -188,139 +185,67 @@ def yaml_scalar(raw: str, original) -> str:
 
 
 # --------------------------------------------------------------------------
-# Generators
+# The model rendered by templates/deployment
 # --------------------------------------------------------------------------
 def placeholder_for(setting: Setting) -> str:
     return FIXED_PLACEHOLDERS.get(setting.env, PLACEHOLDER)
 
 
-def generate_compose(slug: str, connector_type: str, settings: list[Setting]) -> str:
-    lines = [
-        "version: '3'",
-        "services:",
-        f"  connector-{slug}:",
-        f"    image: opencti/connector-{slug}:latest",
-        "    environment:",
-    ]
-    current_section = None
+def section_header(section: str, slug: str, connector_type: str) -> str:
+    """Comment above a section of the docker-compose environment."""
     headers = {
         "opencti": "# Generic parameters (connection with OpenCTI)",
         "connector": f"# Common parameters for connectors of type {connector_type}",
     }
-    for setting in settings:
-        if setting.section != current_section:
-            current_section = setting.section
-            lines.append(
-                "      "
-                + headers.get(
-                    current_section, f"# Custom parameters for connector-{slug}"
-                )
-            )
-        comment = short_description(setting)
-        suffix = f" # {comment}" if comment else ""
-        if setting.required:
-            lines.append(f"      - {setting.env}={placeholder_for(setting)}")
-        else:
-            value = render_value(setting.shown)
-            lines.append(
-                f"      # - {setting.env}={value if value is not None else ''}{suffix}"
-            )
-    lines.append("    restart: always")
-    return "\n".join(lines) + "\n"
+    return headers.get(section, f"# Custom parameters for connector-{slug}")
 
 
-def generate_config_sample(settings: list[Setting]) -> str:
-    """The config.yml sample.
+def build_sections(
+    settings: list[Setting], slug: str, connector_type: str
+) -> list[dict]:
+    """The settings grouped by section, with every value ready to be written.
 
     A section with only optional settings would be written as an empty (null)
-    section, which is not a valid configuration. Its first setting is therefore
-    left uncommented.
+    section in the config sample, which is not a valid configuration. Its first
+    setting is therefore marked `active` (left uncommented).
     """
-    first_of_section = {}
+    sections: dict[str, list[Setting]] = {}
     for setting in settings:
-        first_of_section.setdefault(setting.section, setting)
-    has_required = {s.section for s in settings if s.required}
+        sections.setdefault(setting.section, []).append(setting)
 
-    lines: list[str] = []
-    current_section = None
-    for setting in settings:
-        if setting.section != current_section:
-            if current_section is not None:
-                lines.append("")
-            current_section = setting.section
-            lines.append(f"{current_section}:")
-        comment = short_description(setting)
-        suffix = f" # {comment}" if comment else ""
-        if setting.required:
-            lines.append(
-                f"  {setting.name}: {yaml_scalar(placeholder_for(setting), '')}"
+    result = []
+    for name, section_settings in sections.items():
+        has_required = any(setting.required for setting in section_settings)
+        rendered = []
+        for index, setting in enumerate(section_settings):
+            if setting.required:
+                value = placeholder_for(setting)
+                yaml_value = yaml_scalar(value, "")
+            else:
+                raw = render_value(setting.shown)
+                value = raw if raw is not None else ""
+                yaml_value = (
+                    yaml_scalar(raw, setting.shown) if raw is not None else "null"
+                )
+            rendered.append(
+                {
+                    "env": setting.env,
+                    "name": setting.name,
+                    "required": setting.required,
+                    "value": value,
+                    "yaml_value": yaml_value,
+                    "comment": short_description(setting),
+                    "active": index == 0 and not has_required,
+                }
             )
-            continue
-        raw = render_value(setting.shown)
-        value = yaml_scalar(raw, setting.shown) if raw is not None else "null"
-        keep_active = (
-            setting.section not in has_required
-            and first_of_section[setting.section] is setting
+        result.append(
+            {
+                "name": name,
+                "header": section_header(name, slug, connector_type),
+                "settings": rendered,
+            }
         )
-        prefix = "  " if keep_active else "  # "
-        lines.append(f"{prefix}{setting.name}: {value}{suffix}")
-    return "\n".join(lines) + "\n"
-
-
-def generate_dockerignore() -> str:
-    """Files left out of the image build context, generated with the Dockerfile."""
-    return (
-        "\n".join(
-            [
-                "**/logs",
-                "**/*.gql",
-                "**/venv",
-                "**/.venv",
-                "**/__pycache__/",
-                "**/*.egg-info/",
-                "**/config.yml",
-                "**/__metadata__",
-                "**/__docs__",
-            ]
-        )
-        + "\n"
-    )
-
-
-def generate_dockerfile(
-    slug: str, build_dependencies: list[str], runtime_dependencies: list[str]
-) -> str:
-    """Dockerfile: build dependencies are removed after the install, runtime ones kept."""
-    installed = " ".join(build_dependencies + runtime_dependencies)
-    removed = " ".join(build_dependencies)
-    return f"""ARG PYTHON_VERSION=3.12
-FROM python:${{PYTHON_VERSION}}-alpine AS base
-
-# Prevents Python from writing pyc files.
-ENV PYTHONDONTWRITEBYTECODE=1
-
-# Keeps Python from buffering stdout and stderr to avoid situations where
-# the application crashes without emitting any logs due to buffering.
-ENV PYTHONUNBUFFERED=1
-
-# Install Python modules
-# hadolint ignore=DL3003
-RUN apk update && apk upgrade && \\
-    apk --no-cache add {installed}
-
-# Copy the connector (pyproject.toml declares README.md as its readme)
-COPY pyproject.toml README.md /opt/opencti-connector-{slug}/
-COPY src /opt/opencti-connector-{slug}/src
-WORKDIR /opt/opencti-connector-{slug}
-
-# Install the connector, then drop the build inputs and build dependencies
-RUN pip3 install --no-cache-dir . && \\
-    apk del {removed} && \\
-    rm -rf src pyproject.toml README.md build
-
-# The connector is found through its `opencti.connector` entry point
-ENTRYPOINT ["python", "-m", "connectors_sdk", "{slug}"]
-"""
+    return result
 
 
 # --------------------------------------------------------------------------
@@ -403,11 +328,7 @@ def check_manifest(
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("connector_dir", type=Path)
-    parser.add_argument(
-        "--out",
-        type=Path,
-        help="Directory of the generated files (none: only check the manifest)",
-    )
+    parser.add_argument("--model", type=Path, required=True)
     args = parser.parse_args()
 
     connector_dir = args.connector_dir.resolve()
@@ -418,38 +339,27 @@ def main() -> int:
     connector_type = manifest["container_type"]
     pyproject = tomllib.loads((connector_dir / "pyproject.toml").read_text())
     docker = pyproject.get("tool", {}).get("opencti-connector", {}).get("docker", {})
-    build_dependencies = docker.get("build-dependencies", DEFAULT_BUILD_DEPENDENCIES)
-    runtime_dependencies = docker.get("runtime-dependencies", [])
+    build_packages = docker.get("build-dependencies", DEFAULT_BUILD_DEPENDENCIES)
+    runtime_packages = docker.get("runtime-dependencies", [])
 
     sys.path.insert(0, str(connector_dir / "src"))
     from connector import ConnectorSettings, declaration  # noqa: PLC0415
 
     settings = read_settings(ConnectorSettings)
-
-    generated = 0
-    if args.out is not None:
-        args.out.mkdir(parents=True, exist_ok=True)
-        (args.out / "docker-compose.yml").write_text(
-            generate_compose(slug, connector_type, settings)
-        )
-        (args.out / "config.yml.sample").write_text(generate_config_sample(settings))
-        (args.out / "Dockerfile").write_text(
-            generate_dockerfile(slug, build_dependencies, runtime_dependencies)
-        )
-
-        (args.out / ".dockerignore").write_text(generate_dockerignore())
-        generated = 4
-
     problems = check_manifest(
         manifest, settings, connector_type, pyproject, declaration
     )
-    for problem in problems:
-        print(f"MANIFEST: {problem}")
-    print(
-        (f"generated {generated} files in {args.out}" if generated else "checked")
-        + f"; {len(problems)} manifest inconsistency(ies)"
-    )
-    return 1 if problems else 0
+
+    model = {
+        "slug": slug,
+        "connector_type": connector_type,
+        "install_packages": build_packages + runtime_packages,
+        "removed_packages": build_packages,
+        "sections": build_sections(settings, slug, connector_type),
+        "problems": problems,
+    }
+    args.model.write_text(json.dumps(model, indent=2))
+    return 0
 
 
 if __name__ == "__main__":

@@ -100,17 +100,47 @@ The SDK provides a runner that loads the entry point, builds the settings and
 starts the connector. It owns configuration error reporting, the traceback and
 the exit code. A connector no longer has a `main.py`.
 
-### 5. Generated, not hand-written
+### 5. Generated with Copier, from one command
 
-The SDK generates, from the declaration and from `settings.py`:
+The files of a connector come from [Copier](https://copier.readthedocs.io/)
+templates. Python reads, Copier writes:
 
-- the **docker-compose** file, on demand (see below);
-- the `config.yml.sample`;
-- the derived manifest fields (checked against the connector, see section 3);
-- the Dockerfile (see below).
+- **Reading** a connector (its settings, manifest, `pyproject.toml` and
+  declaration) is Python, because it needs the connector installed. It produces a
+  model of the connector and the list of inconsistencies (section 3).
+- **Writing** is Copier. The templates only lay out values that are already
+  computed, so a change of layout is a change of a template, not of Python code.
+
+There are two templates:
+
+- a **new connector**: manifest, `pyproject.toml`, settings, processor, state
+  (external import only), tests and README. Questions, validators and defaults
+  live in its `copier.yml`. The same template serves both connector types.
+- the **deployment files** of an existing connector: the Dockerfile,
+  `.dockerignore`, `config.yml.sample` and `docker-compose.yml` (sections 6
+  and 7). It has no question: it is filled from the model.
+
+The derived manifest fields are checked against the connector, not generated
+(section 3).
 
 `connector_config_schema.json` and `CONNECTOR_CONFIG_DOC.md` already follow
 this approach (`mise run gs`).
+
+**One development command.** Creating and maintaining a connector goes through a
+single entry point, `mise run connector`, with the subcommands `new`, `check`,
+`generate`, `schema` and `test`. The existing tools (`gs`, `run_test.sh`) become
+its implementation, and CI keeps calling them. Running a connector is not a
+development command: it is `python -m connectors_sdk` (section 4).
+
+Copier limits to know:
+
+- `copier update`, which would re-apply a template change to existing
+  connectors, needs a template tagged in its own git repository. A subdirectory
+  of this monorepo is not one. So no `.copier-answers.yml` is committed in the
+  connector directories, and keeping existing connectors aligned with a template
+  stays unsolved (see the alternatives).
+- Titles and descriptions go through `tojson` in code and TOML, so any text gives
+  valid code.
 
 ### 6. docker-compose is not stored in the repository
 
@@ -156,7 +186,9 @@ themselves.
 
 First implementation step: prototype the generators on `spur-enrichment` (the
 simplest of the three) and check that the generated output matches what is
-committed today.
+committed today. The prototype first used string generators in Python, then moved
+to Copier (section 5). Its deployment templates produce the same output, byte for
+byte, as the Python generators they replaced.
 
 ---
 
@@ -191,7 +223,14 @@ committed today.
   postponed.
 - **Keep the files and enforce them with templates only** (current
   `templates/` approach): copies still drift after creation, and nothing
-  keeps existing connectors aligned.
+  keeps existing connectors aligned. The Copier template of a new connector is
+  this approach too, with better tooling (questions, validation, conditional
+  files). It does not solve drift either, because `copier update` is not usable
+  here (section 5); the generated deployment files and the consistency check
+  do.
+- **Generating the files with Python string generators:** the first version of
+  the prototype. It worked, but the layout of every file was code. Replaced by
+  Copier templates, with identical output.
 - **Not committing any generated file right away:** the catalog and CI read
   them from the repository today, so this needs deeper changes. Kept as the
   target of the revisit in section 8.
@@ -210,4 +249,6 @@ committed today.
 - `connectors-sdk/TDRs/2026-11-03-Generic_data_processor_and_external_import_connector.md`
 - `connectors-sdk/TDRs/2025-10-01-Typing_and_validation_of_configurations_with_Pydantic_Settings.md`
 - `templates/`, `AGENTS.md` (Generated files)
+- `shared/tools/connector_generator/` (prototype: `README.md`, `templates/`)
+- Copier: https://copier.readthedocs.io/
 - `.mise/tasks/` (`gs`, `generate_config_schema`)

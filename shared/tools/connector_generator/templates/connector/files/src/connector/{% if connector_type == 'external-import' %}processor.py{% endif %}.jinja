@@ -6,22 +6,22 @@ from connectors_sdk import BaseDataProcessor
 from connectors_sdk.models import BaseIdentifiedObject, OrganizationAuthor, TLPMarking
 
 
-class __CLASS__Processor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
+class {{ class_name }}Processor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
     """Import data from the source.
 
     TODO: write the processor (see `external-import/flashpoint-vulnerability-poc`).
     `collect()` fetches raw data (network, no STIX) from the state checkpoint or
-    `settings.__SECTION__.start_date`. `transform()` converts it (STIX, no network),
+    `settings.{{ section }}.start_date`. `transform()` converts it (STIX, no network),
     returning the author and the marking with the objects. The base class creates
     the work, sends the bundle and saves the state.
     """
 
-    work_name = "__TITLE__ import"
+    work_name = {{ (title ~ " import") | tojson }}
 
     def post_init(self) -> None:
         """Build the API client, the author and the marking once."""
-        self.author = OrganizationAuthor(name="__TITLE__")
-        self.tlp_marking = TLPMarking(level=self.settings.__SECTION__.tlp_level)
+        self.author = OrganizationAuthor(name={{ title | tojson }})
+        self.tlp_marking = TLPMarking(level=self.settings.{{ section }}.tlp_level)
         # TODO: build the API client here
 
     def collect(self) -> list[Any]:

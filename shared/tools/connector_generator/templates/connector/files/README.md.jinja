@@ -1,6 +1,6 @@
-# OpenCTI __TITLE__ Connector
+# OpenCTI {{ title }} Connector
 
-__SHORT_DESCRIPTION__
+{{ short_description }}
 
 > Scaffolded by `shared/tools/connector_generator/scaffold.py`. Replace the
 > `TODO` markers in the code and in `__metadata__/connector_manifest.json`.
@@ -19,5 +19,5 @@ from the settings, the manifest and `pyproject.toml`.
 ## Development
 
 ```shell
-bash run_test.sh ./__TYPE_DIR__/__SLUG__/tests/test-requirements.txt
+bash run_test.sh ./{{ connector_type }}/{{ slug }}/tests/test-requirements.txt
 ```

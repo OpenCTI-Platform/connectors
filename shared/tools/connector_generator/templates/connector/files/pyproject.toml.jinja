@@ -3,9 +3,9 @@ requires = ["setuptools", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "__SLUG__"
+name = "{{ slug }}"
 version = "0.1.0"
-description = __SHORT_DESCRIPTION_JSON__
+description = {{ short_description | tojson }}
 readme = "README.md"
 requires-python = ">=3.12,<3.13"  # connectors-sdk supports Python < 3.13
 dependencies = [
@@ -20,7 +20,7 @@ test = [
 
 # The connector, found by `python -m connectors_sdk` (no main.py)
 [project.entry-points."opencti.connector"]
-__SLUG__ = "connector:declaration"
+{{ slug }} = "connector:declaration"
 
 # Inputs of the Dockerfile generator (shared/tools/connector_generator).
 # Uncomment to install system packages in the image:

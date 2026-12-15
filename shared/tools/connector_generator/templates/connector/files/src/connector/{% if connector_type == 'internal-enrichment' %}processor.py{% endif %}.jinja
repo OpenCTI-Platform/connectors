@@ -5,7 +5,7 @@ from connectors_sdk import BaseEnrichmentProcessor, EnrichmentMessage
 from connectors_sdk.models import BaseIdentifiedObject, OrganizationAuthor, TLPMarking
 
 
-class __CLASS__Processor(BaseEnrichmentProcessor[ConnectorSettings]):
+class {{ class_name }}Processor(BaseEnrichmentProcessor[ConnectorSettings]):
     """Enrich an entity with data from the source.
 
     TODO: write the processor (see `internal-enrichment/spur-enrichment-poc`).
@@ -13,12 +13,12 @@ class __CLASS__Processor(BaseEnrichmentProcessor[ConnectorSettings]):
     network). The base class checks the scope and the TLP and sends the bundle.
     """
 
-    handled_entity_types = frozenset(__ENTITY_TYPES__)
+    handled_entity_types = frozenset({{ scope_list | tojson }})
 
     def post_init(self) -> None:
         """Build the API client, the author and the marking once."""
-        self.author = OrganizationAuthor(name="__TITLE__")
-        self.tlp_marking = TLPMarking(level=self.settings.__SECTION__.tlp_level)
+        self.author = OrganizationAuthor(name={{ title | tojson }})
+        self.tlp_marking = TLPMarking(level=self.settings.{{ section }}.tlp_level)
         # TODO: build the API client here
 
     def collect(self, message: EnrichmentMessage) -> Any:

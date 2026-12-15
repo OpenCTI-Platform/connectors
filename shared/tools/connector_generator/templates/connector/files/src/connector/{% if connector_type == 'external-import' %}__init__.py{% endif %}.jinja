@@ -1,17 +1,17 @@
-from connector.processor import __CLASS__Processor
+from connector.processor import {{ class_name }}Processor
 from connector.settings import ConnectorSettings
 from connector.state import ConnectorState
 from connectors_sdk import ExternalImportDeclaration
 
 declaration = ExternalImportDeclaration(
     settings=ConnectorSettings,
-    processors=[__CLASS__Processor],
+    processors=[{{ class_name }}Processor],
     state=ConnectorState,
 )
 
 __all__ = [
     "ConnectorSettings",
     "ConnectorState",
-    "__CLASS__Processor",
+    "{{ class_name }}Processor",
     "declaration",
 ]

@@ -14,7 +14,7 @@ def minimal_settings() -> dict[str, Any]:
     """The mandatory values of the settings."""
     return {
         "opencti": {"url": "http://localhost:8080", "token": "test-token"},
-        "__SECTION__": {"api_key": "test-api-key"},
+        "{{ section }}": {"api_key": "test-api-key"},
     }
 
 

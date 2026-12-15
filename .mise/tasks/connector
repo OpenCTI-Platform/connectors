@@ -5,5 +5,5 @@
 set -euo pipefail
 
 REPO_ROOT=$(git rev-parse --show-toplevel)
-exec uv run --quiet --python 3.12 --no-project \
+exec uv run --quiet --python 3.12 --no-project --with "copier==9.19.1" \
     python "$REPO_ROOT/shared/tools/connector_generator/cli.py" "$@"

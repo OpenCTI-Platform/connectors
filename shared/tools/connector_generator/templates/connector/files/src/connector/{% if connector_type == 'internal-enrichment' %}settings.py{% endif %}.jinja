@@ -13,19 +13,19 @@ class InternalEnrichmentConnectorConfig(BaseInternalEnrichmentConnectorConfig):
 
     id: str = Field(
         description="The UUID of the connector.",
-        default="__UUID__",
+        default="{{ connector_id }}",
     )
     name: str = Field(
         description="The name of the connector.",
-        default="__TITLE__",
+        default={{ title | tojson }},
     )
     scope: ListFromString = Field(
         description="The scope of the connector.",
-        default=__SCOPE__,
+        default={{ scope_list | tojson }},
     )
 
 
-class __CLASS__Config(BaseConfigModel):
+class {{ class_name }}Config(BaseConfigModel):
     """Settings specific to this connector."""
 
     # TODO: replace with what the source needs (credentials, filters, flags)
@@ -41,9 +41,9 @@ class __CLASS__Config(BaseConfigModel):
 
 
 class ConnectorSettings(BaseInternalEnrichmentConnectorSettings):
-    """Settings of the connector: the common sections and the `__SECTION__` section."""
+    """Settings of the connector: the common sections and the `{{ section }}` section."""
 
     connector: InternalEnrichmentConnectorConfig = Field(
         default_factory=InternalEnrichmentConnectorConfig
     )
-    __SECTION__: __CLASS__Config = Field(default_factory=__CLASS__Config)
+    {{ section }}: {{ class_name }}Config = Field(default_factory={{ class_name }}Config)

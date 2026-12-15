@@ -12,7 +12,7 @@ def test_settings_should_apply_defaults_to_minimal_input(
 ):
     settings = settings_class(minimal_settings)()
 
-    assert settings.connector.name == "__TITLE__"
-    assert settings.connector.scope == __SCOPE__
-    assert settings.__SECTION__.tlp_level == TLPLevel.CLEAR
-    assert settings.__SECTION__.api_key.get_secret_value() == "test-api-key"
+    assert settings.connector.name == {{ title | tojson }}
+    assert settings.connector.scope == {{ scope_list | tojson }}
+    assert settings.{{ section }}.tlp_level == TLPLevel.CLEAR
+    assert settings.{{ section }}.api_key.get_secret_value() == "test-api-key"

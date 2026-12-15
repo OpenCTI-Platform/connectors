@@ -12,44 +12,23 @@ Running a connector is not a development command: it is `python -m connectors_sd
 """
 
 import argparse
-import colorsys
-import hashlib
 import json
 import os
 import re
 import shutil
-import struct
 import subprocess
 import sys
 import tempfile
 import uuid
-import zlib
 from pathlib import Path
+
+import copier
 
 TOOL_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TOOL_DIR.parents[2]
-SKELETON_DIR = TOOL_DIR / "skeleton"
+TEMPLATES_DIR = TOOL_DIR / "templates"
 PYTHON_VERSION = "3.12"
-
-# Per connector type: manifest values, default scope and skeleton directory
-CONNECTOR_TYPES = {
-    "internal-enrichment": {
-        "container_type": "INTERNAL_ENRICHMENT",
-        "scope": ["IPv4-Addr"],
-        "use_cases": ["Infrastructure & Attack Surface Visibility"],
-        "solution_categories": ["Enrichment & Reputation"],
-        "playbook_supported": True,
-    },
-    "external-import": {
-        "container_type": "EXTERNAL_IMPORT",
-        "scope": ["Report"],
-        "use_cases": ["Vulnerability & Exploit Awareness"],
-        "solution_categories": ["Threat Intelligence Feed"],
-        "playbook_supported": False,
-    },
-}
-RESERVED_SECTIONS = {"opencti", "connector"}
-SLUG_PATTERN = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
+CONNECTOR_TYPES = ("internal-enrichment", "external-import")
 
 
 def fail(message: str) -> int:
@@ -65,69 +44,6 @@ def step(message: str) -> None:
 # --------------------------------------------------------------------------
 # Scaffolding
 # --------------------------------------------------------------------------
-def placeholder_logo(slug: str) -> bytes:
-    """A flat-colour 96x96 PNG, to be replaced by the real logo."""
-    hue = int(hashlib.sha256(slug.encode()).hexdigest()[:4], 16) / 0xFFFF
-    red, green, blue = (round(c * 255) for c in colorsys.hsv_to_rgb(hue, 0.5, 0.8))
-    size = 96
-    row = b"\x00" + bytes([red, green, blue]) * size
-
-    def chunk(kind: bytes, data: bytes) -> bytes:
-        body = kind + data
-        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
-
-    header = struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)
-    return (
-        b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", header)
-        + chunk(b"IDAT", zlib.compress(row * size))
-        + chunk(b"IEND", b"")
-    )
-
-
-def build_manifest(
-    connector_type: str, slug: str, title: str, description: str, scope_kind: dict
-) -> dict:
-    return {
-        "title": title,
-        "slug": slug,
-        "description": description,
-        "short_description": description,
-        "logo": f"{connector_type}/{slug}/__metadata__/logo.png",
-        "use_cases": scope_kind["use_cases"],
-        "solution_categories": scope_kind["solution_categories"],
-        "license_type": "Free",
-        "contact": None,
-        "verified": False,
-        "last_verified_date": None,
-        "playbook_supported": scope_kind["playbook_supported"],
-        "max_confidence_level": 50,
-        "support_version": ">=6.8.12",
-        "subscription_link": None,
-        "source_code": (
-            "https://github.com/OpenCTI-Platform/connectors/tree/master/"
-            f"{connector_type}/{slug}"
-        ),
-        "manager_supported": True,
-        "error_observability": False,
-        "container_version": "rolling",
-        "container_image": f"opencti/connector-{slug}",
-        "container_type": scope_kind["container_type"],
-    }
-
-
-def render_skeleton(target: Path, connector_type: str, values: dict[str, str]) -> None:
-    """Copy the common and the type-specific skeleton files, filling the placeholders."""
-    for source_dir in (SKELETON_DIR / "common", SKELETON_DIR / connector_type):
-        for source in sorted(source_dir.rglob("*.tmpl")):
-            destination = target / source.relative_to(source_dir).with_suffix("")
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            text = source.read_text()
-            for key, value in values.items():
-                text = text.replace(key, value)
-            destination.write_text(text)
-
-
 def format_code(target: Path) -> int:
     """Format the generated code with the versions CI uses (ci-requirements.txt)."""
     pins = {}
@@ -139,9 +55,8 @@ def format_code(target: Path) -> int:
         ["isort", "--profile", "black", "--line-length", "88", "--quiet"],
         ["black", "--quiet"],
     ):
-        tool = pins[command[0]]
         status = subprocess.run(
-            ["uvx", tool, *command[1:], str(target)], check=False
+            ["uvx", pins[command[0]], *command[1:], str(target)], check=False
         ).returncode
         if status != 0:
             return fail(f"{command[0]} failed")
@@ -149,55 +64,38 @@ def format_code(target: Path) -> int:
 
 
 def scaffold(args: argparse.Namespace) -> int:
-    connector_type, slug = args.type, args.slug
-    if not SLUG_PATTERN.match(slug):
-        return fail(f"slug {slug!r} must be lowercase words joined by '-'")
-    section = slug.replace("-", "_")
-    if section in RESERVED_SECTIONS:
-        return fail(f"slug {slug!r} collides with the {section!r} settings section")
-    target = REPO_ROOT / connector_type / slug
+    target = REPO_ROOT / args.type / args.slug
     if target.exists():
         return fail(f"{target.relative_to(REPO_ROOT)} already exists")
 
-    kind = CONNECTOR_TYPES[connector_type]
-    words = slug.split("-")
-    title = args.title or " ".join(word.capitalize() for word in words)
-    description = args.description or "TODO: describe what the connector does."
-    if len(description) > 250:
-        return fail("the description must have 250 characters or fewer")
-    scope = (
-        [item.strip() for item in args.scope.split(",")]
-        if args.scope
-        else kind["scope"]
-    )
-    values = {
-        "__SLUG__": slug,
-        "__TITLE__": title,
-        "__CLASS__": "".join(word.capitalize() for word in words),
-        "__SECTION__": section,
-        "__UUID__": str(uuid.uuid4()),
-        "__TYPE_DIR__": connector_type,
-        "__SCOPE__": json.dumps(scope),
-        "__ENTITY_TYPES__": json.dumps(scope),
-        "__SHORT_DESCRIPTION__": description,
-        "__SHORT_DESCRIPTION_JSON__": json.dumps(description),
+    # What is not given falls back to the default of the template's copier.yml
+    data = {
+        "connector_type": args.type,
+        "slug": args.slug,
+        "connector_id": str(uuid.uuid4()),
     }
+    for name in ("title", "short_description", "scope"):
+        if getattr(args, name):
+            data[name] = getattr(args, name)
 
     step(f"Create {target.relative_to(REPO_ROOT)}")
-    render_skeleton(target, connector_type, values)
-    metadata = target / "__metadata__"
-    metadata.mkdir(exist_ok=True)
-    manifest = build_manifest(connector_type, slug, title, description, kind)
-    (metadata / "connector_manifest.json").write_text(
-        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
-    )
-    (metadata / "logo.png").write_bytes(placeholder_logo(slug))
+    try:
+        copier.run_copy(
+            str(TEMPLATES_DIR / "connector"),
+            target,
+            data=data,
+            defaults=True,
+            quiet=True,
+        )
+    except ValueError as err:
+        shutil.rmtree(target, ignore_errors=True)
+        return fail(str(err))
     if format_code(target) != 0:
         return 1
 
     relative = target.relative_to(REPO_ROOT)
-    for command in (generate_command, schema_command):
-        status = command(argparse.Namespace(connector_dir=relative, out=None))
+    for command in (check_command, schema_command):
+        status = command(argparse.Namespace(connector_dir=relative))
         if status != 0:
             return status
 
@@ -253,16 +151,18 @@ def clean_test_artifacts() -> None:
             path.unlink(missing_ok=True)
 
 
-def run_generator(connector_dir: Path, extra: list[str]) -> int:
-    """Run generate.py in a throwaway venv that has the connector installed.
+def introspect(connector_dir: Path) -> dict | None:
+    """Describe the connector (settings, docker packages, mismatches).
 
-    The connector is installed against this checkout's connectors-sdk, so SDK
-    changes that are not merged yet are used.
+    Runs introspect.py in a throwaway venv that has the connector installed,
+    against this checkout's connectors-sdk, so SDK changes that are not merged
+    yet are used.
     """
     with tempfile.TemporaryDirectory() as temp:
         venv = Path(temp) / "venv"
         python = venv / "bin" / "python"
         overrides = Path(temp) / "overrides.txt"
+        model_file = Path(temp) / "model.json"
         overrides.write_text(f"connectors-sdk @ {REPO_ROOT / 'connectors-sdk'}\n")
         try:
             subprocess.run(
@@ -278,27 +178,57 @@ def run_generator(connector_dir: Path, extra: list[str]) -> int:
                 check=True,
             )  # fmt: skip
         except subprocess.CalledProcessError:
-            return fail("cannot install the connector, see the output above")
+            fail("cannot install the connector, see the output above")
+            return None
         finally:
             clean_build_artifacts(connector_dir)
-        command = [str(python), str(TOOL_DIR / "generate.py"), str(connector_dir)]
-        return subprocess.run(command + extra, check=False).returncode
+        command = [
+            str(python),
+            str(TOOL_DIR / "introspect.py"),
+            str(connector_dir),
+            "--model",
+            str(model_file),
+        ]
+        if subprocess.run(command, check=False).returncode != 0:
+            fail("cannot read the connector, see the output above")
+            return None
+        return json.loads(model_file.read_text())
+
+
+def report_problems(model: dict) -> int:
+    for problem in model["problems"]:
+        sys.stdout.write(f"MANIFEST: {problem}\n")
+    sys.stdout.write(f"{len(model['problems'])} manifest inconsistency(ies)\n")
+    return 1 if model["problems"] else 0
+
+
+def check_command(args: argparse.Namespace) -> int:
+    connector_dir = resolve_connector(args.connector_dir)
+    if connector_dir is None:
+        return fail(f"{args.connector_dir} has no pyproject.toml")
+    step(f"Check {connector_dir.name}")
+    model = introspect(connector_dir)
+    return 1 if model is None else report_problems(model)
 
 
 def generate_command(args: argparse.Namespace) -> int:
     connector_dir = resolve_connector(args.connector_dir)
     if connector_dir is None:
         return fail(f"{args.connector_dir} has no pyproject.toml")
-    if args.out is None:
-        step(f"Check {connector_dir.name}")
-        return run_generator(connector_dir, [])
     step(f"Generate the deployment files of {connector_dir.name} in {args.out}")
-    return run_generator(connector_dir, ["--out", str(args.out.resolve())])
-
-
-def check_command(args: argparse.Namespace) -> int:
-    args.out = None
-    return generate_command(args)
+    model = introspect(connector_dir)
+    if model is None:
+        return 1
+    copier.run_copy(
+        str(TEMPLATES_DIR / "deployment"),
+        args.out.resolve(),
+        data=model,
+        defaults=True,
+        overwrite=True,
+        quiet=True,
+    )
+    sys.stdout.write(f"generated 4 files in {args.out}\n")
+    return report_problems(model)
 
 
 def schema_command(args: argparse.Namespace) -> int:
@@ -361,10 +291,14 @@ def build_parser() -> argparse.ArgumentParser:
     new = commands.add_parser(
         "new", help="scaffold a connector, check it, generate its schema"
     )
-    new.add_argument("type", choices=sorted(CONNECTOR_TYPES))
+    new.add_argument("type", choices=CONNECTOR_TYPES)
     new.add_argument("slug", help="lowercase words joined by '-', e.g. my-source")
     new.add_argument("--title", help="display name (default: the slug, capitalized)")
-    new.add_argument("--description", help="short description, 250 characters at most")
+    new.add_argument(
+        "--description",
+        dest="short_description",
+        help="short description, 250 characters at most",
+    )
     new.add_argument("--scope", help="comma-separated entity types")
     new.set_defaults(handler=scaffold)
 
