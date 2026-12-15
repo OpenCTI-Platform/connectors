@@ -112,6 +112,38 @@ def test_pulse_should_normalise_the_fields_of_a_real_pulse():
     assert pulse.modified == datetime(2018, 3, 12, 10, 15, 30, tzinfo=timezone.utc)
 
 
+def test_pulse_should_read_the_author_name_of_a_real_pulse():
+    # Given the first pulse of a known IPv4, whose author is an object
+    pulse_data = _load("general_ipv4_known.json")["pulse_info"]["pulses"][0]
+
+    # When validating it
+    # Then the author name is the username of the author
+    assert OtxPulse.model_validate(pulse_data).author_name == "example-analyst"
+
+
+def test_pulse_should_accept_a_plain_author_name():
+    # Given an author given as a plain string, under either key
+    # When validating them
+    # Then the text is stripped and kept
+    assert OtxPulse.model_validate({"author_name": " alice "}).author_name == "alice"
+    assert OtxPulse.model_validate({"author": "bob"}).author_name == "bob"
+
+
+@pytest.mark.parametrize(
+    "value", [None, {}, {"username": "  "}, {"username": 3}, "", "  ", 12, ["a"]]
+)
+def test_pulse_should_use_none_for_an_unreadable_author(value):
+    # Given an author that is empty or not readable
+    # When validating it
+    # Then the author name is None, the pulse is still usable
+    assert OtxPulse.model_validate({"author": value}).author_name is None
+    assert OtxPulse.model_validate({"author_name": value}).author_name is None
+
+
+def test_pulse_should_have_no_author_name_without_author():
+    assert OtxPulse.model_validate({}).author_name is None
+
+
 def test_pulse_should_keep_an_adversary_name():
     # Given a pulse that names an adversary
     pulse_data = _load("general_ipv4_known.json")["pulse_info"]["pulses"][1]
