@@ -96,9 +96,10 @@ class ImportExternalReferenceConnector:
         for scheme in ("http", "https"):
             if env_proxies.get(scheme) and scheme not in self._proxies:
                 self.helper.connector_logger.warning(
-                    f"Ignoring the {scheme} proxy setting: only http://, https:// "
-                    "and socks4(a)/socks5(h):// proxies are supported, so this "
-                    "traffic goes direct."
+                    "Ignoring a proxy setting: only http://, https:// and "
+                    "socks4(a)/socks5(h):// proxies are supported, so this "
+                    "traffic goes direct.",
+                    meta={"scheme": scheme},
                 )
 
         # Direct downloads go through an opener that checks each destination
@@ -182,7 +183,7 @@ class ImportExternalReferenceConnector:
             check_url(url)
         except Exception as e:
             self.helper.connector_logger.warning(
-                f"Browser request refused for {url}: {e}"
+                "Browser request refused", meta={"url": url, "error": str(e)}
             )
             return False
         return True

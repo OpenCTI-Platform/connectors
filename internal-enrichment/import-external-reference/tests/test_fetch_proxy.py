@@ -618,13 +618,17 @@ def test_proxy_warns_once_about_an_invalid_upstream_proxy_url(url):
     """The browser then goes direct, still through the destination guard, but
     the operator expected a proxy: say so, without the credentials."""
     warnings_logged = []
-    logger = type("Logger", (), {"warning": lambda self, m: warnings_logged.append(m)})
+    logger = type(
+        "Logger",
+        (),
+        {"warning": lambda self, m, meta=None: warnings_logged.append((m, meta))},
+    )
 
     LocalFetchProxy(logger=logger(), upstream_proxies={"http": url})
 
     assert len(warnings_logged) == 1
-    assert "http" in warnings_logged[0]
-    assert "secret" not in warnings_logged[0]
+    assert warnings_logged[0][1] == {"scheme": "http"}
+    assert "secret" not in str(warnings_logged[0])
 
 
 # ─── Threads ──────────────────────────────────────────────────────────────────

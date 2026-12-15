@@ -95,8 +95,9 @@ class LocalFetchProxy:
                 else:
                     # Never log the URL: it may hold credentials.
                     self._warn(
-                        f"Ignoring the {scheme} upstream proxy: its URL has no "
-                        "host or an invalid port, so the browser goes direct."
+                        "Ignoring an upstream proxy: its URL has no host or an "
+                        "invalid port, so the browser goes direct.",
+                        meta={"scheme": scheme},
                     )
         self._server = None
         self._client_tasks = set()
@@ -174,7 +175,10 @@ class LocalFetchProxy:
                 )
             except _Reject as reject:
                 if reject.status == 403:
-                    self._warn(f"Request refused by the fetch proxy: {reject}")
+                    self._warn(
+                        "Request refused by the fetch proxy",
+                        meta={"reason": str(reject)},
+                    )
                 await _reply(client_writer, reject.status)
                 return
             await _relay(
@@ -312,9 +316,9 @@ class LocalFetchProxy:
             sock.close()
             raise _Reject(502, f"{failure}: {error}") from error
 
-    def _warn(self, message: str) -> None:
+    def _warn(self, message: str, meta: dict | None = None) -> None:
         if self._logger is not None:
-            self._logger.warning(message)
+            self._logger.warning(message, meta=meta)
 
 
 def _parse_authority(target: str) -> tuple[str, int]:
