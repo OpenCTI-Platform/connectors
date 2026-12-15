@@ -52,7 +52,8 @@ class MirageFeedProcessor(BaseDataProcessor):
             name="OffSeq",
             description="Operator of the Mirage honeypot network. The Mirage Feed lists "
             "addresses seen by at least 3 sensors in 2 networks within 7 days, "
-            "excluding research scanners and VPN/Tor exits.",
+            "excluding research scanners. VPN and Tor exits are anonymization "
+            "indicators.",
             contact_information="abuse@offseq.com",
         )
         self.tlp_marking = TLPMarking(level=cfg.tlp_level)

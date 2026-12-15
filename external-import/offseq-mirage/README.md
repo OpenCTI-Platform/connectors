@@ -31,8 +31,10 @@ imports that feed:
 
 An address is listed only after it completed a TCP handshake and sent application data to at least
 3 sensors in 2 networks within 7 days. It expires 7 days after its last activity. Known research
-scanners and VPN/Tor exits are excluded. Each indicator carries a confidence score (imported as the
-OpenCTI score) and a `valid_until` date, so OpenCTI's indicator decay matches the feed.
+scanners are excluded. VPN and Tor exits seen attacking are included, with the indicator type
+`anonymization` instead of `malicious-activity` and the label `vpn-exit` or `tor-exit`: they are shared
+by many users, so use them as context rather than to block. Each indicator carries a confidence score
+(imported as the OpenCTI score) and a `valid_until` date, so OpenCTI's indicator decay matches the feed.
 
 ## Installation
 
