@@ -5,6 +5,7 @@ from typing import Dict
 
 import requests
 from connector import ConnectorSettings
+from connectors_sdk import InternalEnrichmentConnector
 from connectors_sdk.settings.exceptions import ConfigValidationError
 from intelix import intelixlookup
 from pycti import OpenCTIConnectorHelper
@@ -18,7 +19,6 @@ class ConnectorStart:
         self.client_id = settings.intelix.client_id
         self.client_secret = settings.intelix.client_secret.get_secret_value()
         self.intelix_region_uri = str(settings.intelix.region_uri).rstrip("/")
-        self.max_tlp = f"TLP:{settings.connector.max_tlp.value.upper()}"
         self.token = self._get_token()
 
     def _get_token(self):
@@ -41,15 +41,17 @@ class ConnectorStart:
         observable_id = observable["standard_id"]
         observable_value = observable["observable_value"]
         observable_type = observable["entity_type"]
-        for marking in observable.get("objectMarking") or []:
-            if marking.get("definition_type") == "TLP" and not (
-                OpenCTIConnectorHelper.check_max_tlp(
-                    marking["definition"], self.max_tlp
-                )
-            ):
-                raise ValueError(
-                    "Do not send any data, TLP of the observable is greater than MAX TLP"
-                )
+        if not InternalEnrichmentConnector.is_entity_tlp_allowed(
+            [
+                marking["definition"]
+                for marking in observable.get("objectMarking") or []
+                if marking.get("definition_type") == "TLP"
+            ],
+            self.settings.connector.max_tlp,
+        ):
+            raise ValueError(
+                "Do not send any data, TLP of the observable is greater than MAX TLP"
+            )
         self.helper.log_info(observable)
         analysis = intelixlookup(
             self.token, observable_value, self.intelix_region_uri, observable_type
