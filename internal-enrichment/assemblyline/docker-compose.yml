@@ -1,9 +1,9 @@
 version: '3'
 services:
   connector-assemblyline:
-    image: opencti/connector-assemblyline:rolling
+    image: opencti/connector-assemblyline:latest
     environment:
-      - OPENCTI_URL=http://localhost:8080
+      - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
       #- CONNECTOR_ID=ChangeMe # Optional (default: 'c1d327f4-ce1e-4994-bc4c-3b2e6fd238ba')
       #- CONNECTOR_NAME=AssemblyLine # Optional (default: 'AssemblyLine')
