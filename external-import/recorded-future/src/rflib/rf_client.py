@@ -53,7 +53,7 @@ class RFSession(requests.Session):
             total=3,
             backoff_factor=2,
             status_forcelist=(429, 500, 502, 503, 504),
-            allowed_methods=None,
+            allowed_methods=None,  # every call is read-only, so POST is safe to replay
             raise_on_status=False,  # callers expect HTTPError from raise_for_status
             respect_retry_after_header=False,  # a long Retry-After would stall the thread
         )

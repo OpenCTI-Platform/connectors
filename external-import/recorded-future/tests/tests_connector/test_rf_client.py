@@ -1,6 +1,10 @@
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest.mock import MagicMock, patch
 
+import pytest
 import requests
+from requests.adapters import HTTPAdapter
 from rflib.rf_client import (
     ENTITY_MATCH_PATH,
     FUSION_TIMEOUT,
@@ -126,14 +130,32 @@ def test_session_applies_default_timeout_and_fusion_override():
         assert mock_request.call_args.kwargs["timeout"] == FUSION_TIMEOUT
 
 
-# Scenario: a persistent 5xx is retried, then surfaces as HTTPError for the callers
-def test_session_retries_5xx_then_raises_http_error():
+# Scenario: a persistent 503 is retried, then surfaces as HTTPError for the callers
+def test_session_retries_503_then_raises_http_error():
+    hits = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            hits.append(self.path)
+            self.send_response(503)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
     session = RFSession({})
     retry = session.get_adapter("https://api.recordedfuture.com").max_retries
+    session.mount("http://", HTTPAdapter(max_retries=retry.new(backoff_factor=0)))
 
-    assert 503 in retry.status_forcelist
-    assert retry.raise_on_status is False
-    assert retry.respect_retry_after_header is False
+    try:
+        with pytest.raises(requests.exceptions.HTTPError):
+            session.get(f"http://127.0.0.1:{server.server_port}/x").raise_for_status()
+    finally:
+        server.shutdown()
+
+    assert len(hits) == 4  # the first attempt and 3 retries
 
 
 # Scenario: the entitlement check goes through the session, so it has a timeout
