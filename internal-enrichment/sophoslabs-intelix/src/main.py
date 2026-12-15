@@ -1,11 +1,14 @@
 import base64
+import sys
 import traceback
 from typing import Dict
 
 import requests
 from connector import ConnectorSettings
+from connectors_sdk.settings.exceptions import ConfigValidationError
 from intelix import intelixlookup
 from pycti import OpenCTIConnectorHelper
+from pydantic import ValidationError
 
 
 class ConnectorStart:
@@ -90,6 +93,15 @@ if __name__ == "__main__":
         helper = OpenCTIConnectorHelper(config=settings.to_helper_config())
         connector = ConnectorStart(settings=settings, helper=helper)
         connector.start()
+    except ConfigValidationError as e:
+        # The chained pydantic error embeds the raw input (client secret, token):
+        # print only the field locations and messages.
+        print(f"{e}", file=sys.stderr)
+        if isinstance(e.__cause__, ValidationError):
+            for error in e.__cause__.errors(include_input=False, include_url=False):
+                location = ".".join(str(part) for part in error["loc"])
+                print(f"  {location}: {error['msg']}", file=sys.stderr)
+        exit(1)
     except Exception:
         traceback.print_exc()
         exit(1)
