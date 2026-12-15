@@ -50,7 +50,7 @@ For more information regarding these variables, please refer to [OpenCTI's docum
 
 > **Note:** `CONFIG_LIS_APIKEY_CTI` is deprecated. Use `LASTINFOSEC_API_KEY_CTI` instead.
 
-> **Note:** in `config.yml`, the proxy settings moved from `opencti.proxy_http` / `opencti.proxy_https` to `proxy.http` / `proxy.https`. The environment variables `PROXY_HTTP` and `PROXY_HTTPS` are unchanged.
+> **Note:** `opencti.proxy_http` / `opencti.proxy_https` in `config.yml` are deprecated. Use `proxy.http` / `proxy.https` instead; both are still accepted, and the new ones take precedence. The environment variables `PROXY_HTTP` and `PROXY_HTTPS` are unchanged.
 
 ---
 

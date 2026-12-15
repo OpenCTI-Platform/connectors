@@ -120,6 +120,58 @@ def test_settings_should_prefer_new_api_key_over_legacy_one():
     assert settings.lastinfosec.api_key_cti.get_secret_value() == "new-api-key"
 
 
+def test_settings_should_migrate_legacy_proxy():
+    settings_dict = {
+        "opencti": {
+            "url": "http://localhost:8080",
+            "token": "test-token",
+            "proxy_http": "http://legacy.local:3128",
+            "proxy_https": "http://legacy.local:3129",
+        },
+        "lastinfosec": {"api_key_cti": "test-api-key"},
+    }
+
+    with pytest.warns(UserWarning, match="opencti.proxy_http"):
+        settings = build_settings(settings_dict)
+
+    assert settings.proxy.http == "http://legacy.local:3128"
+    assert settings.proxy.https == "http://legacy.local:3129"
+
+
+def test_settings_should_use_new_proxy():
+    settings = build_settings(
+        {
+            **MINIMAL_VALID_SETTINGS_DICT,
+            "proxy": {
+                "http": "http://new.local:3128",
+                "https": "http://new.local:3129",
+            },
+        }
+    )
+
+    assert settings.proxy.http == "http://new.local:3128"
+    assert settings.proxy.https == "http://new.local:3129"
+
+
+def test_settings_should_prefer_new_proxy_over_legacy_one():
+    settings_dict = {
+        "opencti": {
+            "url": "http://localhost:8080",
+            "token": "test-token",
+            "proxy_http": "http://legacy.local:3128",
+            "proxy_https": "http://legacy.local:3129",
+        },
+        "lastinfosec": {"api_key_cti": "test-api-key"},
+        "proxy": {"http": "http://new.local:3128"},
+    }
+
+    with pytest.warns(UserWarning, match="Using only 'proxy.http'"):
+        settings = build_settings(settings_dict)
+
+    assert settings.proxy.http == "http://new.local:3128"
+    assert settings.proxy.https == "http://legacy.local:3129"
+
+
 @pytest.mark.parametrize(
     "settings_dict",
     [

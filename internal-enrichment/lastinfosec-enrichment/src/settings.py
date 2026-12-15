@@ -1,5 +1,7 @@
 """OpenCTI LastInfoSec Enrichment connector settings module."""
 
+from typing import Any
+
 from connectors_sdk import (
     BaseConfigModel,
     BaseInternalEnrichmentConnectorConfig,
@@ -7,7 +9,8 @@ from connectors_sdk import (
     DeprecatedField,
     ListFromString,
 )
-from pydantic import Field, SecretStr
+from connectors_sdk.settings.deprecations import migrate_deprecated_variable
+from pydantic import Field, SecretStr, model_validator
 
 
 class LastInfoSecEnrichmentConnectorConfig(BaseInternalEnrichmentConnectorConfig):
@@ -68,3 +71,17 @@ class ConnectorSettings(BaseInternalEnrichmentConnectorSettings):
     lastinfosec: LastInfoSecConfig = Field(default_factory=LastInfoSecConfig)
     proxy: ProxyConfig = Field(default_factory=ProxyConfig)
     config: LegacyConfig = Field(default_factory=LegacyConfig)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_legacy_proxy(cls, data: Any) -> Any:
+        """Migrate the legacy `opencti.proxy_http` / `opencti.proxy_https` to `proxy`."""
+        for name in ("http", "https"):
+            migrate_deprecated_variable(
+                data,
+                old_name=f"proxy_{name}",
+                new_name=name,
+                current_namespace="opencti",
+                new_namespace="proxy",
+            )
+        return data
