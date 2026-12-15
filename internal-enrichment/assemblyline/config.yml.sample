@@ -8,7 +8,7 @@ opencti:
 
 connector:
   #id: 'ChangeMe' # Optional (default: 'c1d327f4-ce1e-4994-bc4c-3b2e6fd238ba')
-  #name: 'AssemblyLine' # Optional (default: 'AssemblyLine')
+  name: 'AssemblyLine' # Optional (default: 'AssemblyLine')
   #scope: 'Artifact,StixFile' # Optional (default: ['Artifact', 'StixFile'])
   #auto: false # Optional (default: false), enable/disable auto-enrichment
   #log_level: 'error' # Optional (default: 'error')
