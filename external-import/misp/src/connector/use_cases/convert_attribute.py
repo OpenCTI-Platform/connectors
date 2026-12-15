@@ -748,10 +748,10 @@ class AttributeConverter:
                 case stix2.Tool():
                     tools.append(stix_object)
                 case stix2.Location():
-                    if stix_object["country"]:
+                    if stix_object.get("country"):
                         countries.append(stix_object)
                 case stix2.Identity():
-                    if stix_object["identity_class"] == "class":
+                    if stix_object.get("identity_class") == "class":
                         sectors.append(stix_object)
                 case stix2.AttackPattern():
                     attack_patterns.append(stix_object)
