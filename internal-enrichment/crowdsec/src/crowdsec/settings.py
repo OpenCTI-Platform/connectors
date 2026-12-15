@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """CrowdSec internal enrichment connector settings."""
 
-from typing import Literal
+import re
+from typing import Any, Literal
 
 from connectors_sdk import (
     BaseConfigModel,
@@ -10,7 +11,7 @@ from connectors_sdk import (
     DeprecatedField,
     ListFromString,
 )
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 
 
 class InternalEnrichmentConnectorConfig(BaseInternalEnrichmentConnectorConfig):
@@ -36,6 +37,12 @@ class InternalEnrichmentConnectorConfig(BaseInternalEnrichmentConnectorConfig):
 
 class CrowdSecConfig(BaseConfigModel):
     """Define the `crowdsec` section of the connector settings."""
+
+    @field_validator("key", "indicator_create_from", mode="before")
+    @classmethod
+    def _remove_quotes(cls, value: Any) -> Any:
+        """Drop literal quotes, as the legacy config did (quoted Compose values)."""
+        return re.sub(r"[\"']", "", value) if isinstance(value, str) else value
 
     key: SecretStr = Field(description="CrowdSec CTI API key.")
     api_version: Literal["v2"] = Field(

@@ -148,3 +148,25 @@ def test_settings_should_raise_when_invalid_input(settings_dict):
     with pytest.raises(ConfigValidationError) as err:
         build_settings(settings_dict)
     assert "Error validating configuration" in str(err)
+
+
+def test_settings_should_strip_quotes_from_key_and_indicator_create_from():
+    """Compose examples keep literal quotes in env values, they must be ignored."""
+    # Given / When
+    settings = build_settings(
+        {
+            "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+            "crowdsec": {
+                "key": "'test-api-key'",
+                "indicator_create_from": "'malicious,suspicious,known'",
+            },
+        }
+    )
+
+    # Then
+    assert settings.crowdsec.key.get_secret_value() == "test-api-key"
+    assert settings.crowdsec.indicator_create_from == [
+        "malicious",
+        "suspicious",
+        "known",
+    ]
