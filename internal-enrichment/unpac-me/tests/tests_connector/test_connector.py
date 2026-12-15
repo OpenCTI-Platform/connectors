@@ -80,3 +80,19 @@ def test_connector_max_tlp_is_honored():
     connector._process_observable = MagicMock(return_value="ok")
 
     assert connector._process_message(_message("TLP:RED")) == "ok"
+
+
+@pytest.mark.parametrize(
+    "tlps", [["TLP:RED", "TLP:GREEN"], ["TLP:GREEN", "TLP:RED"]], ids=str
+)
+def test_message_with_any_marking_above_max_tlp_is_rejected(tlps):
+    connector = _connector(unpac_me={"api_key": "key"})
+    connector._process_observable = MagicMock()
+    message = _message(None)
+    message["enrichment_entity"]["objectMarking"] = [
+        {"definition_type": "TLP", "definition": tlp} for tlp in tlps
+    ]
+
+    with pytest.raises(ValueError, match="MAX TLP"):
+        connector._process_message(message)
+    connector._process_observable.assert_not_called()
