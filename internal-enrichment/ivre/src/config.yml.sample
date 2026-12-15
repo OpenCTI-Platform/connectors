@@ -15,7 +15,7 @@ ivre:
   #db_url_data: 'maxmind:///usr/share/ivre/geoip' # Optional (default: DB_DATA of the IVRE configuration)
   #db_url_passive: 'mongodb://host/ivre' # Optional (default: DB_PASSIVE of the IVRE configuration)
   #db_url_scans: 'mongodb://host/ivre' # Optional (default: DB_NMAP of the IVRE configuration)
-  #use_data: true # Optional (default: true)
+  use_data: true # Optional (default: true)
   #use_passive: true # Optional (default: true)
   #use_passive_as: true # Optional (default: true)
   #use_passive_domain: true # Optional (default: true)
