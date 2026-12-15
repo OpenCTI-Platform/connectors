@@ -198,7 +198,10 @@ def check_proxied_destination(host: str, port: int) -> None:
 
 def proxy_scheme(url: str) -> str:
     """Return the scheme of a proxy URL; "host:port" is an HTTP proxy, as in urllib."""
-    return urllib.parse.urlsplit(_with_scheme(url)).scheme.lower()
+    try:
+        return urllib.parse.urlsplit(_with_scheme(url)).scheme.lower()
+    except ValueError:  # e.g. an unterminated IPv6 bracket: not a usable proxy
+        return ""
 
 
 def _with_scheme(url: str) -> str:

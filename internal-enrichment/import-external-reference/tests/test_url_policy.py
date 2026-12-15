@@ -298,6 +298,11 @@ def test_usable_proxies_keeps_every_socks_version(scheme):
     assert usable_proxies(proxies) == proxies
 
 
+def test_usable_proxies_drops_a_malformed_proxy_url():
+    """An unterminated IPv6 bracket is unusable, not a startup crash."""
+    assert usable_proxies({"http": "http://[::1:3128"}) == {}
+
+
 def test_usable_proxies_drops_proxy_schemes_it_cannot_speak():
     proxies = {"http": "ftp://proxy.corp:21", "https": "gopher://proxy.corp:70"}
 
