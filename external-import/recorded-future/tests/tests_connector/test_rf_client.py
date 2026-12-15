@@ -164,3 +164,85 @@ def test_check_vul_entitlement_uses_the_session():
 
     assert client.check_vul_entitlement() is True
     client.session.head.assert_called_once()
+
+
+# Scenario: Links API fails without an HTTP response (e.g. connection reset / timeout)
+def test_get_entities_links_handles_request_error_without_response():
+    client = _build_client()
+    client.session.post.side_effect = requests.ConnectionError("connection reset")
+
+    result = client.get_entities_links(["id-0", "id-1"])
+
+    assert result is None
+    client.helper.connector_logger.error.assert_called_once()
+    args = client.helper.connector_logger.error.call_args.args
+    assert LINKS_PATH in args[0]
+    assert args[1] == {}
+
+
+# Scenario: Links API returns a non-JSON HTTP error body (e.g. HTML 502 from proxy)
+def test_get_entities_links_handles_non_json_error_response():
+    client = _build_client()
+    bad_response = MagicMock()
+    bad_response.json.side_effect = ValueError("not json")
+    bad_response.text = "<html>502 Bad Gateway</html>"
+    client.session.post.side_effect = requests.HTTPError(
+        "502 Server Error", response=bad_response
+    )
+
+    result = client.get_entities_links(["id-0"])
+
+    assert result is None
+    client.helper.connector_logger.error.assert_called_once()
+    args = client.helper.connector_logger.error.call_args.args
+    assert args[1] == {"error_response": "<html>502 Bad Gateway</html>"}
+
+
+# Scenario: Links API returns a JSON error body without a "message" field
+def test_get_entities_links_handles_json_error_without_message_key():
+    client = _build_client()
+    err_response = MagicMock()
+    err_response.json.return_value = {"error": "upstream failure"}
+    client.session.post.side_effect = requests.HTTPError(
+        "500 Server Error", response=err_response
+    )
+
+    result = client.get_entities_links(["id-0"])
+
+    assert result is None
+    client.helper.connector_logger.error.assert_called_once()
+    args = client.helper.connector_logger.error.call_args.args
+    assert args[1] == {"error_response": "{'error': 'upstream failure'}"}
+
+
+# Scenario: one failing batch does not discard entities from successful batches
+def test_get_entities_links_preserves_other_batches_when_one_batch_fails():
+    client = _build_client()
+    entities_id = [f"id-{i}" for i in range(250)]
+    client.session.post.side_effect = [
+        _response([{"entity": {"id": "batch-0"}, "links": []}]),
+        requests.Timeout("read timed out"),
+        _response([{"entity": {"id": "batch-2"}, "links": []}]),
+    ]
+
+    result = client.get_entities_links(entities_id)
+
+    assert client.session.post.call_count == 3
+    assert result == [
+        {"entity": {"id": "batch-0"}, "links": []},
+        {"entity": {"id": "batch-2"}, "links": []},
+    ]
+    client.helper.connector_logger.error.assert_called_once()
+
+
+# Scenario: malformed 200 payload (missing or non-list "data") is logged and skipped safely
+def test_get_entities_links_handles_malformed_200_payload():
+    client = _build_client()
+    bad_ok = MagicMock()
+    bad_ok.json.return_value = {"data": None}
+    client.session.post.return_value = bad_ok
+
+    result = client.get_entities_links(["id-0"])
+
+    assert result is None
+    client.helper.connector_logger.error.assert_called_once()
