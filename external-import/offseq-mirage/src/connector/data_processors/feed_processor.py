@@ -78,18 +78,23 @@ class MirageFeedProcessor(BaseDataProcessor):
         for obj in bundle.get("objects", []):
             by_type[obj.get("type")].append(obj)
 
+        self.skipped = 0
         targets: dict[str, BaseIdentifiedObject] = {}
         links: dict[str, list[MirageRelationship]] = defaultdict(list)
         if self.settings.offseq_mirage.import_relationships:
             targets = self._targets(by_type)
             for raw in by_type["relationship"]:
-                rel = MirageRelationship.model_validate(raw)
+                try:
+                    rel = MirageRelationship.model_validate(raw)
+                except ValueError as err:
+                    self._skip(raw, err)
+                    continue
                 if rel.target_ref in targets:
                     links[rel.source_ref].append(rel)
 
         batch_size = self.settings.offseq_mirage.batch_size
         raw_indicators = by_type["indicator"]
-        imported = skipped = 0
+        imported = 0
         for start in range(0, len(raw_indicators), batch_size):
             objects: list[BaseIdentifiedObject] = [self.author, self.tlp_marking]
             used: dict[str, BaseIdentifiedObject] = {}
@@ -98,11 +103,7 @@ class MirageFeedProcessor(BaseDataProcessor):
                     source = MirageIndicator.model_validate(raw)
                     indicator = self._indicator(source)
                 except ValueError as err:
-                    self.logger.warning(
-                        "Skipping indicator",
-                        meta={"id": raw.get("id"), "error": str(err)},
-                    )
-                    skipped += 1
+                    self._skip(raw, err)
                     continue
                 objects.append(indicator)
                 imported += 1
@@ -124,8 +125,18 @@ class MirageFeedProcessor(BaseDataProcessor):
         self.state.last_bundle_id = bundle_id
         self.logger.info(
             "Mirage Feed imported",
-            meta={"bundle": bundle_id, "indicators": imported, "skipped": skipped},
+            meta={
+                "bundle": bundle_id,
+                "indicators": imported,
+                "skipped": self.skipped,
+            },
         )
+
+    def _skip(self, raw: dict[str, Any], err: ValueError) -> None:
+        self.logger.warning(
+            "Skipping feed object", meta={"id": raw.get("id"), "error": str(err)}
+        )
+        self.skipped += 1
 
     def _indicator(self, source: MirageIndicator) -> Indicator:
         prefix = source.pattern.removeprefix("[").split(":", 1)[0]
@@ -153,35 +164,41 @@ class MirageFeedProcessor(BaseDataProcessor):
         self, by_type: dict[str, list[dict]]
     ) -> dict[str, BaseIdentifiedObject]:
         targets: dict[str, BaseIdentifiedObject] = {}
-        for raw in by_type["attack-pattern"]:
-            ap = MirageAttackPattern.model_validate(raw)
-            mitre = next(
-                (r for r in ap.external_references if r.source_name == "mitre-attack"),
-                None,
-            )
-            targets[ap.id] = AttackPattern(
-                name=ap.name,
-                mitre_id=mitre.external_id if mitre else None,
-                external_references=(
-                    [
-                        ExternalReference(
-                            source_name="mitre-attack",
-                            external_id=mitre.external_id,
-                            url=mitre.url,
-                        )
-                    ]
-                    if mitre
-                    else None
-                ),
-                author=self.author,
-                markings=[self.tlp_marking],
-            )
-        for raw in by_type["vulnerability"]:
+        for raw in by_type["attack-pattern"] + by_type["vulnerability"]:
+            try:
+                targets[raw["id"]] = self._target(raw)
+            except ValueError as err:
+                self._skip(raw, err)
+        return targets
+
+    def _target(self, raw: dict[str, Any]) -> BaseIdentifiedObject:
+        if raw["type"] == "vulnerability":
             vuln = MirageVulnerability.model_validate(raw)
-            targets[vuln.id] = Vulnerability(
+            return Vulnerability(
                 name=vuln.name,
                 is_cisa_kev="cisa-kev" in vuln.labels or None,
                 author=self.author,
                 markings=[self.tlp_marking],
             )
-        return targets
+        ap = MirageAttackPattern.model_validate(raw)
+        mitre = next(
+            (r for r in ap.external_references if r.source_name == "mitre-attack"),
+            None,
+        )
+        return AttackPattern(
+            name=ap.name,
+            mitre_id=mitre.external_id if mitre else None,
+            external_references=(
+                [
+                    ExternalReference(
+                        source_name="mitre-attack",
+                        external_id=mitre.external_id,
+                        url=mitre.url,
+                    )
+                ]
+                if mitre
+                else None
+            ),
+            author=self.author,
+            markings=[self.tlp_marking],
+        )
