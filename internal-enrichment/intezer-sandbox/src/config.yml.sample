@@ -4,7 +4,7 @@ opencti:
 
 connector:
   #id: 'ChangeMe' # Optional (default: 'ed70b974-ca8e-48f9-8e4b-0af764296711'), a valid UUIDv4
-  #name: 'IntezerSandbox' # Optional (default: 'IntezerSandbox')
+  name: 'IntezerSandbox' # Optional (default: 'IntezerSandbox')
   #scope: 'Artifact' # Optional (default: ['Artifact'])
   #auto: false # Optional (default: false), enable/disable auto-enrichment of observables
   #log_level: 'error' # Optional (default: 'error')
