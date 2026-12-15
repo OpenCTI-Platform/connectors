@@ -221,3 +221,31 @@ def test_settings_are_internal_enrichment_settings():
 
     assert isinstance(settings, BaseInternalEnrichmentConnectorSettings)
     assert settings.connector.type == "INTERNAL_ENRICHMENT"
+
+
+def test_db_urls_are_secret():
+    """The IVRE database URLs may embed credentials: they must be secret."""
+    from pydantic import SecretStr
+
+    class FakeConnectorSettings(ConnectorSettings):
+        @classmethod
+        def _load_config_dict(cls, _, handler) -> dict[str, Any]:
+            return handler(
+                {
+                    "opencti": {"url": "http://localhost:8080", "token": "t"},
+                    "connector": {},
+                    "ivre": {"db_url": "http://user:password@host/cgi"},
+                }
+            )
+
+    settings = FakeConnectorSettings()
+
+    assert isinstance(settings.ivre.db_url, SecretStr)
+    assert settings.ivre.db_url.get_secret_value() == "http://user:password@host/cgi"
+    assert "password" not in repr(settings.ivre)
+    assert settings.ivre.db_url_scans is None
+    props = type(settings.ivre).model_json_schema()["properties"]
+    for key in ("db_url", "db_url_data", "db_url_passive", "db_url_scans"):
+        assert {"format": "password", "type": "string", "writeOnly": True} in props[
+            key
+        ]["anyOf"]

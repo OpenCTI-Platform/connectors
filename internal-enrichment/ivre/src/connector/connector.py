@@ -57,14 +57,18 @@ class IvreConnector:
 
         # Database URLs not set in the connector settings fall back to the
         # ones of the IVRE configuration (e.g. /etc/ivre.conf), if any.
+        # The URLs may embed credentials and are SecretStr: unwrap them here.
+        def secret(value):
+            return value.get_secret_value() if value else None
+
         self.dbase = MetaDB(
-            ivre_settings.db_url or getattr(ivre_config, "DB", None),
+            secret(ivre_settings.db_url) or getattr(ivre_config, "DB", None),
             urls={
                 attr: url
                 for attr, url in (
                     (
                         attr,
-                        getattr(ivre_settings, f"db_url_{name}")
+                        secret(getattr(ivre_settings, f"db_url_{name}"))
                         or getattr(ivre_config, f"DB_{attr.upper()}", None),
                     )
                     for name, attr in DATABASES

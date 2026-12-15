@@ -5,7 +5,7 @@ from connectors_sdk import (
     DeprecatedField,
     ListFromString,
 )
-from pydantic import Field
+from pydantic import Field, SecretStr
 
 
 class InternalEnrichmentConnectorConfig(BaseInternalEnrichmentConnectorConfig):
@@ -43,28 +43,28 @@ class IvreConfig(BaseConfigModel):
     Define parameters and/or defaults for the configuration specific to the `IvreConnector`.
     """
 
-    db_url: str | None = Field(
+    db_url: SecretStr | None = Field(
         description=(
             "IVRE database URL (e.g. 'mongodb://host/ivre' or 'http://user:password@host/cgi'). "
             "Defaults to the DB setting of the IVRE configuration, if any."
         ),
         default=None,
     )
-    db_url_data: str | None = Field(
+    db_url_data: SecretStr | None = Field(
         description=(
             "IVRE data (MaxMind) database URL (e.g. 'maxmind:///usr/share/ivre/geoip'). "
             "Defaults to the DB_DATA setting of the IVRE configuration, if any."
         ),
         default=None,
     )
-    db_url_passive: str | None = Field(
+    db_url_passive: SecretStr | None = Field(
         description=(
             "IVRE passive database URL. "
             "Defaults to the DB_PASSIVE setting of the IVRE configuration, if any."
         ),
         default=None,
     )
-    db_url_scans: str | None = Field(
+    db_url_scans: SecretStr | None = Field(
         description=(
             "IVRE scans (Nmap) database URL. "
             "Defaults to the DB_NMAP setting of the IVRE configuration, if any."

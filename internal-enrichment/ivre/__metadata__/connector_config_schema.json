@@ -74,22 +74,30 @@
     "IVRE_DB_URL": {
       "default": null,
       "description": "IVRE database URL (e.g. 'mongodb://host/ivre' or 'http://user:password@host/cgi'). Defaults to the DB setting of the IVRE configuration, if any.",
-      "type": "string"
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
     },
     "IVRE_DB_URL_DATA": {
       "default": null,
       "description": "IVRE data (MaxMind) database URL (e.g. 'maxmind:///usr/share/ivre/geoip'). Defaults to the DB_DATA setting of the IVRE configuration, if any.",
-      "type": "string"
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
     },
     "IVRE_DB_URL_PASSIVE": {
       "default": null,
       "description": "IVRE passive database URL. Defaults to the DB_PASSIVE setting of the IVRE configuration, if any.",
-      "type": "string"
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
     },
     "IVRE_DB_URL_SCANS": {
       "default": null,
       "description": "IVRE scans (Nmap) database URL. Defaults to the DB_NMAP setting of the IVRE configuration, if any.",
-      "type": "string"
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
     },
     "IVRE_USE_DATA": {
       "default": true,

@@ -48,7 +48,7 @@ This connector enriches network observables using data from your IVRE instance, 
 
 Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-Only `OPENCTI_URL`, `OPENCTI_TOKEN` and `CONNECTOR_ID` are mandatory; every other option has a default (see `docker-compose.yml` and `src/config.yml.sample`).
+Only `OPENCTI_URL` and `OPENCTI_TOKEN` are mandatory; every other option has a default (see `docker-compose.yml` and `src/config.yml.sample`).
 
 _The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
 For more information regarding these variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._

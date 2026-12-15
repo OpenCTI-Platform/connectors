@@ -14,10 +14,10 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | CONNECTOR_TYPE | `const` |  | `INTERNAL_ENRICHMENT` |  | `"INTERNAL_ENRICHMENT"` |  |
 | CONNECTOR_AUTO | `boolean` |  | boolean |  | `false` | Whether the connector should run automatically when an entity is created or updated. |
 | CONNECTOR_MAX_TLP | `string` |  | `clear` `white` `green` `amber` `amber+strict` `red` |  | `"amber"` | The highest TLP of the entities the connector is allowed to enrich. Entities marked with a higher TLP are skipped and never sent to the external source. |
-| IVRE_DB_URL | `string` |  | string |  | `null` | IVRE database URL (e.g. 'mongodb://host/ivre' or 'http://user:password@host/cgi'). Defaults to the DB setting of the IVRE configuration, if any. |
-| IVRE_DB_URL_DATA | `string` |  | string |  | `null` | IVRE data (MaxMind) database URL (e.g. 'maxmind:///usr/share/ivre/geoip'). Defaults to the DB_DATA setting of the IVRE configuration, if any. |
-| IVRE_DB_URL_PASSIVE | `string` |  | string |  | `null` | IVRE passive database URL. Defaults to the DB_PASSIVE setting of the IVRE configuration, if any. |
-| IVRE_DB_URL_SCANS | `string` |  | string |  | `null` | IVRE scans (Nmap) database URL. Defaults to the DB_NMAP setting of the IVRE configuration, if any. |
+| IVRE_DB_URL | `string` |  | Format: [`password`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) |  | `null` | IVRE database URL (e.g. 'mongodb://host/ivre' or 'http://user:password@host/cgi'). Defaults to the DB setting of the IVRE configuration, if any. |
+| IVRE_DB_URL_DATA | `string` |  | Format: [`password`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) |  | `null` | IVRE data (MaxMind) database URL (e.g. 'maxmind:///usr/share/ivre/geoip'). Defaults to the DB_DATA setting of the IVRE configuration, if any. |
+| IVRE_DB_URL_PASSIVE | `string` |  | Format: [`password`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) |  | `null` | IVRE passive database URL. Defaults to the DB_PASSIVE setting of the IVRE configuration, if any. |
+| IVRE_DB_URL_SCANS | `string` |  | Format: [`password`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) |  | `null` | IVRE scans (Nmap) database URL. Defaults to the DB_NMAP setting of the IVRE configuration, if any. |
 | IVRE_USE_DATA | `boolean` |  | boolean |  | `true` | Enrich observables with the IVRE data (MaxMind) database. |
 | IVRE_USE_PASSIVE | `boolean` |  | boolean |  | `true` | Enrich observables with the IVRE passive database. |
 | IVRE_USE_PASSIVE_AS | `boolean` |  | boolean |  | `true` | Use the IVRE passive database to enrich Autonomous-System observables. |
