@@ -16,6 +16,11 @@ importable)::
 
     python generate.py <connector_dir> --out <output_dir>
 
+Reads from the connector's `pyproject.toml`: the `opencti.connector` entry point
+(checked against the manifest slug) and, optionally,
+`[tool.opencti-connector.docker] build-dependencies / runtime-dependencies`
+(apk packages; build ones are removed after the install).
+
 Nothing is written inside the connector directory.
 """
 
@@ -23,6 +28,7 @@ import argparse
 import enum
 import json
 import sys
+import tomllib
 import typing
 from datetime import timedelta
 from pathlib import Path
@@ -32,8 +38,8 @@ from pydantic_core import PydanticUndefined
 
 PLACEHOLDER = "ChangeMe"
 FIXED_PLACEHOLDERS = {"OPENCTI_URL": "http://localhost"}
-# Same set as templates/<type>/Dockerfile.
-DEFAULT_SYSTEM_DEPENDENCIES = [
+# Same set as templates/<type>/Dockerfile. Installed to build the connector, then removed.
+DEFAULT_BUILD_DEPENDENCIES = [
     "git",
     "build-base",
     "libffi-dev",
@@ -223,6 +229,17 @@ def generate_compose(slug: str, connector_type: str, settings: list[Setting]) ->
 
 
 def generate_config_sample(settings: list[Setting]) -> str:
+    """The config.yml sample.
+
+    A section with only optional settings would be written as an empty (null)
+    section, which is not a valid configuration. Its first setting is therefore
+    left uncommented.
+    """
+    first_of_section = {}
+    for setting in settings:
+        first_of_section.setdefault(setting.section, setting)
+    has_required = {s.section for s in settings if s.required}
+
     lines: list[str] = []
     current_section = None
     for setting in settings:
@@ -237,15 +254,24 @@ def generate_config_sample(settings: list[Setting]) -> str:
             lines.append(
                 f"  {setting.name}: {yaml_scalar(placeholder_for(setting), '')}"
             )
-        else:
-            raw = render_value(setting.shown)
-            value = yaml_scalar(raw, setting.shown) if raw is not None else "null"
-            lines.append(f"  # {setting.name}: {value}{suffix}")
+            continue
+        raw = render_value(setting.shown)
+        value = yaml_scalar(raw, setting.shown) if raw is not None else "null"
+        keep_active = (
+            setting.section not in has_required
+            and first_of_section[setting.section] is setting
+        )
+        prefix = "  " if keep_active else "  # "
+        lines.append(f"{prefix}{setting.name}: {value}{suffix}")
     return "\n".join(lines) + "\n"
 
 
-def generate_dockerfile(slug: str, system_dependencies: list[str]) -> str:
-    dependencies = " ".join(system_dependencies)
+def generate_dockerfile(
+    slug: str, build_dependencies: list[str], runtime_dependencies: list[str]
+) -> str:
+    """Dockerfile: build dependencies are removed after the install, runtime ones kept."""
+    installed = " ".join(build_dependencies + runtime_dependencies)
+    removed = " ".join(build_dependencies)
     return f"""ARG PYTHON_VERSION=3.12
 FROM python:${{PYTHON_VERSION}}-alpine AS base
 
@@ -259,7 +285,7 @@ ENV PYTHONUNBUFFERED=1
 # Install Python modules
 # hadolint ignore=DL3003
 RUN apk update && apk upgrade && \\
-    apk --no-cache add {dependencies}
+    apk --no-cache add {installed}
 
 # Copy the connector (pyproject.toml declares README.md as its readme)
 COPY pyproject.toml README.md /opt/opencti-connector-{slug}/
@@ -268,7 +294,7 @@ WORKDIR /opt/opencti-connector-{slug}
 
 # Install the connector, then drop the build inputs and build dependencies
 RUN pip3 install --no-cache-dir . && \\
-    apk del {dependencies} && \\
+    apk del {removed} && \\
     rm -rf src pyproject.toml README.md build
 
 # The connector is found through its `opencti.connector` entry point
@@ -280,7 +306,7 @@ ENTRYPOINT ["python", "-m", "connectors_sdk", "{slug}"]
 # Manifest consistency
 # --------------------------------------------------------------------------
 def check_manifest(
-    manifest: dict, settings: list[Setting], connector_type: str
+    manifest: dict, settings: list[Setting], connector_type: str, pyproject: dict
 ) -> list[str]:
     """Derivable manifest fields that disagree with the connector."""
     slug = manifest["slug"]
@@ -293,6 +319,12 @@ def check_manifest(
         for key, value in expected.items()
         if manifest.get(key) != value
     ]
+    entry_points = pyproject.get("project", {}).get("entry-points", {})
+    declared = entry_points.get("opencti.connector", {})
+    if slug not in declared:
+        problems.append(
+            f"pyproject.toml has no 'opencti.connector' entry point named {slug!r}"
+        )
     name = next((s.default for s in settings if s.env == "CONNECTOR_NAME"), None)
     if name != manifest["title"]:
         problems.append(
@@ -315,11 +347,6 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("connector_dir", type=Path)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument(
-        "--system-dependency",
-        action="append",
-        help="apk package for the Dockerfile (default: the template set)",
-    )
     args = parser.parse_args()
 
     connector_dir = args.connector_dir.resolve()
@@ -328,6 +355,10 @@ def main() -> int:
     )
     slug = manifest["slug"]
     connector_type = manifest["container_type"]
+    pyproject = tomllib.loads((connector_dir / "pyproject.toml").read_text())
+    docker = pyproject.get("tool", {}).get("opencti-connector", {}).get("docker", {})
+    build_dependencies = docker.get("build-dependencies", DEFAULT_BUILD_DEPENDENCIES)
+    runtime_dependencies = docker.get("runtime-dependencies", [])
 
     sys.path.insert(0, str(connector_dir / "src"))
     from connector import ConnectorSettings  # noqa: PLC0415
@@ -340,10 +371,10 @@ def main() -> int:
     )
     (args.out / "config.yml.sample").write_text(generate_config_sample(settings))
     (args.out / "Dockerfile").write_text(
-        generate_dockerfile(slug, args.system_dependency or DEFAULT_SYSTEM_DEPENDENCIES)
+        generate_dockerfile(slug, build_dependencies, runtime_dependencies)
     )
 
-    problems = check_manifest(manifest, settings, connector_type)
+    problems = check_manifest(manifest, settings, connector_type, pyproject)
     for problem in problems:
         print(f"MANIFEST: {problem}")
     print(
