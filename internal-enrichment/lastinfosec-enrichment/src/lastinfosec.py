@@ -6,6 +6,7 @@ import time
 from typing import Dict
 
 import requests
+from connectors_sdk import InternalEnrichmentConnector
 from pycti import OpenCTIConnectorHelper
 from settings import ConnectorSettings
 
@@ -43,12 +44,14 @@ class LastInfoSecEnrichment:
         value = observable["observable_value"]
 
         # Skip the entities marked with a TLP higher than the allowed one
-        tlp = "TLP:CLEAR"
-        for marking_definition in observable.get("objectMarking", []):
-            if marking_definition["definition_type"] == "TLP":
-                tlp = marking_definition["definition"]
-        max_tlp = f"TLP:{self.config.connector.max_tlp.value.upper()}"
-        if not OpenCTIConnectorHelper.check_max_tlp(tlp, max_tlp):
+        tlps = [
+            marking_definition["definition"]
+            for marking_definition in observable.get("objectMarking", [])
+            if marking_definition["definition_type"] == "TLP"
+        ]
+        if not InternalEnrichmentConnector.is_entity_tlp_allowed(
+            tlps, self.config.connector.max_tlp
+        ):
             return "Do not send any data, TLP of the observable is greater than MAX TLP"
 
         proxy_dic = {}
