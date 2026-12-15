@@ -2,7 +2,7 @@
 
 Throwaway prototype for the TDR *Minimal connector declaration and generated
 boilerplate*. It imports a connector's real `ConnectorSettings` and renders
-`docker-compose.yml`, `config.yml.sample` and `Dockerfile` into an output
+`docker-compose.yml`, `config.yml.sample`, `Dockerfile` and `.dockerignore` into an output
 directory. It never writes inside the connector.
 
 ```bash

@@ -7,6 +7,7 @@ single source of truth for names, defaults and descriptions) and renders:
 - `docker-compose.yml`
 - `config.yml.sample`
 - `Dockerfile`
+- `.dockerignore`
 
 It also checks that the manifest fields derivable from the connector agree
 with what is committed.
@@ -266,6 +267,26 @@ def generate_config_sample(settings: list[Setting]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def generate_dockerignore() -> str:
+    """Files left out of the image build context, generated with the Dockerfile."""
+    return (
+        "\n".join(
+            [
+                "**/logs",
+                "**/*.gql",
+                "**/venv",
+                "**/.venv",
+                "**/__pycache__/",
+                "**/*.egg-info/",
+                "**/config.yml",
+                "**/__metadata__",
+                "**/__docs__",
+            ]
+        )
+        + "\n"
+    )
+
+
 def generate_dockerfile(
     slug: str, build_dependencies: list[str], runtime_dependencies: list[str]
 ) -> str:
@@ -374,11 +395,13 @@ def main() -> int:
         generate_dockerfile(slug, build_dependencies, runtime_dependencies)
     )
 
+    (args.out / ".dockerignore").write_text(generate_dockerignore())
+
     problems = check_manifest(manifest, settings, connector_type, pyproject)
     for problem in problems:
         print(f"MANIFEST: {problem}")
     print(
-        f"generated 3 files in {args.out}; {len(problems)} manifest inconsistency(ies)"
+        f"generated 4 files in {args.out}; {len(problems)} manifest inconsistency(ies)"
     )
     return 0
 
