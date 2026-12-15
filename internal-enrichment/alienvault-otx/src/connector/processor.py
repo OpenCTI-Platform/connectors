@@ -3,7 +3,6 @@ from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote
 
-from connector.observable_note import ObservableNote
 from connector.pulse_report import PulseReport
 from connector.settings import ConnectorSettings
 from connector.summary_note import NOTE_TITLE, render_summary
@@ -16,11 +15,12 @@ from connectors_sdk.models import (
     DomainName,
     ExternalReference,
     IPV4Address,
+    Note,
     OrganizationAuthor,
     Relationship,
     TLPMarking,
 )
-from connectors_sdk.models.enums import RelationshipType
+from connectors_sdk.models.enums import RelationshipType, TLPLevel
 from otx_client import OtxClient, OtxGeneral, OtxPulse
 
 OTX_INDICATOR_PAGE_URL = "https://otx.alienvault.com/indicator/{path}/{value}"
@@ -47,6 +47,15 @@ OTX_PAGE_PATHS = {
     "url": "url",
 }
 
+# The TLP levels from the least to the most restrictive. TLP:WHITE is TLP:CLEAR.
+TLP_ORDER = (
+    TLPLevel.CLEAR,
+    TLPLevel.GREEN,
+    TLPLevel.AMBER,
+    TLPLevel.AMBER_STRICT,
+    TLPLevel.RED,
+)
+
 
 @dataclass(frozen=True)
 class OtxLookup:
@@ -54,15 +63,13 @@ class OtxLookup:
 
     Attributes:
         section: OTX API section that answered (`IPv4`, `domain`, `hostname` or `url`).
-        page_path: Path of the indicator page on the OTX website of the section that
-            answered (`ip`, `domain`, `hostname` or `url`).
+            The path of the indicator page on the OTX website follows from it.
         general: The `general` section that answered.
         fetched_at: When OTX answered (UTC). The age of the pulses is measured from
             it, so that `transform()` never reads the clock.
     """
 
     section: str
-    page_path: str
     general: OtxGeneral
     fetched_at: datetime
 
@@ -100,8 +107,8 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         returned nothing (HTTP 400 or 404).
 
         Returns:
-            The `general` section, with the OTX section and the page it belongs to
-            and the time of the answer, `None` when OTX has no such indicator or
+            The `general` section, with the OTX section that answered and the time
+            of the answer, `None` when OTX has no such indicator or
             rejects its value. `OtxClient` raises `DataRetrievalError` on any other
             failure, the fallback call included.
         """
@@ -123,14 +130,9 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             hostname_general = self.client.get_general("hostname", value)
             if hostname_general is not None:
                 return OtxLookup(
-                    "hostname",
-                    OTX_PAGE_PATHS["hostname"],
-                    hostname_general,
-                    datetime.now(timezone.utc),
+                    "hostname", hostname_general, datetime.now(timezone.utc)
                 )
-        return OtxLookup(
-            section, OTX_PAGE_PATHS[section], general, datetime.now(timezone.utc)
-        )
+        return OtxLookup(section, general, datetime.now(timezone.utc))
 
     def transform(
         self, data: OtxLookup | None, message: EnrichmentMessage
@@ -142,8 +144,9 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         no network call is made here, and the clock is not read.
 
         Returns:
-            The author, the marking, the observable rebuilt with an OTX external
-            reference and the summary note attached to it, followed for an IPv4
+            The author, the TLP:CLEAR marking, the observable rebuilt with an OTX
+            external reference and the summary note attached to it, then the marking
+            of the note when it is not TLP:CLEAR, followed for an IPv4
             address by its locations and `located-at` relationships. Then come the
             countries targeted by the recent pulses (the one of the geolocation is not
             repeated), and either the `related-to` relationships from the observable
@@ -164,20 +167,21 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
                 ExternalReference(
                     source_name="AlienVault OTX",
                     url=OTX_INDICATOR_PAGE_URL.format(
-                        path=data.page_path, value=quote(value, safe="")
+                        path=OTX_PAGE_PATHS[data.section], value=quote(value, safe="")
                     ),
                 )
             ],
         )
-        # `created` is never set: the id of the note is built from its abstract, its
-        # content and the id of the observable, so the same OTX data on the same
+        note_marking = self._note_marking(data, message)
+        # `created` is never set: the id of the note is built from its abstract and its
+        # content, which names the indicator, so the same OTX data on the same
         # observable gives the same note, and two observables never share one
-        note = ObservableNote(
+        note = Note(
             abstract=NOTE_TITLE,
-            content=render_summary(data.section, data.general),
+            content=render_summary(data.section, data.general, indicator=value),
             objects=[observable],
             author=self.author,
-            markings=[self.tlp_marking],
+            markings=[note_marking],
         )
         locations: list[Any] = []
         if data.section == "IPv4":
@@ -191,9 +195,16 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             recent_pulses,
             [obj for obj in locations if isinstance(obj, Country)],
         )
+        # The note is marked like the most restrictive of the observable and the
+        # pulses: its marking is sent too when it is not the TLP:CLEAR one
+        note_markings = [] if note_marking is self.tlp_marking else [note_marking]
         targeted: list[Any]
         if as_reports:
-            targeted = self._pulse_reports(observable, pulse_countries)
+            targeted = self._pulse_reports(
+                observable,
+                pulse_countries,
+                {marking.id for marking in [self.tlp_marking, *note_markings]},
+            )
         else:
             # Every targeted country, the geolocated one included, once
             countries = {
@@ -209,6 +220,7 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             self.tlp_marking,
             observable,
             note,
+            *note_markings,
             *locations,
             *new_countries,
             *targeted,
@@ -310,11 +322,13 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         self,
         observable: BaseIdentifiedEntity,
         pulse_countries: list[tuple[OtxPulse, list[Country]]],
+        sent_marking_ids: set[str],
     ) -> list[Any]:
         """Build one report per pulse, with the authors and markings they need.
 
         The pulses are already filtered by `_reportable_pulses`: each has a name and a
-        creation date.
+        creation date. A marking whose id is in `sent_marking_ids` is already in the
+        result and is not added again.
 
         Returns:
             The authors and the markings of the reports that are not already in the
@@ -331,7 +345,7 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             marking = self._pulse_marking(pulse)
             if author is not self.author:
                 authors.setdefault(author.id, author)
-            if marking is not self.tlp_marking:
+            if marking.id not in sent_marking_ids:
                 markings.setdefault(marking.id, marking)
             reports.append(
                 PulseReport(
@@ -400,3 +414,34 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         if country and city:
             relationships.append(self._relationship(city, country))
         return [*locations, *relationships]
+
+    def _note_marking(self, data: OtxLookup, message: EnrichmentMessage) -> TLPMarking:
+        """Return the most restrictive TLP of the observable and of the pulses.
+
+        The note names the observable and merges data from every pulse, so it is never
+        marked less restrictively than any of them. A missing or unknown TLP (a custom
+        marking, a pulse without TLP) counts as TLP:CLEAR.
+
+        Returns:
+            The TLP:CLEAR marking of the connector when nothing is more restrictive,
+            a TLP marking of the most restrictive level otherwise.
+        """
+        tlps = [
+            *message.enrichment_entity.tlp_levels,
+            *(pulse.tlp for pulse in data.general.pulse_info.pulses if pulse.tlp),
+        ]
+        rank = max((self._tlp_rank(tlp) for tlp in tlps), default=0)
+        if rank == 0:
+            return self.tlp_marking
+        return TLPMarking(level=TLP_ORDER[rank])
+
+    @staticmethod
+    def _tlp_rank(tlp: str) -> int:
+        """Return the position of a TLP in `TLP_ORDER`, 0 for TLP:CLEAR or unknown."""
+        try:
+            level = TLPLevel(tlp)
+        except ValueError:
+            return 0
+        if level == TLPLevel.WHITE:
+            return 0
+        return TLP_ORDER.index(level)

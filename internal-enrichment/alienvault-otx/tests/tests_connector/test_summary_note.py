@@ -355,14 +355,33 @@ def test_country_names_with_a_comma_are_never_rendered_or_split():
         ("url", "general_url_known.json", "http://malicious.example/payload.bin"),
     ],
 )
-def test_the_indicator_value_is_not_in_the_content(section, fixture, indicator):
-    general = load_general(fixture)
+def test_the_indicator_is_the_first_line_of_the_general_section(
+    section, fixture, indicator
+):
+    summary = render_summary(section, load_general(fixture), indicator=indicator)
+
+    assert summary.startswith(
+        f"## General\n\n- **Indicator**: {indicator}\n- **Type**: {section}"
+    )
+
+
+def test_the_indicator_is_escaped():
+    summary = render_summary("url", make_general(), indicator="http://a.example/<x>_y")
+
+    assert summary == (
+        "## General\n\n- **Indicator**: http://a.example/\\<x\\>\\_y\n"
+        "- **Type**: url"
+    )
+
+
+def test_the_indicator_is_left_out_when_not_given():
+    general = load_general("general_ipv4_known.json")
     assert general.indicator is not None
 
-    summary = render_summary(section, general)
+    summary = render_summary("IPv4", general)
 
+    assert "Indicator" not in summary
     assert general.indicator not in summary
-    assert indicator not in summary
 
 
 def test_fields_escape_markdown_and_skip_blank_values():
