@@ -13531,7 +13531,7 @@
           },
           "RECORDED_FUTURE_INITIAL_LOOKBACK": {
             "default": 240,
-            "description": "Initial lookback period in hours when first running the connector.",
+            "description": "Initial lookback period in hours when first running the connector (alerts and analyst notes).",
             "exclusiveMinimum": 0,
             "type": "integer"
           },
@@ -13561,7 +13561,8 @@
           },
           "RECORDED_FUTURE_LAST_PUBLISHED_NOTES": {
             "default": 24,
-            "description": "Time window in hours for fetching recently published analyst notes.",
+            "deprecated": true,
+            "description": "Deprecated, ignored: analyst notes are now fetched from the most recent published date already imported.",
             "exclusiveMinimum": 0,
             "type": "integer"
           },
@@ -44105,7 +44106,7 @@
       "subscription_link": "https://www.misp-project.org/",
       "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/stream/misp-intel",
       "manager_supported": true,
-      "error_observability": false,
+      "error_observability": true,
       "container_version": "rolling",
       "container_image": "opencti/connector-misp-intel",
       "container_type": "STREAM",
