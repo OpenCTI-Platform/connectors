@@ -6,7 +6,6 @@ including comprehensive STIX 2.1 to MISP conversion with full support
 for all OpenCTI entity types, observables, indicators, and sightings.
 """
 
-import traceback
 from typing import Dict, Optional
 
 from .stix_to_misp_converter import STIXtoMISPConverter
@@ -83,56 +82,53 @@ def convert_stix_bundle_to_misp_event(
     :param helper: OpenCTI connector helper instance
     :param config: Connector configuration
     :param custom_uuid: Optional custom UUID to use for the MISP event
-    :return: MISP event data dictionary ready for PyMISP or None
+    :return: MISP event data dictionary ready for PyMISP, or None when the bundle
+        has no objects or the conversion returns no data. Conversion errors are
+        raised to the caller.
     """
-    try:
-        # Validate bundle
-        if not stix_bundle or "objects" not in stix_bundle:
-            helper.connector_logger.error("Invalid STIX bundle: missing objects")
-            return None
+    # Validate bundle
+    if not stix_bundle or "objects" not in stix_bundle:
+        helper.connector_logger.error("Invalid STIX bundle: missing objects")
+        return None
 
-        # Find the main container object for logging
-        container = None
-        for obj in stix_bundle.get("objects", []):
-            if is_supported_container_type(obj):
-                container = obj
-                break
+    # Find the main container object for logging
+    container = None
+    for obj in stix_bundle.get("objects", []):
+        if is_supported_container_type(obj):
+            container = obj
+            break
 
-        if container:
-            container_type = get_container_type(container)
-            helper.connector_logger.info(
-                f"Converting {container_type} to MISP event",
-                {"container_name": container.get("name", "Unknown")},
-            )
-        else:
-            helper.connector_logger.warning(
-                "No supported container found in STIX bundle, attempting conversion anyway"
-            )
-
-        # Use our custom converter
-        converter = STIXtoMISPConverter(helper, config)
-        event_data = converter.convert_bundle_to_event(stix_bundle, custom_uuid)
-
-        if event_data:
-            helper.connector_logger.info(
-                "Successfully converted STIX bundle to MISP event",
-                {
-                    "event_uuid": event_data.get("uuid", "N/A"),
-                    "attributes_count": len(event_data.get("Attribute", [])),
-                    "objects_count": len(event_data.get("Object", [])),
-                    "tags_count": len(event_data.get("Tag", [])),
-                },
-            )
-            return event_data
-        else:
-            helper.connector_logger.error("Conversion returned no data")
-            return None
-
-    except Exception as e:
-        helper.connector_logger.error(
-            f"Error converting STIX bundle to MISP: {str(e)}",
-            {"trace": traceback.format_exc()},
+    if container:
+        container_type = get_container_type(container)
+        helper.connector_logger.info(
+            "Converting container to MISP event",
+            {
+                "container_type": container_type,
+                "container_name": container.get("name", "Unknown"),
+            },
         )
+    else:
+        helper.connector_logger.warning(
+            "No supported container found in STIX bundle, attempting conversion anyway"
+        )
+
+    # Use our custom converter
+    converter = STIXtoMISPConverter(helper, config)
+    event_data = converter.convert_bundle_to_event(stix_bundle, custom_uuid)
+
+    if event_data:
+        helper.connector_logger.info(
+            "Successfully converted STIX bundle to MISP event",
+            {
+                "event_uuid": event_data.get("uuid", "N/A"),
+                "attributes_count": len(event_data.get("Attribute", [])),
+                "objects_count": len(event_data.get("Object", [])),
+                "tags_count": len(event_data.get("Tag", [])),
+            },
+        )
+        return event_data
+    else:
+        helper.connector_logger.error("Conversion returned no data")
         return None
 
 
