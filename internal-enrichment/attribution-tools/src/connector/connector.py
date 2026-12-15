@@ -18,6 +18,7 @@ from attribution_tools.attribution_model import AttributionToolsModel
 from attribution_tools.train_attribution_model import TrainingAttributionToolsModel
 from connector.dataexport import DataExport
 from connector.settings import ConnectorSettings
+from connectors_sdk import InternalEnrichmentConnector
 from cron_converter import Cron
 from pycti import OpenCTIApiClient, OpenCTIConnectorHelper, StixCoreRelationship
 from stix2 import Bundle, Note, Relationship
@@ -57,8 +58,6 @@ class AttributionToolsConnector:
         )
         ## Stix ID of relation creator organization (WithSecure)
         self.identity_id = self.config.attributiontools.creator_org_identity_id
-        ## Highest TLP of the incidents the connector is allowed to process
-        self.max_tlp = f"TLP:{self.config.connector.max_tlp.value.upper()}"
 
         self.client = OpenCTIApiClient(
             url=self.helper.get_opencti_url(), token=self.helper.get_opencti_token()
@@ -70,12 +69,15 @@ class AttributionToolsConnector:
 
     def _process_message(self, data: Dict):
         enrichment_entity = data["enrichment_entity"]
-        # Refuse to process an incident marked with a TLP above CONNECTOR_MAX_TLP
-        tlp = "TLP:CLEAR"
-        for marking_definition in enrichment_entity.get("objectMarking", []):
-            if marking_definition["definition_type"] == "TLP":
-                tlp = marking_definition["definition"]
-        if not OpenCTIConnectorHelper.check_max_tlp(tlp, self.max_tlp):
+        # Refuse to process an incident with any TLP marking above CONNECTOR_MAX_TLP
+        tlp_levels = [
+            marking_definition["definition"]
+            for marking_definition in enrichment_entity.get("objectMarking", [])
+            if marking_definition["definition_type"] == "TLP"
+        ]
+        if not InternalEnrichmentConnector.is_entity_tlp_allowed(
+            tlp_levels, self.config.connector.max_tlp
+        ):
             raise ValueError(
                 "Do not send any data, TLP of the incident is greater than MAX TLP"
             )
