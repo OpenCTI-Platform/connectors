@@ -6,6 +6,9 @@ import requests
 from .rf_client import is_permanent_error
 from .rf_to_stix2 import StixNote
 
+# Notes indexed by Recorded Future after their published date are re-read within this window
+CHECKPOINT_OVERLAP = timedelta(hours=1)
+
 
 class AnalystNote(threading.Thread):
     def __init__(
@@ -42,17 +45,22 @@ class AnalystNote(threading.Thread):
         )
 
     def _get_published_since(self, current_state):
-        """Return the date from which notes are fetched, from the checkpoint or the lookback."""
+        """Return the date from which notes are fetched, and whether it is the stored checkpoint."""
         checkpoint = current_state.get("last_analyst_notes_published")
-        if checkpoint:
-            return datetime.fromisoformat(checkpoint)
-        # Deployments upgraded from the fixed-window version only have the last run date
         last_run = current_state.get("last_analyst_notes_run")
-        if last_run:
-            return datetime.strptime(last_run, "%Y-%m-%d %H:%M:%S").replace(
-                tzinfo=timezone.utc
+        try:
+            if checkpoint:
+                return datetime.fromisoformat(checkpoint), True
+            # Deployments upgraded from the fixed-window version only have the last run date
+            if last_run:
+                return _parse_last_run(last_run), False
+        except ValueError:
+            self.helper.connector_logger.warning(
+                "[ANALYST NOTES] Invalid checkpoint in state, using the initial lookback",
+                {"checkpoint": checkpoint, "last_run": last_run},
             )
-        return datetime.now(tz=timezone.utc) - timedelta(hours=self.rf_initial_lookback)
+        lookback = timedelta(hours=self.rf_initial_lookback)
+        return datetime.now(tz=timezone.utc) - lookback, False
 
     def run(self):
         """
@@ -61,10 +69,21 @@ class AnalystNote(threading.Thread):
         """
         now = datetime.now(tz=timezone.utc)
         current_state = self.helper.get_state() or {}
-        published_since = self._get_published_since(current_state)
+        checkpoint, from_checkpoint = self._get_published_since(current_state)
+        previous_run = None
+        if from_checkpoint:
+            try:
+                previous_run = _parse_last_run(
+                    current_state.get("last_analyst_notes_run") or ""
+                )
+            except ValueError:
+                pass
         self.helper.connector_logger.info(
             "[ANALYST NOTES] Fetching notes published since checkpoint",
-            {"published_since": published_since.isoformat()},
+            {
+                "checkpoint": checkpoint.isoformat(),
+                "overlap_hours": CHECKPOINT_OVERLAP.total_seconds() / 3600,
+            },
         )
 
         # Friendly name will be displayed on OpenCTI platform
@@ -78,27 +97,32 @@ class AnalystNote(threading.Thread):
         try:
             # Import, convert and send to OpenCTI platform Analyst Notes
             tas = self.rfapi.get_threat_actors()
-            last_published = self.convert_and_send(published_since, tas, work_id)
+            last_published = self.convert_and_send(
+                checkpoint - CHECKPOINT_OVERLAP,
+                tas,
+                work_id,
+                checkpoint=checkpoint if previous_run else None,
+                previous_run=previous_run,
+            )
         except Exception as e:
             self.helper.connector_logger.exception(
                 "[ANALYST NOTES] Import failed, checkpoint not advanced",
                 {"error": str(e)},
             )
+            # Keep the first lower bound, so a retry does not lose the start of the range.
+            # Saved first: the state is local, whereas closing the work calls OpenCTI.
+            if not from_checkpoint:
+                current_state = self.helper.get_state() or {}
+                current_state["last_analyst_notes_published"] = checkpoint.isoformat()
+                self.helper.set_state(state=current_state)
             self.helper.api.work.to_processed(
                 work_id, "Analyst Notes import failed", in_error=True
             )
-            # Keep the first lower bound, so a retry does not lose the start of the range
-            if not current_state.get("last_analyst_notes_published"):
-                current_state = self.helper.get_state() or {}
-                current_state["last_analyst_notes_published"] = (
-                    published_since.isoformat()
-                )
-                self.helper.set_state(state=current_state)
             return
 
         current_state = self.helper.get_state() or {}
         current_state["last_analyst_notes_run"] = now.strftime("%Y-%m-%d %H:%M:%S")
-        if last_published:
+        if last_published and last_published > checkpoint:
             current_state["last_analyst_notes_published"] = last_published.isoformat()
         self.helper.set_state(state=current_state)
         message = (
@@ -109,13 +133,17 @@ class AnalystNote(threading.Thread):
         )
         self.helper.api.work.to_processed(work_id, message)
 
-    def convert_and_send(self, published_since, tas, work_id):
+    def convert_and_send(
+        self, published_since, tas, work_id, checkpoint=None, previous_run=None
+    ):
         """
         Pulls Analyst Notes, converts to Stix2, sends to OpenCTI
         :param published_since:
         :param tas:
         :param work_id:
-        :return: the most recent published date among the notes sent, or None
+        :param checkpoint: checkpoint of the previous run, to detect late notes
+        :param previous_run: start of the previous run, to detect late notes
+        :return: the most recent published date among the notes sent or skipped, or None
         """
         self.helper.connector_logger.info(
             f"[ANALYST NOTES] Pull Signatures is {str(self.rf_pull_signatures)} of type "
@@ -143,7 +171,23 @@ class AnalystNote(threading.Thread):
         )
         last_published = None
         for note in notes:
+            published = None
             try:
+                published = datetime.fromisoformat(note["attributes"]["published"])
+                # Published before the previous run, yet not returned by it
+                if (
+                    checkpoint
+                    and previous_run
+                    and checkpoint < published < previous_run
+                ):
+                    self.helper.connector_logger.warning(
+                        "[ANALYST NOTES] Note indexed after its published date",
+                        {
+                            "note_id": note.get("id"),
+                            "published": published.isoformat(),
+                            "previous_run": previous_run.isoformat(),
+                        },
+                    )
                 stix_note = StixNote(
                     self.helper,
                     tas,
@@ -175,6 +219,9 @@ class AnalystNote(threading.Thread):
                         "error": str(exception),
                     },
                 )
+                # A skipped note is dropped: move the checkpoint past it
+                if published and (last_published is None or published > last_published):
+                    last_published = published
                 continue
             self.helper.connector_logger.info(
                 "[ANALYST NOTES] Sending Bundle to server with "
@@ -183,7 +230,10 @@ class AnalystNote(threading.Thread):
             )
             # A send failure fails the run, so the checkpoint does not move past this note
             self.helper.send_stix2_bundle(bundle.serialize(), work_id=work_id)
-            published = datetime.fromisoformat(note["attributes"]["published"])
             if last_published is None or published > last_published:
                 last_published = published
         return last_published
+
+
+def _parse_last_run(last_run):
+    return datetime.strptime(last_run, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)

@@ -209,15 +209,22 @@ For the first run of the connector, the connector will import Analyst Notes from
 #### Analyst notes checkpoint
 
 The first run fetches the notes published in the last `initial_lookback` hours. The connector
-then stores the most recent `published` date of the notes it sent (`last_analyst_notes_published`
-in the connector state), and each following run fetches the notes published since that date,
-whatever the time elapsed between runs. The date is inclusive, so the most recent note is fetched
-again on each run until a newer one is published; report IDs are deterministic, so this creates
-no duplicate.
+then stores the most recent `published` date of the notes it processed (`last_analyst_notes_published`
+in the connector state), and each following run fetches the notes published since that date
+minus one hour, whatever the time elapsed between runs. The hour of overlap catches a note that
+Recorded Future makes available after its `published` date; the notes of that hour are processed
+again, and report IDs are deterministic, so this creates no duplicate.
+
+A note published after the checkpoint but before the previous run started, which that run did
+not return, was made available late: it is logged at `warning` level ("Note indexed after its
+published date"). A note made available more than one hour late, with a `published` date before
+the checkpoint, is not fetched. Adding a topic or disabling `insikt_only` also logs this warning
+for the notes of the new scope published in that interval, which are imported normally.
 
 - A run that fails (Recorded Future API error, bundle not sent) does not move the checkpoint:
   the next run fetches the same notes again.
-- A note that fails to convert to STIX is skipped, logged at `warning` level and not fetched again.
+- A note that fails to convert to STIX, or has no valid `published` date, is skipped, logged at
+  `warning` level and not fetched again once the checkpoint has moved past it.
 - A note whose lookup, PDF or detection rule returns a client error (4xx other than 408 or 429)
   is imported without its events, its PDF or its rule, with a `warning` log. A server error, a
   timeout or a rate limit, there or on a risk score request, fails the run, which is retried.

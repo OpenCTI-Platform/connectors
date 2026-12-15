@@ -3,7 +3,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 import requests
-from rflib.analyst_note import AnalystNote
+from rflib.analyst_note import CHECKPOINT_OVERLAP, AnalystNote
 from rflib.rf_client import ANALYST_NOTES_SEARCH_ENDPOINT, RFClient
 
 
@@ -37,7 +37,8 @@ def _published_since(rfapi):
     return rfapi.get_analyst_notes.call_args.args[0]
 
 
-# Scenario: the next run starts from the stored published-date checkpoint (issue #8769)
+# Scenario: the next run starts from the stored published-date checkpoint, minus the
+# overlap that catches notes indexed late (issue #8769)
 def test_run_fetches_notes_published_since_checkpoint():
     analyst_note, _, rfapi = _build_analyst_note(
         {"last_analyst_notes_published": "2026-12-01T10:00:00.500000+00:00"}
@@ -45,8 +46,9 @@ def test_run_fetches_notes_published_since_checkpoint():
 
     analyst_note.run()
 
-    assert _published_since(rfapi) == datetime(
-        2026, 12, 1, 10, 0, 0, 500000, tzinfo=timezone.utc
+    assert _published_since(rfapi) == (
+        datetime(2026, 12, 1, 10, 0, 0, 500000, tzinfo=timezone.utc)
+        - CHECKPOINT_OVERLAP
     )
 
 
@@ -58,7 +60,9 @@ def test_run_without_checkpoint_starts_from_last_run():
 
     analyst_note.run()
 
-    assert _published_since(rfapi) == datetime(2026, 12, 1, 10, tzinfo=timezone.utc)
+    assert _published_since(rfapi) == (
+        datetime(2026, 12, 1, 10, tzinfo=timezone.utc) - CHECKPOINT_OVERLAP
+    )
 
 
 # Scenario: an empty state starts from the initial lookback
@@ -67,12 +71,13 @@ def test_run_with_empty_state_uses_initial_lookback():
 
     analyst_note.run()
 
-    expected = datetime.now(tz=timezone.utc) - timedelta(hours=48)
+    expected = datetime.now(tz=timezone.utc) - timedelta(hours=48) - CHECKPOINT_OVERLAP
     assert abs(_published_since(rfapi) - expected) < timedelta(minutes=1)
 
 
-# Scenario: the checkpoint is the most recent published date among the notes sent,
-# whatever the order of the API response, and a note that fails to convert is skipped
+# Scenario: the checkpoint is the most recent published date among the notes sent or
+# skipped, whatever the order of the API response: a note that fails to convert is
+# dropped, so it is not fetched and skipped again on every run
 @patch("rflib.analyst_note.StixNote")
 def test_run_stores_most_recent_published_date_of_sent_notes(mock_stix_note):
     notes = [
@@ -94,7 +99,7 @@ def test_run_stores_most_recent_published_date_of_sent_notes(mock_stix_note):
     assert helper.send_stix2_bundle.call_count == 2
     helper.connector_logger.warning.assert_called_once()
     saved_state = helper.set_state.call_args.kwargs["state"]
-    assert saved_state["last_analyst_notes_published"] == "2026-12-03T08:00:00+00:00"
+    assert saved_state["last_analyst_notes_published"] == "2026-12-04T08:00:00+00:00"
     helper.api.work.to_processed.assert_called_once()
     assert "in_error" not in helper.api.work.to_processed.call_args.kwargs
 
@@ -230,7 +235,7 @@ def test_first_run_failure_persists_lower_bound():
 
     saved_state = helper.set_state.call_args.kwargs["state"]
     assert saved_state["last_analyst_notes_published"] == (
-        _published_since(rfapi).isoformat()
+        (_published_since(rfapi) + CHECKPOINT_OVERLAP).isoformat()
     )
 
 
@@ -309,3 +314,127 @@ def test_get_analyst_notes_raises_on_temporary_pdf_error():
 
     with pytest.raises(requests.exceptions.HTTPError):
         client.get_analyst_notes(datetime(2026, 12, 1, tzinfo=timezone.utc))
+
+
+# Scenario: a failed run saves its lower bound even when closing the work fails too
+def test_first_run_failure_saves_lower_bound_before_closing_work():
+    analyst_note, helper, rfapi = _build_analyst_note({})
+    rfapi.get_analyst_notes.side_effect = Exception("API down")
+    helper.api.work.to_processed.side_effect = Exception("OpenCTI down")
+
+    with pytest.raises(Exception, match="OpenCTI down"):
+        analyst_note.run()
+
+    helper.set_state.assert_called_once()
+
+
+# Scenario: an invalid checkpoint in the state falls back to the initial lookback
+@patch("rflib.analyst_note.StixNote")
+def test_run_with_invalid_checkpoint_uses_initial_lookback(mock_stix_note):
+    analyst_note, helper, rfapi = _build_analyst_note(
+        {
+            "last_analyst_notes_published": "not-a-date",
+            "last_analyst_notes_run": "2026-12-01 12:00:00",
+        },
+        [
+            _note(
+                "note",
+                (datetime.now(tz=timezone.utc) - timedelta(hours=30)).isoformat(),
+            )
+        ],
+    )
+
+    analyst_note.run()
+
+    expected = datetime.now(tz=timezone.utc) - timedelta(hours=48) - CHECKPOINT_OVERLAP
+    assert abs(_published_since(rfapi) - expected) < timedelta(minutes=1)
+    # Only the invalid checkpoint is logged: no note is reported as indexed late
+    helper.connector_logger.warning.assert_called_once()
+
+
+# Scenario: a failed run with an invalid checkpoint replaces it with its lower bound
+def test_run_failure_with_invalid_checkpoint_saves_lower_bound():
+    analyst_note, helper, rfapi = _build_analyst_note(
+        {"last_analyst_notes_published": "not-a-date"}
+    )
+    rfapi.get_analyst_notes.side_effect = Exception("API down")
+
+    analyst_note.run()
+
+    saved_state = helper.set_state.call_args.kwargs["state"]
+    assert saved_state["last_analyst_notes_published"] == (
+        (_published_since(rfapi) + CHECKPOINT_OVERLAP).isoformat()
+    )
+
+
+# Scenario: an upgraded deployment has no checkpoint yet, so no note is reported late
+@patch("rflib.analyst_note.StixNote")
+def test_run_without_checkpoint_does_not_report_late_notes(mock_stix_note):
+    notes = [_note("old", "2026-12-01T09:30:00.000Z")]
+    analyst_note, helper, _ = _build_analyst_note(
+        {"last_analyst_notes_run": "2026-12-01 10:00:00"}, notes
+    )
+
+    analyst_note.run()
+
+    helper.connector_logger.warning.assert_not_called()
+
+
+# Scenario: a note without a valid published date is skipped before being sent
+@patch("rflib.analyst_note.StixNote")
+def test_run_skips_note_without_published_date(mock_stix_note):
+    notes = [
+        _note("no-date", None),
+        _note("valid", "2026-12-03T08:00:00.000Z"),
+    ]
+    analyst_note, helper, _ = _build_analyst_note(
+        {"last_analyst_notes_published": "2026-12-01T00:00:00+00:00"}, notes
+    )
+
+    analyst_note.run()
+
+    helper.send_stix2_bundle.assert_called_once()
+    saved_state = helper.set_state.call_args.kwargs["state"]
+    assert saved_state["last_analyst_notes_published"] == "2026-12-03T08:00:00+00:00"
+
+
+# Scenario: a note published after the checkpoint but before the previous run was not
+# returned by that run: it was indexed late and is logged
+@patch("rflib.analyst_note.StixNote")
+def test_run_logs_note_indexed_late(mock_stix_note):
+    notes = [
+        _note("re-read-in-overlap", "2026-12-01T09:30:00.000Z"),
+        _note("late", "2026-12-01T11:00:00.000Z"),
+        _note("new", "2026-12-01T12:30:00.000Z"),
+    ]
+    analyst_note, helper, _ = _build_analyst_note(
+        {
+            "last_analyst_notes_published": "2026-12-01T10:00:00+00:00",
+            "last_analyst_notes_run": "2026-12-01 12:00:00",
+        },
+        notes,
+    )
+
+    analyst_note.run()
+
+    late_logs = [
+        call
+        for call in helper.connector_logger.warning.call_args_list
+        if call.args[0] == "[ANALYST NOTES] Note indexed after its published date"
+    ]
+    assert [call.args[1]["note_id"] for call in late_logs] == ["late"]
+    assert helper.send_stix2_bundle.call_count == 3
+
+
+# Scenario: re-reading the overlap does not move the checkpoint backwards
+@patch("rflib.analyst_note.StixNote")
+def test_run_overlap_does_not_move_checkpoint_backwards(mock_stix_note):
+    notes = [_note("re-read-in-overlap", "2026-12-01T09:30:00.000Z")]
+    analyst_note, helper, _ = _build_analyst_note(
+        {"last_analyst_notes_published": "2026-12-01T10:00:00+00:00"}, notes
+    )
+
+    analyst_note.run()
+
+    saved_state = helper.set_state.call_args.kwargs["state"]
+    assert saved_state["last_analyst_notes_published"] == "2026-12-01T10:00:00+00:00"
