@@ -4,6 +4,7 @@ import time
 import pytest
 from url_policy import (
     DestinationError,
+    ProxyError,
     check_proxied_destination,
     check_url,
     create_checked_connection,
@@ -301,6 +302,12 @@ def test_usable_proxies_keeps_every_socks_version(scheme):
 def test_usable_proxies_drops_a_malformed_proxy_url():
     """An unterminated IPv6 bracket is unusable, not a startup crash."""
     assert usable_proxies({"http": "http://[::1:3128"}) == {}
+
+
+def test_open_socks_tunnel_refuses_a_proxy_url_without_a_host():
+    """create_connection((None, port)) would silently reach the loopback."""
+    with pytest.raises(ProxyError, match="no host"):
+        open_socks_tunnel("socks5://:1080", ("allowed.test", 80), 1)
 
 
 def test_usable_proxies_drops_proxy_schemes_it_cannot_speak():

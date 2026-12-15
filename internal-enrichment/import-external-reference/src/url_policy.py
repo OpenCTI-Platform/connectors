@@ -221,6 +221,8 @@ def open_socks_tunnel(proxy_url: str, address, timeout) -> socket.socket:
     host, port = address
     parts = urllib.parse.urlsplit(proxy_url)
     scheme = parts.scheme.lower()
+    if not parts.hostname:  # create_connection((None, port)) would reach loopback
+        raise ProxyError("the SOCKS proxy URL names no host")
     try:
         proxy_port = parts.port or _DEFAULT_SOCKS_PORT
     except ValueError as error:
