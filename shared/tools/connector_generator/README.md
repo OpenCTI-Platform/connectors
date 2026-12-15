@@ -38,5 +38,10 @@ The connector must have a `pyproject.toml` with an `opencti.connector` entry poi
 - Docker system packages come from `[tool.opencti-connector.docker]` in
   `pyproject.toml` (`build-dependencies` removed after the install,
   `runtime-dependencies` kept). Default: the template set, all removed.
-- Not covered: manifest fields other than `container_image`, `container_type`,
-  `title`, `playbook_supported`, and the entry point name against the slug.
+- Manifest and `pyproject.toml` overlap, so the generator checks they agree
+  (the manifest is the source of truth): `[project] name` = `slug`,
+  `[project] description` = `short_description`, the entry point name = `slug`,
+  `container_type` = the declaration class, `container_image` = derived from
+  the slug, `title` = `CONNECTOR_NAME` default, and `playbook_supported` for
+  enrichment. Reported as `MANIFEST:` lines; nothing is generated from them yet.
+- Not covered: the other manifest fields.

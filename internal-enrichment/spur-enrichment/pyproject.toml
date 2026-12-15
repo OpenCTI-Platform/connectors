@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "spur-enrichment"
 version = "0.1.0"
-description = "Spur enrichment connector for OpenCTI"
+description = "Enrich IP addresses with Spur Context API intelligence: VPN, proxy and anonymization services, risks, autonomous system, location and client behaviors."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"  # connectors-sdk supports Python < 3.13
 dependencies = [

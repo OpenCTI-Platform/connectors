@@ -326,8 +326,27 @@ ENTRYPOINT ["python", "-m", "connectors_sdk", "{slug}"]
 # --------------------------------------------------------------------------
 # Manifest consistency
 # --------------------------------------------------------------------------
+def declaration_type(declaration) -> str | None:
+    """Container type implied by the declaration class."""
+    # Imported here: the SDK is only needed once the connector is loaded
+    from connectors_sdk import (  # noqa: PLC0415
+        ExternalImportDeclaration,
+        InternalEnrichmentDeclaration,
+    )
+
+    if isinstance(declaration, InternalEnrichmentDeclaration):
+        return "INTERNAL_ENRICHMENT"
+    if isinstance(declaration, ExternalImportDeclaration):
+        return "EXTERNAL_IMPORT"
+    return None
+
+
 def check_manifest(
-    manifest: dict, settings: list[Setting], connector_type: str, pyproject: dict
+    manifest: dict,
+    settings: list[Setting],
+    connector_type: str,
+    pyproject: dict,
+    declaration,
 ) -> list[str]:
     """Derivable manifest fields that disagree with the connector."""
     slug = manifest["slug"]
@@ -345,6 +364,23 @@ def check_manifest(
     if slug not in declared:
         problems.append(
             f"pyproject.toml has no 'opencti.connector' entry point named {slug!r}"
+        )
+    project = pyproject.get("project", {})
+    if project.get("name") != slug:
+        problems.append(
+            f"pyproject.toml [project] name = {project.get('name')!r}, "
+            f"manifest.slug = {slug!r}"
+        )
+    if project.get("description") != manifest.get("short_description"):
+        problems.append(
+            "pyproject.toml [project] description differs from "
+            "manifest.short_description"
+        )
+    implied_type = declaration_type(declaration)
+    if implied_type != connector_type:
+        problems.append(
+            f"manifest.container_type = {connector_type!r}, "
+            f"declaration class implies {implied_type!r}"
         )
     name = next((s.default for s in settings if s.env == "CONNECTOR_NAME"), None)
     if name != manifest["title"]:
@@ -382,7 +418,7 @@ def main() -> int:
     runtime_dependencies = docker.get("runtime-dependencies", [])
 
     sys.path.insert(0, str(connector_dir / "src"))
-    from connector import ConnectorSettings  # noqa: PLC0415
+    from connector import ConnectorSettings, declaration  # noqa: PLC0415
 
     settings = read_settings(ConnectorSettings)
 
@@ -397,7 +433,9 @@ def main() -> int:
 
     (args.out / ".dockerignore").write_text(generate_dockerignore())
 
-    problems = check_manifest(manifest, settings, connector_type, pyproject)
+    problems = check_manifest(
+        manifest, settings, connector_type, pyproject, declaration
+    )
     for problem in problems:
         print(f"MANIFEST: {problem}")
     print(
