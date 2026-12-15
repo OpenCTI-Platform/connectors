@@ -4,14 +4,14 @@ opencti:
 
 connector:
   #id: '074fe435-52e5-45dd-b3eb-f840d9f2fb5d' # Optional (default: '074fe435-52e5-45dd-b3eb-f840d9f2fb5d')
-  #name: 'attribution-tools' # Optional (default: 'attribution-tools')
+  name: 'attribution-tools' # Optional (default: 'attribution-tools')
   #scope: 'Incident' # Optional (default: ['Incident'])
   #auto: false # Optional (default: false)
   #log_level: 'error' # Optional (default: 'error')
   #max_tlp: 'TLP:RED' # Optional (default: 'TLP:RED')
 
 attributiontools:
-  #model_training_cron_utc: '0 0 * * *' # Optional (default: '0 0 * * *'), model retraining schedule (UTC)
+  model_training_cron_utc: '0 0 * * *' # Optional (default: '0 0 * * *'), model retraining schedule (UTC)
   #n_training_query_threads: 4 # Optional (default: 4), must be > 0
   #default_relation_confidence: 50 # Optional (default: 50), 0-100
   #automatic_relation_creation: false # Optional (default: false)
