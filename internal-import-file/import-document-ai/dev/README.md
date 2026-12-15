@@ -53,6 +53,8 @@ IMPORT_DOCUMENT_AI_API_KEY="
 docker compose up --build
 ```
 
+The object storage runs [RustFS](https://rustfs.com) as the `rustfs` service, on the volume `rustfsdata4`, which starts empty. A stack started before this change keeps its former `minio` container, which holds port 9000: remove it before `docker compose up` (`docker ps -a --filter label=com.docker.compose.project=dev --filter name=minio` gives its name, then `docker rm -f <name>`). The former volume is not used any more: once the container is gone, remove it with `docker volume rm <project>_s3data4` (`dev_s3data4` when the stack runs from this `dev/` directory).
+
 Then go to [http://localhost:8080/dashboard/data/ingestion/connectors](http://localhost:8080/dashboard/data/ingestion/connectors) to verify that the connector is attached to the OpenCTI platform.
 
 This will start:

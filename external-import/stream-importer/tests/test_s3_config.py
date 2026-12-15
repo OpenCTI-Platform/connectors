@@ -77,6 +77,12 @@ def test_the_former_minio_variable_is_still_read():
     assert settings.names_ignored == []
 
 
+def test_a_minio_value_is_passed_on_as_set():
+    settings = S3Settings({"MINIO_SRC_PATH": " opencti-export/opencti-stream "})
+
+    assert settings.get("SRC_PATH") == " opencti-export/opencti-stream "
+
+
 def test_the_new_variable_wins_over_the_minio_variable():
     settings = S3Settings(
         {"STREAM_IMPORTER_S3_DST_PATH": "new", "MINIO_DST_PATH": "former"}

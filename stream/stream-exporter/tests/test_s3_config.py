@@ -75,6 +75,13 @@ def test_the_s3_settings_of_pycti_are_not_read(monkeypatch):
     assert settings.get("endpoint") is None
 
 
+def test_a_minio_value_is_passed_on_as_set(monkeypatch):
+    monkeypatch.setenv("MINIO_FOLDER", " opencti-stream ")
+    settings = S3Settings({})
+
+    assert settings.get("folder") == " opencti-stream "
+
+
 def test_the_former_minio_variable_is_still_read(monkeypatch):
     monkeypatch.setenv("MINIO_BUCKET", "export")
     settings = S3Settings({})
