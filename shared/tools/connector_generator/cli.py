@@ -80,11 +80,26 @@ def scaffold(args: argparse.Namespace) -> int:
 
     step(f"Create {target.relative_to(REPO_ROOT)}")
     try:
-        copier.run_copy(
-            str(TEMPLATES_DIR / "connector"),
+        # The common template asks the questions and computes the values; the
+        # template of the type has no question and renders with these answers.
+        common = copier.run_copy(
+            str(TEMPLATES_DIR / "common"),
             target,
             data=data,
             defaults=True,
+            quiet=True,
+        )
+        answers = {
+            name: value
+            for name, value in common.answers.combined.items()
+            if not name.startswith("_") and not callable(value)
+        }
+        copier.run_copy(
+            str(TEMPLATES_DIR / args.type),
+            target,
+            data=answers,
+            defaults=True,
+            overwrite=True,
             quiet=True,
         )
     except ValueError as err:

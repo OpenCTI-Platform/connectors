@@ -111,14 +111,18 @@ templates. Python reads, Copier writes:
 - **Writing** is Copier. The templates only lay out values that are already
   computed, so a change of layout is a change of a template, not of Python code.
 
-There are two templates:
+There are four templates:
 
-- a **new connector**: manifest, `pyproject.toml`, settings, processor, state
-  (external import only), tests and README. Questions, validators and defaults
-  live in its `copier.yml`. The same template serves both connector types.
-- the **deployment files** of an existing connector: the Dockerfile,
-  `.dockerignore`, `config.yml.sample` and `docker-compose.yml` (sections 6
-  and 7). It has no question: it is filled from the model.
+- **`common`**: what every connector has (manifest, `pyproject.toml`, README,
+  test setup). It owns all the questions, validators, defaults and computed
+  values.
+- **`internal-enrichment`** and **`external-import`**: the code and the tests of
+  a connector of that type. They have no question: they are rendered right after
+  `common`, into the same directory, with its answers. The shared files exist once
+  and the files of a type have plain names, with no condition in the template.
+- **`deployment`**: the Dockerfile, `.dockerignore`, `config.yml.sample` and
+  `docker-compose.yml` of an existing connector (sections 6 and 7). It has no
+  question: it is filled from the model.
 
 The derived manifest fields are checked against the connector, not generated
 (section 3).

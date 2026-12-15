@@ -15,7 +15,7 @@ mise run connector test internal-enrichment/my-source
 
 | Command | What it does |
 |---|---|
-| `new <type> <slug>` | Creates the connector from the Copier template `templates/connector` (manifest, `pyproject.toml`, settings, state, processor with `TODO`s, tests, logo placeholder, README), formats it with the versions of `ci-requirements.txt`, then runs `check` and `schema`. Options: `--title`, `--description`, `--scope`. |
+| `new <type> <slug>` | Creates the connector from the Copier templates `common` and the one of its type (manifest, `pyproject.toml`, settings, state, processor with `TODO`s, tests, logo placeholder, README), formats it with the versions of `ci-requirements.txt`, then runs `check` and `schema`. Options: `--title`, `--description`, `--scope`. |
 | `check <dir>` | Fails (exit 1) when the manifest, `pyproject.toml`, the settings and the declaration disagree (see Findings). |
 | `generate <dir> --out <out>` | Renders the Copier template `templates/deployment` into `<out>`: `Dockerfile`, `.dockerignore`, `config.yml.sample` and `docker-compose.yml`. Also runs `check`. |
 | `schema <dir>` | `connector_config_schema.json` and `CONNECTOR_CONFIG_DOC.md` (the `gs` task). |
@@ -28,7 +28,9 @@ connector_generator/
 ├── cli.py                  the commands (`mise run connector ...`)
 ├── introspect.py           reads a connector, writes the model of its settings (JSON)
 └── templates/              Copier templates (copier.yml + files/)
-    ├── connector/          a new connector, asks the questions of copier.yml
+    ├── common/             what every connector has; owns all the questions
+    ├── internal-enrichment/  code and tests of an enrichment connector
+    ├── external-import/    code and tests of an external import
     └── deployment/         the deployment files, no question: filled from the model
 ```
 
@@ -38,15 +40,16 @@ connector_generator/
 - `introspect.py` needs the connector installed, Copier does not: `check` and
   `generate` run `introspect.py` in a throwaway virtual environment, against this
   checkout's `connectors-sdk`. Nothing to set up by hand.
-- The template of a new connector also works without the CLI:
-  `copier copy shared/tools/connector_generator/templates/connector <type>/<slug>`
-  (it then asks every question, and you must give a UUID v4 as `connector_id`).
-  The CLI generates it, and runs the formatters and the checks.
-- Files that exist for one connector type only have a conditional name, for
-  example `{% if connector_type == 'external-import' %}state.py{% endif %}.jinja`.
-  Copier skips a file whose name is empty.
+- `new` renders two templates into the same directory: `common` first (it asks
+  the questions and computes the values: class name, settings section, catalog
+  values of the type), then the template of the type, which has no question and
+  receives these answers. The shared files exist once, and the files of a type
+  have plain names, with no condition in the template.
+- A new connector therefore needs `new`: `copier copy` on `common` alone gives
+  only the shared files.
 - Titles and descriptions go through `tojson` in code and TOML, so any text
   gives valid code (a `&` is written `\u0026`, which is the same string).
+  The catalog values of the manifest are fixed texts and are written as they are.
 - No `.copier-answers.yml` is written, so a connector directory holds no file
   that is only there for the generator. `copier update` needs a template that is
   tagged in its own git repository, which a subdirectory of this monorepo is not.

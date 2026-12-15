@@ -1,18 +1,14 @@
-# A new connector: manifest, pyproject.toml, settings, processor, tests, README.
+# What every connector has: manifest, pyproject.toml, README, test setup.
 #
-# Use it through `mise run connector new <type> <slug>`, which also formats the
-# code and runs the checks, or directly:
-#   copier copy shared/tools/connector_generator/templates/connector <type>/<slug>
+# It owns every question and computed value of a new connector. The code and the
+# tests of a type come from templates/<connector type>, rendered right after with
+# these answers. Use `mise run connector new <type> <slug>`: it does both, then
+# formats the code and runs the checks.
 _subdirectory: files
 _templates_suffix: .jinja
 _envops:
   trim_blocks: true
   lstrip_blocks: true
-_message_after_copy: |
-  Connector created in {{ _copier_conf.dst_path }}. Fill the TODOs:
-    - __metadata__/connector_manifest.json: description, use cases, license, contact, logo.png
-    - src/connector/settings.py: the settings of the source
-    - src/connector/processor.py: collect() and transform()
 
 connector_type:
   type: str
@@ -78,3 +74,19 @@ scope_list:
   type: json
   when: false
   default: "{{ scope.split(',') | map('trim') | list | tojson }}"
+
+# Catalog values that depend on the type, for the manifest
+use_case:
+  type: str
+  when: false
+  default: "{{ 'Infrastructure & Attack Surface Visibility' if connector_type == 'internal-enrichment' else 'Vulnerability & Exploit Awareness' }}"
+
+solution_category:
+  type: str
+  when: false
+  default: "{{ 'Enrichment & Reputation' if connector_type == 'internal-enrichment' else 'Threat Intelligence Feed' }}"
+
+playbook_supported:
+  type: bool
+  when: false
+  default: "{{ connector_type == 'internal-enrichment' }}"
