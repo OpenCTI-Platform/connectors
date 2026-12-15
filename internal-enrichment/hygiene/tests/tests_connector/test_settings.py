@@ -76,7 +76,8 @@ def test_settings_should_keep_the_given_values():
     assert settings.hygiene.label_parent_name == "test-label-parent"
     assert settings.hygiene.label_parent_color == "#ffffff"
     assert settings.hygiene.enrich_subdomains is True
-    assert settings.hygiene.max_workers == 10
+    # Reading the deprecated field itself would raise a warning
+    assert "max_workers" in settings.hygiene.model_fields_set
 
 
 def test_settings_should_apply_defaults():
@@ -100,7 +101,7 @@ def test_settings_should_apply_defaults():
     assert settings.hygiene.label_parent_name == "hygiene_parent"
     assert settings.hygiene.label_parent_color == "#fc0341"
     assert settings.hygiene.enrich_subdomains is False
-    assert settings.hygiene.max_workers == 100
+    assert "max_workers" not in settings.hygiene.model_fields_set
 
 
 def test_settings_should_load_the_sample_config(sample_config_path):
@@ -150,14 +151,6 @@ def test_settings_should_default_connector_id():
         pytest.param(
             {**MINIMAL_VALID_SETTINGS_DICT, "hygiene": {"label_parent_color": "  "}},
             id="blank_label_parent_color",
-        ),
-        pytest.param(
-            {**MINIMAL_VALID_SETTINGS_DICT, "hygiene": {"max_workers": 0}},
-            id="max_workers_too_low",
-        ),
-        pytest.param(
-            {**MINIMAL_VALID_SETTINGS_DICT, "hygiene": {"max_workers": 501}},
-            id="max_workers_too_high",
         ),
     ],
 )

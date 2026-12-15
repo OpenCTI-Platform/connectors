@@ -5,8 +5,8 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 import requests
-from src.connector.models import ConfigLoader
 from src.connector.sekoia import SekoiaConnector
+from src.connector.settings import ConnectorSettings
 
 DEFAULT_SCOPE = (
     "identity,attack-pattern,course-of-action,intrusion-set,malware,tool,report,"
@@ -103,16 +103,16 @@ def _sent_ids(connector: SekoiaConnector) -> list[str]:
     return [item["id"] for item in items]
 
 
-def test_default_settings_give_the_scope_as_a_list(monkeypatch):
-    """pycti reads the scope from the dumped settings when CONNECTOR_SCOPE is not set."""
+def test_default_settings_give_the_scope_as_a_string(monkeypatch):
+    """The helper config has the scope as a comma-separated string, not a list."""
     monkeypatch.setenv("OPENCTI_URL", "http://localhost:8080")
     monkeypatch.setenv("OPENCTI_TOKEN", "test-token")
     monkeypatch.setenv("SEKOIA_API_KEY", "test-api-key")
     monkeypatch.delenv("CONNECTOR_SCOPE", raising=False)
 
-    scope = ConfigLoader().model_dump_pycti()["connector"]["scope"]
+    scope = ConnectorSettings().to_helper_config()["connector"]["scope"]
 
-    assert scope == DEFAULT_SCOPE.split(",")
+    assert scope == DEFAULT_SCOPE
 
 
 @pytest.mark.parametrize(

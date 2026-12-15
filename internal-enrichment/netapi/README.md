@@ -32,37 +32,12 @@ For each observable the connector makes one request to the `compromised-check` m
 
 ## Configuration variables
 
-Configuration comes from environment variables or from `config.yml` (see `config.yml.sample`). The generated reference is in [`__metadata__/CONNECTOR_CONFIG_DOC.md`](./__metadata__/CONNECTOR_CONFIG_DOC.md).
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-### OpenCTI environment variables
+_The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
+For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
 
-| Parameter     | config.yml      | Docker environment variable | Mandatory | Description                                          |
-|---------------|-----------------|-----------------------------|-----------|------------------------------------------------------|
-| OpenCTI URL   | `opencti.url`   | `OPENCTI_URL`               | Yes       | The URL of the OpenCTI platform.                     |
-| OpenCTI Token | `opencti.token` | `OPENCTI_TOKEN`             | Yes       | The default admin token set in the OpenCTI platform. |
-
-### Base connector environment variables
-
-| Parameter       | config.yml            | Docker environment variable | Default                               | Mandatory | Description                                                                                             |
-|-----------------|-----------------------|-----------------------------|---------------------------------------|-----------|---------------------------------------------------------------------------------------------------------|
-| Connector ID    | `connector.id`        | `CONNECTOR_ID`              |                                       | Yes       | A unique `UUIDv4` identifier for this connector instance.                                               |
-| Connector Name  | `connector.name`      | `CONNECTOR_NAME`            | `NetAPI`                              | No        | Name of the connector.                                                                                  |
-| Connector Scope | `connector.scope`     | `CONNECTOR_SCOPE`           | `Domain-Name,Hostname,IPv4-Addr,Url`  | No        | The observable types the connector enriches. Any subset of the default.                                 |
-| Log Level       | `connector.log_level` | `CONNECTOR_LOG_LEVEL`       | `error`                               | No        | `debug`, `info`, `warn` or `error`.                                                                     |
-| Auto            | `connector.auto`      | `CONNECTOR_AUTO`            | `false`                               | No        | Enrich new observables automatically. Off by default because of the keyless request limits.             |
-| Max TLP         | `connector.max_tlp`   | `CONNECTOR_MAX_TLP`         | `amber`                               | No        | Highest TLP of the observables the connector sends to NetAPI. Observables above it are skipped.         |
-
-### Connector extra parameters environment variables
-
-| Parameter    | config.yml             | Docker environment variable | Default                        | Mandatory | Description                                                                                                   |
-|--------------|------------------------|-----------------------------|--------------------------------|-----------|---------------------------------------------------------------------------------------------------------------|
-| API token    | `netapi.api_token`     | `NETAPI_API_TOKEN`          |                                | No        | Optional NetAPI API token. The lookups are free without one; a token only raises the request limits.          |
-| API base URL | `netapi.api_base_url`  | `NETAPI_API_BASE_URL`       | `https://netapi.com/api-json/` | No        | Base URL of the NetAPI JSON API.                                                                              |
-| Timeout      | `netapi.timeout`       | `NETAPI_TIMEOUT`            | `30`                           | No        | HTTP request timeout in seconds.                                                                              |
-| Include rank | `netapi.include_rank`  | `NETAPI_INCLUDE_RANK`       | `true`                         | No        | Add the Top 1M position of a listed domain to the note (one more request per listed domain or hostname).      |
-| Update score | `netapi.update_score`  | `NETAPI_UPDATE_SCORE`       | `false`                        | No        | Write `score` to the observable when it is listed in the current feed. The existing score is overwritten.     |
-| Score        | `netapi.score`         | `NETAPI_SCORE`              | `80`                           | No        | The score written when `update_score` is true (0 to 100).                                                     |
-| TLP level    | `netapi.tlp_level`     | `NETAPI_TLP_LEVEL`          | `clear`                        | No        | TLP marking of the note, added to the markings of the source observable. The feed is public data.             |
+No API token is needed: `NETAPI_API_TOKEN` only raises the request limits (30 requests a minute and 1,000 a day per IP without one), which is why `CONNECTOR_AUTO` is off by default.
 
 ## Deployment
 

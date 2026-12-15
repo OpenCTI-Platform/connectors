@@ -6,6 +6,7 @@ from connectors_sdk import (
     BaseConfigModel,
     BaseInternalEnrichmentConnectorConfig,
     BaseInternalEnrichmentConnectorSettings,
+    DeprecatedField,
     ListFromString,
 )
 from pydantic import Field, StringConstraints
@@ -69,11 +70,9 @@ class HygieneConfig(BaseConfigModel):
         description="Enable enrichment of sub-domains, This option will add 'hygiene_parent' label and ext refs of the parent domain to the subdomain, if sub-domain is not found but parent is.",
         default=False,
     )
-    max_workers: int = Field(
-        description="Maximum number of worker threads for parallel processing. Set to 1 for sequential processing (old behavior).",
-        default=100,
-        ge=1,
-        le=500,
+    max_workers: int | None = DeprecatedField(
+        deprecated="This setting is ignored: messages are processed one at a time.",
+        description="Deprecated and ignored. Messages are processed one at a time, so that their errors are reported in OpenCTI.",
     )
 
 

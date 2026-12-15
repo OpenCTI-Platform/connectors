@@ -19,6 +19,7 @@
 - [Behavior](#behavior)
   - [Data Flow](#data-flow)
   - [Processing Details](#processing-details)
+  - [Network Access and Proxies](#network-access-and-proxies)
   - [Generated Objects](#generated-objects)
 - [Debugging](#debugging)
 - [Additional Information](#additional-information)
@@ -42,7 +43,7 @@ This is useful for:
 
 - OpenCTI Platform >= 5.0.0
 - wkhtmltopdf (for PDF conversion)
-- Network access to external reference URLs
+- Network access to external reference URLs, directly or through a proxy (see [Network Access and Proxies](#network-access-and-proxies))
 
 ---
 
@@ -51,7 +52,7 @@ This is useful for:
 Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
 _The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
-For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
+For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://filigran.io/docs/deploy/integrations/how-they-run/)._
 
 ---
 
@@ -92,7 +93,8 @@ It behaves as the default image, except that:
 - the server certificate of every request is verified, so a page served with an invalid certificate is not imported;
 - the requests are sent with HTTP/1.1, from Python rather than from the browser, which bot protections may tell apart;
 - the redirects of a resource or of a frame are followed before the browser receives the response, so a page opened through such a redirect keeps the URL it was requested with;
-- service workers and WebSockets are not available to the page.
+- service workers and WebSockets are not available to the page;
+- the destination checks and the upstream proxies of [Network Access and Proxies](#network-access-and-proxies) apply to these requests, which Python sends as it sends direct downloads. With an `https://` proxy, Python connects to the proxy, not the browser, so the behavior described for direct downloads applies to every request of the page.
 
 ### Manual Deployment
 
@@ -144,6 +146,25 @@ flowchart LR
 5. **File Timestamping**: Optional timestamping to prevent file overwrites
 6. **Size Limits**: Respects maximum download size configuration
 
+### Network Access and Proxies
+
+#### Upstream proxies
+
+The connector honours the `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` environment variables, in upper or lower case, for downloads and for the browser. `ALL_PROXY` is ignored.
+
+Supported proxy URLs: `http://`, `https://`, `socks4://`, `socks4a://`, `socks5://` and `socks5h://`.
+
+The proxy is used as you configured it. Credentials go in the URL (`http://user:password@proxy:3128`, `socks5h://user:password@proxy:1080`); percent-encode special characters. A proxy URL with another scheme is ignored with a warning, and that traffic goes direct. So is, for the browser, an `http://` or `https://` proxy URL without a host or with an invalid port.
+
+#### HTTPS proxies
+
+With an `https://` proxy:
+
+- the browser connects to the proxy over TLS and checks its certificate against the system's trusted certificates;
+- direct downloads behave as Python's `urllib` does: `http` URLs reach the proxy over TLS, but `https` URLs send their `CONNECT` request without TLS. A proxy that only accepts TLS therefore fails for direct `https` downloads, and the credentials in the proxy URL travel in clear in that `CONNECT` request. Only put credentials in an `https://` proxy URL if the network between the connector and the proxy is trusted.
+
+If the proxy certificate comes from an internal CA, mount a CA bundle into the container and set `SSL_CERT_FILE` to its path. Give a bundle that also holds the public CAs, for example the system bundle with your CA appended, since direct downloads check the certificates of the sites they fetch with the same setting.
+
 ### Generated Objects
 
 | Object Type | Description |
@@ -164,6 +185,8 @@ Common issues:
 - **wkhtmltopdf not found**: Install wkhtmltopdf on your system
 - **Timeout errors**: Increase browser timeout for slow pages
 - **Size limit exceeded**: Adjust `max_download_size` if needed
+- **No file attached**: Check that the URL and its redirects are reachable from the connector
+- **"Ignoring the http proxy setting" (or "https") warning**: The proxy URL uses a scheme the connector does not support, so that traffic goes direct
 
 ---
 

@@ -20,7 +20,7 @@
   - [Warning List Matching](#warning-lists-matching)
   - [Score Adjustment](#score-adjustment)
   - [Processing Details](#processing-details)
-- [Performance and Multi-threading](#performance-and-multi-threading)
+- [Performance](#performance)
 - [Debugging](#debugging)
 - [Additional Information](#additional-information)
 
@@ -81,14 +81,13 @@ services:
     environment:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
-      - HYGIENE_MAX_WORKERS=100
     restart: always
 ```
 
 ### Manual Deployment
 
 1. Clone the repository
-2. Copy `config.yml.sample` to `config.yml` and configure
+2. Copy `src/config.yml.sample` to `src/config.yml` (or `.env.sample` to `.env`, in the connector directory) and configure
 3. Install dependencies: `pip install -r requirements.txt`
 4. Run: `python -m src`
 
@@ -201,25 +200,15 @@ When an observable matches a warning list entry, the connector adjusts related i
 
 ---
 
-## Performance and Multi-threading
+## Performance
 
-The connector supports multi-threaded processing for significant performance improvements:
+The connector processes one message at a time, and waits for its result before it takes the next one.
 
-### Configuration
+It used to hand each message to a pool of worker threads and return right away. For pycti, a message is then done as soon as it is handed over: the work was marked as successful in OpenCTI before the enrichment ran, and the errors of the workers were never reported. A failure was only visible in the connector logs. Processing the message in the callback lets pycti report an error in OpenCTI, with its reason, and mark the work as failed.
 
-Set the number of parallel workers using `HYGIENE_MAX_WORKERS`:
-- Default: 100 workers
-- Range: 1-500 workers
-- Set to 1 for sequential processing
+To process more messages in parallel, run several instances of the connector with the same `CONNECTOR_ID`: they consume the same queue, and each message goes to one of them.
 
-### Features
-
-- **Parallel Processing**: Process up to 100 indicators/observables simultaneously
-- **Direct Thread Pool Submission**: Messages are immediately submitted to the thread pool
-- **Thread-safe Operations**: All warning list searches are protected with thread locks
-- **Automatic Resource Management**: ThreadPoolExecutor handles queueing and worker management
-- **Statistics Tracking**: Monitor processing rates, hits, errors, and average processing time
-- **Graceful Shutdown**: Properly handles shutdown signals and waits for active tasks
+`HYGIENE_MAX_WORKERS` is deprecated and ignored. It is still accepted, so existing configurations keep working, and a warning is logged at startup when it is set.
 
 ### Performance Metrics
 
@@ -228,14 +217,6 @@ The connector logs statistics every 100 processed messages:
 - Total warning list hits
 - Processing errors
 - Average processing time per message
-- Number of active tasks vs max workers
-
-### Architecture
-
-1. Main thread receives messages from RabbitMQ via OpenCTI helper
-2. Each message is immediately submitted to a ThreadPoolExecutor
-3. Thread pool handles all queuing and worker management
-4. Workers process messages in parallel, limited by max_workers setting
 
 ---
 
@@ -248,8 +229,7 @@ Enable debug logging by setting `CONNECTOR_LOG_LEVEL=debug` to see:
 - Processing statistics
 
 Common issues:
-- **Slow Processing**: Increase `HYGIENE_MAX_WORKERS` if processing is slow
-- **Memory Issues**: Reduce `HYGIENE_MAX_WORKERS` if memory usage is high
+- **Slow Processing**: Run several instances of the connector with the same `CONNECTOR_ID`
 - **Missing Matches**: Enable `HYGIENE_WARNINGLISTS_SLOW_SEARCH` for thorough matching
 
 ---

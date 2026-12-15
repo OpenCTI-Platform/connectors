@@ -284,6 +284,8 @@ Log output includes:
 | OAuth token expiry         | Tokens expire after 1 hour; refresh automatically          |
 | Update latency             | Changes reflect in 2-3 hours on dashboard, 5 min on search |
 | Authentication errors      | Verify service account credentials                         |
+| Stream stopped on an API error | Authentication, configuration (HTTP 400, 401, 403, 404), rate limit after retries (429), server (5xx) and network errors stop the stream; after a restart it resumes no later than the failed message (the stream position is saved with the connector ping, so the messages of the last ~40 seconds may be sent again). Fix the cause shown in the logs, or in OpenCTI with a pycti version that reports stream errors |
+| Message skipped            | A message that cannot be parsed or converted, or whose entities SecOps rejects (HTTP 413, 422), is logged as a warning and skipped; the stream goes on |
 
 ## Additional information
 

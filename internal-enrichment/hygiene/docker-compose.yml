@@ -20,5 +20,4 @@ services:
       # - HYGIENE_LABEL_PARENT_NAME=hygiene_parent
       # - HYGIENE_LABEL_PARENT_COLOR=#fc0341
       # - HYGIENE_ENRICH_SUBDOMAINS=false
-      # - HYGIENE_MAX_WORKERS=100 # Number of parallel workers
     restart: always

@@ -23,7 +23,6 @@ dissemination, hunting...).
 
 - pycti==6.9.14
 - pydantic>=2.10, <3
-- pydantic-settings==2.10.1
 - python-dateutil==2.9.0.post0
 - connectors-sdk @ git+https://github.com/OpenCTI-Platform/connectors.git@6.9.14#subdirectory=connectors-sdk
 
@@ -145,5 +144,5 @@ state and set `SEKOIA_START_DATE` far enough in the past to import them again.
 
 ## Other resources
 
-- [OpenCTI documentation - Connectors](https://docs.opencti.io/latest/deployment/connectors/)
+- [OpenCTI documentation - Connectors](https://filigran.io/docs/deploy/integrations/how-they-run/)
 - [Sekoia.io API documentation](https://docs.sekoia.io/developer/api/)

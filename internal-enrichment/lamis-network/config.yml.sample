@@ -4,17 +4,17 @@ opencti:
 
 connector:
   id: 'ChangeMe'
-  name: 'Lamis Network IP Intelligence'
-  scope: 'IPv4-Addr,IPv6-Addr'
-  auto: false # Enable/disable auto-enrichment of observables (default: false for quota-based APIs)
-  log_level: 'info'
-  max_tlp: 'TLP:AMBER' # Observables with a higher TLP are skipped
+  #name: 'Lamis Network IP Intelligence' # Optional (default: 'Lamis Network IP Intelligence')
+  #scope: 'IPv4-Addr,IPv6-Addr' # Optional (default: ['IPv4-Addr', 'IPv6-Addr'])
+  #auto: false # Optional (default: false), keep false for quota-based APIs
+  #log_level: 'error' # Optional (default: 'error')
+  #max_tlp: 'amber' # Optional (default: 'amber'), observables with a higher TLP are skipped
 
 lamis_network:
   api_key: 'ChangeMe'
-  api_url: 'https://api.lamisnetwork.com'
-  timeout: 10
-  suspicious_threshold: 75
-  create_indicator: true
-  add_relationships: true
-  default_tlp: 'TLP:CLEAR' # Used when observable carries no explicit marking
+  #api_url: 'https://api.lamisnetwork.com' # Optional (default: 'https://api.lamisnetwork.com')
+  #timeout: 10 # Optional (default: 10)
+  #suspicious_threshold: 75 # Optional (default: 75)
+  #create_indicator: true # Optional (default: true)
+  #add_relationships: true # Optional (default: true)
+  #default_tlp: 'TLP:CLEAR' # Optional (default: 'TLP:CLEAR'), used when the observable carries no explicit marking

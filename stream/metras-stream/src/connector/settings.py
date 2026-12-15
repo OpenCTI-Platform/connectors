@@ -4,8 +4,8 @@ from typing import Literal
 
 from connectors_sdk import (
     BaseConfigModel,
-    BaseConnectorSettings,
     BaseStreamConnectorConfig,
+    BaseStreamConnectorSettings,
     ListFromString,
 )
 from pydantic import Field, HttpUrl, SecretStr
@@ -14,7 +14,7 @@ from pydantic import Field, HttpUrl, SecretStr
 class StreamConnectorConfig(BaseStreamConnectorConfig):
     id: str = Field(
         default="17d35cd2-2a01-44c4-b69b-e556d31d7c0b",
-        description="The unique identifier of the connector.",
+        description="A UUID v4 to identify the connector in OpenCTI.",
         examples=["17d35cd2-2a01-44c4-b69b-e556d31d7c0b"],
     )
     name: str = Field(
@@ -63,6 +63,6 @@ class MetrasConfig(BaseConfigModel):
     )
 
 
-class ConnectorSettings(BaseConnectorSettings):
+class ConnectorSettings(BaseStreamConnectorSettings):
     connector: StreamConnectorConfig = Field(default_factory=StreamConnectorConfig)
     metras: MetrasConfig = Field(default_factory=MetrasConfig)

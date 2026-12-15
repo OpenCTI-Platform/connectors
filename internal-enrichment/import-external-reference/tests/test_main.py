@@ -1,5 +1,4 @@
 import asyncio
-import http.server
 import importlib.util
 import os
 import threading
@@ -10,6 +9,7 @@ import pytest
 from pdfminer.pdfparser import PDFSyntaxError
 from pycti import OpenCTIConnectorHelper
 from settings import ConnectorSettings
+from url_policy import DestinationError
 
 # The connector's entrypoint module uses a hyphenated filename
 # ("import-external-reference.py") which is not a valid Python identifier,
@@ -279,77 +279,91 @@ def test_process_external_reference_attaches_markdown_from_pdf(connector, monkey
     assert "Hello from PDF" in kwargs["data"]
 
 
-@pytest.fixture
-def http_server():
-    """Serve a few canned responses on a local port, recording the request headers."""
-    received = {}
-
-    class Handler(http.server.BaseHTTPRequestHandler):
-        def do_GET(self):
-            received[self.path] = self.headers
-            if self.path == "/old":
-                self.send_response(301)
-                self.send_header("Location", "/new")
-                self.end_headers()
-            elif self.path == "/new":
-                body = b"<html>new</html>"
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html")
-                self.send_header("Content-Length", str(len(body)))
-                self.send_header("Set-Cookie", "a=1")
-                self.send_header("Set-Cookie", "b=2")
-                self.end_headers()
-                self.wfile.write(body)
-            else:
-                self.send_error(404)
-
-        def log_message(self, *args):
-            pass
-
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    yield f"http://127.0.0.1:{server.server_port}", received
-    server.shutdown()
-    server.server_close()
-
-
-def test_fetch_for_browser_sync_follows_redirects(connector, http_server):
+def test_fetch_for_browser_sync_follows_redirects(
+    connector, fake_internet, local_server
+):
     """
     Test that `_fetch_for_browser_sync` returns the response a redirect leads to,
     in the shape `route.fulfill` takes:
         - the final URL MUST be the one of the redirect target
-        - repeated Set-Cookie headers MUST be joined by newlines
         - the headers describing the transfer MUST be dropped
         - the browser's Accept-Encoding MUST be replaced by the identity encoding
     """
-    base_url, received = http_server
-
-    url, status, headers, body = connector._fetch_for_browser_sync(
-        "GET", f"{base_url}/old", {"accept-encoding": "gzip", "x-test": "1"}, None
+    local_server.routes["/old"] = (301, {"Location": "http://allowed.test/new"}, b"")
+    local_server.routes["/new"] = (
+        200,
+        {"Content-Type": "text/html"},
+        b"<html>new</html>",
     )
 
-    assert url == f"{base_url}/new"
+    url, status, headers, body = connector._fetch_for_browser_sync(
+        "GET",
+        "http://allowed.test/old",
+        {"accept-encoding": "gzip", "X-Test": "1"},
+        None,
+    )
+
+    assert url == "http://allowed.test/new"
     assert status == 200
     assert body == b"<html>new</html>"
-    assert headers["Set-Cookie"] == "a=1\nb=2"
+    assert headers["Content-Type"] == "text/html"
     assert "Content-Length" not in headers
-    assert received["/new"]["x-test"] == "1"
-    assert received["/new"]["Accept-Encoding"] == "identity"
+    assert local_server.request_headers[-1]["X-Test"] == "1"
+    assert local_server.request_headers[-1]["Accept-Encoding"] == "identity"
 
 
-def test_fetch_for_browser_sync_returns_error_responses(connector, http_server):
+def test_fetch_for_browser_sync_joins_repeated_headers(connector):
+    """
+    Test that `_fetch_for_browser_sync` joins repeated Set-Cookie headers by
+    newlines, which Playwright splits back, and the other repeated headers by commas.
+    """
+    response = MagicMock(
+        url="http://allowed.test/",
+        status=200,
+        headers=MagicMock(
+            items=MagicMock(
+                return_value=[
+                    ("Set-Cookie", "a=1"),
+                    ("Set-Cookie", "b=2"),
+                    ("Vary", "Accept"),
+                    ("Vary", "Origin"),
+                ]
+            )
+        ),
+        read=MagicMock(return_value=b""),
+    )
+    response.__enter__.return_value = response
+    connector._checked_opener = MagicMock(open=MagicMock(return_value=response))
+
+    _, _, headers, _ = connector._fetch_for_browser_sync(
+        "GET", "http://allowed.test/", {}, None
+    )
+
+    assert headers["Set-Cookie"] == "a=1\nb=2"
+    assert headers["Vary"] == "Accept, Origin"
+
+
+def test_fetch_for_browser_sync_returns_error_responses(
+    connector, fake_internet, local_server
+):
     """
     Test that `_fetch_for_browser_sync` returns an HTTP error as a response for the
     browser to render, instead of raising it.
     """
-    base_url, _ = http_server
-
     _, status, _, _ = connector._fetch_for_browser_sync(
-        "GET", f"{base_url}/missing", {}, None
+        "GET", "http://allowed.test/missing", {}, None
     )
 
     assert status == 404
+
+
+def test_fetch_for_browser_sync_refuses_restricted_destinations(connector):
+    """
+    Test that `_fetch_for_browser_sync` checks the destination as direct downloads
+    do: a loopback address is refused, so a page cannot reach the local network.
+    """
+    with pytest.raises(DestinationError):
+        connector._fetch_for_browser_sync("GET", "http://127.0.0.1:8080/", {}, None)
 
 
 def test_route_through_python_fulfills_navigation_from_prefetched(
@@ -408,16 +422,36 @@ def test_route_through_python_aborts_failed_fetches(connector, monkeypatch):
     route.fulfill.assert_not_called()
 
 
-def test_fetch_for_browser_enforces_max_download_size(connector, http_server):
+def test_fetch_for_browser_enforces_max_download_size(
+    connector, fake_internet, local_server
+):
     """
     Test that `_fetch_for_browser` refuses a response larger than the maximum
     download size.
     """
-    base_url, _ = http_server
+    local_server.routes["/big"] = (200, {}, b"12345")
     connector.max_download_size = 4
 
     with pytest.raises(ValueError, match="exceeds size limit"):
-        asyncio.run(connector._fetch_for_browser("GET", f"{base_url}/new", {}, None))
+        asyncio.run(
+            connector._fetch_for_browser("GET", "http://allowed.test/big", {}, None)
+        )
+
+
+def test_route_through_python_refuses_restricted_destinations(connector, monkeypatch):
+    """
+    Test that `_route_through_python` aborts a request to a destination the policy
+    refuses, without fetching it.
+    """
+    route = MagicMock(fulfill=AsyncMock(), abort=AsyncMock())
+    request = MagicMock(url="http://127.0.0.1:8080/", resource_type="fetch")
+    fetch = AsyncMock()
+    monkeypatch.setattr(connector, "_fetch_for_browser", fetch)
+
+    asyncio.run(connector._route_through_python(route, request, {}))
+
+    route.abort.assert_awaited_once_with("blockedbyclient")
+    fetch.assert_not_called()
 
 
 def test_route_through_python_aborts_media(connector, monkeypatch):
@@ -439,7 +473,7 @@ def test_init_async_launches_browser_off_the_network(connector, monkeypatch):
     """
     Test that, when the browser's requests are fetched from Python, `_init_async`
     launches the configured browser behind a proxy where nothing listens, loopback
-    included, with non-proxied UDP disabled.
+    included, with non-proxied UDP disabled, and starts no local fetch proxy.
     """
     connector.fetch_from_python = True
     connector.chromium_executable_path = "/usr/bin/chromium-browser"
@@ -460,7 +494,9 @@ def test_init_async_launches_browser_off_the_network(connector, monkeypatch):
 
     kwargs = playwright.chromium.launch.call_args.kwargs
     assert kwargs["executable_path"] == "/usr/bin/chromium-browser"
-    assert kwargs["proxy"] == {"server": "http://127.0.0.1:9", "bypass": "<-loopback>"}
+    assert kwargs["proxy"] == {"server": "http://127.0.0.1:9"}
+    assert "--proxy-bypass-list=<-loopback>" in kwargs["args"]
+    assert connector._fetch_proxy is None
     assert "--force-webrtc-ip-handling-policy=disable_non_proxied_udp" in kwargs["args"]
 
 
@@ -545,7 +581,7 @@ def test_browser_worker_opens_the_page_redirects_lead_to(connector, monkeypatch)
 def test_browser_worker_lets_the_browser_fetch_by_default(connector, monkeypatch):
     """
     Test that, by default, the browser worker lets the browser fetch the page
-    itself: no prefetch, the requested URL opened, service workers allowed.
+    itself: no prefetch, the requested URL opened.
     """
     fetch = AsyncMock()
     monkeypatch.setattr(connector, "_fetch_for_browser", fetch)
@@ -560,7 +596,7 @@ def test_browser_worker_lets_the_browser_fetch_by_default(connector, monkeypatch
         "https://example.com/page", wait_until="domcontentloaded"
     )
     page.route.assert_awaited_once_with("**/*", connector._block_resource)
-    assert connector.browser.new_context.call_args.kwargs["service_workers"] == "allow"
+    assert connector.browser.new_context.call_args.kwargs["service_workers"] == "block"
 
 
 def _run(connector, url="https://example.com/report"):

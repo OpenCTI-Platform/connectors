@@ -106,10 +106,9 @@
       "type": "boolean"
     },
     "HYGIENE_MAX_WORKERS": {
-      "default": 100,
-      "description": "Maximum number of worker threads for parallel processing. Set to 1 for sequential processing (old behavior).",
-      "maximum": 500,
-      "minimum": 1,
+      "default": null,
+      "deprecated": true,
+      "description": "Deprecated and ignored. Messages are processed one at a time, so that their errors are reported in OpenCTI.",
       "type": "integer"
     }
   },
