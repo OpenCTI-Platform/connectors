@@ -1,5 +1,5 @@
 -r ./base_connector/requirements.txt
-imap-tools==1.16.0
+imap-tools==1.17.2
 pycti==7.261215.0
 pydantic==2.14.4
 pydantic-settings==2.16.3
