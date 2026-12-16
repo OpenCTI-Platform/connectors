@@ -232,9 +232,6 @@ class ConnectorAccenture:
             else:
                 # Use a default filename pattern if download failed
                 filename = f"{hash_value}{DEFAULT_IMAGE_EXT}"
-                self.helper.connector_logger.warning(
-                    f"[PROCESS] Failed to download image for hash: {hash_value}, using default filename: {filename}"
-                )
 
             # Replace the old URL pattern with the new OpenCTI storage URL
             new_url = f"embedded/{filename}"
