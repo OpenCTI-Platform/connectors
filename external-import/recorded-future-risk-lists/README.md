@@ -40,6 +40,12 @@ Risk Lists from one connector to the other does not duplicate anything.
   A list whose ETag changed is imported again in full, whatever the `LastSeen`
   of its rows: a risk score or its rules can change without `LastSeen` moving.
   Objects keep the same ids, so this updates them and creates no duplicate.
+- Recorded Future regenerates the files daily, so each list is normally imported
+  in full once a day. At the default threshold of 70 this is on the order of
+  750,000 objects across the five lists, about 400,000 of them from the hash
+  list. Raise `RECORDED_FUTURE_RISK_LISTS_RISK_LIST_THRESHOLD` to reduce the
+  volume, or leave the lists you do not need out of
+  `RECORDED_FUTURE_RISK_LISTS_RISK_LISTS`.
 - The file is streamed to a temporary file, then read row by row: memory does
   not grow with the size of the list.
 - Rows are sent in bundles of about 5,000 objects, with the entities shared by
