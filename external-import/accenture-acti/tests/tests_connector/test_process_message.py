@@ -114,14 +114,14 @@ def test_process_message_reports_an_unknown_error_for_other_exceptions(
     ]
 
 
-def test_process_message_logs_the_run_error_once(connector, run_once):
+def test_process_message_leaves_the_logging_of_the_run_error_to_pycti(
+    connector, run_once
+):
     connector.client.get_reports.side_effect = RuntimeError("boom")
 
     run_once(connector)
 
-    connector.helper.connector_logger.error.assert_called_once_with(
-        "[CONNECTOR] Connector failed", {"error": "boom"}
-    )
+    connector.helper.connector_logger.error.assert_not_called()
 
 
 def test_process_message_re_raises_the_run_error(connector):

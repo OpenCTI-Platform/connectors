@@ -609,11 +609,6 @@ class ConnectorAccenture:
                 {"connector_name": self.helper.connect_name},
             )
             sys.exit(0)
-        except Exception as err:
-            self.helper.connector_logger.error(
-                "[CONNECTOR] Connector failed", {"error": str(err)}
-            )
-            raise
 
     def run(self) -> None:
         """
