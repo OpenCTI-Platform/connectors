@@ -1,10 +1,14 @@
 """Connector to enrich IOCs with Recorded Future data"""
 
-from connectors_sdk import InternalEnrichmentConnector
+from connectors_sdk import (
+    DataNotFoundError,
+    InternalEnrichmentConnector,
+    ProviderApiError,
+)
 from connectors_sdk.models import BaseIdentifiedEntity
 from connectors_sdk.models.enums import TLPLevel
 from pycti import OpenCTIConnectorHelper
-from rf_client import RFClient, RFClientError, RFClientNotFoundError
+from rf_client import RFClient
 from rflib.settings import ConnectorSettings
 
 from .use_cases.enrich_observable import ObservableEnricher, ObservableEnrichmentError
@@ -21,7 +25,7 @@ class RFEnrichmentConnector:
         """Instantiate the connector with config variables"""
         self.config = config
         self.helper = helper
-        self.rf_client = RFClient(self.config.recorded_future.token.get_secret_value())
+        self.rf_client = RFClient(self.config.recorded_future.token)
         self.vulnerability_enricher = VulnerabilityEnricher(helper=self.helper)
         self.observable_enricher = ObservableEnricher(
             helper=self.helper,
@@ -163,7 +167,7 @@ class RFEnrichmentConnector:
                 message, {"entity_type": entity_type, "entity_stix_id": entity_stix_id}
             )
             return message
-        except RFClientNotFoundError as err:
+        except DataNotFoundError as err:
             self.helper.connector_logger.warning(
                 str(err),
                 {
@@ -174,7 +178,7 @@ class RFEnrichmentConnector:
             )
             return str(err)
         except (
-            RFClientError,
+            ProviderApiError,
             ObservableEnrichmentError,
             VulnerabilityEnrichmentError,
         ) as err:

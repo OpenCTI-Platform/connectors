@@ -12,14 +12,15 @@
 import urllib.parse
 from typing import Literal
 
-import requests
-from pydantic import ValidationError
+from connectors_sdk import ProviderApiInvalidResponseError
+from connectors_sdk.shared.recorded_future import RecordedFutureClient
+from pydantic import SecretStr, ValidationError
 
 from .models import ObservableEnrichment, VulnerabilityEnrichment
 from .utils import extract_and_combine_links
 
-API_BASE = "https://api.recordedfuture.com"
-API_BASE_V2 = urllib.parse.urljoin(API_BASE, "/v2")
+CONNECTOR_NAME = "recordedfuture-enrichment"
+CONNECTOR_VERSION = "2.0"
 
 VULNERABILITY_ENRICHMENT_OPTIONAL_FIELDS = [
     "aiInsights",
@@ -36,26 +37,25 @@ VulnerabilityEnrichmentOptionalFields = list[
 ]
 
 
-class RFClientError(Exception):
-    """Wrapper of errors raised in RFClient"""
+class RFClient(RecordedFutureClient):
+    """Talks to the RF API, specifically for enriching indicators"""
 
-
-class RFClientNotFoundError(RFClientError):
-    """Wrapper of 404 HTTP errors raised in RFClient"""
-
-
-class RFClient:
-    """class for talking to the RF API, specifically for enriching indicators"""
-
-    def __init__(self, token, header="OpenCTI-Enrichment/2.0"):
-        """Initialize the RFClient with API token and session settings."""
-        self.session = requests.Session()
-        self.session.headers.update(
-            {
-                "X-RFToken": token,
-                "User-Agent": header,
-            }
+    def __init__(self, token: SecretStr):
+        """Initialize the RFClient with the API token."""
+        super().__init__(
+            token=token,
+            connector_name=CONNECTOR_NAME,
+            connector_version=CONNECTOR_VERSION,
         )
+
+    def _get_data(self, response_json) -> dict:
+        """Return the `data` of an API response, or refuse a response without it."""
+        data = response_json.get("data") if isinstance(response_json, dict) else None
+        if not data:
+            raise ProviderApiInvalidResponseError(
+                "RecordedFuture API response does not include data"
+            )
+        return data
 
     def _get_observable_enrichment(self, type_: str, value: str):
         """Enrich entity and get its risk score."""
@@ -64,58 +64,36 @@ class RFClient:
         if type_.lower() == "hash":
             enrichment_fields.append("hashAlgorithm")
 
-        url = f"{API_BASE_V2}/{type_}/{urllib.parse.quote(value, safe='')}"
-        query_params = {"fields": ",".join(enrichment_fields)}
-
-        response = self.session.get(url, params=query_params)
-        response.raise_for_status()
-
-        response_json = response.json()
-        data = response_json.get("data")
-        if not data:
-            raise RFClientError("RecordedFuture API response does not include data")
-
-        return data
+        return self._get_data(
+            self.get_json(
+                f"/v2/{type_}/{urllib.parse.quote(value, safe='')}",
+                params={"fields": ",".join(enrichment_fields)},
+            )
+        )
 
     def _get_observable_links(self, rfid: str) -> list:
         """Retrieve links for a given entity ID."""
 
-        url = urllib.parse.urljoin(API_BASE, "/links/search")
         body = {
             "entities": [rfid],
             "limits": {"search_scope": "medium", "per_entity_type": 100},
         }
-
-        response = self.session.post(url, json=body)
-        response.raise_for_status()
-
-        response_json = response.json()
-        data = response_json.get("data")
-        if not data:
-            raise RFClientError("RecordedFuture API response does not include data")
-
-        return extract_and_combine_links(data)
+        return extract_and_combine_links(
+            self._get_data(self.post_json("/links/search", json=body))
+        )
 
     def get_observable_enrichment(self, type_: str, value: str) -> ObservableEnrichment:
         """Enrich an individual IOC with additional links."""
+        data = self._get_observable_enrichment(type_, value)
+        links = self._get_observable_links(data["entity"]["id"])
+
+        data["links"] = links or None
+
         try:
-            data = self._get_observable_enrichment(type_, value)
-            links = self._get_observable_links(data["entity"]["id"])
-
-            data["links"] = links or None
-
             return ObservableEnrichment(**data)
         except ValidationError as err:
-            raise RFClientError("Invalid observable enrichment data") from err
-        except requests.exceptions.HTTPError as err:
-            if err.response.status_code == 404:
-                raise RFClientNotFoundError(
-                    f"No data found for {type_} observable ({value})"
-                ) from err
-            raise RFClientError("An HTTP error occurred") from err
-        except requests.exceptions.RequestException as err:
-            raise RFClientError(
-                "Unexpected error while fetching RecordedFuture API"
+            raise ProviderApiInvalidResponseError(
+                "Invalid observable enrichment data"
             ) from err
 
     def get_vulnerability_enrichment(
@@ -139,39 +117,28 @@ class RFClient:
                 field not in VULNERABILITY_ENRICHMENT_OPTIONAL_FIELDS
                 for field in optional_fields
             ):
-                raise RFClientError(
+                raise ValueError(
                     "Invalid optional field(s) provided for vulnerability enrichment"
                 )
             enrichment_fields.extend(optional_fields)
 
-        url = f"{API_BASE_V2}/vulnerability/{urllib.parse.quote(name, safe='')}"
-        query_params = {"fields": ",".join(enrichment_fields)}
+        response_json = self.get_json(
+            f"/v2/vulnerability/{urllib.parse.quote(name, safe='')}",
+            params={"fields": ",".join(enrichment_fields)},
+        )
+        warnings = response_json.get("warnings")
+        if warnings:
+            raise ProviderApiInvalidResponseError(
+                f"RecordedFuture API returned warnings: {warnings}"
+            )
+        data = self._get_data(response_json)
+
+        if not data.get("nvdDescription"):
+            data.pop("nvdDescription")
 
         try:
-            response = self.session.get(url, params=query_params)
-            response.raise_for_status()
-
-            response_json = response.json()
-            warnings = response_json.get("warnings")
-            if warnings:
-                raise RFClientError("RecordedFuture API returned warnings", warnings)
-            data = response_json.get("data")
-            if not data:
-                raise RFClientError("RecordedFuture API response does not include data")
-
-            if not data.get("nvdDescription"):
-                data.pop("nvdDescription")
-
             return VulnerabilityEnrichment(**data)
         except ValidationError as err:
-            raise RFClientError("Invalid vulnerability enrichment data") from err
-        except requests.exceptions.HTTPError as err:
-            if err.response.status_code == 404:
-                raise RFClientNotFoundError(
-                    f"No data found for vulnerability ({name})"
-                ) from err
-            raise RFClientError("An HTTP error occurred") from err
-        except requests.exceptions.RequestException as err:
-            raise RFClientError(
-                "Unexpected error while fetching RecordedFuture API"
+            raise ProviderApiInvalidResponseError(
+                "Invalid vulnerability enrichment data"
             ) from err

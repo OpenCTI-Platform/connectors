@@ -104,6 +104,14 @@ def test_settings_should_accept_valid_input(settings_dict):
         pytest.param(
             {
                 "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+                "recorded_future": {"token": "  "},
+            },
+            "recorded_future.token",
+            id="blank_recorded_future_token",
+        ),
+        pytest.param(
+            {
+                "opencti": {"url": "http://localhost:8080", "token": "test-token"},
                 "connector": {
                     "id": 123456,
                     "name": "Test Connector",

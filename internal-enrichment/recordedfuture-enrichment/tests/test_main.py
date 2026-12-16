@@ -2,6 +2,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from connectors_sdk import DataNotFoundError, ProviderApiServerError
 from pycti import OpenCTIConnectorHelper
 from rflib import ConnectorSettings, RFEnrichmentConnector
 
@@ -143,4 +144,40 @@ def test_process_message_skips_entity_above_max_tlp(
     assert message.endswith("which is greater than MAX TLP: (clear)")
     connector.enrich_observable.assert_not_called()
     # The original bundle is sent back, for playbooks
+    helper.send_stix2_bundle.assert_called_once()
+
+
+def _connector_enriching_with(error):
+    settings = StubConnectorSettings()
+    helper = OpenCTIConnectorHelper(config=settings.to_helper_config())
+    helper.send_stix2_bundle = MagicMock()
+    connector = RFEnrichmentConnector(config=settings, helper=helper)
+    connector.enrich_observable = MagicMock(side_effect=error)
+    data = {
+        "stix_objects": [],
+        "enrichment_entity": {
+            "entity_type": "IPv4-Addr",
+            "standard_id": "ipv4-addr--1",
+            "objectMarking": [],
+        },
+    }
+    return connector, helper, data
+
+
+def test_process_message_reports_an_unknown_entity_as_a_message(
+    mock_opencti_connector_helper,
+):
+    """RF having no data for the entity is not a failure, the original bundle goes back."""
+    connector, helper, data = _connector_enriching_with(DataNotFoundError("no data"))
+
+    assert connector._process_message(data) == "no data"
+    helper.send_stix2_bundle.assert_called_once()
+
+
+def test_process_message_raises_a_provider_error(mock_opencti_connector_helper):
+    """An API failure is raised for pycti, and the original bundle goes back."""
+    connector, helper, data = _connector_enriching_with(ProviderApiServerError("down"))
+
+    with pytest.raises(ProviderApiServerError):
+        connector._process_message(data)
     helper.send_stix2_bundle.assert_called_once()

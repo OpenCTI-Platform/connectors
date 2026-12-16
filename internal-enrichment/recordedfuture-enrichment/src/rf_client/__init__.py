@@ -1,7 +1,5 @@
-from .api_client import RFClient, RFClientError, RFClientNotFoundError
+from .api_client import RFClient
 
 __all__ = [
     "RFClient",
-    "RFClientError",
-    "RFClientNotFoundError",
 ]

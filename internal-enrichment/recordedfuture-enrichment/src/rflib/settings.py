@@ -5,7 +5,8 @@ from connectors_sdk import (
     DeprecatedField,
     ListFromString,
 )
-from pydantic import Field, SecretStr, field_validator
+from connectors_sdk.shared.recorded_future import RecordedFutureAuthConfigMixin
+from pydantic import ConfigDict, Field, field_validator
 
 SCOPE_ENTITIES = [
     "ipv4-addr",
@@ -47,14 +48,11 @@ class InternalEnrichmentConnectorConfig(BaseInternalEnrichmentConnectorConfig):
         return scope
 
 
-class RecordedfutureEnrichmentConfig(BaseConfigModel):
+class RecordedfutureEnrichmentConfig(RecordedFutureAuthConfigMixin, BaseConfigModel):
     """
     Define parameters and/or defaults for the configuration specific to the `RecordedfutureEnrichmentConnector`.
     """
 
-    token: SecretStr = Field(
-        description="API Token for Recorded Future.",
-    )
     create_indicator_threshold: int = Field(
         description="The risk score threshold at which an indicator will be created for enriched observables.",
         ge=0,
@@ -96,6 +94,9 @@ class ConnectorSettings(BaseConnectorSettings):
     """
     Override `BaseConnectorSettings` to include `InternalEnrichmentConnectorConfig` and `RecordedfutureEnrichmentConfig`.
     """
+
+    # A validation error of the token must not echo it (see RecordedFutureAuthConfigMixin)
+    model_config = ConfigDict(hide_input_in_errors=True)
 
     connector: InternalEnrichmentConnectorConfig = Field(
         default_factory=InternalEnrichmentConnectorConfig
