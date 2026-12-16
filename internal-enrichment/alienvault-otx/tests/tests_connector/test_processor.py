@@ -1350,7 +1350,7 @@ class TestPulseReports:
             report_processor.tlp_marking.id,
         }
 
-    @pytest.mark.parametrize("tlp", [None, "amber+strict", "unknown", ""])
+    @pytest.mark.parametrize("tlp", [None, "unknown", ""])
     def test_missing_or_unknown_tlp_falls_back_on_clear(self, report_processor, tlp):
         lookup = _pulses_lookup([_pulse(TLP=tlp)])
 
@@ -1358,11 +1358,24 @@ class TestPulseReports:
 
         clear = report_processor.tlp_marking.id
         assert _of_type(stix, "report")[0]["object_marking_refs"] == [clear]
-        # The note reads `amber+strict` as a TLP level, the report does not
-        note_levels = ["amber+strict"] if tlp == "amber+strict" else []
+        assert [o["id"] for o in _of_type(stix, "marking-definition")] == [clear]
+
+    @pytest.mark.parametrize(
+        "tlp, level",
+        [("amber+strict", "amber+strict"), (" Amber+Strict ", "amber+strict")],
+    )
+    def test_report_reads_the_tlp_as_the_note_does(self, report_processor, tlp, level):
+        lookup = _pulses_lookup([_pulse(TLP=tlp)])
+
+        stix = _stix(report_processor.transform(lookup, _make_message()))
+
+        marking = TLPMarking(level=level).id
+        assert _of_type(stix, "report")[0]["object_marking_refs"] == [marking]
+        assert [n["object_marking_refs"] for n in _of_type(stix, "note")] == [[marking]]
+        # The note and the report share one marking object
         assert [o["id"] for o in _of_type(stix, "marking-definition")] == [
-            clear,
-            *(TLPMarking(level=level).id for level in note_levels),
+            report_processor.tlp_marking.id,
+            marking,
         ]
 
     def test_two_pulses_of_the_same_tlp_give_one_marking_object(self, report_processor):

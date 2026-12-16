@@ -221,7 +221,8 @@ The pulses that contain the indicator list the countries they target (`targeted_
   connectors converge on one report. Its labels are the tags of the pulse, split on commas. A pulse
   without a name or a creation date gives no report.
 - The author of a report is the pulse author, an organization created by `AlienVault`. A missing TLP
-  or an unknown one is `TLP:CLEAR`, and `white` is the `TLP:CLEAR` marking of the connector.
+  or an unknown one is `TLP:CLEAR`, and `white` is the `TLP:CLEAR` marking of the connector. The levels
+  are those of the note: `green`, `amber`, `amber+strict` and `red`.
 - No sighting is created. A sighting says that the indicator was observed in a place, whereas
   `targeted_countries` says where an attack was aimed: it is not where the indicator was seen.
 

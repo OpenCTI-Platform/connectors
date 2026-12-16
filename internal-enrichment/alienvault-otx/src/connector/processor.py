@@ -310,13 +310,11 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
     def _pulse_marking(self, pulse: OtxPulse) -> TLPMarking:
         """Return the marking of a pulse report.
 
-        `white` is the TLP:CLEAR marking of the connector (same id, so no second
-        object), and so is a missing or unknown TLP.
+        The TLP of the pulse is read as for the note: `white`, a missing or an
+        unknown TLP is the TLP:CLEAR marking of the connector (same id, so no second
+        object).
         """
-        level = (pulse.tlp or "").strip().lower()
-        if level in ("green", "amber", "red"):
-            return TLPMarking(level=level)
-        return self.tlp_marking
+        return self._marking_of_rank(self._tlp_rank(pulse.tlp or ""))
 
     def _pulse_reports(
         self,
@@ -430,7 +428,15 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             *message.enrichment_entity.tlp_levels,
             *(pulse.tlp for pulse in data.general.pulse_info.pulses if pulse.tlp),
         ]
-        rank = max((self._tlp_rank(tlp) for tlp in tlps), default=0)
+        return self._marking_of_rank(
+            max((self._tlp_rank(tlp) for tlp in tlps), default=0)
+        )
+
+    def _marking_of_rank(self, rank: int) -> TLPMarking:
+        """Return the TLP marking at this position of `TLP_ORDER`.
+
+        Rank 0 is the TLP:CLEAR marking of the connector itself.
+        """
         if rank == 0:
             return self.tlp_marking
         return TLPMarking(level=TLP_ORDER[rank])
