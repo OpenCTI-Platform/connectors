@@ -47,6 +47,7 @@ class ThreatMap(threading.Thread):
 
             # Main process to import Threat Maps
             threat_maps = self.rfapi.get_threat_maps()
+            links_had_failure = False
             for threat_map in threat_maps:
                 threat_map_url = parse.quote(threat_map["url"], safe="/")
                 entities_mapped = self.rfapi.get_entities_mapped(threat_map_url)
@@ -66,9 +67,13 @@ class ThreatMap(threading.Thread):
                 entities_mapped_with_links = self.rfapi.get_entities_links(
                     entities_mapped_ids, self.links_sources
                 )
+                if (
+                    entities_mapped_with_links is None
+                    or getattr(self.rfapi, "last_links_batch_failed", False) is True
+                ):
+                    links_had_failure = True
 
                 if entities_mapped_with_links is not None:
-
                     total_mapped_entities = len(entities_mapped_ids)
 
                     for entity_with_links in entities_mapped_with_links:
@@ -145,10 +150,15 @@ class ThreatMap(threading.Thread):
             current_state.update({"last_threat_maps_run": last_run_datetime})
             self.helper.set_state(state=current_state)
 
-            message = (
-                f"{self.helper.connect_name} connector successfully run for Threat Maps"
-            )
-            self.helper.api.work.to_processed(work_id, message)
+            if links_had_failure:
+                message = (
+                    f"{self.helper.connect_name} connector completed Threat Maps "
+                    "with one or more Links API batch failures"
+                )
+                self.helper.api.work.to_processed(work_id, message, in_error=True)
+            else:
+                message = f"{self.helper.connect_name} connector successfully run for Threat Maps"
+                self.helper.api.work.to_processed(work_id, message)
 
         except Exception as err:
             self.helper.connector_logger.error(str(err))
