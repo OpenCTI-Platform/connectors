@@ -46,10 +46,10 @@ class LogrhythmConfig(BaseConfigModel):
     ssl_verify: bool = Field(
         description=(
             "Whether to verify the SSL certificate of the LogRhythm API. "
-            "Set to `false` only for a LogRhythm instance with a self-signed "
-            "certificate."
+            "Set to `true` to verify it, which is recommended. Defaults to "
+            "`false`, as in earlier versions of the connector."
         ),
-        default=True,
+        default=False,
     )
     entity: str = Field(
         description=(
