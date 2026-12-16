@@ -211,6 +211,34 @@ def test_settings_should_split_the_scope(make_settings):
                     "url": "http://localhost:8080",
                     "token": "test-token",
                 },
+                "alienvault_otx": {
+                    "api_key": "test-api-key",
+                    "pulse_max_age": "P0D",
+                },
+            },
+            "alienvault_otx.pulse_max_age",
+            id="zero_pulse_max_age",
+        ),
+        pytest.param(
+            {
+                "opencti": {
+                    "url": "http://localhost:8080",
+                    "token": "test-token",
+                },
+                "alienvault_otx": {
+                    "api_key": "test-api-key",
+                    "pulse_max_age": "-P1D",
+                },
+            },
+            "alienvault_otx.pulse_max_age",
+            id="negative_pulse_max_age",
+        ),
+        pytest.param(
+            {
+                "opencti": {
+                    "url": "http://localhost:8080",
+                    "token": "test-token",
+                },
                 "connector": {"max_tlp": "TLP:PURPLE"},
                 "alienvault_otx": {
                     "api_key": "test-api-key",

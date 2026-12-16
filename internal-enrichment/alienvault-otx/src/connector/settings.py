@@ -60,9 +60,10 @@ class AlienvaultOtxConfig(BaseConfigModel):
     pulse_max_age: timedelta = Field(
         description=(
             "ISO-8601 duration (for example 'P365D'), compared with the modified date "
-            "of the pulses. Pulses older than this are ignored."
+            "of the pulses. Pulses older than this are ignored. Must be positive."
         ),
         default=timedelta(days=365),
+        gt=timedelta(0),
     )
 
 

@@ -80,7 +80,7 @@ field name, in upper case (for example `ALIENVAULT_OTX_API_KEY`).
 | API key      | `alienvault_otx.api_key`    | `ALIENVAULT_OTX_API_KEY`     |                              | Yes       | The API key of your AlienVault OTX account.      |
 | API base URL | `alienvault_otx.api_base_url` | `ALIENVAULT_OTX_API_BASE_URL` | `https://otx.alienvault.com` | No        | The base URL of the OTX API.                     |
 | Import pulses as reports | `alienvault_otx.import_pulses_as_reports` | `ALIENVAULT_OTX_IMPORT_PULSES_AS_REPORTS` | `false` | No | Import each recent OTX pulse that contains the indicator as a report (with its targeted countries), instead of linking the indicator to the targeted countries with `related-to` relationships. |
-| Pulse maximum age | `alienvault_otx.pulse_max_age` | `ALIENVAULT_OTX_PULSE_MAX_AGE` | `P365D` | No | ISO-8601 duration compared with the modified date of the pulses: older pulses are ignored. |
+| Pulse maximum age | `alienvault_otx.pulse_max_age` | `ALIENVAULT_OTX_PULSE_MAX_AGE` | `P365D` | No | Positive ISO-8601 duration compared with the modified date of the pulses: older pulses are ignored. |
 
 _The `opencti` and `connector` options are the same as for any other connector.
 For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
