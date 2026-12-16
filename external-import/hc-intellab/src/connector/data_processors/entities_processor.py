@@ -6,6 +6,13 @@ Each run reads the Data API page by page and sends one bundle per page:
 - The other runs pass the `syncedAt` of the last sync as `updatedSince`, so only
   what changed is read. The first page of such a run also lists the entities
   deleted since then, handled as the `deletions` setting says.
+- A full sync after an earlier sync first asks for the deletions since that
+  sync, with a one-entity request, so no deletion is skipped.
+
+Deletions are sent in the bundles as OpenCTI operations (`delete`, or a `patch`
+that sets `revoked`), which the OpenCTI workers apply like any other object. An
+operation the platform cannot apply, for example on an object already deleted,
+is reported as an error of the work and does not stop the import.
 
 The Data API already returns STIX 2.1. This processor only adds the author and
 the TLP marking to HC IntelLab's own objects. MITRE ATT&CK objects (linked groups,
@@ -18,16 +25,13 @@ from __future__ import annotations
 import copy
 from collections.abc import Generator, Iterable
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from connector.settings import ConnectorSettings
 from connector.state import ConnectorState
 from connectors_sdk import BaseDataProcessor
 from connectors_sdk.models import OrganizationAuthor, TLPMarking
 from hc_intellab_client import DataApiPage, DeletedEntity, HcIntellabClient
-
-if TYPE_CHECKING:
-    from pycti import OpenCTIConnectorHelper
 
 # STIX Cyber-observable types the Data API can return. They take a marking but no author.
 OBSERVABLE_TYPES = {
@@ -41,6 +45,9 @@ OBSERVABLE_TYPES = {
 
 # Types that may be MITRE ATT&CK objects linked to an entity
 ATTACK_TYPES = {"intrusion-set", "attack-pattern", "malware", "tool"}
+
+# OpenCTI's STIX extension, which carries the operations the workers apply
+OPENCTI_EXTENSION = "extension-definition--ea279b3e-5c71-4632-ac08-831c66a786ba"
 
 
 def is_mitre_object(stix_object: dict[str, Any]) -> bool:
@@ -63,16 +70,6 @@ class EntitiesProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
         self._now = now
         self._full_sync = False
         self._updated_since: datetime | None = None
-
-    def inject_dependencies(
-        self,
-        settings: ConnectorSettings,
-        helper: OpenCTIConnectorHelper,
-        state: ConnectorState,
-    ) -> None:
-        """Keep the helper as well: deletions go through the OpenCTI API."""
-        super().inject_dependencies(settings=settings, helper=helper, state=state)
-        self.helper = helper
 
     def post_init(self) -> None:
         """Build the API client and the author and marking shared by every object."""
@@ -111,6 +108,18 @@ class EntitiesProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
             },
         )
 
+        if (
+            self._full_sync
+            and self.state.last_synced_at is not None
+            and self.settings.hc_intellab.deletions != "ignore"
+        ):
+            # A full listing reports no deletions: ask for those since the last
+            # sync first. Only the deletions of this page are kept.
+            deletions = self.client.read_page(
+                limit=1, offset=0, updated_since=self.state.last_synced_at
+            )
+            yield deletions.model_copy(update={"objects": []})
+
         offset = 0
         while True:
             page = self.client.read_page(
@@ -134,17 +143,19 @@ class EntitiesProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
         """Yield one list of STIX objects per page, then save the sync's checkpoint.
 
         The checkpoint is saved only after the last page was read, so an
-        interrupted sync is simply done again on the next run.
+        interrupted sync is simply done again on the next run. It is the
+        `syncedAt` of the first page, so nothing that changed during the sync is
+        missed by the next one.
         """
         synced_at: datetime | None = None
         count = 0
 
         for page in pages:
+            objects = self.prepare_objects(page.objects)
             if synced_at is None:
                 synced_at = page.sync.synced_at
-                self._handle_deletions(page.sync.deleted)
+                objects += self.deletion_operations(page.sync.deleted)
 
-            objects = self.prepare_objects(page.objects)
             count += len(page.objects)
             if objects:
                 yield [self.author, self.tlp_marking, *objects]
@@ -194,30 +205,37 @@ class EntitiesProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
     # Deletions
     # ------------------------------------------------------------------
 
-    def _handle_deletions(self, deleted: list[DeletedEntity]) -> None:
-        """Revoke or delete in OpenCTI what was deleted in HC IntelLab, if set to."""
+    def deletion_operations(self, deleted: list[DeletedEntity]) -> list[dict[str, Any]]:
+        """OpenCTI operations that revoke or delete what was deleted in HC IntelLab."""
         mode = self.settings.hc_intellab.deletions
         if not deleted or mode == "ignore":
-            return
+            return []
 
-        for entity in deleted:
-            try:
-                if mode == "revoke":
-                    self.helper.api.stix_domain_object.update_field(
-                        id=entity.stix_id,
-                        input=[{"key": "revoked", "value": [True]}],
-                    )
-                else:
-                    self.helper.api.stix.delete(id=entity.stix_id)
-            except (
-                Exception
-            ) as error:  # noqa: BLE001 - one failure must not stop the sync
-                self.logger.warning(
-                    "Could not apply a deletion in OpenCTI, skipping it",
-                    meta={"stix_id": entity.stix_id, "mode": mode, "error": str(error)},
-                )
+        if mode == "revoke":
+            extension = {
+                "opencti_operation": "patch",
+                "opencti_field_patch": [{"key": "revoked", "value": [True]}],
+            }
+        else:
+            extension = {"opencti_operation": "delete"}
+
+        operations = [
+            {
+                "type": entity.stix_id.split("--", 1)[0],
+                "spec_version": "2.1",
+                "id": entity.stix_id,
+                "extensions": {
+                    OPENCTI_EXTENSION: {
+                        "extension_type": "property-extension",
+                        **copy.deepcopy(extension),
+                    }
+                },
+            }
+            for entity in deleted
+        ]
 
         self.logger.info(
-            "Applied deletions from HC IntelLab",
-            meta={"mode": mode, "count": len(deleted)},
+            "Sending deletions from HC IntelLab",
+            meta={"mode": mode, "count": len(operations)},
         )
+        return operations

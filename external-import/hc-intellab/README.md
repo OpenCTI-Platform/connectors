@@ -37,42 +37,19 @@ Which entities and fields are included is set on the Data API in HC IntelLab.
 1. **First run:** reads every entity the Data API returns, page by page, and sends one bundle per page.
 2. **Later runs** (every `CONNECTOR_DURATION_PERIOD`): ask only for entities changed since the last sync.
 3. **Full sync:** every `HC_INTELLAB_FULL_SYNC_PERIOD`, it reads everything again to catch anything an incremental sync could miss.
-4. **Deletions:** entities deleted in HC IntelLab are reported on the first page of an incremental sync. Depending on `HC_INTELLAB_DELETIONS`, they are ignored (default), marked revoked, or deleted in OpenCTI.
+4. **Deletions:** entities deleted in HC IntelLab are reported on the first page of an incremental sync; before a full sync, the connector asks for them with a one-entity request. Depending on `HC_INTELLAB_DELETIONS`, they are ignored (default), marked revoked, or deleted in OpenCTI. Revocations and deletions are sent in the bundles as OpenCTI operations and applied by the workers; one that cannot be applied (for example, on an object already deleted) shows as an error of the work.
 5. **Interrupted sync:** the checkpoint is saved only after the last page, so an interrupted sync simply runs again next time. Imports are idempotent, because HC IntelLab gives every record the same STIX id in every export.
 
 The connector's own objects get the author `HC_INTELLAB_AUTHOR_NAME` and the TLP marking `HC_INTELLAB_TLP_LEVEL` (default amber, since this is your team's own intelligence).
 
 ## Configuration variables
 
-Set them as environment variables or in `config.yml` (see `config.yml.sample`).
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-### OpenCTI
+Set them as environment variables or in `config.yml` (see `config.yml.sample`). `OPENCTI_TOKEN` should be the token of an OpenCTI service account, and `HC_INTELLAB_API_URL` and `HC_INTELLAB_EXPORT_KEY` are the URL and auth code shown on the Data API page in HC IntelLab.
 
-| Parameter | config.yml | Environment variable | Required | Description |
-|---|---|---|---|---|
-| URL | `opencti.url` | `OPENCTI_URL` | Yes | The URL of the OpenCTI platform. |
-| Token | `opencti.token` | `OPENCTI_TOKEN` | Yes | The token of a user with permission to create and update objects. |
-
-### Connector
-
-| Parameter | config.yml | Environment variable | Default | Description |
-|---|---|---|---|---|
-| ID | `connector.id` | `CONNECTOR_ID` | built-in | A unique UUIDv4 for this connector instance. |
-| Name | `connector.name` | `CONNECTOR_NAME` | `HC IntelLab` | Name shown in OpenCTI. |
-| Log level | `connector.log_level` | `CONNECTOR_LOG_LEVEL` | `error` | `debug`, `info`, `warn` or `error`. |
-| Period | `connector.duration_period` | `CONNECTOR_DURATION_PERIOD` | `PT1H` | Time between two syncs (ISO 8601). |
-
-### HC IntelLab
-
-| Parameter | config.yml | Environment variable | Default | Description |
-|---|---|---|---|---|
-| Data API URL | `hc_intellab.api_url` | `HC_INTELLAB_API_URL` | required | The URL shown on the Data API page, e.g. `https://kong.hellocyberlab.io/v1/data-api/<api-id>`. On-prem: your own host. |
-| Auth code | `hc_intellab.export_key` | `HC_INTELLAB_EXPORT_KEY` | required | The Data API's auth code. Keep it secret. |
-| Page size | `hc_intellab.page_size` | `HC_INTELLAB_PAGE_SIZE` | `100` | Entities per request, 1 to 500. |
-| Full sync period | `hc_intellab.full_sync_period` | `HC_INTELLAB_FULL_SYNC_PERIOD` | `P7D` | How often to read every entity again. |
-| Deletions | `hc_intellab.deletions` | `HC_INTELLAB_DELETIONS` | `ignore` | `ignore`, `revoke` or `delete`. |
-| Author | `hc_intellab.author_name` | `HC_INTELLAB_AUTHOR_NAME` | `HC IntelLab` | Organization set as author of imported objects. |
-| TLP | `hc_intellab.tlp_level` | `HC_INTELLAB_TLP_LEVEL` | `amber` | `clear`, `green`, `amber`, `amber+strict` or `red`. |
+_The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
+For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://filigran.io/docs/deploy/integrations/how-they-run/)._
 
 ## Deployment
 

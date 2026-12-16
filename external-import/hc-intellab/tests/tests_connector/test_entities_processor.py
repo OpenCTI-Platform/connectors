@@ -1,12 +1,14 @@
 import copy
 from datetime import datetime, timedelta, timezone
-from unittest.mock import MagicMock
 
 import pytest
 from conftest import VALID_SETTINGS, settings_from
 from connector import ConnectorState
 from connector.data_processors import EntitiesProcessor
-from connector.data_processors.entities_processor import is_mitre_object
+from connector.data_processors.entities_processor import (
+    OPENCTI_EXTENSION,
+    is_mitre_object,
+)
 from hc_intellab_client import DataApiPage
 
 NOW = datetime(2026, 12, 15, 12, tzinfo=timezone.utc)
@@ -42,9 +44,15 @@ RELATIONSHIP = {
 
 
 def page(
-    objects, offset=0, next_offset=None, total=None, deleted=None, updated_since=None
+    objects,
+    offset=0,
+    next_offset=None,
+    total=None,
+    deleted=None,
+    updated_since=None,
+    synced_at=SYNCED_AT,
 ):
-    sync = {"syncedAt": SYNCED_AT, "updatedSince": updated_since}
+    sync = {"syncedAt": synced_at, "updatedSince": updated_since}
     if deleted is not None:
         sync["deleted"] = deleted
     return DataApiPage.model_validate(
@@ -64,16 +72,23 @@ def page(
 
 
 class FakeClient:
-    """Returns the given pages by offset and records each request."""
+    """Returns the given pages by offset and records each request.
 
-    def __init__(self, pages):
+    A one-entity request with `updated_since` (the deletions read before a full
+    sync) gets `deletions_page`.
+    """
+
+    def __init__(self, pages, deletions_page=None):
         self.pages = {p.pagination.offset: p for p in pages}
+        self.deletions_page = deletions_page
         self.calls = []
 
     def read_page(self, *, limit, offset=0, updated_since=None):
         self.calls.append(
             {"limit": limit, "offset": offset, "updated_since": updated_since}
         )
+        if self.deletions_page is not None and limit == 1 and updated_since:
+            return self.deletions_page
         result = self.pages[offset]
         if isinstance(result, Exception):
             raise result
@@ -82,15 +97,14 @@ class FakeClient:
 
 @pytest.fixture
 def make_processor(fake_logger):
-    def make(pages, state=None, deletions="ignore"):
+    def make(pages, state=None, deletions="ignore", deletions_page=None):
         config = copy.deepcopy(VALID_SETTINGS)
         config["hc_intellab"]["deletions"] = deletions
         processor = EntitiesProcessor(now=lambda: NOW)
         processor.settings = settings_from(config)
         processor.state = state or ConnectorState()
-        processor.helper = MagicMock()
         processor.post_init()
-        processor.client = FakeClient(pages)
+        processor.client = FakeClient(pages, deletions_page)
         type(processor).logger = fake_logger
         return processor
 
@@ -238,13 +252,29 @@ def incremental_state():
     )
 
 
+def operations_in(bundles):
+    """The OpenCTI operations sent, as (stix id, operation, field patch)."""
+    found = []
+    for objects in bundles:
+        for stix_object in objects:
+            if not isinstance(stix_object, dict):
+                continue
+            extension = stix_object.get("extensions", {}).get(OPENCTI_EXTENSION, {})
+            if "opencti_operation" in extension:
+                found.append(
+                    (
+                        stix_object["id"],
+                        extension["opencti_operation"],
+                        extension.get("opencti_field_patch"),
+                    )
+                )
+    return found
+
+
 def test_deletions_are_ignored_by_default(make_processor):
     processor = make_processor([page([], deleted=DELETED)], state=incremental_state())
 
-    run(processor)
-
-    processor.helper.api.stix.delete.assert_not_called()
-    processor.helper.api.stix_domain_object.update_field.assert_not_called()
+    assert operations_in(run(processor)) == []
 
 
 def test_deletions_can_revoke(make_processor):
@@ -252,32 +282,94 @@ def test_deletions_can_revoke(make_processor):
         [page([], deleted=DELETED)], state=incremental_state(), deletions="revoke"
     )
 
-    run(processor)
+    bundles = run(processor)
 
-    processor.helper.api.stix_domain_object.update_field.assert_called_once_with(
-        id=DELETED[0]["stixId"], input=[{"key": "revoked", "value": [True]}]
-    )
+    assert operations_in(bundles) == [
+        (DELETED[0]["stixId"], "patch", [{"key": "revoked", "value": [True]}])
+    ]
+    operation = bundles[0][-1]
+    assert operation["type"] == "malware"
+    assert bundles[0][:2] == [processor.author, processor.tlp_marking]
 
 
 def test_deletions_can_delete(make_processor):
     processor = make_processor(
-        [page([], deleted=DELETED)], state=incremental_state(), deletions="delete"
+        [page([ACTOR], deleted=DELETED)], state=incremental_state(), deletions="delete"
+    )
+
+    bundles = run(processor)
+
+    assert operations_in(bundles) == [(DELETED[0]["stixId"], "delete", None)]
+    assert ACTOR["id"] in [o["id"] for o in bundles[0][2:]]
+
+
+def test_deletions_are_only_read_from_the_first_page(make_processor):
+    processor = make_processor(
+        [
+            page([ACTOR], offset=0, next_offset=2, total=2, deleted=DELETED),
+            page([IP], offset=2, total=2, deleted=DELETED),
+        ],
+        state=incremental_state(),
+        deletions="delete",
+    )
+
+    assert len(operations_in(run(processor))) == 1
+
+
+def full_sync_due_state():
+    return ConnectorState(
+        last_synced_at=NOW - timedelta(hours=1),
+        last_full_sync_at=NOW - timedelta(days=7),
+    )
+
+
+def test_a_full_sync_still_handles_the_deletions_since_the_last_sync(make_processor):
+    state = full_sync_due_state()
+    previous_sync = state.last_synced_at
+    deletions_page = page(
+        [IP], deleted=DELETED, updated_since=previous_sync.isoformat()
+    )
+    processor = make_processor(
+        [page([ACTOR], synced_at="2026-12-15T11:59:30.000Z")],
+        state=state,
+        deletions="delete",
+        deletions_page=deletions_page,
+    )
+
+    bundles = run(processor)
+
+    assert processor.client.calls[0] == {
+        "limit": 1,
+        "offset": 0,
+        "updated_since": previous_sync,
+    }
+    assert processor.client.calls[1]["updated_since"] is None, "then every entity"
+    assert operations_in(bundles) == [(DELETED[0]["stixId"], "delete", None)]
+    sent_ids = [o["id"] for objects in bundles for o in objects[2:]]
+    assert IP["id"] not in sent_ids, "only the deletions of that request are kept"
+    assert ACTOR["id"] in sent_ids
+    # The checkpoint is the earlier syncedAt, of the deletions request
+    synced_at = datetime(2026, 12, 15, 11, 59, tzinfo=timezone.utc)
+    assert processor.state.last_synced_at == synced_at
+    assert processor.state.last_full_sync_at == synced_at
+
+
+def test_a_full_sync_reads_no_deletions_when_they_are_ignored(make_processor):
+    processor = make_processor(
+        [page([ACTOR])], state=full_sync_due_state(), deletions_page=page([])
     )
 
     run(processor)
 
-    processor.helper.api.stix.delete.assert_called_once_with(id=DELETED[0]["stixId"])
+    assert len(processor.client.calls) == 1
+    assert processor.client.calls[0]["limit"] == 100
 
 
-def test_a_failed_deletion_does_not_stop_the_sync(make_processor):
+def test_the_first_full_sync_reads_no_deletions(make_processor):
     processor = make_processor(
-        [page([ACTOR], deleted=DELETED)], state=incremental_state(), deletions="delete"
+        [page([ACTOR])], deletions="revoke", deletions_page=page([])
     )
-    processor.helper.api.stix.delete.side_effect = RuntimeError("not found")
 
-    bundles = run(processor)
+    run(processor)
 
-    assert len(bundles) == 1
-    assert processor.state.last_synced_at == datetime(
-        2026, 12, 15, 11, 59, tzinfo=timezone.utc
-    )
+    assert len(processor.client.calls) == 1

@@ -104,7 +104,6 @@
       "type": "string"
     },
     "HC_INTELLAB_TLP_LEVEL": {
-      "default": "amber",
       "description": "TLP marking applied to the imported objects (not to MITRE ATT&CK objects).",
       "enum": [
         "clear",
@@ -114,7 +113,8 @@
         "amber+strict",
         "red"
       ],
-      "type": "string"
+      "type": "string",
+      "default": "amber"
     }
   },
   "required": [
