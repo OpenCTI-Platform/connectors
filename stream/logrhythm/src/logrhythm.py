@@ -46,6 +46,15 @@ class LogrhythmList:
     def init(self) -> bool:
         return True
 
+    def _send(self, send, url: str, **kwargs):
+        try:
+            return send(url, verify=self.logrhythm_ssl_verify, **kwargs)
+        except requests.exceptions.SSLError as err:
+            raise requests.exceptions.SSLError(
+                f"TLS certificate of {url} was rejected: if the LogRhythm API uses a "
+                "self-signed or internal CA certificate, set LOGRHYTHM_SSL_VERIFY=false"
+            ) from err
+
     def get_owner_id(self):
         """get the owner id from the LR token (API user id)"""
         encoded = self.logrhythm_token.split(".")[1].encode("ascii")
@@ -94,17 +103,17 @@ class LogrhythmList:
         )
         get_headers = {"name": name}
         get_headers.update(self.headers)
-        req = requests.get(
+        req = self._send(
+            requests.get,
             self.logrhythm_url + "/lists/",
             headers=get_headers,
-            verify=self.logrhythm_ssl_verify,
         )
         if req.status_code != 200 or len(req.text) <= 2:
-            reqP = requests.post(
+            reqP = self._send(
+                requests.post,
                 self.logrhythm_url + "/lists/",
                 headers=self.headers,
                 json=json.loads(post_body),
-                verify=self.logrhythm_ssl_verify,
             )
             return reqP.json()[0].get("guid")
         else:
@@ -131,11 +140,11 @@ class LogrhythmList:
             str(payload.get("name")),
         )
         url = self.logrhythm_url + f"/lists/{GUID}/items/"
-        r = requests.post(
+        r = self._send(
+            requests.post,
             url,
             headers=self.headers,
             json=json.loads(item_post),
-            verify=self.logrhythm_ssl_verify,
         )
         print("Items Results", r.status_code)
         if r.status_code == 404:
@@ -172,11 +181,11 @@ class LogrhythmList:
         )
 
         url = self.logrhythm_url + f"/lists/{GUID}/items/"
-        r = requests.delete(
+        r = self._send(
+            requests.delete,
             url,
             headers=self.headers,
             json=item_post,
-            verify=self.logrhythm_ssl_verify,
         )
 
         if r.status_code == 404:

@@ -152,7 +152,7 @@ def test_self_signed_certificate_is_refused_when_ssl_verify_is_enabled(
 ):
     server, url = self_signed_server
 
-    with pytest.raises(requests.exceptions.SSLError):
+    with pytest.raises(requests.exceptions.SSLError, match="LOGRHYTHM_SSL_VERIFY"):
         getattr(_lr_list(url, ssl_verify=True), operation)("id", PAYLOAD)
     assert server.received == []
 
