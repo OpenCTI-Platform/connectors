@@ -16,6 +16,7 @@ from connector.article import (
     _decode_cloudflare_emails,
     _div_tables,
     _drop_empty_headings,
+    _drop_empty_list_items,
     _drop_leading_date,
     _drop_unrendered_shortcodes,
     _is_link_list,
@@ -977,6 +978,98 @@ def test_drops_only_the_headings_with_nothing_under_them(markup, kept):
     _drop_empty_headings(tree)
     assert [heading.text for heading in tree.xpath("//h2|//h3")] == kept
     assert "x" in tree.text_content()
+
+
+DRIVERS = [
+    "Geopolitical tensions",
+    "Commercial incentives",
+    "Open-weight models",
+    "Compute availability",
+    "Talent mobility",
+    "Regulatory gaps",
+]
+
+
+def _driver_card(title: str) -> str:
+    """A card list item as the NCSC report lays it out: an icon and a
+    heading, with an empty rich-text block under the heading."""
+    return (
+        '<li class="flex gap-fl-md items-start">'
+        '<span><div><svg><use href="#icon-chevron-right-thick"></use></svg></div>'
+        "</span><div>"
+        f'<h3 class="h4 font-semibold mb-0">{title}</h3>'
+        '<div><div data-component-id="lakes:wysiwyg" class="c-wysiwyg"></div></div>'
+        "</div></li>"
+    )
+
+
+DRIVER_CARDS = (
+    "<h2>Possible drivers</h2>"
+    + "<ul>"
+    + "".join(_driver_card(title) for title in DRIVERS)
+    + "</ul>"
+    + "<h2>Scenarios</h2><ul>"
+    + "<li><h3>Scenario one</h3><p>Scenario one text.</p></li>"
+    + "<li><h3>Scenario two</h3><p>Scenario two text.</p></li>"
+    + "</ul>"
+)
+
+
+def test_keeps_the_headings_of_a_card_list():
+    tree = lxml.html.fromstring(f"<div>{DRIVER_CARDS}</div>")
+    _drop_empty_headings(tree)
+    assert [heading.text for heading in tree.xpath("//h3")][:6] == DRIVERS
+    assert [heading.text for heading in tree.xpath("//h2")] == [
+        "Possible drivers",
+        "Scenarios",
+    ]
+
+
+@pytest.mark.parametrize("tag", ["li", "dd", "td"])
+def test_a_heading_inside_item_content_is_never_dropped(tag):
+    parent = {"li": "ul", "dd": "dl", "td": "table><tr"}[tag]
+    close = {"li": "ul", "dd": "dl", "td": "tr></table"}[tag]
+    tree = lxml.html.fromstring(
+        f"<div><{parent}><{tag}><h3>A</h3></{tag}><{tag}><h3>B</h3></{tag}>"
+        f"</{close}><h2>C</h2><p>x</p></div>"
+    )
+    _drop_empty_headings(tree)
+    assert [heading.text for heading in tree.xpath("//h2|//h3")] == ["A", "B", "C"]
+
+
+def test_extracts_a_card_list_with_its_titles_and_no_empty_item():
+    article = extract_article(RSS_REFERENCE["url"], _post(DRIVER_CARDS))
+    assert "<li> </li>" not in article.html
+    assert not re.search(r"<li>\s*</li>", article.html)
+    for title in DRIVERS:
+        assert title in article.html
+    assert "Scenario one text." in article.html
+
+
+def test_still_drops_a_section_heading_with_only_images_after_a_card_list():
+    article = extract_article(
+        RSS_REFERENCE["url"],
+        _post(
+            DRIVER_CARDS
+            + '<h2>Summary charts</h2><p><img src="https://cdn.example.com/a.png"></p>'
+            + "<h2>Summary tables</h2><p>Tables text.</p>"
+        ),
+    )
+    assert "Summary charts" not in article.html
+    assert "Summary tables" in article.html
+    for title in DRIVERS:
+        assert title in article.html
+
+
+def test_drops_the_list_items_left_empty():
+    tree = lxml.html.fromstring(
+        "<div><ul><li> </li><li>kept</li></ul><ol><li> </li><li></li></ol>"
+        "<p>after</p></div>"
+    )
+    assert _drop_empty_list_items(tree) == 3
+    assert [item.text for item in tree.iter("li")] == ["kept"]
+    assert tree.find("ol") is None
+    assert "after" in tree.text_content()
 
 
 def _section(html: str) -> str:
