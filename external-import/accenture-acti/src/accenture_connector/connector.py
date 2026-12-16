@@ -511,8 +511,8 @@ class ConnectorAccenture:
     def process_message(self) -> None:
         """
         Connector main process to collect intelligence
-        :return: None. report_connector_errors reports to OpenCTI the errors created
-            during the run, including the error that stopped it, re-raised here.
+        :return: None. report_connector_errors raises, at the end of the run, an
+            ExceptionGroup of every error created during it, which pycti reports.
         """
         self.helper.connector_logger.info(
             "[CONNECTOR] Starting connector...",
