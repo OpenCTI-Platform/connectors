@@ -868,6 +868,20 @@ class TestNoteMarking:
 
         assert result[3].markings == [GREEN]
 
+    def test_warns_about_an_unknown_tlp(
+        self, processor, caplog: pytest.LogCaptureFixture
+    ):
+        caplog.set_level(logging.WARNING)
+
+        processor.transform(_pulses_with_tlps("TLP:EX:CHEMICAL"), _make_message("Url"))
+
+        assert [
+            getattr(record, "attributes", None)
+            for record in caplog.records
+            if record.levelno == logging.WARNING
+            and record.getMessage() == "Unknown TLP, counted as TLP:CLEAR"
+        ] == [{"tlp": "TLP:EX:CHEMICAL"}]
+
     def test_note_keeps_the_non_tlp_markings_of_the_observable(self, processor):
         # A custom (access-control) marking and the TLP:AMBER marking of the observable
         custom = "marking-definition--5e2a6b0e-7c1d-4f3a-9b8e-2d4c6f8a0b1c"
@@ -1392,6 +1406,20 @@ class TestPulseReports:
         clear = report_processor.tlp_marking.id
         assert _of_type(stix, "report")[0]["object_marking_refs"] == [clear]
         assert [o["id"] for o in _of_type(stix, "marking-definition")] == [clear]
+
+    @pytest.mark.parametrize("tlp", [None, ""])
+    def test_report_of_a_pulse_without_tlp_logs_no_warning(
+        self, report_processor, tlp, caplog: pytest.LogCaptureFixture
+    ):
+        caplog.set_level(logging.WARNING)
+
+        report_processor.transform(_pulses_lookup([_pulse(TLP=tlp)]), _make_message())
+
+        assert not [
+            record
+            for record in caplog.records
+            if record.getMessage() == "Unknown TLP, counted as TLP:CLEAR"
+        ]
 
     @pytest.mark.parametrize(
         "tlp, level",
