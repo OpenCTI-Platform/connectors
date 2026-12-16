@@ -219,17 +219,21 @@ The pulses that contain the indicator list the countries they target (`targeted_
 - A report has the id, the author and the TLP of the same pulse in the
   [AlienVault external import connector](../../external-import/alienvault/README.md), so both
   connectors converge on one report. Its labels are the tags of the pulse, split on commas. A pulse
-  without a name or a creation date gives no report.
+  without a name or a creation date gives no report, and none of its countries is imported either
+  (with the option off, the same pulse still gives its countries).
 - The author of a report is the pulse author, an organization created by `AlienVault`. A missing TLP
   or an unknown one is `TLP:CLEAR`, and `white` is the `TLP:CLEAR` marking of the connector. The levels
   are those of the note: `green`, `amber`, `amber+strict` and `red`.
+- The TLP of a report is the TLP of its pulse, even above `CONNECTOR_MAX_TLP`. That setting only
+  limits which entities are sent to OTX; it does not filter what OTX returns. A `red` pulse gives a
+  `TLP:RED` report, which only users allowed to see `TLP:RED` can read.
 - No sighting is created. A sighting says that the indicator was observed in a place, whereas
   `targeted_countries` says where an attack was aimed: it is not where the indicator was seen.
 
 #### Summary note
 
 The note is titled `AlienVault OTX Enrichment Results`, is attached to the observable, has the author
-`AlienVault` and one TLP marking. Its content is Markdown, with one `##` section per kind of data. A
+`AlienVault`, one TLP marking and the non-TLP markings of the observable. Its content is Markdown, with one `##` section per kind of data. A
 section with no data is left out, and the title is not repeated in the content:
 
 | Section               | Content                                                                                            |
