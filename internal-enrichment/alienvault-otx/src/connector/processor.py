@@ -77,6 +77,21 @@ class OtxLookup:
     fetched_at: datetime
 
 
+@dataclass(frozen=True)
+class ReportablePulse:
+    """A pulse that can be imported as a report: it has a name and a creation date.
+
+    Attributes:
+        pulse: The pulse.
+        name: The name of the pulse, never empty.
+        created: The creation date of the pulse.
+    """
+
+    pulse: OtxPulse
+    name: str
+    created: datetime
+
+
 class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
     """Enrich IPv4 addresses, domain names and URLs with AlienVault OTX.
 
@@ -193,9 +208,11 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             locations = self._geolocation(observable, data.general)
         recent_pulses = self._recent_pulses(data)
         as_reports = self.settings.alienvault_otx.import_pulses_as_reports
+        reportable: list[ReportablePulse] = []
         if as_reports:
             # A pulse that cannot be a report gives no report and no country
-            recent_pulses = self._reportable_pulses(recent_pulses, message)
+            reportable = self._reportable_pulses(recent_pulses, message)
+            recent_pulses = [item.pulse for item in reportable]
         pulse_countries, new_countries = self._targeted_countries(
             recent_pulses,
             [obj for obj in locations if isinstance(obj, Country)],
@@ -207,7 +224,12 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         if as_reports:
             targeted = self._pulse_reports(
                 observable,
-                pulse_countries,
+                [
+                    (item, countries)
+                    for item, (_, countries) in zip(
+                        reportable, pulse_countries, strict=True
+                    )
+                ],
                 {marking.id for marking in [self.tlp_marking, *note_markings]},
             )
         else:
@@ -299,8 +321,11 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
 
     def _reportable_pulses(
         self, pulses: list[OtxPulse], message: EnrichmentMessage
-    ) -> list[OtxPulse]:
-        """Drop, with a warning, the pulses with no name or no creation date."""
+    ) -> list[ReportablePulse]:
+        """Keep the pulses that have a name and a creation date, in order.
+
+        The others are dropped with a warning.
+        """
         reportable = []
         for pulse in pulses:
             if not pulse.name or pulse.created is None:
@@ -309,7 +334,7 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
                     meta={**message.to_log_metadata(), "pulse_id": pulse.id},
                 )
                 continue
-            reportable.append(pulse)
+            reportable.append(ReportablePulse(pulse, pulse.name, pulse.created))
         return reportable
 
     def _pulse_marking(self, pulse: OtxPulse) -> TLPMarking:
@@ -324,14 +349,13 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
     def _pulse_reports(
         self,
         observable: BaseIdentifiedEntity,
-        pulse_countries: list[tuple[OtxPulse, list[Country]]],
+        pulse_countries: list[tuple[ReportablePulse, list[Country]]],
         sent_marking_ids: set[str],
     ) -> list[Any]:
         """Build one report per pulse, with the authors and markings they need.
 
-        The pulses are already filtered by `_reportable_pulses`: each has a name and a
-        creation date. A marking whose id is in `sent_marking_ids` is already in the
-        result and is not added again.
+        A marking whose id is in `sent_marking_ids` is already in the result and is
+        not added again.
 
         Returns:
             The authors and the markings of the reports that are not already in the
@@ -340,10 +364,8 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         authors: dict[str, OrganizationAuthor] = {}
         markings: dict[str, TLPMarking] = {}
         reports: list[PulseReport] = []
-        for pulse, countries in pulse_countries:
-            # Never true (see above): only narrows the types for the report below
-            if not pulse.name or pulse.created is None:
-                continue
+        for reportable, countries in pulse_countries:
+            pulse = reportable.pulse
             author = self._pulse_author(pulse)
             marking = self._pulse_marking(pulse)
             if author is not self.author:
@@ -352,8 +374,8 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
                 markings.setdefault(marking.id, marking)
             reports.append(
                 PulseReport(
-                    name=pulse.name,
-                    publication_date=pulse.created,
+                    name=reportable.name,
+                    publication_date=reportable.created,
                     description=pulse.description,
                     labels=pulse.tags or None,
                     external_references=(
