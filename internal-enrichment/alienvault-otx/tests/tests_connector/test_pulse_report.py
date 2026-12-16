@@ -53,3 +53,13 @@ def test_pulse_report_should_only_differ_from_a_plain_report_by_its_id():
         stix.pop("modified")
     assert pulse_stix == plain_stix
     assert pulse_stix["published"] == CREATED
+
+
+def test_pulse_report_model_id_should_be_the_id_of_its_stix_report():
+    # Given a report of a pulse
+    report = PulseReport(name=NAME, publication_date=CREATED)
+
+    # When reading its id, as a relationship or a note built on it would
+    # Then it is the id of the STIX report sent, not the one of a plain `Report`
+    assert report.id == report.to_stix2_object().id
+    assert report.id != Report(name=NAME, publication_date=CREATED).id
