@@ -133,7 +133,7 @@ class RFClient:
                                 }
                                 attributes["attachments"].append(attachment)
                             else:
-                                msg = f'[ANALYST NOTES] No attachment found for note: {attributes["title"]}'
+                                msg = f"[ANALYST NOTES] No attachment found for note: {attributes['title']}"
                                 self.helper.connector_logger.error(msg)
                         except requests.exceptions.HTTPError as err:
                             if not is_permanent_error(err):
@@ -327,6 +327,9 @@ class RFClient:
         # The Links API accepts at most 100 entities per request,
         # so all mapped entities are enriched in batches of 100.
         entity_links = []
+        any_success = False
+        had_failure = False
+        self.last_links_batch_failed = False
         for batch_start in range(0, len(entities_id), 100):
             entities_batch = entities_id[batch_start : batch_start + 100]
             try:
@@ -338,16 +341,64 @@ class RFClient:
                 res = self.session.post(LINKS_PATH, json=payload)
                 res.raise_for_status()
 
-                entity_links.extend(res.json()["data"])
+                try:
+                    response_json = res.json()
+                except ValueError as err:
+                    had_failure = True
+                    self.helper.connector_logger.warning(
+                        "[API] Invalid JSON response from Links API",
+                        meta={
+                            "url": LINKS_PATH,
+                            "error": str(err),
+                            "error_response": res.text[:500],
+                        },
+                    )
+                    continue
+
+                data = (
+                    response_json.get("data")
+                    if isinstance(response_json, dict)
+                    else None
+                )
+                if not isinstance(data, list):
+                    had_failure = True
+                    self.helper.connector_logger.warning(
+                        "[API] Unexpected payload format from Links API",
+                        meta={
+                            "url": LINKS_PATH,
+                            "error_response": str(response_json)[:500],
+                        },
+                    )
+                    continue
+
+                entity_links.extend(data)
+                any_success = True
             except requests.RequestException as err:
-                error_msg = (
-                    f"[API] Error while fetching data from {LINKS_PATH}: {str(err)}"
+                had_failure = True
+                error_detail = None
+                if err.response is not None:
+                    try:
+                        error_response = err.response.json()
+                        if (
+                            isinstance(error_response, dict)
+                            and "message" in error_response
+                        ):
+                            error_detail = str(error_response["message"])[:500]
+                        else:
+                            error_detail = str(error_response)[:500]
+                    except ValueError:
+                        error_detail = err.response.text[:500]
+                log_meta = {"url": LINKS_PATH, "error": str(err)}
+                if error_detail is not None:
+                    log_meta["error_response"] = error_detail
+                self.helper.connector_logger.warning(
+                    "[API] Error while fetching data from Links API",
+                    meta=log_meta,
                 )
-                error_response = err.response.json()
-                self.helper.connector_logger.error(
-                    error_msg, {"error_response": str(error_response["message"])}
-                )
-                return None
+                continue
+        self.last_links_batch_failed = had_failure
+        if had_failure and not any_success:
+            return None
         return entity_links
 
     def get_entity_aliases(self, entity_id: str) -> list:
