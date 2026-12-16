@@ -174,10 +174,14 @@ def test_get_entities_links_handles_request_error_without_response():
     result = client.get_entities_links(["id-0", "id-1"])
 
     assert result is None
-    client.helper.connector_logger.error.assert_called_once()
-    args = client.helper.connector_logger.error.call_args.args
-    assert LINKS_PATH in args[0]
-    assert args[1] == {}
+    assert client.last_links_batch_failed is True
+    client.helper.connector_logger.warning.assert_called_once()
+    call = client.helper.connector_logger.warning.call_args
+    assert call.args == ("[API] Error while fetching data from Links API",)
+    assert call.kwargs["meta"]["url"] == LINKS_PATH
+    assert "connection reset" in call.kwargs["meta"]["error"]
+    assert "error_response" not in call.kwargs["meta"]
+    client.helper.connector_logger.error.assert_not_called()
 
 
 # Scenario: Links API returns a non-JSON HTTP error body (e.g. HTML 502 from proxy)
@@ -193,9 +197,13 @@ def test_get_entities_links_handles_non_json_error_response():
     result = client.get_entities_links(["id-0"])
 
     assert result is None
-    client.helper.connector_logger.error.assert_called_once()
-    args = client.helper.connector_logger.error.call_args.args
-    assert args[1] == {"error_response": "<html>502 Bad Gateway</html>"}
+    assert client.last_links_batch_failed is True
+    client.helper.connector_logger.warning.assert_called_once()
+    call = client.helper.connector_logger.warning.call_args
+    assert call.args == ("[API] Error while fetching data from Links API",)
+    assert call.kwargs["meta"]["url"] == LINKS_PATH
+    assert call.kwargs["meta"]["error_response"] == "<html>502 Bad Gateway</html>"
+    client.helper.connector_logger.error.assert_not_called()
 
 
 # Scenario: Links API returns a JSON error body without a "message" field
@@ -210,9 +218,12 @@ def test_get_entities_links_handles_json_error_without_message_key():
     result = client.get_entities_links(["id-0"])
 
     assert result is None
-    client.helper.connector_logger.error.assert_called_once()
-    args = client.helper.connector_logger.error.call_args.args
-    assert args[1] == {"error_response": "{'error': 'upstream failure'}"}
+    assert client.last_links_batch_failed is True
+    client.helper.connector_logger.warning.assert_called_once()
+    call = client.helper.connector_logger.warning.call_args
+    assert call.args == ("[API] Error while fetching data from Links API",)
+    assert call.kwargs["meta"]["error_response"] == "{'error': 'upstream failure'}"
+    client.helper.connector_logger.error.assert_not_called()
 
 
 # Scenario: one failing batch does not discard entities from successful batches
@@ -232,7 +243,12 @@ def test_get_entities_links_preserves_other_batches_when_one_batch_fails():
         {"entity": {"id": "batch-0"}, "links": []},
         {"entity": {"id": "batch-2"}, "links": []},
     ]
-    client.helper.connector_logger.error.assert_called_once()
+    assert client.last_links_batch_failed is True
+    client.helper.connector_logger.warning.assert_called_once()
+    call = client.helper.connector_logger.warning.call_args
+    assert call.args == ("[API] Error while fetching data from Links API",)
+    assert "read timed out" in call.kwargs["meta"]["error"]
+    client.helper.connector_logger.error.assert_not_called()
 
 
 # Scenario: malformed 200 payload (missing or non-list "data") is logged and skipped safely
@@ -245,4 +261,10 @@ def test_get_entities_links_handles_malformed_200_payload():
     result = client.get_entities_links(["id-0"])
 
     assert result is None
-    client.helper.connector_logger.error.assert_called_once()
+    assert client.last_links_batch_failed is True
+    client.helper.connector_logger.warning.assert_called_once()
+    call = client.helper.connector_logger.warning.call_args
+    assert call.args == ("[API] Unexpected payload format from Links API",)
+    assert call.kwargs["meta"]["url"] == LINKS_PATH
+    assert call.kwargs["meta"]["error_response"] == "{'data': None}"
+    client.helper.connector_logger.error.assert_not_called()

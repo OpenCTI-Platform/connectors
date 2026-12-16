@@ -133,7 +133,7 @@ class RFClient:
                                 }
                                 attributes["attachments"].append(attachment)
                             else:
-                                msg = f'[ANALYST NOTES] No attachment found for note: {attributes["title"]}'
+                                msg = f"[ANALYST NOTES] No attachment found for note: {attributes['title']}"
                                 self.helper.connector_logger.error(msg)
                         except requests.exceptions.HTTPError as err:
                             if not is_permanent_error(err):
@@ -329,6 +329,7 @@ class RFClient:
         entity_links = []
         any_success = False
         had_failure = False
+        self.last_links_batch_failed = False
         for batch_start in range(0, len(entities_id), 100):
             entities_batch = entities_id[batch_start : batch_start + 100]
             try:
@@ -344,9 +345,13 @@ class RFClient:
                     response_json = res.json()
                 except ValueError as err:
                     had_failure = True
-                    self.helper.connector_logger.error(
-                        f"[API] Invalid JSON response from {LINKS_PATH}: {str(err)}",
-                        {"error_response": res.text[:500]},
+                    self.helper.connector_logger.warning(
+                        "[API] Invalid JSON response from Links API",
+                        meta={
+                            "url": LINKS_PATH,
+                            "error": str(err),
+                            "error_response": res.text[:500],
+                        },
                     )
                     continue
 
@@ -357,9 +362,12 @@ class RFClient:
                 )
                 if not isinstance(data, list):
                     had_failure = True
-                    self.helper.connector_logger.error(
-                        f"[API] Unexpected payload format from {LINKS_PATH}",
-                        {"error_response": str(response_json)[:500]},
+                    self.helper.connector_logger.warning(
+                        "[API] Unexpected payload format from Links API",
+                        meta={
+                            "url": LINKS_PATH,
+                            "error_response": str(response_json)[:500],
+                        },
                     )
                     continue
 
@@ -367,9 +375,6 @@ class RFClient:
                 any_success = True
             except requests.RequestException as err:
                 had_failure = True
-                error_msg = (
-                    f"[API] Error while fetching data from {LINKS_PATH}: {str(err)}"
-                )
                 error_detail = None
                 if err.response is not None:
                     try:
@@ -383,13 +388,15 @@ class RFClient:
                             error_detail = str(error_response)[:500]
                     except ValueError:
                         error_detail = err.response.text[:500]
-                log_meta = (
-                    {"error_response": error_detail}
-                    if error_detail is not None
-                    else {}
+                log_meta = {"url": LINKS_PATH, "error": str(err)}
+                if error_detail is not None:
+                    log_meta["error_response"] = error_detail
+                self.helper.connector_logger.warning(
+                    "[API] Error while fetching data from Links API",
+                    meta=log_meta,
                 )
-                self.helper.connector_logger.error(error_msg, log_meta)
                 continue
+        self.last_links_batch_failed = had_failure
         if had_failure and not any_success:
             return None
         return entity_links
