@@ -180,12 +180,16 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             return self.tlp_marking
         return TLPMarking(level=TLP_ORDER[rank])
 
-    @staticmethod
-    def _tlp_rank(tlp: str) -> int:
-        """Return the position of a TLP in `TLP_ORDER`, 0 for TLP:CLEAR or unknown."""
+    def _tlp_rank(self, tlp: str) -> int:
+        """Return the position of a TLP in `TLP_ORDER`, 0 for TLP:CLEAR or unknown.
+
+        An unknown TLP is logged at WARNING, so that a note marked TLP:CLEAR because of
+        it does not go unnoticed.
+        """
         try:
             level = TLPLevel(tlp)
         except ValueError:
+            self.logger.warning("Unknown TLP, counted as TLP:CLEAR", meta={"tlp": tlp})
             return 0
         if level == TLPLevel.WHITE:
             return 0

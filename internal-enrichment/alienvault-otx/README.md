@@ -229,7 +229,8 @@ How the lists are built:
 
 The note is marked with the most restrictive TLP among the TLP of the observable and the TLPs of the
 pulses it summarizes, so that it never shares data under a lighter TLP than its source. OTX pulses
-marked `white` count as `TLP:CLEAR`, and a missing or unknown TLP counts as `TLP:CLEAR`. For example,
+marked `white` count as `TLP:CLEAR`, and a missing or unknown TLP counts as `TLP:CLEAR` (an unknown
+TLP is logged as a warning). For example,
 a `TLP:CLEAR` observable found in a `green` pulse gets a `TLP:GREEN` note, and a `TLP:AMBER`
 observable gets a `TLP:AMBER` note. Users who cannot see that TLP do not see the note.
 

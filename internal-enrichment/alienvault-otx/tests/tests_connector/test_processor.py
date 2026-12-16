@@ -604,6 +604,20 @@ class TestNoteMarking:
 
         assert result[1] == TLPMarking(level="green")
 
+    def test_warns_about_an_unknown_tlp(
+        self, processor, caplog: pytest.LogCaptureFixture
+    ):
+        caplog.set_level(logging.WARNING)
+
+        processor.transform(_pulses_with_tlps("TLP:EX:CHEMICAL"), _make_message("Url"))
+
+        assert [
+            getattr(record, "attributes", None)
+            for record in caplog.records
+            if record.levelno == logging.WARNING
+            and record.getMessage() == "Unknown TLP, counted as TLP:CLEAR"
+        ] == [{"tlp": "TLP:EX:CHEMICAL"}]
+
     def test_observable_keeps_its_own_markings(self, processor):
         observable = processor.transform(
             _pulses_with_tlps("red"), _make_message("Url", tlp_levels=("TLP:AMBER",))
