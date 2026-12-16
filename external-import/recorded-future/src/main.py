@@ -69,6 +69,7 @@ class BaseRFConnector:
         self.analyst_notes_include_context_entities = (
             self.config.recorded_future.analyst_notes_include_context_entities
         )
+        self.extract_iocs_from_text = self.config.recorded_future.extract_iocs_from_text
 
         self.rfapi = RFClient(
             self.rf_token,
@@ -150,6 +151,7 @@ class RFConnector:
                     self.RF.opencti_default_severity,
                     self.RF.tlp,
                     self.RF.rf_initial_lookback,
+                    self.RF.extract_iocs_from_text,
                 )
                 self.alerts.start()
                 threads.append(self.alerts)
@@ -170,6 +172,7 @@ class RFConnector:
                     self.RF.severity_threshold_cyber_vulnerability,
                     self.RF.debug_var,
                     self.RF.tlp,
+                    self.RF.extract_iocs_from_text,
                 )
                 self.alerts_playbook.start()
                 threads.append(self.alerts_playbook)
@@ -228,6 +231,7 @@ class RFConnector:
                     self.RF.risk_threshold,
                     self.RF.analyst_notes_guess_relationships,
                     self.RF.analyst_notes_include_context_entities,
+                    self.RF.extract_iocs_from_text,
                 )
                 self.analyst_notes.start()
                 threads.append(self.analyst_notes)

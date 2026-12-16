@@ -528,6 +528,56 @@ def test_analyst_note_threat_actor_is_enriched_with_aliases():
     assert threat_actors[0].aliases == ["Fancy Bear", "Sofacy"]
 
 
+# Scenario: IOCs only present in the note text are imported when the extraction is enabled (issue #7324)
+@pytest.mark.parametrize(
+    "extract_iocs_from_text, expected_count", [(True, 2), (False, 0)]
+)
+def test_from_json_extracts_iocs_from_text_only_when_enabled(
+    extract_iocs_from_text, expected_count
+):
+    # Given a note whose text lists IOCs that are not in its entities
+    note = _given_stix_note(extract_iocs_from_text=extract_iocs_from_text)
+    note_json = _given_analyst_note_json()
+    note_json["attributes"]["text"] = "| IP | 8.8.4.4 |\n| Domain | evil-domain[.]com |"
+    note_json["attributes"]["note_entities"] = []
+
+    # When the note is converted from JSON
+    _when_note_converted_from_json(note, note_json)
+
+    # Then the IOCs are modelled as indicators only when enabled
+    patterns = [obj.pattern for obj in note.objects if obj["type"] == "indicator"]
+    assert len(patterns) == expected_count
+    if expected_count:
+        assert any("8.8.4.4" in pattern for pattern in patterns)
+        assert any("evil-domain.com" in pattern for pattern in patterns)
+
+
+# Scenario: an extracted IOC rejected by the risk API does not drop the note
+def test_from_json_skips_extracted_ioc_rejected_by_risk_api():
+    # Given a note with a tagged domain and an IP found in the text, which the risk API rejects
+    note = _given_stix_note(risk_threshold=50, extract_iocs_from_text=True)
+    scores = {"tagged.example.com": 80}
+
+    def get_risk_score(_type, value):
+        if value in scores:
+            return scores[value]
+        raise _given_http_error(400)
+
+    note.rfapi.get_risk_score.side_effect = get_risk_score
+    note_json = _given_analyst_note_json()
+    note_json["attributes"]["text"] = "8.8.4.4"
+    note_json["attributes"]["note_entities"] = [
+        {"id": "e1", "type": "InternetDomainName", "name": "tagged.example.com"}
+    ]
+
+    # When the note is converted from JSON
+    _when_note_converted_from_json(note, note_json)
+
+    # Then only the tagged domain is kept
+    patterns = [obj.pattern for obj in note.objects if obj["type"] == "indicator"]
+    assert len(patterns) == 1 and "tagged.example.com" in patterns[0]
+
+
 # Scenario: An event adversary resolving to an Identity must not create relationships (issue OCTI2-2428)
 def test_create_event_relations_skips_adversary_resolved_as_identity():
     # Given an analyst note whose adversary Organization is NOT in the Threat Actor list
@@ -1066,7 +1116,10 @@ def _given_ip_indicator(ip, author, tlp):
 
 
 def _given_stix_note(
-    include_context_entities=False, risk_as_score=False, risk_threshold=None
+    include_context_entities=False,
+    risk_as_score=False,
+    risk_threshold=None,
+    extract_iocs_from_text=False,
 ):
     return StixNote(
         opencti_helper=MagicMock(),
@@ -1075,6 +1128,7 @@ def _given_stix_note(
         risk_as_score=risk_as_score,
         risk_threshold=risk_threshold,
         analyst_notes_include_context_entities=include_context_entities,
+        extract_iocs_from_text=extract_iocs_from_text,
     )
 
 

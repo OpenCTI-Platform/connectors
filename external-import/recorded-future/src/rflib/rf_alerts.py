@@ -13,8 +13,11 @@ from pycti import (
 )
 
 from .constants import TLP_MAP
+from .ioc_extractor import extract_iocs
 from .pyrf import Alert, RecordedFutureApiClient, RecordedFutureApiError
 from .utils import is_ip_v4_address, is_ip_v6_address, make_markdown_table
+
+_HASH_ALGORITHMS = {32: "MD5", 40: "SHA-1", 64: "SHA-256"}
 
 
 class Vocabulary:
@@ -31,10 +34,12 @@ class RecordedFutureAlertConnector(threading.Thread):
         opencti_default_severity: str,
         tlp: str,
         rf_initial_lookback: int,
+        extract_iocs_from_text: bool = False,
     ):
         threading.Thread.__init__(self)
         self.helper = helper
         self.rf_initial_lookback = rf_initial_lookback
+        self.extract_iocs_from_text = extract_iocs_from_text
 
         self.helper.connector_logger.info(
             "Starting Recorded Future Alert connector module initialization"
@@ -246,6 +251,29 @@ class RecordedFutureAlertConnector(threading.Thread):
             self.helper.connector_logger.error(str(err))
             self.helper.api.work.to_processed(self.work_id, str(err), in_error=True)
 
+    def _get_hit_entities(self, hit):
+        """
+        Entities of a hit: the tagged ones, the primary entity (which is not part
+        of them) and, when enabled, the IOCs found in the fragment.
+        """
+        entities = list(hit["entities"])
+        primary_entity = hit["primary_entity"]
+        if primary_entity and primary_entity.get("type") and primary_entity.get("name"):
+            entities.append(primary_entity)
+        if self.extract_iocs_from_text:
+            # No hashes: in leak alerts they are password hashes or keys
+            entities += [
+                ioc for ioc in extract_iocs(hit["fragment"]) if ioc["type"] != "Hash"
+            ]
+        seen = set()
+        unique_entities = []
+        for entity in entities:
+            key = (entity.get("type"), entity.get("name"))
+            if key not in seen:
+                seen.add(key)
+                unique_entities.append(entity)
+        return unique_entities
+
     def alert_to_incident(self, alert):
         external_files = []
         bundle_objects = [self.author]
@@ -296,7 +324,7 @@ class RecordedFutureAlertConnector(threading.Thread):
             )
             hit_note = hit_note + "\n### Entities"
 
-            for entity in hit["entities"]:
+            for entity in self._get_hit_entities(hit):
                 table_markdown = [["Entity's", "value"]]
                 for key in entity:
                     table_markdown.append([key, str(entity[key])])
@@ -390,6 +418,38 @@ class RecordedFutureAlertConnector(threading.Thread):
                         url=entity["type"],
                     )
                     stix_external_refs.append(stix_external_ref)
+                elif entity["type"] == "Hash":
+                    algorithm = _HASH_ALGORITHMS.get(len(entity["name"]))
+                    if algorithm is None:
+                        self.helper.connector_logger.warning(
+                            "Unsupported hash length, the entity will be skipped.",
+                            {"hash": entity["name"]},
+                        )
+                        continue
+                    stix_file = stix2.File(
+                        hashes={algorithm: entity["name"]},
+                        object_marking_refs=self.tlp,
+                        custom_properties={
+                            "x_opencti_created_by_ref": self.author["id"],
+                        },
+                    )
+                    stix_relationship = self._generate_stix_relationship(
+                        stix_file.id, "related-to", stix_incident.id
+                    )
+                    bundle_objects.append(stix_file)
+                    bundle_objects.append(stix_relationship)
+                elif entity["type"] == "CyberVulnerability":
+                    stix_vulnerability = stix2.Vulnerability(
+                        id=pycti.Vulnerability.generate_id(entity["name"]),
+                        name=entity["name"],
+                        object_marking_refs=self.tlp,
+                        created_by_ref=self.author["id"],
+                    )
+                    stix_relationship = self._generate_stix_relationship(
+                        stix_incident.id, "related-to", stix_vulnerability.id
+                    )
+                    bundle_objects.append(stix_vulnerability)
+                    bundle_objects.append(stix_relationship)
                 elif entity["type"] == "Malware":
                     octi_malware = self.helper.api.malware.list(
                         **{

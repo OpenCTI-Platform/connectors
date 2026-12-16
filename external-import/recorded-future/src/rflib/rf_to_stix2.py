@@ -20,6 +20,8 @@ import stix2
 from stix2 import Report
 from stix2.properties import ListProperty, ReferenceProperty
 
+from .ioc_extractor import extract_iocs
+from .rf_client import is_permanent_error
 from .utils import is_ip_v4_address, is_ip_v6_address
 
 TLP_MAP = {
@@ -1235,6 +1237,7 @@ class StixNote:
         risk_threshold=None,
         analyst_notes_guess_relationships=False,
         analyst_notes_include_context_entities=False,
+        extract_iocs_from_text=False,
     ):
         self.author = self._create_author()
         self.name = None
@@ -1257,6 +1260,7 @@ class StixNote:
         self.analyst_notes_include_context_entities = (
             analyst_notes_include_context_entities
         )
+        self.extract_iocs_from_text = extract_iocs_from_text
 
     @staticmethod
     def _create_author():
@@ -1329,6 +1333,15 @@ class StixNote:
         all_entities = list(attr.get("note_entities", []))
         if self.analyst_notes_include_context_entities:
             all_entities += attr.get("context_entities", [])
+        if self.extract_iocs_from_text:
+            # IOCs only present in the note text: they follow the code path of a
+            # tagged entity, risk threshold included, which limits false positives.
+            known = {(e.get("type"), e.get("name")) for e in all_entities}
+            all_entities += [
+                {**ioc, "extracted": True}
+                for ioc in extract_iocs(self.text)
+                if (ioc["type"], ioc["name"]) not in known
+            ]
         for entity in all_entities:
             entity_id = entity.get("id")
             if entity_id is not None:
@@ -1342,7 +1355,7 @@ class StixNote:
                 stix_objs = ThreatActor(
                     name, type_, self.author, tlp, aliases=aliases
                 ).to_stix_objects()
-            elif entity["id"] in self.tas:
+            elif entity.get("id") in self.tas:
                 aliases = self.rfapi.get_entity_aliases(entity["id"])
                 if self.ta_to_intrusion_set and type_ != "Person":
                     stix_objs = IntrusionSet(
@@ -1383,7 +1396,18 @@ class StixNote:
                 ]:
                     risk_score = None
                     if self.risk_threshold or self.risk_as_score:
-                        risk_score = self._get_entity_risk_score(type_, name)
+                        try:
+                            risk_score = self._get_entity_risk_score(type_, name)
+                        except requests.exceptions.HTTPError as err:
+                            # A value found by regex can be rejected by the API: drop
+                            # it, not the whole note
+                            if entity.get("extracted") and is_permanent_error(err):
+                                self.helper.connector_logger.warning(
+                                    "[ANALYST NOTES] Skipping extracted IOC rejected by the risk API",
+                                    {"entity": name, "type": type_, "error": str(err)},
+                                )
+                                continue
+                            raise
                     # If a min threshold was defined, we ignore the indicator if its score
                     # is unknown or lower than the defined threshold.
                     # The check is deliberately a truthiness one: a threshold of 0 (or None)

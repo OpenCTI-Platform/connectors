@@ -26,6 +26,7 @@ class AnalystNote(threading.Thread):
         risk_threshold,
         analyst_notes_guess_relationships,
         analyst_notes_include_context_entities=False,
+        extract_iocs_from_text=False,
     ):
         threading.Thread.__init__(self)
         self.helper = helper
@@ -43,6 +44,7 @@ class AnalystNote(threading.Thread):
         self.analyst_notes_include_context_entities = (
             analyst_notes_include_context_entities
         )
+        self.extract_iocs_from_text = extract_iocs_from_text
 
     def _get_published_since(self, current_state):
         """Return the date from which notes are fetched, and whether it is the stored checkpoint."""
@@ -198,6 +200,7 @@ class AnalystNote(threading.Thread):
                     self.risk_threshold,
                     self.analyst_notes_guess_relationships,
                     self.analyst_notes_include_context_entities,
+                    self.extract_iocs_from_text,
                 )
                 stix_note.from_json(note, self.tlp)
                 if note.get("events"):
