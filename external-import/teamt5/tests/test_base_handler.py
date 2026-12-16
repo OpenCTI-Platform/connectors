@@ -15,8 +15,14 @@ from unittest.mock import Mock, patch
 
 import pytest
 import requests
+from connectors_sdk import ProviderApiInvalidResponseError, ProviderApiServerError
 from teamt5_connector.base_handler import BaseHandler
 from teamt5_services import Teamt5Client
+
+
+def _failed_request():
+    """The error ``Teamt5Client.request_data`` raises when a request fails."""
+    return ProviderApiServerError("Failed request to the TeamT5 API: HTTP 503")
 
 
 class _StubHandler(BaseHandler):
@@ -60,7 +66,7 @@ class TestRetrieveBundleReferencesURLConstruction:
         client.request_data.return_value = {"success": True, "stubs": []}
         handler = _make_handler(client, base_url="https://private.teamt5.local/")
 
-        handler.retrieve_bundle_references(last_run_timestamp=0)
+        list(handler.retrieve_bundle_references(last_run_timestamp=0))
 
         called_url = client.request_data.call_args_list[0].args[0]
         assert called_url == "https://private.teamt5.local/api/v2/stub"
@@ -71,7 +77,7 @@ class TestRetrieveBundleReferencesURLConstruction:
         client.request_data.return_value = {"success": True, "stubs": []}
         handler = _make_handler(client, base_url="https://private.teamt5.local///")
 
-        handler.retrieve_bundle_references(last_run_timestamp=0)
+        list(handler.retrieve_bundle_references(last_run_timestamp=0))
 
         called_url = client.request_data.call_args_list[0].args[0]
         assert called_url == "https://private.teamt5.local/api/v2/stub"
@@ -88,7 +94,7 @@ class TestRetrieveBundleReferencesPagination:
         ]
         handler = _make_handler(client)
 
-        refs = handler.retrieve_bundle_references(last_run_timestamp=1700000000)
+        refs = list(handler.retrieve_bundle_references(last_run_timestamp=1700000000))
 
         assert refs == [{"id": 1}, {"id": 2}, {"id": 3}]
         assert client.request_data.call_count == 3
@@ -99,31 +105,48 @@ class TestRetrieveBundleReferencesPagination:
         for call in client.request_data.call_args_list:
             assert call.args[1]["date[from]"] == 1700000000
 
-    def test_failed_page_stops_the_listing(self):
-        """The client already retried the page: a failure stops the listing,
-        keeping the references of the previous pages."""
+    def test_failed_page_raises_the_client_error(self):
+        """The client already retried the page: its error is raised, not caught."""
         client = Mock()
+        error = _failed_request()
         client.request_data.side_effect = [
             {"success": True, "stubs": [{"id": 1}]},
-            None,
+            error,
         ]
         handler = _make_handler(client)
 
-        refs = handler.retrieve_bundle_references(last_run_timestamp=0)
+        with pytest.raises(ProviderApiServerError) as raised:
+            list(handler.retrieve_bundle_references(last_run_timestamp=0))
 
-        assert refs == [{"id": 1}]
+        assert raised.value is error
         assert client.request_data.call_count == 2
-        assert handler.aborted is True
 
-    def test_none_response_stops_the_listing(self):
-        """``client.request_data`` returning ``None`` (failure after retries) stops at once."""
+    def test_references_of_the_pages_before_a_failed_page_are_yielded(self):
         client = Mock()
-        client.request_data.side_effect = [None, {"success": True, "stubs": []}]
+        error = _failed_request()
+        client.request_data.side_effect = [
+            {"success": True, "stubs": [{"id": 1}]},
+            error,
+        ]
+        handler = _make_handler(client)
+        references = handler.retrieve_bundle_references(last_run_timestamp=0)
+
+        assert next(references) == {"id": 1}
+        with pytest.raises(ProviderApiServerError) as raised:
+            next(references)
+        assert raised.value is error
+
+    def test_failed_first_request_raises_at_once(self):
+        client = Mock()
+        client.request_data.side_effect = [
+            _failed_request(),
+            {"success": True, "stubs": []},
+        ]
         handler = _make_handler(client)
 
-        refs = handler.retrieve_bundle_references(last_run_timestamp=0)
+        with pytest.raises(ProviderApiServerError):
+            list(handler.retrieve_bundle_references(last_run_timestamp=0))
 
-        assert refs == []
         assert client.request_data.call_count == 1
 
 
@@ -206,105 +229,40 @@ class TestAppendAuthorAndTlp:
         ]
 
 
-class TestRetrieveBundleReferencesStopsOnFailedPage:
-    def test_stops_on_an_unsuccessful_page(self):
-        client = Mock()
-        client.request_data.return_value = {"success": False}
-        handler = _make_handler(client)
-
-        refs = handler.retrieve_bundle_references(last_run_timestamp=0)
-
-        assert refs == []
-        assert client.request_data.call_count == 1
-        handler.helper.connector_logger.error.assert_called_once()
-
-    def test_stops_on_a_none_response(self):
-        client = Mock()
-        client.request_data.return_value = None
-        handler = _make_handler(client)
-
-        refs = handler.retrieve_bundle_references(last_run_timestamp=0)
-
-        assert refs == []
-        assert client.request_data.call_count == 1
-        handler.helper.connector_logger.error.assert_called_once()
-
-
-class TestRetrieveBundleReferencesAbortRecordsError:
-    """A page answered without ``success`` raised nothing in the client, so the
-    handler records it; a ``None`` page is a failure the client recorded."""
+class TestRetrieveBundleReferencesRaisesOnFailedPage:
+    """A failed listing raises: the handler catches and logs nothing. A page that
+    answers without ``success`` raised nothing in the client, so the handler
+    raises the error; a failed request is raised by the client."""
 
     @pytest.mark.parametrize(
         "payload", [{"success": False}, {}], ids=["success-false", "empty-object"]
     )
-    def test_unsuccessful_payload_records_an_invalid_response(
+    def test_unsuccessful_payload_raises_an_invalid_response(
         self, empty_error_store, payload
     ):
         client = Mock()
         client.request_data.return_value = payload
         handler = _make_handler(client)
 
-        handler.retrieve_bundle_references(last_run_timestamp=0)
+        with pytest.raises(ProviderApiInvalidResponseError) as raised:
+            list(handler.retrieve_bundle_references(last_run_timestamp=0))
 
-        errors = empty_error_store.get_errors()
-        assert [type(e).code for e in errors] == ["api.invalid_response"]
-        assert str(errors[0]) == "Stub listing answered without success"
+        assert str(raised.value) == "Stub listing answered without success"
+        assert empty_error_store.get_errors() == [raised.value]
+        assert client.request_data.call_count == 1
 
-    def test_none_response_records_nothing_more(self, empty_error_store):
+    def test_failed_request_adds_no_other_error(self, empty_error_store):
         client = Mock()
-        client.request_data.return_value = None
+        error = _failed_request()
+        client.request_data.side_effect = error
         handler = _make_handler(client)
 
-        handler.retrieve_bundle_references(last_run_timestamp=0)
+        with pytest.raises(ProviderApiServerError):
+            list(handler.retrieve_bundle_references(last_run_timestamp=0))
 
-        assert empty_error_store.get_errors() == []
-
-
-class TestRetrieveBundleReferencesAbortedFlag:
-    """``handler.aborted`` reflects the success of the latest retrieval pass.
-
-    The connector reads this flag in ``process_message`` to decide whether
-    the persisted ``last_run`` cursor can be advanced — a stale ``True``
-    from a previous-cycle bail-out would have silently held the cursor
-    in place forever, so the flag is reset at the top of every retrieval
-    pass and only set when a page fails.
-    """
-
-    def test_aborted_false_after_clean_run(self):
-        client = Mock()
-        client.request_data.return_value = {"success": True, "stubs": []}
-        handler = _make_handler(client)
-
-        handler.retrieve_bundle_references(last_run_timestamp=0)
-
-        assert handler.aborted is False
-
-    def test_aborted_true_after_a_failed_page(self):
-        client = Mock()
-        client.request_data.side_effect = [{"success": False}]
-        handler = _make_handler(client)
-
-        handler.retrieve_bundle_references(last_run_timestamp=0)
-
-        assert handler.aborted is True
-
-    def test_aborted_resets_between_runs(self):
-        """A clean run after a failed one must reset the flag."""
-        client = Mock()
-        # First run bails out — flag flips to True.
-        client.request_data.side_effect = [{"success": False}]
-        handler = _make_handler(client)
-        handler.retrieve_bundle_references(last_run_timestamp=0)
-        assert handler.aborted is True
-
-        # Second run with the same handler instance completes cleanly —
-        # flag must reset (the connector re-uses the handler across
-        # ``schedule_iso`` invocations, so a stale True would silently
-        # freeze the cursor forever).
-        client.request_data.side_effect = None
-        client.request_data.return_value = {"success": True, "stubs": []}
-        handler.retrieve_bundle_references(last_run_timestamp=0)
-        assert handler.aborted is False
+        # Only the error the client raised, and nothing logged
+        assert empty_error_store.get_errors() == [error]
+        assert handler.helper.connector_logger.method_calls == []
 
 
 class TestRetrieveBundleReferencesUsesThrottle:
@@ -323,7 +281,7 @@ class TestRetrieveBundleReferencesUsesThrottle:
         client.request_data.return_value = {"success": True, "stubs": []}
         handler = _make_handler(client)
 
-        handler.retrieve_bundle_references(last_run_timestamp=0)
+        list(handler.retrieve_bundle_references(last_run_timestamp=0))
 
         # Every call to ``request_data`` from the listing loop must
         # opt into the throttle.
@@ -388,7 +346,7 @@ class TestPushObjectsPartialPushFlag:
     def test_bundle_download_is_sent_once(self):
         # Retrying every bundle during an outage would block the run: a failed
         # bundle holds ``last_run`` instead, and the next run retries it
-        handler = self._make_handler_for_push([None])
+        handler = self._make_handler_for_push([_failed_request()])
         bundle_refs = [
             {"stix_url": "https://example.invalid/a", "created_at": 1700000000}
         ]
@@ -401,10 +359,10 @@ class TestPushObjectsPartialPushFlag:
 
     def test_partial_push_true_when_some_bundles_skipped(self):
         # Mix of: missing ``stix_url`` (skipped before any client call),
-        # transport-failed bundle download (None), valid bundle.
+        # transport-failed bundle download (raises), valid bundle.
         handler = self._make_handler_for_push(
             [
-                None,  # download failure for the second ref
+                _failed_request(),  # download failure for the second ref
                 {
                     "objects": [
                         {"type": "indicator", "id": "indicator--ok"},
@@ -415,7 +373,7 @@ class TestPushObjectsPartialPushFlag:
         bundle_refs = [
             # Missing ``stix_url`` — skipped without consuming a side_effect entry.
             {"created_at": 1700000000},
-            # Download fails — first side_effect entry consumed, returns None.
+            # Download fails — first side_effect entry consumed, raises.
             {"stix_url": "https://example.invalid/fail", "created_at": 1700000001},
             # Download succeeds — second side_effect entry consumed.
             {"stix_url": "https://example.invalid/ok", "created_at": 1700000002},
@@ -431,7 +389,7 @@ class TestPushObjectsPartialPushFlag:
         # First pass: one bundle skipped.
         handler = self._make_handler_for_push(
             [
-                None,  # download failure
+                _failed_request(),  # download failure
             ]
         )
         bundle_refs = [
@@ -529,7 +487,7 @@ class TestPushObjectsPartialPushFlag:
         """
         handler = self._make_handler_for_push(
             [
-                None,  # download failure for the second pushable ref
+                _failed_request(),  # download failure for the second pushable ref
                 {"objects": [{"type": "indicator", "id": "indicator--ok"}]},
             ]
         )
@@ -553,8 +511,8 @@ class TestPushObjectsRecordsSkippedBundles:
 
     _make_handler_for_push = TestPushObjectsPartialPushFlag._make_handler_for_push
 
-    def test_failed_download_is_recorded(self, empty_error_store):
-        handler = self._make_handler_for_push([None])
+    def test_failed_download_adds_no_other_error(self, empty_error_store):
+        handler = self._make_handler_for_push([_failed_request()])
         bundle_refs = [
             {
                 "id": "ioc-1",
@@ -565,10 +523,48 @@ class TestPushObjectsRecordsSkippedBundles:
 
         handler.push_objects(work_id="work--x", bundle_refs=bundle_refs)
 
+        # Only the error the client raised
         errors = empty_error_store.get_errors()
-        assert [type(e).code for e in errors] == ["data.not_found"]
-        assert str(errors[0]) == (
-            "Stub ioc-1 skipped: its STIX bundle could not be downloaded"
+        assert [type(e).code for e in errors] == ["api.server"]
+
+    def test_failed_download_is_logged(self):
+        handler = self._make_handler_for_push([_failed_request()])
+        bundle_refs = [
+            {
+                "id": "ioc-1",
+                "stix_url": "https://example.invalid/1",
+                "created_at": 1700000000,
+            }
+        ]
+
+        handler.push_objects(work_id="work--x", bundle_refs=bundle_refs)
+
+        handler.helper.connector_logger.warning.assert_called_once_with(
+            "Error while retrieving the STIX bundle, skipping it",
+            {
+                "url": "https://example.invalid/1",
+                "error": "Failed request to the TeamT5 API: HTTP 503",
+            },
+        )
+
+    def test_bundle_without_objects_is_logged(self):
+        handler = self._make_handler_for_push([{"objects": []}])
+        bundle_refs = [
+            {
+                "alias": "report-1",
+                "stix_url": "https://example.invalid/1",
+                "created_at": 0,
+            }
+        ]
+
+        handler.push_objects(work_id="work--x", bundle_refs=bundle_refs)
+
+        handler.helper.connector_logger.warning.assert_called_once_with(
+            "Error while retrieving the STIX bundle, skipping it",
+            {
+                "url": "https://example.invalid/1",
+                "error": "Stub report-1 skipped: its STIX bundle has no objects",
+            },
         )
 
     def test_bundle_without_objects_is_recorded(self, empty_error_store):
@@ -587,12 +583,15 @@ class TestPushObjectsRecordsSkippedBundles:
             },
         ]
 
-        handler.push_objects(work_id="work--x", bundle_refs=bundle_refs)
+        pushed = handler.push_objects(work_id="work--x", bundle_refs=bundle_refs)
 
+        assert pushed == 0
         assert [str(e) for e in empty_error_store.get_errors()] == [
             "Stub report-1 skipped: its STIX bundle has no objects",
             "Stub report-2 skipped: its STIX bundle has no objects",
         ]
+        # A skipped bundle counts as a partial push, which holds ``last_run``
+        assert handler.partial_push is True
 
     def test_non_pushable_ref_records_nothing(self, empty_error_store):
         # A reference without ``stix_url`` does not hold the cursor: no error
@@ -633,9 +632,8 @@ class TestRetrieveBundleReferencesRecordsErrors:
         )
         handler = _make_handler(client)
 
-        refs = handler.retrieve_bundle_references(last_run_timestamp=0)
+        with pytest.raises(ProviderApiServerError):
+            list(handler.retrieve_bundle_references(last_run_timestamp=0))
 
-        assert refs == []
-        assert handler.aborted is True
         assert client.session.get.call_count == 1
         assert [type(e).code for e in empty_error_store.get_errors()] == ["api.server"]
