@@ -81,6 +81,7 @@ def _make_message(
     entity_type: str = "IPv4-Addr",
     value: str | None = None,
     tlp_levels: tuple[str, ...] = (),
+    marking_refs: tuple[str, ...] = (),
 ) -> EnrichmentMessage:
     model, default_value, *_ = CASES[entity_type]
     value = value or default_value
@@ -89,6 +90,8 @@ def _make_message(
         "id": model(value=value).to_stix2_object().id,
         "value": value,
     }
+    if marking_refs:
+        stix_entity["object_marking_refs"] = list(marking_refs)
     return EnrichmentMessage.model_validate(
         {
             "enrichment_entity": {
@@ -862,6 +865,36 @@ class TestNoteMarking:
         result = processor.transform(
             _pulses_with_tlps(tlp, "green"), _make_message("Url", tlp_levels=(tlp,))
         )
+
+        assert result[3].markings == [GREEN]
+
+    def test_note_keeps_the_non_tlp_markings_of_the_observable(self, processor):
+        # A custom (access-control) marking and the TLP:AMBER marking of the observable
+        custom = "marking-definition--5e2a6b0e-7c1d-4f3a-9b8e-2d4c6f8a0b1c"
+        message = _make_message(
+            "Url",
+            tlp_levels=("TLP:AMBER",),
+            marking_refs=(custom, TLPMarking(level="amber").id),
+        )
+
+        result = processor.transform(_pulses_with_tlps("green"), message)
+
+        # The TLP is recomputed, the custom marking is kept as it is
+        note = _stix([result[3]])[0]
+        assert note["object_marking_refs"] == [TLPMarking(level="amber").id, custom]
+        # It already exists in OpenCTI: no marking definition is sent for it
+        assert custom not in {obj.id for obj in result}
+
+    def test_note_has_only_its_tlp_when_the_observable_has_only_tlp_markings(
+        self, processor
+    ):
+        message = _make_message(
+            "Url",
+            tlp_levels=("TLP:WHITE",),
+            marking_refs=(TLPMarking(level="white").id,),
+        )
+
+        result = processor.transform(_pulses_with_tlps("green"), message)
 
         assert result[3].markings == [GREEN]
 

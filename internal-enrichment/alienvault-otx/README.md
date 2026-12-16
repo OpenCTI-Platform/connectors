@@ -283,6 +283,10 @@ marked `white` count as `TLP:CLEAR`, and a missing or unknown TLP counts as `TLP
 a `TLP:CLEAR` observable found in a `green` pulse gets a `TLP:GREEN` note, and a `TLP:AMBER`
 observable gets a `TLP:AMBER` note. Users who cannot see that TLP do not see the note.
 
+The note names the observable, so it also keeps the markings of the observable that are not TLP
+(for example a custom access-control marking): users who cannot see the observable cannot read its
+value in the note either.
+
 There is one note per observable. Its identifier is built from its title and its content, which names
 the indicator, so two observables never share a note. Enriching the same observable again with unchanged OTX data updates the same note. When the
 OTX data has changed, the content is different and a new note is created for that observable: the

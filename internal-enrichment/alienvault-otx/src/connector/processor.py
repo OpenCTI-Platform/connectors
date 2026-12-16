@@ -17,6 +17,7 @@ from connectors_sdk.models import (
     IPV4Address,
     Note,
     OrganizationAuthor,
+    Reference,
     Relationship,
     TLPMarking,
 )
@@ -55,6 +56,8 @@ TLP_ORDER = (
     TLPLevel.AMBER_STRICT,
     TLPLevel.RED,
 )
+# Ids of the TLP marking definitions (TLP:WHITE has the id of TLP:CLEAR)
+TLP_MARKING_IDS = frozenset(TLPMarking(level=level).id for level in TLPLevel)
 
 
 @dataclass(frozen=True)
@@ -175,13 +178,15 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         note_marking = self._note_marking(data, message)
         # `created` is never set: the id of the note is built from its abstract and its
         # content, which names the indicator, so the same OTX data on the same
-        # observable gives the same note, and two observables never share one
+        # observable gives the same note, and two observables never share one.
+        # The note names the observable, so it keeps the observable's markings that
+        # are not TLP (access-control markings): only the TLP is recomputed
         note = Note(
             abstract=NOTE_TITLE,
             content=render_summary(data.section, data.general, indicator=value),
             objects=[observable],
             author=self.author,
-            markings=[note_marking],
+            markings=[note_marking, *self._non_tlp_markings(message)],
         )
         locations: list[Any] = []
         if data.section == "IPv4":
@@ -418,7 +423,8 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
 
         The note names the observable and merges data from every pulse, so it is never
         marked less restrictively than any of them. A missing or unknown TLP (a custom
-        marking, a pulse without TLP) counts as TLP:CLEAR.
+        marking, a pulse without TLP) counts as TLP:CLEAR here: the custom markings of
+        the observable are added to the note as they are (`_non_tlp_markings`).
 
         Returns:
             The TLP:CLEAR marking of the connector when nothing is more restrictive,
@@ -431,6 +437,16 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         return self._marking_of_rank(
             max((self._tlp_rank(tlp) for tlp in tlps), default=0)
         )
+
+    @staticmethod
+    def _non_tlp_markings(message: EnrichmentMessage) -> list[Reference]:
+        """Return the markings of the observable that are not TLP, by reference.
+
+        They already exist in OpenCTI, as the observable carries them: only their
+        ids are sent.
+        """
+        refs = getattr(message.stix_entity, "object_marking_refs", None) or []
+        return [Reference(id=ref) for ref in refs if ref not in TLP_MARKING_IDS]
 
     def _marking_of_rank(self, rank: int) -> TLPMarking:
         """Return the TLP marking at this position of `TLP_ORDER`.

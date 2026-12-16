@@ -96,13 +96,25 @@ def make_connector(make_settings):
     return _make_connector
 
 
+# A custom (non-TLP) marking of the entity. OpenCTI sends its definition in the
+# bundle of the enrichment, next to the entity
+CUSTOM_MARKING = {
+    "type": "marking-definition",
+    "spec_version": "2.1",
+    "id": "marking-definition--5e2a6b0e-7c1d-4f3a-9b8e-2d4c6f8a0b1c",
+    "created": "2020-01-01T00:00:00.000Z",
+    "definition_type": "statement",
+    "definition": {"statement": "Internal use only"},
+}
+
+
 def _make_data(
     entity_type: str = "IPv4-Addr", tlp: str | None = None, playbook: bool = False
 ) -> dict[str, Any]:
     stix_entity = {
         **ENTITIES[entity_type],
         "spec_version": "2.1",
-        "object_marking_refs": ["marking-definition--original"],
+        "object_marking_refs": [CUSTOM_MARKING["id"]],
     }
     related = {"type": "x-opencti-text", "id": RELATED_ID, "value": "t"}
     object_marking = (
@@ -116,7 +128,7 @@ def _make_data(
             "objectMarking": object_marking,
         },
         "stix_entity": stix_entity,
-        "stix_objects": [dict(stix_entity), related],
+        "stix_objects": [dict(stix_entity), related, dict(CUSTOM_MARKING)],
     }
     if not playbook:
         data["event_type"] = "INTERNAL_ENRICHMENT"
@@ -175,7 +187,7 @@ def _assert_enriched_bundle(
     note_marking_id = TLPMarking(level=tlp).to_stix2_object()["id"]
     clear_id = TLPMarking(level="clear").to_stix2_object()["id"]
     markings = [obj["id"] for obj in objects if obj["type"] == "marking-definition"]
-    assert sorted(markings) == sorted({clear_id, note_marking_id})
+    assert sorted(markings) == sorted({clear_id, note_marking_id, CUSTOM_MARKING["id"]})
     # The note summarises the OTX answer and is attached to the entity only
     notes = [obj for obj in objects if obj["type"] == "note"]
     assert len(notes) == 1
@@ -191,8 +203,10 @@ def _assert_enriched_bundle(
     assert "## Geolocation" not in notes[0]["content"]
     assert notes[0]["object_refs"] == [entity_id]
     assert notes[0]["created_by_ref"] == AUTHOR_ID
-    assert notes[0]["object_marking_refs"] == [note_marking_id]
-    # The entity, the related object, the author, the marking(s) and the note, and for
+    # The TLP of the note is recomputed, the custom marking of the entity is kept
+    assert notes[0]["object_marking_refs"] == [note_marking_id, CUSTOM_MARKING["id"]]
+    # The entity, the related object, the custom marking, the author, the TLP
+    # marking(s) and the note, and for
     # IPv4 the country of the fixture with its located-at relationship: no more
     assert len(objects) == (7 if is_ipv4 else 5) + len(markings) - 1
     assert _dangling_references(objects) == []
@@ -378,9 +392,7 @@ class TestGeolocation:
         ip_id = ENTITIES["IPv4-Addr"]["id"]
         country_id = Location.generate_id(KNOWN.country_name, "Country")
         city_id = Location.generate_id("Amsterdam", "City")
-        marking_id = next(
-            obj["id"] for obj in objects if obj["type"] == "marking-definition"
-        )
+        marking_id = TLPMarking(level="clear").id
 
         locations = [obj for obj in objects if obj["type"] == "location"]
         assert {loc["id"] for loc in locations} == {country_id, city_id}
@@ -784,7 +796,7 @@ class TestTargetedCountries:
         definitions = sorted(
             obj.get("x_opencti_definition") or obj["name"]
             for obj in objects
-            if obj["type"] == "marking-definition"
+            if obj["type"] == "marking-definition" and obj["id"] != CUSTOM_MARKING["id"]
         )
         assert definitions == ["TLP:CLEAR", "TLP:GREEN"]
         assert not self._relationships(objects, "related-to")
