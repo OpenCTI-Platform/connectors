@@ -18,7 +18,6 @@ import html2text
 import yaml
 from cachetools import TTLCache
 from fetch_proxy import LocalFetchProxy
-from markdownify import markdownify
 from pdfminer.converter import HTMLConverter
 from pdfminer.layout import LAParams
 from pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
