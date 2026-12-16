@@ -14,7 +14,7 @@ from pathlib import Path
 import lxml.etree
 import lxml.html
 import pytest
-from connector.article import _prepare, extract_article
+from connector.article import _drop_outer_promotions, _prepare, extract_article
 from pycti.utils.opencti_stix2 import OpenCTIStix2
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -79,6 +79,11 @@ PAGES = {
     # closing "References" h1 and its link list.
     "wiz_shai_hulud": "https://www.wiz.io/blog/"
     "shai-hulud-2-0-ongoing-supply-chain-attack",
+    # Webflow: the newest post of the blog, whole, in a hidden "Continue
+    # reading" block (div.contiuned-blog-post-wrap.hide), and sliders of
+    # product banners in the mega menu.
+    "darktrace_email": "https://www.darktrace.com/blog/"
+    "how-multi-layered-ai-works-in-darktrace-email",
 }
 CODE = r"<code[^>]*>(.*?)</code>"
 
@@ -850,6 +855,31 @@ def test_closing_references_after_the_article_list_are_restored():
     assert html.find("Alerting on unexpected Tor/Arti") < html.find(
         "<h2>References</h2>"
     )
+
+
+def test_hidden_continue_reading_post_is_not_taken_for_the_article():
+    # The hidden block held the newest post (NemesIIS) whole, more paragraph
+    # text than the article: _main_article took it and the report got the
+    # other post's body, with a title match of 1.00.
+    article = _article("darktrace_email")
+    assert article.text.startswith("[Darktrace / EMAIL]")
+    assert "multi-layered AI" in article.text
+    for text in (article.text, article.html):
+        assert "NemesIIS" not in text
+        assert "CVE-2026-142748" not in text
+
+
+def test_slider_of_product_banners_outside_the_article_does_not_crash():
+    # The mega menu holds two sliders of three product banners each: the
+    # first banner of a slider removed its siblings, then each sibling,
+    # already out of the document, was removed again (AssertionError in
+    # lxml's drop_tree).
+    html = (FIXTURES / "darktrace_email.html").read_text(encoding="utf-8")
+    document = lxml.html.fromstring(html)
+    assert len(document.xpath("//a[contains(@class, 'mega-menu_product')]")) == 6
+    assert _drop_outer_promotions(document, PAGES["darktrace_email"])
+    assert not document.xpath("//a[contains(@class, 'mega-menu_product')]")
+    assert "mega-menu_product" not in _prepare(html, PAGES["darktrace_email"])
 
 
 def test_identical_status_lines_of_each_prediction_are_kept():
