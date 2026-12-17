@@ -7,11 +7,13 @@ from unittest.mock import MagicMock, call
 import pytest
 from connector import AlienVaultOtxProcessor
 from connector.processor import OtxLookup
+from connector.summary_note import NOTE_TITLE, render_summary
 from connectors_sdk import EnrichmentMessage
 from connectors_sdk.exceptions.error import DataRetrievalError
-from connectors_sdk.models import URL, DomainName, IPV4Address
+from connectors_sdk.models import URL, DomainName, IPV4Address, Note, TLPMarking
 from otx_client import OtxClient, OtxGeneral
 from pycti import Identity
+from pycti import Note as PyctiNote
 
 RESOURCES = Path(__file__).parent.parent / "resources"
 OCTI_ID = "0b7e1c5a-3f2d-4e6a-9b8c-1d2e3f4a5b6c"
@@ -59,7 +61,9 @@ def processor(make_settings) -> AlienVaultOtxProcessor:
 
 
 def _make_message(
-    entity_type: str = "IPv4-Addr", value: str | None = None
+    entity_type: str = "IPv4-Addr",
+    value: str | None = None,
+    tlp_levels: tuple[str, ...] = (),
 ) -> EnrichmentMessage:
     model, default_value, *_ = CASES[entity_type]
     value = value or default_value
@@ -70,7 +74,13 @@ def _make_message(
     }
     return EnrichmentMessage.model_validate(
         {
-            "enrichment_entity": {"id": OCTI_ID, "entity_type": entity_type},
+            "enrichment_entity": {
+                "id": OCTI_ID,
+                "entity_type": entity_type,
+                "objectMarking": [
+                    {"definition_type": "TLP", "definition": tlp} for tlp in tlp_levels
+                ],
+            },
             "stix_entity": stix_entity,
             "stix_objects": [stix_entity],
             "from_playbook": False,
@@ -152,6 +162,7 @@ class TestCollect:
         result = processor.collect(_make_message(entity_type))
 
         assert isinstance(result, OtxLookup)
+        assert result.section == section
         assert result.general is general
         processor.client.get_general.assert_called_once_with(section, value)
 
@@ -183,6 +194,7 @@ class TestCollect:
         result = processor.collect(_make_message("Domain-Name"))
 
         assert result == OtxLookup("domain", general)
+        assert result.section == "domain"
         processor.client.get_general.assert_called_once_with(
             "domain", "malicious.example"
         )
@@ -195,6 +207,7 @@ class TestCollect:
         result = processor.collect(_make_message("Domain-Name", SUBDOMAIN))
 
         assert result == OtxLookup("hostname", hostname)
+        assert result.section == "hostname"
         assert processor.client.get_general.call_args_list == [
             call("domain", SUBDOMAIN),
             call("hostname", SUBDOMAIN),
@@ -216,6 +229,7 @@ class TestCollect:
         result = processor.collect(_make_message("Domain-Name", SUBDOMAIN))
 
         assert result == OtxLookup("domain", domain)
+        assert result.section == "domain"
 
     def test_domain_rejected_by_otx_does_not_query_hostname(self, processor):
         processor.client.get_general.return_value = None
@@ -302,19 +316,39 @@ class TestCollect:
         result = processor.collect(_make_message("Domain-Name", SUBDOMAIN))
 
         assert result == OtxLookup("hostname", hostname)
+        assert result.section == "hostname"
         assert processor.client.get_general.call_count == 2
 
 
 def _lookup(fixture: str, entity_type: str | None = None) -> OtxLookup:
-    """The lookup of a fixture, on the page of the entity type (`hostname` otherwise)."""
-    page_url = CASES[entity_type][3] if entity_type else "/indicator/hostname/"
-    page_path = page_url.split("/indicator/")[1].split("/")[0]
-    return OtxLookup(page_path, load_general(fixture))
+    """The lookup of a fixture, on the section of the entity type.
+
+    Without an entity type, the lookup is the one of the `hostname` section.
+    """
+    section = CASES[entity_type][2] if entity_type else "hostname"
+    return OtxLookup(section, load_general(fixture))
+
+
+def _pulses_with_tlps(*tlps: str | None) -> OtxLookup:
+    """A lookup of the `url` section with one pulse per TLP given."""
+    return OtxLookup(
+        "url",
+        OtxGeneral.model_validate(
+            {
+                "pulse_info": {
+                    "count": len(tlps),
+                    "pulses": [
+                        {"id": str(i), "TLP": tlp} for i, tlp in enumerate(tlps)
+                    ],
+                }
+            }
+        ),
+    )
 
 
 class TestTransform:
     @pytest.mark.parametrize("entity_type", list(CASES))
-    def test_known_indicator_gives_author_marking_and_observable(
+    def test_known_indicator_gives_author_marking_observable_and_note(
         self, processor, entity_type
     ):
         model, _, _, _, fixture = CASES[entity_type]
@@ -323,10 +357,12 @@ class TestTransform:
             _lookup(fixture, entity_type), _make_message(entity_type)
         )
 
-        assert len(result) == 3
+        assert len(result) == 4
         assert result[0] is processor.author
-        assert result[1] is processor.tlp_marking
+        assert isinstance(result[1], TLPMarking)
         assert isinstance(result[2], model)
+        assert isinstance(result[3], Note)
+        assert result[3].markings == [result[1]]
 
     @pytest.mark.parametrize("entity_type", list(CASES))
     def test_observable_has_the_id_of_the_entity_and_the_otx_reference(
@@ -391,7 +427,7 @@ class TestTransform:
 
     def test_negative_pulse_count_gives_nothing(self, processor):
         lookup = OtxLookup(
-            "ip", OtxGeneral.model_validate({"pulse_info": {"count": -1}})
+            "IPv4", OtxGeneral.model_validate({"pulse_info": {"count": -1}})
         )
 
         assert processor.transform(lookup, _make_message()) == []
@@ -399,10 +435,121 @@ class TestTransform:
     def test_no_data_gives_nothing(self, processor):
         assert processor.transform(None, _make_message()) == []
 
-    def test_every_reference_of_the_result_resolves_in_the_bundle(self, processor):
-        message = _make_message("Url")
+    @pytest.mark.parametrize("entity_type", list(CASES))
+    def test_note_is_attached_to_the_observable_with_the_summary(
+        self, processor, entity_type
+    ):
+        _, value, _, _, fixture = CASES[entity_type]
+        lookup = _lookup(fixture, entity_type)
+        message = _make_message(entity_type)
 
-        result = processor.transform(_lookup("general_url_known.json", "Url"), message)
+        _, marking, observable, note = processor.transform(lookup, message)
+
+        stix = json.loads(note.to_stix2_object().serialize())
+        assert stix["type"] == "note"
+        assert stix["abstract"] == NOTE_TITLE == "AlienVault OTX Enrichment Results"
+        assert stix["content"] == render_summary(
+            lookup.section, lookup.general, indicator=value
+        )
+        assert stix["object_refs"] == [message.stix_entity.id] == [observable.id]
+        assert stix["created_by_ref"] == Identity.generate_id(
+            "AlienVault", "organization"
+        )
+        assert stix["object_marking_refs"] == [marking.to_stix2_object()["id"]]
+
+    def test_note_has_no_created_date_of_its_own(self, processor):
+        note = processor.transform(
+            _lookup("general_ipv4_known.json", "IPv4-Addr"), _make_message()
+        )[3]
+
+        assert note.created is None
+
+    def test_note_uses_the_section_that_answered(self, processor):
+        note = processor.transform(
+            _lookup("general_hostname_known.json"),
+            _make_message("Domain-Name", SUBDOMAIN),
+        )[3]
+
+        assert "- **Type**: hostname" in note.content
+        assert "Geolocation" not in note.content
+
+    def test_note_id_is_the_pycti_one_of_its_content(self, processor):
+        lookup = _lookup("general_ipv4_known.json", "IPv4-Addr")
+
+        first = processor.transform(lookup, _make_message())[3]
+        second = processor.transform(lookup, _make_message())[3]
+
+        expected = PyctiNote.generate_id(
+            content=render_summary(
+                lookup.section, lookup.general, indicator="192.0.2.10"
+            ),
+            created=None,
+            abstract=NOTE_TITLE,
+        )
+        assert first.id == second.id == expected
+        assert first.to_stix2_object().id == second.to_stix2_object().id == expected
+
+    def test_two_observables_with_the_same_summary_get_different_notes(self, processor):
+        lookup = _lookup("general_domain_known.json", "Domain-Name")
+        # A summary with nothing but its `General` section, shared by many domains
+        bare = OtxLookup(
+            lookup.section,
+            OtxGeneral.model_validate({"pulse_info": {"count": 1}}),
+        )
+
+        first = processor.transform(bare, _make_message("Domain-Name"))[3]
+        second = processor.transform(
+            bare, _make_message("Domain-Name", "other.example")
+        )[3]
+
+        assert first.content == (
+            "## General\n\n- **Indicator**: malicious.example\n- **Type**: domain"
+        )
+        assert second.content == (
+            "## General\n\n- **Indicator**: other.example\n- **Type**: domain"
+        )
+        assert first.id != second.id
+
+    def test_note_id_does_not_depend_on_the_order_of_the_pulses(self, processor):
+        lookup = _lookup("general_ipv4_known.json", "IPv4-Addr")
+        pulses = lookup.general.pulse_info.pulses
+        reordered = OtxLookup(
+            lookup.section,
+            lookup.general.model_copy(
+                update={
+                    "pulse_info": lookup.general.pulse_info.model_copy(
+                        update={"pulses": list(reversed(pulses))}
+                    )
+                }
+            ),
+        )
+
+        first = processor.transform(lookup, _make_message())[3]
+        second = processor.transform(reordered, _make_message())[3]
+
+        assert first.id == second.id
+
+    def test_note_id_changes_when_the_otx_data_changes(self, processor):
+        lookup = _lookup("general_ipv4_known.json", "IPv4-Addr")
+        changed = OtxLookup(
+            lookup.section,
+            lookup.general.model_copy(update={"country_name": "Germany"}),
+        )
+
+        first = processor.transform(lookup, _make_message())[3]
+        second = processor.transform(changed, _make_message())[3]
+
+        assert first.content != second.content
+        assert first.id != second.id
+
+    @pytest.mark.parametrize("entity_type", list(CASES))
+    def test_every_reference_of_the_result_resolves_in_the_bundle(
+        self, processor, entity_type
+    ):
+        _, _, _, _, fixture = CASES[entity_type]
+        message = _make_message(entity_type)
+
+        result = processor.transform(_lookup(fixture, entity_type), message)
 
         objects = _stix(result)
         ids = {obj["id"] for obj in objects}
@@ -418,6 +565,69 @@ class TestTransform:
         assert all(ref in ids for ref in refs)
 
 
+class TestNoteMarking:
+    @pytest.mark.parametrize(
+        "entity_tlps, pulse_tlps, expected",
+        [
+            ((), (None,), "clear"),
+            ((), ("white", None), "clear"),
+            ((), ("white", "green"), "green"),
+            (("TLP:CLEAR",), ("green", "white"), "green"),
+            (("TLP:AMBER",), ("white", "green"), "amber"),
+            (("TLP:GREEN",), ("amber+strict",), "amber+strict"),
+            (("TLP:AMBER+STRICT",), ("red",), "red"),
+            (("TLP:RED", "TLP:GREEN"), ("white",), "red"),
+            ((), ("AMBER",), "amber"),
+        ],
+    )
+    def test_note_gets_the_most_restrictive_tlp_of_the_entity_and_the_pulses(
+        self, processor, entity_tlps, pulse_tlps, expected
+    ):
+        result = processor.transform(
+            _pulses_with_tlps(*pulse_tlps), _make_message("Url", tlp_levels=entity_tlps)
+        )
+
+        marking, note = result[1], result[3]
+        assert marking == TLPMarking(level=expected)
+        assert note.markings == [marking]
+
+    def test_clear_note_reuses_the_marking_of_the_connector(self, processor):
+        result = processor.transform(_pulses_with_tlps("white"), _make_message("Url"))
+
+        assert result[1] is processor.tlp_marking
+
+    @pytest.mark.parametrize("tlp", ["unknown", "TLP:EX:CHEMICAL"])
+    def test_unknown_tlp_counts_as_clear(self, processor, tlp):
+        result = processor.transform(
+            _pulses_with_tlps(tlp, "green"), _make_message("Url", tlp_levels=(tlp,))
+        )
+
+        assert result[1] == TLPMarking(level="green")
+
+    def test_warns_about_an_unknown_tlp(
+        self, processor, caplog: pytest.LogCaptureFixture
+    ):
+        caplog.set_level(logging.WARNING)
+
+        processor.transform(_pulses_with_tlps("TLP:EX:CHEMICAL"), _make_message("Url"))
+
+        assert [
+            getattr(record, "attributes", None)
+            for record in caplog.records
+            if record.levelno == logging.WARNING
+            and record.getMessage() == "Unknown TLP, counted as TLP:CLEAR"
+        ] == [{"tlp": "TLP:EX:CHEMICAL"}]
+
+    def test_observable_keeps_its_own_markings(self, processor):
+        observable = processor.transform(
+            _pulses_with_tlps("red"), _make_message("Url", tlp_levels=("TLP:AMBER",))
+        )[2]
+
+        assert "object_marking_refs" not in json.loads(
+            observable.to_stix2_object().serialize()
+        )
+
+
 class TestProcess:
     def test_known_indicator_gives_author_marking_and_observable(self, processor):
         processor.client.get_general.return_value = load_general(
@@ -426,8 +636,11 @@ class TestProcess:
 
         result = processor.process(_make_message())
 
-        assert result[:2] == [processor.author, processor.tlp_marking]
-        assert len(result) == 3
+        assert result[0] is processor.author
+        # The fixture holds a TLP:GREEN pulse
+        assert result[1] == TLPMarking(level="green")
+        assert len(result) == 4
+        assert isinstance(result[3], Note)
 
     def test_subdomain_known_only_in_hostname_gives_the_enriched_observable(
         self, processor
@@ -439,8 +652,10 @@ class TestProcess:
 
         result = processor.process(_make_message("Domain-Name", SUBDOMAIN))
 
-        assert len(result) == 3
+        assert len(result) == 4
         assert isinstance(result[2], DomainName)
+        assert isinstance(result[3], Note)
+        assert "- **Type**: hostname" in result[3].content
 
     def test_subdomain_unknown_in_both_sections_gives_nothing(self, processor):
         processor.client.get_general.return_value = load_general(
