@@ -184,6 +184,7 @@ def test_retrieve_data_gives_the_new_link_the_author_and_markings_of_the_strateg
     assert link.get("created_by_ref") == "identity--mitre"
     assert link.get("object_marking_refs") == ["marking-definition--test"]
 
+
 @pytest.mark.parametrize(
     "missing_id",
     [
