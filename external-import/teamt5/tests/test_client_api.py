@@ -11,9 +11,8 @@ The client supports two authentication paths:
   uses the configured token as-is.
 
 When both are configured OAuth takes precedence. ``request_data``
-returns the decoded JSON body on success and ``None`` on transport
-errors / invalid JSON, so the connector run can degrade gracefully
-instead of crashing.
+returns the decoded JSON body on success and raises the standardized error
+matching the failure (transport error, invalid JSON, failed token request).
 """
 
 from unittest.mock import MagicMock, Mock, patch
@@ -24,6 +23,7 @@ from connectors_sdk import (
     ProviderApiAuthenticationError,
     ProviderApiAuthorizationError,
     ProviderApiConnectionError,
+    ProviderApiError,
     ProviderApiInvalidResponseError,
     ProviderApiNotFoundError,
     ProviderApiRateLimitError,
@@ -219,17 +219,17 @@ class TestTokenRequestFailures:
     ):
         client = self._make_client(mock_helper, mock_config_oauth, cause)
 
-        assert client.request_data("https://api.threatvision.org/test") is None
+        with pytest.raises(expected) as raised:
+            client.request_data("https://api.threatvision.org/test")
 
-        errors = empty_error_store.get_errors()
-        assert [type(e) for e in errors] == [expected]
-        assert str(errors[0]).startswith("Failed to obtain OAuth token")
-        # The original exception is kept as the cause of the recorded error
-        assert errors[0].__cause__ is cause
-        mock_helper.connector_logger.error.assert_called_once()
-        assert mock_helper.connector_logger.error.call_args.kwargs["meta"][
-            "token_url"
-        ] == ("https://api.threatvision.org/oauth/token")
+        assert type(raised.value) is expected
+        assert str(raised.value).startswith("Failed to obtain OAuth token")
+        # The original exception is kept as the cause of the error
+        assert raised.value.__cause__ is cause
+        # The error is reported at the end of the run
+        assert empty_error_store.get_errors() == [raised.value]
+        # The client only raises: it logs nothing
+        assert mock_helper.connector_logger.method_calls == []
 
     def test_token_failure_through_a_real_session(
         self, mock_helper, mock_config_oauth, empty_error_store
@@ -241,7 +241,8 @@ class TestTokenRequestFailures:
         with patch("teamt5_services.auth.requests.post", return_value=rejected):
             client = Teamt5Client(mock_helper, mock_config_oauth)
             with patch.object(client.session, "send") as send:
-                assert client.request_data("https://api.threatvision.org/test") is None
+                with pytest.raises(ProviderApiAuthenticationError):
+                    client.request_data("https://api.threatvision.org/test")
 
         send.assert_not_called()
         assert [type(e) for e in empty_error_store.get_errors()] == [
@@ -264,10 +265,10 @@ class TestTokenRequestFailures:
         ):
             client = Teamt5Client(mock_helper, mock_config_oauth)
             with patch.object(client.session, "send", return_value=page) as send:
-                first = client.request_data("https://api.threatvision.org/reports")
+                with pytest.raises(ProviderApiServerError):
+                    client.request_data("https://api.threatvision.org/reports")
                 second = client.request_data("https://api.threatvision.org/ioc")
 
-        assert first is None
         assert second == {"success": True}
         assert send.call_args.args[0].headers["Authorization"] == "Bearer tok"
         assert [type(e) for e in empty_error_store.get_errors()] == [
@@ -314,18 +315,16 @@ class TestRequestData:
 
         assert empty_error_store.get_errors() == []
 
-    def test_request_data_http_error_returns_none_and_logs(
-        self, mock_helper, mock_config_api_key
-    ):
-        """request_data() returns None and logs on 4xx/5xx."""
+    def test_request_data_http_error_raises(self, mock_helper, mock_config_api_key):
+        """request_data() raises a provider error on 4xx/5xx, and logs nothing."""
         client = self._make_client(mock_helper, mock_config_api_key)
 
         client.session.get.side_effect = requests.HTTPError("404 Not Found")
 
-        result = client.request_data("https://api.threatvision.org/test")
+        with pytest.raises(ProviderApiError):
+            client.request_data("https://api.threatvision.org/test")
 
-        assert result is None
-        mock_helper.connector_logger.warning.assert_called_once()
+        assert mock_helper.connector_logger.method_calls == []
 
     @pytest.mark.parametrize(
         ("err", "code", "summary"),
@@ -349,30 +348,26 @@ class TestRequestData:
             (requests.HTTPError("401"), "api.unknown", "HTTPError"),  # no response
         ],
     )
-    def test_request_data_records_failed_request(
+    def test_request_data_raises_the_matching_error(
         self, mock_helper, mock_config_api_key, empty_error_store, err, code, summary
     ):
-        """A failed request is recorded once as the matching error, and None is returned.
+        """A failed request raises the matching error, once.
 
-        The recorded message has no URL; the log has a static message, with the URL
-        and the full error in its ``meta``."""
+        The message has no URL, and the client logs nothing."""
         client = self._make_client(mock_helper, mock_config_api_key)
         client.session.get.side_effect = err
 
-        result = client.request_data("https://api.threatvision.org/test")
+        with pytest.raises(ProviderApiError) as raised:
+            client.request_data("https://api.threatvision.org/test")
 
-        assert result is None
-        errors = empty_error_store.get_errors()
-        assert [type(error).code for error in errors] == [code]
-        assert str(errors[0]) == f"Failed request to the TeamT5 API: {summary}"
-        # The original exception is kept as the cause of the recorded error
-        assert errors[0].__cause__ is err
-        mock_helper.connector_logger.warning.assert_called_once_with(
-            "Failed request to the TeamT5 API",
-            meta={"url": "https://api.threatvision.org/test", "error": str(err)},
-        )
+        assert type(raised.value).code == code
+        assert str(raised.value) == f"Failed request to the TeamT5 API: {summary}"
+        # The original exception is kept as the cause of the error
+        assert raised.value.__cause__ is err
+        assert empty_error_store.get_errors() == [raised.value]
+        assert mock_helper.connector_logger.method_calls == []
 
-    def test_signed_url_stays_out_of_the_recorded_error(
+    def test_signed_url_stays_out_of_the_error(
         self, mock_helper, mock_config_api_key, empty_error_store
     ):
         signed_url = "https://downloads.example.org/bundle.json?signature=secret"
@@ -382,14 +377,16 @@ class TestRequestData:
             response=Mock(status_code=404),
         )
 
-        client.request_data(signed_url)
+        with pytest.raises(ProviderApiError) as raised:
+            client.request_data(signed_url)
 
-        assert "secret" not in str(empty_error_store.get_errors()[0])
+        assert "secret" not in str(raised.value)
 
-    def test_request_data_records_requests_json_decode_error(
+    def test_request_data_raises_on_requests_json_decode_error(
         self, mock_helper, mock_config_api_key, empty_error_store
     ):
-        """``requests``' JSONDecodeError is a RequestException: S1 records it."""
+        """``requests``' JSONDecodeError is a RequestException: it is raised as an
+        invalid response."""
         client = self._make_client(mock_helper, mock_config_api_key)
 
         mock_resp = Mock()
@@ -399,17 +396,17 @@ class TestRequestData:
         )
         client.session.get.return_value = mock_resp
 
-        result = client.request_data("https://api.threatvision.org/test")
+        with pytest.raises(ProviderApiInvalidResponseError):
+            client.request_data("https://api.threatvision.org/test")
 
-        assert result is None
         assert [type(e).code for e in empty_error_store.get_errors()] == [
             "api.invalid_response"
         ]
 
-    def test_request_data_invalid_json_returns_none(
+    def test_request_data_invalid_json_raises(
         self, mock_helper, mock_config_api_key, empty_error_store
     ):
-        """request_data() returns None on JSON decode failure (e.g. HTML error page)."""
+        """request_data() raises on JSON decode failure (e.g. HTML error page)."""
         client = self._make_client(mock_helper, mock_config_api_key)
 
         mock_resp = Mock()
@@ -421,13 +418,11 @@ class TestRequestData:
         client.session.get.return_value = mock_resp
 
         with patch("teamt5_services.client.time.sleep"):
-            result = client.request_data("https://api.threatvision.org/test")
+            with pytest.raises(ProviderApiInvalidResponseError) as raised:
+                client.request_data("https://api.threatvision.org/test")
 
-        assert result is None
-        mock_helper.connector_logger.warning.assert_called_once()
-        errors = empty_error_store.get_errors()
-        assert [type(error).code for error in errors] == ["api.invalid_response"]
-        assert str(errors[0]) == "Failed request to the TeamT5 API: JSONDecodeError"
+        assert str(raised.value) == "Failed request to the TeamT5 API: JSONDecodeError"
+        assert empty_error_store.get_errors() == [raised.value]
 
     @pytest.mark.parametrize(
         "exc",
@@ -442,24 +437,23 @@ class TestRequestData:
             requests.exceptions.HTTPError("500"),
         ],
     )
-    def test_request_data_returns_none_on_any_request_exception(
+    def test_request_data_raises_a_provider_error_on_any_request_exception(
         self, mock_helper, mock_config_api_key, exc
     ):
-        """Every concrete ``requests`` exception subclass collapses to ``None``.
+        """Every concrete ``requests`` exception subclass is raised as a provider
+        error.
 
         Pins the broadened ``except requests.RequestException`` contract
-        so the "transport errors return ``None``" guarantee covers every
-        shape the previous narrow tuple let bubble up — including
-        ``SSLError`` / ``TooManyRedirects`` / ``ChunkedEncodingError`` /
-        ``ProxyError`` (which used to crash the run before the fix).
+        so the guarantee covers every shape the previous narrow tuple let
+        bubble up — including ``SSLError`` / ``TooManyRedirects`` /
+        ``ChunkedEncodingError`` / ``ProxyError`` (which used to crash the run
+        before the fix).
         """
         client = self._make_client(mock_helper, mock_config_api_key)
         client.session.get.side_effect = exc
 
-        result = client.request_data("https://api.threatvision.org/test")
-
-        assert result is None
-        mock_helper.connector_logger.warning.assert_called_once()
+        with pytest.raises(ProviderApiError):
+            client.request_data("https://api.threatvision.org/test")
 
 
 LISTING_URL = "https://api.threatvision.org/api/v2/reports"
@@ -522,17 +516,15 @@ class TestSessionRetries:
         assert send.call_count == 2
         assert empty_error_store.get_errors() == []
 
-    def test_exhausted_retries_return_none_and_record_the_last_error(
-        self, client, empty_error_store
-    ):
+    def test_exhausted_retries_raise_the_last_error(self, client, empty_error_store):
         with patch.object(
             HTTPAdapter,
             "send",
             side_effect=[_http_response(503, b"") for _ in range(5)],
         ) as send:
-            payload = client.request_data(LISTING_URL, {"offset": 0}, throttle=True)
+            with pytest.raises(ProviderApiServerError):
+                client.request_data(LISTING_URL, {"offset": 0}, throttle=True)
 
-        assert payload is None
         assert send.call_count == 5
         assert [type(e).code for e in empty_error_store.get_errors()] == ["api.server"]
 
@@ -557,24 +549,21 @@ class TestSessionRetries:
             "send",
             side_effect=[_http_response(503, b""), _http_response(200)],
         ) as send:
-            payload = client.request_data(
-                f"{LISTING_URL}/some-alias.stix", max_attempts=1
-            )
+            with pytest.raises(ProviderApiServerError):
+                client.request_data(f"{LISTING_URL}/some-alias.stix", max_attempts=1)
             # The next call is retried again
             next_payload = client.request_data(LISTING_URL)
 
-        assert payload is None
         assert next_payload == {"success": True}
         assert send.call_count == 2
         assert [type(e).code for e in empty_error_store.get_errors()] == ["api.server"]
 
 
 class TestRequestDataBodyNotAnObject:
-    """A body that is valid JSON but not an object is an invalid response, so
-    ``None`` always means a failure ``request_data`` recorded."""
+    """A body that is valid JSON but not an object is an invalid response."""
 
     @pytest.mark.parametrize("body", [None, [], ["a"], "text", 3])
-    def test_returns_none_and_records_an_invalid_response(
+    def test_raises_an_invalid_response(
         self, mock_helper, mock_config_api_key, empty_error_store, body
     ):
         with patch("teamt5_services.client.requests.Session"):
@@ -583,7 +572,9 @@ class TestRequestDataBodyNotAnObject:
         response.json.return_value = body
         client.session.get.return_value = response
 
-        assert client.request_data("https://api.threatvision.org/test") is None
-        errors = empty_error_store.get_errors()
-        assert [type(e).code for e in errors] == ["api.invalid_response"]
-        assert "not a JSON object" in str(errors[0])
+        with pytest.raises(
+            ProviderApiInvalidResponseError, match="not a JSON object"
+        ) as raised:
+            client.request_data("https://api.threatvision.org/test")
+
+        assert empty_error_store.get_errors() == [raised.value]

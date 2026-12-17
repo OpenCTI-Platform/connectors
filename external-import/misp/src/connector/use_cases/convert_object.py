@@ -4,16 +4,13 @@ import pycti
 import stix2
 import stix2.exceptions
 from api_client.models import ObjectItem
+from connectors_sdk import DataConversionError
 
-from .common import ConverterConfig, ConverterError
+from .common import ConverterConfig
 from .convert_attribute import AttributeConverter
 
 if TYPE_CHECKING:
     from utils.threats_guesser import ThreatsGuesser
-
-
-class ObjectConverterError(ConverterError):
-    """Custom exception for event's reports conversion errors."""
 
 
 class ObjectConverter:
@@ -98,8 +95,8 @@ class ObjectConverter:
                     stix_objects.append(observable)
 
             except stix2.exceptions.STIXError as err:
-                raise ObjectConverterError(
-                    "Error while converting event's report"
+                raise DataConversionError(
+                    f"MISP object {object.uuid} cannot be converted: {err}"
                 ) from err
 
         # Process any other type of attributes
