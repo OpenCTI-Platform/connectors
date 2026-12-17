@@ -45,7 +45,7 @@ def get_ttp_pairs(report: dict) -> list[tuple[str, str]]:
     return pairs
 
 
-def get_detection_families(detections) -> list[str]:
+def get_detection_families(detections: None | str | list) -> list[str]:
     """Return the malware families detected in a CAPEv2 report.
 
     Current CAPEv2 returns a list: [{"family": ..., "details": [...]}].
