@@ -145,7 +145,7 @@ they are imported again on later runs.
 
 To avoid this, set `SEKOIA_MAX_EXTERNAL_REFERENCES` (for example 50). The connector then keeps at most this number of
 external references on each object it sends. The Sekoia.io reference is always kept and counts toward the limit. The
-other references are the first ones returned by the Sekoia.io API.
+other references are the oldest ones, in the order the Sekoia.io API returns them.
 
 By default, there is no limit. The limit does not remove the external references already imported in OpenCTI.
 
