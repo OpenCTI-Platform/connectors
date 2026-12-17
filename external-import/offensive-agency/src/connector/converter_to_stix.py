@@ -190,7 +190,7 @@ class ConverterToStix:
             )
             indicator = self._indicator(
                 name=domain.name,
-                pattern=f"[domain-name:value = '{domain.name}']",
+                pattern=f"[domain-name:value = '{_escape_pattern_value(domain.name)}']",
                 main_observable_type="Domain-Name",
                 first_seen=domain.first_seen,
                 last_seen=domain.last_seen,
@@ -354,6 +354,11 @@ class ConverterToStix:
             lines.append(f"Network type: {host.network.kind}.")
         lines += ["", DISCLAIMER]
         return "\n".join(lines)
+
+
+def _escape_pattern_value(value: str) -> str:
+    """Escape a value for a quoted string of a STIX pattern."""
+    return value.replace("\\", "\\\\").replace("'", "\\'")
 
 
 def _start_of_day(day: date) -> datetime:

@@ -110,7 +110,12 @@ run, the last 7 days by default). Hosts seen again are imported again.
   computes it from `valid_from` and the score: starting from the first
   observation, possibly weeks ago, would create indicators that are already
   revoked. `OFFENSIVE_AGENCY_INDICATOR_VALIDITY` (30 days after the last
-  observation by default) only applies when decay is disabled.
+  observation by default, strictly positive) only applies when decay is
+  disabled.
+  Limit: the decay starts when the indicator is first imported. Importing it
+  again with the same score does not restart it, so a host still listed after
+  the decay is over (about a month with the default rule) ends up revoked
+  although it is still exposed.
 - **Detection level**: only confirmed detections are imported by default
   (`OFFENSIVE_AGENCY_MIN_LEVEL=confirmed`). Set it to `probable` to also import
   single-family detections.

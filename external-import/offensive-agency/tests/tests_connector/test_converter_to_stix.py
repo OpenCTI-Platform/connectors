@@ -145,6 +145,24 @@ def test_convert_domain_should_resolve_to_its_ips():
     assert relationship_types(stix_objects) == ["based-on", "indicates", "related-to"]
 
 
+@pytest.mark.parametrize(
+    "name, expected_value",
+    [
+        ("a'b.example", "a\\'b.example"),
+        ("a\\b.example", "a\\\\b.example"),
+    ],
+)
+def test_convert_domain_should_escape_the_name_in_the_pattern(name, expected_value):
+    converter = make_converter()
+
+    stix_objects = to_stix(
+        converter.convert_domain(Domain.model_validate({**DOMAIN_DIRECT, "name": name}))
+    )
+
+    [indicator] = by_type(stix_objects, "indicator")
+    assert indicator["pattern"] == f"[domain-name:value = '{expected_value}']"
+
+
 def test_convert_domain_should_not_resolve_to_cdn_ips():
     converter = make_converter()
 

@@ -120,6 +120,22 @@ def test_settings_should_accept_valid_input(settings_dict):
             "offensive_agency.min_level",
             id="invalid_min_level",
         ),
+        pytest.param(
+            {
+                "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+                "offensive_agency": {"indicator_validity": "P0D"},
+            },
+            "offensive_agency.indicator_validity",
+            id="zero_indicator_validity",
+        ),
+        pytest.param(
+            {
+                "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+                "offensive_agency": {"indicator_validity": "-P1D"},
+            },
+            "offensive_agency.indicator_validity",
+            id="negative_indicator_validity",
+        ),
     ],
 )
 def test_settings_should_raise_when_invalid_input(settings_dict, field_name):

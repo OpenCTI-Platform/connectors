@@ -67,10 +67,11 @@ class OffensiveAgencyConfig(BaseConfigModel):
     )
     indicator_validity: timedelta = Field(
         description="Validity of the indicators after the last observation of the host "
-        "or domain name, as an ISO 8601 duration. Only used when indicator decay is "
-        "disabled in OpenCTI: with decay enabled (the default), the decay rule sets "
-        "the validity, starting from the last observation.",
+        "or domain name, as an ISO 8601 duration, strictly positive. Only used when "
+        "indicator decay is disabled in OpenCTI: with decay enabled (the default), "
+        "the decay rule sets the validity instead.",
         default=timedelta(days=30),
+        gt=timedelta(0),
     )
 
 
