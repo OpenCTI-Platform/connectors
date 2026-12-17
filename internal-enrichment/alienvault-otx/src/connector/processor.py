@@ -5,7 +5,7 @@ from urllib.parse import quote
 
 from connector.pulse_report import PulseReport
 from connector.settings import ConnectorSettings
-from connector.summary_note import NOTE_TITLE, render_summary
+from connector.summary_note import IPV4_SECTION, NOTE_TITLE, render_summary
 from connectors_sdk import BaseEnrichmentProcessor, EnrichmentMessage
 from connectors_sdk.models import (
     URL,
@@ -35,14 +35,14 @@ AUTHOR_NAME = "AlienVault"
 OBSERVABLE_TYPES: dict[
     str, tuple[str, type[IPV4Address] | type[DomainName] | type[URL]]
 ] = {
-    "ipv4-addr": ("IPv4", IPV4Address),
+    "ipv4-addr": (IPV4_SECTION, IPV4Address),
     "domain-name": ("domain", DomainName),
     "url": ("url", URL),
 }
 
 # Path of the indicator page on the OTX website, by OTX section
 OTX_PAGE_PATHS = {
-    "IPv4": "ip",
+    IPV4_SECTION: "ip",
     "domain": "domain",
     "hostname": "hostname",
     "url": "url",
@@ -204,7 +204,7 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             markings=[note_marking, *self._non_tlp_markings(message)],
         )
         locations: list[Any] = []
-        if data.section == "IPv4":
+        if data.section == IPV4_SECTION:
             locations = self._geolocation(observable, data.general)
         recent_pulses = self._recent_pulses(data)
         as_reports = self.settings.alienvault_otx.import_pulses_as_reports
@@ -414,7 +414,7 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
     ) -> list[Any]:
         """Build the locations of an IPv4 address and the `located-at` links.
 
-        The city carries no coordinates, so that its id is the one of any other
+        The id of a city depends on its name only, so it is the one of any other
         connector's city of that name. Locations missing from the answer are skipped,
         and so are the links that need them.
 

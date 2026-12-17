@@ -12,8 +12,8 @@ from otx_client import OtxGeneral, OtxPulse
 
 NOTE_TITLE = "AlienVault OTX Enrichment Results"
 
-# Only the IPv4 section of OTX carries a reputation
-_IPV4_SECTION = "IPv4"
+# OTX API section of IPv4 addresses, the only one that carries a reputation
+IPV4_SECTION = "IPv4"
 
 # Characters that Markdown reads as formatting, links, HTML or table cells
 _MARKDOWN_SPECIAL = re.compile(r"([\\`*_\[\]<>|#])")
@@ -97,7 +97,7 @@ def render_summary(
     Returns:
         The Markdown text, with no trailing newline.
     """
-    is_ipv4 = section == _IPV4_SECTION
+    is_ipv4 = section == IPV4_SECTION
     pulses = general.pulse_info.pulses
 
     blocks: list[tuple[str, list[str]]] = [
