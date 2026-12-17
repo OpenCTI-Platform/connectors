@@ -44,6 +44,7 @@ class StubConnectorSettings(ConnectorSettings):
                     "import_ioc_relationships": False,
                     "confidence_score": 50,
                     "send_confidence": False,
+                    "max_external_references": 50,
                 },
             }
         )

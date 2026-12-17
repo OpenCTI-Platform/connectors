@@ -21,4 +21,5 @@ services:
       # Default: use the confidence of each item
       # - SEKOIA_CONFIDENCE_SCORE=
       # - SEKOIA_SEND_CONFIDENCE=true
+      # - SEKOIA_MAX_EXTERNAL_REFERENCES=50
     restart: always
