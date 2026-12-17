@@ -27,13 +27,15 @@ Quirks observed on the live API, handled here so that callers get clean values:
   are objects (`{"id", "name", "display_name"}`) and become their `id` (`T1027`).
   A plain string is accepted for both.
 - `adversary` is a string, often empty: an empty value becomes `None`.
+- `author` is an object (`{"username", "id", "avatar_url"}`) and becomes its `username`
+  as `author_name`. A plain string is accepted. An empty or unreadable value becomes `None`.
 - Unknown fields are ignored.
 """
 
 from datetime import datetime, timezone
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
 
 class _OtxModel(BaseModel):
@@ -101,6 +103,11 @@ class OtxPulse(_OtxModel):
         description="TLP chosen by the pulse author (`white`, `green`...).",
     )
     adversary: str | None = None
+    author_name: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("author_name", "author"),
+        description="User name of the pulse author (`author.username`).",
+    )
     tags: list[str] = Field(default_factory=list)
     malware_families: list[str] = Field(
         default_factory=list, description="Display names of the malware families."
@@ -123,6 +130,13 @@ class OtxPulse(_OtxModel):
     @field_validator("name", "description", "tlp", "adversary", mode="before")
     @classmethod
     def _empty_text_to_none(cls, value: Any) -> str | None:
+        return _clean_text(value)
+
+    @field_validator("author_name", mode="before")
+    @classmethod
+    def _author_to_name(cls, value: Any) -> str | None:
+        if isinstance(value, dict):
+            return _clean_text(value.get("username"))
         return _clean_text(value)
 
     @field_validator("created", "modified", mode="before")

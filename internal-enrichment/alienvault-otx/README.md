@@ -2,9 +2,9 @@
 
 > **Status: under development (epic [#8537](https://github.com/OpenCTI-Platform/connectors/issues/8537)).**
 > The connector looks the observable up in AlienVault OTX, adds an external reference to its OTX
-> page, attaches a summary note to it and, for IPv4 addresses, adds the Country and City locations,
-> but it does **not create the country sightings yet**: they
-> are added by the next sub-issue of the epic. The configuration described here is the one of the
+> page, attaches a summary note to it, for IPv4 addresses adds the Country and City locations and,
+> for the recent pulses that contain it, adds the countries they target (linked to the observable,
+> or imported with the pulses as reports). The configuration described here is the one of the
 > final connector.
 
 Table of Contents
@@ -36,7 +36,8 @@ For an IPv4 address, a domain name or a URL, it adds:
 - a summary note (OTX reputation for IPv4 addresses, and the tags, malware families,
   MITRE ATT&CK IDs and targeted industries of the pulses that contain the indicator);
 - for an IPv4 address, a `Country` and a `City` with `located-at` relationships;
-- _(not implemented yet)_ sightings from the countries reported by OTX.
+- the countries targeted by the recent pulses that contain the indicator, as `related-to`
+  relationships from the observable or, when enabled, as one report per pulse.
 
 ## Installation
 
@@ -78,6 +79,8 @@ field name, in upper case (for example `ALIENVAULT_OTX_API_KEY`).
 |--------------|-----------------------------|------------------------------|------------------------------|-----------|--------------------------------------------------|
 | API key      | `alienvault_otx.api_key`    | `ALIENVAULT_OTX_API_KEY`     |                              | Yes       | The API key of your AlienVault OTX account.      |
 | API base URL | `alienvault_otx.api_base_url` | `ALIENVAULT_OTX_API_BASE_URL` | `https://otx.alienvault.com` | No        | The base URL of the OTX API.                     |
+| Import pulses as reports | `alienvault_otx.import_pulses_as_reports` | `ALIENVAULT_OTX_IMPORT_PULSES_AS_REPORTS` | `false` | No | Import each recent OTX pulse that contains the indicator as a report (with its targeted countries), instead of linking the indicator to the targeted countries with `related-to` relationships. |
+| Pulse maximum age | `alienvault_otx.pulse_max_age` | `ALIENVAULT_OTX_PULSE_MAX_AGE` | `P365D` | No | Positive ISO-8601 duration compared with the modified date of the pulses: older pulses are ignored. |
 
 _The `opencti` and `connector` options are the same as for any other connector.
 For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
@@ -143,6 +146,9 @@ Whatever the trigger, the connector processes each entity in this order:
    No second call is made when the `domain` call is rejected (HTTP 400) or answers 404.
 4. **Enrichment**: the observable is enriched, and the summary note is attached to it, when OTX knows it.
    For an IPv4 address, the Country and City locations and the `located-at` relationships are added too.
+   The countries targeted by the pulses modified less than `ALIENVAULT_OTX_PULSE_MAX_AGE` before the
+   lookup are added as well: linked to the observable with `related-to` relationships or, with
+   `ALIENVAULT_OTX_IMPORT_PULSES_AS_REPORTS`, imported with those pulses as reports.
    The note is built from the answer of the `general` lookup: no other call is made.
 
 In a playbook, the connector always sends the bundle it received back, unchanged when it skips the
@@ -171,9 +177,13 @@ For a known indicator, the connector sends:
 - the author `AlienVault`, an organization identity shared with the
   [AlienVault external import connector](../../external-import/alienvault/README.md) (same name, same
   STIX id);
-- the `TLP:CLEAR` marking definition, and the marking of the note when it is more restrictive (see below);
+- the `TLP:CLEAR` marking definition, and the marking of the note when it is more restrictive
+  (see below);
 - the summary note, described below;
-- for an IPv4 address only, the locations that OTX gives, described below.
+- for an IPv4 address only, the locations that OTX gives, described below;
+- the countries targeted by the recent pulses, described below;
+- with `ALIENVAULT_OTX_IMPORT_PULSES_AS_REPORTS`, one report per recent pulse, with its author and its TLP
+  marking (described below).
 
 #### Locations (IPv4 addresses only)
 
@@ -193,10 +203,37 @@ A field that OTX does not return gives no entity and no relationship. The locati
 `AlienVault` and the `TLP:CLEAR` marking, and carry no date, so a new enrichment updates the same
 objects instead of creating new ones. Domain names and URLs get no location.
 
+#### Targeted countries
+
+The pulses that contain the indicator list the countries they target (`targeted_countries`).
+
+| OTX data                         | OpenCTI entity | Notes                                                                                   |
+|----------------------------------|----------------|-----------------------------------------------------------------------------------------|
+| pulse `targeted_countries` item  | `Country`      | One country per distinct name. A country already built from the geolocation is not repeated. |
+| pulse (option on)                | `Report`       | One report per pulse, that holds the observable and the countries the pulse targets.    |
+| indicator (option off, default)  | `related-to` relationship | From the observable to each targeted country.                              |
+
+- Only the pulses **modified** less than `ALIENVAULT_OTX_PULSE_MAX_AGE` (default `P365D`) before the
+  lookup are used, whether the option is on or off. A pulse without a modification date is ignored.
+- OTX returns at most 50 pulses per indicator, so at most 50 reports are made.
+- A report has the author and the TLP of the same pulse in the
+  [AlienVault external import connector](../../external-import/alienvault/README.md), and the same
+  name and publication date, so OpenCTI merges both into one report. Its labels are the tags of the
+  pulse, split on commas. A pulse without a name or a creation date gives no report, and none of its
+  countries is imported either (with the option off, the same pulse still gives its countries).
+- The author of a report is the pulse author, an organization created by `AlienVault`. A missing TLP
+  or an unknown one is `TLP:CLEAR`, and `white` is the `TLP:CLEAR` marking of the connector. The levels
+  are those of the note: `green`, `amber`, `amber+strict` and `red`.
+- The TLP of a report is the TLP of its pulse, even above `CONNECTOR_MAX_TLP`. That setting only
+  limits which entities are sent to OTX; it does not filter what OTX returns. A `red` pulse gives a
+  `TLP:RED` report, which only users allowed to see `TLP:RED` can read.
+- No sighting is created. A sighting says that the indicator was observed in a place, whereas
+  `targeted_countries` says where an attack was aimed: it is not where the indicator was seen.
+
 #### Summary note
 
 The note is titled `AlienVault OTX Enrichment Results`, is attached to the observable, has the author
-`AlienVault` and one TLP marking. Its content is Markdown, with one `##` section per kind of data. A
+`AlienVault`, one TLP marking and the non-TLP markings of the observable. Its content is Markdown, with one `##` section per kind of data. A
 section with no data is left out, and the title is not repeated in the content:
 
 | Section               | Content                                                                                            |
@@ -250,6 +287,10 @@ marked `white` count as `TLP:CLEAR`, and a missing or unknown TLP counts as `TLP
 TLP is logged as a warning). For example,
 a `TLP:CLEAR` observable found in a `green` pulse gets a `TLP:GREEN` note, and a `TLP:AMBER`
 observable gets a `TLP:AMBER` note. Users who cannot see that TLP do not see the note.
+
+The note names the observable, so it also keeps the markings of the observable that are not TLP
+(for example a custom access-control marking): users who cannot see the observable cannot read its
+value in the note either.
 
 There is one note per observable. Its identifier is built from its title and its content, which names
 the indicator, so two observables never share a note. Enriching the same observable again with unchanged OTX data updates the same note. When the

@@ -16,4 +16,6 @@ services:
       # Custom parameters for connector-alienvault-otx
       - ALIENVAULT_OTX_API_KEY=ChangeMe
       # - ALIENVAULT_OTX_API_BASE_URL=https://otx.alienvault.com # optional (default: 'https://otx.alienvault.com')
+      # - ALIENVAULT_OTX_IMPORT_PULSES_AS_REPORTS=false # optional, import the recent pulses that contain the indicator as reports instead of linking it to the targeted countries (default: false)
+      # - ALIENVAULT_OTX_PULSE_MAX_AGE=P365D # optional, ISO-8601 duration, pulses modified before it are ignored (default: 'P365D')
     restart: always

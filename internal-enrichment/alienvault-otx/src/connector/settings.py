@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from connectors_sdk import (
     BaseConfigModel,
     BaseInternalEnrichmentConnectorConfig,
@@ -46,6 +48,22 @@ class AlienvaultOtxConfig(BaseConfigModel):
     api_base_url: HttpUrl = Field(
         description="Base URL of the AlienVault OTX API.",
         default=HttpUrl("https://otx.alienvault.com"),
+    )
+    import_pulses_as_reports: bool = Field(
+        description=(
+            "Import each recent OTX pulse that contains the indicator as a report "
+            "(with its targeted countries), instead of linking the indicator to the "
+            "targeted countries with related-to relationships."
+        ),
+        default=False,
+    )
+    pulse_max_age: timedelta = Field(
+        description=(
+            "ISO-8601 duration (for example 'P365D'), compared with the modified date "
+            "of the pulses. Pulses older than this are ignored. Must be positive."
+        ),
+        default=timedelta(days=365),
+        gt=timedelta(0),
     )
 
 

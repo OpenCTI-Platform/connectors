@@ -96,13 +96,25 @@ def make_connector(make_settings):
     return _make_connector
 
 
+# A custom (non-TLP) marking of the entity. OpenCTI sends its definition in the
+# bundle of the enrichment, next to the entity
+CUSTOM_MARKING = {
+    "type": "marking-definition",
+    "spec_version": "2.1",
+    "id": "marking-definition--5e2a6b0e-7c1d-4f3a-9b8e-2d4c6f8a0b1c",
+    "created": "2020-01-01T00:00:00.000Z",
+    "definition_type": "statement",
+    "definition": {"statement": "Internal use only"},
+}
+
+
 def _make_data(
     entity_type: str = "IPv4-Addr", tlp: str | None = None, playbook: bool = False
 ) -> dict[str, Any]:
     stix_entity = {
         **ENTITIES[entity_type],
         "spec_version": "2.1",
-        "object_marking_refs": ["marking-definition--original"],
+        "object_marking_refs": [CUSTOM_MARKING["id"]],
     }
     related = {"type": "x-opencti-text", "id": RELATED_ID, "value": "t"}
     object_marking = (
@@ -116,7 +128,7 @@ def _make_data(
             "objectMarking": object_marking,
         },
         "stix_entity": stix_entity,
-        "stix_objects": [dict(stix_entity), related],
+        "stix_objects": [dict(stix_entity), related, dict(CUSTOM_MARKING)],
     }
     if not playbook:
         data["event_type"] = "INTERNAL_ENRICHMENT"
@@ -175,7 +187,7 @@ def _assert_enriched_bundle(
     note_marking_id = TLPMarking(level=tlp).to_stix2_object()["id"]
     clear_id = TLPMarking(level="clear").to_stix2_object()["id"]
     markings = [obj["id"] for obj in objects if obj["type"] == "marking-definition"]
-    assert sorted(markings) == sorted({clear_id, note_marking_id})
+    assert sorted(markings) == sorted({clear_id, note_marking_id, CUSTOM_MARKING["id"]})
     # The note summarises the OTX answer and is attached to the entity only
     notes = [obj for obj in objects if obj["type"] == "note"]
     assert len(notes) == 1
@@ -191,8 +203,10 @@ def _assert_enriched_bundle(
     assert "## Geolocation" not in notes[0]["content"]
     assert notes[0]["object_refs"] == [entity_id]
     assert notes[0]["created_by_ref"] == AUTHOR_ID
-    assert notes[0]["object_marking_refs"] == [note_marking_id]
-    # The entity, the related object, the author, the marking(s) and the note, and for
+    # The TLP of the note is recomputed, the custom marking of the entity is kept
+    assert notes[0]["object_marking_refs"] == [note_marking_id, CUSTOM_MARKING["id"]]
+    # The entity, the related object, the custom marking, the author, the TLP
+    # marking(s) and the note, and for
     # IPv4 the country of the fixture with its located-at relationship: no more
     assert len(objects) == (7 if is_ipv4 else 5) + len(markings) - 1
     assert _dangling_references(objects) == []
@@ -681,3 +695,125 @@ class TestMaxTlp:
         connector.callback(_make_data(tlp="TLP:RED"))
 
         processor.client.get_general.assert_called_once()
+
+
+class TestTargetedCountries:
+    """The countries targeted by the pulses of the fixture, with the option on and off.
+
+    The pulses of the fixture date from 2018 and 2019: `pulse_max_age` is set high
+    enough for them to be recent with the real clock.
+    """
+
+    @staticmethod
+    def _settings(make_settings, import_pulses_as_reports: bool):
+        return make_settings(
+            alienvault_otx={
+                "pulse_max_age": "P9999D",
+                "import_pulses_as_reports": import_pulses_as_reports,
+            }
+        )
+
+    @staticmethod
+    def _assert_common(helper: MagicMock) -> list[dict[str, Any]]:
+        """One bundle, unique ids, no dangling reference, no sighting."""
+        helper.send_stix2_bundle.assert_called_once()
+        objects = _sent_objects(helper)
+        ids = [obj["id"] for obj in objects]
+        assert len(set(ids)) == len(ids)
+        assert _dangling_references(objects) == []
+        assert not [obj for obj in objects if obj["type"] == "sighting"]
+        return objects
+
+    @staticmethod
+    def _relationships(objects: list[dict[str, Any]], kind: str) -> list[dict]:
+        return [
+            obj
+            for obj in objects
+            if obj["type"] == "relationship" and obj["relationship_type"] == kind
+        ]
+
+    @pytest.mark.parametrize("playbook", [False, True])
+    def test_option_off_links_the_observable_to_the_targeted_countries(
+        self, make_settings, make_helper, make_connector, playbook
+    ):
+        helper = make_helper(playbook=playbook)
+        connector, _ = make_connector(
+            helper, self._settings(make_settings, False), general=KNOWN
+        )
+
+        connector.callback(_make_data(playbook=playbook))
+
+        objects = self._assert_common(helper)
+        ip_id = ENTITIES["IPv4-Addr"]["id"]
+        netherlands = Location.generate_id("Netherlands", "Country")
+        tanzania = Location.generate_id("Tanzania, United Republic of", "Country")
+        countries = [obj for obj in objects if obj["type"] == "location"]
+        assert sorted(obj["id"] for obj in countries) == sorted([netherlands, tanzania])
+        related = self._relationships(objects, "related-to")
+        assert sorted((r["source_ref"], r["target_ref"]) for r in related) == sorted(
+            [(ip_id, netherlands), (ip_id, tanzania)]
+        )
+        assert len(self._relationships(objects, "located-at")) == 1
+        assert not [obj for obj in objects if obj["type"] == "report"]
+
+    @pytest.mark.parametrize("playbook", [False, True])
+    def test_option_on_imports_the_pulses_as_reports(
+        self, make_settings, make_helper, make_connector, playbook
+    ):
+        helper = make_helper(playbook=playbook)
+        connector, _ = make_connector(
+            helper, self._settings(make_settings, True), general=KNOWN
+        )
+
+        connector.callback(_make_data(playbook=playbook))
+
+        objects = self._assert_common(helper)
+        by_id = {obj["id"]: obj for obj in objects}
+        ip_id = ENTITIES["IPv4-Addr"]["id"]
+        netherlands = Location.generate_id("Netherlands", "Country")
+        tanzania = Location.generate_id("Tanzania, United Republic of", "Country")
+        assert len([obj for obj in objects if obj["type"] == "location"]) == 2
+        reports = {obj["name"]: obj for obj in objects if obj["type"] == "report"}
+        assert set(reports) == {
+            "Example Scanner Campaign",
+            "Example Intrusion Set Activity",
+        }
+        assert set(reports["Example Scanner Campaign"]["object_refs"]) == {
+            ip_id,
+            netherlands,
+            tanzania,
+        }
+        assert reports["Example Intrusion Set Activity"]["object_refs"] == [ip_id]
+        authors = {
+            name: by_id[report["created_by_ref"]]["name"]
+            for name, report in reports.items()
+        }
+        assert authors == {
+            "Example Scanner Campaign": "example-analyst",
+            "Example Intrusion Set Activity": "example-researcher",
+        }
+        # white is the TLP:CLEAR of the connector, green is a second marking
+        definitions = sorted(
+            obj.get("x_opencti_definition") or obj["name"]
+            for obj in objects
+            if obj["type"] == "marking-definition" and obj["id"] != CUSTOM_MARKING["id"]
+        )
+        assert definitions == ["TLP:CLEAR", "TLP:GREEN"]
+        assert not self._relationships(objects, "related-to")
+
+    @pytest.mark.parametrize("import_pulses_as_reports", [False, True])
+    def test_enriching_twice_gives_the_same_ids(
+        self, make_settings, make_helper, make_connector, import_pulses_as_reports
+    ):
+        ids = []
+        for _ in range(2):
+            helper = make_helper()
+            connector, _ = make_connector(
+                helper,
+                self._settings(make_settings, import_pulses_as_reports),
+                general=KNOWN,
+            )
+            connector.callback(_make_data())
+            ids.append(sorted(obj["id"] for obj in self._assert_common(helper)))
+
+        assert ids[0] == ids[1]
