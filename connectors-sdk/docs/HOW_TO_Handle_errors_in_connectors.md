@@ -142,7 +142,7 @@ The SDK only defines the errors connectors use. When none fits, propose a new er
 
     → The top-level `except` of the callback logs the error and re-raises it, instead of swallowing it. The decorator logs it again with its traceback and records it.
 
-    → At the end of a run that recorded errors, the decorator raises all of them at once in an `ExceptionGroup`, in the order they were recorded. This includes the errors the connector handled during the run, and runs where every error is a `WARNING`: raising is how the errors reach pycti, not a sign that the connector's run failed. pycti catches the group, sends the errors to OpenCTI with the connector's ping, and calls the callback again at the next schedule.
+    → At the end of a run that recorded errors, the decorator raises all of them at once in an `ExceptionGroup`, in the order they were recorded. This includes the errors the connector handled during the run, and runs where every error is a `WARNING`: raising is how the errors reach pycti, not a sign that the connector's run failed. pycti catches the group, sends the errors to OpenCTI with the connector's ping, and calls the callback again at the next schedule. Until [opencti#21191](https://github.com/OpenCTI-Platform/opencti/issues/21191) is fixed, pycti logs this group at ERROR and counts the run in `error_count`, even when all errors are warnings.
 
     → `KeyboardInterrupt` and `SystemExit` are not connector errors: the decorator logs them and re-raises them as they are, and pycti handles the stop.
 

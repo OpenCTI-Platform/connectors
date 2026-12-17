@@ -46,7 +46,9 @@ def report_connector_errors(callback: Callable[P, object]) -> Callable[P, None]:
         ExceptionGroup: At the end of a run that recorded errors, with all of them,
             in the order they were recorded. It is raised even when every error is
             a ``WARNING``: raising is how the errors reach pycti, not a sign that the
-            connector's run failed.
+            connector's run failed. Until opencti#21191 is fixed, pycti logs this
+            group at ERROR and counts the run in ``error_count``, even when all
+            errors are warnings.
 
     Examples:
         As a decorator::
