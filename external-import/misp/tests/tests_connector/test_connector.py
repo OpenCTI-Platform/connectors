@@ -11,7 +11,12 @@ import stix2
 from api_client.models import EventRestSearchListItem
 from connector import ConnectorSettings, Misp
 from connector.connector import ProcessingOutcome
-from connectors_sdk import DataConversionError, ProviderApiConnectionError, UnknownError
+from connectors_sdk import (
+    DataConversionError,
+    ProviderApiConnectionError,
+    ProviderApiInvalidResponseError,
+    UnknownError,
+)
 from datasize import DataSize
 from exceptions import MispWorkProcessingError
 from freezegun import freeze_time
@@ -2693,6 +2698,26 @@ def test_process_should_close_the_works_in_error_when_the_run_fails(
     )
 
     assert mock_wm.process_all_remaining_works.call_args.kwargs["error_flag"] is True
+
+
+def test_process_should_fail_the_run_on_an_event_with_an_unexpected_format(
+    mock_opencti_connector_helper, mock_py_misp
+):
+    connector = fake_misp_connector(deepcopy(minimal_config_dict))
+    # The pycti logger takes a meta argument, the logging one does not
+    connector.logger = MagicMock()
+    error = ProviderApiInvalidResponseError("MISP event 1 has an unexpected format")
+
+    errors, mock_wm = _run_process(connector, _failing_search([], error))
+
+    assert [error["code"] for error in errors] == ["api.invalid_response"]
+    assert mock_wm.process_all_remaining_works.call_args.kwargs["error_flag"] is True
+    # The cursor does not move, so the next run starts again from the same event
+    assert not [
+        call
+        for call in mock_wm.update_state.call_args_list
+        if "last_event_date" in call.kwargs.get("state_update", {})
+    ]
 
 
 def test_process_should_report_an_unexpected_error_as_unknown(
