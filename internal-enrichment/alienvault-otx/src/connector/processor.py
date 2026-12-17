@@ -3,7 +3,6 @@ from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote
 
-from connector.pulse_report import PulseReport
 from connector.settings import ConnectorSettings
 from connector.summary_note import IPV4_SECTION, NOTE_TITLE, render_summary
 from connectors_sdk import BaseEnrichmentProcessor, EnrichmentMessage
@@ -19,6 +18,7 @@ from connectors_sdk.models import (
     OrganizationAuthor,
     Reference,
     Relationship,
+    Report,
     TLPMarking,
 )
 from connectors_sdk.models.enums import RelationshipType, TLPLevel
@@ -365,7 +365,7 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         """
         authors: dict[str, OrganizationAuthor] = {}
         markings: dict[str, TLPMarking] = {}
-        reports: list[PulseReport] = []
+        reports: list[Report] = []
         for reportable, countries in pulse_countries:
             pulse = reportable.pulse
             author = self._pulse_author(pulse)
@@ -375,7 +375,7 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             if marking.id not in sent_marking_ids:
                 markings.setdefault(marking.id, marking)
             reports.append(
-                PulseReport(
+                Report(
                     name=reportable.name,
                     publication_date=reportable.created,
                     description=pulse.description,

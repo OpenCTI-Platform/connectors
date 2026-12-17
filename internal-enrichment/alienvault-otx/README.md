@@ -216,11 +216,11 @@ The pulses that contain the indicator list the countries they target (`targeted_
 - Only the pulses **modified** less than `ALIENVAULT_OTX_PULSE_MAX_AGE` (default `P365D`) before the
   lookup are used, whether the option is on or off. A pulse without a modification date is ignored.
 - OTX returns at most 50 pulses per indicator, so at most 50 reports are made.
-- A report has the id, the author and the TLP of the same pulse in the
-  [AlienVault external import connector](../../external-import/alienvault/README.md), so both
-  connectors converge on one report. Its labels are the tags of the pulse, split on commas. A pulse
-  without a name or a creation date gives no report, and none of its countries is imported either
-  (with the option off, the same pulse still gives its countries).
+- A report has the author and the TLP of the same pulse in the
+  [AlienVault external import connector](../../external-import/alienvault/README.md), and the same
+  name and publication date, so OpenCTI merges both into one report. Its labels are the tags of the
+  pulse, split on commas. A pulse without a name or a creation date gives no report, and none of its
+  countries is imported either (with the option off, the same pulse still gives its countries).
 - The author of a report is the pulse author, an organization created by `AlienVault`. A missing TLP
   or an unknown one is `TLP:CLEAR`, and `white` is the `TLP:CLEAR` marking of the connector. The levels
   are those of the note: `green`, `amber`, `amber+strict` and `red`.

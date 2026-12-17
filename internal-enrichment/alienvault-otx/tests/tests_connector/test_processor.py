@@ -1242,12 +1242,14 @@ class TestPulseReports:
         ]
         assert len(_of_type(stix, "report")) == 2
 
-    def test_report_has_the_id_of_the_external_import(self, report_processor):
+    def test_report_has_the_pycti_id_of_its_name_and_aware_publication_date(
+        self, report_processor
+    ):
         result = report_processor.transform(_pulses_lookup([_pulse()]), _make_message())
 
         report = _of_type(_stix(result), "report")[0]
         assert report["id"] == PyctiReport.generate_id(
-            "Pulse A", datetime(2018, 2, 10, 0, 36, 0, 396000)
+            "Pulse A", datetime(2018, 2, 10, 0, 36, 0, 396000, tzinfo=timezone.utc)
         )
 
     def test_report_objects_are_the_observable_and_the_countries_of_its_pulse(
@@ -1459,7 +1461,7 @@ class TestPulseReports:
             "Country",
             "Country",
             "OrganizationAuthor",
-            "PulseReport",
+            "Report",
         ]
         assert result[3].markings == [result[4]] == [TLPMarking(level="amber")]
 
