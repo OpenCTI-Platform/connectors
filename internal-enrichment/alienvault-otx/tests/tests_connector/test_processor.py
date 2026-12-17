@@ -10,10 +10,20 @@ from connector.processor import OtxLookup
 from connector.summary_note import NOTE_TITLE, render_summary
 from connectors_sdk import EnrichmentMessage
 from connectors_sdk.exceptions.error import DataRetrievalError
-from connectors_sdk.models import URL, DomainName, IPV4Address, Note, TLPMarking
+from connectors_sdk.models import (
+    URL,
+    City,
+    Country,
+    DomainName,
+    IPV4Address,
+    Note,
+    Relationship,
+    TLPMarking,
+)
 from otx_client import OtxClient, OtxGeneral
-from pycti import Identity
+from pycti import Identity, Location
 from pycti import Note as PyctiNote
+from pycti import StixCoreRelationship
 
 RESOURCES = Path(__file__).parent.parent / "resources"
 OCTI_ID = "0b7e1c5a-3f2d-4e6a-9b8c-1d2e3f4a5b6c"
@@ -357,12 +367,17 @@ class TestTransform:
             _lookup(fixture, entity_type), _make_message(entity_type)
         )
 
-        assert len(result) == 4
+        # The IPv4 fixture holds a TLP:GREEN pulse, so its note marking comes after the
+        # note, and an IPv4 address also gets the country of its fixture and the link
+        assert len(result) == (7 if entity_type == "IPv4-Addr" else 4)
         assert result[0] is processor.author
-        assert isinstance(result[1], TLPMarking)
+        assert result[1] is processor.tlp_marking
         assert isinstance(result[2], model)
         assert isinstance(result[3], Note)
-        assert result[3].markings == [result[1]]
+        if entity_type == "IPv4-Addr":
+            assert result[3].markings == [GREEN] == [result[4]]
+        else:
+            assert result[3].markings == [processor.tlp_marking]
 
     @pytest.mark.parametrize("entity_type", list(CASES))
     def test_observable_has_the_id_of_the_entity_and_the_otx_reference(
@@ -443,7 +458,7 @@ class TestTransform:
         lookup = _lookup(fixture, entity_type)
         message = _make_message(entity_type)
 
-        _, marking, observable, note = processor.transform(lookup, message)
+        observable, note = processor.transform(lookup, message)[2:4]
 
         stix = json.loads(note.to_stix2_object().serialize())
         assert stix["type"] == "note"
@@ -455,7 +470,7 @@ class TestTransform:
         assert stix["created_by_ref"] == Identity.generate_id(
             "AlienVault", "organization"
         )
-        assert stix["object_marking_refs"] == [marking.to_stix2_object()["id"]]
+        assert stix["object_marking_refs"] == [note.markings[0].id]
 
     def test_note_has_no_created_date_of_its_own(self, processor):
         note = processor.transform(
@@ -533,7 +548,7 @@ class TestTransform:
         lookup = _lookup("general_ipv4_known.json", "IPv4-Addr")
         changed = OtxLookup(
             lookup.section,
-            lookup.general.model_copy(update={"country_name": "Germany"}),
+            lookup.general.model_copy(update={"reputation": 5}),
         )
 
         first = processor.transform(lookup, _make_message())[3]
@@ -565,6 +580,206 @@ class TestTransform:
         assert all(ref in ids for ref in refs)
 
 
+def _ipv4_lookup(**update: Any) -> OtxLookup:
+    """The IPv4 lookup of the fixture (country `Netherlands`, no city), updated."""
+    lookup = _lookup("general_ipv4_known.json", "IPv4-Addr")
+    return OtxLookup(
+        lookup.section,
+        lookup.general.model_copy(update=update),
+    )
+
+
+# The marking of the note of the IPv4 fixture, which holds a TLP:GREEN pulse. It
+# follows the note in the result.
+GREEN = TLPMarking(level="green")
+
+
+def _located(result: list[Any]) -> tuple[list[Any], list[Any]]:
+    """The locations and the relationships that follow the note of a result."""
+    extra = result[4:]
+    return (
+        [obj for obj in extra if isinstance(obj, (Country, City))],
+        [obj for obj in extra if isinstance(obj, Relationship)],
+    )
+
+
+class TestGeolocation:
+    def test_country_has_the_pycti_id_of_its_name(self, processor):
+        result = processor.transform(_ipv4_lookup(), _make_message())
+
+        countries = [obj for obj in result if isinstance(obj, Country)]
+        assert len(countries) == 1
+        assert countries[0].to_stix2_object().id == Location.generate_id(
+            "Netherlands", "Country"
+        )
+
+    def test_city_has_the_pycti_id_of_its_name_without_coordinates(self, processor):
+        result = processor.transform(
+            _ipv4_lookup(city="Amsterdam"),
+            _make_message(),
+        )
+
+        cities = [obj for obj in result if isinstance(obj, City)]
+        assert len(cities) == 1
+        assert cities[0].to_stix2_object().id == Location.generate_id(
+            "Amsterdam", "City"
+        )
+
+    def test_gives_three_located_at_relationships_with_pycti_ids(self, processor):
+        message = _make_message()
+
+        result = processor.transform(_ipv4_lookup(city="Amsterdam"), message)
+
+        ip_id = message.stix_entity.id
+        country_id = Location.generate_id("Netherlands", "Country")
+        city_id = Location.generate_id("Amsterdam", "City")
+        relationships = [obj for obj in _stix(result) if obj["type"] == "relationship"]
+        assert [(rel["source_ref"], rel["target_ref"]) for rel in relationships] == [
+            (ip_id, country_id),
+            (ip_id, city_id),
+            (city_id, country_id),
+        ]
+        for rel in relationships:
+            assert rel["relationship_type"] == "located-at"
+            assert rel["id"] == StixCoreRelationship.generate_id(
+                "located-at", rel["source_ref"], rel["target_ref"]
+            )
+
+    def test_new_objects_come_after_the_note(self, processor):
+        result = processor.transform(_ipv4_lookup(city="Amsterdam"), _make_message())
+
+        assert isinstance(result[3], Note)
+        locations, relationships = _located(result)
+        assert len(locations) == 2
+        assert len(relationships) == 3
+        assert result[4] == GREEN
+        assert len(result) == 4 + 1 + 2 + 3
+
+    def test_locations_and_relationships_carry_the_author_and_marking(self, processor):
+        marking_id = processor.tlp_marking.to_stix2_object()["id"]
+
+        result = processor.transform(_ipv4_lookup(city="Amsterdam"), _make_message())
+
+        locations, relationships = _located(result)
+        for obj in _stix([*locations, *relationships]):
+            assert obj["created_by_ref"] == Identity.generate_id(
+                "AlienVault", "organization"
+            )
+            assert obj["object_marking_refs"] == [marking_id]
+
+    def test_relationships_have_no_times_and_no_description(self, processor):
+        result = processor.transform(_ipv4_lookup(city="Amsterdam"), _make_message())
+
+        for rel in (obj for obj in _stix(result) if obj["type"] == "relationship"):
+            assert "start_time" not in rel
+            assert "stop_time" not in rel
+            assert "description" not in rel
+
+    def test_without_city_only_the_ip_is_linked_to_the_country(self, processor):
+        message = _make_message()
+
+        result = processor.transform(_ipv4_lookup(city=None), message)
+
+        locations, relationships = _located(result)
+        assert [type(obj) for obj in locations] == [Country]
+        stix = _stix(relationships)
+        assert [(rel["source_ref"], rel["target_ref"]) for rel in stix] == [
+            (message.stix_entity.id, Location.generate_id("Netherlands", "Country"))
+        ]
+
+    def test_without_country_the_ip_is_linked_to_the_city_only(self, processor):
+        message = _make_message()
+
+        result = processor.transform(
+            _ipv4_lookup(city="Amsterdam", country_name=None), message
+        )
+
+        locations, relationships = _located(result)
+        assert [type(obj) for obj in locations] == [City]
+        stix = _stix(relationships)
+        assert [(rel["source_ref"], rel["target_ref"]) for rel in stix] == [
+            (message.stix_entity.id, Location.generate_id("Amsterdam", "City"))
+        ]
+
+    def test_without_country_nor_city_the_result_is_the_base_objects(self, processor):
+        result = processor.transform(
+            _ipv4_lookup(city=None, country_name=None), _make_message()
+        )
+
+        assert len(result) == 5
+        assert result[:2] == [processor.author, processor.tlp_marking]
+        assert isinstance(result[3], Note)
+        assert result[4] == GREEN
+
+    def test_region_alone_adds_nothing(self, processor):
+        result = processor.transform(
+            _ipv4_lookup(city=None, country_name=None, region="Noord-Holland"),
+            _make_message(),
+        )
+
+        assert len(result) == 5
+
+    @pytest.mark.parametrize("entity_type", ["Domain-Name", "Url"])
+    def test_other_types_get_no_location_even_with_geolocation_data(
+        self, processor, entity_type
+    ):
+        lookup = _lookup("general_ipv4_known.json", entity_type)
+        assert lookup.general.country_name == "Netherlands"
+        lookup = OtxLookup(
+            lookup.section,
+            lookup.general.model_copy(update={"city": "Amsterdam"}),
+        )
+
+        result = processor.transform(lookup, _make_message(entity_type))
+
+        assert len(result) == 5
+        assert not [o for o in result if isinstance(o, (Country, City, Relationship))]
+
+    def test_hostname_section_gets_no_location_even_with_geolocation_data(
+        self, processor
+    ):
+        lookup = _lookup("general_ipv4_known.json")
+        assert lookup.section == "hostname"
+
+        result = processor.transform(lookup, _make_message("Domain-Name", SUBDOMAIN))
+
+        assert len(result) == 5
+        assert not [o for o in result if isinstance(o, (Country, City, Relationship))]
+
+    def test_ids_are_the_same_across_two_transforms(self, processor):
+        lookup = _ipv4_lookup(city="Amsterdam")
+
+        first = _stix(processor.transform(lookup, _make_message()))
+        second = _stix(processor.transform(lookup, _make_message()))
+
+        assert [obj["id"] for obj in first] == [obj["id"] for obj in second]
+        assert len(first) == 10
+
+    def test_every_reference_of_the_city_variant_resolves_in_the_bundle(
+        self, processor
+    ):
+        objects = _stix(
+            processor.transform(_ipv4_lookup(city="Amsterdam"), _make_message())
+        )
+
+        ids = {obj["id"] for obj in objects}
+        assert len(ids) == len(objects)
+        refs = [
+            ref
+            for obj in objects
+            for key, value in obj.items()
+            if key.endswith(("_ref", "_refs"))
+            for ref in (value if isinstance(value, list) else [value])
+        ]
+        assert refs
+        assert all(ref in ids for ref in refs)
+
+    def test_transform_makes_no_client_call(self, processor):
+        processor.transform(_ipv4_lookup(city="Amsterdam"), _make_message())
+
+        assert processor.client.mock_calls == []
+
+
 class TestNoteMarking:
     @pytest.mark.parametrize(
         "entity_tlps, pulse_tlps, expected",
@@ -587,14 +802,21 @@ class TestNoteMarking:
             _pulses_with_tlps(*pulse_tlps), _make_message("Url", tlp_levels=entity_tlps)
         )
 
-        marking, note = result[1], result[3]
-        assert marking == TLPMarking(level=expected)
-        assert note.markings == [marking]
+        note = result[3]
+        assert note.markings == [TLPMarking(level=expected)]
+        markings = [obj for obj in result if isinstance(obj, TLPMarking)]
+        if expected == "clear":
+            assert markings == [processor.tlp_marking]
+        else:
+            # The TLP:CLEAR marking of the connector, then the one of the note
+            assert markings == [processor.tlp_marking, note.markings[0]]
+            assert result[4] is note.markings[0]
 
     def test_clear_note_reuses_the_marking_of_the_connector(self, processor):
         result = processor.transform(_pulses_with_tlps("white"), _make_message("Url"))
 
-        assert result[1] is processor.tlp_marking
+        assert result[3].markings[0] is processor.tlp_marking
+        assert len(result) == 4
 
     @pytest.mark.parametrize("tlp", ["unknown", "TLP:EX:CHEMICAL"])
     def test_unknown_tlp_counts_as_clear(self, processor, tlp):
@@ -602,7 +824,7 @@ class TestNoteMarking:
             _pulses_with_tlps(tlp, "green"), _make_message("Url", tlp_levels=(tlp,))
         )
 
-        assert result[1] == TLPMarking(level="green")
+        assert result[3].markings == [TLPMarking(level="green")]
 
     def test_warns_about_an_unknown_tlp(
         self, processor, caplog: pytest.LogCaptureFixture
@@ -636,10 +858,10 @@ class TestProcess:
 
         result = processor.process(_make_message())
 
-        assert result[0] is processor.author
-        # The fixture holds a TLP:GREEN pulse
-        assert result[1] == TLPMarking(level="green")
-        assert len(result) == 4
+        assert result[:2] == [processor.author, processor.tlp_marking]
+        # The fixture holds a TLP:GREEN pulse and the country of the address
+        assert result[4] == TLPMarking(level="green")
+        assert len(result) == 7
         assert isinstance(result[3], Note)
 
     def test_subdomain_known_only_in_hostname_gives_the_enriched_observable(

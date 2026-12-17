@@ -12,8 +12,8 @@ from otx_client import OtxGeneral, OtxPulse
 
 NOTE_TITLE = "AlienVault OTX Enrichment Results"
 
-# Only the IPv4 section of OTX carries a reputation and a geolocation
-_IPV4_SECTION = "IPv4"
+# OTX API section of IPv4 addresses, the only one that carries a reputation
+IPV4_SECTION = "IPv4"
 
 # Characters that Markdown reads as formatting, links, HTML or table cells
 _MARKDOWN_SPECIAL = re.compile(r"([\\`*_\[\]<>|#])")
@@ -83,11 +83,11 @@ def render_summary(
     """Render the Markdown content of the enrichment note.
 
     One `##` heading per non-empty section, in this order: General (the indicator, the
-    OTX section that answered, and the reputation), Geolocation, Tags, Malware families, MITRE ATT&CK
-    IDs and Targeted industries. The reputation and the geolocation exist for IPv4
-    addresses only, and only the fields OTX has are shown (a reputation of 0 is shown).
-    The lists are the union over the pulses. The targeted countries are not rendered,
-    and the title is not repeated.
+    OTX section that answered, and the reputation), Tags, Malware families, MITRE
+    ATT&CK IDs and Targeted industries. The reputation exists for IPv4 addresses only,
+    and only the fields OTX has are shown (a reputation of 0 is shown). The lists are
+    the union over the pulses. The geolocation and the targeted countries are not
+    rendered, and the title is not repeated.
 
     Args:
         section: OTX API section that answered (`IPv4`, `domain`, `hostname` or `url`).
@@ -97,7 +97,7 @@ def render_summary(
     Returns:
         The Markdown text, with no trailing newline.
     """
-    is_ipv4 = section == _IPV4_SECTION
+    is_ipv4 = section == IPV4_SECTION
     pulses = general.pulse_info.pulses
 
     blocks: list[tuple[str, list[str]]] = [
@@ -108,16 +108,6 @@ def render_summary(
                     ("Indicator", indicator),
                     ("Type", section),
                     ("OTX reputation", general.reputation if is_ipv4 else None),
-                ]
-            ),
-        ),
-        (
-            "Geolocation",
-            _fields(
-                [
-                    ("City", general.city if is_ipv4 else None),
-                    ("Region", general.region if is_ipv4 else None),
-                    ("Country", general.country_name if is_ipv4 else None),
                 ]
             ),
         ),

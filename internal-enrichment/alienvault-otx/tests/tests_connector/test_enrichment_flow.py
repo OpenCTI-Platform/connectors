@@ -16,7 +16,7 @@ from connectors_sdk import ConfigValidationError, InternalEnrichmentConnector
 from connectors_sdk.exceptions.error import DataRetrievalError
 from connectors_sdk.models import URL, DomainName, IPV4Address, TLPMarking
 from otx_client import OtxClient, OtxGeneral
-from pycti import Identity
+from pycti import Identity, Location
 
 PATCH_HELPER = "connectors_sdk.connectors.internal_enrichment.internal_enrichment_connector.OpenCTIConnectorHelper"
 
@@ -24,6 +24,7 @@ RESOURCES = Path(__file__).parent.parent / "resources"
 KNOWN = OtxGeneral.model_validate_json(
     (RESOURCES / "general_ipv4_known.json").read_text()
 )
+KNOWN_WITH_CITY = KNOWN.model_copy(update={"city": "Amsterdam"})
 UNKNOWN = OtxGeneral.model_validate_json(
     (RESOURCES / "general_ipv4_unknown.json").read_text()
 )
@@ -169,12 +170,12 @@ def _assert_enriched_bundle(
             "url": reference_url or OTX_REFERENCE_URLS[entity_type],
         }
     ]
-    # The author and the marking of the note come with it
+    # The author, the TLP:CLEAR marking and the marking of the note come with it
     assert by_id[AUTHOR_ID]["name"] == "AlienVault"
-    markings = [obj for obj in objects if obj["type"] == "marking-definition"]
-    assert [marking["id"] for marking in markings] == [
-        TLPMarking(level=tlp).to_stix2_object()["id"]
-    ]
+    note_marking_id = TLPMarking(level=tlp).to_stix2_object()["id"]
+    clear_id = TLPMarking(level="clear").to_stix2_object()["id"]
+    markings = [obj["id"] for obj in objects if obj["type"] == "marking-definition"]
+    assert sorted(markings) == sorted({clear_id, note_marking_id})
     # The note summarises the OTX answer and is attached to the entity only
     notes = [obj for obj in objects if obj["type"] == "note"]
     assert len(notes) == 1
@@ -183,16 +184,17 @@ def _assert_enriched_bundle(
         f"## General\n\n- **Indicator**: {ENTITIES[entity_type]['value']}\n"
         "- **Type**: "
     )
-    # Reputation and geolocation only for IPv4, even though these tests answer every
-    # type with the IPv4 fixture
+    # Reputation only for IPv4, even though these tests answer every type with the
+    # IPv4 fixture, and no geolocation at all
     is_ipv4 = entity_type == "IPv4-Addr"
     assert ("- **OTX reputation**: 0" in notes[0]["content"]) is is_ipv4
-    assert ("## Geolocation" in notes[0]["content"]) is is_ipv4
+    assert "## Geolocation" not in notes[0]["content"]
     assert notes[0]["object_refs"] == [entity_id]
     assert notes[0]["created_by_ref"] == AUTHOR_ID
-    assert notes[0]["object_marking_refs"] == [markings[0]["id"]]
-    # The entity, the related object, the author, the marking and the note: no more
-    assert len(objects) == 5
+    assert notes[0]["object_marking_refs"] == [note_marking_id]
+    # The entity, the related object, the author, the marking(s) and the note, and for
+    # IPv4 the country of the fixture with its located-at relationship: no more
+    assert len(objects) == (7 if is_ipv4 else 5) + len(markings) - 1
     assert _dangling_references(objects) == []
 
 
@@ -255,7 +257,9 @@ class TestInScope:
 
         result = connector.callback(data)
 
-        assert result == "Entity enriched with 4 objects"
+        # The TLP:GREEN marking of the note comes on top of the TLP:CLEAR one
+        expected_count = 7 if entity_type == "IPv4-Addr" else 5
+        assert result == f"Entity enriched with {expected_count} objects"
         processor.client.get_general.assert_called_once()
         helper.send_stix2_bundle.assert_called_once()
         _assert_enriched_bundle(helper, entity_type, original)
@@ -363,6 +367,87 @@ class TestInScope:
         connector.callback(_make_data(tlp=None))
 
         assert processor.client.get_general.call_count == 2
+
+
+class TestGeolocation:
+    @staticmethod
+    def _assert_geolocation(helper: MagicMock) -> list[str]:
+        """Country, city and the three located-at links, all authored and marked."""
+        objects = _sent_objects(helper)
+        by_id = {obj["id"]: obj for obj in objects}
+        ip_id = ENTITIES["IPv4-Addr"]["id"]
+        country_id = Location.generate_id(KNOWN.country_name, "Country")
+        city_id = Location.generate_id("Amsterdam", "City")
+        marking_id = TLPMarking(level="clear").id
+
+        locations = [obj for obj in objects if obj["type"] == "location"]
+        assert {loc["id"] for loc in locations} == {country_id, city_id}
+        assert by_id[country_id]["country"] == KNOWN.country_name
+        assert by_id[city_id]["name"] == "Amsterdam"
+
+        relationships = [obj for obj in objects if obj["type"] == "relationship"]
+        assert sorted((r["source_ref"], r["target_ref"]) for r in relationships) == (
+            sorted([(ip_id, country_id), (ip_id, city_id), (city_id, country_id)])
+        )
+        for relationship in relationships:
+            assert relationship["relationship_type"] == "located-at"
+            assert relationship["created_by_ref"] == AUTHOR_ID
+            assert relationship["object_marking_refs"] == [marking_id]
+            assert "start_time" not in relationship
+            assert "stop_time" not in relationship
+        assert _dangling_references(objects) == []
+        return sorted(obj["id"] for obj in locations + relationships)
+
+    def test_manual_ipv4_bundle_holds_the_locations_and_links(
+        self, make_helper, make_connector
+    ):
+        helper = make_helper()
+        connector, _ = make_connector(helper, general=KNOWN_WITH_CITY)
+
+        connector.callback(_make_data())
+
+        helper.send_stix2_bundle.assert_called_once()
+        self._assert_geolocation(helper)
+
+    def test_playbook_ipv4_bundle_holds_the_locations_and_links(
+        self, make_helper, make_connector
+    ):
+        helper = make_helper(playbook=True)
+        connector, _ = make_connector(helper, general=KNOWN_WITH_CITY)
+
+        connector.callback(_make_data(playbook=True))
+
+        helper.send_stix2_bundle.assert_called_once()
+        self._assert_geolocation(helper)
+
+    @pytest.mark.parametrize("entity_type", ["Domain-Name", "Url"])
+    @pytest.mark.parametrize("playbook", [False, True])
+    def test_other_types_get_no_location_nor_relationship(
+        self, make_settings, make_helper, make_connector, entity_type, playbook
+    ):
+        helper = make_helper(playbook=playbook)
+        connector, _ = make_connector(
+            helper,
+            make_settings({"scope": "IPv4-Addr,Domain-Name,Url"}),
+            general=KNOWN_WITH_CITY,
+        )
+
+        connector.callback(_make_data(entity_type, playbook=playbook))
+
+        types = {obj["type"] for obj in _sent_objects(helper)}
+        assert "location" not in types
+        assert "relationship" not in types
+
+    def test_enriching_twice_gives_the_same_ids(self, make_helper, make_connector):
+        ids = []
+        for _ in range(2):
+            helper = make_helper()
+            connector, _ = make_connector(helper, general=KNOWN_WITH_CITY)
+            connector.callback(_make_data())
+            ids.append(self._assert_geolocation(helper))
+
+        assert ids[0] == ids[1]
+        assert len(ids[0]) == 5
 
 
 class TestHostnameFallback:

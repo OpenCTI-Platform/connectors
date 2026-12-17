@@ -3,18 +3,22 @@ from typing import Any
 from urllib.parse import quote
 
 from connector.settings import ConnectorSettings
-from connector.summary_note import NOTE_TITLE, render_summary
+from connector.summary_note import IPV4_SECTION, NOTE_TITLE, render_summary
 from connectors_sdk import BaseEnrichmentProcessor, EnrichmentMessage
 from connectors_sdk.models import (
     URL,
+    BaseIdentifiedEntity,
+    City,
+    Country,
     DomainName,
     ExternalReference,
     IPV4Address,
     Note,
     OrganizationAuthor,
+    Relationship,
     TLPMarking,
 )
-from connectors_sdk.models.enums import TLPLevel
+from connectors_sdk.models.enums import RelationshipType, TLPLevel
 from otx_client import OtxClient, OtxGeneral
 
 OTX_INDICATOR_PAGE_URL = "https://otx.alienvault.com/indicator/{path}/{value}"
@@ -26,14 +30,14 @@ OTX_INDICATOR_PAGE_URL = "https://otx.alienvault.com/indicator/{path}/{value}"
 OBSERVABLE_TYPES: dict[
     str, tuple[str, type[IPV4Address] | type[DomainName] | type[URL]]
 ] = {
-    "ipv4-addr": ("IPv4", IPV4Address),
+    "ipv4-addr": (IPV4_SECTION, IPV4Address),
     "domain-name": ("domain", DomainName),
     "url": ("url", URL),
 }
 
 # Path of the indicator page on the OTX website, by OTX section
 OTX_PAGE_PATHS = {
-    "IPv4": "ip",
+    IPV4_SECTION: "ip",
     "domain": "domain",
     "hostname": "hostname",
     "url": "url",
@@ -68,8 +72,9 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
 
     One call to the OTX `general` endpoint tells whether OTX knows the indicator: it
     does when at least one pulse contains it. A known indicator is rebuilt with an
-    external reference to its OTX page, and a summary note is attached to it. The
-    country sightings are added by the next sub-issue of epic #8537.
+    external reference to its OTX page, and a summary note is attached to it. An IPv4
+    address is also linked (`located-at`) to the country and the city OTX places it in.
+    The country sightings are added by the next sub-issue of epic #8537.
     """
 
     handled_entity_types = frozenset({"IPv4-Addr", "Domain-Name", "Url"})
@@ -125,9 +130,11 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         no network call is made here.
 
         Returns:
-            The author, the marking, the observable rebuilt with an OTX external
-            reference and the summary note attached to it, or `[]` when OTX does not
-            know the indicator.
+            The author, the TLP:CLEAR marking, the observable rebuilt with an OTX
+            external reference and the summary note attached to it, then the marking
+            of the note when it is not TLP:CLEAR, followed for an IPv4 address by its
+            locations and `located-at` relationships, or `[]` when OTX does not know
+            the indicator.
         """
         if data is None or not data.general.pulse_info.is_known:
             return []
@@ -158,7 +165,64 @@ class AlienVaultOtxProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             author=self.author,
             markings=[note_marking],
         )
-        return [self.author, note_marking, observable, note]
+        locations: list[Any] = []
+        if data.section == IPV4_SECTION:
+            locations = self._geolocation(observable, data.general)
+        # The note is marked like the most restrictive of the observable and the
+        # pulses: its marking is sent too when it is not the TLP:CLEAR one
+        note_markings = [] if note_marking is self.tlp_marking else [note_marking]
+        return [
+            self.author,
+            self.tlp_marking,
+            observable,
+            note,
+            *note_markings,
+            *locations,
+        ]
+
+    def _relationship(
+        self, source: BaseIdentifiedEntity, target: BaseIdentifiedEntity
+    ) -> Relationship:
+        return Relationship(
+            type=RelationshipType.LOCATED_AT,
+            source=source,
+            target=target,
+            author=self.author,
+            markings=[self.tlp_marking],
+        )
+
+    def _geolocation(
+        self, observable: BaseIdentifiedEntity, general: OtxGeneral
+    ) -> list[Any]:
+        """Build the locations of an IPv4 address and the `located-at` links.
+
+        The id of a city depends on its name only, so it is the one of any other
+        connector's city of that name. Locations missing from the answer are skipped,
+        and so are the links that need them.
+
+        Returns:
+            The country and the city, then the `located-at` relationships from the
+            address to each of them and from the city to the country.
+        """
+        country = (
+            Country(
+                name=general.country_name,
+                author=self.author,
+                markings=[self.tlp_marking],
+            )
+            if general.country_name
+            else None
+        )
+        city = (
+            City(name=general.city, author=self.author, markings=[self.tlp_marking])
+            if general.city
+            else None
+        )
+        locations = [location for location in (country, city) if location]
+        relationships = [self._relationship(observable, loc) for loc in locations]
+        if country and city:
+            relationships.append(self._relationship(city, country))
+        return [*locations, *relationships]
 
     def _note_marking(self, data: OtxLookup, message: EnrichmentMessage) -> TLPMarking:
         """Return the most restrictive TLP of the observable and of the pulses.
