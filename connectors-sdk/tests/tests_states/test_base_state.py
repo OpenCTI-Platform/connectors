@@ -142,6 +142,7 @@ def test_base_connector_state_load_resets_declared_fields_absent_from_stored_sta
 
     assert dummy_state.last_run is None
     assert dummy_state.test_field is None
+    assert dummy_state.model_fields_set == set()
 
 
 def test_base_connector_state_load_keeps_declared_fields_present_in_stored_state(
@@ -260,10 +261,10 @@ def test_base_connector_state_load_keeps_fields_untouched_when_a_stored_value_is
     assert dummy_state.test_field == "test"
 
 
-def test_base_connector_state_load_keeps_required_fields_absent_from_stored_state(
+def test_base_connector_state_load_rejects_required_fields_absent_from_stored_state(
     mock_opencti_connector_helper,
 ) -> None:
-    """Test that a field without default is left as is, as it has nothing to reset to."""
+    """Test that a required field missing from the stored state fails the load."""
 
     class RequiredState(BaseConnectorState):
         cursor: str
@@ -272,7 +273,8 @@ def test_base_connector_state_load_keeps_required_fields_absent_from_stored_stat
     state.inject_dependencies(mock_opencti_connector_helper)
     mock_opencti_connector_helper.get_state.return_value = {}
 
-    state.load(force=True)
+    with pytest.raises(ValidationError):
+        state.load(force=True)
 
     assert state.cursor == "2024-01-01"
 

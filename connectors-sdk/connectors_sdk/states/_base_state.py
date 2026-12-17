@@ -139,8 +139,8 @@ class BaseConnectorState(_ClassLoggerMixin, BaseModel, ABC):
     def load(self, force: bool = False) -> None:
         """Load the state from OpenCTI.
         This will overwrite the instance's fields with the connector's state stored on OpenCTI.
-        The fields that the stored state does not hold are reset (e.g. after a state reset
-        from the OpenCTI UI).
+        The fields that the stored state does not hold go back to their default (e.g. after
+        a state reset from the OpenCTI UI).
         If the state instance has potential unsaved changes, a warning will be raised and
         the state will NOT be loaded, to prevent unintentional data loss.
 
@@ -162,54 +162,26 @@ class BaseConnectorState(_ClassLoggerMixin, BaseModel, ABC):
             )
             return
 
-        raw_state = self._client.load_state()
-        for key, value in raw_state.items():
-            # Prevent potential conflicts with private attributes
-            # (not likely but possible)
-            if key in ("_client", "_can_be_loaded"):
-                continue
-
-            setattr(self, key, value)
-
-        # Done after the stored values are applied: if one of them is invalid,
-        # the fields that are not stored are left untouched
-        self._reset_fields_absent_from(raw_state)
+        # Prevent potential conflicts with private attributes
+        # (not likely but possible)
+        raw_state = {
+            key: value
+            for key, value in self._client.load_state().items()
+            if key not in ("_client", "_can_be_loaded")
+        }
+        # Rebuild the whole state from what OpenCTI holds: missing fields take their
+        # default (e.g. after a state reset from the UI), and an invalid value raises
+        # before this instance is modified. Private attributes are kept.
+        loaded = type(self).model_validate(raw_state)
+        object.__setattr__(self, "__dict__", loaded.__dict__)
+        object.__setattr__(self, "__pydantic_extra__", loaded.__pydantic_extra__)
+        object.__setattr__(
+            self, "__pydantic_fields_set__", loaded.__pydantic_fields_set__
+        )
 
         # Prevent loading the state again before `save` is called
         # (to avoid overwriting potential unsaved changes)
         self._can_be_loaded = False
-
-    def _reset_fields_absent_from(self, raw_state: dict[str, Any]) -> None:
-        """Reset the fields that the state stored on OpenCTI does not hold.
-
-        Without this, a state reset from the OpenCTI UI would keep the previous
-        in-memory values, which the next `save()` would write back.
-        Declared fields go back to their default (a required field has none and is left
-        as is); extra fields are removed.
-
-        Arguments:
-            raw_state: The state stored on OpenCTI.
-        """
-        fields = type(self).model_fields
-        to_reset = {
-            name
-            for name, field in fields.items()
-            if name not in raw_state and not field.is_required()
-        }
-        # Defaults come from a fresh instance built like at construction: they are not
-        # validated, and a `default_factory` that takes the validated data works.
-        # The fields that are kept are passed in, as such a factory may depend on them.
-        kept = {
-            name: self.__dict__[name]
-            for name in fields
-            if name not in to_reset and name in self.__dict__
-        }
-        defaults = type(self).model_construct(**kept)
-        for name in to_reset:
-            self.__dict__[name] = getattr(defaults, name)
-        for key in list(self.model_extra or {}):
-            if key not in raw_state:
-                delattr(self, key)
 
     def save(self) -> None:
         """Save the state to OpenCTI."""
