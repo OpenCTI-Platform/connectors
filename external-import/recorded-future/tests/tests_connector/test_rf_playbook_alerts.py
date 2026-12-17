@@ -1,7 +1,6 @@
 import json
 from unittest.mock import MagicMock, patch
 
-import pytest
 from rflib.rf_playbook_alerts import RecordedFuturePlaybookAlertConnector
 
 _PANEL_STATUS = {
@@ -13,7 +12,7 @@ _PANEL_STATUS = {
 }
 
 
-def _build_connector(extract_iocs_from_text):
+def _build_connector():
     with patch.object(
         RecordedFuturePlaybookAlertConnector, "__init__", lambda self, *a, **kw: None
     ):
@@ -25,7 +24,6 @@ def _build_connector(extract_iocs_from_text):
     connector.tlp = None
     connector.author = RecordedFuturePlaybookAlertConnector._create_author()
     connector.severity_links = {"High": "high"}
-    connector.extract_iocs_from_text = extract_iocs_from_text
     return connector
 
 
@@ -55,35 +53,22 @@ def _identity_novel_exposures(connector):
     )
 
 
-@pytest.mark.parametrize(
-    "extract_iocs_from_text, expected_urls", [(True, 1), (False, 0)]
-)
-def test_identity_novel_exposures_url_in_evidence(
-    extract_iocs_from_text, expected_urls
-):
-    """URLs of the evidence become observables when enabled, never the exposed secret (issue #6812)."""
-    # Given an identity exposure whose evidence holds a URL, and a URL in the secret
-    connector = _build_connector(extract_iocs_from_text)
+def test_identity_novel_exposures_never_models_the_exposed_secret():
+    """The exposed secret and free text of the evidence never become observables."""
+    # Given an identity exposure whose secret and compromised host hold values
+    connector = _build_connector()
 
     # When the alert is converted
     _identity_novel_exposures(connector)
 
-    # Then the evidence URL is an observable only when enabled, the secret never
+    # Then no URL nor File comes from the evidence
     objects = _bundled_objects(connector)
-    urls = [o["value"] for o in objects if o["type"] == "url"]
-    assert len(urls) == expected_urls
-    assert "https://leak.example.net" not in urls
-    assert not [o for o in objects if o["type"] == "file"]
+    assert not [o for o in objects if o["type"] in ("url", "file")]
     # And the IP of the infrastructure is still there, once
     assert len([o for o in objects if o["type"] == "ipv4-addr"]) == 1
 
 
-def test_code_repo_leakage_owner_is_a_github_account():
-    """The repository owner is a User-Account, not an Identity (issue #6812)."""
-    # Given a code repository leakage alert
-    connector = _build_connector(False)
-
-    # When the alert is converted
+def _code_repo_leakage(connector, repository_name, evidence):
     connector.create_incident_from_playbook_alert_code_repo_leakage(
         {
             "data": {
@@ -92,14 +77,23 @@ def test_code_repo_leakage_owner_is_a_github_account():
                 "panel_evidence_summary": {
                     "repository": {
                         "id": "r1",
-                        "name": "repo",
+                        "name": repository_name,
                         "owner": {"name": "acme"},
                     },
-                    "evidence": [],
+                    "evidence": evidence,
                 },
             }
         }
     )
+
+
+def test_code_repo_leakage_owner_is_a_github_account():
+    """The repository owner is a User-Account, not an Identity (issue #6812)."""
+    # Given a code repository leakage alert
+    connector = _build_connector()
+
+    # When the alert is converted
+    _code_repo_leakage(connector, "repo", [])
 
     # Then the owner is a GitHub account related to the incident
     objects = _bundled_objects(connector)
@@ -108,3 +102,49 @@ def test_code_repo_leakage_owner_is_a_github_account():
         ("acme", "github")
     ]
     assert not [o for o in objects if o["type"] == "identity" and o["name"] == "acme"]
+    # And a repository name that is not a URL is not an observable
+    assert not [o for o in objects if o["type"] == "url"]
+
+
+def test_code_repo_leakage_models_repository_and_commit_urls_not_content():
+    """Repository and commit URLs become observables, the leaked content is not parsed (issue #6812)."""
+    # Given a leak whose content holds a URL with a key
+    connector = _build_connector()
+    repository = "https://github.com/acme/app"
+    commit = repository + "/commit/abc"
+    evidence = [
+        {
+            "url": commit,
+            "content": "requests.get('https://api.example.com/v1?api_key=SECRET')",
+            "targets": [{"name": "example.com"}],
+        }
+    ]
+
+    # When the alert is converted
+    _code_repo_leakage(connector, repository, evidence)
+
+    # Then only the repository and commit URLs are observables, linked to the incident
+    objects = _bundled_objects(connector)
+    urls = [o for o in objects if o["type"] == "url"]
+    assert sorted(o["value"] for o in urls) == [repository, commit]
+    assert not [o for o in objects if o["type"] == "domain-name"]
+    related = {o["source_ref"] for o in objects if o["type"] == "relationship"}
+    assert {o["id"] for o in urls} <= related
+
+
+def test_code_repo_leakage_url_is_added_once():
+    """A URL given both as repository and as evidence is one observable, one relationship."""
+    connector = _build_connector()
+    repository = "https://github.com/acme/app"
+
+    _code_repo_leakage(connector, repository, [{"url": repository}])
+
+    objects = _bundled_objects(connector)
+    urls = [o for o in objects if o["type"] == "url"]
+    assert len(urls) == 1
+    relationships = [
+        o
+        for o in objects
+        if o["type"] == "relationship" and o["source_ref"] == urls[0]["id"]
+    ]
+    assert len(relationships) == 1

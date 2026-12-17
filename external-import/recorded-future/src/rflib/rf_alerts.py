@@ -13,7 +13,6 @@ from pycti import (
 )
 
 from .constants import TLP_MAP
-from .ioc_extractor import extract_iocs
 from .pyrf import Alert, RecordedFutureApiClient, RecordedFutureApiError
 from .utils import is_ip_v4_address, is_ip_v6_address, make_markdown_table
 
@@ -34,12 +33,10 @@ class RecordedFutureAlertConnector(threading.Thread):
         opencti_default_severity: str,
         tlp: str,
         rf_initial_lookback: int,
-        extract_iocs_from_text: bool = False,
     ):
         threading.Thread.__init__(self)
         self.helper = helper
         self.rf_initial_lookback = rf_initial_lookback
-        self.extract_iocs_from_text = extract_iocs_from_text
 
         self.helper.connector_logger.info(
             "Starting Recorded Future Alert connector module initialization"
@@ -252,19 +249,11 @@ class RecordedFutureAlertConnector(threading.Thread):
             self.helper.api.work.to_processed(self.work_id, str(err), in_error=True)
 
     def _get_hit_entities(self, hit):
-        """
-        Entities of a hit: the tagged ones, the primary entity (which is not part
-        of them) and, when enabled, the IOCs found in the fragment.
-        """
+        """Entities of a hit: the tagged ones and the primary entity, which is not part of them."""
         entities = list(hit["entities"])
         primary_entity = hit["primary_entity"]
         if primary_entity and primary_entity.get("type") and primary_entity.get("name"):
             entities.append(primary_entity)
-        if self.extract_iocs_from_text:
-            # No hashes: in leak alerts they are password hashes or keys
-            entities += [
-                ioc for ioc in extract_iocs(hit["fragment"]) if ioc["type"] != "Hash"
-            ]
         seen = set()
         unique_entities = []
         for entity in entities:
@@ -439,6 +428,10 @@ class RecordedFutureAlertConnector(threading.Thread):
                     bundle_objects.append(stix_file)
                     bundle_objects.append(stix_relationship)
                 elif entity["type"] == "CyberVulnerability":
+                    # RF also tags CWEs and vendor advisories (VMSA-, MS17-...) as
+                    # vulnerabilities: only a CVE is one
+                    if not entity["name"].upper().startswith("CVE-"):
+                        continue
                     stix_vulnerability = stix2.Vulnerability(
                         id=pycti.Vulnerability.generate_id(entity["name"]),
                         name=entity["name"],

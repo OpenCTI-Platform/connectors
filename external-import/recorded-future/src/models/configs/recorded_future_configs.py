@@ -130,14 +130,14 @@ class _ConfigLoaderRecordedFuture(ConfigBaseSettings):
         ),
     )
 
-    extract_iocs_from_text: bool = Field(
+    analyst_notes_extract_iocs_from_text: bool = Field(
         default=False,
         description=(
             "Whether to also extract the IOCs (URLs, IPv4 addresses, domains, hashes) "
-            "found in the text of analyst notes, in the fragments of alerts and in the "
-            "evidence of playbook alerts, when Recorded Future does not tag them as entities. "
-            "Disabled by default as the extraction is regex based and can add false positives. "
-            "The risk threshold of analyst notes applies to the extracted IOCs."
+            "found in the text of analyst notes, when Recorded Future does not tag them "
+            "as note entities. Disabled by default as the extraction is regex based and "
+            "can add false positives. The extracted IOCs go through the risk threshold: "
+            "keep it above 0 to filter the noise (file names, documentation links)."
         ),
     )
 

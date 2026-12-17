@@ -1,6 +1,7 @@
-"""Best-effort extraction of IOCs from free text (analyst notes, alert fragments)."""
+"""Best-effort extraction of IOCs from the free text of analyst notes."""
 
 import ipaddress
+import logging
 
 from ioc_finder import find_iocs
 
@@ -10,6 +11,9 @@ URL = "URL"
 IP_ADDRESS = "IpAddress"
 DOMAIN = "InternetDomainName"
 HASH = "Hash"
+
+# ioc_fanger logs every refang attempt at DEBUG, which floods the connector logs
+logging.getLogger("ioc_fanger").setLevel(logging.WARNING)
 
 _FINDER_KEYS = (
     ("urls", URL),

@@ -2,7 +2,6 @@ import json
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, call, patch
 
-import pytest
 from rflib.pyrf import Alert, PrioritiedRule, RecordedFutureApiClient
 from rflib.rf_alerts import RecordedFutureAlertConnector
 from rflib.rf_client import RFSession
@@ -249,7 +248,7 @@ def test_first_run_uses_initial_lookback():
     assert expected_earliest <= since_arg <= expected_latest
 
 
-def _build_real_alert_connector(extract_iocs_from_text=False):
+def _build_real_alert_connector():
     """Connector whose alert_to_incident is real, and whose bundle can be read back."""
     helper = MagicMock()
     with patch.object(
@@ -262,7 +261,6 @@ def _build_real_alert_connector(extract_iocs_from_text=False):
     connector.tlp = None
     connector.author = RecordedFutureAlertConnector._create_author()
     connector.stix_channels = []
-    connector.extract_iocs_from_text = extract_iocs_from_text
     return connector
 
 
@@ -314,25 +312,27 @@ def test_alert_models_hash_vulnerability_and_primary_entity():
     assert [o["value"] for o in objects if o["type"] == "ipv4-addr"] == ["8.8.4.4"]
 
 
-@pytest.mark.parametrize("extract_iocs_from_text, expected", [(True, 1), (False, 0)])
-def test_alert_extracts_iocs_from_fragment_only_when_enabled(
-    extract_iocs_from_text, expected
-):
-    """IOCs of a fragment that RF did not tag are imported when enabled (issue #5992)."""
-    # Given a fragment holding an IP that is not tagged
-    connector = _build_real_alert_connector(extract_iocs_from_text)
+def test_alert_models_only_cves_as_vulnerabilities():
+    """RF tags CWEs as CyberVulnerability too: a weakness is not a vulnerability."""
+    connector = _build_real_alert_connector()
+    hit = _hit(
+        entities=[
+            {"type": "CyberVulnerability", "name": "CWE-79"},
+            {"type": "CyberVulnerability", "name": "CVE-2024-0002"},
+        ]
+    )
 
-    # When the alert is converted
-    objects = _bundled_objects(connector, [_hit(fragment="C2 at 8[.]8[.]4[.]4")])
+    objects = _bundled_objects(connector, [hit])
 
-    # Then the IP is an observable only when enabled
-    assert len([o for o in objects if o["type"] == "ipv4-addr"]) == expected
+    assert [o["name"] for o in objects if o["type"] == "vulnerability"] == [
+        "CVE-2024-0002"
+    ]
 
 
-def test_alert_fragment_hashes_are_not_extracted():
-    """A hash of a fragment can be a password hash: it never becomes a File."""
-    connector = _build_real_alert_connector(True)
+def test_alert_does_not_extract_iocs_from_fragment():
+    """Fragments are not parsed: in live data, untagged values were file names and doc links."""
+    connector = _build_real_alert_connector()
 
-    objects = _bundled_objects(connector, [_hit(fragment="jdoe:" + "b" * 32)])
+    objects = _bundled_objects(connector, [_hit(fragment="see agents.md and 8.8.4.4")])
 
-    assert not [o for o in objects if o["type"] == "file"]
+    assert not [o for o in objects if o["type"] in ("domain-name", "ipv4-addr")]

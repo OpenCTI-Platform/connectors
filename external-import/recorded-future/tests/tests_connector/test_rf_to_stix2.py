@@ -530,13 +530,15 @@ def test_analyst_note_threat_actor_is_enriched_with_aliases():
 
 # Scenario: IOCs only present in the note text are imported when the extraction is enabled (issue #7324)
 @pytest.mark.parametrize(
-    "extract_iocs_from_text, expected_count", [(True, 2), (False, 0)]
+    "analyst_notes_extract_iocs_from_text, expected_count", [(True, 2), (False, 0)]
 )
 def test_from_json_extracts_iocs_from_text_only_when_enabled(
-    extract_iocs_from_text, expected_count
+    analyst_notes_extract_iocs_from_text, expected_count
 ):
     # Given a note whose text lists IOCs that are not in its entities
-    note = _given_stix_note(extract_iocs_from_text=extract_iocs_from_text)
+    note = _given_stix_note(
+        analyst_notes_extract_iocs_from_text=analyst_notes_extract_iocs_from_text
+    )
     note_json = _given_analyst_note_json()
     note_json["attributes"]["text"] = "| IP | 8.8.4.4 |\n| Domain | evil-domain[.]com |"
     note_json["attributes"]["note_entities"] = []
@@ -555,7 +557,9 @@ def test_from_json_extracts_iocs_from_text_only_when_enabled(
 # Scenario: an extracted IOC rejected by the risk API does not drop the note
 def test_from_json_skips_extracted_ioc_rejected_by_risk_api():
     # Given a note with a tagged domain and an IP found in the text, which the risk API rejects
-    note = _given_stix_note(risk_threshold=50, extract_iocs_from_text=True)
+    note = _given_stix_note(
+        risk_threshold=50, analyst_notes_extract_iocs_from_text=True
+    )
     scores = {"tagged.example.com": 80}
 
     def get_risk_score(_type, value):
@@ -1119,7 +1123,7 @@ def _given_stix_note(
     include_context_entities=False,
     risk_as_score=False,
     risk_threshold=None,
-    extract_iocs_from_text=False,
+    analyst_notes_extract_iocs_from_text=False,
 ):
     return StixNote(
         opencti_helper=MagicMock(),
@@ -1128,7 +1132,7 @@ def _given_stix_note(
         risk_as_score=risk_as_score,
         risk_threshold=risk_threshold,
         analyst_notes_include_context_entities=include_context_entities,
-        extract_iocs_from_text=extract_iocs_from_text,
+        analyst_notes_extract_iocs_from_text=analyst_notes_extract_iocs_from_text,
     )
 
 

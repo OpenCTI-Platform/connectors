@@ -155,7 +155,7 @@ def test_missing_keys_get_default_values():
     assert isinstance(config.last_published_notes, int)
     assert isinstance(config.analyst_notes_guess_relationships, bool)
     assert config.analyst_notes_include_context_entities is False
-    assert config.extract_iocs_from_text is False
+    assert config.analyst_notes_extract_iocs_from_text is False
 
 
 @pytest.mark.parametrize(

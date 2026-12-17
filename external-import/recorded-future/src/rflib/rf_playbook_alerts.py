@@ -7,8 +7,7 @@ import stix2
 from pycti import StixCoreRelationship
 
 from .constants import SUPPORTED_PLAYBOOK_ALERT_CATEGORIES, TLP_MAP
-from .ioc_extractor import extract_iocs
-from .utils import is_ip_v4_address, make_markdown_table
+from .utils import make_markdown_table
 
 
 class RecordedFuturePlaybookAlertConnector(threading.Thread):
@@ -23,11 +22,9 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
         severity_threshold_cyber_vulnerability,
         debug,
         tlp,
-        extract_iocs_from_text=False,
     ):
         threading.Thread.__init__(self)
         self.helper = helper
-        self.extract_iocs_from_text = extract_iocs_from_text
 
         self.helper.connector_logger.info(
             "Starting Recorded Future Playbook Alert connector module initialization"
@@ -161,79 +158,23 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
         )
         self.helper.api.work.to_processed(self.work_id, message)
 
-    def _create_observable(self, ioc):
-        """
-        Observable of an extracted IOC (see `extract_iocs`). Hashes are not
-        supported: in these alerts they are credentials or keys, not file hashes.
-        """
-        custom_properties = {"x_opencti_created_by_ref": self.author["id"]}
-        if ioc["type"] == "URL":
-            return stix2.URL(
-                value=ioc["name"],
-                object_marking_refs=self.tlp,
-                custom_properties=custom_properties,
-            )
-        if ioc["type"] == "IpAddress" and is_ip_v4_address(ioc["name"]):
-            return stix2.IPv4Address(
-                value=ioc["name"],
-                object_marking_refs=self.tlp,
-                custom_properties=custom_properties,
-            )
-        if ioc["type"] == "InternetDomainName":
-            return stix2.DomainName(
-                value=ioc["name"],
-                object_marking_refs=self.tlp,
-                custom_properties=custom_properties,
-            )
-        return None
-
-    @staticmethod
-    def _iter_strings(value, skipped_keys=()):
-        """Yield every string of a nested evidence, except the ones under `skipped_keys`."""
-        if isinstance(value, str):
-            yield value
-        elif isinstance(value, dict):
-            for key, item in value.items():
-                if key not in skipped_keys:
-                    yield from RecordedFuturePlaybookAlertConnector._iter_strings(
-                        item, skipped_keys
-                    )
-        elif isinstance(value, list):
-            for item in value:
-                yield from RecordedFuturePlaybookAlertConnector._iter_strings(
-                    item, skipped_keys
-                )
-
-    def _add_evidence_iocs(
-        self, bundle_objects, stix_incident, evidence, skipped_keys=()
-    ):
-        """
-        When enabled, add the IOCs found in the evidence of an alert as observables
-        related to the incident. `skipped_keys` are never read: they hold secrets
-        (exposed credentials) which must not become observables.
-        """
-        if not self.extract_iocs_from_text:
+    def _relate_to_incident(self, bundle_objects, observable, stix_incident):
+        """Add an observable related to the incident, once."""
+        if observable.id in {obj["id"] for obj in bundle_objects}:
             return
-        existing_ids = {obj["id"] for obj in bundle_objects}
-        for text in self._iter_strings(evidence, skipped_keys):
-            for ioc in extract_iocs(text):
-                observable = self._create_observable(ioc)
-                if observable is None or observable.id in existing_ids:
-                    continue
-                existing_ids.add(observable.id)
-                bundle_objects.append(observable)
-                bundle_objects.append(
-                    stix2.Relationship(
-                        id=StixCoreRelationship.generate_id(
-                            "related-to", observable.id, stix_incident.id
-                        ),
-                        relationship_type="related-to",
-                        source_ref=observable.id,
-                        target_ref=stix_incident.id,
-                        created_by_ref=self.author["id"],
-                        object_marking_refs=self.tlp,
-                    )
-                )
+        bundle_objects.append(observable)
+        bundle_objects.append(
+            stix2.Relationship(
+                id=StixCoreRelationship.generate_id(
+                    "related-to", observable.id, stix_incident.id
+                ),
+                relationship_type="related-to",
+                source_ref=observable.id,
+                target_ref=stix_incident.id,
+                created_by_ref=self.author["id"],
+                object_marking_refs=self.tlp,
+            )
+        )
 
     def debug(self, text):
         if self.debug_var:
@@ -548,37 +489,32 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
                         summary_content = (
                             summary_content + "\n" + make_markdown_table(table_markdown)
                         )
+        evidence_summary = playbook_alert["data"]["panel_evidence_summary"]
+        custom_properties = {"x_opencti_created_by_ref": self.author["id"]}
         # The owner is a GitHub login, which is an account: an Identity of the same
         # name would be merged with an organization.
-        owner_login = playbook_alert["data"]["panel_evidence_summary"]["repository"][
-            "owner"
-        ].get("name")
+        owner_login = evidence_summary["repository"]["owner"].get("name")
         if owner_login:
             stix_owner = stix2.UserAccount(
                 user_id=owner_login,
                 account_login=owner_login,
                 account_type="github",
                 object_marking_refs=self.tlp,
-                custom_properties={"x_opencti_created_by_ref": self.author["id"]},
+                custom_properties=custom_properties,
             )
-            bundle_objects.append(stix_owner)
-            bundle_objects.append(
-                stix2.Relationship(
-                    id=StixCoreRelationship.generate_id(
-                        "related-to", stix_owner.id, stix_incident.id
-                    ),
-                    relationship_type="related-to",
-                    source_ref=stix_owner.id,
-                    target_ref=stix_incident.id,
-                    created_by_ref=self.author["id"],
+            self._relate_to_incident(bundle_objects, stix_owner, stix_incident)
+        # Repository and commit URLs come from structured fields. The leaked
+        # content itself is never parsed: it can hold secrets.
+        urls = [evidence_summary["repository"].get("name")]
+        urls += [evidence.get("url") for evidence in evidence_summary["evidence"]]
+        for url in urls:
+            if url and url.startswith(("http://", "https://")):
+                stix_url = stix2.URL(
+                    value=url,
                     object_marking_refs=self.tlp,
+                    custom_properties=custom_properties,
                 )
-            )
-        self._add_evidence_iocs(
-            bundle_objects,
-            stix_incident,
-            playbook_alert["data"]["panel_evidence_summary"],
-        )
+                self._relate_to_incident(bundle_objects, stix_url, stix_incident)
         stix_note = stix2.Note(
             id=pycti.Note.generate_id(
                 created=None,
@@ -783,13 +719,6 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
                     ]
                 )
         summary_content = summary_content + "\n" + make_markdown_table(table_markdown)
-        # The exposed secret is the monitored organization's own credential
-        self._add_evidence_iocs(
-            bundle_objects,
-            stix_incident,
-            playbook_alert["data"]["panel_evidence_summary"],
-            skipped_keys=("exposed_secret",),
-        )
         summary_content = (
             summary_content
             + "\n"

@@ -1237,7 +1237,7 @@ class StixNote:
         risk_threshold=None,
         analyst_notes_guess_relationships=False,
         analyst_notes_include_context_entities=False,
-        extract_iocs_from_text=False,
+        analyst_notes_extract_iocs_from_text=False,
     ):
         self.author = self._create_author()
         self.name = None
@@ -1260,7 +1260,7 @@ class StixNote:
         self.analyst_notes_include_context_entities = (
             analyst_notes_include_context_entities
         )
-        self.extract_iocs_from_text = extract_iocs_from_text
+        self.analyst_notes_extract_iocs_from_text = analyst_notes_extract_iocs_from_text
 
     @staticmethod
     def _create_author():
@@ -1333,7 +1333,7 @@ class StixNote:
         all_entities = list(attr.get("note_entities", []))
         if self.analyst_notes_include_context_entities:
             all_entities += attr.get("context_entities", [])
-        if self.extract_iocs_from_text:
+        if self.analyst_notes_extract_iocs_from_text:
             # IOCs only present in the note text: they follow the code path of a
             # tagged entity, risk threshold included, which limits false positives.
             known = {(e.get("type"), e.get("name")) for e in all_entities}
