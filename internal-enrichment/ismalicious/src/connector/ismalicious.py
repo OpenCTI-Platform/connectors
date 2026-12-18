@@ -82,6 +82,11 @@ def build_credential(api_key: str, api_secret: Optional[str] = None) -> str:
     if decoded_pair(api_key):
         return api_key
     if api_secret:
+        if not api_key:
+            raise ValueError(
+                "ISMALICIOUS_API_KEY is empty: set it to the API key that goes "
+                "with ISMALICIOUS_API_SECRET"
+            )
         if ":" in api_key:
             raise ValueError(
                 "ISMALICIOUS_API_KEY must be the API key alone when "

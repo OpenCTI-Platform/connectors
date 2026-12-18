@@ -170,6 +170,8 @@ def test_build_credential(api_key, api_secret, expected):
         pytest.param("test-key", "  ", id="blank_api_secret"),
         pytest.param("", None, id="empty"),
         pytest.param("test-key:other", "test-secret", id="pair_and_api_secret"),
+        pytest.param("", "test-secret", id="empty_key_and_secret"),
+        pytest.param("  ", "test-secret", id="blank_key_and_secret"),
     ],
 )
 def test_build_credential_refuses_a_key_without_its_secret(api_key, api_secret):
