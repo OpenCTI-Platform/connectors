@@ -54,6 +54,7 @@ connector-sekoia:
       - SEKOIA_IMPORT_SOURCE_LIST=false # Create the list of sources observed by Sekoia as label
       - SEKOIA_IMPORT_IOC_RELATIONSHIPS=true # Optional, Import IOCs relationships and related objects - Default: true
       - SEKOIA_SEND_CONFIDENCE=true # Optional, include Sekoia's native STIX confidence on bundle objects - Default: true
+      - SEKOIA_MAX_EXTERNAL_REFERENCES=50 # Optional, maximum number of external references kept on each object - Default: no limit
 ```
 
 2. Replace the following parameters:
@@ -134,6 +135,19 @@ revocation sent with an unchanged score, so the score of `0` is what lets the re
 
 Indicators revoked before this version of the connector stay active in OpenCTI. To revoke them, reset the connector
 state and set `SEKOIA_START_DATE` far enough in the past to import them again.
+
+### Indicators with thousands of external references
+
+Some indicators of the Sekoia.io feed have thousands of external references, almost all of them links to sandbox
+reports (Triage). OpenCTI creates each external reference as a separate entity, so these indicators take minutes to
+import and can block the other messages in the queue. Sekoia.io also updates them after each new sandbox analysis, so
+they are imported again on later runs.
+
+To avoid this, set `SEKOIA_MAX_EXTERNAL_REFERENCES` (for example 50). The connector then keeps at most this number of
+external references on each object it sends. The Sekoia.io reference is always kept and counts toward the limit. The
+other references are the oldest ones, in the order the Sekoia.io API returns them.
+
+By default, there is no limit. The limit does not remove the external references already imported in OpenCTI.
 
 ## Troubleshoot
 

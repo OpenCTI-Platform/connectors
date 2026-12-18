@@ -56,6 +56,7 @@ def test_connector_is_instantiated(mock_opencti_connector_helper, connector_sett
     assert connector.import_ioc_relationships == sekoia.import_ioc_relationships
     assert connector.confidence_score == sekoia.confidence_score
     assert connector.send_confidence == sekoia.send_confidence
+    assert connector.max_external_references == sekoia.max_external_references
 
 
 def test_main_runs_connector_with_settings(
