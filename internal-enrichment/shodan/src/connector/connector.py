@@ -640,7 +640,17 @@ class ShodanConnector:
                 return f"Skipped: {e}"
 
         elif stix_entity["type"] == "indicator":
-            raise ValueError(f"Unsupported pattern type: {stix_entity['pattern_type']}")
+            # Only shodan patterns can be searched, skip the other indicators
+            self.helper.connector_logger.warning(
+                "Unsupported pattern type, skipping enrichment",
+                {"pattern_type": stix_entity["pattern_type"]},
+            )
+            if not data.get("event_type"):
+                self._bundle_sent = True
+                self.helper.send_stix2_bundle(
+                    self.helper.stix2_create_bundle(stix_objects)
+                )
+            return f"Skipped: unsupported pattern type {stix_entity['pattern_type']}"
         else:
             raise ValueError(f"Unsupported type: {stix_entity['type']}")
 
