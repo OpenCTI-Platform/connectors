@@ -29,6 +29,7 @@ CONFIG_DICT: dict[str, Any] = {
     "ismalicious": {
         "api_url": "https://api.ismalicious.com",
         "api_key": "test-api-key",
+        "api_secret": "test-api-secret",
         "enrich_ipv4": True,
         "enrich_ipv6": True,
         "enrich_domain": True,
@@ -97,7 +98,8 @@ def test_connector_is_instantiated(mock_opencti_connector_helper):
     assert connector.config is settings
     assert connector.helper is helper
     assert connector.api_url == "https://api.ismalicious.com"
-    assert connector.api_key == "test-api-key"
+    # The API key and its secret, sent as the X-API-KEY value.
+    assert connector.api_key == "dGVzdC1hcGkta2V5OnRlc3QtYXBpLXNlY3JldA=="
 
 
 def test_main_builds_a_playbook_compatible_helper(monkeypatch):
