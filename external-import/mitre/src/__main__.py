@@ -6,7 +6,7 @@ import urllib
 from datetime import datetime, timezone
 from typing import Optional
 
-from pycti import OpenCTIConnectorHelper
+from pycti import OpenCTIConnectorHelper, StixCoreRelationship
 from src import ConfigLoader
 
 from .constants import (
@@ -128,6 +128,7 @@ class Mitre:
                 )
             )
             stix_bundle["objects"] = not_revoked_objects
+            self.add_data_component_detects_relationships(stix_bundle)
             # Remove statement marking
             if self.mitre_remove_statement_marking:
                 stix_objects = stix_bundle["objects"]
@@ -148,6 +149,58 @@ class Mitre:
             self.helper.log_error(f"Error retrieving url {url}: {urllib_error}")
             self.helper.metric.inc("client_error_count")
             raise
+
+    @staticmethod
+    def add_data_component_detects_relationships(stix_bundle: dict):
+        """Recreate data component -> attack pattern `detects` links from the
+        ATT&CK v18+ chain: detection strategy -> analytic -> data component."""
+        objects_by_id = {obj["id"]: obj for obj in stix_bundle["objects"]}
+        seen_ids = set()
+        new_relationship_list = []
+        for obj in stix_bundle["objects"]:
+            if (
+                obj.get("type") == "relationship"
+                and obj.get("relationship_type") == "detects"
+                and obj.get("source_ref", "").startswith("x-mitre-detection-strategy--")
+                and obj.get("target_ref", "").startswith("attack-pattern--")
+            ):
+                strategy = objects_by_id.get(obj["source_ref"])
+                if strategy is None:
+                    continue
+
+                for analytic_id in strategy.get("x_mitre_analytic_refs", []):
+                    analytic = objects_by_id.get(analytic_id)
+                    if analytic is None:
+                        continue
+
+                    for log_source in analytic.get("x_mitre_log_source_references", []):
+                        data_component_id = log_source.get("x_mitre_data_component_ref")
+                        if data_component_id not in objects_by_id:
+                            continue
+
+                        relationship_id = StixCoreRelationship.generate_id(
+                            "detects", data_component_id, obj["target_ref"]
+                        )
+                        if relationship_id in seen_ids:
+                            continue
+                        seen_ids.add(relationship_id)
+                        new_relationship = {
+                            "type": "relationship",
+                            "spec_version": "2.1",
+                            "id": relationship_id,
+                            "relationship_type": "detects",
+                            "source_ref": data_component_id,  # the data component
+                            "target_ref": obj["target_ref"],  # the technique
+                        }
+                        if "created_by_ref" in obj:
+                            new_relationship["created_by_ref"] = obj["created_by_ref"]
+                        if "object_marking_refs" in obj:
+                            new_relationship["object_marking_refs"] = list(
+                                obj["object_marking_refs"]
+                            )
+                        new_relationship_list.append(new_relationship)
+
+        stix_bundle["objects"].extend(new_relationship_list)
 
     @staticmethod
     def remove_statement_marking(stix_bundle: dict):
