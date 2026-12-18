@@ -16,7 +16,6 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | CONNECTOR_AUTO | `boolean` |  | boolean |  | `false` | Whether the connector should run automatically when an entity is created or updated. |
 | CONNECTOR_MAX_TLP | `string` |  | `clear` `white` `green` `amber` `amber+strict` `red` |  | `"amber"` | The highest TLP of the entities the connector is allowed to enrich. Entities marked with a higher TLP are skipped and never sent to the external source. |
 | CAPE_SANDBOX_TOKEN | `string` |  | Format: [`password`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) |  | `null` | API token used to authenticate to CAPEv2 (only if token authentication is enabled on CAPEv2). |
-| CAPE_SANDBOX_MAX_TLP | `string` |  | string | ⛔️ | `null` | Use CONNECTOR_MAX_TLP instead. |
 | CAPE_SANDBOX_ROUTE | `string` |  | string |  | `"tor"` | Network routing for the analysis (e.g. `none`, `internet`, `tor`, `vpn0`). |
 | CAPE_SANDBOX_TIMEOUT | `integer` |  | `0 < x ` |  | `300` | Maximum amount of seconds to run the analysis for. |
 | CAPE_SANDBOX_ENFORCE_TIMEOUT | `boolean` |  | boolean |  | `false` | Enforce the analysis to run for the full timeout period. |
@@ -26,3 +25,4 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | CAPE_SANDBOX_LESS_NOISE | `boolean` |  | boolean |  | `true` | Only upload the Artifacts associated with YARA rule matches. |
 | CAPE_SANDBOX_COOLDOWN_TIME | `integer` |  | `0 <= x ` |  | `20` | Amount of seconds to wait between retries of the CAPEv2 API. |
 | CAPE_SANDBOX_MAX_RETRIES | `integer` |  | `0 < x ` |  | `10` | Maximum number of retries of the CAPEv2 API before failing. |
+| CAPE_SANDBOX_MAX_TLP | `string` |  | string | ⛔️ | `null` | Use CONNECTOR_MAX_TLP instead. |
