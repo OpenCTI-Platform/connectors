@@ -6,7 +6,11 @@ from unittest.mock import MagicMock, patch
 import pytest
 import requests
 from connector import ConnectorSettings, IsMaliciousConnector
-from connector.ismalicious import USER_AGENT
+from connector.ismalicious import USER_AGENT, build_credential
+
+# The X-API-KEY value shown on the isMalicious account page: Base64 of
+# apiKey:apiSecret (here "test-key:test-secret").
+CREDENTIAL = "dGVzdC1rZXk6dGVzdC1zZWNyZXQ="
 
 
 def _make_settings(**ismalicious: Any) -> ConnectorSettings:
@@ -22,7 +26,7 @@ def _make_settings(**ismalicious: Any) -> ConnectorSettings:
                         "token": "opencti-token",
                     },
                     "connector": {},
-                    "ismalicious": {"api_key": "test-credential", **ismalicious},
+                    "ismalicious": {"api_key": CREDENTIAL, **ismalicious},
                 }
             )
 
@@ -30,7 +34,7 @@ def _make_settings(**ismalicious: Any) -> ConnectorSettings:
 
 
 def _make_connector(
-    api_key: str = "test-credential", **ismalicious: Any
+    api_key: str = CREDENTIAL, **ismalicious: Any
 ) -> tuple[IsMaliciousConnector, MagicMock]:
     config = _make_settings(api_key=api_key, **ismalicious)
     helper = MagicMock()
@@ -44,7 +48,7 @@ def test_call_api_uses_check_endpoint_and_x_api_key(mock_get):
     mock_response.json.return_value = {"malicious": False}
     mock_get.return_value = mock_response
 
-    connector, _helper = _make_connector(api_key="base64-credential")
+    connector, _helper = _make_connector(api_key=CREDENTIAL)
 
     result = connector._call_api("8.8.8.8")
 
@@ -52,7 +56,7 @@ def test_call_api_uses_check_endpoint_and_x_api_key(mock_get):
         "https://api.ismalicious.com/check",
         params={"query": "8.8.8.8", "enrichment": "standard"},
         headers={
-            "X-API-KEY": "base64-credential",
+            "X-API-KEY": CREDENTIAL,
             "Accept": "application/json",
             "User-Agent": USER_AGENT,
         },
@@ -69,7 +73,7 @@ def test_call_api_strips_trailing_slash_from_api_url(mock_get):
 
     config = _make_settings(
         api_url="https://api.ismalicious.com/",
-        api_key="test-key",
+        api_key=CREDENTIAL,
     )
     helper = MagicMock()
     helper.api.label.read_or_create_unchecked = MagicMock()
@@ -81,7 +85,7 @@ def test_call_api_strips_trailing_slash_from_api_url(mock_get):
         "https://api.ismalicious.com/check",
         params={"query": "evil.example", "enrichment": "standard"},
         headers={
-            "X-API-KEY": "test-key",
+            "X-API-KEY": CREDENTIAL,
             "Accept": "application/json",
             "User-Agent": USER_AGENT,
         },
@@ -119,6 +123,77 @@ def test_call_api_logs_actionable_message_on_401_and_429(mock_get):
 
         assert connector._call_api("8.8.8.8") is None
         assert expected in helper.log_error.call_args.args[0]
+
+
+@patch("connector.ismalicious.requests.get")
+def test_call_api_logs_the_api_explanation_of_a_401(mock_get):
+    connector, helper = _make_connector()
+    response = requests.Response()
+    response.status_code = 401
+    response._content = (
+        b'{"error":"Unauthorized","message":"Invalid API key: the secret is missing"}'
+    )
+    mock_response = MagicMock()
+    mock_response.raise_for_status.side_effect = requests.exceptions.HTTPError(
+        "401 error", response=response
+    )
+    mock_get.return_value = mock_response
+
+    assert connector._call_api("8.8.8.8") is None
+    assert "the secret is missing" in helper.log_error.call_args.args[0]
+
+
+@pytest.mark.parametrize(
+    "api_key, api_secret, expected",
+    [
+        pytest.param(CREDENTIAL, None, CREDENTIAL, id="x_api_key_value"),
+        pytest.param(
+            f"  {CREDENTIAL}\n", None, CREDENTIAL, id="x_api_key_value_spaces"
+        ),
+        pytest.param(
+            CREDENTIAL, "ignored", CREDENTIAL, id="x_api_key_value_and_secret"
+        ),
+        pytest.param("test-key", "test-secret", CREDENTIAL, id="key_and_secret"),
+        pytest.param("test-key:test-secret", None, CREDENTIAL, id="clear_pair"),
+    ],
+)
+def test_build_credential(api_key, api_secret, expected):
+    assert build_credential(api_key, api_secret) == expected
+
+
+@pytest.mark.parametrize(
+    "api_key, api_secret",
+    [
+        pytest.param("test-key", None, id="key_alone"),
+        pytest.param("dGVzdC1rZXk=", None, id="base64_of_key_alone"),
+        pytest.param("test-key:", None, id="empty_secret"),
+        pytest.param("test-key", "  ", id="blank_api_secret"),
+        pytest.param("", None, id="empty"),
+        pytest.param("test-key:other", "test-secret", id="pair_and_api_secret"),
+    ],
+)
+def test_build_credential_refuses_a_key_without_its_secret(api_key, api_secret):
+    with pytest.raises(ValueError, match="ISMALICIOUS_API_SECRET"):
+        build_credential(api_key, api_secret)
+
+
+@patch("connector.ismalicious.requests.get")
+def test_key_without_secret_fails_at_startup_without_calling_the_api(mock_get):
+    with pytest.raises(ValueError, match="without its secret"):
+        _make_connector(api_key="test-key")
+    mock_get.assert_not_called()
+
+
+@patch("connector.ismalicious.requests.get")
+def test_key_and_secret_are_sent_as_the_x_api_key_value(mock_get):
+    mock_response = MagicMock()
+    mock_response.json.return_value = {"malicious": False}
+    mock_get.return_value = mock_response
+
+    connector, _helper = _make_connector(api_key="test-key", api_secret="test-secret")
+    connector._call_api("8.8.8.8")
+
+    assert mock_get.call_args.kwargs["headers"]["X-API-KEY"] == CREDENTIAL
 
 
 def test_user_agent_identifies_the_connector():

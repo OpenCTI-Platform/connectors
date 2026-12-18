@@ -18,7 +18,9 @@ Find all the configuration variables available here: [Connector Configurations](
 _The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
 For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://filigran.io/docs/deploy/integrations/how-they-run/)._
 
-The API key is issued from the isMalicious dashboard (Account → Team Management) and sent as the `X-API-KEY` header (see [API Authentication](#api-authentication)).
+Set `ISMALICIOUS_API_KEY` to the X-API-KEY value shown under API credentials on your isMalicious account page, the Base64 of `apiKey:apiSecret`. Or set it to the API key alone and `ISMALICIOUS_API_SECRET` to its secret: the connector then builds the Base64 itself. Either way the value is sent as the `X-API-KEY` header (see [API Authentication](#api-authentication)).
+
+An `ISMALICIOUS_API_KEY` that holds the API key without its secret (and no `ISMALICIOUS_API_SECRET`) stops the connector at startup with an explicit error, before any call: the API refuses it on every request.
 
 ## Deployment
 
@@ -87,18 +89,18 @@ The enrichment API expects:
 
 - **Base URL:** `https://api.ismalicious.com`
 - **Endpoint:** `GET /check?query=<value>&enrichment=standard`
-- **Authentication:** `X-API-KEY: <your-api-key>` header
+- **Authentication:** `X-API-KEY: <base64(apiKey:apiSecret)>` header
 - **User-Agent:** `ismalicious-opencti/<version> (+https://ismalicious.com)`
 
 API keys are issued from the isMalicious dashboard; a free plan with a monthly
-lookup quota is available. A rejected key (HTTP 401) or an exhausted quota
-(HTTP 429) is reported in the connector logs and the observable is left
-unchanged.
+lookup quota is available. A rejected key (HTTP 401, with the API's
+explanation) or an exhausted quota (HTTP 429) is reported in the connector
+logs and the observable is left unchanged.
 
 Example:
 
 ```bash
-curl -H "X-API-KEY: <your-api-key>" \
+curl -H "X-API-KEY: <base64(apiKey:apiSecret)>" \
   "https://api.ismalicious.com/check?query=8.8.8.8&enrichment=standard"
 ```
 
