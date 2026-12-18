@@ -1,5 +1,6 @@
 FROM python:3.12-alpine
 
+COPY requirements.txt /opt/opencti-connector-greedybear/requirements.txt
 COPY src /opt/opencti-connector-greedybear
 
 RUN apk --no-cache upgrade && \

@@ -2,7 +2,7 @@ FROM python:3.12-alpine
 
 WORKDIR /opt/opencti-connector-sekoia
 
-COPY src/requirements.txt /opt/opencti-connector-sekoia/src/requirements.txt
+COPY requirements.txt /opt/opencti-connector-sekoia/src/requirements.txt
 
 # Install Python modules
 # hadolint ignore=DL3003

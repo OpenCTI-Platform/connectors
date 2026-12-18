@@ -1,6 +1,7 @@
 FROM python:3.12-alpine
 
 # Copy the connector
+COPY requirements.txt /opt/opencti-connector-microsoft-defender-intel/requirements.txt
 COPY src /opt/opencti-connector-microsoft-defender-intel
 WORKDIR /opt/opencti-connector-microsoft-defender-intel
 

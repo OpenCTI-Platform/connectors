@@ -14,6 +14,7 @@ RUN apk update && apk upgrade && \
     apk --no-cache add git build-base libffi-dev libxml2-dev libxslt-dev
 
 # Copy the connector
+COPY requirements.txt /opt/opencti-connector-enisa-euvd/requirements.txt
 COPY src /opt/opencti-connector-enisa-euvd
 WORKDIR /opt/opencti-connector-enisa-euvd
 

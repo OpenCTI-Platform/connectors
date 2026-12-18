@@ -1,6 +1,7 @@
 FROM python:3.12-alpine
 
 # Copy the connector
+COPY requirements.txt /opt/opencti-connector-cyfirma/requirements.txt
 COPY src /opt/opencti-connector-cyfirma
 
 # Install Python modules

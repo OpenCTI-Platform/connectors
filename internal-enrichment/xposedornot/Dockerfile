@@ -9,6 +9,7 @@ ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 
 # Copy the connector
+COPY requirements.txt /opt/connector/requirements.txt
 COPY src /opt/connector/src
 
 WORKDIR /opt/connector
@@ -17,7 +18,7 @@ WORKDIR /opt/connector
 # hadolint ignore=DL3003
 RUN apk update && apk upgrade && \
     apk --no-cache add git build-base libffi-dev && \
-    pip3 install --no-cache-dir -r /opt/connector/src/requirements.txt && \
+    pip3 install --no-cache-dir -r /opt/connector/requirements.txt && \
     apk del git build-base libffi-dev
 
 CMD ["python", "-m", "src"]

@@ -102,7 +102,7 @@ docker compose up -d
 cp config.yml.sample config.yml
 # edit config.yml and fill in opencti.token, assemblyline.url,
 # assemblyline.user, assemblyline.apikey, ...
-pip3 install -r src/requirements.txt
+pip3 install -r requirements.txt
 python3 src/main.py
 ```
 
