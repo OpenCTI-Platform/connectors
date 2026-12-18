@@ -93,6 +93,7 @@ def _connector(connect_scope) -> SekoiaConnector:
     config.sekoia.limit = 200
     config.sekoia.base_url = SEKOIA_URL
     config.sekoia.collection = COLLECTION
+    config.sekoia.max_external_references = None
     helper = MagicMock()
     helper.connect_scope = connect_scope
     return SekoiaConnector(config, helper)
