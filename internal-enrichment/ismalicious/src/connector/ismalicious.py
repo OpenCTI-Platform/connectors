@@ -386,25 +386,21 @@ class IsMaliciousConnector:
             )
         elif status == "high risk":
             description_parts.append(
-                "**High risk** - isMalicious recommends escalating; "
-                f"detected by {sources_count} source(s)"
+                f"**High risk** - Detected by {sources_count} source(s)"
             )
         elif status == "suspicious":
             description_parts.append(
-                "**Suspicious** - isMalicious recommends a review; "
-                f"detected by {sources_count} source(s)"
+                f"**Suspicious** - Detected by {sources_count} source(s)"
             )
         elif status == "low risk":
-            description_parts.append(
-                "Low risk - isMalicious recommends monitoring; "
-                "this is not proof of safety."
-            )
+            description_parts.append("Low risk; this is not proof of safety.")
         elif status == "not flagged as malicious":
             description_parts.append(
                 "Not flagged as malicious by isMalicious; this is not proof of safety."
             )
         else:
             description_parts.append("No malicious verdict available from isMalicious.")
+        # Only an action the API returned, never one inferred from the fallback
         if action:
             description_parts.append(f"Recommended action: {action}")
         if score is None:

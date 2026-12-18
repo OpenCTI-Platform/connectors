@@ -496,10 +496,24 @@ def test_high_risk_ip_without_scanner_flag_is_labelled_and_described_as_high_ris
     result, description = _enrich(connector, HIGH_RISK_UNFLAGGED_IP)
 
     assert result == "Enrichment complete: 203.0.113.7 is high risk (score: 79)"
-    assert "**High risk** - isMalicious recommends escalating" in description
-    assert "detected by 2 source(s)" in description
+    assert "**High risk** - Detected by 2 source(s)" in description
     assert "Recommended action: escalate" in description
     assert "Not flagged" not in description
+
+
+def test_risk_level_fallback_does_not_invent_a_recommended_action():
+    connector, _helper = _make_connector()
+    api_data = {
+        "malicious": False,
+        "riskScore": {"score": 65, "level": "high"},
+        "sources": [{"name": "Feed A", "category": "malware"}],
+    }
+
+    result, description = _enrich(connector, api_data)
+
+    assert result == "Enrichment complete: 203.0.113.7 is high risk (score: 65)"
+    assert "**High risk** - Detected by 1 source(s)" in description
+    assert "recommend" not in description.lower()
 
 
 @pytest.mark.parametrize(
