@@ -5,7 +5,7 @@ Enriches IP addresses and domains with threat intelligence from isMalicious.com
 """
 
 from math import isfinite
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 import stix2
@@ -22,7 +22,7 @@ from .settings import ConnectorSettings
 
 # Identifies the connector to the isMalicious API, which attributes usage by
 # User-Agent prefix (the requests default would read as a generic script).
-CONNECTOR_VERSION = "1.0.1"
+CONNECTOR_VERSION = "1.0.2"
 USER_AGENT = f"ismalicious-opencti/{CONNECTOR_VERSION} (+https://ismalicious.com)"
 
 # Threat category mapping to OpenCTI labels
@@ -39,6 +39,26 @@ THREAT_CATEGORY_LABELS = {
     "exploit": "exploit-kit",
     "scam": "scam",
     "suspicious": "suspicious",
+}
+
+# The API's decision for the observable, `evidence.recommendedAction`, mapped
+# to (status used in the description and the result, verdict label). The
+# `malicious` flag alone is not the verdict: for an IP it is only set when
+# scanners flag it, so a high-risk IP with many threat listings can carry
+# malicious=false.
+ACTION_STATUS = {
+    "block": ("malicious", "malicious"),
+    "escalate": ("high risk", "malicious"),
+    "review": ("suspicious", "suspicious"),
+    "monitor": ("low risk", None),
+    "allow": ("not flagged as malicious", None),
+}
+
+# Fallback on the API risk level when the answer has no recommended action
+RISK_LEVEL_STATUS = {
+    "critical": ("high risk", "malicious"),
+    "high": ("high risk", "malicious"),
+    "medium": ("suspicious", "suspicious"),
 }
 
 # Hints logged for the HTTP errors an operator can act on
@@ -65,6 +85,30 @@ def is_threat_source(source: Any) -> bool:
 def threat_sources(data: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Return the detection rows of a /check response, in response order."""
     return [source for source in data.get("sources") or [] if is_threat_source(source)]
+
+
+def verdict_of(data: Dict[str, Any]) -> Tuple[str, Optional[str], Optional[str]]:
+    """Return (status, verdict label, recommended action) of a /check response.
+
+    Reads `evidence.recommendedAction` first, then `malicious`, then the risk
+    level. A high or critical risk is never reported as "not flagged".
+    """
+    evidence = data.get("evidence")
+    action = evidence.get("recommendedAction") if isinstance(evidence, dict) else None
+    if action in ACTION_STATUS:
+        status, label = ACTION_STATUS[action]
+        return status, label, action
+    malicious = data.get("malicious")
+    if malicious is True:
+        return "malicious", "malicious", None
+    risk = data.get("riskScore")
+    level = risk.get("level") if isinstance(risk, dict) else None
+    if level in RISK_LEVEL_STATUS:
+        status, label = RISK_LEVEL_STATUS[level]
+        return status, label, None
+    if malicious is False:
+        return "not flagged as malicious", None, None
+    return "unknown", None, None
 
 
 class IsMaliciousConnector:
@@ -146,9 +190,11 @@ class IsMaliciousConnector:
         """Extract labels from isMalicious response."""
         labels = []
 
-        # Add malicious label if applicable
-        if data.get("malicious", False):
-            labels.append("malicious")
+        # Verdict label ("malicious" or "suspicious") from the API's
+        # recommended action rather than the bare `malicious` flag
+        _status, verdict_label, _action = verdict_of(data)
+        if verdict_label:
+            labels.append(verdict_label)
 
         # Category labels come from the detection rows only: an ad-blocking
         # list or a cloud range carries a category but is not a detection
@@ -324,7 +370,6 @@ class IsMaliciousConnector:
             )
 
         # Add description with summary
-        malicious = api_data.get("malicious")
         detections = threat_sources(api_data)
         sources_count = len(detections)
         categories = []
@@ -333,20 +378,31 @@ class IsMaliciousConnector:
             if category and category not in categories:
                 categories.append(category)
 
+        status, _label, action = verdict_of(api_data)
         description_parts = []
-        if malicious is True:
-            status = "malicious"
+        if status == "malicious":
             description_parts.append(
                 f"**Malicious** - Detected by {sources_count} source(s)"
             )
-        elif malicious is False:
-            status = "not flagged as malicious"
+        elif status == "high risk":
+            description_parts.append(
+                f"**High risk** - Detected by {sources_count} source(s)"
+            )
+        elif status == "suspicious":
+            description_parts.append(
+                f"**Suspicious** - Detected by {sources_count} source(s)"
+            )
+        elif status == "low risk":
+            description_parts.append("Low risk; this is not proof of safety.")
+        elif status == "not flagged as malicious":
             description_parts.append(
                 "Not flagged as malicious by isMalicious; this is not proof of safety."
             )
         else:
-            status = "unknown"
             description_parts.append("No malicious verdict available from isMalicious.")
+        # Only an action the API returned, never one inferred from the fallback
+        if action:
+            description_parts.append(f"Recommended action: {action}")
         if score is None:
             description_parts.append(
                 "Risk score unavailable; existing OpenCTI score left unchanged."

@@ -4,4 +4,4 @@
 cd /opt/opencti-connector-unpac-me
 
 # Launch the worker
-python3 unpac_me.py
+python3 main.py

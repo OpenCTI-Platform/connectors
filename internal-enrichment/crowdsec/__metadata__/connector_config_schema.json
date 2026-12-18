@@ -1,0 +1,214 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://www.filigran.io/connectors/crowdsec_config.schema.json",
+  "type": "object",
+  "properties": {
+    "OPENCTI_URL": {
+      "description": "The base URL of the OpenCTI instance.",
+      "format": "uri",
+      "maxLength": 2083,
+      "minLength": 1,
+      "type": "string"
+    },
+    "OPENCTI_TOKEN": {
+      "description": "The API token to connect to OpenCTI.",
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
+    },
+    "CONNECTOR_NAME": {
+      "default": "CrowdSec",
+      "description": "The name of the connector.",
+      "type": "string"
+    },
+    "CONNECTOR_SCOPE": {
+      "default": [
+        "IPv4-Addr",
+        "IPv6-Addr"
+      ],
+      "description": "The scope of the connector (observable types to enrich).",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "CONNECTOR_LOG_LEVEL": {
+      "default": "error",
+      "description": "The minimum level of logs to display.",
+      "enum": [
+        "debug",
+        "info",
+        "warn",
+        "warning",
+        "error"
+      ],
+      "type": "string"
+    },
+    "CONNECTOR_TYPE": {
+      "const": "INTERNAL_ENRICHMENT",
+      "default": "INTERNAL_ENRICHMENT",
+      "type": "string"
+    },
+    "CONNECTOR_AUTO": {
+      "default": false,
+      "description": "Whether the connector should run automatically when an entity is created or updated.",
+      "type": "boolean"
+    },
+    "CONNECTOR_MAX_TLP": {
+      "description": "The highest TLP of the entities the connector is allowed to enrich. Entities marked with a higher TLP are skipped and never sent to the external source.",
+      "enum": [
+        "clear",
+        "white",
+        "green",
+        "amber",
+        "amber+strict",
+        "red"
+      ],
+      "type": "string",
+      "default": "amber"
+    },
+    "CONNECTOR_UPDATE_EXISTING_DATA": {
+      "default": false,
+      "description": "Update existing data in database during enrichment.",
+      "type": "boolean"
+    },
+    "CROWDSEC_KEY": {
+      "description": "CrowdSec CTI API key.",
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
+    },
+    "CROWDSEC_API_VERSION": {
+      "const": "v2",
+      "default": "v2",
+      "description": "CrowdSec CTI API version (only 'v2' is supported).",
+      "type": "string"
+    },
+    "CROWDSEC_MAX_TLP": {
+      "default": null,
+      "deprecated": true,
+      "description": "Use CONNECTOR_MAX_TLP instead.",
+      "type": "string"
+    },
+    "CROWDSEC_LABELS_SCENARIO_NAME": {
+      "default": true,
+      "description": "Add scenario names as labels.",
+      "type": "boolean"
+    },
+    "CROWDSEC_LABELS_SCENARIO_LABEL": {
+      "default": true,
+      "description": "Add scenario labels as labels.",
+      "type": "boolean"
+    },
+    "CROWDSEC_LABELS_SCENARIO_COLOR": {
+      "default": "#2E2A14",
+      "description": "Color of scenario labels.",
+      "type": "string"
+    },
+    "CROWDSEC_LABELS_CVE": {
+      "default": false,
+      "description": "Add CVE identifiers as labels.",
+      "type": "boolean"
+    },
+    "CROWDSEC_LABELS_CVE_COLOR": {
+      "default": "#800080",
+      "description": "Color of CVE labels.",
+      "type": "string"
+    },
+    "CROWDSEC_LABELS_MITRE": {
+      "default": false,
+      "description": "Add MITRE technique identifiers as labels.",
+      "type": "boolean"
+    },
+    "CROWDSEC_LABELS_MITRE_COLOR": {
+      "default": "#000080",
+      "description": "Color of MITRE technique labels.",
+      "type": "string"
+    },
+    "CROWDSEC_LABELS_BEHAVIOR": {
+      "default": false,
+      "description": "Add behavior names as labels.",
+      "type": "boolean"
+    },
+    "CROWDSEC_LABELS_BEHAVIOR_COLOR": {
+      "default": "#808000",
+      "description": "Color of behavior labels.",
+      "type": "string"
+    },
+    "CROWDSEC_LABELS_REPUTATION": {
+      "default": false,
+      "description": "Add the reputation as label.",
+      "type": "boolean"
+    },
+    "CROWDSEC_LABELS_REPUTATION_MALICIOUS_COLOR": {
+      "default": "#FF0000",
+      "description": "Color of the malicious reputation label.",
+      "type": "string"
+    },
+    "CROWDSEC_LABELS_REPUTATION_SUSPICIOUS_COLOR": {
+      "default": "#FFA500",
+      "description": "Color of the suspicious reputation label.",
+      "type": "string"
+    },
+    "CROWDSEC_LABELS_REPUTATION_SAFE_COLOR": {
+      "default": "#00BFFF",
+      "description": "Color of the safe reputation label.",
+      "type": "string"
+    },
+    "CROWDSEC_LABELS_REPUTATION_KNOWN_COLOR": {
+      "default": "#808080",
+      "description": "Color of the known reputation label.",
+      "type": "string"
+    },
+    "CROWDSEC_INDICATOR_CREATE_FROM": {
+      "default": [],
+      "description": "Comma-separated list of reputations to create indicators from (malicious, suspicious, known, safe).",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "CROWDSEC_ATTACK_PATTERN_CREATE_FROM_MITRE": {
+      "default": false,
+      "description": "Create attack patterns from MITRE techniques.",
+      "type": "boolean"
+    },
+    "CROWDSEC_VULNERABILITY_CREATE_FROM_CVE": {
+      "default": true,
+      "description": "Create vulnerabilities from CVEs.",
+      "type": "boolean"
+    },
+    "CROWDSEC_CREATE_NOTE": {
+      "default": false,
+      "description": "Create a note in the observable for each enrichment.",
+      "type": "boolean"
+    },
+    "CROWDSEC_CREATE_SIGHTING": {
+      "default": true,
+      "description": "Create a sighting for each enrichment.",
+      "type": "boolean"
+    },
+    "CROWDSEC_CREATE_TARGETED_COUNTRIES_SIGHTINGS": {
+      "default": true,
+      "description": "Create a sighting for each targeted country.",
+      "type": "boolean"
+    },
+    "CROWDSEC_LAST_ENRICHMENT_DATE_IN_DESCRIPTION": {
+      "default": true,
+      "description": "Save the last enrichment date in the observable description.",
+      "type": "boolean"
+    },
+    "CROWDSEC_MIN_DELAY_BETWEEN_ENRICHMENTS": {
+      "default": 300,
+      "description": "Minimum delay between two CrowdSec enrichments of the same observable, in seconds (uses the last enrichment date saved in the description).",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "OPENCTI_URL",
+    "OPENCTI_TOKEN",
+    "CROWDSEC_KEY"
+  ],
+  "additionalProperties": true
+}

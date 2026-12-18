@@ -10,9 +10,6 @@
 - [Installation](#installation)
   - [Requirements](#requirements)
 - [Configuration](#configuration)
-  - [OpenCTI Configuration](#opencti-configuration)
-  - [Base Connector Configuration](#base-connector-configuration)
-  - [IVRE Configuration](#ivre-configuration)
 - [Deployment](#deployment)
   - [Docker Deployment](#docker-deployment)
   - [Manual Deployment](#manual-deployment)
@@ -49,40 +46,16 @@ This connector enriches network observables using data from your IVRE instance, 
 
 ## Configuration
 
-### OpenCTI Configuration
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-| Parameter | Docker envvar | Mandatory | Description |
-|-----------|---------------|-----------|-------------|
-| `opencti_url` | `OPENCTI_URL` | Yes | The URL of the OpenCTI platform |
-| `opencti_token` | `OPENCTI_TOKEN` | Yes | The default admin token configured in the OpenCTI platform |
+Only `OPENCTI_URL` and `OPENCTI_TOKEN` are mandatory; every other option has a default (see `docker-compose.yml` and `src/config.yml.sample`).
 
-### Base Connector Configuration
+_The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
+For more information regarding these variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
 
-| Parameter | Docker envvar | Mandatory | Description |
-|-----------|---------------|-----------|-------------|
-| `connector_id` | `CONNECTOR_ID` | Yes | A valid arbitrary `UUIDv4` unique for this connector |
-| `connector_name` | `CONNECTOR_NAME` | Yes | The name of the IVRE connector instance |
-| `connector_scope` | `CONNECTOR_SCOPE` | Yes | Supported: `autonomous-system`, `domain-name`, `ipv4-addr`, `ipv6-addr`, `mac-addr`, `x509-certificate` |
-| `connector_auto` | `CONNECTOR_AUTO` | Yes | Enable/disable auto-enrichment |
-| `connector_confidence_level` | `CONNECTOR_CONFIDENCE_LEVEL` | Yes | Default confidence level (0-100) |
-| `connector_log_level` | `CONNECTOR_LOG_LEVEL` | Yes | Log level (`debug`, `info`, `warn`, `error`) |
+> **Note:** `IVRE_MAX_TLP` is deprecated: use `CONNECTOR_MAX_TLP` (default: `amber`) instead. The legacy variable is still migrated automatically.
 
-### IVRE Configuration
-
-| Parameter | Docker envvar | Mandatory | Description |
-|-----------|---------------|-----------|-------------|
-| `ivre_db_url` | `IVRE_DB_URL` | No | IVRE database URL (default: IVRE config) |
-| `ivre_db_url_data` | `IVRE_DB_URL_DATA` | No | Data purpose database URL (MaxMind) |
-| `ivre_db_url_passive` | `IVRE_DB_URL_PASSIVE` | No | Passive DNS database URL |
-| `ivre_db_url_scans` | `IVRE_DB_URL_SCANS` | No | Nmap scans database URL |
-| `ivre_max_tlp` | `IVRE_MAX_TLP` | Yes | Maximum TLP for processing |
-| `ivre_use_data` | `IVRE_USE_DATA` | No | Enable MaxMind data enrichment |
-| `ivre_use_passive` | `IVRE_USE_PASSIVE` | No | Enable passive DNS enrichment |
-| `ivre_use_passive_as` | `IVRE_USE_PASSIVE_AS` | No | Passive for autonomous-system |
-| `ivre_use_passive_domain` | `IVRE_USE_PASSIVE_DOMAIN` | No | Passive for domain-name |
-| `ivre_use_scans` | `IVRE_USE_SCANS` | No | Enable Nmap scans enrichment |
-| `ivre_use_scans_as` | `IVRE_USE_SCANS_AS` | No | Scans for autonomous-system |
-| `ivre_use_scans_domain` | `IVRE_USE_SCANS_DOMAIN` | No | Scans for domain-name |
+When the `IVRE_DB_URL*` options are not set, the database URLs of the IVRE configuration (e.g. `/etc/ivre.conf`) are used, if any.
 
 ---
 
@@ -103,21 +76,18 @@ services:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
       - CONNECTOR_ID=ChangeMe
-      - CONNECTOR_NAME=ivre
-      - CONNECTOR_SCOPE=autonomous-system,domain-name,ipv4-addr,ipv6-addr,mac-addr,x509-certificate
-      - CONNECTOR_AUTO=true
-      - CONNECTOR_CONFIDENCE_LEVEL=100
-      - CONNECTOR_LOG_LEVEL=error
-      - IVRE_MAX_TLP=TLP:AMBER
+      # - CONNECTOR_AUTO=false # optional (default: false)
+      # - CONNECTOR_MAX_TLP=amber # optional (default: 'amber')
+      # - IVRE_DB_URL=mongodb://host/ivre # optional (default: DB of the IVRE configuration)
     restart: always
 ```
 
 ### Manual Deployment
 
 1. Clone the repository
-2. Copy `config.yml.sample` to `config.yml` and configure
-3. Install dependencies: `pip install -r requirements.txt`
-4. Run: `python ivre_connector.py`
+2. Copy `src/config.yml.sample` to `src/config.yml` and configure
+3. Install dependencies: `pip install -r src/requirements.txt`
+4. Run from the `src` directory: `python main.py`
 
 ---
 
@@ -190,7 +160,7 @@ Enable debug logging by setting `CONNECTOR_LOG_LEVEL=debug` to see:
 Common issues:
 - **Database connection**: Verify IVRE database URLs
 - **Empty results**: Ensure IVRE has data for the queried observables
-- **TLP Restrictions**: Check entity TLP against `IVRE_MAX_TLP`
+- **TLP Restrictions**: Check entity TLP against `CONNECTOR_MAX_TLP`
 
 ---
 

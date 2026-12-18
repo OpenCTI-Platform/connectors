@@ -10,11 +10,14 @@ sys.path.append(os.path.join(os.path.dirname(__file__), "..", "src"))
 
 
 @pytest.fixture(autouse=True)
-def clear_error_store():
-    """The ErrorStore is shared by the whole process: start each test empty."""
-    ErrorStore().clear()
+def recording_error_store():
+    """The ErrorStore is shared by the whole process: start each test empty.
+
+    The errors are kept only while the store is recording, as during a run.
+    """
+    ErrorStore().start_recording()
     yield
-    ErrorStore().clear()
+    ErrorStore().stop_recording()
 
 
 @pytest.fixture
