@@ -1,0 +1,16 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  # id: '0220df24-20d1-4094-b8fe-38d0b6f139ce'
+  name: 'InternetData'
+  # scope: 'IPv4-Addr,IPv6-Addr'
+  # log_level: 'error'
+  # auto: false # Each enrichment is one InternetData lookup
+  # max_tlp: 'green' # Available values: clear, white, green, amber, amber+strict, red
+
+internetdata:
+  # api_key: 'ChangeMe' # Optional: a paid plan adds the VPN and proxy flags (https://internetdata.io/terms, https://internetdata.io/privacy)
+  # api_base_url: 'https://api.internetdata.io'
+  tlp_level: 'clear' # Available values: clear, white, green, amber, amber+strict, red
