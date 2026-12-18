@@ -10,9 +10,6 @@
 - [Installation](#installation)
   - [Requirements](#requirements)
 - [Configuration](#configuration)
-  - [OpenCTI Configuration](#opencti-configuration)
-  - [Base Connector Configuration](#base-connector-configuration)
-  - [VMRay Analyzer Configuration](#vmray-analyzer-configuration)
 - [Deployment](#deployment)
   - [Docker Deployment](#docker-deployment)
   - [Manual Deployment](#manual-deployment)
@@ -52,37 +49,14 @@ Key features:
 
 ## Configuration
 
-### OpenCTI Configuration
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-| Parameter | Docker envvar | Mandatory | Description |
-|-----------|---------------|-----------|-------------|
-| `opencti_url` | `OPENCTI_URL` | Yes | The URL of the OpenCTI platform |
-| `opencti_token` | `OPENCTI_TOKEN` | Yes | The default admin token configured in the OpenCTI platform |
+_The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
+For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
 
-### Base Connector Configuration
-
-| Parameter | Docker envvar | Mandatory | Description |
-|-----------|---------------|-----------|-------------|
-| `connector_id` | `CONNECTOR_ID` | Yes | A valid arbitrary `UUIDv4` unique for this connector |
-| `connector_name` | `CONNECTOR_NAME` | Yes | The name of the connector instance |
-| `connector_scope` | `CONNECTOR_SCOPE` | Yes | Must be `Artifact` |
-| `connector_auto` | `CONNECTOR_AUTO` | Yes | Enable/disable auto-enrichment |
-| `connector_confidence_level` | `CONNECTOR_CONFIDENCE_LEVEL` | Yes | Default confidence level (0-100) |
-| `connector_log_level` | `CONNECTOR_LOG_LEVEL` | Yes | Log level (`debug`, `info`, `warn`, `error`) |
-
-### VMRay Analyzer Configuration
-
-| Parameter | Docker envvar | Mandatory | Description |
-|-----------|---------------|-----------|-------------|
-| `vmray_analyzer_server` | `VMRAY_ANALYZER_SERVER` | Yes | VMRay server URL |
-| `vmray_analyzer_api_key` | `VMRAY_ANALYZER_API_KEY` | Yes | VMRay API key |
-| `vmray_analyzer_shareable` | `VMRAY_ANALYZER_SHAREABLE` | No | Share samples publicly (default: false) |
-| `vmray_analyzer_reanalyze` | `VMRAY_ANALYZER_REANALYZE` | No | Reanalyze if exists (default: true) |
-| `vmray_analyzer_default_color` | `VMRAY_ANALYZER_DEFAULT_COLOR` | No | Default label color |
-| `vmray_analyzer_classifications_color` | `VMRAY_ANALYZER_CLASSIFICATIONS_COLOR` | No | Color for classification labels |
-| `vmray_analyzer_threat_names_color` | `VMRAY_ANALYZER_THREAT_NAMES_COLOR` | No | Color for threat name labels |
-| `vmray_analyzer_default_tlp` | `VMRAY_ANALYZER_DEFAULT_TLP` | No | Default TLP for created objects |
-| `vmray_analyzer_max_tlp` | `VMRAY_ANALYZER_MAX_TLP` | No | Maximum TLP for submission |
+Only `OPENCTI_URL`, `OPENCTI_TOKEN` and `VMRAY_ANALYZER_API_KEY` are required, every other variable has a default value.
+`CONNECTOR_MAX_TLP` (default: `TLP:AMBER`) sets the highest TLP of the artifacts the connector is allowed to submit to VMRay.
+The former `VMRAY_ANALYZER_MAX_TLP` variable is deprecated: it is still read, with a warning, and moved to `CONNECTOR_MAX_TLP`.
 
 ---
 
@@ -102,30 +76,18 @@ services:
     environment:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
-      - CONNECTOR_ID=VMRay_Analyzer
-      - "CONNECTOR_NAME=VMRay Analyzer"
-      - CONNECTOR_SCOPE=Artifact
-      - CONNECTOR_AUTO=false
-      - CONNECTOR_CONFIDENCE_LEVEL=50
-      - CONNECTOR_LOG_LEVEL=error
-      - VMRAY_ANALYZER_SERVER=https://us.cloud.vmray.com
       - VMRAY_ANALYZER_API_KEY=ChangeMe
-      - VMRAY_ANALYZER_SHAREABLE=false
-      - VMRAY_ANALYZER_REANALYZE=true
-      - VMRAY_ANALYZER_DEFAULT_COLOR=#54483b
-      - VMRAY_ANALYZER_CLASSIFICATIONS_COLOR=#54483b
-      - VMRAY_ANALYZER_THREAT_NAMES_COLOR=#0059f7
-      - VMRAY_ANALYZER_DEFAULT_TLP=TLP:CLEAR
-      - VMRAY_ANALYZER_MAX_TLP=TLP:AMBER
+      - VMRAY_ANALYZER_SERVER=https://us.cloud.vmray.com
+      - CONNECTOR_MAX_TLP=TLP:AMBER
     restart: always
 ```
 
 ### Manual Deployment
 
 1. Clone the repository
-2. Copy `config.yml.sample` to `config.yml` and configure
-3. Install dependencies: `pip install -r requirements.txt`
-4. Run the connector
+2. Copy `config.yml.sample` (at the root of the connector) to `config.yml` and configure it, or `.env.sample` to `.env`
+3. Install dependencies: `pip3 install -r src/requirements.txt`
+4. Run the connector: `python3 src/main.py`
 
 ---
 

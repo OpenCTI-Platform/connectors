@@ -1,9 +1,6 @@
-# coding: utf-8
-
 import ipaddress
 import json
 import os
-import sys
 import time
 from fnmatch import fnmatch
 from hashlib import sha256
@@ -12,97 +9,56 @@ from typing import Dict
 from zipfile import ZipFile
 
 import stix2
-import yaml
-from pycti import (
-    Note,
-    OpenCTIConnectorHelper,
-    StixCoreRelationship,
-    get_config_variable,
-)
+from connector.settings import ConnectorSettings
+from pycti import Note, OpenCTIConnectorHelper, StixCoreRelationship
 from vmray.rest_api import VMRayRESTAPI
+
+TLP_MARKINGS = {
+    "TLP:CLEAR": stix2.TLP_WHITE,
+    "TLP:WHITE": stix2.TLP_WHITE,
+    "TLP:GREEN": stix2.TLP_GREEN,
+    "TLP:AMBER": stix2.TLP_AMBER,
+    "TLP:RED": stix2.TLP_RED,
+}
 
 
 class VmrayAnalyzerConnector:
-    def __init__(self):
-        # Instantiate the connector helper from config
-        config_file_path = os.path.dirname(os.path.abspath(__file__)) + "/config.yml"
-        config = (
-            yaml.load(open(config_file_path), Loader=yaml.FullLoader)
-            if os.path.isfile(config_file_path)
-            else {}
-        )
-        self.helper = OpenCTIConnectorHelper(config)
+    def __init__(self, config: ConnectorSettings, helper: OpenCTIConnectorHelper):
+        self.config = config
+        self.helper = helper
 
         self.identity = self.helper.api.identity.create(
             type="Organization", name="VMRay", description="VMRay"
         )["standard_id"]
 
-        self.octi_api_url = get_config_variable(
-            "OPENCTI_URL", ["opencti", "url"], config
-        )
-        if isinstance(self.octi_api_url, str):
-            self.octi_api_url = self.octi_api_url.rstrip("/")
+        self.octi_api_url = str(self.config.opencti.url).rstrip("/")
 
-        # Get Server and API Key from config, use to instantiate the VMRay Rest Client
-        server = get_config_variable(
-            "VMRAY_ANALYZER_SERVER", ["vmray_analyzer", "server"], config
+        # Instantiate the VMRay Rest Client from the server and API key
+        vmray_config = self.config.vmray_analyzer
+        self.vmray_analyzer_client = VMRayRESTAPI(
+            server=vmray_config.server,
+            api_key=vmray_config.api_key.get_secret_value(),
         )
-        api_key = get_config_variable(
-            "VMRAY_ANALYZER_API_KEY", ["vmray_analyzer", "api_key"], config
-        )
-        self.vmray_analyzer_client = VMRayRESTAPI(server=server, api_key=api_key)
 
         # Get other config values
-        self.shareable = get_config_variable(
-            "VMRAY_ANALYZER_SHAREABLE", ["vmray_analyzer", "shareable"], config
-        )
-        self.reanalyze = get_config_variable(
-            "VMRAY_ANALYZER_REANALYZE", ["vmray_analyzer", "reanalyze"], config
-        )
-        default_tlp = get_config_variable(
-            "VMRAY_ANALYZER_DEFAULT_TLP", ["vmray_analyzer", "default_tlp"], config
-        ).lower()
-
-        if default_tlp == "tlp:clear" or default_tlp == "tlp:white":
-            self.default_tlp = stix2.TLP_WHITE
-        elif default_tlp == "tlp:green":
-            self.default_tlp = stix2.TLP_GREEN
-        elif default_tlp == "tlp:amber":
-            self.default_tlp = stix2.TLP_AMBER
-        elif default_tlp == "tlp:red":
-            self.default_tlp = stix2.TLP_RED
-
-        self.max_tlp = get_config_variable(
-            "VMRAY_ANALYZER_MAX_TLP", ["vmray_analyzer", "max_tlp"], config
-        )
-        self.classifications_color = get_config_variable(
-            "VMRAY_ANALYZER_CLASSIFICATIONS_COLOR",
-            ["vmray_analyzer", "classifications_color"],
-            config,
-        )
-        self.theat_names_color = get_config_variable(
-            "VMRAY_ANALYZER_THREAT_NAMES_COLOR",
-            ["vmray_analyzer", "threat_names_color"],
-            config,
-        )
-        default_color = get_config_variable(
-            "VMRAY_ANALYZER_DEFAULT_COLOR", ["vmray_analyzer", "default_color"], config
-        )
+        self.shareable = vmray_config.shareable
+        self.reanalyze = vmray_config.reanalyze
+        self.default_tlp = TLP_MARKINGS[vmray_config.default_tlp]
+        # OpenCTI marking form (e.g. "TLP:AMBER") expected by check_max_tlp
+        self.max_tlp = f"TLP:{self.config.connector.max_tlp.value.upper()}"
+        self.classifications_color = vmray_config.classifications_color
+        self.theat_names_color = vmray_config.threat_names_color
         # Create default labels
-        self.helper.api.label.create(value="dynamic", color=default_color)
+        self.helper.api.label.create(value="dynamic", color=vmray_config.default_color)
         # Used for passing the external reference to the analysis report around
         self.external_reference = None
 
     def _process_observable(self, observable):
         # Build params for the submission
         params = {}
-        # Must be boolean
-        params["shareable"] = (
-            self.shareable is True or self.shareable == "true"
-        )  # noqa: E712
-        params["reanalyze"] = (
-            self.reanalyze is True or self.reanalyze == "true"
-        )  # noqa: E712
+        # Booleans, validated by the settings
+        params["shareable"] = self.shareable
+        params["reanalyze"] = self.reanalyze
 
         if observable["entity_type"] == "Artifact":
             # Download the Artifact from OpenCTI
@@ -433,13 +389,3 @@ class VmrayAnalyzerConnector:
     # Start the main loop
     def start(self):
         self.helper.listen(message_callback=self._process_message)
-
-
-if __name__ == "__main__":
-    try:
-        vmray_analyzer = VmrayAnalyzerConnector()
-        vmray_analyzer.start()
-    except Exception as e:
-        print(e)
-        time.sleep(10)
-        sys.exit(0)
