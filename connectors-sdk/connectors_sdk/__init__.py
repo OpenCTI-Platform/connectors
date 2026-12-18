@@ -69,6 +69,8 @@ from connectors_sdk.settings.base_settings import (
     BaseInternalEnrichmentConnectorSettings,
     BaseInternalExportFileConnectorConfig,
     BaseInternalExportFileConnectorSettings,
+    BaseInternalHuntConnectorConfig,
+    BaseInternalHuntConnectorSettings,
     BaseInternalImportFileConnectorConfig,
     BaseInternalImportFileConnectorSettings,
     BaseStreamConnectorConfig,
@@ -123,6 +125,7 @@ __all__ = [
     "BaseInternalEnrichmentConnectorSettings",
     "BaseInternalExportFileConnectorSettings",
     "BaseInternalImportFileConnectorSettings",
+    "BaseInternalHuntConnectorSettings",
     "BaseStreamConnectorSettings",
     # Base Configs
     "BaseConfigModel",
@@ -130,6 +133,7 @@ __all__ = [
     "BaseInternalEnrichmentConnectorConfig",
     "BaseInternalExportFileConnectorConfig",
     "BaseInternalImportFileConnectorConfig",
+    "BaseInternalHuntConnectorConfig",
     "BaseStreamConnectorConfig",
     # Exceptions
     "ConfigError",

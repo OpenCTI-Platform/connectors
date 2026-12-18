@@ -14,6 +14,7 @@ SDK_CONNECTOR_CONFIG_BASE_NAMES = (
     "BaseStreamConnectorConfig",
     "BaseInternalExportFileConnectorConfig",
     "BaseInternalImportFileConnectorConfig",
+    "BaseInternalHuntConnectorConfig",
 )
 
 # ---------------------------------------------------------------------------
@@ -26,6 +27,7 @@ SDK_CONNECTOR_SETTINGS_BASE_NAMES = (
     "BaseStreamConnectorSettings",
     "BaseInternalExportFileConnectorSettings",
     "BaseInternalImportFileConnectorSettings",
+    "BaseInternalHuntConnectorSettings",
 )
 
 # ---------------------------------------------------------------------------

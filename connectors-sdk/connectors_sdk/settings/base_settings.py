@@ -568,6 +568,20 @@ class BaseInternalImportFileConnectorConfig(_BaseConnectorConfig):
     )
 
 
+class BaseInternalHuntConnectorConfig(_BaseConnectorConfig):
+    """Settings class for internal hunt connectors.
+
+    A hunt connector searches a security platform (SIEM, EDR) for the values that OpenCTI
+    hunts send it, and reports what it found. Its `scope` lists the kinds of value it can
+    search, e.g. 'ipv4,domain,sha256'.
+
+    Attributes:
+        type (str): The type of the connector, set to "INTERNAL_HUNT" for internal hunt connectors.
+    """
+
+    type: Literal["INTERNAL_HUNT"] = "INTERNAL_HUNT"
+
+
 # Per-type settings classes.
 # `BaseConnectorSettings.connector` is typed `_BaseConnectorConfig`, so a type variable
 # bound to `BaseConnectorSettings` cannot see type-specific fields such as
@@ -649,5 +663,20 @@ class BaseInternalImportFileConnectorSettings(BaseConnectorSettings):
 
     connector: BaseInternalImportFileConnectorConfig = Field(
         default_factory=BaseInternalImportFileConnectorConfig,  # type: ignore[arg-type]
+        description="Connector configurations.",
+    )
+
+
+class BaseInternalHuntConnectorSettings(BaseConnectorSettings):
+    """Settings class for internal hunt connectors.
+
+    Narrows `connector` to `BaseInternalHuntConnectorConfig`.
+
+    Attributes:
+        connector (BaseInternalHuntConnectorConfig): Connector configuration.
+    """
+
+    connector: BaseInternalHuntConnectorConfig = Field(
+        default_factory=BaseInternalHuntConnectorConfig,  # type: ignore[arg-type]
         description="Connector configurations.",
     )
