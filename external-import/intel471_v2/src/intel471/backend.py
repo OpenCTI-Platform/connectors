@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from types import ModuleType
 from typing import Literal, Union
+from urllib.parse import unquote
 
 import titan_client
 import titan_client.exceptions
@@ -52,7 +53,10 @@ def get_client(
         proxy_url_str = str(proxy_url)
         proxy_kwargs["proxy"] = proxy_url_str
         if proxy_auth := parse_url(proxy_url_str).auth:
-            proxy_kwargs["proxy_headers"] = make_headers(proxy_basic_auth=proxy_auth)
+            # Credentials with `@`, `:`, `/`, `#` or `%` are percent-encoded in the URL
+            proxy_kwargs["proxy_headers"] = make_headers(
+                proxy_basic_auth=":".join(map(unquote, proxy_auth.split(":", 1)))
+            )
 
     if backend_name == BackendName.TITAN:
         titan_config = titan_client.Configuration(**config_kwargs)
