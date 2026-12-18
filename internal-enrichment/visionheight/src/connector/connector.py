@@ -115,7 +115,7 @@ class VisionHeightConnector:
     def process_message(self, data: dict) -> str:
         """
         Entry point invoked by the OpenCTI helper for each enrichment job.
-        Sees: https://docs.opencti.io/latest/development/connectors/#additional-implementations
+        Sees: https://filigran.io/docs/develop/build/connector/
         """
         try:
             # When invoked via a playbook, ``stix_objects`` is the bundle being

@@ -4,4 +4,4 @@
 cd /opt/opencti-connector-ivre
 
 # Start the connector
-python3 ivre_connector.py
+python3 main.py

@@ -80,6 +80,31 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError
             ["\"'"],
             id="mismatched_quotes_kept_unchanged",
         ),
+        pytest.param(
+            '["X509-Certificate"]',
+            ["X509-Certificate"],
+            id="json_array_of_one_string",  # array default sent as JSON by a catalog deploy
+        ),
+        pytest.param(
+            ' ["a", " b ", ""] ',
+            ["a", "b"],
+            id="json_array_with_whitespaces_and_empty_item",
+        ),
+        pytest.param(
+            "[]",
+            [],
+            id="empty_json_array",
+        ),
+        pytest.param(
+            "[a,b]",
+            ["[a", "b]"],
+            id="invalid_json_array_split_on_commas",
+        ),
+        pytest.param(
+            "[1, 2]",
+            ["[1", "2]"],
+            id="json_array_of_non_strings_split_on_commas",
+        ),
     ],
 )
 def test_parse_comma_separated_list_handles_string(
