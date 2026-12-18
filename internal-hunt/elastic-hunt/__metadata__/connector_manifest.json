@@ -1,0 +1,27 @@
+{
+  "title": "Elastic Hunt",
+  "slug": "elastic-hunt",
+  "description": "Searches Elasticsearch for the IP addresses, domains, URLs and file hashes of OpenCTI threat hunts, and reports which were seen, on which hosts and when. The Elasticsearch credentials stay in the connector; nothing is written to the knowledge base.",
+  "short_description": "Hunt OpenCTI intelligence in your Elasticsearch telemetry",
+  "logo": null,
+  "use_cases": [
+    "Threat Hunting"
+  ],
+  "solution_categories": [
+    "SIEM & Analytics"
+  ],
+  "license_type": "Free",
+  "contact": "support@filigran.io",
+  "verified": false,
+  "last_verified_date": null,
+  "playbook_supported": false,
+  "max_confidence_level": 50,
+  "support_version": ">=7.0.0",
+  "subscription_link": null,
+  "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-hunt/elastic-hunt",
+  "manager_supported": false,
+  "error_observability": false,
+  "container_version": "rolling",
+  "container_image": "opencti/connector-elastic-hunt",
+  "container_type": "INTERNAL_HUNT"
+}
