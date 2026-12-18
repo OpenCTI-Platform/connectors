@@ -3,7 +3,7 @@ import time
 from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, create_autospec, patch
 
 import pycti
 import pytest
@@ -11,12 +11,18 @@ import stix2
 from api_client.models import EventRestSearchListItem
 from connector import ConnectorSettings, Misp
 from connector.connector import ProcessingOutcome
-from connector.use_cases import ConverterError
-from connectors_sdk import ErrorStore, ProviderApiConnectionError, UnknownError
+from connectors_sdk import (
+    DataConversionError,
+    ProviderApiConnectionError,
+    ProviderApiInvalidResponseError,
+    UnknownError,
+)
 from datasize import DataSize
 from exceptions import MispWorkProcessingError
 from freezegun import freeze_time
 from pycti import OpenCTIConnectorHelper
+from pycti.connector.opencti_connector_helper import ConnectorInfo
+from pycti.utils.opencti_logger import logger
 
 minimal_config_dict = {
     "opencti": {
@@ -2554,10 +2560,10 @@ def _event(event_id: str) -> EventRestSearchListItem:
 
 
 def _run_process(connector, events, convert_side_effect=None, process_side_effect=None):
-    """Run `process` with every external dependency mocked.
+    """Run `process` once as pycti does, with every external dependency mocked.
 
     Returns:
-        (errors returned to pycti, mock of the work manager)
+        (errors pycti reports to OpenCTI, mock of the work manager)
     """
     with (
         patch.object(connector, "helper") as mock_helper,
@@ -2575,9 +2581,32 @@ def _run_process(connector, events, convert_side_effect=None, process_side_effec
         mock_process.side_effect = process_side_effect
         mock_process.return_value = ProcessingOutcome.COMPLETED
 
-        errors = connector.process()
+        pycti_logger = create_autospec(logger("ERROR")("test-connector"), instance=True)
+        pycti_helper = MagicMock(
+            connector_info=ConnectorInfo(logger=pycti_logger),
+            connector_logger=pycti_logger,
+        )
+        OpenCTIConnectorHelper._run_and_collect_errors(pycti_helper, connector.process)
+        errors = pycti_helper.connector_info.errors
 
     return errors, mock_wm
+
+
+def _conversions(*results):
+    """Make the converter return each result in turn, or fail when it is None.
+
+    The error is created when the converter is called, as in a real run, so the
+    ErrorStore records it.
+    """
+    remaining = iter(results)
+
+    def convert(*args, **kwargs):
+        result = next(remaining)
+        if result is None:
+            raise DataConversionError("bad event")
+        return result
+
+    return convert
 
 
 def _failing_search(events, error):
@@ -2600,11 +2629,32 @@ def test_process_should_not_report_the_errors_of_the_previous_run(
     mock_opencti_connector_helper, mock_py_misp
 ):
     connector = fake_misp_connector(deepcopy(minimal_config_dict))
-    ErrorStore().record_error(UnknownError("previous run"))
+    UnknownError("previous run")
 
     errors, _ = _run_process(connector, iter([_event("1")]))
 
     assert errors == []
+
+
+def test_process_should_log_an_event_that_fails_to_convert(
+    mock_opencti_connector_helper, mock_py_misp
+):
+    connector = fake_misp_connector(deepcopy(minimal_config_dict))
+    # The pycti logger takes a meta argument, the logging one does not
+    connector.logger = MagicMock()
+
+    _run_process(
+        connector,
+        iter([_event("1")]),
+        convert_side_effect=_conversions(None),
+    )
+
+    [call] = [
+        call
+        for call in connector.logger.warning.call_args_list
+        if call.args[0] == "Error while converting MISP event, skipping it"
+    ]
+    assert call.args[1]["error"] == "bad event"
 
 
 def test_process_should_skip_an_event_that_fails_to_convert_with_a_warning(
@@ -2616,11 +2666,10 @@ def test_process_should_skip_an_event_that_fails_to_convert_with_a_warning(
     errors, mock_wm = _run_process(
         connector,
         iter([_event("1"), _event("2")]),
-        convert_side_effect=[ConverterError("bad event"), converted],
+        convert_side_effect=_conversions(None, converted),
     )
 
     assert [error["code"] for error in errors] == ["data.conversion"]
-    assert "MISP event 1" in errors[0]["message"]
     assert mock_wm.process_all_remaining_works.call_args.kwargs["error_flag"] is False
 
 
@@ -2632,7 +2681,7 @@ def test_process_should_report_the_fetch_error_after_the_warnings_of_the_run(
     errors, _ = _run_process(
         connector,
         _failing_search([_event("1")], ProviderApiConnectionError("cut off")),
-        convert_side_effect=[ConverterError("bad event")],
+        convert_side_effect=_conversions(None),
     )
 
     assert [error["code"] for error in errors] == ["data.conversion", "api.connection"]
@@ -2651,6 +2700,26 @@ def test_process_should_close_the_works_in_error_when_the_run_fails(
     assert mock_wm.process_all_remaining_works.call_args.kwargs["error_flag"] is True
 
 
+def test_process_should_fail_the_run_on_an_event_with_an_unexpected_format(
+    mock_opencti_connector_helper, mock_py_misp
+):
+    connector = fake_misp_connector(deepcopy(minimal_config_dict))
+    # The pycti logger takes a meta argument, the logging one does not
+    connector.logger = MagicMock()
+    error = ProviderApiInvalidResponseError("MISP event 1 has an unexpected format")
+
+    errors, mock_wm = _run_process(connector, _failing_search([], error))
+
+    assert [error["code"] for error in errors] == ["api.invalid_response"]
+    assert mock_wm.process_all_remaining_works.call_args.kwargs["error_flag"] is True
+    # The cursor does not move, so the next run starts again from the same event
+    assert not [
+        call
+        for call in mock_wm.update_state.call_args_list
+        if "last_event_date" in call.kwargs.get("state_update", {})
+    ]
+
+
 def test_process_should_report_an_unexpected_error_as_unknown(
     mock_opencti_connector_helper, mock_py_misp
 ):
@@ -2667,6 +2736,16 @@ def test_process_should_report_an_unexpected_error_as_unknown(
     ]
 
 
+def test_process_should_close_the_works_in_error_on_an_unexpected_error(
+    mock_opencti_connector_helper, mock_py_misp
+):
+    connector = fake_misp_connector(deepcopy(minimal_config_dict))
+
+    _, mock_wm = _run_process(connector, _failing_search([], KeyError("Event")))
+
+    assert mock_wm.process_all_remaining_works.call_args.kwargs["error_flag"] is True
+
+
 def test_process_should_report_a_failed_batch_as_opencti_unreachable(
     mock_opencti_connector_helper, mock_py_misp
 ):
@@ -2681,7 +2760,9 @@ def test_process_should_report_a_failed_batch_as_opencti_unreachable(
     )
 
     assert [error["code"] for error in errors] == ["octi.unreachable"]
-    assert errors[0]["message"] == "Error processing work: bundle not sent"
+    assert errors[0]["message"] == (
+        "MispWorkProcessingError: Error processing work: bundle not sent"
+    )
 
 
 # --------------------------------------------------------------------------- #

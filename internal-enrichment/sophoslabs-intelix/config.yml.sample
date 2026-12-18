@@ -1,0 +1,16 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  id: 'ChangeMe'
+  # name: 'SophosLabs Intelix Lookup' # Optional, default: 'SophosLabs Intelix Lookup'
+  # scope: 'IPv4-Addr,Url,Domain-Name,StixFile,Artifact' # Optional, default: 'IPv4-Addr,Url,Domain-Name,StixFile,Artifact'
+  # auto: false # Optional, default: false
+  # max_tlp: 'amber' # Optional, default: 'amber'
+  # log_level: 'error' # Optional, default: 'error'
+
+intelix:
+  client_id: 'ChangeMe'
+  client_secret: 'ChangeMe'
+  # region_uri: 'https://us.api.labs.sophos.com' # Optional, default: 'https://us.api.labs.sophos.com'

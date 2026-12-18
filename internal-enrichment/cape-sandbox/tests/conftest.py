@@ -1,17 +1,13 @@
-"""Pytest fixtures shared by all the tests."""
-
-import importlib.util
-from pathlib import Path
+import importlib
+import os
+import sys
 
 import pytest
 
-SRC_FILE = Path(__file__).resolve().parent.parent / "src" / "cape-sandbox.py"
+sys.path.append(os.path.join(os.path.dirname(__file__), "..", "src"))
 
 
 @pytest.fixture(scope="session")
 def cape_module():
-    """The connector module, loaded from its file (its name has a hyphen)."""
-    spec = importlib.util.spec_from_file_location("cape_sandbox", SRC_FILE)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    """The module holding the connector and its CAPEv2 report parsers."""
+    return importlib.import_module("connector.connector")

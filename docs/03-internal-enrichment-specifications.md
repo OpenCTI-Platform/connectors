@@ -572,7 +572,7 @@ Send it as is: OpenCTI deduplicates files by their hashes and keeps the new id i
 ## Errors and Logging
 
 Processors use the SDK exceptions (see
-[HOW-TO-Handle-errors-in-connectors](../connectors-sdk/docs/HOW-TO-Handle-errors-in-connectors.md)),
+[HOW_TO_Handle_errors_in_connectors](../connectors-sdk/docs/HOW_TO_Handle_errors_in_connectors.md)),
 and always `raise ... from err`:
 
 | Situation                                          | What to do                                                           |
