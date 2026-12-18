@@ -31,7 +31,7 @@ class TestGetTlp:
         opencti_entity = {
             "objectMarking": [{"definition": "TLP:AMBER"}],
         }
-        result = self.ConnectorTemplate._get_tlp_levels({}, opencti_entity)
+        result = self.ConnectorTemplate._get_tlps({}, opencti_entity)[0]
         assert result == ["TLP:AMBER"]
 
     def test_tlp_from_stix_marking_refs(self):
@@ -40,14 +40,14 @@ class TestGetTlp:
                 "marking-definition--34098fce-860f-48ae-8e50-ebd3cc5e41da"
             ],
         }
-        result = self.ConnectorTemplate._get_tlp_levels(stix_entity)
+        result = self.ConnectorTemplate._get_tlps(stix_entity)[0]
         assert result == ["TLP:GREEN"]
 
     def test_tlp_none_when_no_markings(self):
-        result = self.ConnectorTemplate._get_tlp_levels({}, {})
+        result = self.ConnectorTemplate._get_tlps({}, {})[0]
         assert result == []
 
-    def test_tlp_opencti_takes_precedence(self):
+    def test_tlp_reads_both_sources(self):
         stix_entity = {
             "object_marking_refs": [
                 "marking-definition--34098fce-860f-48ae-8e50-ebd3cc5e41da"
@@ -56,19 +56,20 @@ class TestGetTlp:
         opencti_entity = {
             "objectMarking": [{"definition": "TLP:RED"}],
         }
-        result = self.ConnectorTemplate._get_tlp_levels(stix_entity, opencti_entity)
-        assert result == ["TLP:RED"]
+        result = self.ConnectorTemplate._get_tlps(stix_entity, opencti_entity)[0]
+        # Every marking is checked, not only the OpenCTI ones
+        assert result == ["TLP:RED", "TLP:GREEN"]
 
     def test_tlp_ignores_non_tlp_markings(self):
         opencti_entity = {
             "objectMarking": [{"definition": "PAP:RED"}],
         }
-        result = self.ConnectorTemplate._get_tlp_levels({}, opencti_entity)
+        result = self.ConnectorTemplate._get_tlps({}, opencti_entity)[0]
         assert result == []
 
     def test_tlp_unknown_stix_ref(self):
         stix_entity = {"object_marking_refs": ["marking-definition--unknown"]}
-        result = self.ConnectorTemplate._get_tlp_levels(stix_entity)
+        result = self.ConnectorTemplate._get_tlps(stix_entity)[0]
         assert result == []
 
 
