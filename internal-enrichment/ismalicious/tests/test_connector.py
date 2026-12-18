@@ -468,3 +468,96 @@ def test_one_tlp_above_max_never_calls_api():
         result = connector._process_message(message)
     assert result == "TLP too high, skipping enrichment"
     api_call.assert_not_called()
+
+
+# An IP the API scores "high" from its threat listings while no scanner flags
+# it: `malicious` is false and the API's decision is
+# evidence.recommendedAction.
+HIGH_RISK_UNFLAGGED_IP = {
+    "malicious": False,
+    "riskScore": {"score": 79, "level": "high"},
+    "classification": {"primary": "malware"},
+    "sources": [
+        {"name": "Feed A", "category": "malware", "threatClass": "threat"},
+        {"name": "Feed B", "category": "botnet", "threatClass": "threat"},
+    ],
+    "evidence": {"verdict": "high", "recommendedAction": "escalate"},
+}
+
+
+def test_high_risk_ip_without_scanner_flag_is_labelled_and_described_as_high_risk():
+    connector, _helper = _make_connector()
+
+    assert connector._get_labels(HIGH_RISK_UNFLAGGED_IP) == [
+        "malicious",
+        "malware",
+        "botnet",
+    ]
+    result, description = _enrich(connector, HIGH_RISK_UNFLAGGED_IP)
+
+    assert result == "Enrichment complete: 203.0.113.7 is high risk (score: 79)"
+    assert "**High risk** - Detected by 2 source(s)" in description
+    assert "Recommended action: escalate" in description
+    assert "Not flagged" not in description
+
+
+def test_risk_level_fallback_does_not_invent_a_recommended_action():
+    connector, _helper = _make_connector()
+    api_data = {
+        "malicious": False,
+        "riskScore": {"score": 65, "level": "high"},
+        "sources": [{"name": "Feed A", "category": "malware"}],
+    }
+
+    result, description = _enrich(connector, api_data)
+
+    assert result == "Enrichment complete: 203.0.113.7 is high risk (score: 65)"
+    assert "**High risk** - Detected by 1 source(s)" in description
+    assert "recommend" not in description.lower()
+
+
+@pytest.mark.parametrize(
+    "action, status, label",
+    [
+        ("block", "malicious", "malicious"),
+        ("escalate", "high risk", "malicious"),
+        ("review", "suspicious", "suspicious"),
+        ("monitor", "low risk", None),
+        ("allow", "not flagged as malicious", None),
+    ],
+)
+def test_verdict_follows_the_recommended_action(action, status, label):
+    from connector.ismalicious import verdict_of
+
+    body = {"malicious": False, "evidence": {"recommendedAction": action}}
+    assert verdict_of(body) == (status, label, action)
+
+
+@pytest.mark.parametrize(
+    "body, status",
+    [
+        (
+            {"malicious": False, "riskScore": {"score": 85, "level": "critical"}},
+            "high risk",
+        ),
+        (
+            {"malicious": False, "riskScore": {"score": 65, "level": "high"}},
+            "high risk",
+        ),
+        (
+            {"malicious": False, "riskScore": {"score": 45, "level": "medium"}},
+            "suspicious",
+        ),
+        ({"malicious": True, "riskScore": {"score": 30, "level": "low"}}, "malicious"),
+        (
+            {"malicious": False, "riskScore": {"score": 10, "level": "safe"}},
+            "not flagged as malicious",
+        ),
+        ({"evidence": None}, "unknown"),
+        ({}, "unknown"),
+    ],
+)
+def test_without_recommended_action_a_high_risk_is_never_not_flagged(body, status):
+    from connector.ismalicious import verdict_of
+
+    assert verdict_of(body)[0] == status

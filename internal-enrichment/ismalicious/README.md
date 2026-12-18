@@ -51,9 +51,9 @@ When an observable is enriched, the connector adds:
 | Data                | Description                                                                                                          |
 | ------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | Score               | Risk score (0-100) returned by the API in `riskScore.score`                                                          |
-| Labels              | Threat categories: `malicious`, `phishing`, `malware`, `command-and-control`, `botnet`, `ransomware`, `spam`, `scam` |
+| Labels              | Verdict (`malicious` or `suspicious`) and threat categories: `phishing`, `malware`, `command-and-control`, `botnet`, `ransomware`, `spam`, `scam` |
 | External References | Links to isMalicious report and original detection sources                                                           |
-| Description         | Summary of findings: detection count, categories, infrastructure attributes and reputation breakdown                 |
+| Description         | Summary of findings: verdict, recommended action, detection count, categories, infrastructure attributes and reputation breakdown |
 | Location + Sighting | Geographic information when available                                                                                |
 
 Each source listing returned by the API carries a `threatClass`. Only `threat`
@@ -71,9 +71,25 @@ threshold cannot be evaluated. At the default threshold of zero, its context
 is still reported without writing a score. A valid numeric score of zero is
 preserved.
 
-`malicious=false` is reported as "not flagged as malicious", not "clean" or
-"safe". Missing verdicts are reported as unknown. An absence of detections
-is not proof of safety.
+The verdict comes from the action the API recommends for the observable,
+`evidence.recommendedAction` (see the
+[API reference](https://ismalicious.com/api-docs)):
+
+| Recommended action | Status in the description | Verdict label |
+| ------------------ | ------------------------- | ------------- |
+| `block`            | Malicious                 | `malicious`   |
+| `escalate`         | High risk                 | `malicious`   |
+| `review`           | Suspicious                | `suspicious`  |
+| `monitor`          | Low risk                  | none          |
+| `allow`            | Not flagged as malicious  | none          |
+
+The `malicious` flag alone is not the verdict: for an IP address it is only
+set when scanners flag it, so a high-risk IP can carry `malicious=false`.
+Without a recommended action, the connector reads `malicious=true` as
+malicious, then a `critical` or `high` risk level as high risk and `medium` as
+suspicious. Otherwise `malicious=false` is reported as "not flagged as
+malicious", not "clean" or "safe", and a missing verdict as unknown. An
+absence of detections is not proof of safety.
 
 ## Supported Observable Types
 
