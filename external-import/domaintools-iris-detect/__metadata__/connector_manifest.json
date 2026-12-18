@@ -1,8 +1,8 @@
 {
   "title": "DomainTools Iris Detect",
   "slug": "domaintools-iris-detect",
-  "description": "Import DomainTools Iris Detect",
-  "short_description": "Import DomainTools Iris Detect",
+  "description": "It continuously monitors for newly registered or observed domain names containing typo-squatting variations of your keywords, enabling proactive brand protection and network defense.\n\nIris Detect is an Internet infrastructure detection, monitoring, and enforcement tool. It rapidly discovers malicious domains that are engaged in brand impersonation, risk-scores them within minutes, and supports your automation of detection, escalation, and enforcement actions.",
+  "short_description": "Iris Detect rapidly discovers and helps you triage lookalike domains that impersonate your brands, partners, and infrastructure.",
   "logo": "__metadata__/logo.png",
   "use_cases": ["Infrastructure & Attack Surface Visibility", "Adversary & Campaign Insights"],
   "solution_categories": ["Enrichment & Reputation"],
