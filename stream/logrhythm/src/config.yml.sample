@@ -16,7 +16,7 @@ connector:
 logrhythm:
   url: 'ChangeMe' # e.g. https://LRIP:8501/lr-admin-api
   token: 'ChangeMe'
-  # ssl_verify: false
+  # ssl_verify: true
   entity: 'ChangeMe' # Get identity name from LR console or API request to /identities/
   # list_name: 'prefix'
   # ignore_types: 'label,marking-definition,identity,organization'
