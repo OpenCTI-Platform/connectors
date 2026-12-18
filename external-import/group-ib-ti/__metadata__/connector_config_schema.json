@@ -209,42 +209,42 @@
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_APT_THREAT_STORE_REPORT_LABELS_IN_NOTE": {
-      "default": null,
+      "default": false,
       "description": "Write report labels to a Note instead of the SDO. [collection: apt/threat]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_APT_THREAT_ADD_THREAT_ACTOR_LABEL_TO_OBSERVABLES": {
-      "default": null,
+      "default": false,
       "description": "Attach the actor name as a label on observables. [collection: apt/threat]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_APT_THREAT_INCLUDE_THREAT_ACTOR_LABELS": {
-      "default": null,
+      "default": true,
       "description": "Add labels naming the linked threat actors. [collection: apt/threat]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_APT_THREAT_INCLUDE_NATION_STATE_LABEL": {
-      "default": null,
+      "default": true,
       "description": "Add the global `nation_state` label. [collection: apt/threat]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_APT_THREAT_INCLUDE_CONTEXT_LABEL": {
-      "default": null,
+      "default": true,
       "description": "Add labels derived from the payload (tailored, autogen, raw labels). [collection: apt/threat]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_APT_THREAT_DESCRIPTION_IN_EXTERNAL_REFERENCES": {
-      "default": null,
+      "default": false,
       "description": "Move the entity description into an external reference instead of the SDO description field. [collection: apt/threat]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_APT_THREAT_TARGETED_ENTITIES_AS_SDO": {
-      "default": null,
+      "default": true,
       "description": "Promote victimology (sectors/regions/companies) into SDOs. [collection: apt/threat]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_APT_THREAT_INCLUDE_EXPERTISE_LABELS": {
-      "default": null,
+      "default": true,
       "description": "Add bare expertise labels from the report `expertise` field. [collection: apt/threat]",
       "type": "boolean"
     },
@@ -282,12 +282,12 @@
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_APT_THREAT_ACTOR_INCLUDE_NATION_STATE_LABEL": {
-      "default": null,
+      "default": true,
       "description": "Add the global `nation_state` label. [collection: apt/threat_actor]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_APT_THREAT_ACTOR_DESCRIPTION_IN_EXTERNAL_REFERENCES": {
-      "default": null,
+      "default": false,
       "description": "Move the entity description into an external reference instead of the SDO description field. [collection: apt/threat_actor]",
       "type": "boolean"
     },
@@ -325,12 +325,12 @@
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_ATTACKS_DDOS_CNC_AS_INDICATOR": {
-      "default": null,
+      "default": true,
       "description": "Emit CnC observables as Indicators. [collection: attacks/ddos]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_ATTACKS_DDOS_CREATE_INCIDENT": {
-      "default": null,
+      "default": true,
       "description": "Create an Incident SDO per event. [collection: attacks/ddos]",
       "type": "boolean"
     },
@@ -363,7 +363,7 @@
       "type": "string"
     },
     "TI_API_COLLECTIONS_ATTACKS_DEFACE_CREATE_INCIDENT": {
-      "default": null,
+      "default": true,
       "description": "Create an Incident SDO per event. [collection: attacks/deface]",
       "type": "boolean"
     },
@@ -401,12 +401,12 @@
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_ATTACKS_PHISHING_GROUP_BRAND_AS_IDENTITY": {
-      "default": null,
+      "default": true,
       "description": "Emit the impersonated brand as an Identity. [collection: attacks/phishing_group]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_ATTACKS_PHISHING_GROUP_INCLUDE_BRAND_LABELS": {
-      "default": null,
+      "default": true,
       "description": "Add bare labels naming the impersonated brands. [collection: attacks/phishing_group]",
       "type": "boolean"
     },
@@ -444,12 +444,12 @@
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_ATTACKS_PHISHING_KIT_BRAND_AS_IDENTITY": {
-      "default": null,
+      "default": true,
       "description": "Emit the impersonated brand as an Identity. [collection: attacks/phishing_kit]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_ATTACKS_PHISHING_KIT_INCLUDE_BRAND_LABELS": {
-      "default": null,
+      "default": true,
       "description": "Add bare labels naming the impersonated brands. [collection: attacks/phishing_kit]",
       "type": "boolean"
     },
@@ -487,22 +487,22 @@
       "type": "integer"
     },
     "TI_API_COLLECTIONS_COMPROMISED_ACCESS_FULL_DATA": {
-      "default": null,
+      "default": false,
       "description": "Emit full text instead of a truncated preview in Notes. [collection: compromised/access]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_COMPROMISED_ACCESS_DESCRIPTION_IN_EXTERNAL_REFERENCES": {
-      "default": null,
+      "default": false,
       "description": "Move the entity description into an external reference instead of the SDO description field. [collection: compromised/access]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_COMPROMISED_ACCESS_CNC_AS_INDICATOR": {
-      "default": null,
+      "default": true,
       "description": "Emit CnC observables as Indicators. [collection: compromised/access]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_COMPROMISED_ACCESS_TARGET_OBSERVABLES": {
-      "default": null,
+      "default": true,
       "description": "Emit non-IOC target/victim observables. [collection: compromised/access]",
       "type": "boolean"
     },
@@ -535,27 +535,27 @@
       "type": "string"
     },
     "TI_API_COLLECTIONS_COMPROMISED_ACCOUNT_GROUP_INCLUDE_PASSWORDS": {
-      "default": null,
+      "default": false,
       "description": "Include cleartext passwords in the account-group Note (off by default for GDPR / compliance reasons). [collection: compromised/account_group]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_COMPROMISED_ACCOUNT_GROUP_INCLUDE_MALWARE_LABELS": {
-      "default": null,
+      "default": true,
       "description": "Tag entities with the originating malware family name. [collection: compromised/account_group]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_COMPROMISED_ACCOUNT_GROUP_INCLUDE_MALWARE_THREAT_ACTOR_LABELS": {
-      "default": null,
+      "default": true,
       "description": "Add labels naming the threat actors linked to the malware. [collection: compromised/account_group]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_COMPROMISED_ACCOUNT_GROUP_INCLUDE_SOURCE_TYPE_LABELS": {
-      "default": null,
+      "default": true,
       "description": "Add bare labels from the API `source_type` field. [collection: compromised/account_group]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_COMPROMISED_ACCOUNT_GROUP_DESCRIPTION_IN_EXTERNAL_REFERENCES": {
-      "default": null,
+      "default": false,
       "description": "Move the entity description into an external reference instead of the SDO description field. [collection: compromised/account_group]",
       "type": "boolean"
     },
@@ -603,7 +603,7 @@
       "type": "string"
     },
     "TI_API_COLLECTIONS_COMPROMISED_BANK_CARD_GROUP_DESCRIPTION_IN_EXTERNAL_REFERENCES": {
-      "default": null,
+      "default": false,
       "description": "Move the entity description into an external reference instead of the SDO description field. [collection: compromised/bank_card_group]",
       "type": "boolean"
     },
@@ -641,17 +641,17 @@
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_COMPROMISED_DISCORD_REDACT_MESSAGE_TEXT": {
-      "default": null,
+      "default": false,
       "description": "Omit the raw chat message body from the Note (keep metadata). [collection: compromised/discord]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_COMPROMISED_DISCORD_INCLUDE_TRANSLATION_IN_NOTE": {
-      "default": null,
+      "default": true,
       "description": "Append the message translation (when present) to the Note. [collection: compromised/discord]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_COMPROMISED_DISCORD_FULL_DATA": {
-      "default": null,
+      "default": false,
       "description": "Emit full text instead of a truncated preview in Notes. [collection: compromised/discord]",
       "type": "boolean"
     },
@@ -689,22 +689,22 @@
       "type": "string"
     },
     "TI_API_COLLECTIONS_COMPROMISED_MASKED_CARD_DESCRIPTION_IN_EXTERNAL_REFERENCES": {
-      "default": null,
+      "default": false,
       "description": "Move the entity description into an external reference instead of the SDO description field. [collection: compromised/masked_card]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_COMPROMISED_MASKED_CARD_INCLUDE_MALWARE_LABELS": {
-      "default": null,
+      "default": true,
       "description": "Tag entities with the originating malware family name. [collection: compromised/masked_card]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_COMPROMISED_MASKED_CARD_INCLUDE_THREAT_ACTOR_LABELS": {
-      "default": null,
+      "default": true,
       "description": "Add labels naming the linked threat actors. [collection: compromised/masked_card]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_COMPROMISED_MASKED_CARD_INCLUDE_SOURCE_TYPE_LABELS": {
-      "default": null,
+      "default": true,
       "description": "Add bare labels from the API `source_type` field. [collection: compromised/masked_card]",
       "type": "boolean"
     },
@@ -742,17 +742,17 @@
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_COMPROMISED_MESSENGER_REDACT_MESSAGE_TEXT": {
-      "default": null,
+      "default": false,
       "description": "Omit the raw chat message body from the Note (keep metadata). [collection: compromised/messenger]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_COMPROMISED_MESSENGER_INCLUDE_TRANSLATION_IN_NOTE": {
-      "default": null,
+      "default": true,
       "description": "Append the message translation (when present) to the Note. [collection: compromised/messenger]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_COMPROMISED_MESSENGER_FULL_DATA": {
-      "default": null,
+      "default": false,
       "description": "Emit full text instead of a truncated preview in Notes. [collection: compromised/messenger]",
       "type": "boolean"
     },
@@ -790,7 +790,7 @@
       "type": "string"
     },
     "TI_API_COLLECTIONS_COMPROMISED_SPD_DESCRIPTION_IN_EXTERNAL_REFERENCES": {
-      "default": null,
+      "default": false,
       "description": "Move the entity description into an external reference instead of the SDO description field. [collection: compromised/spd]",
       "type": "boolean"
     },
@@ -861,7 +861,7 @@
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_HI_OPEN_THREATS_DESCRIPTION_IN_EXTERNAL_REFERENCES": {
-      "default": null,
+      "default": false,
       "description": "Move the entity description into an external reference instead of the SDO description field. [collection: hi/open_threats]",
       "type": "boolean"
     },
@@ -871,22 +871,22 @@
       "type": "integer"
     },
     "TI_API_COLLECTIONS_HI_OPEN_THREATS_FULL_DATA": {
-      "default": null,
+      "default": false,
       "description": "Emit full text instead of a truncated preview in Notes. [collection: hi/open_threats]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_HI_OPEN_THREATS_INCLUDE_TEXT_IN_NOTE": {
-      "default": null,
+      "default": true,
       "description": "Include the parsed text body in the Note. [collection: hi/open_threats]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_HI_OPEN_THREATS_INCLUDE_ORIGINAL_IN_NOTE": {
-      "default": null,
+      "default": false,
       "description": "Include the raw original payload in the Note. [collection: hi/open_threats]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_HI_OPEN_THREATS_OBSERVABLES_AS_INDICATORS": {
-      "default": null,
+      "default": true,
       "description": "Emit report IOC observables as Indicators. [collection: hi/open_threats]",
       "type": "boolean"
     },
@@ -924,42 +924,42 @@
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_HI_THREAT_STORE_REPORT_LABELS_IN_NOTE": {
-      "default": null,
+      "default": false,
       "description": "Write report labels to a Note instead of the SDO. [collection: hi/threat]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_HI_THREAT_ADD_THREAT_ACTOR_LABEL_TO_OBSERVABLES": {
-      "default": null,
+      "default": false,
       "description": "Attach the actor name as a label on observables. [collection: hi/threat]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_HI_THREAT_INCLUDE_THREAT_ACTOR_LABELS": {
-      "default": null,
+      "default": true,
       "description": "Add labels naming the linked threat actors. [collection: hi/threat]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_HI_THREAT_INCLUDE_CYBERCRIMINAL_LABEL": {
-      "default": null,
+      "default": true,
       "description": "Add the global `cybercriminal` label. [collection: hi/threat]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_HI_THREAT_INCLUDE_CONTEXT_LABEL": {
-      "default": null,
+      "default": true,
       "description": "Add labels derived from the payload (tailored, autogen, raw labels). [collection: hi/threat]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_HI_THREAT_DESCRIPTION_IN_EXTERNAL_REFERENCES": {
-      "default": null,
+      "default": false,
       "description": "Move the entity description into an external reference instead of the SDO description field. [collection: hi/threat]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_HI_THREAT_TARGETED_ENTITIES_AS_SDO": {
-      "default": null,
+      "default": true,
       "description": "Promote victimology (sectors/regions/companies) into SDOs. [collection: hi/threat]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_HI_THREAT_INCLUDE_EXPERTISE_LABELS": {
-      "default": null,
+      "default": true,
       "description": "Add bare expertise labels from the report `expertise` field. [collection: hi/threat]",
       "type": "boolean"
     },
@@ -997,12 +997,12 @@
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_HI_THREAT_ACTOR_INCLUDE_CYBERCRIMINAL_LABEL": {
-      "default": null,
+      "default": true,
       "description": "Add the global `cybercriminal` label. [collection: hi/threat_actor]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_HI_THREAT_ACTOR_DESCRIPTION_IN_EXTERNAL_REFERENCES": {
-      "default": null,
+      "default": false,
       "description": "Move the entity description into an external reference instead of the SDO description field. [collection: hi/threat_actor]",
       "type": "boolean"
     },
@@ -1063,17 +1063,17 @@
       "type": "string"
     },
     "TI_API_COLLECTIONS_MALWARE_CNC_INCLUDE_MALWARE_LABELS": {
-      "default": null,
+      "default": true,
       "description": "Tag entities with the originating malware family name. [collection: malware/cnc]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_MALWARE_CNC_INCLUDE_THREAT_ACTOR_LABELS": {
-      "default": null,
+      "default": true,
       "description": "Add labels naming the linked threat actors. [collection: malware/cnc]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_MALWARE_CNC_ALL_OBSERVABLES_AS_INDICATORS": {
-      "default": null,
+      "default": true,
       "description": "Emit every observable of the event as an Indicator. [collection: malware/cnc]",
       "type": "boolean"
     },
@@ -1111,12 +1111,12 @@
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_MALWARE_CONFIG_DESCRIPTION_IN_EXTERNAL_REFERENCES": {
-      "default": null,
+      "default": false,
       "description": "Move the entity description into an external reference instead of the SDO description field. [collection: malware/config]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_MALWARE_CONFIG_INCLUDE_MALWARE_LABELS": {
-      "default": null,
+      "default": true,
       "description": "Tag entities with the originating malware family name. [collection: malware/config]",
       "type": "boolean"
     },
@@ -1149,7 +1149,7 @@
       "type": "string"
     },
     "TI_API_COLLECTIONS_MALWARE_MALWARE_DESCRIPTION_IN_EXTERNAL_REFERENCES": {
-      "default": null,
+      "default": false,
       "description": "Move the entity description into an external reference instead of the SDO description field. [collection: malware/malware]",
       "type": "boolean"
     },
@@ -1243,12 +1243,12 @@
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_OSI_GIT_REPOSITORY_DESCRIPTION_IN_EXTERNAL_REFERENCES": {
-      "default": null,
+      "default": false,
       "description": "Move the entity description into an external reference instead of the SDO description field. [collection: osi/git_repository]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_OSI_GIT_REPOSITORY_AUTHOR_EMAIL_OBSERVABLES": {
-      "default": null,
+      "default": true,
       "description": "Emit commit-author emails as observables. [collection: osi/git_repository]",
       "type": "boolean"
     },
@@ -1291,12 +1291,12 @@
       "type": "integer"
     },
     "TI_API_COLLECTIONS_OSI_PUBLIC_LEAK_FULL_DATA": {
-      "default": null,
+      "default": false,
       "description": "Emit full text instead of a truncated preview in Notes. [collection: osi/public_leak]",
       "type": "boolean"
     },
     "TI_API_COLLECTIONS_OSI_PUBLIC_LEAK_DESCRIPTION_IN_EXTERNAL_REFERENCES": {
-      "default": null,
+      "default": false,
       "description": "Move the entity description into an external reference instead of the SDO description field. [collection: osi/public_leak]",
       "type": "boolean"
     },
