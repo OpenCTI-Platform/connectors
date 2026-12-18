@@ -84,6 +84,23 @@ ListFromString = Annotated[
     PlainSerializer(pycti_list_serializer, when_used="json"),
 ]
 
+FEED_SCOPE_ORDER = ("greynoise", "community", "personal")
+
+
+def normalize_feed_scope(value: str) -> str:
+    """Accept any order of greynoise, community, and personal joined by ``+``."""
+
+    if not isinstance(value, str):
+        return value
+    parts = [part.strip().lower() for part in value.split("+")]
+    if (
+        not parts
+        or any(part not in FEED_SCOPE_ORDER for part in parts)
+        or len(parts) != len(set(parts))
+    ):
+        return value
+    return "+".join(scope for scope in FEED_SCOPE_ORDER if scope in parts)
+
 
 class ConfigBaseModel(BaseSettings):
     """Base class for global config models. To prevent attributes from being modified after initialization."""
@@ -162,6 +179,41 @@ class GreynoiseConfig(ConfigBaseModel):
     ] = Field(
         description="Type of feed to import.",
         default="malicious",
+    )
+    feed_scope: Optional[
+        Annotated[
+            Literal[
+                "greynoise",
+                "community",
+                "personal",
+                "greynoise+community",
+                "greynoise+personal",
+                "community+personal",
+                "greynoise+community+personal",
+            ],
+            BeforeValidator(normalize_feed_scope),
+        ]
+    ] = Field(
+        description=(
+            "GreyNoise datasets to include. greynoise is the default and leaves "
+            "the feed query unchanged. community, personal, and any combination "
+            "of the three add a workspace_label filter."
+        ),
+        default="greynoise",
+    )
+    callback_enabled: bool = Field(
+        description=(
+            "Also import the GreyNoise callback IP file as indicators. "
+            "Callback IPs with no existing indicator are scored with the malicious "
+            "score for stage 2 and the suspicious score otherwise."
+        ),
+        default=False,
+    )
+    callback_days: int = Field(
+        description="Lookback window in days for the callback file.",
+        default=7,
+        ge=1,
+        le=7,
     )
     limit: int = Field(
         description="Max number of indicators to ingest.",
