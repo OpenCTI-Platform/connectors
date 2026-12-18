@@ -9,21 +9,6 @@ from typing import Any, Dict, Optional
 from .constants import LAST_ENRICHMENT_PATTERN
 
 
-def clean_config(value: str) -> str:
-    """Clean a string configuration value.
-
-    Args:
-        value (str): The value to clean.
-
-    Returns:
-        str: The cleaned value.
-    """
-    if isinstance(value, str):
-        return re.sub(r"[\"']", "", value)
-
-    return ""
-
-
 def convert_timestamp_to_utc_iso(timestamp: int) -> str:
     """Convert a timestamp to UTC ISO format.
 
