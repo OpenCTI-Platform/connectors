@@ -5,6 +5,16 @@ import time
 from pycti import OpenCTIConnectorHelper
 from settings import ConnectorSettings
 
+# Fields listed for a selection export: each entity is read again in full by
+# its reader, so only its id and type are needed. pycti's default field set
+# (external references, markings, labels...) makes the platform run many
+# searches per page and can saturate the Elasticsearch search queue.
+SELECTION_LIST_ATTRIBUTES = """
+    ... on StixObject { id entity_type }
+    ... on StixCoreRelationship { id entity_type }
+    ... on StixSightingRelationship { id entity_type }
+"""
+
 
 class ExportFileStix:
     def __init__(self):
@@ -117,7 +127,9 @@ class ExportFileStix:
             list_filters = "selected_ids"
             entities_list = []
             stix_objects = self.helper.api_impersonate.opencti_stix_object_or_stix_relationship.list(
-                filters=main_filter, getAll=True
+                filters=main_filter,
+                getAll=True,
+                customAttributes=SELECTION_LIST_ATTRIBUTES,
             )
             for stix_object_result in stix_objects:
                 if entity_type == "stix-core-relationship":
