@@ -4,7 +4,7 @@ import logging
 import os
 import re
 import traceback
-from typing import IO, Dict, Iterable, List, Pattern, Tuple
+from typing import IO, Dict, Iterable, List, Optional, Pattern, Tuple
 
 import chardet
 import ioc_finder
@@ -29,6 +29,7 @@ from reportimporter.constants import (
     RESULT_FORMAT_RANGE,
     RESULT_FORMAT_TYPE,
 )
+from reportimporter.entity_matcher import EntityMatcher, EntityMatches
 from reportimporter.models import Entity, Observable
 from reportimporter.util import library_mapping
 
@@ -48,10 +49,16 @@ class ReportParser(object):
         helper: OpenCTIConnectorHelper,
         entity_list: List[Entity],
         observable_list: List[Observable],
+        entity_matcher: Optional[EntityMatcher] = None,
     ):
         self.helper = helper
         self.entity_list = entity_list
         self.observable_list = observable_list
+        # The connector passes the matcher it keeps with its cached entity
+        # list, built once for many files; tests let the parser build one.
+        self.entity_matcher = (
+            entity_matcher if entity_matcher is not None else EntityMatcher(entity_list)
+        )
 
         # Disable INFO logging by pdfminer
         logging.getLogger("pdfminer").setLevel(logging.WARNING)
@@ -160,10 +167,20 @@ class ReportParser(object):
             list_matches, data
         )
 
-        for entity in self.entity_list:
-            list_matches = self._extract_entity(entity, list_matches, data)
+        # Entities are processed in list order, as each one can remove
+        # observables that later ones check against. An entity not named in
+        # the text changes nothing, so it is skipped.
+        entity_matches = self.entity_matcher.find(data)
+        for entity_index in sorted(entity_matches):
+            list_matches = self._extract_entity(
+                self.entity_list[entity_index],
+                list_matches,
+                entity_matches[entity_index],
+            )
 
-        self.helper.log_debug(f"Text: '{data}' -> extracts {list_matches}")
+        self.helper.connector_logger.debug(
+            "Text parsed", {"text": data, "matches": list_matches}
+        )
         return list_matches
 
     def _parse_pdf(self, file_data: IO) -> Dict[str, Dict]:
@@ -342,22 +359,17 @@ class ReportParser(object):
 
         return list_matches
 
-    def _extract_entity(self, entity: Entity, list_matches: Dict, data: str) -> Dict:
-        regex_list = entity.regex
-
+    def _extract_entity(
+        self, entity: Entity, list_matches: Dict, entity_matches: EntityMatches
+    ) -> Dict:
         observable_keys = []
         end_index = set()
         match_dict = {}
         match_key = ""
 
-        # Run all regexes for entity X
-        for regex in regex_list:
-            for match in regex.finditer(data):
-                match_key = match.group()
-                if match_key in match_dict:
-                    match_dict[match_key].append(match.span())
-                else:
-                    match_dict[match_key] = [match.span()]
+        # Group the occurrences of entity X by matched text
+        for match_key, match_span in entity_matches:
+            match_dict.setdefault(match_key, []).append(match_span)
 
         # No maches for this entity
         if len(match_dict) == 0:
@@ -372,13 +384,11 @@ class ReportParser(object):
                     list_matches, match_index, entity.omit_match_in
                 )
                 if skip_val:
-                    self.helper.log_debug(
-                        f"Skipping Entity '{match}', it is part of an omitted field '{entity.omit_match_in}' \"{skip_val}\""
+                    self.helper.connector_logger.debug(
+                        "Entity match skipped: inside an omitted observable",
+                        {"match": match, "observable": skip_val},
                     )
                 else:
-                    self.helper.log_debug(
-                        f"Entity match: '{match}' of regex: '{regex_list}'"
-                    )
                     end_index.add(match_index)
                     if match in list_matches.keys():
                         observable_keys.append(match)
