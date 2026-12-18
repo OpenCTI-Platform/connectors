@@ -1,0 +1,88 @@
+schema_version: 1
+connector:
+  name: abuse-ssl
+  path: external-import/abuse-ssl
+  data_source: Abuse.ch SSL Blacklist (SSLBL, sslbl.abuse.ch)
+datasource_hint: data-providers/external-import/abuse-ssl/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: ssl-ip-blacklist
+    main_artefact: indicator
+    stream_signal: "single feed: one GET on ABUSESSL_URL per run, src/abuse_ssl.py:72, src/abuse_ssl.py:109"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{ABUSESSL_URL}"
+        role: file_download
+        ref: "src/abuse_ssl.py:109"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "The CSV only covers IPs seen with a blacklisted SSL certificate in the past 30 days: entries leave the list over time (https://sslbl.abuse.ch/blacklist/)"
+      - "Files regenerated every 5 minutes (https://sslbl.abuse.ch/blacklist/)"
+      - "No per-line update field; the code only keeps column 2, the IP (src/abuse_ssl.py:120-122)"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The whole CSV is downloaded on every run with a plain GET
+        (src/abuse_ssl.py:109) and every IP is re-imported. The last_run state
+        is only logged, never used as a filter (src/abuse_ssl.py:64-68,
+        :86-90). No lookup by id, no date filter: level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: medium
+      rationale: |
+        The SSLBL blacklist page only offers whole-file downloads (CSV, TXT,
+        aggressive variants, Suricata/Snort rules, RPZ), regenerated every 5
+        minutes, and documents no API to query an IP or list changes after a
+        date (https://sslbl.abuse.ch/blacklist/). The CSV "first seen" column
+        could be filtered client-side only, after downloading the whole file.
+        The README states the CSV is deprecated and not updated since
+        2025-01-03 (README.md:11).
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: none
+      max_lookback: "the file only holds IPs seen in the past 30 days, https://sslbl.abuse.ch/blacklist/"
+
+documentation:
+  - url: https://sslbl.abuse.ch/blacklist/
+    found_in: "inferred from ABUSESSL_URL host (README.md:73, src/config.yml.sample:13)"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: https://sslbl.abuse.ch/
+    found_in: "data-providers/external-import/abuse-ssl/datasource.yml (hint)"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Does the server send ETag / Last-Modified headers on sslipblacklist.csv, so that an unchanged file could be skipped with a conditional request?
+  - Is the CSV still served and frozen since 2025-01-03 (README.md:11), while the SSLBL blacklist page still shows no deprecation notice?
+  - Should this deprecated connector be assessed further or simply removed?

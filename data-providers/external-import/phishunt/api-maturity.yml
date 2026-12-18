@@ -1,0 +1,112 @@
+schema_version: 1
+connector:
+  name: phishunt
+  path: external-import/phishunt
+  data_source: phishunt.io public phishing feed
+datasource_hint: data-providers/external-import/phishunt/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: feed
+    main_artefact: url
+    stream_signal: "single hard-coded feed, src/connector/connector.py:46; one pipeline called from src/connector/connector.py:251"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "https://phishunt.io/feed.json"
+        role: file_download
+        ref: "src/connector/connector.py:46-50"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "Vendor docs: a re-check job runs every 6 hours and updates detection verdicts; each entry carries `date`, the last check timestamp (https://phishunt.io/api/)"
+      - "The feed holds only currently active sites, so entries leave it when no longer active (https://phishunt.io/api/)"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The whole feed.json (flat JSON array of all active entries) is
+        downloaded at every run with no parameter (src/connector/connector.py:46-50)
+        and every object is rebuilt from it (src/connector/connector.py:52-193).
+        The state (last_run, last_run_datetime_with_ingested_data) is only
+        logged, never used to filter (src/connector/connector.py:218-231, 259-264).
+        No lookup by id, no date filter: level 0.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "https://phishunt.io/api/"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        The docs list GET /api/v1/domains with a `since` parameter (ISO 8601)
+        returning "only entries last verified on or after this date"; the
+        verdict updates happen during these re-checks, which set `date`, so
+        `since` filters on the update date and returns full records. Each row
+        carries a uuid, but no lookup by uuid is documented (only
+        /api/v1/domains/{uuid}/related), and no ids-only listing exists: level 2.
+        Confidence medium: whether entries that stopped being active are still
+        returned by /api/v1/domains, and whether every change of a row moves
+        its `date`, is not stated.
+    gap: |
+      Replace the feed.json download with GET /api/v1/domains?since=<last run>
+      paged with limit/offset, keeping the last run date in the state (level 2).
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: "limit max 1000 per page and offset max 10000 on /api/v1/domains, https://phishunt.io/api/; feed.json has no cap"
+      max_lookback: unknown
+
+documentation:
+  - url: https://phishunt.io/api/
+    found_in: "linked from https://phishunt.io/ (host of the feed URL, src/connector/connector.py:46)"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://phishunt.io/
+    found_in: "src/connector/connector.py:46"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://phishunt.io/tos/
+    found_in: "linked from https://phishunt.io/ (per datasource.yml)"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://docs.opencti.io/latest/deployment/connectors/
+    found_in: "README.md:24"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: [feed]
+
+open_questions:
+  - Does /api/v1/domains with `since` also return entries that are no longer active, so their deactivation can be seen?
+  - Does every change of an entry (score, verdict, ip, country) move its `date` (last check), so that `since` is a complete update filter?
+  - Does feed.json send an ETag or Last-Modified header and honour conditional requests? The docs do not say.
+  - Is there an undocumented lookup of one domain entry by uuid (only /api/v1/domains/{uuid}/related is mentioned)?

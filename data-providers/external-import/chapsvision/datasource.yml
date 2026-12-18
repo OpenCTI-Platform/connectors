@@ -1,0 +1,256 @@
+schema_version: 4
+connector:
+  name: chapsvision
+  path: external-import/chapsvision
+  data_source: ChapsVision CTI platform (mcapi documents search API)
+  provider_class: ChapsvisionStixDataProvider
+  summary: >-
+    Queries the ChapsVision document search API one day at a time (mutual TLS)
+    and imports the social media, website and messaging documents it returns as
+    Channels, Media Content and "publishes" relationships, wrapped in one daily
+    digest Report.
+
+manifest:
+  title: ChapsVision
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Brand, Digital Risk & Underground Exposure]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: channel
+      as_stated: Channels
+    - type: media-content
+      as_stated: Media Content
+    - type: report
+      as_stated: Reports
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    The only call (src/chapsvision.py:70-84) is a search on /mcapi/documents
+    filtered on the server by a timestamp range (fq=timestamp:[day_from TO day_to])
+    and sorted by timestamp ascending, returning full documents. The connector
+    walks one-day windows from the stored last_run up to now
+    (src/chapsvision.py:315-323). It is an incremental listing with a date
+    window. No call fetches one document by id.
+
+client:
+  library: requests
+  library_version: "unknown (not pinned; transitively installed by pycti==7.261127.0, src/requirements.txt:1)"
+  wrapper: null
+  retries: none
+  timeouts: "none (requests.get without timeout, src/chapsvision.py:81-83)"
+  rate_limiting: "time.sleep(60) between two day windows, src/chapsvision.py:333"
+  proxy: "none (requests honours HTTP(S)_PROXY environment variables only)"
+  ssl_verification: "disabled, verify=False hard-coded, src/chapsvision.py:82"
+  references: ["src/chapsvision.py:81"]
+
+authentication:
+  mechanism: client_certificate
+  details: |
+    Mutual TLS. CHAPSVISION_CERTIFICATE and CHAPSVISION_KEY are base64-decoded
+    (src/chapsvision.py:31-38) and written to chapsvision.crt / chapsvision.key
+    in the working directory (src/chapsvision.py:55-58), then passed as
+    cert=(...) to requests (src/chapsvision.py:82).
+  secret_settings: [CHAPSVISION_CERTIFICATE, CHAPSVISION_KEY]
+  references: ["src/chapsvision.py:31", "src/chapsvision.py:55", "src/chapsvision.py:82"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: false
+  free_tier: null
+  paid_offer: "ChapsVision CTI platform access (client certificate issued by the vendor); offer name not stated"
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Requirements: ChapsVision API access with valid certificate and key"
+      reference: "README.md:39"
+    - source: settings
+      statement: "A vendor-issued client certificate and key are mandatory (CHAPSVISION_CERTIFICATE, CHAPSVISION_KEY)"
+      reference: "src/chapsvision.py:31"
+    - source: code
+      statement: "The API host is a hard-coded private server (ns3360046.ip-178-33-235.eu), no public endpoint or plan is referenced"
+      reference: "src/chapsvision.py:72"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest declares a Commercial license and the README requires vendor
+    issued credentials (certificate and key) for a private API. No free tier is
+    mentioned anywhere. No vendor pricing page is linked, hence medium
+    confidence.
+
+settings:
+  - name: CHAPSVISION_CERTIFICATE
+    default: null
+    purpose: Base64-encoded client certificate for mutual TLS
+    reference: "src/chapsvision.py:31"
+  - name: CHAPSVISION_KEY
+    default: null
+    purpose: Base64-encoded client private key for mutual TLS
+    reference: "src/chapsvision.py:36"
+  - name: CHAPSVISION_QUERY_PARAMETER
+    default: null
+    purpose: Search query, appended verbatim to q= (not URL-encoded)
+    reference: "src/chapsvision.py:39"
+  - name: CHAPSVISION_START_DATE
+    default: null
+    purpose: Initial last_run on the first run (e.g. 2022-01-01)
+    reference: "src/chapsvision.py:42"
+  - name: CHAPSVISION_INTERVAL
+    default: null
+    purpose: Polling interval in minutes (multiplied by 60, src/chapsvision.py:68)
+    reference: "src/chapsvision.py:45"
+  - name: CONNECTOR_UPDATE_EXISTING_DATA
+    default: null
+    purpose: Passed to send_stix2_bundle (platform side only)
+    reference: "src/chapsvision.py:48"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "https://ns3360046.ip-178-33-235.eu/mcapi/documents"
+      parameters:
+        - "q={CHAPSVISION_QUERY_PARAMETER}"
+        - "rows=1000"
+        - "sort=timestamp asc"
+        - "fq=timestamp:[NOW-{n}DAYS TO NOW-{n-1}DAYS] (or TO NOW for the last day)"
+      pagination: date_window
+      purpose: Search the documents published in one day window
+      access_pattern: incremental_listing
+      called_from: ["src/chapsvision.py:323"]
+      response:
+        format: json
+        description: |
+          Solr-like search result. The connector reads data["docs"] (list) and,
+          per doc: broadcaster_category ("Micro Blogging" | "Website" |
+          "Messaging"), broadcaster, content_provider, profile_link, link,
+          content, title, description, hashtag (list), publication_date.
+          Documents of other categories are ignored (src/chapsvision.py:259-265).
+          No paging: at most 1000 documents per day window are read.
+        schema: |
+          {
+            "docs": [
+              {
+                "broadcaster_category": "Micro Blogging",
+                "broadcaster": "string",
+                "content_provider": "string",
+                "profile_link": "url",
+                "link": "url",
+                "content": "string",
+                "title": "string",
+                "description": "string",
+                "hashtag": ["#tag"],
+                "publication_date": "datetime"
+              }
+            ]
+          }
+        existing_model: null
+      data_types:
+        - type: channel
+          condition: "broadcaster_category Micro Blogging or Messaging, and profile_link present"
+          built_at: ["src/chapsvision.py:110", "src/chapsvision.py:198"]
+        - type: media-content
+          condition: "link present (all three categories)"
+          built_at: ["src/chapsvision.py:129", "src/chapsvision.py:173", "src/chapsvision.py:217"]
+        - type: relationship
+          condition: "publishes channel -> media-content, when both exist (Micro Blogging, Messaging)"
+          built_at: ["src/chapsvision.py:145", "src/chapsvision.py:233"]
+        - type: report
+          condition: "one per day window that returned a docs key"
+          built_at: ["src/chapsvision.py:271"]
+
+data_types:
+  - type: channel
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: media-content
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: report
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  All declared types are built. The "publishes" relationship
+  (src/chapsvision.py:145, src/chapsvision.py:233) is built but not declared in
+  the manifest (it is in the README diagram). The report is not a source object:
+  it is a daily digest synthesised by the connector over all objects of the
+  window (src/chapsvision.py:266-285). channel and media-content are OpenCTI
+  custom types built as plain dicts. The Chapsvision identity is created on the
+  platform via helper.api.identity.create (src/chapsvision.py:61), not from the
+  source.
+
+state:
+  stored: |
+    {"last_run": "<ISO 8601 datetime>"}; initialised to CHAPSVISION_START_DATE
+    (src/chapsvision.py:297), updated after each day window to the window date
+    (src/chapsvision.py:330) and to now at the end of the run
+    (src/chapsvision.py:339).
+  references: ["src/chapsvision.py:295", "src/chapsvision.py:330", "src/chapsvision.py:339"]
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The API filters on the document timestamp; an absolute datetime (last
+      document timestamp, or the end of the last window queried) is the natural
+      cursor and replaces the stored last_run. Absolute dates should replace the
+      relative NOW-nDAYS expressions.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: "unknown (no document id field is read; link is the de-facto key, used for the media-content id)"
+    next_cursor: |
+      Max timestamp of the returned documents (sort=timestamp asc), or the end of
+      the queried window when the window was fully read. Page through the window
+      (rows/start) instead of capping at 1000.
+  extract:
+    endpoints: []
+    description: |
+      No lookup by id exists; the listing already returns full documents, so
+      poll_new_ids must cache the documents and extract returns the cached one
+      by its key.
+  native_data_model: |
+    ChapsvisionDocument(broadcaster_category, broadcaster, content_provider,
+    profile_link, link, content, title, description, hashtag: list[str],
+    publication_date, timestamp). A ChapsvisionDailyDigest(day, documents) may
+    be needed to keep the per-day report.
+  contract_gaps:
+    - No endpoint returns a single document by id; extract must serve documents cached by poll_new_ids.
+    - The daily digest report aggregates all documents of a day window, which does not fit a per-id transform.
+    - No stable document id is read by the code; the id field of a document is unknown.
+    - Day windows are relative to the server NOW, so they cannot be replayed deterministically.
+
+documentation:
+  urls: []
+  notes: |
+    No API documentation URL in the README, manifest, or code. The only URL is
+    the hard-coded API host, not fetched.
+
+open_questions:
+  - "Is ns3360046.ip-178-33-235.eu still the production API host, and should it be a setting? It is hard-coded (src/chapsvision.py:72)."
+  - "Which field uniquely identifies a document in the mcapi/documents response (id, link)?"
+  - "Does the API support paging (start / cursorMark)? The code caps each day at rows=1000 and silently drops the rest (src/chapsvision.py:74)."
+  - "Which timestamp field does fq=timestamp filter on (ingestion or publication) and in which time zone does NOW resolve?"
+  - "Bug: verify=False disables TLS verification (src/chapsvision.py:82)."
+  - "Bug: CHAPSVISION_QUERY_PARAMETER is concatenated into the URL without encoding (src/chapsvision.py:73)."
+  - "Bug: delta.days floors the elapsed time and last_run is then set to now (src/chapsvision.py:304, src/chapsvision.py:336-339), so the fraction of day beyond the last full day is never queried."
+  - "Bug: an error in generate_bundle calls sys.exit(1) (src/chapsvision.py:291), and a day with zero docs yields a report with empty object_refs."
+  - "Licensing and data terms: no vendor page states the offer or redistribution terms."

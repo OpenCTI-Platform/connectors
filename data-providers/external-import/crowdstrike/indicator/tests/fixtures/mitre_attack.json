@@ -1,0 +1,45 @@
+{
+  "type": "bundle",
+  "id": "bundle--5d0092c5-5f74-4287-9642-33f4c354e56d",
+  "objects": [
+    {
+      "type": "attack-pattern",
+      "spec_version": "2.1",
+      "id": "attack-pattern--ad255bfe-a9e6-4b52-a258-8d3462abe842",
+      "created": "2017-05-31T21:30:26.496Z",
+      "modified": "2022-03-25T18:08:57.140Z",
+      "name": "Data Obfuscation",
+      "description": "Adversaries may obfuscate command and control traffic.",
+      "kill_chain_phases": [{"kill_chain_name": "mitre-attack", "phase_name": "command-and-control"}],
+      "external_references": [
+        {"source_name": "mitre-attack", "external_id": "T1001", "url": "https://attack.mitre.org/techniques/T1001"}
+      ],
+      "x_mitre_version": "1.2",
+      "x_mitre_is_subtechnique": false
+    },
+    {
+      "type": "attack-pattern",
+      "spec_version": "2.1",
+      "id": "attack-pattern--970a3432-3237-47ad-bcca-7d8cbb217736",
+      "created": "2017-05-31T21:30:26.496Z",
+      "modified": "2022-03-25T18:08:57.140Z",
+      "name": "PowerShell",
+      "external_references": [
+        {"source_name": "mitre-attack", "external_id": "T1059.001", "url": "https://attack.mitre.org/techniques/T1059/001"}
+      ],
+      "x_mitre_is_subtechnique": true
+    },
+    {
+      "type": "attack-pattern",
+      "spec_version": "2.1",
+      "id": "attack-pattern--0f20e3cb-245b-4a61-8a91-2d93f7cb0e9b",
+      "created": "2017-05-31T21:30:26.496Z",
+      "modified": "2020-03-25T18:08:57.140Z",
+      "name": "Old Technique",
+      "revoked": true,
+      "external_references": [
+        {"source_name": "mitre-attack", "external_id": "T1000"}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,474 @@
+schema_version: 4
+connector:
+  name: intel471-darknet
+  path: external-import/intel471-darknet
+  data_source: Intel 471 Titan REST API (watcher alerts)
+  provider_class: Intel471DarknetStixDataProvider
+  summary: >-
+    Polls the Intel 471 watcher alerts (forum posts, private and instant messages, reports, spot
+    reports, breach alerts, entities, actors) and turns each alert into an Incident linked to
+    media-content observables, channels, reports, threat actors, identities and IOC observables.
+
+manifest:
+  title: Intel 471 Darknet
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: media-content
+      as_stated: posts, private / instant messages
+    - type: report
+      as_stated: breach alerts, reports, spot reports
+    - type: threat-actor
+      as_stated: actors
+    - type: relationship
+      as_stated: STIX 2.1 entities, observables and relationships
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/main.py:1698"
+  refresh: null
+  rationale: |
+    The main data comes from GET {INTEL471_API_URL}/alerts filtered on the server by `from`
+    (epoch ms), sorted earliest first, 100 per page, with an `offset` and a `from` shift every
+    1100 alerts (src/main.py:1798-1858). Full alert records are returned. For report alerts the
+    full report is fetched by uid (GET /reports/{uid}, src/main.py:1698-1709) and for entity
+    alerts each linked actor is fetched by uid (GET /actors/{uid}, src/main.py:1575-1577): both
+    are lookup_by_id calls on elements referenced by an alert. No endpoint returns one alert by
+    its uid in the code.
+
+client:
+  library: requests
+  library_version: "requests==2.33.0 (src/requirements.txt:3)"
+  wrapper: "src/main.py:305 (_intel471_request, with _intel471_get_json / _get_json_or_raise / _get_bytes at main.py:355-395)"
+  retries: "none; a failed /alerts or /reports call raises Intel471RequestError, the run is marked in error and last_run is not advanced (src/main.py:368-388, src/lib/external_import.py:165-178)"
+  timeouts: "30 s on every call (src/main.py:54, main.py:320)"
+  rate_limiting: none
+  proxy: none (requests environment variables only)
+  ssl_verification: default (verified), not configurable
+  references:
+    - "src/main.py:305-395"
+    - "src/main.py:1807-1812"
+
+authentication:
+  mechanism: basic
+  details: |
+    HTTP basic auth (INTEL471_API_USERNAME, INTEL471_API_KEY) attached only when the URL host is
+    the INTEL471_API_URL host or one of its sub-domains; image downloads to other hosts are sent
+    without credentials (src/main.py:282-331).
+  secret_settings: [INTEL471_API_KEY]
+  references:
+    - "src/settings.py:63-68"
+    - "src/main.py:121-123"
+    - "src/main.py:320-331"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: Intel 471 Titan API access (account with API access, README.md:52); watchers/alerts are part of the paid platform
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link "https://intel471.com/"'
+      reference: "__metadata__/connector_manifest.json:13, __metadata__/connector_manifest.json:20"
+    - source: readme
+      statement: An Intel 471 account with API access.
+      reference: "README.md:52"
+    - source: settings
+      statement: INTEL471_API_USERNAME and INTEL471_API_KEY are required (no default)
+      reference: "src/settings.py:63-68"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest says Commercial and points to a subscription link; the README requires an Intel 471
+    account with API access and the credentials are mandatory. Consistent with the other Intel 471
+    connectors (paid subscription, README of external-import/intel471). No free tier is mentioned.
+
+settings:
+  - name: INTEL471_API_URL
+    default: https://api.intel471.com/v1
+    purpose: Base URL of the Intel 471 REST API (also the only host credentials are sent to)
+    reference: "src/settings.py:59-62"
+  - name: INTEL471_API_USERNAME
+    default: null
+    purpose: Basic auth username
+    reference: "src/settings.py:63-65"
+  - name: INTEL471_API_KEY
+    default: null
+    purpose: Basic auth password (secret)
+    reference: "src/settings.py:66-68"
+  - name: INTEL471_DARKNET_INITIAL_HISTORY_ALERTS
+    default: 0
+    purpose: First-run start (epoch seconds) of the alerts listing; 0 means the whole history
+    reference: "src/settings.py:74-80, src/main.py:1877-1878"
+  - name: INTEL471_DARKNET_TLP
+    default: AMBER
+    purpose: TLP marking on every object, no effect on the calls
+    reference: "src/settings.py:81-88"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT10M
+    purpose: Period between two runs (CONNECTOR_RUN_EVERY deprecated alias)
+    reference: "src/settings.py:45-53, src/lib/external_import.py:48-66"
+
+endpoints:
+  count: 6
+  list:
+    - id: 1
+      method: GET
+      url: "{INTEL471_API_URL}/watcherGroups"
+      parameters: []
+      pagination: none
+      purpose: List the watcher groups at startup (to name the alerts' watchers)
+      access_pattern: auxiliary
+      called_from: ["src/main.py:145-147"]
+      response:
+        format: json
+        description: |
+          `watcherGroups[]` with `uid` read.
+        schema: |
+          {"watcherGroups": [{"uid": "..."}]}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{INTEL471_API_URL}/watcherGroups/{uid}/watchers"
+      parameters: []
+      pagination: none
+      purpose: List the watchers of each group, kept in memory as {uid -> description}
+      access_pattern: auxiliary
+      called_from: ["src/main.py:150-157"]
+      response:
+        format: json
+        description: |
+          `watchers[]` with `uid` and `description`; the description is used in the Incident name
+          and description (main.py:1657-1667, 1747).
+        schema: |
+          {"watchers": [{"uid": "...", "description": "..."}]}
+        existing_model: null
+      data_types: []
+    - id: 3
+      method: GET
+      url: "{INTEL471_API_URL}/alerts"
+      parameters: [count=100, sort=earliest, "from (epoch ms)", "offset (uid of the last alert of the previous page, see open questions)"]
+      pagination: other
+      purpose: List the watcher alerts found since the last run
+      access_pattern: incremental_listing
+      called_from: ["src/main.py:1805-1858"]
+      response:
+        format: json
+        description: |
+          `alerts[]`; each alert has `uid`, `foundTime` (epoch ms), optional `watcherUid` and one or
+          more of `post`, `privateMessage`, `instantMessage`, `report` (only `uid` used),
+          `spotReport`, `breachAlert`, `entity`, `actor` (main.py:1647-1744). Posts and messages carry
+          `message`, `date`, `lastUpdated`, `links` (forum, thread, authorActor, recipientActor,
+          images[].imageOriginal/hash); spot reports and breach alerts carry `data.*` with entities,
+          victims, sources, summary. The whole alert is also attached as a text file to the Incident.
+        schema: |
+          {"alerts": [{"uid": "...", "foundTime": 1700000000000, "watcherUid": "...",
+                       "post": {...} | "privateMessage": {...} | "instantMessage": {...} |
+                       "report": {"uid": "..."} | "spotReport": {...} | "breachAlert": {...} |
+                       "entity": {...} | "actor": {...}}]}
+        existing_model: null
+      data_types:
+        - type: incident
+          condition: null
+          built_at: ["src/main.py:1748"]
+        - type: media-content
+          condition: post, privateMessage or instantMessage alerts
+          built_at: ["src/main.py:543", "src/main.py:723", "src/main.py:858"]
+        - type: channel
+          condition: thread / chat room not already in OpenCTI (looked up via helper.api.channel.list)
+          built_at: ["src/main.py:521", "src/main.py:702", "src/main.py:834"]
+        - type: identity
+          condition: message authors not already in OpenCTI; victims and sectors of spot reports / breach alerts; Handle entities
+          built_at: ["src/main.py:478", "src/main.py:498", "src/main.py:679", "src/main.py:811", "src/lib/intel2stix.py:182", "src/lib/intel2stix.py:193", "src/lib/intel2stix.py:201", "src/lib/intel2stix.py:419"]
+        - type: report
+          condition: spotReport or breachAlert alerts
+          built_at: ["src/main.py:1194", "src/main.py:1421"]
+        - type: threat-actor
+          condition: actor alerts, breach alert actor_or_group (x_opencti_type Threat-Actor-Individual)
+          built_at: ["src/main.py:1526", "src/lib/intel2stix.py:163"]
+        - type: location
+          condition: breach alert victim with region / country
+          built_at: ["src/lib/intel2stix.py:226-246"]
+        - type: indicator
+          condition: entities of type domain, IP, URL, MD5/SHA1/SHA256
+          built_at: ["src/lib/intel2stix.py:380", "src/lib/intel2stix.py:440", "src/lib/intel2stix.py:470", "src/lib/intel2stix.py:503", "src/lib/intel2stix.py:520", "src/lib/intel2stix.py:583", "src/lib/intel2stix.py:611", "src/lib/intel2stix.py:639", "src/lib/intel2stix.py:667"]
+        - type: domain-name
+          condition: ActorDomain / MaliciousDomain entities
+          built_at: ["src/lib/intel2stix.py:371"]
+        - type: ipv4-addr
+          condition: IPv4Prefix / IPAddress entities
+          built_at: ["src/lib/intel2stix.py:431", "src/lib/intel2stix.py:495"]
+        - type: ipv6-addr
+          condition: IPv6Prefix / IPAddress entities
+          built_at: ["src/lib/intel2stix.py:461", "src/lib/intel2stix.py:511"]
+        - type: url
+          condition: ActorOtherWebsite / MaliciousURL / URL entities
+          built_at: ["src/lib/intel2stix.py:571"]
+        - type: file
+          condition: FileName/FileSize/FileType and hash entities
+          built_at: ["src/lib/intel2stix.py:275", "src/lib/intel2stix.py:604", "src/lib/intel2stix.py:632", "src/lib/intel2stix.py:660"]
+        - type: email-addr
+          condition: EmailAddress entities
+          built_at: ["src/lib/intel2stix.py:403"]
+        - type: user-account
+          condition: messenger / social network handle entities
+          built_at: ["src/lib/intel2stix.py:336", "src/lib/intel2stix.py:352"]
+        - type: cryptographic-key
+          condition: PGP / SSL certificate entities (pycti custom observable)
+          built_at: ["src/lib/intel2stix.py:297"]
+        - type: phone-number
+          condition: Phone entities (pycti custom observable)
+          built_at: ["src/lib/intel2stix.py:557"]
+        - type: malware
+          condition: MalwareFamily / MobileMalwareFamily entities
+          built_at: ["src/lib/intel2stix.py:543"]
+        - type: vulnerability
+          condition: CveID entities
+          built_at: ["src/lib/intel2stix.py:690"]
+        - type: autonomous-system
+          condition: AutonomousSystem entities
+          built_at: ["src/lib/intel2stix.py:703"]
+        - type: relationship
+          condition: null
+          built_at: ["src/main.py:560-604", "src/main.py:740-762", "src/main.py:1283-1398", "src/main.py:1768", "src/lib/intel2stix.py:387"]
+    - id: 4
+      method: GET
+      url: "{INTEL471_API_URL}/reports/{uid}"
+      parameters: []
+      pagination: none
+      purpose: Full report of a report alert (alert carries only report.uid)
+      access_pattern: lookup_by_id
+      called_from: ["src/main.py:1698-1713"]
+      response:
+        format: json
+        description: |
+          Report with `subject`, `dateOfInformation`, `released`/`created`, `admiraltyCode`,
+          `motivation`, `sourceCharacterization`, `portalReportUrl`, `documentFamily`,
+          `actorSubjectOfReport[]`, `victims[]`, `entities[]`, `locations[]`, `sources[]`, `tags[]`,
+          `rawText`, `rawTextTranslated`, `researcherComments`, `executiveSummary`
+          (main.py:901-1114). A failure raises and aborts the run (main.py:1709).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: report
+          condition: report alerts
+          built_at: ["src/main.py:1094"]
+        - type: threat-actor
+          condition: actorSubjectOfReport
+          built_at: ["src/lib/intel2stix.py:163"]
+        - type: identity
+          condition: victims
+          built_at: ["src/lib/intel2stix.py:182"]
+        - type: location
+          condition: locations
+          built_at: ["src/lib/intel2stix.py:226-246"]
+        - type: indicator
+          condition: entities (same mapping as endpoint 3)
+          built_at: ["src/lib/intel2stix.py:259-723"]
+        - type: relationship
+          condition: targets / related-to / located-at between actors, victims, entities, locations
+          built_at: ["src/main.py:976", "src/main.py:999", "src/main.py:1032"]
+    - id: 5
+      method: GET
+      url: "{INTEL471_API_URL}/actors/{uid}"
+      parameters: []
+      pagination: none
+      purpose: Full actor of each actor linked to an entity alert (entity.links.actors[].uid)
+      access_pattern: lookup_by_id
+      called_from: ["src/main.py:1573-1587"]
+      response:
+        format: json
+        description: |
+          Actor with `uid`, `handles[]`, `links` (forums[].name/contactInfo[], reports[], counts),
+          `lastUpdated`, `activeFrom`, `activeUntil` (main.py:1442-1551). Errors are logged and the
+          actor skipped (main.py:1586-1587).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: threat-actor
+          condition: entity alerts linking actors
+          built_at: ["src/main.py:1526"]
+        - type: user-account
+          condition: actor contactInfo (and other getTypeValueContent types)
+          built_at: ["src/lib/intel2stix.py:336", "src/lib/intel2stix.py:352"]
+        - type: relationship
+          condition: contact observable related-to actor
+          built_at: ["src/main.py:1541"]
+    - id: 6
+      method: GET
+      url: "{links.images[].imageOriginal} (arbitrary URL taken from the payload)"
+      parameters: []
+      pagination: none
+      purpose: Download the images of posts / private messages, attached as x_opencti_files
+      access_pattern: auxiliary
+      called_from: ["src/main.py:434", "src/main.py:643"]
+      response:
+        format: binary
+        description: Image bytes, base64-encoded into the media-content x_opencti_files.
+        schema: null
+        existing_model: null
+      data_types: []
+
+data_types:
+  - type: incident
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: media-content
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: channel
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: report
+    declared: true
+    produced: true
+    endpoints: [3, 4]
+  - type: threat-actor
+    declared: true
+    produced: true
+    endpoints: [3, 4, 5]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [3, 4]
+  - type: location
+    declared: false
+    produced: true
+    endpoints: [3, 4]
+  - type: indicator
+    declared: false
+    produced: true
+    endpoints: [3, 4, 5]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [3, 4, 5]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [3, 4, 5]
+  - type: ipv6-addr
+    declared: false
+    produced: true
+    endpoints: [3, 4, 5]
+  - type: url
+    declared: false
+    produced: true
+    endpoints: [3, 4, 5]
+  - type: file
+    declared: false
+    produced: true
+    endpoints: [3, 4, 5]
+  - type: email-addr
+    declared: false
+    produced: true
+    endpoints: [3, 4, 5]
+  - type: user-account
+    declared: false
+    produced: true
+    endpoints: [3, 4, 5]
+  - type: cryptographic-key
+    declared: false
+    produced: true
+    endpoints: [3, 4, 5]
+  - type: phone-number
+    declared: false
+    produced: true
+    endpoints: [3, 4, 5]
+  - type: malware
+    declared: false
+    produced: true
+    endpoints: [3, 4, 5]
+  - type: vulnerability
+    declared: false
+    produced: true
+    endpoints: [3, 4, 5]
+  - type: autonomous-system
+    declared: false
+    produced: true
+    endpoints: [3, 4, 5]
+  - type: relationship
+    declared: true
+    produced: true
+    endpoints: [3, 4, 5]
+data_types_notes: |
+  The manifest only speaks generically of "STIX 2.1 entities, observables and relationships", so the
+  Incident (one per alert, main.py:1748), channels, identities, locations and every IOC observable /
+  indicator built by getTypeValueContent (src/lib/intel2stix.py:259-723) are produced but not named.
+  The README (README.md:36-43) does name incident, media-content, channel, report and identity.
+  Identities and channels are only built when a lookup on the OpenCTI platform
+  (helper.api.identity.list / channel.list, main.py:474-534, 675-715, 807-850) does not find them,
+  so the transform is not pure. The "Tag" entity type returns ("Label", value) in intel2stix.py:720-721
+  but callers test e[0] == "Tag" (main.py:1013, 1160, 1300), so entity tags never become labels.
+  The Intel 471 author identity and the TLP marking are prepended to each bundle (main.py:1901-1903).
+
+state:
+  stored: |
+    `last_run`: int, epoch seconds of the start of the last successful run (e.g. {"last_run": 1700000000}),
+    only advanced when collection and sending both succeed.
+  references:
+    - "src/lib/external_import.py:80-96"
+    - "src/lib/external_import.py:185-187"
+    - "src/main.py:1877-1880"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The listing is filtered on `from` (epoch ms) over the alerts' foundTime and sorted earliest
+      first; the max `foundTime` of the alerts polled (+1 ms) is a better cursor than the run start
+      time stored today, and stays compatible with `last_run` (seconds) on migration.
+  poll_new_ids:
+    endpoints: [3]
+    id_field: uid
+    next_cursor: |
+      foundTime of the last alert returned (sorted earliest) + 1 ms, or the previous cursor when no
+      alert is returned.
+  extract:
+    endpoints: [4, 5, 6]
+    description: |
+      No endpoint returns one alert by uid, so the alert records from the listing must be kept from
+      poll_new_ids. extract then completes the alert: GET /reports/{uid} for report alerts, GET
+      /actors/{uid} for each actor linked to an entity alert, and the images of posts / private messages.
+  native_data_model: |
+    Intel471Alert (uid, foundTime, watcherUid, watcher description resolved from endpoints 1-2, and
+    one optional sub-model per kind: Post, PrivateMessage, InstantMessage, SpotReport, BreachAlert,
+    Entity, Actor), plus the full Report (endpoint 4), the linked Actors (endpoint 5) and the image
+    bytes (endpoint 6).
+  contract_gaps:
+    - No per-alert endpoint; full alert records must be cached between poll_new_ids and extract.
+    - Watcher groups and watchers (endpoints 1-2) are read once at startup as reference data and needed by the transform.
+    - "The transform queries the OpenCTI platform (identity.list, channel.list) to reuse existing authors and channels: not pure."
+    - Image downloads from arbitrary hosts taken from the payload (endpoint 6).
+    - "Everything of a run is accumulated in memory and sent as one bundle (main.py:1796-1860, external_import.py:153-164)."
+
+documentation:
+  urls:
+    - url: https://intel471.com/
+      found_in: "README.md:7"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No Titan API documentation link in the connector. The routes (/watcherGroups, /alerts,
+    /reports/{uid}, /actors/{uid}) are taken from the code.
+
+open_questions:
+  - "Likely bug: from the second page, `offset` is set to the uid of the last alert (src/main.py:1852, 1806-1807), whereas Titan `offset` is expected to be an integer; if the API rejects it, the request raises Intel471RequestError and any window with more than 100 alerts can never complete, so last_run is never advanced. To check against the Titan /alerts API."
+  - "The `from` shift after 1100 alerts (main.py:1854-1856) restarts at foundTime + 1 and skips alerts sharing the same foundTime beyond the window."
+  - "Bug: intel2stix getTypeValueContent returns ('Label', value) for Tag entities (src/lib/intel2stix.py:720-721) but callers compare with 'Tag' (main.py:1013, 1160, 1300): tags are silently dropped."
+  - Is there a Titan endpoint returning one alert by uid (GET /alerts/{uid}) that extract could use?
+  - Does `from` filter on foundTime or on another date (e.g. last update)? The code assumes foundTime (main.py:1855).
+  - Data terms of the Intel 471 data (redistribution, sharing within OpenCTI) are not stated.

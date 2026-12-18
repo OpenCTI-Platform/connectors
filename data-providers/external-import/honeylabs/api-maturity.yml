@@ -1,0 +1,120 @@
+schema_version: 1
+connector:
+  name: honeylabs
+  path: external-import/honeylabs
+  data_source: HoneyLabs honeypot sensors (TAXII 2.1 server, honeylabs.net)
+datasource_hint: data-providers/external-import/honeylabs/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: indicators
+    main_artefact: indicator
+    stream_signal: "HONEYLABS_COLLECTIONS lists collections (attackers, exploiters, cve-probers, malware-infrastructure), all processed by the same indicators processor with one cursor per collection, src/main.py:13-16, src/connector/state.py:9-13"
+    enabled_by: HONEYLABS_COLLECTIONS
+    extract_endpoints:
+      - method: GET
+        url: "{HONEYLABS_API_ROOT}/collections/{alias}/objects/?added_after=&limit=&next="
+        role: listing
+        ref: "src/honeylabs_client/api_client.py:74-117"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "indicators carry modified and valid_until fields (src/honeylabs_client/models.py:30)"
+      - "whether HoneyLabs re-delivers an updated indicator with a new date_added is not documented (open question)"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/honeylabs_client/api_client.py:74-117"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        Full STIX indicators are listed with the TAXII added_after filter
+        (src/honeylabs_client/api_client.py:74-117), and the cursor is the
+        X-TAXII-Date-Added-Last header (src/connector/data_processors/indicators_processor.py:119-122).
+        In TAXII 2.1 date_added is the date a version was added to the collection, so
+        it moves when a new version is published: treated as an update marker
+        (confidence medium, the HoneyLabs docs are silent). No lookup by id is
+        called: level 2.
+    available:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://docs.oasis-open.org/cti/taxii/v2.1/os/taxii-v2.1-os.html (Get an Object, /collections/{id}/objects/{object-id}/)"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "https://docs.oasis-open.org/cti/taxii/v2.1/os/taxii-v2.1-os.html (added_after on Get Objects)"
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "https://docs.oasis-open.org/cti/taxii/v2.1/os/taxii-v2.1-os.html (Get Object Manifests, /collections/{id}/manifest/ with added_after)"
+      filter_complete: true
+      confidence: low
+      rationale: |
+        HoneyLabs publishes no TAXII API documentation of its own that was read
+        (README points to https://honeylabs.net/taxii2/, the server root). The
+        server states it follows TAXII 2.1, which defines the manifest endpoint
+        (ids with date_added, filterable by added_after) and the per-object read.
+        Support of these two optional routes by HoneyLabs is not verified.
+    gap: |
+      If the server implements the TAXII 2.1 manifest route, list ids with
+      added_after on /collections/{alias}/manifest/ then fetch each indicator
+      from /collections/{alias}/objects/{id}/ (level 3).
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "limit per page, HONEYLABS_PAGE_SIZE 1-1000 default 500, paged with more/next (src/connector/settings.py:81-86)"
+      max_lookback: "7 days on the free plan, 30 days on paid plans (README.md:42-43, src/connector/settings.py:75-80)"
+
+documentation:
+  - url: https://honeylabs.net
+    found_in: "README.md:20"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://honeylabs.net/dashboard
+    found_in: "README.md:42"
+    reachable: not_checked
+    access: login
+    is_api_documentation: false
+  - url: https://honeylabs.net/taxii2/
+    found_in: "README.md:110"
+    reachable: not_checked
+    access: unknown
+    is_api_documentation: false
+  - url: https://honeylabs.net/feed/about
+    found_in: "README.md:112"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: https://docs.oasis-open.org/cti/taxii/v2.1/os/taxii-v2.1-os.html
+    found_in: "datasource.yml documentation notes (TAXII 2.1 specification, the reference of the server)"
+    reachable: not_checked
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: [indicators]
+
+open_questions:
+  - Are indicators updated in place and re-delivered with a new date_added (which would make added_after complete for mutable indicators)?
+  - Does the HoneyLabs TAXII server implement the manifest and per-object routes?
+  - Is added_after strictly exclusive on the HoneyLabs server (no re-delivery of the last object)?

@@ -1,0 +1,104 @@
+schema_version: 1
+connector:
+  name: enisa-euvd
+  path: external-import/enisa-euvd
+  data_source: ENISA European Union Vulnerability Database (EUVD) API
+datasource_hint: data-providers/external-import/enisa-euvd/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: vulnerability
+    main_artefact: vulnerability
+    stream_signal: "single feed: one processor, one listing and one cursor last_euvd_updated, src/enisa_euvd/processors/vulnerability_processor.py:138-155"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{ENISA_EUVD_API_BASE_URL}/search"
+        role: listing
+        ref: "src/enisa_euvd/client_api.py:151"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload field dateUpdated, read at src/enisa_euvd/models.py:83 and used as the watermark at src/enisa_euvd/processors/vulnerability_processor.py:193-202"
+      - "payload carries EPSS and CVSS scores (src/enisa_euvd/models.py:84-90), which are rescored over time"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/enisa_euvd/client_api.py:138-151"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        The only call is GET /search with fromUpdatedDate (day granularity,
+        src/enisa_euvd/client_api.py:138-143), paged with page/size=100
+        (src/enisa_euvd/client_api.py:137,149-174). It returns full records,
+        and the exact comparison on dateUpdated is done client-side
+        (src/enisa_euvd/client_api.py:162-169). The filter is on the update
+        date of mutable records: it is complete. fromScore and exploited are
+        scope settings (src/enisa_euvd/client_api.py:144-147). No lookup by id
+        is called: level 2.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/enisa_euvd/models.py:4 (GET /enisaid mentioned in a docstring, neither defined nor called)"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/enisa_euvd/client_api.py:141"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: low
+      rationale: |
+        The API documentation (https://euvd.enisa.europa.eu/apidoc) is a
+        JavaScript application and could not be read. The code docstrings
+        mention a GET /enisaid lookup of one vulnerability
+        (src/enisa_euvd/models.py:4,76), but nothing shows a listing that
+        returns ids only, so level 3 cannot be established: level 2.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: unknown
+      max_lookback: unknown
+
+documentation:
+  - url: https://euvd.enisa.europa.eu/apidoc
+    found_in: "README.md:28"
+    reachable: false
+    access: public
+    is_api_documentation: true
+  - url: https://euvd.enisa.europa.eu/
+    found_in: "README.md:25"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: []
+
+open_questions:
+  - "Does /search sort by dateUpdated descending by default? The code sends no sort parameter (src/enisa_euvd/client_api.py:137-151) yet stops paging at the first item at or before the watermark (src/enisa_euvd/client_api.py:162-169)."
+  - "Can /search return ids only, and is GET /enisaid?id=<EUVD id> a documented, stable lookup (would make level 3 available)?"
+  - "Does /search cap the number of results or pages, and how far back can fromUpdatedDate go?"
+  - "Page-number paging over a result set that moves during the run, and strict > on second-granularity dateUpdated: can items be skipped at page or watermark boundaries?"

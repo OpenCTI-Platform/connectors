@@ -1,0 +1,94 @@
+schema_version: 1
+connector:
+  name: logrhythm-incidents
+  path: external-import/logrhythm-incidents
+  data_source: LogRhythm SIEM (Case API)
+datasource_hint: data-providers/external-import/logrhythm-incidents/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: case
+    main_artefact: x-opencti-case-incident
+    stream_signal: "single pipeline: list cases then fetch alarms per case, src/connector/connector.py:26-33"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{LOGRHYTHM_INCIDENTS_API_BASE_URL}/lr-case-api/cases"
+        role: listing
+        ref: "src/logrhythm_client/api_client.py:50-52"
+    enrich_endpoints:
+      - method: GET
+        url: "{LOGRHYTHM_INCIDENTS_API_BASE_URL}/lr-case-api/cases/{case_id}/evidence/alarms"
+        purpose: alarm evidence of one case (becomes incidents)
+        ref: "src/logrhythm_client/api_client.py:65-76"
+    record_mutability: mutable
+    mutability_evidence:
+      - "cases carry dateUpdated / modifiedDate, src/connector/converter_to_stix.py:185-187; new alarms can be attached to a case"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The case list is fetched with only a count parameter (src/logrhythm_client/api_client.py:50-52),
+        no date filter, no paging. State last_run is written but never read
+        (src/connector/connector.py:61,75-76). No get-case-by-id call.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No Case API documentation is referenced by the connector and none was
+        read. Available is set equal to used. The real Case API may offer
+        update-date filters and a case lookup by id; to be checked.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "LOGRHYTHM_INCIDENTS_MAX_CASES default 200 via count parameter, src/logrhythm_client/api_client.py:50-52; no paging, cases outside the window are never seen"
+      max_lookback: unknown
+
+documentation:
+  - url: https://logrhythm.com
+    found_in: "__metadata__/connector_manifest.json:20"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Does the LogRhythm Case API offer an updated-after filter, offset paging and sort order on GET /lr-case-api/cases?
+  - Is there a GET /lr-case-api/cases/{id} route, and does count work as a query parameter or only as a header?
+  - Is the alarm evidence list paged for cases with many alarms?

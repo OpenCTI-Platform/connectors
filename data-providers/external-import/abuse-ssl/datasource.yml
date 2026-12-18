@@ -1,0 +1,227 @@
+schema_version: 4
+connector:
+  name: abuse-ssl
+  path: external-import/abuse-ssl
+  data_source: Abuse.ch SSL Blacklist (SSLBL, sslbl.abuse.ch)
+  provider_class: AbuseSslStixDataProvider
+  summary: >-
+    Downloads the Abuse.ch SSLBL IP blacklist CSV (botnet C&C servers detected
+    by their SSL certificates) and imports each IP as an ipv4-addr observable,
+    an indicator and a based-on relationship. The connector and its source CSV
+    are deprecated (feed not updated since 2025-01-03).
+
+manifest:
+  title: Abuse SSL (Deprecated)
+  deprecated: true
+  deprecation_note: "Source CSV feed not updated since 2025-01-03; connector no longer maintained and to be deleted (README.md:7-12, __metadata__/connector_manifest.json:4-5)"
+  license_type: Free
+  use_cases: [Infrastructure & Attack Surface Visibility]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: botnet C&C server IP addresses ... into OpenCTI as STIX 2.1 indicators
+    - type: ipv4-addr
+      as_stated: botnet C&C server IP addresses (IP addresses associated with botnet Command & Control servers)
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    The whole CSV is re-downloaded every ABUSESSL_INTERVAL minutes (default 360,
+    src/abuse_ssl.py:42-50, :91) with a plain GET (src/abuse_ssl.py:109). No
+    conditional request is made (no ETag / If-Modified-Since); the code does not
+    look at any header or at the "# Last updated" comment lines of the file, which
+    are skipped (src/abuse_ssl.py:118-119). Change detection would need a hash of
+    the payload or HTTP validators (unknown whether the server sends them). The
+    payload size is unknown from the code; since the feed is frozen since
+    2025-01-03 (README.md:11), its content no longer changes.
+  rationale: |
+    A single GET on a static CSV URL returning the whole blacklist
+    (src/abuse_ssl.py:72, :109), with no server-side filter, paging or date
+    parameter. Every run re-imports all lines; deduplication is left to OpenCTI
+    via deterministic STIX ids (README.md:201). The last_run timestamp stored in
+    the state is only logged, never used to filter (src/abuse_ssl.py:64-68).
+
+client:
+  library: requests
+  library_version: "unknown (not pinned; installed transitively by pycti==7.261127.0, src/requirements.txt:1)"
+  wrapper: null
+  retries: "none on the source call; an HTTP error is raised (src/abuse_ssl.py:110-113), caught by the run loop which logs and sleeps the interval (src/abuse_ssl.py:97-99)"
+  timeouts: "none (requests.get without timeout, src/abuse_ssl.py:109)"
+  rate_limiting: none
+  proxy: "none explicit (requests honours HTTP(S)_PROXY environment variables by default)"
+  ssl_verification: "default requests verification, not configurable (src/abuse_ssl.py:109)"
+  references: ["src/abuse_ssl.py:109"]
+
+authentication:
+  mechanism: none
+  details: null
+  secret_settings: []
+  references: ["src/abuse_ssl.py:109"]
+
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: "CC0 (SSL Blacklist is listed by abuse.ch as free to use for commercial and non-commercial purposes under CC0; data provided best effort; abuse.ch terms also forbid using the data to train AI models without Spamhaus' written consent)"
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Access to Abuse.ch SSLBL CSV feed (publicly available)"
+      reference: "README.md:47"
+    - source: settings
+      statement: "Only ABUSESSL_URL and ABUSESSL_INTERVAL; no API key or plan setting"
+      reference: "src/abuse_ssl.py:37-50"
+    - source: code
+      statement: "Unauthenticated requests.get(url)"
+      reference: "src/abuse_ssl.py:109"
+    - source: vendor_page
+      statement: "Feodo Tracker, SSL Blacklist and YARAify are free to use without limitations according to Creative Commons principles (CC0), commercial and non-commercial; no AI training without prior written consent"
+      reference: "https://abuse.ch/terms-of-use/"
+    - source: vendor_page
+      statement: "SSLBL homepage states no license and no deprecation notice"
+      reference: "https://sslbl.abuse.ch/"
+  pricing_url: null
+  terms_url: https://abuse.ch/terms-of-use/
+  rationale: |
+    Manifest, README, code (no credentials) and the abuse.ch terms of use all
+    agree: the SSLBL data is public and CC0. No conflicting evidence.
+
+settings:
+  - name: ABUSESSL_URL
+    default: "none in code; https://sslbl.abuse.ch/blacklist/sslipblacklist.csv in config.yml.sample / docker-compose.yml"
+    purpose: URL of the SSLBL IP blacklist CSV (required)
+    reference: "src/abuse_ssl.py:37-41"
+  - name: ABUSESSL_INTERVAL
+    default: "none in code; 360 (minutes) in config.yml.sample / docker-compose.yml"
+    purpose: Minutes between two downloads (multiplied by 60, src/abuse_ssl.py:49)
+    reference: "src/abuse_ssl.py:42-50"
+  - name: CONNECTOR_NAME
+    default: "none in code; 'Abuse.ch SSL Blacklist' in config.yml.sample"
+    purpose: Name of the author identity (not a call setting)
+    reference: "src/abuse_ssl.py:29-36"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{ABUSESSL_URL}"
+      parameters: []
+      pagination: none
+      purpose: Download the whole SSLBL IP blacklist
+      access_pattern: flat_file
+      called_from: ["src/abuse_ssl.py:72", "src/abuse_ssl.py:109"]
+      response:
+        format: csv
+        description: |
+          Text CSV; lines starting with "#" (header / comments) and empty lines
+          are skipped (src/abuse_ssl.py:118-119). Each remaining line is split on
+          "," and only the second column (data[1], the destination IP) is kept
+          (src/abuse_ssl.py:120-122). Other columns (first seen timestamp, port
+          per the public format) are ignored; the column meaning is not stated
+          in the code. No deduplication of IPs on the client side.
+        schema: |
+          # Firstseen,DstIP,DstPort   (assumed from the public feed, not in the code)
+          2025-01-03 10:00:00,1.2.3.4,443
+        existing_model: null
+      data_types:
+        - type: ipv4-addr
+          condition: null
+          built_at: ["src/abuse_ssl.py:135"]
+        - type: indicator
+          condition: null
+          built_at: ["src/abuse_ssl.py:158"]
+        - type: relationship
+          condition: null
+          built_at: ["src/abuse_ssl.py:185"]
+
+data_types:
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  The manifest declares indicators built from botnet C&C IP addresses; the code
+  builds ipv4-addr observables (src/abuse_ssl.py:135), one indicator per IP
+  with pattern [ipv4-addr:value = '<ip>'] (src/abuse_ssl.py:157-158) and a
+  based-on relationship indicator -> observable (src/abuse_ssl.py:185-192).
+  The relationship is not declared in the manifest (it is in README.md:166).
+  The author identity (src/abuse_ssl.py:32) and the TLP:WHITE marking
+  (src/abuse_ssl.py:137, :166, :192) are left out as generic.
+
+state:
+  stored: "{last_run: <float, POSIX timestamp of the run start>}, e.g. {\"last_run\": 1735900000.0}; only logged, never used to filter"
+  references: ["src/abuse_ssl.py:56", "src/abuse_ssl.py:64-68", "src/abuse_ssl.py:86-90"]
+
+stix_data_provider:
+  cursor:
+    type: "str (sha256 of the last downloaded CSV) or null"
+    rationale: |
+      The feed has no date filter and its lines carry no stable per-record
+      timestamp used by the code; a datetime cursor cannot select new lines on
+      the server. Hashing the payload lets poll_new_ids return nothing when
+      the file is unchanged (which is the case since 2025-01-03). Alternatively
+      the cursor could be the set of IPs already polled, to return only new IPs.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: "IP address (CSV column 2, data[1])"
+    next_cursor: |
+      Hash of the downloaded payload; if it equals the cursor, return no ids,
+      otherwise return every IP (or only the IPs not in the previous set if the
+      cursor is a set of IPs) and the new hash.
+  extract:
+    endpoints: []
+    description: |
+      No per-IP call exists: extract returns the row kept in memory from the
+      download done in poll_new_ids (the IP is the whole native record).
+  native_data_model: |
+    SslblIpEntry(ip: IPv4Address, first_seen: datetime | None, port: int | None)
+    - only ip is used by the current code.
+  contract_gaps:
+    - Bulk CSV re-downloaded in full every run; no per-id endpoint, so extract must read from a cache filled by poll_new_ids.
+    - No server-side change detection used; a payload hash (or HTTP validators, if sent) is needed to skip unchanged files.
+    - The source is frozen since 2025-01-03 and the connector is deprecated; a rewrite may not be worth it.
+
+documentation:
+  urls:
+    - url: https://sslbl.abuse.ch/
+      found_in: "inferred from ABUSESSL_URL host (README.md:73); no documentation link in the connector"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://abuse.ch/terms-of-use/
+      found_in: "vendor site (terms of use), not linked from the connector"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://sslbl.abuse.ch/blacklist/sslipblacklist.csv
+      found_in: "README.md:11, README.md:73, src/config.yml.sample:13, docker-compose.yml:12"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    The connector contains no API documentation link. The vendor's
+    https://sslbl.abuse.ch/blacklist/ page (download page) is the closest to a
+    format description; it was not fetched.
+
+open_questions:
+  - Is the SSLBL IP blacklist CSV still served (frozen content) or removed? The README says it is not updated since 2025-01-03; the SSLBL homepage shows no deprecation notice.
+  - Should this connector be rewritten at all, given it is deprecated and scheduled for deletion?
+  - Column layout of the CSV (first seen, IP, port) is assumed from the public format; the code only reads column 2.
+  - Does the server send ETag / Last-Modified headers usable for change detection?

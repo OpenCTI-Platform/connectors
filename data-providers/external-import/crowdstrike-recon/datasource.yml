@@ -1,0 +1,341 @@
+schema_version: 4
+connector:
+  name: crowdstrike-recon
+  path: external-import/crowdstrike-recon
+  data_source: CrowdStrike Falcon Recon / Exposure Monitoring (Recon API)
+  provider_class: CrowdstrikeReconStixDataProvider
+  summary: >-
+    Imports CrowdStrike Falcon Recon notifications (typosquatting domains,
+    exposed credentials, dark web posts/replies, leaked files) created since
+    the last run as Incidents with Markdown descriptions and related domain,
+    email, user-account, URL and malware objects.
+
+manifest:
+  title: CrowdStrike Falcon Recon
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Brand, Digital Risk & Underground Exposure]
+  solution_categories: [Digital Risk Protection, Threat Intelligence Feed]
+  declared_data_types:
+    - type: incident
+      as_stated: imports these alerts as Incidents
+    - type: domain-name
+      as_stated: associated observables (domains ...)
+    - type: email-addr
+      as_stated: associated observables (... emails ...)
+    - type: url
+      as_stated: associated observables (... URLs ...)
+    - type: user-account
+      as_stated: associated observables (... user accounts ...)
+    - type: malware
+      as_stated: associated observables (... malware)
+    - type: relationship
+      as_stated: and relationships
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/crowdstrike_client/api_client.py:240"
+  refresh: null
+  rationale: |
+    query_notifications (GET /recon/queries/notifications/v1) lists
+    notification ids filtered on the server by FQL
+    `created_date:>'<last_alert_date>'` plus optional topic / item_type /
+    priority, sorted created_date|asc, offset/limit 100, capped at 99 pages
+    per run (src/crowdstrike_client/api_client.py:79-107, 148-224). The ids are
+    then resolved in batches of 100 by get_notifications_detailed
+    (GET /recon/entities/notifications-detailed/v1?ids=...,
+    api_client.py:226-244), a lookup by id. The listing returns ids only, so
+    the pair maps directly onto poll_new_ids + extract.
+
+client:
+  library: crowdstrike-falconpy (Recon service class)
+  library_version: "1.6.7 (src/requirements.txt:3)"
+  wrapper: "src/crowdstrike_client/api_client.py:12"
+  retries: "none in the connector code (falconpy defaults); non-2xx raises RuntimeError (api_client.py:109-146), PAGINATION_LIMIT_EXCEEDED stops the listing early and keeps what was fetched (api_client.py:179-195)"
+  timeouts: none set (falconpy defaults)
+  rate_limiting: none in code; per-run cap of 99 pages x 100 ids (api_client.py:31, 169)
+  proxy: none (falconpy proxy option not set, api_client.py:67-69)
+  ssl_verification: "falconpy default (verify on), not configurable"
+  references:
+    - "src/crowdstrike_client/api_client.py:67-69"
+    - "src/crowdstrike_client/api_client.py:178"
+    - "src/crowdstrike_client/api_client.py:240"
+    - "src/connector/connector.py:56-64"
+
+authentication:
+  mechanism: oauth2_client_credentials
+  details: |
+    falconpy performs the OAuth2 client-credentials flow (POST {api_base_url}/oauth2/token)
+    from client_id / client_secret and refreshes the token. README.md:65 requires
+    an API client with Recon read permission. The client secret is a plain `str`
+    setting, not a SecretStr (settings.py:40).
+  secret_settings: [CROWDSTRIKE_RECON_CLIENT_ID, CROWDSTRIKE_RECON_CLIENT_SECRET]
+  references:
+    - "src/connector/settings.py:38-40"
+    - "src/crowdstrike_client/api_client.py:64-69"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: CrowdStrike Falcon subscription with the Recon / Exposure Monitoring module.
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"; subscription_link null'
+      reference: "__metadata__/connector_manifest.json:14,21"
+    - source: readme
+      statement: '"CrowdStrike Falcon subscription with Recon / Exposure Monitoring module" required; "Subscription Required".'
+      reference: "README.md:64-65,255"
+    - source: settings
+      statement: api_base_url, client_id and client_secret are mandatory (no defaults).
+      reference: "src/connector/settings.py:38-40"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest (Commercial) and the README (Falcon subscription with the
+    Recon module required) agree; the data is only reachable with tenant API
+    credentials. Subscription.
+
+settings:
+  - name: CROWDSTRIKE_RECON_API_BASE_URL
+    default: null
+    purpose: Falcon API base URL of the tenant cloud region (required)
+    reference: "src/connector/settings.py:38"
+  - name: CROWDSTRIKE_RECON_CLIENT_ID
+    default: null
+    purpose: OAuth2 client id
+    reference: "src/connector/settings.py:39"
+  - name: CROWDSTRIKE_RECON_CLIENT_SECRET
+    default: null
+    purpose: OAuth2 client secret (secret)
+    reference: "src/connector/settings.py:40"
+  - name: CROWDSTRIKE_RECON_IMPORT_START_DATE
+    default: P10D
+    purpose: Look-back of the first run (initial created_date filter)
+    reference: "src/connector/settings.py:52-55"
+  - name: CROWDSTRIKE_RECON_FILTER_TOPIC
+    default: ""
+    purpose: "FQL topic:[...] filter"
+    reference: "src/connector/settings.py:56-59"
+  - name: CROWDSTRIKE_RECON_FILTER_TYPE
+    default: ""
+    purpose: "FQL item_type:[...] filter"
+    reference: "src/connector/settings.py:60-63"
+  - name: CROWDSTRIKE_RECON_FILTER_PRIORITY
+    default: ""
+    purpose: "FQL priority:[...] filter"
+    reference: "src/connector/settings.py:64-67"
+  - name: CROWDSTRIKE_RECON_TLP_LEVEL
+    default: amber+strict
+    purpose: Marking of created objects
+    reference: "src/connector/settings.py:41-51"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Scheduler interval
+    reference: "src/connector/settings.py:27-30"
+
+endpoints:
+  count: 3
+  list:
+    - id: 1
+      method: POST
+      url: "{CROWDSTRIKE_RECON_API_BASE_URL}/oauth2/token"
+      parameters: ["client_id", "client_secret"]
+      pagination: none
+      purpose: OAuth2 token request, performed implicitly by falconpy
+      access_pattern: auxiliary
+      called_from: ["src/crowdstrike_client/api_client.py:67-69"]
+      response:
+        format: json
+        description: |
+          Access token handled inside falconpy; not read by the connector.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{CROWDSTRIKE_RECON_API_BASE_URL}/recon/queries/notifications/v1"
+      parameters:
+        - "filter: FQL [topic:[...]+][item_type:[...]+][priority:[...]+]created_date:>'<from_date>'"
+        - "sort: created_date|asc"
+        - "limit: 100"
+        - "offset: 0..9800"
+      pagination: offset_limit
+      purpose: List the ids of the notifications created after the cursor
+      access_pattern: incremental_listing
+      called_from:
+        - "src/crowdstrike_client/api_client.py:169-215"
+        - "src/connector/connector.py:79"
+      response:
+        format: json
+        description: |
+          falconpy dict {status_code, body: {resources: [notification id],
+          meta: {pagination: {total}}, errors: [{message_key}]}}. Stops on an
+          empty or short page, when `total` is reached, at 99 pages, or on a
+          PAGINATION_LIMIT_EXCEEDED error.
+        schema: |
+          {"status_code": 200,
+           "body": {"resources": ["<notification id>", "..."],
+                    "meta": {"pagination": {"offset": 0, "limit": 100, "total": 250}}}}
+        existing_model: null
+      data_types: []
+    - id: 3
+      method: GET
+      url: "{CROWDSTRIKE_RECON_API_BASE_URL}/recon/entities/notifications-detailed/v1"
+      parameters: ["ids: up to 100 notification ids per request"]
+      pagination: none
+      purpose: Fetch the full details of the listed notifications, in batches of 100
+      access_pattern: lookup_by_id
+      called_from:
+        - "src/crowdstrike_client/api_client.py:226-244"
+        - "src/connector/connector.py:87"
+      response:
+        format: json
+        description: |
+          body.resources: one object per notification with `notification`
+          {id, created_date, updated_date, rule_name, rule_topic,
+          rule_priority, item_type, item_date, highlights[], typosquatting
+          {unicode_format, punycode_format, whois {date_created, date_updated,
+          date_expires, name_servers, registrant.name, registrar.name}},
+          breach_summary {name, description, exposure_date, confidence_level,
+          credentials_domains, event_date, credential_statuses, files[{name,
+          size, complete_data_set, download_urls}]}}, `breach_details`
+          {items[{email, login_id, credentials_url, credentials_domain,
+          malware_family}]} and, for post/reply/file, `details` {created_date,
+          updated_date, site, url, author, language, category, title, content}.
+          Only item_type typosquatting_domain, exposed_data, reply, post and
+          file are converted; others are skipped (converter_to_stix.py:424-434).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: incident
+          condition: created_date present and parseable, supported item_type
+          built_at: ["src/connector/converter_to_stix.py:440-455"]
+        - type: domain-name
+          condition: typosquatting_domain (unicode / punycode) or exposed_data item with credentials_domain
+          built_at: ["src/connector/converter_to_stix.py:336-345", "src/connector/converter_to_stix.py:401-411"]
+        - type: email-addr
+          condition: exposed_data item with email
+          built_at: ["src/connector/converter_to_stix.py:366-376"]
+        - type: user-account
+          condition: exposed_data item with login_id
+          built_at: ["src/connector/converter_to_stix.py:377-387"]
+        - type: url
+          condition: exposed_data item with credentials_url
+          built_at: ["src/connector/converter_to_stix.py:389-399"]
+        - type: malware
+          condition: exposed_data item with malware_family other than "unknown"
+          built_at: ["src/connector/converter_to_stix.py:353-365"]
+        - type: relationship
+          condition: related-to from the incident to each object above
+          built_at: ["src/connector/converter_to_stix.py:457-468"]
+
+data_types:
+  - type: incident
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: email-addr
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: url
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: user-account
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: malware
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: relationship
+    declared: true
+    produced: true
+    endpoints: [3]
+data_types_notes: |
+  The manifest and the code agree. The manifest calls malware an "observable";
+  it is a Malware SDO (is_family=true). The "detailed Markdown reports
+  attached to each Incident" are the Incident description, not a report or
+  file object (README.md:54, converter_to_stix.py:443). The CrowdStrike
+  author identity and the TLP marking are appended to every bundle
+  (connector.py:116-118). Notification types other than the five supported
+  ones produce nothing.
+
+state:
+  stored: |
+    {"last_alert_date": "<created_date string of the most recent notification processed>",
+     "last_run": "YYYY-MM-DDTHH:MM:SSZ"}; last_alert_date only moves when at
+    least one detail with a parseable created_date was fetched.
+  references:
+    - "src/connector/connector.py:140-155"
+    - "src/connector/connector.py:195-203"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The server filter is created_date:>'<cursor>' (api_client.py:105) and
+      the connector already stores the max created_date seen
+      (connector.py:89-107, 200-201). Because the filter is strict and the
+      per-run cap can cut a run in the middle of notifications sharing the
+      same created_date, the cursor should become {created_date, ids already
+      seen at that date} (or use >= and dedupe) to be lossless.
+  poll_new_ids:
+    endpoints: [2]
+    id_field: notification id (body.resources[] of the query endpoint)
+    next_cursor: |
+      Max notification.created_date of the details fetched (needs the details,
+      since the query endpoint returns ids only); with the sort
+      created_date|asc, the created_date of the last id polled.
+  extract:
+    endpoints: [3]
+    description: |
+      GET /recon/entities/notifications-detailed/v1 with ids=[id]; the API
+      accepts up to 100 ids per call, which the current code uses for
+      batching (api_client.py:14-16, 238-243).
+  native_data_model: |
+    ReconNotificationDetail (Pydantic): notification {id, created_date,
+    updated_date, rule_name, rule_topic, rule_priority, item_type, item_date,
+    highlights, typosquatting {...whois}, breach_summary {... files[]}},
+    breach_details {items[]}, details {post/reply/file fields}.
+  contract_gaps:
+    - poll_new_ids returns ids only, but the next cursor (created_date) is only known from the details; the provider must either fetch details in poll_new_ids or trust the asc sort and keep the created_date from extract.
+    - extract per id loses the native batching of up to 100 ids per detail call (one call per notification instead of one per 100).
+    - The per-run cap of 9900 ids (offset+limit ceiling) must be honoured by poll_new_ids; with the strict created_date filter, notifications sharing the boundary created_date can be skipped.
+    - Only created_date is tracked; updates of an existing notification (updated_date) are never re-imported.
+
+documentation:
+  urls:
+    - url: https://pypi.org/project/pycti/
+      found_in: "README.md:62"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No CrowdStrike Recon API documentation URL is given in the connector; the
+    official API docs are behind the Falcon console login. The endpoint
+    paths above are those of the falconpy Recon operations QueryNotificationsV1
+    and GetNotificationsDetailedV1, inferred from the falconpy method names
+    (api_client.py:178, 240).
+
+open_questions:
+  - "Bug: create_incident is not wrapped in a try/except (connector.py:109-113). A malformed notification (e.g. typosquatting.whois or whois.registrant null, converter_to_stix.py:198-212, or a non-numeric breach file size, converter_to_stix.py:119) raises, the whole run fails before set_state, and every following run fails on the same notification."
+  - "Bug risk: the strict created_date:> filter (api_client.py:105) combined with the 9900-id cap can skip notifications sharing the boundary created_date."
+  - What is the real offset+limit ceiling of query_notifications (assumed 10000, api_client.py:18-31)? Is there an `after` token alternative?
+  - Should updated notifications (updated_date) be re-imported?
+  - Is the order of get_notifications_detailed results guaranteed (the code does not rely on it, connector.py:93-107)?
+  - Which API rate limits apply to the Recon endpoints?
+  - Exact HTTP paths of the falconpy operations should be confirmed against the CrowdStrike API reference.

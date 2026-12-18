@@ -1,0 +1,81 @@
+schema_version: 1
+connector:
+  name: abuseipdb-ipblacklist
+  path: external-import/abuseipdb-ipblacklist
+  data_source: AbuseIPDB Blacklist API v2
+datasource_hint: data-providers/external-import/abuseipdb-ipblacklist/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: blacklist
+    main_artefact: ipv4-addr
+    stream_signal: "Single feed: one GET to the blacklist endpoint, src/external_import_connector/client_api.py:39"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{ABUSEIPDB_API_URL}"
+        role: file_download
+        ref: "src/external_import_connector/client_api.py:39"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "Entries carry abuseConfidenceScore and lastReportedAt, which change as reports arrive or decay (datasource.yml response schema, client_api.py:67-80)"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The whole current blacklist is downloaded each run in one call
+        (client_api.py:39, connector.py:77). Parameters are content filters only
+        (confidenceMinimum, limit, ipVersion, countries; connector.py:62-76).
+        The stored last_run is only logged and not sent to the source.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://docs.abuseipdb.com/ (CHECK endpoint /api/v2/check, per IP; as noted in datasource.yml, not re-read)"
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        Documentation could not be fetched in this run; grading relies on
+        datasource.yml, which reports a per-IP CHECK endpoint and no since
+        filter on the blacklist. Blacklist exposes only meta.generatedAt.
+    gap: |
+      Calling /api/v2/check per IP would reach level 1, but the daily quota
+      (1,000 checks on free plan) makes it impractical for the blacklist.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: "10,000 (free), 100,000 (Basic), 500,000 (Premium) IPs; 5 blacklist requests/day on free plan (https://www.abuseipdb.com/pricing, per datasource.yml)"
+      max_lookback: none
+
+documentation:
+  - url: https://docs.abuseipdb.com/
+    found_in: "datasource.yml (not in the connector)"
+    reachable: not_checked
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: [blacklist]
+
+open_questions:
+  - "Documentation fetch failed in this run: confirm that /api/v2/check exists and that the blacklist has no since filter."
+  - "Does meta.generatedAt or the plaintext X-Generated-At header allow cheap change detection?"
+  - "Is the check endpoint's quota sufficient for any per-IP use?"

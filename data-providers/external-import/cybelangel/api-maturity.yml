@@ -1,0 +1,102 @@
+schema_version: 1
+connector:
+  name: cybelangel
+  path: external-import/cybelangel
+  data_source: CybelAngel platform API (threat-intelligence claimed attacks)
+datasource_hint: data-providers/external-import/cybelangel/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: claimed-attack
+    main_artefact: campaign
+    stream_signal: "single listing of claimed attacks, one pipeline, src/connector/connector.py:284-294"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{CYBELANGEL_API_URL}/api/v1/threat-intelligence/claimed-attacks"
+        role: listing
+        ref: "src/connector/connector.py:284-294"
+    enrich_endpoints:
+      - method: POST
+        url: "{CYBELANGEL_AUTH_URL}"
+        purpose: OAuth2 client-credentials token
+        ref: "src/connector/connector.py:70-119"
+    record_mutability: unknown
+    mutability_evidence:
+      - "Only claimed_at is read (connector.py:388-489); no update or version field is known and the docs could not be read."
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "src/connector/connector.py:226-294"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The listing is filtered by start_date / end_date and sorted by claimed_at
+        (connector.py:226-294). The date it applies to is not documented (most
+        likely claimed_at, a creation-like date) and mutability is unknown, so the
+        filter is treated as created on possibly mutable records: not complete.
+        No lookup by id is called. Level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "src/connector/connector.py:226-294"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        The API documentation root answered 404 and the authentication page is
+        rendered by JavaScript (checked in the datasource analysis); the
+        claimed-attacks route, its filters and any id route could not be
+        confirmed. Available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "50 per page (limit=50, src/connector/connector.py:279), offset paging with skip"
+      max_lookback: unknown
+
+documentation:
+  - url: https://developers.cybelangel.com/docs/cybelangel-platform-api
+    found_in: "README.md:76"
+    reachable: false
+    access: unknown
+    is_api_documentation: true
+  - url: https://developers.cybelangel.com/docs/cybelangel-platform-api/b6b6c2d4906e9-authentication
+    found_in: "README.md:16"
+    reachable: true
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - "Are start_date / end_date applied to claimed_at or to an ingestion/update date, and are claims ever modified after publication?"
+  - "Does the API offer GET .../claimed-attacks/{id} or an ids-only listing?"
+  - "Offset paging (limit/skip) over a list sorted by claimed_at desc can shift pages while claims are published."

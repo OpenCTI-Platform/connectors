@@ -1,0 +1,271 @@
+schema_version: 4
+connector:
+  name: trukno
+  path: external-import/trukno
+  data_source: TruKno breach intelligence API (api.trukno.com/v2)
+  provider_class: TruknoStixDataProvider
+  summary: >-
+    Lists TruKno breaches published in daily windows, fetches the detail of each
+    breach and imports it as a report referencing the attack patterns (relatedTTPs)
+    and malware (relatedMalware) linked to the breach.
+
+manifest:
+  title: TruKno
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: report
+      as_stated: imports them into OpenCTI as reports / Import TruKno breach reports
+    - type: attack-pattern
+      as_stated: with linked attack patterns
+    - type: malware
+      as_stated: and malware
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/trukno_connector/client.py:115"
+  refresh: null
+  rationale: |
+    GET /breaches/list is filtered on the server by start_date / end_date (one-day
+    windows) and paged with page / limit (src/trukno_connector/client.py:60-98). It
+    returns only summaries whose _id and date are kept (client.py:82-91), then
+    GET /breaches/{id} returns the full breach (client.py:114-115, called from
+    src/trukno_connector/runtime.py:116). The listing + detail pair maps directly to
+    poll_new_ids + extract.
+
+client:
+  library: requests
+  library_version: "~=2.33.0 (src/requirements.txt:3)"
+  wrapper: "src/trukno_connector/client.py:8"
+  retries: "up to 3 attempts on HTTP 429 only, exponential sleep 1s then 2s (client.py:32-49); other errors raise via raise_for_status (client.py:47)"
+  timeouts: "60 s per request (client.py:37)"
+  rate_limiting: "no proactive throttling; only the 429 back-off (client.py:39-49)"
+  proxy: "none in code (requests.Session default, honours HTTP(S)_PROXY env vars)"
+  ssl_verification: "default requests verification, not configurable"
+  references:
+    - "src/trukno_connector/client.py:33"
+    - "src/trukno_connector/client.py:66"
+    - "src/trukno_connector/client.py:115"
+
+authentication:
+  mechanism: bearer
+  details: |
+    Header "Authorization: Bearer <TRUKNO_API_KEY>"; a value already prefixed with
+    "Bearer " is sent unchanged (client.py:15-24). Also sends Accept: application/json.
+  secret_settings: [TRUKNO_API_KEY]
+  references:
+    - "src/trukno_connector/client.py:15"
+    - "src/trukno_connector/settings.py:47"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: TruKno commercial subscription (subscription_link https://trukno.com); plan names not stated
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link "https://trukno.com"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: A valid TruKno API key is required; nothing on pricing or free tier
+      reference: "README.md:32"
+    - source: settings
+      statement: TRUKNO_API_KEY is mandatory (no default)
+      reference: "src/trukno_connector/settings.py:47"
+    - source: vendor_page
+      statement: https://trukno.com redirects to https://www.trukno.ai/ ("TruKno UAD - Unified Adversary Defense"); the fetched page shows no pricing, free tier or terms
+      reference: https://www.trukno.ai/
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest declares the source Commercial with a subscription link, and the
+    API requires a personal API key. No free or community tier is mentioned anywhere.
+    Confidence is medium because the vendor page gives no pricing detail.
+
+settings:
+  - name: TRUKNO_API_BASE_URL
+    default: https://api.trukno.com/v2
+    purpose: Base URL of the TruKno API
+    reference: "src/trukno_connector/settings.py:43"
+  - name: TRUKNO_API_KEY
+    default: null
+    purpose: API key sent as Bearer token (secret, required)
+    reference: "src/trukno_connector/settings.py:47"
+  - name: TRUKNO_INITIAL_LOOKBACK
+    default: P30D
+    purpose: Look-back period of the first run (initial last_seen_updated_at = now - lookback)
+    reference: "src/trukno_connector/settings.py:48"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between two runs
+    reference: "src/trukno_connector/settings.py:35"
+  - name: TRUKNO_INTERVAL_MINUTES
+    default: null
+    purpose: Deprecated, converted to CONNECTOR_DURATION_PERIOD
+    reference: "src/trukno_connector/settings.py:53"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: GET
+      url: "{TRUKNO_API_BASE_URL}/breaches/list"
+      parameters:
+        - "limit=100"
+        - "page=<n>"
+        - "sortBy=updatedate"
+        - "start_date=<YYYY-MM-DD> (one day window)"
+        - "end_date=<YYYY-MM-DD + 1 day>"
+        - "hasTTPs=true | false (both partitions queried for each day)"
+      pagination: page_number
+      purpose: |
+        List breaches published in each day from scan_after() to today, for both
+        hasTTPs partitions, keep those whose `date` is newer than the checkpoint,
+        dedupe by _id and sort by date.
+      access_pattern: incremental_listing
+      called_from:
+        - "src/trukno_connector/client.py:66"
+        - "src/trukno_connector/runtime.py:90"
+      response:
+        format: json
+        description: |
+          Object with `results` (list of breach summaries: _id, title, description,
+          date) and `metadata` (page, totalCount, totalPages, limit, start_date,
+          end_date). The connector reads only results[]._id, results[].date and
+          metadata.totalPages (client.py:82-95). With hasTTPs=false an empty result
+          may come back as HTTP 400 with body [] and is treated as "no data"
+          (client.py:40-46, 76).
+        schema: |
+          {
+            "results": [{"_id": "b1", "title": "...", "description": "...", "date": "2026-04-20T10:00:00Z"}],
+            "metadata": {"page": 1, "totalCount": 2, "totalPages": 1, "limit": 100,
+                         "start_date": "...", "end_date": "..."}
+          }
+        existing_model: "src/trukno_connector/models.py:5"
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{TRUKNO_API_BASE_URL}/breaches/{breach_id}"
+      parameters: []
+      pagination: none
+      purpose: Fetch the full detail of one breach
+      access_pattern: lookup_by_id
+      called_from:
+        - "src/trukno_connector/client.py:115"
+        - "src/trukno_connector/runtime.py:116"
+      response:
+        format: json
+        description: |
+          One breach object: _id, title, date, description, relatedTTPs[] (_id, name),
+          relatedMalware[] (_id, name). All are read by transform_breach_to_bundle
+          (src/trukno_connector/transform.py:20-79).
+        schema: |
+          {"_id": "b1", "title": "Example breach", "date": "2026-04-20T12:00:00Z",
+           "description": "Summary",
+           "relatedTTPs": [{"_id": "...", "name": "..."}],
+           "relatedMalware": [{"_id": "...", "name": "..."}]}
+        existing_model: null
+      data_types:
+        - type: report
+          condition: only when the breach has at least one relatedTTPs or relatedMalware entry
+          built_at: ["src/trukno_connector/transform.py:60"]
+        - type: attack-pattern
+          condition: one per relatedTTPs entry
+          built_at: ["src/trukno_connector/transform.py:27"]
+        - type: malware
+          condition: one per relatedMalware entry
+          built_at: ["src/trukno_connector/transform.py:41"]
+
+data_types:
+  - type: report
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: attack-pattern
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: malware
+    declared: true
+    produced: true
+    endpoints: [2]
+data_types_notes: |
+  Declared and produced types match. No relationship objects: attack patterns and
+  malware are only linked through report.object_refs (transform.py:70). The bundle
+  carries no author identity, no created_by_ref and no marking definition
+  (transform.py:74-78). STIX ids are uuid5 of the TruKno _id in a custom namespace
+  (transform.py:5, 16-17), not pycti generate_id; attack patterns carry no MITRE
+  external_id and have a fixed 1970 created/modified (transform.py:13).
+
+state:
+  stored: |
+    {"last_seen_updated_at": "<ISO UTC, latest breach `date` of a fully processed batch>",
+     "last_successful_scan_at": "<ISO UTC, start time of the last successful scan>"}
+    Example: {"last_seen_updated_at": "2026-04-20T10:00:00Z", "last_successful_scan_at": "2026-04-21T08:00:00Z"}
+  references:
+    - "src/trukno_connector/runtime.py:25"
+    - "src/trukno_connector/runtime.py:77"
+    - "src/trukno_connector/state.py:5"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The listing is filtered by publication date only (no update timestamp exists in
+      the v2 schema, README.md:122-128). The cursor is the latest publication `date`
+      seen; the scan window starts one day before the last successful scan
+      (state.py:15-21), which needs the scan time too. A small model
+      {last_seen_published_at, last_scan_at} (both datetimes) reproduces today's
+      behaviour exactly; a single datetime with a fixed one-day overlap is enough.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: _id
+    next_cursor: |
+      max(`date`) of the returned summaries (or the previous cursor when nothing is
+      new), plus the scan start time for the one-day overlap of the next scan.
+  extract:
+    endpoints: [2]
+    description: |
+      GET {TRUKNO_API_BASE_URL}/breaches/{id} returns the full breach with its
+      relatedTTPs and relatedMalware.
+  native_data_model: |
+    TruknoBreach(_id: str, title: str, date: datetime, description: str | None,
+                 related_ttps: list[TruknoRef], related_malware: list[TruknoRef]),
+    TruknoRef(_id: str, name: str). For polling, BreachSummary(id, updated_at)
+    (models.py:5) already exists.
+  contract_gaps:
+    - "The listing iterates one request per day and per hasTTPs partition (client.py:60-99): a 30-day first run costs at least 62 list calls; poll_new_ids must keep this loop."
+    - No update timestamp in the API, so changes to an already imported breach are never detected (README.md:122-128).
+    - "Breaches with no relatedTTPs/relatedMalware produce an empty bundle and are skipped, but the cursor still advances past them (runtime.py:118-123)."
+    - The checkpoint advances only after the whole batch succeeds (runtime.py:124-131); with per-id extract the generic connector decides when the cursor is committed.
+
+documentation:
+  urls:
+    - url: https://trukno.com
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://api.trukno.com/v2
+      found_in: "src/trukno_connector/settings.py:45"
+      reachable: not_checked
+      access: login
+      is_api_documentation: false
+  notes: |
+    No public API documentation link in the connector. https://trukno.com redirects
+    to https://www.trukno.ai/ (vendor home page, no API documentation).
+
+open_questions:
+  - Is there an update timestamp or change feed in the TruKno API to detect modified breaches? The list is sorted by "updatedate" (client.py:71) but the connector filters on `date`.
+  - Why does /breaches/list return HTTP 400 with [] for an empty hasTTPs=false partition (client.py:40-46), and is the same not possible for hasTTPs=true?
+  - Pricing / plans of the TruKno API, and terms of use of the breach data (redistribution in OpenCTI).
+  - Is end_date inclusive? Day windows use end_date = next day (client.py:62, 73), so boundaries may overlap (dedup by _id handles it).
+  - Should the bundle carry an author identity and a TLP marking (none today, transform.py:74-78)?

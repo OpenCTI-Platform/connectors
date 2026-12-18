@@ -1,0 +1,101 @@
+schema_version: 1
+connector:
+  name: disarm-framework
+  path: external-import/disarm-framework
+  data_source: DISARM Foundation - DISARM frameworks (GitHub, DISARM.json STIX bundle)
+datasource_hint: data-providers/external-import/disarm-framework/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: disarm-bundle
+    main_artefact: bundle
+    stream_signal: "single feed: one URL setting DISARM_FRAMEWORK_URL, one download per run, src/connector/connector.py:88-96"
+    enabled_by: DISARM_FRAMEWORK_URL
+    extract_endpoints:
+      - method: GET
+        url: "{DISARM_FRAMEWORK_URL}"
+        role: file_download
+        ref: "src/connector/connector.py:92 (urlopen at src/connector/connector.py:38)"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "the default URL points to the `main` branch of a git repository, under generated_files/ (src/connector/settings.py:58): the same file is regenerated in place when the framework is revised"
+      - "the GitHub commits API exposes the revision history of any repository file (https://docs.github.com/en/rest/commits/commits#list-commits)"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The whole DISARM STIX bundle is downloaded with a plain GET at every
+        run (src/connector/connector.py:38, src/connector/connector.py:92) and
+        sent in full (src/connector/connector.py:96). The state only stores
+        last_run (src/connector/connector.py:101), used for logging only
+        (src/connector/connector.py:68-75): no filter, no lookup by id of an
+        element. Level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: medium
+      rationale: |
+        The source is a static file in a public GitHub repository, with no
+        API of its own (https://github.com/DISARMFoundation/DISARMframeworks).
+        The objects inside the bundle cannot be fetched or listed one by one.
+        The GitHub commits API can list the commits touching the file after a
+        date (`path` and `since` parameters,
+        https://docs.github.com/en/rest/commits/commits#list-commits), which
+        tells whether the file changed, but it still returns the whole
+        dataset: it is change detection on a flat file, not a per-element
+        listing. Level 0.
+    gap: |
+      No level gain available. Change detection is available but unused:
+      query the GitHub commits API with path=generated_files/DISARM_STIX/DISARM.json
+      and since=<last run> (or keep the commit sha / ETag in the state) and
+      skip the download when nothing changed; today the bundle is re-downloaded
+      and re-sent every run (src/connector/connector.py:38, src/connector/connector.py:101).
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection:
+        available: version
+        used: none
+      result_cap: none
+      max_lookback: none
+
+documentation:
+  - url: https://www.disarm.foundation/
+    found_in: "README.md:30"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://github.com/DISARMFoundation/DISARMframeworks
+    found_in: "README.md:184"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: https://docs.github.com/en/rest/commits/commits#list-commits
+    found_in: "not referenced by the connector; GitHub REST API documentation for the hosting repository"
+    reachable: true
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Does raw.githubusercontent.com send an ETag for DISARM.json and honour If-None-Match? Not checked (data endpoint), so change_detection.available relies on the GitHub commits API (version = commit sha) only.
+  - Do the STIX objects in DISARM.json carry a reliable `modified` date bumped on each revision? The connector never reads it.
+  - Is DISARM.json regenerated in place on main for every framework release, or are versioned copies kept (tags/releases) that could serve as per-version lookups?

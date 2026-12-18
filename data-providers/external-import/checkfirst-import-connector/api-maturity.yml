@@ -1,0 +1,87 @@
+schema_version: 1
+connector:
+  name: checkfirst-import-connector
+  path: external-import/checkfirst-import-connector
+  data_source: CheckFirst FIMI articles API (Pravda Network)
+datasource_hint: data-providers/external-import/checkfirst-import-connector/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: article
+    main_artefact: media-content
+    stream_signal: "single listing of /v1/articles, one cursor last_cursor in state, src/checkfirst_client/api_client.py:121"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{CHECKFIRST_API_URL}{CHECKFIRST_API_ENDPOINT}"
+        role: listing
+        ref: "src/checkfirst_client/api_client.py:121"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence:
+      - "No documentation; payload has published_date and scraped_date but no updated/version field (datasource.yml, src/checkfirst_client/api_models.py:23)"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: created
+          ref: "src/checkfirst_client/api_client.py:107-113"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The listing is filtered by since (published date, a creation date) and
+        paged by after=_id, an exclusive keyset cursor (src/checkfirst_client/api_client.py:107-113).
+        Nothing shows that _id moves when an article is updated; the README
+        only assumes new inserts get higher _ids (README.md:135). Mutability is
+        unknown, so the filter is graded as created and not complete. No
+        lookup by id is called. Level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: created
+          ref: "src/checkfirst_client/api_client.py:107-113"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public API documentation was found (the API URL is private, no
+        default). Available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: marker
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: unknown
+      max_lookback: "none in code; CHECKFIRST_SINCE default P1Y is a user setting, src/connector/settings.py:54"
+
+documentation: []
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - "Is there public CheckFirst API documentation, and does it offer GET /v1/articles/{_id} or a filter on update date?"
+  - "Do articles change after publication, and does _id move when they do?"
+  - "Is _id monotonic with insertion time (README.md:135)?"

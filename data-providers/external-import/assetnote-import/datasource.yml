@@ -1,0 +1,292 @@
+schema_version: 4
+connector:
+  name: assetnote-import
+  path: external-import/assetnote-import
+  data_source: Assetnote Attack Surface Management platform (GraphQL API v2)
+  provider_class: AssetnoteImportStixDataProvider
+  summary: >-
+    Imports the verified assets (as Infrastructure) and the exposures (as Case-Incident
+    "Incident Response" containers grouping Infrastructure, Vulnerability, Course of Action,
+    optional Software, relationships and one Note per interaction) updated since the last run,
+    through the Assetnote GraphQL API.
+
+manifest:
+  title: Assetnote External Import Connector
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Infrastructure & Attack Surface Visibility, Vulnerability & Exploit Awareness]
+  solution_categories: [Attack Surface Management, Vulnerability & Exposure Management]
+  declared_data_types:
+    - type: infrastructure
+      as_stated: AssetNote Assets / discovered assets
+    - type: case-incident
+      as_stated: AssetNote Exposures / exposures
+    - type: vulnerability
+      as_stated: exposures (interpreted; the manifest only says "exposures", the README says Vulnerability)
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    Both queries go to the same GraphQL route (src/assetnote_import_client/api_client.py:29-32) with a
+    server-side filter `lastUpdated GT $since` (api_client.py:42, api_client.py:109), sorted by id
+    ascending (api_client.py:41, api_client.py:106) and paged with `count: 25` / `page`
+    (api_client.py:43-44, api_client.py:111-112). They return full records (the exposure query
+    embeds its asset, signature, known exploitation and up to 20 interactions, api_client.py:47-94).
+    The connector pages until a page shorter than PAGE_SIZE (src/connector/connector.py:185-187).
+    No query fetching a single asset or exposure by id exists in the code; GraphQL could probably
+    filter on `id`, but this is not visible in the code.
+
+client:
+  library: connectors-sdk BaseClientApi (requests)
+  library_version: "connectors-sdk @ git master (src/requirements.txt:5); requests version not pinned"
+  wrapper: "src/assetnote_import_client/api_client.py:10"
+  retries: "3 retries with exponential backoff (backoff_factor 1.0) on 408/429/5xx, honouring Retry-After (src/assetnote_import_client/api_client.py:17; connectors-sdk base_client_api.py:114-120)"
+  timeouts: "60 s default of BaseClientApi, not overridden (connectors-sdk base_client_api.py:75, base_client_api.py:301)"
+  rate_limiting: "proactive 100 requests/minute, sleeping instead of raising when exceeded (src/assetnote_import_client/api_client.py:18-19)"
+  proxy: none (only the requests environment variables, nothing in code)
+  ssl_verification: "always verified, BaseClientApi default ssl_verify=True not exposed as a setting (connectors-sdk base_client_api.py:76)"
+  references:
+    - "src/assetnote_import_client/api_client.py:15-20"
+    - "src/assetnote_import_client/api_client.py:29"
+    - "src/connector/connector.py:15-18"
+
+authentication:
+  mechanism: api_key_header
+  details: "Header X-ASSETNOTE-API-KEY set once on the session (src/assetnote_import_client/api_client.py:22-24)"
+  secret_settings: [ASSETNOTE_IMPORT_API_KEY]
+  references:
+    - "src/assetnote_import_client/api_client.py:24"
+    - "src/connector/settings.py:39"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: Assetnote Attack Surface Management platform (commercial product); plan name not stated
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:15"
+    - source: readme
+      statement: Ingests assets and exposures from "the Assetnote platform"; an Assetnote API key is mandatory. No pricing or terms mentioned.
+      reference: "README.md:3, README.md:74"
+    - source: settings
+      statement: ASSETNOTE_IMPORT_API_KEY and ASSETNOTE_IMPORT_API_BASE_URL are mandatory (no default), the base URL being the customer's own Assetnote platform
+      reference: "src/connector/settings.py:38-39"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest declares the license as Commercial and the data is the customer's own attack
+    surface inventory in the Assetnote SaaS platform, reachable only with a platform API key.
+    No free tier is mentioned anywhere. No vendor page is linked from the connector, so the
+    confidence is medium.
+
+settings:
+  - name: ASSETNOTE_IMPORT_API_BASE_URL
+    default: null (mandatory)
+    purpose: Base URL of the Assetnote platform; also used to build the external reference link to the exposure
+    reference: "src/connector/settings.py:38"
+  - name: ASSETNOTE_IMPORT_API_KEY
+    default: null (mandatory, secret)
+    purpose: API key sent in the X-ASSETNOTE-API-KEY header
+    reference: "src/connector/settings.py:39"
+  - name: ASSETNOTE_IMPORT_FIRST_RUN_RETRIEVAL_DATETIME
+    default: "1970-01-01T00:00:00Z"
+    purpose: Value of $since on the first run (no state yet)
+    reference: "src/connector/settings.py:62-65"
+  - name: ASSETNOTE_IMPORT_TLP_LEVEL
+    default: clear
+    purpose: TLP marking of the produced objects (no effect on the calls)
+    reference: "src/connector/settings.py:41-44"
+  - name: ASSETNOTE_IMPORT_UNRESOLVED_STATUS_NAME / _TRIAGED_ / _RESOLVED_ / _IGNORED_STATUS_NAME
+    default: null
+    purpose: OpenCTI Case-Incident workflow status templates mapped from the exposure triageState (resolved against OpenCTI, not the source)
+    reference: "src/connector/settings.py:46-61"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between two runs
+    reference: "src/connector/settings.py:27-30"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: POST
+      url: "{ASSETNOTE_IMPORT_API_BASE_URL}/api/v2/graphql (query Assets)"
+      parameters:
+        - "query: Assets GraphQL query, sort id ASC, filters verifiedStatus EQ true and lastUpdated GT $since, count 25"
+        - "variables.page: page number starting at 1"
+        - "variables.since: ISO 8601 timestamp (state last_run or first_run_retrieval_datetime)"
+      pagination: page_number
+      purpose: List the verified assets updated since the last run
+      access_pattern: incremental_listing
+      called_from:
+        - "src/assetnote_import_client/api_client.py:102-129"
+        - "src/connector/connector.py:98-103"
+      response:
+        format: json
+        description: |
+          GraphQL response; the connector raises when `errors` is set (api_client.py:33-34) and reads
+          data.assets.edges[].node (api_client.py:35). Fields read per asset: id, host, assetType,
+          created, onlineLastUpdated, platformUrl (converter_to_stix.py:38-62).
+        schema: |
+          {"data": {"assets": {"edges": [{"node": {
+            "id": "str", "host": "str", "assetType": "str", "created": "ISO8601",
+            "onlineLastUpdated": "ISO8601|null", "platformUrl": "str|null"}}]}}}
+        existing_model: null
+      data_types:
+        - type: infrastructure
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:43-62"]
+    - id: 2
+      method: POST
+      url: "{ASSETNOTE_IMPORT_API_BASE_URL}/api/v2/graphql (query Exposures)"
+      parameters:
+        - "query: Exposures GraphQL query, sort id ASC, filter lastUpdated GT $since, count 25, nested exposureData(count: 20, page: 1)"
+        - "variables.page: page number starting at 1"
+        - "variables.since: ISO 8601 timestamp"
+      pagination: page_number
+      purpose: List the exposures updated since the last run, with their asset, signature, known exploitation and interactions
+      access_pattern: incremental_listing
+      called_from:
+        - "src/assetnote_import_client/api_client.py:37-100"
+        - "src/connector/connector.py:104-109"
+      response:
+        format: json
+        description: |
+          data.exposures.edges[].node with: id, exposureType, created, triageState, severityString,
+          signature {name, cve, signatureClass, description, recommendations},
+          asset {id, assetType, host, platformUrl, onlineLastUpdated},
+          knownExploitation {product, vendorProject},
+          exposureData.edges[].node (HTTPExposureData {created, request, response} or
+          TPPEExposureData {created, repository, repositoryOwner, commitHash, patch}).
+          All of these are read by converter_to_stix.py:64-257.
+        schema: |
+          {"data": {"exposures": {"edges": [{"node": {
+            "id": "str", "exposureType": "str", "created": "ISO8601", "triageState": "UNRESOLVED|TRIAGED|RESOLVED|IGNORED",
+            "severityString": "str",
+            "signature": {"name": "str", "cve": "str|null", "signatureClass": "str|null", "description": "str", "recommendations": "str"},
+            "asset": {"id": "str", "assetType": "str", "host": "str", "platformUrl": "str", "onlineLastUpdated": "ISO8601|null"},
+            "knownExploitation": {"product": "str", "vendorProject": "str"} ,
+            "exposureData": {"edges": [{"node": {"created": "ISO8601", "...": "..."}}]}}}]}}}
+        existing_model: null
+      data_types:
+        - type: infrastructure
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:66-70", "src/connector/converter_to_stix.py:43-62"]
+        - type: vulnerability
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:110-120"]
+        - type: course-of-action
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:181-190"]
+        - type: software
+          condition: knownExploitation.product is set
+          built_at: ["src/connector/converter_to_stix.py:122-133"]
+        - type: relationship
+          condition: "has (infrastructure->vulnerability), mitigates (course-of-action->vulnerability) always; hosts (infrastructure->software) and has (software->vulnerability) when software exists"
+          built_at: ["src/connector/converter_to_stix.py:73-88", "src/connector/converter_to_stix.py:135-144"]
+        - type: case-incident
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:192-223"]
+        - type: note
+          condition: one per exposureData interaction
+          built_at: ["src/connector/converter_to_stix.py:146-179"]
+
+data_types:
+  - type: infrastructure
+    declared: true
+    produced: true
+    endpoints: [1, 2]
+  - type: case-incident
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: vulnerability
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: course-of-action
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: software
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: note
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2]
+data_types_notes: |
+  The manifest only speaks of "assets and exposures"; the README (README.md:6-7) details the
+  mapping. Course of Action, Software, Note and the relationships are built but not named in the
+  manifest (they are listed in the README). The Case-Incident is a pycti custom object
+  (CustomObjectCaseIncident, type case-incident), not a connectors-sdk model
+  (converter_to_stix.py:200-201). Its workflow status comes from the OpenCTI platform
+  (connector.py:53), not from the source. An exposure rebuilds the Infrastructure of its asset with
+  `created` overwritten by the exposure creation date (converter_to_stix.py:66-67), so the same
+  asset can be sent with different `created` values by endpoints 1 and 2.
+
+state:
+  stored: 'last_run: "%Y-%m-%dT%H:%M:%SZ" string, the run start time, e.g. {"last_run": "2026-12-03T10:00:00Z"}; written only when both listings complete without any conversion failure'
+  references:
+    - "src/connector/connector.py:83-95"
+    - "src/connector/connector.py:111-117"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      Both listings are filtered server-side on lastUpdated > since; the connector already stores
+      the run start time. A single datetime cursor (run start time) applied to both queries keeps
+      the current behavior.
+  poll_new_ids:
+    endpoints: [1, 2]
+    id_field: "node.id, prefixed by its kind (asset:<id> / exposure:<id>) since both listings share one provider"
+    next_cursor: |
+      Time captured before the first query of the poll (connector.py:82), returned only when both
+      listings were fully paged.
+  extract:
+    endpoints: []
+    description: |
+      No per-id query exists in the code. The listings already return full records, so
+      poll_new_ids must keep the node payloads in memory and extract returns them by id; a GraphQL
+      query filtered on `id` (f: [{field: "id", op: EQ, value: ...}]) could be added if the API
+      supports it (unverified).
+  native_data_model: |
+    AssetnoteAsset(id, host, asset_type, created, online_last_updated, platform_url) and
+    AssetnoteExposure(id, exposure_type, created, triage_state, severity_string,
+    signature: Signature(name, cve, signature_class, description, recommendations),
+    asset: AssetnoteAsset, known_exploitation: KnownExploitation(product, vendor_project) | None,
+    interactions: list[HttpInteraction | TppeInteraction]); a union of both as NativeDataModel.
+  contract_gaps:
+    - No lookup by id in the code; extract has to serve records cached by poll_new_ids (or a new id-filtered GraphQL query must be written).
+    - Two record kinds (assets, exposures) behind one provider, needing a typed id.
+    - "Exposure interactions are limited to the first 20 (EXPOSURE_INTERACTION_LIMIT, api_client.py:7) with no paging of the nested list."
+    - The Case-Incident workflow status needs an OpenCTI API query (connector.py:53), which does not belong to the source; the transform needs that mapping injected.
+    - "Page-number paging over a live dataset filtered by lastUpdated: records updated during the run may move between pages."
+
+documentation:
+  urls: []
+  notes: No link to the Assetnote API documentation in the README, manifest, docstrings or comments; the GraphQL schema is only known from the queries in api_client.py.
+
+open_questions:
+  - "Where is the Assetnote GraphQL API documented (schema of assets/exposures, filter operators, maximum page size, rate limits)?"
+  - "Does the GraphQL API allow filtering exposures/assets by id (needed for a real extract)?"
+  - "Bug risk: _map_severity raises KeyError for any severityString outside its table (converter_to_stix.py:247-257); the failure sets succeeded=False (connector.py:162-164), so last_run is never advanced and the same window is re-imported at every run until the item disappears."
+  - "The exposure link is built from the API base URL (converter_to_stix.py:214); is the API base URL the same host as the Assetnote web UI?"
+  - "Exposures are not filtered on verifiedStatus while assets are (api_client.py:108): intended?"
+  - Licensing is only stated as "Commercial" in the manifest; no vendor pricing or data terms page is linked.

@@ -1,0 +1,296 @@
+schema_version: 4
+connector:
+  name: ibm-xti
+  path: external-import/ibm-xti
+  data_source: IBM X-Force Premier Threat Intelligence (XTI) TAXII 2.1 server
+  provider_class: IbmXtiStixDataProvider
+  summary: >-
+    Reads every readable collection (or a configured subset) of the IBM X-Force XTI
+    TAXII 2.1 server with added_after paging, lightly rewrites reports, indicators and
+    vulnerabilities, and forwards the STIX objects as they are.
+
+manifest:
+  title: IBM X-Force
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: report
+      as_stated: IBM X-Force Premium Threat Intelligence (XTI) Reports / X-Force threat reports
+    - type: indicator
+      as_stated: Indicators of Compromise (IOCs)
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: defined_not_used
+  lookup_by_id_reference: "taxii2-client Collection.get_object(obj_id) -> GET {api_root}/collections/{id}/objects/{object_id}/ (library method of the TAXII 2.1 protocol, never called; the connector only uses as_pages(collection.get_objects) at src/external_import_connector/client_api.py:114-118)"
+  refresh: null
+  rationale: |
+    The data comes from TAXII 2.1 "get objects" on each collection, filtered on the
+    server with added_after and paged 50 objects at a time with the TAXII `next` token
+    (client_api.py:114-118). The added_after value is stored per collection
+    (connector.py:89, 119-122). Discovery and collection listing are auxiliary.
+
+client:
+  library: taxii2-client
+  library_version: unknown (not pinned, src/requirements.txt:5; stix2 also unpinned, src/requirements.txt:4)
+  wrapper: "src/external_import_connector/client_api.py:13"
+  retries: "none in the code (README.md:177 claims automatic retries, but nothing in client_api.py implements them)"
+  timeouts: none (taxii2-client defaults)
+  rate_limiting: none
+  proxy: none (taxii2-client uses requests, which honours HTTP(S)_PROXY environment variables)
+  ssl_verification: "default (verify=True), not configurable"
+  references:
+    - "src/external_import_connector/client_api.py:26-30"
+    - "src/external_import_connector/client_api.py:39-47"
+    - "src/external_import_connector/client_api.py:114-118"
+
+authentication:
+  mechanism: basic
+  details: |
+    HTTP basic authentication handled by taxii2-client Server(user=, password=)
+    (client_api.py:26-30). The password setting is a plain str, not a SecretStr
+    (settings.py:41).
+  secret_settings: [IBM_XTI_TAXII_USER, IBM_XTI_TAXII_PASS]
+  references:
+    - "src/external_import_connector/client_api.py:26-30"
+    - "src/external_import_connector/settings.py:40-41"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: IBM X-Force Premier / Premium Threat Intelligence (XTI) subscription with TAXII access
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link "https://www.ibm.com/services/threat-intelligence"; "premium threat intelligence from IBM X-Force"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: '"IBM X-Force XTI subscription with TAXII access"; "Subscription Required: IBM X-Force XTI requires a paid subscription"'
+      reference: "README.md:39"
+    - source: readme
+      statement: '"Subscription Required: IBM X-Force XTI requires a paid subscription"'
+      reference: "README.md:200"
+    - source: settings
+      statement: TAXII username and password are mandatory (no default)
+      reference: "src/external_import_connector/settings.py:37-41"
+    - source: code
+      statement: 'Labels prefixed "int.entitle." are stripped from reports, a hint of per-customer entitlements'
+      reference: "src/external_import_connector/formatter.py:59-61"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    Manifest (Commercial) and README (paid subscription required) agree; credentials
+    are issued for the TAXII server. No free tier is mentioned anywhere. Vendor pages
+    were not fetched.
+
+settings:
+  - name: IBM_XTI_TAXII_SERVER_URL
+    default: null
+    purpose: TAXII 2.1 discovery URL of the IBM X-Force PTI server (required)
+    reference: "src/external_import_connector/settings.py:37-39"
+  - name: IBM_XTI_TAXII_USER
+    default: null
+    purpose: Basic-auth user (required)
+    reference: "src/external_import_connector/settings.py:40"
+  - name: IBM_XTI_TAXII_PASS
+    default: null
+    purpose: Basic-auth password (secret, required)
+    reference: "src/external_import_connector/settings.py:41"
+  - name: IBM_XTI_TAXII_COLLECTIONS
+    default: '""'
+    purpose: Comma-separated collection ids to read; empty means every readable collection
+    reference: "src/external_import_connector/settings.py:42-44"
+  - name: IBM_XTI_CREATE_OBSERVABLES
+    default: "false"
+    purpose: Sets x_opencti_create_observables (and main observable type) on indicators (not a call parameter)
+    reference: "src/external_import_connector/settings.py:46-48"
+  - name: IBM_XTI_DEBUG
+    default: "false"
+    purpose: Logs the bundles instead of sending them, and skips the state update
+    reference: "src/external_import_connector/settings.py:50-52"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT5M
+    purpose: Interval between two runs
+    reference: "src/external_import_connector/settings.py:22-25"
+
+endpoints:
+  count: 3
+  list:
+    - id: 1
+      method: GET
+      url: "{IBM_XTI_TAXII_SERVER_URL}"
+      parameters: []
+      pagination: none
+      purpose: TAXII discovery, to get the default API root (or the first one)
+      access_pattern: auxiliary
+      called_from: ["src/external_import_connector/client_api.py:42"]
+      response:
+        format: json
+        description: |
+          TAXII 2.1 discovery resource; the code reads `default` and `api_roots`
+          through taxii2-client.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{api_root}/collections/"
+      parameters: []
+      pagination: none
+      purpose: List collections and keep the readable ones
+      access_pattern: auxiliary
+      called_from: ["src/external_import_connector/client_api.py:43-45"]
+      response:
+        format: json
+        description: |
+          TAXII 2.1 collections resource. Fields read: id, title, alias, can_read and a
+          non-standard custom property `type` (the primary object type of the collection,
+          e.g. "report", read as collection.custom_properties["type"], client_api.py:133, 138).
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 3
+      method: GET
+      url: "{api_root}/collections/{collection_id}/objects/"
+      parameters:
+        - "added_after (per-collection state; on the first run none, except the vulnerability collection 23e33546-486b-415f-851c-250b6a7b0674: now - 2 years, connector.py:90-96)"
+        - "limit=50 (as_pages per_request=50)"
+        - "next (TAXII pagination token, handled by as_pages)"
+      pagination: cursor_token
+      purpose: Get the STIX objects added to a collection since added_after
+      access_pattern: incremental_listing
+      called_from:
+        - "src/external_import_connector/client_api.py:114-118"
+        - "src/external_import_connector/connector.py:98-100"
+      response:
+        format: taxii_envelope
+        description: |
+          TAXII 2.1 envelope {objects: [...], more, next}. Each object is STIX 2.1,
+          forwarded as is after rewriting (client_api.py:49-63, formatter.py):
+          - report: adds an x_force_stix_id external reference, renders the markdown
+            description to an HTML x_opencti_files attachment, replaces the description
+            by the extension "summary", drops "int.entitle." labels and adds the
+            collection alias as a label (formatter.py:30-62);
+          - indicator: adds x_force_stix_id reference, x_opencti_create_observables and
+            x_opencti_main_observable_type from the pattern (formatter.py:65-88);
+          - vulnerability: name set to the CVE (or the xfid), CVSS 3 fields, CISA KEV
+            flag, references and affected platform labels from an extension-definition
+            (formatter.py:159-206).
+          The "modified" field of the objects whose type equals the collection's primary
+          type drives the next added_after (client_api.py:137-153).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: report
+          condition: report collections
+          built_at: ["src/external_import_connector/client_api.py:63", "src/external_import_connector/formatter.py:30"]
+        - type: indicator
+          condition: indicator collections (observables are then created by OpenCTI when IBM_XTI_CREATE_OBSERVABLES is true)
+          built_at: ["src/external_import_connector/client_api.py:63", "src/external_import_connector/formatter.py:65"]
+        - type: vulnerability
+          condition: vulnerability collection
+          built_at: ["src/external_import_connector/client_api.py:63", "src/external_import_connector/formatter.py:159"]
+        - type: unknown
+          condition: any other STIX object of the collections (report object_refs, malware, relationships...), forwarded as is
+          built_at: ["src/external_import_connector/client_api.py:63"]
+
+data_types:
+  - type: report
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: vulnerability
+    declared: false
+    produced: true
+    endpoints: [3]
+  - type: unknown
+    declared: false
+    produced: true
+    endpoints: [3]
+data_types_notes: |
+  The payload is STIX forwarded as is; the code only looks at report, indicator and
+  vulnerability (client_api.py:53-54). Vulnerability is built but not declared in the
+  manifest (the README lists it, README.md:170, plus malware and observables,
+  README.md:167-171). Any other type present in the collections (objects referenced by
+  reports, malware...) is forwarded unchanged: which ones exist is unknown from the code.
+  The "IBM X-Force" identity is created through the OpenCTI API (client_api.py:32-37)
+  and set as x_opencti_created_by_ref on every object (client_api.py:50); it is the
+  author and is left out.
+
+state:
+  stored: |
+    {"last_run": "YYYY-mm-dd HH:MM:SS",
+     "feed_states": {"<collection_id>": {"added_after": "2024-11-11T02:59:04.812Z"}}}
+  references:
+    - "src/external_import_connector/connector.py:13-19"
+    - "src/external_import_connector/connector.py:80-125"
+    - "src/external_import_connector/connector.py:234-243"
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, datetime] (added_after per collection id)"
+    rationale: |
+      Each collection is paged independently with its own added_after
+      (connector.py:85-89). A composite cursor keyed by collection id keeps that. Ideally
+      the value is the TAXII X-TAXII-Date-Added-Last header / date_added of the last
+      page, not the objects' "modified" as today.
+  poll_new_ids:
+    endpoints: [1, 2, 3]
+    id_field: STIX id of the primary objects of each collection (report, indicator, vulnerability)
+    next_cursor: |
+      Per collection, the date_added of the last object of the last page
+      (X-TAXII-Date-Added-Last), falling back to the current behaviour: max "modified"
+      of the primary objects of the page (client_api.py:137-153).
+  extract:
+    endpoints: []
+    description: |
+      The listing returns full STIX objects, so extract reads them from the page kept by
+      poll_new_ids. A per-id GET {api_root}/collections/{id}/objects/{object_id}/ exists
+      in TAXII 2.1 (Collection.get_object) and could be used, but one report would then
+      miss its referenced objects, which come in the same pages.
+  native_data_model: |
+    XtiStixObject: the raw STIX 2.1 dict as returned (report / indicator / vulnerability
+    plus the X-Force extension-definition extensions read by the formatter), with the
+    collection id and alias attached, since the alias becomes a report label
+    (formatter.py:62).
+  contract_gaps:
+    - A report and its object_refs arrive as separate objects in the same paged listing; per-id extract would have to group a primary object with its referenced objects.
+    - "Several collections are read in parallel threads with one cursor each (connector.py:127-181); the provider cursor must be composite."
+    - "The cursor is the max 'modified' of primary objects, not the TAXII date_added that added_after filters on (client_api.py:139-153): objects added later with an older modified date can be missed or re-read."
+    - "Bug in cursor formatting: isoformat()[:-9] + 'Z' assumes microseconds; when they are 0 the result is e.g. '2024-11-11T02:59Z', losing the seconds (client_api.py:148-153)."
+    - "One object that fails to format or parse raises RuntimeError (client_api.py:64-69), caught at collection level (client_api.py:156-160): the collection stops for this run and, since the state only moves page by page, the same failing page is retried forever."
+
+documentation:
+  urls:
+    - url: https://exchange.xforce.ibmcloud.com/
+      found_in: "README.md:203"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+    - url: https://www.ibm.com/services/threat-intelligence
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No API documentation link for the XTI TAXII server; the protocol is standard TAXII 2.1
+    (OASIS). The server URL is a required setting with no default, so the actual host is
+    not known from the code.
+
+open_questions:
+  - Which collections does the XTI TAXII server expose (ids, primary type, aliases), and what STIX types do they contain besides report, indicator and vulnerability?
+  - Is the non-standard collection custom property "type" guaranteed on every collection (client_api.py:133, 138 raise KeyError otherwise)?
+  - Does the server return X-TAXII-Date-Added-First/Last headers that could replace the "modified"-based cursor?
+  - The README documents CONNECTOR_IBM_XTI_* environment variables (README.md:67-71, 96-98) while the settings read IBM_XTI_* (docker-compose.yml:25-30, CONNECTOR_CONFIG_DOC.md:11-21); which is correct for deployed instances?
+  - What are the redistribution terms of XTI data inside OpenCTI?

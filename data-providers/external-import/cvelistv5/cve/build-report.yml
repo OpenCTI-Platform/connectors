@@ -1,0 +1,143 @@
+schema_version: 1
+connector: cvelistv5
+stream: cve
+eligible: true
+eligibility_reason: "available level 3"
+api_maturity: {used: 3, available: 3}
+package: cvelistv5_cve
+client_library: "GitPython==3.2.1 (connector pins GitPython~=3.1, src/requirements.txt:3)"
+credentials: []
+endpoints:
+  poll:
+    method: "GIT FETCH (smart HTTP) + local git rev-list + git diff"
+    url: "https://github.com/CVEProject/cvelistV5.git (CVELISTV5_REPO_URL)"
+    filter: >-
+      git fetch [--shallow-since=<since - 1 day>] origin +refs/heads/main:refs/remotes/origin/main;
+      base = git rev-list -1 --before=<since, ISO 8601 UTC> refs/remotes/origin/main;
+      git diff --name-only --no-renames --diff-filter=d <base> refs/remotes/origin/main -- cves/
+      (commit date; empty tree as base when no commit before since)
+    sort: "git diff output, sorted on the path (cves/<year>/<NNxxx>/<CVE id>.json), i.e. on the CVE id"
+    paging: none
+    page_size: null
+    ref: "https://github.com/CVEProject/cvelistV5 (README: clone, then pull; git history); external-import/cvelistv5/src/git_handler.py:69,114-133"
+  extract:
+    - method: "GIT SHOW (local clone, blob fetched on demand from the partial-clone remote)"
+      url: "refs/remotes/origin/main:cves/{year}/{NNxxx}/{cve_id}.json"
+      role: record
+      ref: "external-import/cvelistv5/src/cve_processor.py:44"
+model:
+  name: CveRecord
+  typed_fields: 4                          # dataType, dataVersion, cveMetadata, containers (every key of a record)
+  sub_models: >-
+    CveMetadata, Containers, CnaContainer, Container (adp), ProviderMetadata, Description,
+    SupportingMedia, Reference, ProblemType, ProblemTypeDescription, Product, Version,
+    VersionChange, ProgramRoutine, CpeApplicability, CpeNode, CpeMatch, Metric, CvssV4,
+    CvssV3, CvssV2, OtherMetric, Impact, TimelineEvent, Credit, TaxonomyMapping,
+    TaxonomyRelation
+  sources:
+    - "connector: external-import/cvelistv5/src/cve_processor.py"
+    - "doc: https://cveproject.github.io/cve-schema/schema/CVE_Record_Format.json"
+    - "doc: https://www.first.org/cvss/cvss-v2.0.json, cvss-v3.1.json, cvss-v4.0.json"
+  untyped_fields: []                       # top level of 401 real records (30-day poll sample): none left
+  untyped_nested_fields:                   # x_* extensions, allowed by the schema pattern ^x_ but not described
+    - containers.cna.x_generator
+    - containers.cna.x_redhatCweChain
+    - containers.cna.x_gcve
+    - containers.cna.x_postgresql
+    - containers.cna.x_proofOfConcept
+    - containers.cna.x_technicalAnalysis
+    - "containers.adp[].x_adpType"
+    - "containers.adp[].x_generator"
+checks:
+  install:     {result: passed}
+  import:      {result: passed}
+  type_check:  {result: passed, detail: "mypy strict, no issues in 5 source files"}
+  unit_tests:  {result: passed, detail: "54 passed"}
+  integration: {result: passed, detail: "2 passed in 17 s (partial shallow clone, 30-day poll, extract of the first id)"}
+  real_records: {result: passed, detail: "401 records of a 30-day poll (28981 ids) extracted and validated, no failure"}
+attempts: 0
+deviations_from_reference:
+  - >-
+    The source is a git repository, not an HTTP API: the client wraps GitPython (the
+    library the connector uses) instead of FalconPy, and Cvelistv5APIError carries the
+    git exit status as status_code (0 for an unexpected output of a successful command,
+    where the reference uses 200).
+  - >-
+    The clone is partial and shallow (--depth 1 --filter=blob:none --no-checkout, then
+    fetch --shallow-since=<cursor - 1 day>) instead of the connector's full 8 GB clone
+    with a checked-out working tree; records are read with git show at
+    refs/remotes/origin/<branch>, so a blob is downloaded only when its record is
+    extracted. An existing full clone in CVELISTV5_LOCAL_PATH also works (no
+    --shallow-since is sent to a non-shallow clone).
+  - >-
+    The changed ids come from one git diff between the last commit before the cursor and
+    the fetched branch, instead of the connector's walk over every commit since last_run
+    with commit.stats: same set (files whose content changed after the date), cheaper,
+    and deletions excluded (--diff-filter=d) since they cannot be extracted.
+  - >-
+    No paging, hence no page loop, no sort parameter and no "empty page stops" or "error
+    on a later page" case; the unit tests cover instead a large single answer, the
+    fetch error and an error after the fetch.
+  - >-
+    No secret: no SecretStr field, no credentials fixture in conftest.py, and the
+    settings tests check that an invalid value names its variable and that no field is
+    a secret, instead of the missing-secret and masking tests.
+  - >-
+    The native id is a property (CveRecord.id = cveMetadata.cveId) since the record
+    nests it. No enrichment call exists for this stream.
+  - >-
+    Scoped model-only rerun: only models.py and tests/test_models.py were rewritten
+    (containers, cna, adp and their nested objects are now typed sub-models, CVSS v2,
+    v3.x and v4 metrics with their temporal, environmental and supplemental fields from
+    the FIRST schemas). Poll, extract, client, settings, pyproject.toml, fakes, the
+    provider and integration tests, and the README were left untouched.
+  - >-
+    Required fields kept from the first build: cveMetadata.cveId and cveMetadata.state
+    (the record has no title, and dateUpdated is optional in the schema). Dates of the
+    record (cveMetadata, providerMetadata, datePublic, dateAssigned, timeline time) are
+    datetime; CVSS scores are float; enumerations (state, status, severities) are str.
+  - >-
+    Extra settings kept from the connector: CVELISTV5_REPO_URL, CVELISTV5_REPO_BRANCH,
+    CVELISTV5_LOCAL_PATH and CVELISTV5_HISTORY_START_YEAR (a scope on the year of the
+    CVE id, validated >= 1999 instead of the connector's silent fallback to 2024).
+    CVELISTV5_IMPORT_HISTORY is dropped: the first run follows the provider rule
+    (CVELISTV5_CVE_START_DATE, else 30 days back).
+  - >-
+    from_settings clones the repository when CVELISTV5_LOCAL_PATH is missing or empty
+    (network I/O at construction, a few seconds); the integration tests use a temporary
+    directory unless CVELISTV5_LOCAL_PATH is set.
+  - >-
+    tests/fakes.py fakes the GitPython Repo class (clone_from, open) and its git command
+    proxy (rev_parse, fetch, rev_list, diff, show); errors are the real GitCommandError.
+open_questions:
+  - >-
+    The filter compares commit dates (rev-list --before), as the connector does: a commit
+    dated before the cursor but pushed after it would be missed beyond the 5-minute
+    overlap. A commit SHA cursor (git diff <last_sha>..origin/<branch>) would remove that
+    risk; it was not used because the qualifiers give cursor_kind: date.
+  - >-
+    The base is found with rev-list -1 --before on the branch; this assumes the linear,
+    bot-written history of cvelistV5 (no merge commits with older parents was observed,
+    but not checked over the whole history).
+  - >-
+    HISTORY_MARGIN (1 day) assumes at least one commit in the day before the cursor (the
+    repository commits about every 7 minutes); otherwise the poll returns every record of
+    the branch (a superset, never a gap).
+  - >-
+    git fetch --shallow-since also shortens the local history on later polls; concurrent
+    use of one local clone by several processes was not considered.
+  - >-
+    REJECTED records are returned like any other changed record (the connector skips them
+    in its processor); deleted record files are not reported. Should they revoke the
+    imported vulnerability?
+  - >-
+    A 30-day first run returned about 29000 ids; extracting each one downloads its blob
+    on demand from the partial clone (401 extractions took about 3 minutes), so a 30-day
+    first run would take a few hours. Should the first-run default be shorter, or blobs
+    be fetched in batches?
+  - >-
+    The x_* extensions of CNAs and ADPs (x_generator, x_redhatCweChain, x_adpType...) are
+    kept untyped: the schema allows them without describing them and the connector does
+    not read them.
+  - >-
+    Terms of use of the CVE records (CVE Program) are not stated in the connector.

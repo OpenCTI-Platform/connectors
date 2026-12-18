@@ -1,0 +1,74 @@
+schema_version: 1
+connector:
+  name: portspoof
+  path: external-import/portspoof
+  data_source: PortSpoofPro (SharpSec) Session Aggregator via RabbitMQ
+datasource_hint: data-providers/external-import/portspoof/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: session
+    main_artefact: threat-actor
+    stream_signal: "single RabbitMQ queue of full session states, consumed continuously, src/main.py:518-525"
+    enabled_by: null
+    extract_endpoints:
+      - method: "AMQP basic_consume + basic_ack"
+        url: "{RABBITMQ_URL} queue {RABBITMQ_QUEUE_NAME} bound to fanout exchange portspoof-full-state-updates"
+        role: listing
+        ref: "src/main.py:518-525"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "The same session arrives several times as full snapshots (scanner_detected, scanner_update, scanner_session_ended) with last_activity_time, src/main.py:126-186"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The broker keeps the read position: messages are acked after the bundle
+        is sent (src/main.py:391) and dropped from the queue. This is a
+        stateful workaround and earns no credit. No lookup by id and no date
+        filter exist in the code. No state is stored by the connector.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public API documentation of the Session Aggregator message feed was
+        found; the vendor home page (https://portspoof.io) does not describe
+        any API. Available is set equal to used.
+    gap: null
+    qualifiers:
+      stateful_workaround: true
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "queue x-max-length=100000 with drop-head, src/main.py:343-345"
+      max_lookback: "queue message TTL 1 hour (x-message-ttl=3600000), src/main.py:343-345"
+
+documentation:
+  - url: https://portspoof.io
+    found_in: "README.md:5"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Is the message format and the Session Aggregator API of PortSpoofPro documented, and does it offer a session lookup by id or a listing of sessions changed after a date?
+  - Messages older than 1 hour or beyond 100000 are dropped by the queue settings (src/main.py:343-345); is a replay source available?

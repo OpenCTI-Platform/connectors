@@ -1,0 +1,111 @@
+schema_version: 1
+connector:
+  name: microsoft-sentinel-incidents
+  path: external-import/microsoft-sentinel-incidents
+  data_source: Microsoft Sentinel (Azure Log Analytics query API, SecurityIncident / SecurityAlert tables)
+datasource_hint: data-providers/external-import/microsoft-sentinel-incidents/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: incident
+    main_artefact: x-opencti-case-incident
+    stream_signal: "Single pipeline: SecurityIncident rows listed since last_incident_timestamp, src/microsoft_sentinel_incidents_connector/connector.py:394"
+    enabled_by: null
+    extract_endpoints:
+      - method: POST
+        url: "https://api.loganalytics.azure.com/v1/workspaces/{MICROSOFT_SENTINEL_INCIDENTS_WORKSPACE_ID}/query (KQL: SecurityIncident | sort by LastModifiedTime asc | where LastModifiedTime > todatetime(state))"
+        role: listing
+        ref: "src/microsoft_sentinel_incidents_connector/client_api.py:107"
+    enrich_endpoints:
+      - method: POST
+        url: "https://api.loganalytics.azure.com/v1/workspaces/{MICROSOFT_SENTINEL_INCIDENTS_WORKSPACE_ID}/query (KQL: SecurityAlert ... SystemAlertId in (...))"
+        purpose: Alerts, entities, techniques of each listed incident
+        ref: "src/microsoft_sentinel_incidents_connector/client_api.py:206"
+      - method: POST
+        url: "https://login.microsoftonline.com/{MICROSOFT_SENTINEL_INCIDENTS_TENANT_ID}/oauth2/v2.0/token"
+        purpose: OAuth2 token
+        ref: "src/microsoft_sentinel_incidents_connector/client_api.py:52"
+    record_mutability: mutable
+    mutability_evidence:
+      - "SecurityIncident holds one row per incident modification and carries LastModifiedTime and Status, read at src/microsoft_sentinel_incidents_connector/connector.py:338-366 (_merge_case_incidents)"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/microsoft_sentinel_incidents_connector/client_api.py:107-118"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        Incidents are listed with a server-side KQL filter on LastModifiedTime,
+        an update date, returning full rows (client_api.py:107-118). Complete on
+        mutable records. No call reads one incident by id and the listing is
+        not restricted to ids: level 2. Qualifiers: strict > on a rounded
+        timestamp can skip same-second modifications (utils.py:44-46), result
+        caps of the query API, and a failed page is only logged while the state
+        still advances (client_api.py:138-167).
+    available:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "KQL on SecurityIncident (where IncidentName == ...), same query endpoint; Sentinel REST API also has Incidents Get (not fetched, from knowledge)"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/microsoft_sentinel_incidents_connector/client_api.py:107-118"
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "KQL: SecurityIncident | where LastModifiedTime > X | project IncidentName (not fetched, from knowledge of KQL)"
+      filter_complete: true
+      confidence: low
+      rationale: |
+        KQL can project only IncidentName with the same LastModifiedTime filter
+        and look one incident up by IncidentName, both on the endpoint already
+        called. No documentation page was fetched, so this is low confidence.
+    gap: |
+      Query `SecurityIncident | where LastModifiedTime > X | summarize
+      arg_max(LastModifiedTime, IncidentName) by IncidentName` to list ids,
+      then fetch each incident by `where IncidentName == id` (or the Sentinel
+      REST Incidents Get), level 3.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: true
+      change_detection: null
+      result_cap: "unknown (Log Analytics query API service limits; nextLink handling at client_api.py:133 not confirmed)"
+      max_lookback: "unknown (bounded by workspace data retention)"
+
+documentation:
+  - url: https://learn.microsoft.com/en-us/graph/security-authorization
+    found_in: "README.md:49"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://learn.microsoft.com/en-us/azure/architecture/example-scenario/data/sentinel-threat-intelligence#import-threat-indicators-with-the-platforms-data-connector
+    found_in: "README.md:53"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: [incident]
+
+open_questions:
+  - "Neither documentation link in the README covers the Log Analytics query API or the SecurityIncident table: confirm KQL id-only projection, lookup by IncidentName and the REST Incidents Get against Microsoft docs."
+  - "Does the query API return nextLink, and what are the row and size caps for a large window?"
+  - "Is the rounding of the state timestamp (utils.py:44-46) skipping incidents modified in the same second?"

@@ -1,0 +1,113 @@
+schema_version: 1
+connector:
+  name: dogesec-siemrules
+  path: external-import/dogesec-siemrules
+  data_source: SIEM Rules by dogesec (api.siemrules.com)
+datasource_hint: data-providers/external-import/dogesec-siemrules/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: detection-pack-rules
+    main_artefact: indicator
+    stream_signal: "Single pipeline: rules of the Detection Packs listed in SIEMRULES_DETECTION_PACKS, one bundle per rule, external-import/dogesec-siemrules/src/connector.py:111-124"
+    enabled_by: SIEMRULES_DETECTION_PACKS
+    extract_endpoints:
+      - method: GET
+        url: "{SIEMRULES_BASE_URL}v1/detection-packs/{pack_id}/rules/?modified_at_after=..."
+        role: listing
+        ref: "src/connector.py:59-63"
+      - method: GET
+        url: "{SIEMRULES_BASE_URL}v1/base-rules/{rule_id}/objects/"
+        role: lookup_by_id
+        ref: "src/connector.py:77-81"
+      - method: GET
+        url: "{SIEMRULES_BASE_URL}v1/correlation-rules/{rule_id}/objects/"
+        role: lookup_by_id
+        ref: "src/connector.py:76-81"
+    enrich_endpoints:
+      - method: GET
+        url: "{SIEMRULES_BASE_URL}v1/detection-packs/"
+        purpose: Reference table of packs, used to select the configured packs
+        ref: "src/connector.py:43"
+    record_mutability: mutable
+    mutability_evidence:
+      - "Rule payload carries metadata.modified, used as the cursor, src/connector.py:64-67"
+    used:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/connector.py:76-81"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "src/connector.py:56-63"
+      filter_complete: true
+      rationale: |
+        The pack rules listing is filtered server side on modified_at_after,
+        fed from the last metadata.modified seen (src/connector.py:56-57,
+        64-67). It returns only rule metadata (id, name, modified, rule_type),
+        not the STIX objects, which are then fetched per rule id from
+        base-rules or correlation-rules (src/connector.py:76-81). No creation
+        bound in the code, so the filter is complete: level 3. The filter name
+        suggests the update date, but the API docs were not readable, so this
+        is medium/low confidence. Qualifier: a rule whose download fails is
+        logged and skipped while the cursor moves on (src/connector.py:67,
+        91-92), so it is not retried unless modified again.
+    available:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/connector.py:76-81"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "src/connector.py:56-63"
+      filter_complete: true
+      confidence: low
+      rationale: |
+        The API reference could not be reached (api.siemrules.com did not
+        resolve); available is set equal to used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "unknown; paged with page_size=200 (src/connector.py:96)"
+      max_lookback: unknown
+
+documentation:
+  - url: https://www.siemrules.com/
+    found_in: "README.md:11"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://api.siemrules.com/schema/swagger-ui/
+    found_in: "guessed from the API base URL, SIEMRULES_BASE_URL default in src/settings.py:39-42"
+    reachable: false
+    access: unknown
+    is_api_documentation: true
+
+summary:
+  min_used_level: 3
+  max_used_level: 3
+  streams_with_gap: []
+
+open_questions:
+  - "Where is the API reference? Is modified_at_after on the rule update date, and is it inclusive?"
+  - "Does the rules listing return only metadata (so it counts as ids) and is there a created-date limit?"
+  - "Is there a result cap or maximum lookback on the rules listing?"

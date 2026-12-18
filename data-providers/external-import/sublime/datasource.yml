@@ -1,0 +1,417 @@
+schema_version: 4
+connector:
+  name: sublime
+  path: external-import/sublime
+  data_source: Sublime Security email security platform (Platform API, message groups)
+  provider_class: SublimeStixDataProvider
+  summary: >-
+    Lists the flagged email message groups created in a time window on the
+    Sublime Security platform, fetches each group by id, keeps those whose
+    attack score verdict is in SUBLIME_VERDICTS, and imports each one as an
+    incident with the primary email message, its observables (sender and
+    recipient addresses, URLs, domains, IPs, attachment files), indicators and
+    related-to relationships, optionally wrapped in a case-incident.
+
+manifest:
+  title: Sublime Security
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Detection & Response Enablement]
+  solution_categories: [Email Security]
+  declared_data_types:
+    - type: report
+      as_stated: threat reports imported by the connector
+    - type: url
+      as_stated: URLs
+    - type: domain-name
+      as_stated: domains
+    - type: ipv4-addr
+      as_stated: IP addresses
+    - type: ipv6-addr
+      as_stated: IP addresses
+    - type: email-addr
+      as_stated: email addresses
+    - type: file
+      as_stated: file hashes / file observables
+    - type: indicator
+      as_stated: network indicators
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/sublime_client/api_client.py:117"
+  refresh: null
+  rationale: |
+    GET /v1/messages/groups is filtered on the server by a created_at window
+    (created_at__gte / created_at__lt) and flagged__eq=true, with
+    fetch_all_ids=true so it returns only the list of group canonical ids
+    (src/sublime_client/api_client.py:62-96). Each id is then fetched with
+    GET /v1/messages/groups/{id} (src/sublime_client/api_client.py:104-142,
+    called from src/connector/sublime_connector.py:157). This is the
+    listing-then-lookup pair that maps directly onto poll_new_ids + extract.
+
+client:
+  library: requests
+  library_version: "unknown (not pinned in src/requirements.txt; comes transitively with pycti==7.261127.0)"
+  wrapper: "src/sublime_client/api_client.py:6"
+  retries: "none; HTTP and network errors are logged and _request_data returns None (src/sublime_client/api_client.py:45-50)"
+  timeouts: "30 s per request (src/sublime_client/api_client.py:36)"
+  rate_limiting: none
+  proxy: "none explicit (requests honours the standard *_PROXY environment variables)"
+  ssl_verification: "default (verified), not configurable"
+  references:
+    - "src/sublime_client/api_client.py:27"
+    - "src/sublime_client/api_client.py:36"
+    - "src/sublime_client/api_client.py:80"
+    - "src/sublime_client/api_client.py:123"
+
+authentication:
+  mechanism: bearer
+  details: |
+    Header "Authorization: Bearer <SUBLIME_TOKEN>" set on the requests
+    session, with Accept: application/json and
+    User-Agent: OpenCTI-SublimeConnector/1.0
+    (src/sublime_client/api_client.py:22-28). The token is created in the
+    Sublime platform under Automate > API (README.md:58-66).
+  secret_settings: [SUBLIME_TOKEN]
+  references: ["src/sublime_client/api_client.py:23", "src/connector/settings.py:49"]
+
+licensing:
+  model: freemium
+  requires_account: true
+  requires_api_key: true
+  free_tier: |
+    The vendor lists a free "Core" plan on Sublime Cloud (first 100 mailboxes
+    free, for individual practitioners). Whether the REST API and message
+    groups used by the connector are available on Core could not be
+    confirmed from the public page.
+  paid_offer: "Enterprise plan (price on request; managed SaaS, single-tenant SaaS or self-managed in AWS)"
+  data_terms: "unknown (the data is the customer's own email detections)"
+  confidence: low
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"; subscription_link https://sublime.security/'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: Requires logging in to the Sublime platform and creating an API key.
+      reference: "README.md:58-66"
+    - source: settings
+      statement: SUBLIME_TOKEN is mandatory (no default); SUBLIME_URL defaults to https://platform.sublime.security.
+      reference: "src/connector/settings.py:45-49"
+    - source: vendor_page
+      statement: Home page points to two free entry points (Analyzer, Core Feed) and to Enterprise for the full platform.
+      reference: https://sublime.security/
+    - source: vendor_page
+      statement: 'Plans "Core" (free, first 100 mailboxes, Sublime Cloud) and "Enterprise" (request a demo); API availability per plan not readable.'
+      reference: https://sublime.security/plans-detail
+  pricing_url: https://sublime.security/plans-detail
+  terms_url: null
+  rationale: |
+    The manifest says Commercial, but the vendor's plans page lists a free
+    Core plan alongside the paid Enterprise plan, so the product is
+    freemium. Low confidence because it is not confirmed that the Core plan
+    exposes the API endpoints the connector uses; if it does not, the model
+    for this connector is effectively subscription.
+
+settings:
+  - name: SUBLIME_URL
+    default: https://platform.sublime.security
+    purpose: Base URL of the Sublime platform API ("/v1" appended when missing); also used to build the incident external reference URL
+    reference: "src/connector/settings.py:45"
+  - name: SUBLIME_TOKEN
+    default: none (required)
+    purpose: Bearer API token
+    reference: "src/connector/settings.py:49"
+  - name: SUBLIME_FIRST_RUN_DURATION
+    default: PT8H
+    purpose: Look-back window on the first run (or when force_historical is set)
+    reference: "src/connector/settings.py:72"
+  - name: SUBLIME_FORCE_HISTORICAL
+    default: "false"
+    purpose: Ignore the stored state on the first run of the process and restart from first_run_duration
+    reference: "src/connector/settings.py:76"
+  - name: SUBLIME_VERDICTS
+    default: malicious
+    purpose: Attack score verdicts kept (client-side filter on attack_score_verdict)
+    reference: "src/connector/settings.py:62"
+  - name: SUBLIME_BATCH_SIZE
+    default: "100"
+    purpose: Number of groups fetched and sent per batch (state saved after each batch)
+    reference: "src/connector/settings.py:80"
+  - name: SUBLIME_AUTO_CREATE_CASES
+    default: "false"
+    purpose: Also build a case-incident per group
+    reference: "src/connector/settings.py:59"
+  - name: SUBLIME_INCIDENT_TYPE
+    default: phishing
+    purpose: incident_type of the incidents
+    reference: "src/connector/settings.py:50"
+  - name: SUBLIME_INCIDENT_PREFIX
+    default: "Sublime Incident - "
+    purpose: Prefix of incident names
+    reference: "src/connector/settings.py:53"
+  - name: SUBLIME_CASE_PREFIX
+    default: "Case - "
+    purpose: Prefix of case names
+    reference: "src/connector/settings.py:56"
+  - name: SUBLIME_SET_PRIORITY
+    default: "true"
+    purpose: Map the verdict to a case priority
+    reference: "src/connector/settings.py:66"
+  - name: SUBLIME_SET_SEVERITY
+    default: "true"
+    purpose: Map the verdict to an incident / case severity
+    reference: "src/connector/settings.py:69"
+  - name: SUBLIME_TLP_LEVEL
+    default: amber
+    purpose: TLP marking of the created objects
+    reference: "src/connector/settings.py:83"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT3M
+    purpose: Period between two runs
+    reference: "src/connector/settings.py:30"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: GET
+      url: "{SUBLIME_URL}/v1/messages/groups"
+      parameters:
+        - "created_at__gte = last_timestamp from state, or now - SUBLIME_FIRST_RUN_DURATION"
+        - "created_at__lt = now"
+        - "fetch_all_ids = true"
+        - "stats_limit = 100000"
+        - "flagged__eq = true"
+      pagination: none
+      purpose: List the canonical ids of flagged message groups created in the time window
+      access_pattern: incremental_listing
+      called_from: ["src/sublime_client/api_client.py:80", "src/connector/sublime_connector.py:136"]
+      response:
+        format: json
+        description: |
+          JSON object; the connector reads only "all_group_canonical_ids"
+          (src/sublime_client/api_client.py:95). With fetch_all_ids=true the
+          whole id list comes in one response; no paging is done.
+        schema: |
+          {"all_group_canonical_ids": ["<canonical id>", ...], ...}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{SUBLIME_URL}/v1/messages/groups/{group_id}"
+      parameters: []
+      pagination: none
+      purpose: Fetch one message group with its Message Data Model (MDM)
+      access_pattern: lookup_by_id
+      called_from: ["src/sublime_client/api_client.py:123", "src/connector/sublime_connector.py:157"]
+      response:
+        format: json
+        description: |
+          One message group. Fields read: id, attack_score_verdict
+          (verdict filter, src/connector/sublime_connector.py:159-165),
+          subjects, previews[] (sender_email_address, recipients[],
+          attachment_sha256s[]), flagged_rules[].rule_meta.name,
+          first_created_at / last_created_at, and data_model (copied to
+          "MDM", src/sublime_client/api_client.py:139-140) with
+          sender.email.email, recipients.to[].email.email, body.plain.raw,
+          body.html.raw, body.links[].href_url.{url,scheme},
+          headers.domains[].domain, headers.ips[].ip,
+          attachments[].{file_name, sha256, size, content_type}.
+        schema: |
+          {"id": "...", "attack_score_verdict": "malicious", "subjects": ["..."],
+           "first_created_at": "...", "last_created_at": "...",
+           "flagged_rules": [{"rule_meta": {"name": "..."}}],
+           "previews": [{"sender_email_address": "...", "recipients": ["..."], "attachment_sha256s": ["..."]}],
+           "data_model": {"sender": {"email": {"email": "..."}},
+                          "recipients": {"to": [{"email": {"email": "..."}}]},
+                          "body": {"plain": {"raw": "..."}, "html": {"raw": "..."},
+                                   "links": [{"href_url": {"url": "...", "scheme": "https"}}]},
+                          "headers": {"domains": [{"domain": "..."}], "ips": [{"ip": "..."}]},
+                          "attachments": [{"file_name": "...", "sha256": "...", "size": 0, "content_type": "..."}]}}
+        existing_model: null
+      data_types:
+        - type: incident
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:159", "src/connector/sublime_connector.py:534"]
+        - type: email-message
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:127", "src/connector/sublime_connector.py:378"]
+        - type: email-addr
+          condition: null
+          built_at:
+            - "src/connector/converter_to_stix.py:117"
+            - "src/connector/sublime_connector.py:339"
+            - "src/connector/sublime_connector.py:402"
+            - "src/connector/sublime_connector.py:409"
+            - "src/connector/sublime_connector.py:905"
+        - type: url
+          condition: "body links present in MDM"
+          built_at: ["src/connector/converter_to_stix.py:247", "src/connector/sublime_connector.py:927"]
+        - type: domain-name
+          condition: "header domains present in MDM"
+          built_at: ["src/connector/converter_to_stix.py:107", "src/connector/sublime_connector.py:948"]
+        - type: ipv4-addr
+          condition: "header IPs present in MDM"
+          built_at: ["src/connector/converter_to_stix.py:203", "src/connector/sublime_connector.py:968"]
+        - type: ipv6-addr
+          condition: "header IPs present in MDM"
+          built_at: ["src/connector/converter_to_stix.py:211", "src/connector/sublime_connector.py:968"]
+        - type: file
+          condition: "attachments with name and sha256 in MDM, or attachment_sha256s in previews"
+          built_at: ["src/connector/converter_to_stix.py:137", "src/connector/sublime_connector.py:419", "src/connector/sublime_connector.py:1005"]
+        - type: indicator
+          condition: "one per MDM observable except files (not for preview-only addresses/files)"
+          built_at: ["src/connector/converter_to_stix.py:187", "src/connector/sublime_connector.py:820"]
+        - type: relationship
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:234", "src/connector/sublime_connector.py:844-884"]
+        - type: case-incident
+          condition: SUBLIME_AUTO_CREATE_CASES
+          built_at: ["src/connector/converter_to_stix.py:103", "src/connector/sublime_connector.py:767"]
+
+data_types:
+  - type: report
+    declared: true
+    produced: false
+    endpoints: []
+  - type: incident
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: case-incident
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: email-message
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: email-addr
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: url
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: ipv6-addr
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: file
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2]
+data_types_notes: |
+  The manifest speaks of "threat reports" but no report object is built: each
+  group becomes an incident (src/connector/sublime_connector.py:534) and,
+  when SUBLIME_AUTO_CREATE_CASES is set, a case-incident
+  (src/connector/sublime_connector.py:1136-1139), as the README says
+  (README.md:11-15). incident, case-incident, email-message and the
+  related-to relationships (incident -> email, observables, indicators;
+  src/connector/sublime_connector.py:824-886) are built but not declared.
+  Indicators are built only from MDM observables (not from preview
+  addresses or files, and never from files, src/connector/sublime_connector.py:806).
+  The author identity "Sublime" (src/connector/converter_to_stix.py:51) and
+  the TLP marking are left out. The email-message has no marking and no
+  from_ref/to_refs to the email-addr objects (src/connector/sublime_connector.py:371-378).
+
+state:
+  stored: |
+    {"last_timestamp": "<ISO 8601 string>"}: the max last_created_at (or
+    first_created_at) of the groups sent, saved after every batch, or "now"
+    when no group was sent in the run; e.g. {"last_timestamp": "2026-12-03T10:00:00.000Z"}
+  references:
+    - "src/connector/sublime_connector.py:73-74"
+    - "src/connector/sublime_connector.py:1288-1290"
+    - "src/connector/sublime_connector.py:1297-1302"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The listing is filtered by created_at on the server; the upper bound of
+      the window queried (created_at__lt = now) is the natural next cursor.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: all_group_canonical_ids[] (group canonical id)
+    next_cursor: |
+      Query created_at__gte = cursor (or now - SUBLIME_FIRST_RUN_DURATION on
+      the first run), created_at__lt = now, flagged__eq = true; return the
+      ids and use the "now" sent as created_at__lt as the next cursor (rather
+      than the max last_created_at of the groups kept, which today re-lists
+      the same groups and depends on which groups were processed).
+  extract:
+    endpoints: [2]
+    description: |
+      GET /v1/messages/groups/{id}; map data_model to MDM. The verdict filter
+      (SUBLIME_VERDICTS) is a pure decision on the extracted data and can stay
+      in the transform (returning an empty bundle) or move to a filter step.
+  native_data_model: |
+    SublimeMessageGroup(id: str, attack_score_verdict: str | None,
+    subjects: list[str], first_created_at: datetime | None,
+    last_created_at: datetime | None, flagged_rules: list[FlaggedRule],
+    previews: list[MessagePreview], mdm: MessageDataModel | None), with
+    MessageDataModel holding sender, recipients.to, body (plain, html, links),
+    headers (domains, ips) and attachments.
+  contract_gaps:
+    - Deduplication against groups already in OpenCTI uses the platform API (incident.list / case_incident.list, src/connector/sublime_connector.py:1059, 1200-1205); it must move to the cursor (or be dropped thanks to deterministic ids).
+    - The listing has no pagination and returns all ids at once (fetch_all_ids, stats_limit 100000); a long first-run window may be large.
+    - The created_at filter is on group creation, while a group can receive new messages later (last_created_at); updates to existing groups are not re-imported.
+
+documentation:
+  urls:
+    - url: https://docs.sublime.security/reference
+      found_in: "not in the connector (vendor API reference, checked manually)"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://sublime.security/
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://sublime.security/plans-detail
+      found_in: "linked from https://sublime.security/"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://docs.opencti.io/latest/deployment/connectors/
+      found_in: "README.md:36"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    The API reference lists "List message groups" and "Get a single message
+    group", but its index page does not show the /v1 paths nor the
+    parameters created_at__gte, fetch_all_ids, stats_limit, flagged__eq used
+    by the connector.
+
+open_questions:
+  - Bug - _request_data returns None on any HTTP or network error (src/sublime_client/api_client.py:45-50), then get_single_group calls response.ok on None (src/sublime_client/api_client.py:125); the AttributeError is swallowed (:143-144) and the group is silently skipped, while the state cursor still advances past it, so the group is lost.
+  - Bug - when no group is sent in a run (none listed, all filtered by verdict, or every fetch failed silently as above), the state jumps to now (src/connector/sublime_connector.py:1297-1302), so groups whose fetch failed are never retried.
+  - Bug - create_ip_address returns None for a value that is neither IPv4 nor IPv6 (src/connector/converter_to_stix.py:218-222); the None goes into the bundle objects (src/connector/sublime_connector.py:279), likely failing the whole group.
+  - Bug - _generate_incident_name fallback uses `subject`, which may be undefined if the exception happens before it is set (src/connector/sublime_connector.py:645).
+  - Is the API (message groups endpoints) available on the free Core plan, or only on Enterprise?
+  - Does GET /v1/messages/groups paginate or cap the id list when fetch_all_ids=true, and what does stats_limit do?
+  - Does created_at on the listing filter group creation or message creation? Are groups updated after creation (new messages, verdict change) meant to be re-imported?
+  - The incident external reference URL is built from SUBLIME_URL (an API base URL) + /messages/{id} (src/connector/sublime_connector.py:540); is it a valid UI link?

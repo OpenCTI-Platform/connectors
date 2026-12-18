@@ -1,0 +1,130 @@
+schema_version: 1
+connector:
+  name: ransomwarelive
+  path: external-import/ransomwarelive
+  data_source: Ransomware.live (API v2 api.ransomware.live/v2, or API PRO api-pro.ransomware.live)
+datasource_hint: data-providers/external-import/ransomwarelive/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: victims
+    main_artefact: identity
+    stream_signal: |
+      Single feed: every run lists ransomware victims (recent feed, or the monthly backfill on the
+      first run when RANSOMWARELIVE_PULL_HISTORY is true), one shared state (last_run),
+      src/ransomwarelive/ransom_conn.py:1040-1043. The backfill is a first-run mode of the same
+      stream, not a separate stream (same artefact, same state).
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{RANSOMWARELIVE_API_BASE_URL}/recentvictims   (API v2)"
+        role: file_download
+        ref: "src/ransomwarelive_client/api_v2.py:106-107, called at src/ransomwarelive/ransom_conn.py:882"
+      - method: GET
+        url: "https://api-pro.ransomware.live/victims/recent   (API PRO)"
+        role: file_download
+        ref: "src/ransomwarelive_client/api_pro.py:95-96, called at src/ransomwarelive/ransom_conn.py:882"
+      - method: GET
+        url: "{RANSOMWARELIVE_API_BASE_URL}/victims/{year}/{month}   (API v2)"
+        role: file_download
+        ref: "src/ransomwarelive_client/api_v2.py:109-110, called at src/ransomwarelive/ransom_conn.py:789-797"
+      - method: GET
+        url: "https://api-pro.ransomware.live/victims/?year={year}&month={month}   (API PRO)"
+        role: file_download
+        ref: "src/ransomwarelive_client/api_pro.py:98-100, called at src/ransomwarelive/ransom_conn.py:797"
+    enrich_endpoints:
+      - method: GET
+        url: "{RANSOMWARELIVE_API_BASE_URL}/groups   (API v2)"
+        purpose: Full ransomware group list (description, aliases, leak sites, TTPs) used to enrich every victim
+        ref: "src/ransomwarelive_client/api_v2.py:103-104, called at src/ransomwarelive/ransom_conn.py:725, 874"
+      - method: GET
+        url: "https://api-pro.ransomware.live/groups   (API PRO)"
+        purpose: Same group list through API PRO
+        ref: "src/ransomwarelive_client/api_pro.py:92-93, called at src/ransomwarelive/ransom_conn.py:725, 874"
+    record_mutability: mutable
+    mutability_evidence:
+      - "The v2 docs list an 'updates' field in victim records, 'List of related incident updates' (https://www.ransomware.live/apidocs): incident data is added after disclosure. The code does not read it."
+      - "attackdate can be empty and filled later is not documented; no last-modified field is documented or read (src/ransomwarelive/ransom_conn.py:347-625)."
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Steady state: the recent-victims feed is downloaded in full on every run without any parameter
+        (src/ransomwarelive_client/api_v2.py:106-107, api_pro.py:95-96) and filtered client-side on the
+        "discovered" date within a 24 h window ending at last_run (src/ransomwarelive/ransom_conn.py:906-942):
+        no server-side date filter. The first-run backfill fetches one partition per (year, month), the
+        month being computed by the connector (ransom_conn.py:789-797): partitioned files never count as a
+        date filter. No client method takes a victim id (src/ransomwarelive_client/protocol.py:9-14) and the
+        payload carries no victim id. Level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: medium
+      rationale: |
+        The v2 docs (https://www.ransomware.live/apidocs) list no query parameter and no victim-by-id
+        endpoint: victims are only reachable through /recentvictims, /victims/{year}/{month} (partitions),
+        and selections by group, keyword, country or sector, none filtered on a date. The PRO TAXII 2.1
+        collection offers added_after, a manifest and objects/{id}, but the docs describe its content as
+        intrusion-sets, attack-patterns, tools, indicators and relationships, not victims, so it does not
+        serve this main artefact. The PRO REST docs (https://api-pro.ransomware.live/docs) could not be
+        read (interactive page): a date filter or victim id there is not excluded, hence medium confidence.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: "unknown: number of victims returned by /recentvictims and /victims/recent is not documented"
+      max_lookback: "none for the monthly partitions (backfill clamped to 2020-01 by the connector, src/ransomwarelive/ransom_conn.py:762-764); the recent feed window is unknown"
+
+documentation:
+  - url: https://www.ransomware.live/
+    found_in: "README.md:3"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://www.ransomware.live/api
+    found_in: "README.md:22"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://www.ransomware.live/about#data
+    found_in: "src/ransomwarelive/converter_to_stix.py:94"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://www.ransomware.live/apidocs
+    found_in: "data-providers/external-import/ransomwarelive/datasource.yml (linked from https://www.ransomware.live/api)"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://api-pro.ransomware.live/docs
+    found_in: "data-providers/external-import/ransomwarelive/datasource.yml (linked from https://www.ransomware.live/api)"
+    reachable: true
+    access: unknown
+    is_api_documentation: true
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - "Does the API PRO REST /victims endpoint accept a date filter (discovered or updated since) or expose a victim id with a per-victim lookup? The PRO docs page could not be read."
+  - "How are victim records updated after disclosure (the documented 'updates' field, attackdate, country), and does any field tell when a record last changed?"
+  - "How many victims, over which period, do /recentvictims and /victims/recent return, and do the servers send ETag or Last-Modified headers for them?"
+  - "Does the PRO TAXII 2.1 collection contain victims (identity or report objects)? The docs list only groups, techniques, tools, indicators and relationships; if it did, added_after with objects/{id} could reach level 3."

@@ -1,0 +1,90 @@
+schema_version: 1
+connector:
+  name: fortisiem-incidents
+  path: external-import/fortisiem-incidents
+  data_source: Fortinet FortiSIEM (Supervisor REST API, incidents)
+datasource_hint: data-providers/external-import/fortisiem-incidents/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: incident
+    main_artefact: incident
+    stream_signal: "single feed: one listing of incidents, one last_run cursor, src/connector/connector.py:27-35"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{FORTISIEM_INCIDENTS_API_BASE_URL}/phoenix/rest/pub/incident"
+        role: listing
+        ref: "src/fortisiem_client/api_client.py:64"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload carries incidentLastSeen / lastSeenTime fields and the listing is filtered on update_from (src/fortisiem_client/api_client.py:64; src/connector/converter_to_stix.py:118-146): incidents are updated after creation"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/fortisiem_client/api_client.py:64"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        The listing is called with update_from=<last_run> (src/fortisiem_client/api_client.py:64)
+        and returns full incident records. The parameter name indicates the update date; the
+        server semantics are not documented in the connector (open question), so the grade is
+        medium-confidence. No lookup by id is called. Level 2.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/fortisiem_client/api_client.py:64"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: low
+      rationale: |
+        FortiSIEM REST API documentation could not be read (the documentation host was
+        unreachable), so available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "unknown: the code reads a single response without paging (src/fortisiem_client/api_client.py:64)"
+      max_lookback: unknown
+
+documentation:
+  - url: https://www.fortinet.com/products/siem/fortisiem
+    found_in: "__metadata__/connector_manifest.json:20"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: []
+
+open_questions:
+  - "Is GET /phoenix/rest/pub/incident with update_from the real FortiSIEM API contract, and does update_from filter on the incident update time or its creation time?"
+  - "Does the incident endpoint page or cap its results, and is there a lookup by id or an ids-only listing?"
+  - "FortiSIEM REST API documentation was not reachable: available is graded with low confidence."

@@ -1,0 +1,222 @@
+schema_version: 4
+connector:
+  name: vxvault
+  path: external-import/vxvault
+  data_source: VX Vault (vxvault.net)
+  provider_class: VxvaultStixDataProvider
+  summary: >-
+    Downloads the public VX Vault list of URLs of potentially malicious payloads
+    and imports each line as a STIX 2.1 URL observable (TLP:WHITE, score 80),
+    asking the platform to create the matching indicators when enabled.
+
+manifest:
+  title: VX Vault
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Infrastructure & Attack Surface Visibility]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: url
+      as_stated: "imports each entry as a STIX 2.1 URL observable"
+    - type: indicator
+      as_stated: "When indicator creation is enabled, the connector also generates corresponding STIX indicators"
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    The whole list is re-downloaded on every run, scheduled every
+    CONNECTOR_DURATION_PERIOD (default 3 days, src/connector/settings.py:31-34,
+    src/connector/connector.py:136-139). The code reads no ETag, Last-Modified
+    or version field (src/connector/connector.py:71-75) and keeps no state, so
+    every URL of the list is re-sent each run (update=False,
+    src/connector/connector.py:103-107). Detecting change would require a hash
+    of the payload or a client-side set of already-seen URLs. Payload size is
+    unknown from the code.
+  rationale: |
+    A single GET on VXVAULT_URL returns the whole (rolling) list as text, with no
+    server-side "since" filter and no pagination (src/connector/connector.py:71-75);
+    novelty can only be found on the client side. There is no per-item endpoint:
+    the list lines are the items themselves.
+
+client:
+  library: urllib
+  library_version: "stdlib (urllib.request); urllib3==2.8.0 is pinned in src/requirements.txt:2 but not used by the connector code"
+  wrapper: null
+  retries: "none; any exception is only logged and the run ends (src/connector/connector.py:128-129)"
+  timeouts: "none; urlopen called without timeout (src/connector/connector.py:71-74)"
+  rate_limiting: none
+  proxy: "none configured in code; urllib.request honours the standard HTTP(S)_PROXY environment variables by default"
+  ssl_verification: "configurable through VXVAULT_SSL_VERIFY, default false (src/connector/settings.py:57-60, src/connector/connector.py:66-69)"
+  references: ["src/connector/connector.py:66", "src/connector/connector.py:71"]
+
+authentication:
+  mechanism: none
+  details: null
+  secret_settings: []
+  references: []
+
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; description calls VX Vault "a publicly available repository"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: manifest
+      statement: 'subscription_link is the public home page "http://vxvault.net", no pricing page'
+      reference: "__metadata__/connector_manifest.json:20"
+    - source: readme
+      statement: '"VX Vault is a public repository that tracks URLs associated with potential malicious payloads"; no account or key mentioned'
+      reference: "README.md:23"
+    - source: settings
+      statement: "No API key, account or plan setting; only VXVAULT_URL, VXVAULT_CREATE_INDICATORS, VXVAULT_SSL_VERIFY"
+      reference: "src/connector/settings.py:37-60"
+    - source: code
+      statement: "Plain unauthenticated urllib GET of the feed URL; data marked TLP:WHITE"
+      reference: "src/connector/connector.py:71-74"
+    - source: vendor_page
+      statement: 'WebFetch of http://vxvault.net failed on 2026-12-03 with "certificate has expired"; no terms could be read'
+      reference: "http://vxvault.net"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest declares license_type Free, the manifest and README describe VX
+    Vault as public, and the code downloads the list without any credential
+    (src/connector/connector.py:71-74) and marks it TLP:WHITE
+    (src/connector/connector.py:92). All sources agree. No terms of use or
+    dataset license are stated anywhere, and the vendor page could not be read.
+
+settings:
+  - name: VXVAULT_URL
+    default: https://vxvault.net/URL_List.php
+    purpose: URL of the VX Vault list to download
+    reference: "src/connector/settings.py:42-45"
+  - name: VXVAULT_CREATE_INDICATORS
+    default: "true"
+    purpose: Sets x_opencti_create_indicator on each URL observable so the platform creates an indicator
+    reference: "src/connector/settings.py:46-49"
+  - name: VXVAULT_SSL_VERIFY
+    default: "false"
+    purpose: Enables TLS certificate and hostname verification for the download
+    reference: "src/connector/settings.py:57-60"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: P3D
+    purpose: Period between two runs (full re-download)
+    reference: "src/connector/settings.py:31-34"
+  - name: VXVAULT_INTERVAL
+    default: null
+    purpose: Deprecated interval in days, migrated to CONNECTOR_DURATION_PERIOD
+    reference: "src/connector/settings.py:50-56"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{VXVAULT_URL}"
+      parameters: []
+      pagination: none
+      purpose: Download the whole VX Vault URL list
+      access_pattern: flat_file
+      called_from: ["src/connector/connector.py:71"]
+      response:
+        format: text
+        description: |
+          Text/HTML-ish page decoded as UTF-8 with errors replaced
+          (src/connector/connector.py:75). The first 3 lines are skipped
+          (src/connector/connector.py:79-82), lines that start with an HTML tag
+          (regex ^</?\w+>) and blank lines are skipped
+          (src/connector/connector.py:84-89); each remaining stripped line is
+          taken as a URL value. No date, hash or other field is read.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: url
+          condition: null
+          built_at: ["src/connector/connector.py:90"]
+
+data_types:
+  - type: url
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: indicator
+    declared: true
+    produced: false
+    endpoints: []
+data_types_notes: |
+  The manifest says the connector "generates corresponding STIX indicators" when
+  indicator creation is enabled. The code never builds an indicator: it only sets
+  the custom property x_opencti_create_indicator from VXVAULT_CREATE_INDICATORS on
+  the URL observable (src/connector/connector.py:97), and the OpenCTI platform
+  creates the indicator on ingestion. The rewrite must keep that property (or
+  build indicators itself).
+  The author identity (src/connector/connector.py:25-37) and TLP:WHITE marking
+  (src/connector/connector.py:92) are left out, as added by the generic connector.
+  Each URL also carries custom properties description "VX Vault URL" and
+  x_opencti_score 80 (src/connector/connector.py:93-96).
+
+state:
+  stored: none
+  references: []
+
+stix_data_provider:
+  cursor:
+    type: "list[str] (or set of sha256 of URL values) of URLs already polled"
+    rationale: |
+      The list carries no date, id or version (src/connector/connector.py:79-89),
+      and the server has no "since" filter, so the only way to tell new entries is
+      to remember the URLs already seen. A datetime cursor cannot filter anything.
+      An alternative is a hash of the whole payload to skip unchanged downloads,
+      but it does not isolate new lines. The list may need bounding (e.g. keep only
+      URLs present in the latest download) to stay small.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: "the URL value itself (one stripped line of the list)"
+    next_cursor: |
+      Download the list, parse the lines as the connector does, return the URLs
+      not in the cursor as new ids, and return as next cursor the set of URLs in
+      the current download (dropping those no longer listed).
+  extract:
+    endpoints: []
+    description: |
+      No call: the id is the URL value, so extract returns it directly (or from a
+      cache filled by poll_new_ids). The list holds no other data per entry.
+  native_data_model: |
+    VxvaultUrlEntry(BaseModel): url: str  (the stripped line of the list).
+  contract_gaps:
+    - The whole list is re-downloaded on every poll; no ETag/Last-Modified handling and no server-side filter.
+    - No per-item endpoint; extract is trivial since the id is the data.
+    - Novelty detection requires a cursor holding all URLs already seen (size grows with the list window).
+    - Indicators are created by the platform from x_opencti_create_indicator, not built in the transform.
+
+documentation:
+  urls:
+    - url: http://vxvault.net
+      found_in: "README.md:3"
+      reachable: false
+      access: public
+      is_api_documentation: false
+  notes: |
+    No API or feed format documentation is referenced. WebFetch of
+    http://vxvault.net failed on 2026-12-03 with "certificate has expired"
+    (reached via HTTPS upgrade). The same URL is in __metadata__/connector_manifest.json:20
+    (subscription_link) and src/connector/connector.py:33. The feed URL
+    (https://vxvault.net/URL_List.php) was not fetched, per the rules.
+
+open_questions:
+  - Exact format of URL_List.php (why 3 header lines are skipped, whether HTML wrapping changes) is not documented.
+  - Size and window of the list (whole history or rolling window), and how often VX Vault updates it, are unknown.
+  - Whether the server returns ETag / Last-Modified headers that would allow conditional downloads is unknown.
+  - Whether the expired TLS certificate is why VXVAULT_SSL_VERIFY defaults to false is not stated in the code.
+  - Terms of use of the VX Vault data (redistribution, attribution) are not stated anywhere; to check with the vendor.
+  - Should the rewrite build indicators itself or keep relying on x_opencti_create_indicator?

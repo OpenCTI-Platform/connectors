@@ -1,0 +1,456 @@
+schema_version: 4
+connector:
+  name: dragos
+  path: external-import/dragos
+  data_source: Dragos WorldView API v1 (portal.dragos.com)
+  provider_class: DragosStixDataProvider
+  summary: >-
+    Imports Dragos WorldView ICS/OT intelligence "products" (reports) updated since the last run,
+    each turned into a STIX report with its PDF attached, the entities derived from its tags
+    (sectors, intrusion sets, malware, vulnerabilities, locations, organizations) and its
+    indicators of compromise (observables plus STIX indicators).
+
+manifest:
+  title: Dragos
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights, Market Vertical & Mission-Specific Intelligence]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: threat-actor
+      as_stated: threat actors
+    - type: indicator
+      as_stated: indicators
+    - type: vulnerability
+      as_stated: vulnerabilities
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: defined_not_used
+  lookup_by_id_reference: "src/client_api/v1/product.py:318"
+  refresh: null
+  rationale: |
+    The main data comes from GET /api/v1/products filtered on the server by
+    `updated_after` (src/client_api/v1/product.py:127-143) and paged by page number
+    (src/client_api/v1/product.py:436-473), called through sync_iter_products with the
+    `since` datetime taken from the state (src/dragos/adapters/report/dragos_v1.py:236,
+    src/dragos/connector.py:100). Each product is a full record (title, summary, tags,
+    dates). For each product, the connector then calls two auxiliary endpoints keyed by
+    the product serial: the indicators of the product (GET /api/v1/indicators?serial=...,
+    src/dragos/adapters/report/dragos_v1.py:182) and its PDF
+    (GET /api/v1/products/{serial}/report, src/dragos/adapters/report/dragos_v1.py:196).
+    A detail endpoint GET /api/v1/products/{serial} exists in the client
+    (src/client_api/v1/product.py:318-347) but is never called by the connector.
+
+client:
+  library: aiohttp
+  library_version: ">=3.7.4,<4 (pyproject.toml:23)"
+  wrapper: "src/client_api/v1/common.py:51"
+  retries: >-
+    tenacity AsyncRetrying, stop after 3 attempts (retry=3, src/main.py:29), fixed wait of
+    1 s (backoff, src/main.py:30), on ClientConnectionError and ClientResponseError, the
+    latter raised by raise_for_status on any 4xx/5xx (src/client_api/v1/common.py:151-175).
+  timeouts: "aiohttp ClientTimeout(total=30 s), hardcoded (src/main.py:28, src/client_api/v1/common.py:77-78)"
+  rate_limiting: >-
+    limiter token bucket, rate=1 token/s, capacity=60 (60 req/min, burst 60), hardcoded
+    (src/main.py:33-37), applied in BaseClientAPIV1.get (src/client_api/v1/common.py:195-199).
+    Not applied to the PDF download, which calls _get_retry directly
+    (src/client_api/v1/product.py:378). ADR: doc/ADRs.md:120.
+  proxy: "environment variables only (aiohttp ClientSession trust_env=True, src/client_api/v1/common.py:142-146)"
+  ssl_verification: "aiohttp default (verified), not configurable (src/client_api/v1/common.py:142)"
+  references:
+    - "src/client_api/v1/common.py:135-206"
+    - "src/client_api/v1/__init__.py:18-49"
+    - "src/main.py:24-38"
+
+authentication:
+  mechanism: api_key_header
+  details: >-
+    Two headers sent on every request: `API-Token` and `API-Secret`
+    (src/client_api/v1/common.py:81, 138-141). Credentials obtained from the Dragos
+    portal profile page (README.md:40-42).
+  secret_settings: [DRAGOS_API_TOKEN, DRAGOS_API_SECRET]
+  references:
+    - "src/client_api/v1/common.py:81"
+    - "src/dragos/settings.py:49-54"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: Dragos WorldView threat intelligence (customer portal access, portal.dragos.com)
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:14"
+    - source: readme
+      statement: "A valid Dragos API Token and Secret are required, obtained from the Dragos portal profile page."
+      reference: "README.md:40-42"
+    - source: settings
+      statement: "DRAGOS_API_TOKEN and DRAGOS_API_SECRET are mandatory (no default)."
+      reference: "src/dragos/settings.py:49-54"
+    - source: code
+      statement: 'The client docstrings name the API "Dragos Worldview API"; default TLP applied to imported data is amber+strict.'
+      reference: "src/client_api/v1/product.py:2, src/dragos/settings.py:59-68"
+    - source: vendor_page
+      statement: "The about page lists Dragos WorldView under Threat Intelligence; no pricing or terms of the data are given there."
+      reference: "https://www.dragos.com/about/"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest declares the license as Commercial, and the README requires an API
+    token and secret from the Dragos customer portal. WorldView is a commercial
+    intelligence product; no free tier is mentioned anywhere. No public pricing or
+    terms-of-use page for the data was found, hence medium confidence.
+
+settings:
+  - name: DRAGOS_API_BASE_URL
+    default: https://portal.dragos.com
+    purpose: Base URL; the client appends /api/v1 (src/client_api/v1/common.py:76)
+    reference: "src/dragos/settings.py:45-48"
+  - name: DRAGOS_API_TOKEN
+    default: null
+    purpose: API token, sent in the API-Token header (secret)
+    reference: "src/dragos/settings.py:49-51"
+  - name: DRAGOS_API_SECRET
+    default: null
+    purpose: API secret, sent in the API-Secret header (secret)
+    reference: "src/dragos/settings.py:52-54"
+  - name: DRAGOS_IMPORT_START_DATE
+    default: P30D
+    purpose: Value of `updated_after` on the first run (absolute ISO datetime or duration relative to now)
+    reference: "src/dragos/settings.py:55-58"
+  - name: DRAGOS_TLP_LEVEL
+    default: amber+strict
+    purpose: TLP marking applied to the produced objects (no effect on the calls)
+    reference: "src/dragos/settings.py:59-68"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between two runs
+    reference: "src/dragos/settings.py:34-37"
+
+endpoints:
+  count: 3
+  list:
+    - id: 1
+      method: GET
+      url: "{DRAGOS_API_BASE_URL}/api/v1/products"
+      parameters:
+        - "page (1..total_pages)"
+        - "page_size=50 (client default, max 500)"
+        - "sort_by=release_date (default)"
+        - "sort_desc=false"
+        - "updated_after=<ISO datetime> (state cursor + 1 ms, or DRAGOS_IMPORT_START_DATE)"
+        - "released_after, serials, indicator: supported by the client, not used"
+      pagination: page_number
+      purpose: List the products (reports) updated after the cursor, with their full metadata and tags
+      access_pattern: incremental_listing
+      called_from:
+        - "src/dragos/adapters/report/dragos_v1.py:236"
+        - "src/client_api/v1/product.py:453-462"
+        - "src/client_api/v1/product.py:94-143"
+      response:
+        format: json
+        description: |
+          Bulk envelope {total, page, page_size, total_pages, products[]}. Fields read per
+          product: serial (id), title, executive_summary (HTML, converted to markdown),
+          release_date (report published), updated_at (cursor), tags[] {text, tag_type}.
+          tlp_level, threat_level, ioc_count, type, report_link, ioc_csv_link,
+          ioc_stix2_link and slides_link are parsed but not used.
+        schema: |
+          {
+            "total": 1, "page": 1, "page_size": 50, "total_pages": 1,
+            "products": [{
+              "serial": "DOM-2024-08", "title": "...", "executive_summary": "<p>...</p>",
+              "tlp_level": "amber", "threat_level": 3, "ioc_count": 12, "type": "...",
+              "release_date": "2024-08-01T00:00:00Z", "updated_at": "2024-08-02T00:00:00Z",
+              "tags": [{"text": "VOLTZITE", "tag_type": "ThreatGroup"}],
+              "report_link": "https://...", "ioc_csv_link": null,
+              "ioc_stix2_link": null, "slides_link": null
+            }]
+          }
+        existing_model: "src/client_api/v1/product.py:25 (ProductResponse), src/client_api/v1/product.py:60 (ProductsResponse)"
+      data_types:
+        - type: report
+          condition: null
+          built_at: ["src/dragos/domain/use_cases/ingest_report.py:292", "src/dragos/domain/models/octi/domain.py:723"]
+        - type: identity
+          condition: "tag type industry / naics (Sector, identity_class class) or government organization (Organization)"
+          built_at:
+            - "src/dragos/domain/use_cases/ingest_report.py:183"
+            - "src/dragos/domain/models/octi/domain.py:787"
+            - "src/dragos/domain/use_cases/ingest_report.py:165"
+            - "src/dragos/domain/models/octi/domain.py:628"
+        - type: intrusion-set
+          condition: "tag type hacker group / threatgroup / externalname"
+          built_at: ["src/dragos/domain/use_cases/ingest_report.py:106", "src/dragos/domain/models/octi/domain.py:205"]
+        - type: malware
+          condition: "tag type malware"
+          built_at: ["src/dragos/domain/use_cases/ingest_report.py:174", "src/dragos/domain/models/octi/domain.py:554"]
+        - type: vulnerability
+          condition: "tag type cve"
+          built_at: ["src/dragos/domain/use_cases/ingest_report.py:191", "src/dragos/domain/models/octi/domain.py:880"]
+        - type: location
+          condition: "tag type geographiclocation, only when the name is found in OpenCTI by the geocoding adapter"
+          built_at:
+            - "src/dragos/domain/use_cases/ingest_report.py:122-161"
+            - "src/dragos/domain/models/octi/domain.py:285"
+            - "src/dragos/domain/models/octi/domain.py:333"
+            - "src/dragos/domain/models/octi/domain.py:372"
+            - "src/dragos/domain/models/octi/domain.py:426"
+            - "src/dragos/domain/models/octi/domain.py:470"
+    - id: 2
+      method: GET
+      url: "{DRAGOS_API_BASE_URL}/api/v1/indicators"
+      parameters:
+        - "serial=<product serial>"
+        - "page (1, then 2..total_pages fetched concurrently with asyncio.gather)"
+        - "page_size=500 (client default, max 1000)"
+        - "exclude_suspect_domain=false"
+        - "updated_after, value, type, tags: supported by the client, not used"
+      pagination: page_number
+      purpose: Fetch all the indicators (IOCs) of one product
+      access_pattern: auxiliary
+      called_from:
+        - "src/dragos/adapters/report/dragos_v1.py:181-183"
+        - "src/client_api/v1/indicator.py:156-230"
+        - "src/client_api/v1/indicator.py:106-154"
+      response:
+        format: json
+        description: |
+          Bulk envelope {total, page, page_size, total_pages, indicators[]}. Fields read per
+          indicator: value, indicator_type (domain, ip, md5, sha1, sha256, artifact
+          "<algo>:<hash>", url), first_seen, last_seen. id, uuid, category, comment,
+          confidence, severity, kill_chain(s), attack_techniques, ics_attack_techniques,
+          pre_attack_techniques, threat_groups, products, updated_at, status are parsed but
+          not used.
+        schema: |
+          {
+            "total": 2, "page": 1, "page_size": 500, "total_pages": 1,
+            "indicators": [{
+              "id": 1, "uuid": "...", "value": "1.2.3.4", "indicator_type": "ip",
+              "first_seen": "...", "last_seen": "...", "updated_at": "...",
+              "confidence": "moderate", "status": "released",
+              "attack_techniques": [], "ics_attack_techniques": [], "kill_chains": [],
+              "pre_attack_techniques": [], "threat_groups": [],
+              "products": [{"serial": "DOM-2024-08"}]
+            }]
+          }
+        existing_model: "src/client_api/v1/indicator.py:20 (IndicatorResponse), src/client_api/v1/indicator.py:72 (IndicatorsResponse)"
+      data_types:
+        - type: domain-name
+          condition: "indicator_type domain"
+          built_at: ["src/dragos/domain/use_cases/ingest_report.py:55", "src/dragos/domain/models/octi/observables.py:96"]
+        - type: ipv4-addr
+          condition: "indicator_type ip, IPv4 value"
+          built_at: ["src/dragos/domain/use_cases/ingest_report.py:82", "src/dragos/domain/models/octi/observables.py:279"]
+        - type: ipv6-addr
+          condition: "indicator_type ip, IPv6 value"
+          built_at: ["src/dragos/domain/use_cases/ingest_report.py:88", "src/dragos/domain/models/octi/observables.py:340"]
+        - type: file
+          condition: "indicator_type md5 / sha1 / sha256 / artifact"
+          built_at: ["src/dragos/domain/use_cases/ingest_report.py:71", "src/dragos/domain/models/octi/observables.py:195"]
+        - type: url
+          condition: "indicator_type url"
+          built_at: ["src/dragos/domain/use_cases/ingest_report.py:98", "src/dragos/domain/models/octi/observables.py:391"]
+        - type: indicator
+          condition: "one per supported observable"
+          built_at: ["src/dragos/domain/use_cases/ingest_report.py:250", "src/dragos/domain/models/octi/domain.py:121"]
+        - type: relationship
+          condition: "based-on, indicator to observable"
+          built_at: ["src/dragos/domain/use_cases/ingest_report.py:258", "src/dragos/domain/models/octi/relationships.py:58"]
+    - id: 3
+      method: GET
+      url: "{DRAGOS_API_BASE_URL}/api/v1/products/{serial}/report"
+      parameters: []
+      pagination: none
+      purpose: Download the PDF of one product, attached to the STIX report
+      access_pattern: auxiliary
+      called_from:
+        - "src/dragos/adapters/report/dragos_v1.py:194-201"
+        - "src/client_api/v1/product.py:349-380"
+      response:
+        format: binary
+        description: |
+          Raw PDF bytes (validated to start with "%PDF", src/dragos/interfaces/report.py:36-45).
+          Attached to the report as x_opencti_files ({serial}.pdf, application/pdf)
+          (src/dragos/domain/use_cases/ingest_report.py:284-290,
+          src/dragos/domain/models/octi/domain.py:741).
+        schema: null
+        existing_model: null
+      data_types: []
+
+data_types:
+  - type: report
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: intrusion-set
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: threat-actor
+    declared: true
+    produced: false
+    endpoints: []
+  - type: malware
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: vulnerability
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: location
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: ipv6-addr
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: file
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: url
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2]
+data_types_notes: |
+  The manifest declares "threat actors, indicators, and vulnerabilities"
+  (__metadata__/connector_manifest.json:5). "Threat actors" are actually built as
+  intrusion-set from Dragos threat group tags (src/dragos/domain/use_cases/ingest_report.py:210-211);
+  no threat-actor object is ever built. Built but not declared: report (the container of
+  everything), identity (sectors and government organizations), intrusion-set, malware,
+  location, the observables domain-name, ipv4-addr, ipv6-addr, file, url, and the based-on
+  relationship between each indicator and its observable. The README (README.md:57-103)
+  describes these types more completely than the manifest.
+  Locations depend on a lookup of the tag name in the OpenCTI platform
+  (src/dragos/adapters/geocoding/octi.py, src/main.py:23), not on the Dragos API.
+  Unsupported tag types are stored as report labels (src/dragos/domain/use_cases/ingest_report.py:276-282).
+  The PDF (endpoint 3) produces no STIX object; it is a file attached to the report.
+  The author identity and the TLP marking (src/dragos/domain/use_cases/ingest_report.py:325-326)
+  are left out as they are added by the generic connector.
+
+state:
+  stored: >-
+    last_ingested_report_update_datetime (ISO datetime string, max updated_at of the
+    reports ingested successfully, e.g. "2024-08-02T00:00:00+00:00") and
+    last_work_start_datetime (ISO datetime string, informative only). The next run uses
+    last_ingested_report_update_datetime + 1 ms as updated_after.
+  references:
+    - "src/dragos/connector.py:30-31"
+    - "src/dragos/connector.py:174-195"
+    - "src/dragos/connector.py:124-127"
+    - "src/dragos/connector.py:223-232"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The products endpoint filters on the server by `updated_after`, and the connector
+      already keeps the max `updated_at` of the ingested products as its state. A datetime
+      cursor maps directly onto it.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: serial
+    next_cursor: |
+      Max `updated_at` of the products returned (all pages), used as `updated_after` on the
+      next poll (today the connector adds 1 ms, src/dragos/connector.py:188-190). When no
+      product is returned, keep the input cursor.
+  extract:
+    endpoints: [2, 3]
+    description: |
+      For one serial: GET /api/v1/indicators?serial=<serial> (all pages) and
+      GET /api/v1/products/{serial}/report (PDF). The product metadata itself is either
+      kept from the poll (listing returns full records) or re-fetched with
+      GET /api/v1/products/{serial} (src/client_api/v1/product.py:318-347, defined but not
+      used today). Indicator and PDF failures today degrade to a partial report
+      (src/dragos/adapters/report/dragos_v1.py:250-279).
+  native_data_model: |
+    DragosReport {
+      product: ProductResponse (src/client_api/v1/product.py:25),
+      indicators: list[IndicatorResponse] (src/client_api/v1/indicator.py:20),
+      pdf: bytes | None
+    }
+    The existing interface model dragos.interfaces.report.Report
+    (src/dragos/interfaces/report.py:134) is a close fit, but it fetches data lazily in its
+    constructor through ExtendedProductResponse properties.
+  contract_gaps:
+    - >-
+      The listing already returns full product records; extract either needs the unused
+      GET /products/{serial} (one extra call per report under a 60 req/min limit) or a cache
+      of the polled records.
+    - >-
+      Location objects need a lookup of the tag name in the OpenCTI platform (geocoding
+      adapter, src/main.py:23), so the transform step is not pure; the lookup must move to
+      extract or be injected into the transformer.
+    - >-
+      The listing is sorted by release_date while filtered on updated_after
+      (src/client_api/v1/product.py:98); the next cursor must be the max updated_at over the
+      whole listing, not the last item.
+    - >-
+      Today a DataRetrievalError restarts the whole iteration from page 1
+      (src/dragos/connector.py:98-112), which can re-import reports or loop on a persistent
+      error; per-id extract removes this.
+    - >-
+      PDF download is not rate limited (src/client_api/v1/product.py:378), unlike the other
+      calls.
+
+documentation:
+  urls:
+    - url: https://portal.dragos.com/api/v1/doc/index.html
+      found_in: "src/client_api/README.md:7"
+      reachable: true
+      access: unknown
+      is_api_documentation: true
+    - url: https://www.dragos.com/about/
+      found_in: "README.md:38"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://portal.dragos.com/#/profile
+      found_in: "README.md:42"
+      reachable: not_checked
+      access: login
+      is_api_documentation: false
+  notes: |
+    The API documentation page (also cited in src/client_api/v1/indicator.py:95) is titled
+    "Dragos WorldView API" but its content is rendered client-side; it could not be confirmed
+    whether the full documentation is public or behind the portal login. A fake FastAPI server
+    reproducing the products and indicators endpoints is in src/client_api/dev/fake_server/.
+
+open_questions:
+  - Is the WorldView API documentation public, and does it document other endpoints (e.g. a product detail with indicators embedded) that would save calls?
+  - Does the `serial` filter of /api/v1/indicators accept several serials in one call (yarl repeats the key), which would allow batching extract?
+  - Is the 60 requests/minute rate limit (doc/ADRs.md:120) per token, and does it also apply to the PDF download?
+  - Should the manifest's "threat actors" be produced as threat-actor or stay intrusion-set, and should the manifest list the other produced types?
+  - What are the terms of use of the WorldView data (redistribution, sharing within OpenCTI)? The default TLP amber+strict suggests restricted sharing, but no terms are stated.
+  - Are updated_at values strictly increasing for re-published products, and can a product be updated without its updated_at changing (e.g. new indicators added)?
+  - Should ioc_stix2_link / ioc_csv_link (parsed but unused) be preferred to the indicators endpoint?

@@ -1,0 +1,266 @@
+schema_version: 4
+connector:
+  name: lastinfosec-feed
+  path: external-import/lastinfosec-feed
+  data_source: Gatewatcher LastInfoSec (api.client.lastinfosec.com)
+  provider_class: LastinfosecFeedStixDataProvider
+  summary: >-
+    Downloads one of three LastInfoSec STIX 2.1 feeds (IOCs of the last N
+    minutes, CVEs of the last hour, or tactical intelligence of the last 24
+    hours) and forwards each STIX bundle as is to OpenCTI.
+
+manifest:
+  title: Gatewatcher LastInfosec Feed
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: ipv4-addr
+      as_stated: "structured IOC data including IPs"
+    - type: domain-name
+      as_stated: "structured IOC data including ... domains"
+    - type: url
+      as_stated: "structured IOC data including ... URLs"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    Each endpoint returns the STIX bundles published in a server-side window
+    relative to the request time: last CONFIG_LIS_CTI_INTERVAL minutes
+    (src/lastinfosec.py:23, 91-95), last hour (src/lastinfosec.py:24, 101-103)
+    or last 24 hours (src/lastinfosec.py:25, 109-111). The connector sleeps for
+    the window length minus processing time (src/lastinfosec.py:151) so that
+    consecutive windows are contiguous. The filter is done by the server, so
+    this is an incremental listing, but with a relative window ("last N
+    minutes") instead of an absolute "since" value: any downtime or drift
+    loses data.
+
+client:
+  library: requests
+  library_version: "unknown (not pinned; transitive dependency of pycti==7.261127.0, src/requirements.txt:1; urllib3==2.8.0 pinned, src/requirements.txt:2)"
+  wrapper: null
+  retries: "none; on a non-200 status the connector stores last_run, sleeps 150 s and polls again immediately (src/lastinfosec.py:152-156); on exception it logs and sleeps 60 s (src/lastinfosec.py:119-121)"
+  timeouts: "none (requests.get without timeout, src/lastinfosec.py:138)"
+  rate_limiting: none
+  proxy: "PROXY_HTTP / PROXY_HTTPS passed as requests proxies (src/lastinfosec.py:53-58, 132-138)"
+  ssl_verification: "default (verified), not configurable"
+  references: ["src/lastinfosec.py:138"]
+
+authentication:
+  mechanism: api_key_query
+  details: "Query parameter `api_key` in each URL template (src/lastinfosec.py:23-25); the key travels in the URL and may appear in proxy/server logs."
+  secret_settings: [CONFIG_LIS_APIKEY]
+  references: ["src/lastinfosec.py:23", "src/lastinfosec.py:26"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: LastInfoSec threat intelligence (Gatewatcher), access obtained by contacting Gatewatcher
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"; "Requires a LastInfoSec API key."'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: '"A LastInfoSec API key is required. Contact Gatewatcher to obtain access."'
+      reference: "README.md:25"
+    - source: settings
+      statement: CONFIG_LIS_APIKEY required for any call (src/lastinfosec.py:89, 99, 107)
+      reference: "src/lastinfosec.py:26"
+    - source: vendor_page
+      statement: Product page returned HTTP 404 when checked
+      reference: https://www.gatewatcher.com/en/our-solutions/lastinfosec/
+    - source: vendor_page
+      statement: OpenCTI access landing page returned HTTP 404 when checked
+      reference: https://info.gatewatcher.com/en/lp/opencti
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest says Commercial and the README requires an API key obtained
+    from the vendor. Neither vendor page could be reached to confirm whether a
+    free OpenCTI-specific access exists (the "lp/opencti" landing page hints
+    at a dedicated offer), hence medium confidence.
+
+settings:
+  - name: CONFIG_LIS_APIKEY
+    default: null
+    purpose: API key sent as `api_key` query parameter
+    reference: "src/lastinfosec.py:26"
+  - name: CONFIG_LIS_CTI_ENABLED
+    default: null
+    purpose: Select the CTI (IOC) feed; exactly one feed must be enabled (src/lastinfosec.py:60-71)
+    reference: "src/lastinfosec.py:30"
+  - name: CONFIG_LIS_CTI_INTERVAL
+    default: null
+    purpose: Window in minutes in the CTI URL path, and the sleep between runs (x60 s)
+    reference: "src/lastinfosec.py:33"
+  - name: CONFIG_LIS_CVE_ENABLED
+    default: null
+    purpose: Select the CVE feed (hourly)
+    reference: "src/lastinfosec.py:36"
+  - name: CONFIG_LIS_TACTIC_ENABLED
+    default: null
+    purpose: Select the tactic feed (daily)
+    reference: "src/lastinfosec.py:39"
+  - name: PROXY_HTTP
+    default: null
+    purpose: HTTP proxy for the API call
+    reference: "src/lastinfosec.py:53"
+  - name: PROXY_HTTPS
+    default: null
+    purpose: HTTPS proxy for the API call
+    reference: "src/lastinfosec.py:56"
+
+endpoints:
+  count: 3
+  list:
+    - id: 1
+      method: GET
+      url: "https://api.client.lastinfosec.com/v2/stix21/getbyminutes/{CONFIG_LIS_CTI_INTERVAL}"
+      parameters: ["api_key={CONFIG_LIS_APIKEY}", "headers=false", "platform=opencti"]
+      pagination: date_window
+      purpose: CTI feed, IOCs published during the last N minutes
+      access_pattern: incremental_listing
+      called_from: ["src/lastinfosec.py:91", "src/lastinfosec.py:138"]
+      response:
+        format: stix_bundle
+        description: |
+          JSON array of STIX 2.1 bundles (src/lastinfosec.py:140-141); each
+          bundle is serialized and sent as is (src/lastinfosec.py:161-163).
+          The code does not look inside the bundles.
+        schema: |
+          [{"type": "bundle", "id": "bundle--...", "objects": [...]}, ...]
+        existing_model: null
+      data_types:
+        - type: unknown
+          condition: "bundles forwarded as is; README.md:220-228 lists IPs, URLs, file hashes, domains, indicators and relationships to malware, tools, intrusion sets, attack patterns"
+          built_at: ["src/lastinfosec.py:163"]
+    - id: 2
+      method: GET
+      url: https://api.client.lastinfosec.com/v2/stix21/vulnerabilities/getlasthour
+      parameters: ["api_key={CONFIG_LIS_APIKEY}", "headers=false", "platform=opencti"]
+      pagination: date_window
+      purpose: CVE feed, vulnerabilities of the last hour
+      access_pattern: incremental_listing
+      called_from: ["src/lastinfosec.py:101", "src/lastinfosec.py:138"]
+      response:
+        format: stix_bundle
+        description: |
+          JSON array of STIX 2.1 bundles forwarded as is
+          (src/lastinfosec.py:140-163); not inspected.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: unknown
+          condition: "bundles forwarded as is; README.md:230-237 says vulnerability objects"
+          built_at: ["src/lastinfosec.py:163"]
+    - id: 3
+      method: GET
+      url: https://api.client.lastinfosec.com/v2/stix21/tactic/getlast24hour
+      parameters: ["api_key={CONFIG_LIS_APIKEY}", "headers=false", "platform=opencti"]
+      pagination: date_window
+      purpose: Tactic feed, malware / intrusion sets of the last 24 hours
+      access_pattern: incremental_listing
+      called_from: ["src/lastinfosec.py:109", "src/lastinfosec.py:138"]
+      response:
+        format: stix_bundle
+        description: |
+          JSON array of STIX 2.1 bundles forwarded as is
+          (src/lastinfosec.py:140-163); not inspected.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: unknown
+          condition: "bundles forwarded as is; README.md:239-247 says malware, intrusion sets, attack patterns, identities"
+          built_at: ["src/lastinfosec.py:163"]
+
+data_types:
+  - type: ipv4-addr
+    declared: true
+    produced: unknown
+    endpoints: [1]
+  - type: domain-name
+    declared: true
+    produced: unknown
+    endpoints: [1]
+  - type: url
+    declared: true
+    produced: unknown
+    endpoints: [1]
+  - type: unknown
+    declared: false
+    produced: true
+    endpoints: [1, 2, 3]
+data_types_notes: |
+  The connector forwards the vendor's STIX bundles without inspecting them
+  (src/lastinfosec.py:160-163), so the produced types cannot be read from the
+  code. The manifest only declares IOC observables (IPs, domains, URLs), while
+  the README (README.md:249-265) also lists ipv6-addr, file, indicator,
+  malware, intrusion-set, tool, vulnerability, attack-pattern, report,
+  location, identity and relationships, which would come from endpoints 2 and
+  3 as well; vulnerabilities and tactical objects are not declared in the
+  manifest.
+
+state:
+  stored: '{"last_run": <int Unix timestamp>} written after each bundle and on HTTP errors (src/lastinfosec.py:154, 168); never read back'
+  references: ["src/lastinfosec.py:154", "src/lastinfosec.py:168"]
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The API only offers relative windows; a datetime cursor (time of the
+      previous successful poll) lets poll_new_ids choose the window (for the
+      CTI feed: minutes since the cursor, rounded up) and detect gaps longer
+      than the fixed CVE (1 h) and tactic (24 h) windows.
+  poll_new_ids:
+    endpoints: [1, 2, 3]
+    id_field: "bundle id (`id` of each bundle in the array), or the STIX id of each object"
+    next_cursor: |
+      Start time of the poll (the API has no server timestamp to reuse).
+  extract:
+    endpoints: []
+    description: |
+      No per-id endpoint: extract returns the bundle cached from the listing
+      response for that bundle id.
+  native_data_model: |
+    A raw STIX 2.1 bundle (dict) per id; the transform step is the identity
+    (possibly with validation / author stamping).
+  contract_gaps:
+    - Relative windows only (last N minutes / last hour / last 24 h); no absolute since filter, so gaps larger than the window are lost and the CVE/tactic windows cannot be widened.
+    - One feed per connector instance (src/lastinfosec.py:68-71); a provider would need a feed selector or three providers.
+    - No lookup by id; extract reads from the poll cache.
+    - Native data is already STIX; the transform is a pass-through.
+
+documentation:
+  urls:
+    - url: https://www.gatewatcher.com/en/our-solutions/lastinfosec/
+      found_in: "README.md:22"
+      reachable: false
+      access: public
+      is_api_documentation: false
+    - url: https://info.gatewatcher.com/en/lp/opencti
+      found_in: "README.md:23"
+      reachable: false
+      access: public
+      is_api_documentation: false
+  notes: |
+    No API documentation URL in the connector; both vendor pages return 404.
+
+open_questions:
+  - "Bug: get_config_variable is called without isNumber / boolean conversion (src/lastinfosec.py:30-41); with environment variables the flags are strings, so 'False' is truthy and the docker-compose.yml shipped (all three flags set) raises 'You can enable only one feed per connector' (src/lastinfosec.py:70-71)."
+  - "Bug: CONFIG_LIS_CTI_INTERVAL read from the environment is a string, so run_interval = '30' * 60 (src/lastinfosec.py:94) and run_interval - process_time_seconds (src/lastinfosec.py:151) raises TypeError."
+  - "Bug: push_data calls work.to_processed and set_state for each bundle inside the loop (src/lastinfosec.py:161-169), so the work is closed after the first bundle."
+  - "last_run is stored but never read; any downtime loses the data of the missed windows. Does the API accept an absolute date or a larger window for the CVE and tactic feeds?"
+  - Which STIX types do the three feeds actually contain, and are bundle ids stable across polls?
+  - Is there a free OpenCTI-specific access (landing page lp/opencti is gone)? Terms of use of the data are unknown.
+  - Behaviour on a non-200 status (src/lastinfosec.py:152-156) returns time_to_sleep 0 after a 150 s sleep; quota or error semantics of the API are unknown.

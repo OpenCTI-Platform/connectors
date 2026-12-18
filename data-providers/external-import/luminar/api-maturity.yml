@@ -1,0 +1,104 @@
+schema_version: 1
+connector:
+  name: luminar
+  path: external-import/luminar
+  data_source: Cognyte Luminar (TAXII 2.1 server)
+datasource_hint: data-providers/external-import/luminar/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: bundle
+    main_artefact: bundle
+    stream_signal: "Three TAXII collections (iocs, leakedrecords, cyberfeeds) read through one shared listing function and one cursor, src/luminar_connector/connector.py:978-994; each is a STIX object graph delivered by the TAXII objects endpoint"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{LUMINAR_BASE_URL}/externalApi/taxii/collections/{id}/objects/?added_after=...&limit=9999&next=..."
+        role: listing
+        ref: "src/luminar_connector/connector.py:281"
+    enrich_endpoints:
+      - method: GET
+        url: "{LUMINAR_BASE_URL}/externalApi/taxii/collections/"
+        purpose: collection discovery (alias to id)
+        ref: "src/luminar_connector/connector.py:215"
+      - method: POST
+        url: "{LUMINAR_BASE_URL}/externalApi/v2/realm/{LUMINAR_ACCOUNT_ID}/token"
+        purpose: OAuth2 token
+        ref: "src/luminar_connector/connector.py:152"
+    record_mutability: unknown
+    mutability_evidence:
+      - "STIX 2.1 objects carry created/modified; no statement on whether Luminar republishes updated objects"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: created
+          ref: "src/luminar_connector/connector.py:425-440"
+      filter_complete: false
+      rationale: |
+        The server listing uses added_after (src/luminar_connector/connector.py:964-967), but every record is
+        then re-filtered client side on its created date >= from_date
+        (src/luminar_connector/connector.py:425-440). Objects added recently but created earlier are dropped,
+        so the effective filter is on created. Mutability is unknown, so it is graded as mutable and the
+        filter is not complete. No lookup by id is called.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://docs.oasis-open.org/cti/taxii/v2.1/os/taxii-v2.1-os.html"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "https://docs.oasis-open.org/cti/taxii/v2.1/os/taxii-v2.1-os.html"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: low
+      rationale: |
+        The API follows TAXII 2.1 (datasource.yml). In the protocol, added_after filters on the date an object
+        version was added to the collection, which moves when a new version is added, and objects can be read by
+        id. The Luminar vendor documentation was not read; the TAXII spec is assumed. TAXII offers no ids-only
+        listing, so level 2 at most.
+    gap: |
+      Drop the client-side created filter (src/luminar_connector/connector.py:425-440) and rely on added_after
+      alone to reach level 2.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "limit=9999 requested, paged with the TAXII next token, src/luminar_connector/connector.py:964-967, 281-300"
+      max_lookback: unknown
+
+documentation:
+  - url: https://docs.oasis-open.org/cti/taxii/v2.1/os/taxii-v2.1-os.html
+    found_in: "datasource.yml (protocol reference, not in the connector)"
+    reachable: not_checked
+    access: public
+    is_api_documentation: true
+  - url: https://www.cyberluminar.com/
+    found_in: "README.md:335"
+    reachable: not_checked
+    access: unknown
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: [bundle]
+
+open_questions:
+  - Does Luminar republish updated objects (new modified version, new date_added), i.e. are records mutable?
+  - Where is the Luminar TAXII API documentation, and does it confirm added_after on date_added and the objects/{id} lookup?
+  - Is the created >= from_date client filter intended (src/luminar_connector/connector.py:425-440)?

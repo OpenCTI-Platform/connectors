@@ -1,0 +1,268 @@
+schema_version: 4
+connector:
+  name: lab539-aitm-feed
+  path: external-import/lab539-aitm-feed
+  data_source: Lab539 AiTM Feed (aitm.lab539.io)
+  provider_class: Lab539AitmFeedStixDataProvider
+  summary: >-
+    Polls the Lab539 Adversary-in-the-Middle feed for detection events newer
+    than the previous run and imports one STIX indicator per event (IP and/or
+    domain pattern); observables are left to the platform via
+    x_opencti_create_observables.
+
+manifest:
+  title: Lab539 AiTM Feed
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights, Infrastructure & Attack Surface Visibility]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: "Each detection event is imported as an indicator"
+    - type: ipv4-addr
+      as_stated: "linked IP address ... observables"
+    - type: ipv6-addr
+      as_stated: "linked IP address ... observables"
+    - type: domain-name
+      as_stated: "linked ... domain name observables"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    GET {base}/list with a server-side `after` Unix timestamp
+    (src/lab539_aitm_connector/api_client.py:37-48) returns the full records
+    newer than the previous run (src/lab539_aitm_connector/connector.py:94);
+    the first run uses now - AITM_FEED_FIRST_RUN_LOOKBACK_DAYS
+    (src/lab539_aitm_connector/connector.py:81-88). Without parameters the
+    endpoint returns the full 7-day dataset (api_client.py:35). GET
+    {base}/last-event is an auxiliary change check
+    (src/lab539_aitm_connector/api_client.py:26).
+
+client:
+  library: requests
+  library_version: "2.33.1 (src/requirements.txt:3)"
+  wrapper: "src/lab539_aitm_connector/api_client.py:7"
+  retries: "none (errors wrapped into RuntimeError, src/lab539_aitm_connector/api_client.py:51-58; the run is skipped, connector.py:96-101)"
+  timeouts: "10 s for /last-event (api_client.py:26), 30 s for /list (api_client.py:47)"
+  rate_limiting: none
+  proxy: "none in code (requests honours HTTP(S)_PROXY environment variables)"
+  ssl_verification: "default (verified), not configurable"
+  references: ["src/lab539_aitm_connector/api_client.py:12", "src/lab539_aitm_connector/api_client.py:26", "src/lab539_aitm_connector/api_client.py:44"]
+
+authentication:
+  mechanism: bearer
+  details: "Authorization: Bearer <AITM_FEED_API_KEY> on the session (src/lab539_aitm_connector/api_client.py:13-15)."
+  secret_settings: [AITM_FEED_API_KEY]
+  references: ["src/lab539_aitm_connector/api_client.py:14", "src/lab539_aitm_connector/settings.py:34"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: "No permanent free tier; a 30-day free trial with full functionality exists (vendor page)."
+  paid_offer: "Online Subscription from GBP 300/month (monthly or annual), commercial-use, multi-tenant, extra API keys and reseller options; also sold on Azure Marketplace."
+  data_terms: |
+    Commercial use (reselling access or building it into services for one's
+    own customers) requires the commercial-use option of the subscription;
+    full Terms and Conditions not reviewed. Data marked TLP:AMBER by default
+    (settings.py:41-44).
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"; "Requires a Lab539 AiTM Feed API key."; subscription_link https://www.aitmfeed.com/subscribe'
+      reference: "__metadata__/connector_manifest.json:14"
+    - source: readme
+      statement: '"A Lab539 AiTM Feed API key — subscribe here"'
+      reference: "README.md:12"
+    - source: settings
+      statement: AITM_FEED_API_KEY is mandatory (no default)
+      reference: "src/lab539_aitm_connector/settings.py:34"
+    - source: vendor_page
+      statement: "Free 30-day trial, then Online Subscription from GBP 300/month; commercial use is an option of the subscription"
+      reference: https://www.aitmfeed.com/subscribe
+    - source: vendor_page
+      statement: Integration guide mentions trials are available; no pricing or terms
+      reference: https://docs.aitmfeed.com/integrations/opencti
+  pricing_url: https://www.aitmfeed.com/subscribe
+  terms_url: null
+  rationale: |
+    All sources agree on a paid subscription with an API key. The 30-day
+    trial is time-limited, not a permanent free tier, so the model is
+    subscription rather than freemium.
+
+settings:
+  - name: AITM_FEED_API_KEY
+    default: null
+    purpose: Bearer token
+    reference: "src/lab539_aitm_connector/settings.py:34"
+  - name: AITM_FEED_API_BASE_URL
+    default: https://aitm.lab539.io/v1.0
+    purpose: API base URL
+    reference: "src/lab539_aitm_connector/settings.py:37"
+  - name: AITM_FEED_TLP_LEVEL
+    default: amber
+    purpose: TLP marking applied to every object (not sent to the API)
+    reference: "src/lab539_aitm_connector/settings.py:41"
+  - name: AITM_FEED_FIRST_RUN_LOOKBACK_DAYS
+    default: 7
+    purpose: Initial `after` value = now - N days on the first run
+    reference: "src/lab539_aitm_connector/settings.py:45"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT15M
+    purpose: Period between runs
+    reference: "src/lab539_aitm_connector/settings.py:25"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: GET
+      url: "{AITM_FEED_API_BASE_URL}/last-event"
+      parameters: []
+      pagination: none
+      purpose: Return the eventid of the latest event, compared with the stored last_event_id to skip the run when nothing changed
+      access_pattern: auxiliary
+      called_from: ["src/lab539_aitm_connector/api_client.py:26", "src/lab539_aitm_connector/connector.py:69"]
+      response:
+        format: json
+        description: |
+          JSON object; only the `eventid` field is read
+          (src/lab539_aitm_connector/api_client.py:28). Request errors return
+          None, which forces a full pull (fail open).
+        schema: |
+          {"eventid": "<string>"}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{AITM_FEED_API_BASE_URL}/list"
+      parameters:
+        - "after: Unix timestamp (seconds), last_run or now - lookback days"
+        - "before: Unix timestamp (supported by the client, never passed)"
+      pagination: none
+      purpose: List the detection records newer than `after` (full 7-day dataset without parameters)
+      access_pattern: incremental_listing
+      called_from: ["src/lab539_aitm_connector/api_client.py:44", "src/lab539_aitm_connector/connector.py:88", "src/lab539_aitm_connector/connector.py:94"]
+      response:
+        format: json
+        description: |
+          JSON array of records (dicts). Fields read: eventid, ip, hostname,
+          domain, confidence (high | medium | low), detected and timestamp
+          (Unix seconds), asn, country, frontend, backend, active, rdns
+          (src/lab539_aitm_connector/converter_to_stix.py:105-160). Which field
+          the `after` filter applies to is not stated in the code.
+        schema: |
+          [{"eventid": "...", "ip": "1.2.3.4", "hostname": "login.example",
+            "domain": "example.com", "confidence": "high",
+            "detected": 1700000000, "timestamp": 1700003600,
+            "asn": "AS... Org", "country": "NL", "frontend": true,
+            "backend": false, "active": true, "rdns": "..."}]
+        existing_model: null
+      data_types:
+        - type: indicator
+          condition: "record has a valid IP or a domain/hostname (otherwise skipped, converter_to_stix.py:97-100, 179-186)"
+          built_at: ["src/lab539_aitm_connector/converter_to_stix.py:136"]
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: ipv4-addr
+    declared: true
+    produced: false
+    endpoints: []
+  - type: ipv6-addr
+    declared: true
+    produced: false
+    endpoints: []
+  - type: domain-name
+    declared: true
+    produced: false
+    endpoints: []
+data_types_notes: |
+  Only indicators are built (src/lab539_aitm_connector/converter_to_stix.py:136,
+  163). The IP and domain observables declared in the manifest and README
+  (README.md:16-22) are not in the bundle: they are created by the OpenCTI
+  platform from the pattern because of x_opencti_create_observables=True
+  (converter_to_stix.py:150), and no relationship is built by the connector.
+  The Lab539 identity (converter_to_stix.py:49) and the TLP marking are added
+  without any endpoint. A record with both an IP and a domain gives a single
+  indicator with an OR pattern (converter_to_stix.py:101), so its
+  x_opencti_main_observable_type is the IP type only.
+
+state:
+  stored: |
+    {"last_run": "<ISO-8601 datetime, seconds>" (older states: int Unix
+    timestamp), "last_event_id": "<eventid of the latest event at the last
+    successful import>"}
+  references:
+    - "src/lab539_aitm_connector/connector.py:28-42"
+    - "src/lab539_aitm_connector/connector.py:55-60"
+    - "src/lab539_aitm_connector/connector.py:161-162"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The /list endpoint filters server-side on an `after` Unix timestamp, so
+      a datetime cursor maps directly. Better than the current wall-clock
+      `now` of the previous run: the max record `timestamp` (or the field the
+      API actually filters on) of the last poll, to avoid losing records whose
+      timestamp is earlier than their publication. last_event_id can be kept
+      as an optional shortcut (endpoint 1).
+  poll_new_ids:
+    endpoints: [1, 2]
+    id_field: eventid
+    next_cursor: |
+      max(timestamp) of the records returned, or the previous cursor when the
+      list is empty; None -> now - AITM_FEED_FIRST_RUN_LOOKBACK_DAYS.
+  extract:
+    endpoints: []
+    description: |
+      No per-id endpoint: /list already returns full records, so extract
+      returns the record cached by poll_new_ids for that eventid.
+  native_data_model: |
+    AitmRecord (Pydantic): eventid str, ip str | None, hostname str | None,
+    domain str | None, confidence Literal["high","medium","low"],
+    detected int | None, timestamp int | None, asn str | None, country str |
+    None, frontend bool, backend bool, active bool, rdns str | None. No model
+    exists today (records are plain dicts).
+  contract_gaps:
+    - No lookup by eventid; extract relies on the records cached during poll_new_ids.
+    - No pagination on /list; a large first-run lookback is a single response (30 s timeout).
+    - The current cursor is the local run time, not a server value; the filtered field of `after` is undocumented in the code.
+
+documentation:
+  urls:
+    - url: https://www.aitmfeed.com
+      found_in: "README.md:5"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://www.aitmfeed.com/subscribe
+      found_in: "README.md:12"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://docs.aitmfeed.com/integrations/opencti
+      found_in: "README.md:124"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    The integration guide is not an API reference; it mentions only
+    /last-event and says the site has an API section with a Swagger page
+    (URL not found in the connector).
+
+open_questions:
+  - Which record field does `after` filter on (timestamp, detected or publication time)? The current wall-clock cursor may miss late-published records.
+  - "Bug risk: indicator ids are uuid5 of the eventid (converter_to_stix.py:65-68, 137) instead of pycti Indicator.generate_id(pattern); records without eventid all collapse onto the same id and are deduplicated away (converter_to_stix.py:187-190), and the same IP/domain from other sources is not merged."
+  - Does /list paginate or cap its response size?
+  - Terms and Conditions of the data (redistribution, commercial use inside OpenCTI) were not reviewed; URL of the Swagger API documentation is unknown.
+  - The skip on unchanged last-event (connector.py:70-74) does not advance last_run; harmless today but to confirm when last_event_id is stale.

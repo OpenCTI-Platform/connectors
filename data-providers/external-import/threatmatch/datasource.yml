@@ -1,0 +1,376 @@
+schema_version: 4
+connector:
+  name: threatmatch
+  path: external-import/threatmatch
+  data_source: ThreatMatch (SecAlliance / Security Alliance) Developer Platform API
+  provider_class: ThreatmatchStixDataProvider
+  summary: >-
+    Lists the ThreatMatch profiles and alerts changed since the last run, fetches the
+    STIX objects of each one by id, and pages through the indicators of the TAXII
+    "All content" group modified since the last run; the STIX objects are lightly
+    patched (author, default TLP, threat-actor to intrusion-set, HTML stripped) and
+    sent in one bundle.
+
+manifest:
+  title: ThreatMatch
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: report
+      as_stated: reports
+    - type: indicator
+      as_stated: IOCs
+    - type: unknown
+      as_stated: "alerts (ThreatMatch item kind, STIX types not stated)"
+    - type: unknown
+      as_stated: "threat profiles (ThreatMatch item kind, STIX types not stated)"
+    - type: relationship
+      as_stated: "maps them to STIX 2.1 objects and relationships"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/threatmatch/client.py:148"
+  refresh: null
+  rationale: |
+    Profiles and alerts: a listing filtered on the server by date_since returns
+    only ids (mode=compact, src/threatmatch/client.py:115-127), then each id is
+    fetched with GET /api/stix/{profiles|alerts}/{id} (src/threatmatch/client.py:148-151,
+    src/threatmatch/connector.py:73-95). IOCs: GET /api/taxii/objects filtered by
+    modifiedAfter returns full indicator objects, paged by re-querying with the
+    modified date of the last object while "more" is true
+    (src/threatmatch/client.py:135-146, src/threatmatch/connector.py:40-57).
+    Both are incremental listings; the listing + lookup pair fits poll_new_ids +
+    extract naturally.
+
+client:
+  library: requests
+  library_version: unknown (not pinned; transitive dependency of pycti, src/requirements.txt:1)
+  wrapper: "src/threatmatch/client.py:11"
+  retries: >-
+    On HTTP 401 the token is refreshed and the call retried once
+    (src/threatmatch/client.py:68-71). Other HTTPErrors are logged and the JSON error
+    body is returned as if it were data (src/threatmatch/client.py:72-82). No other retry.
+  timeouts: none (no timeout passed, src/threatmatch/client.py:39, src/threatmatch/client.py:103)
+  rate_limiting: none
+  proxy: none (requests default, environment variables)
+  ssl_verification: none (requests default, always verified)
+  references:
+    - "src/threatmatch/client.py:32"
+    - "src/threatmatch/client.py:103"
+
+authentication:
+  mechanism: oauth2_client_credentials
+  details: >-
+    POST {THREATMATCH_URL}/api/developers-platform/token with JSON
+    {client_id, client_secret}; response {access_token, expires_at}. The token is
+    sent as "Authorization: Bearer <token>" and refreshed when time.time() >
+    expires_at or on a 401 (src/threatmatch/client.py:38-50, src/threatmatch/client.py:101).
+  secret_settings: [THREATMATCH_CLIENT_ID, THREATMATCH_CLIENT_SECRET]
+  references: ["src/threatmatch/client.py:39", "src/threatmatch/config.py:39-42"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "ThreatMatch subscription (threat intelligence portal with developer platform access)"
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: manifest
+      statement: 'subscription_link "https://www.secalliance.com/threat-intelligence-portal"'
+      reference: "__metadata__/connector_manifest.json:20"
+    - source: readme
+      statement: "Requires ThreatMatch Client Credentials (client id/secret)"
+      reference: "README.md:37"
+    - source: settings
+      statement: "THREATMATCH_CLIENT_ID and THREATMATCH_CLIENT_SECRET required (no default)"
+      reference: "src/threatmatch/config.py:39-42"
+    - source: vendor_page
+      statement: '"Threat reports are delivered as part of the ThreatMatch subscription"; developer platform access comes with ThreatMatch; only a free demo, no free tier or pricing'
+      reference: "https://www.secalliance.com/threat-intelligence-portal"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest says Commercial, the vendor page describes a subscription product
+    with no free tier, and the connector needs client credentials issued for the
+    developer platform. All sources agree.
+
+settings:
+  - name: THREATMATCH_URL
+    default: https://eu.threatmatch.com
+    purpose: Base URL of the API (token, listings, STIX and TAXII routes)
+    reference: "src/threatmatch/config.py:44"
+  - name: THREATMATCH_CLIENT_ID
+    default: null
+    purpose: OAuth2 client id (required)
+    reference: "src/threatmatch/config.py:39"
+  - name: THREATMATCH_CLIENT_SECRET
+    default: null
+    purpose: OAuth2 client secret (required)
+    reference: "src/threatmatch/config.py:42"
+  - name: THREATMATCH_IMPORT_FROM_DATE
+    default: P30D
+    purpose: Start date of the first run (relative duration converted to a datetime)
+    reference: "src/threatmatch/config.py:48"
+  - name: THREATMATCH_IMPORT_PROFILES
+    default: "true"
+    purpose: Enables endpoints 2 and 4 (profiles)
+    reference: "src/threatmatch/config.py:55"
+  - name: THREATMATCH_IMPORT_ALERTS
+    default: "true"
+    purpose: Enables endpoints 3 and 4 (alerts)
+    reference: "src/threatmatch/config.py:58"
+  - name: THREATMATCH_IMPORT_IOCS
+    default: "true"
+    purpose: Enables endpoints 5 and 6 (TAXII indicators)
+    reference: "src/threatmatch/config.py:61"
+  - name: THREATMATCH_TLP_LEVEL
+    default: amber
+    purpose: TLP marking added to objects without object_marking_refs (transform only)
+    reference: "src/threatmatch/config.py:64"
+  - name: THREATMATCH_THREAT_ACTOR_AS_INTRUSION_SET
+    default: "true"
+    purpose: Rewrites threat-actor objects and relationship refs to intrusion-set (transform only)
+    reference: "src/threatmatch/config.py:70"
+  - name: THREATMATCH_INTERVAL
+    default: null
+    purpose: Deprecated (removal 2027-01-01), days between runs, mapped to CONNECTOR_DURATION_PERIOD
+    reference: "src/threatmatch/config.py:75"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: P1D
+    purpose: Interval between runs
+    reference: "src/threatmatch/config.py:32"
+
+endpoints:
+  count: 6
+  list:
+    - id: 1
+      method: POST
+      url: "{THREATMATCH_URL}/api/developers-platform/token"
+      parameters: ["JSON body: client_id, client_secret"]
+      pagination: none
+      purpose: Obtain a bearer access token
+      access_pattern: auxiliary
+      called_from: ["src/threatmatch/client.py:39", "src/threatmatch/client.py:50", "src/threatmatch/client.py:70"]
+      response:
+        format: json
+        description: |
+          Reads access_token and expires_at (unix timestamp compared to time.time()).
+        schema: |
+          { "access_token": "string", "expires_at": 1700000000 }
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{THREATMATCH_URL}/api/profiles/all"
+      parameters: ["mode=compact", "date_since=<YYYY-MM-DD HH:MM> (last run or import_from_date)"]
+      pagination: none
+      purpose: List the ids of the profiles changed since the date
+      access_pattern: incremental_listing
+      called_from: ["src/threatmatch/connector.py:73", "src/threatmatch/client.py:115"]
+      response:
+        format: json
+        description: |
+          Object whose "list" field is the list of profile ids (int). No paging is
+          handled; whether the API pages this list is unknown.
+        schema: |
+          { "list": [123, 456] }
+        existing_model: null
+      data_types: []
+    - id: 3
+      method: GET
+      url: "{THREATMATCH_URL}/api/alerts/all"
+      parameters: ["mode=compact", "date_since=<YYYY-MM-DD HH:MM> (last run or import_from_date)"]
+      pagination: none
+      purpose: List the ids of the alerts changed since the date
+      access_pattern: incremental_listing
+      called_from: ["src/threatmatch/connector.py:85", "src/threatmatch/client.py:122"]
+      response:
+        format: json
+        description: |
+          Object whose "list" field is the list of alert ids (int).
+        schema: |
+          { "list": [789] }
+        existing_model: null
+      data_types: []
+    - id: 4
+      method: GET
+      url: "{THREATMATCH_URL}/api/stix/{item_type}/{item_id}"
+      parameters: ["item_type in path: profiles | alerts", "item_id in path"]
+      pagination: none
+      purpose: Fetch the STIX objects of one profile or one alert
+      access_pattern: lookup_by_id
+      called_from: ["src/threatmatch/connector.py:26", "src/threatmatch/connector.py:80", "src/threatmatch/connector.py:92", "src/threatmatch/client.py:148"]
+      response:
+        format: stix_bundle
+        description: |
+          JSON object with an "objects" array of STIX 2.1 objects (bundle-like). Each
+          object is patched and forwarded (src/threatmatch/converter.py:125-138):
+          created_by_ref and object_marking_refs added when missing, threat-actor
+          retyped to intrusion-set (and relationship refs rewritten), relationship_type
+          "associated_content" renamed "related-to", object_refs removed except on
+          report / note / opinion / observed-data, HTML stripped from description,
+          labels removed. Relationships are sorted after the other objects of the item
+          (src/threatmatch/connector.py:79-82).
+        schema: |
+          { "objects": [ { "type": "report", "id": "report--...", ... }, { "type": "relationship", ... } ] }
+        existing_model: null
+      data_types:
+        - type: report
+          condition: present in the payload (README.md:94)
+          built_at: ["src/threatmatch/converter.py:138"]
+        - type: intrusion-set
+          condition: "threat-actor in the payload with THREATMATCH_THREAT_ACTOR_AS_INTRUSION_SET=true, or intrusion-set in the payload"
+          built_at: ["src/threatmatch/converter.py:89-93", "src/threatmatch/converter.py:138"]
+        - type: threat-actor
+          condition: THREATMATCH_THREAT_ACTOR_AS_INTRUSION_SET=false
+          built_at: ["src/threatmatch/converter.py:138"]
+        - type: malware
+          condition: present in the payload (README.md:94)
+          built_at: ["src/threatmatch/converter.py:138"]
+        - type: indicator
+          condition: present in the payload (README.md:94)
+          built_at: ["src/threatmatch/converter.py:138"]
+        - type: relationship
+          condition: present in the payload
+          built_at: ["src/threatmatch/converter.py:94-104", "src/threatmatch/converter.py:138"]
+    - id: 5
+      method: GET
+      url: "{THREATMATCH_URL}/api/taxii/groups"
+      parameters: []
+      pagination: none
+      purpose: Find the id of the TAXII group named "All content"
+      access_pattern: auxiliary
+      called_from: ["src/threatmatch/connector.py:101", "src/threatmatch/client.py:129"]
+      response:
+        format: json
+        description: |
+          List of groups {id, name}; the connector reads the id of "All content" and
+          raises ValueError when absent (src/threatmatch/connector.py:32-38).
+        schema: |
+          [ { "id": "string", "name": "All content" } ]
+        existing_model: null
+      data_types: []
+    - id: 6
+      method: GET
+      url: "{THREATMATCH_URL}/api/taxii/objects"
+      parameters: ["groupId=<All content group id>", "stixTypeName=indicator", "modifiedAfter=<ISO datetime with ms>Z"]
+      pagination: date_window
+      purpose: List the indicators modified after the date
+      access_pattern: incremental_listing
+      called_from: ["src/threatmatch/connector.py:49", "src/threatmatch/client.py:135"]
+      response:
+        format: json
+        description: |
+          Object {objects: [STIX indicator], more: bool}. While "more" is true, the
+          connector re-queries with modifiedAfter = "modified" of the last object
+          (recursive, src/threatmatch/connector.py:50-57). Objects are patched like
+          endpoint 4 and forwarded.
+        schema: |
+          { "objects": [ { "type": "indicator", "id": "indicator--...", "modified": "..." } ], "more": true }
+        existing_model: null
+      data_types:
+        - type: indicator
+          condition: THREATMATCH_IMPORT_IOCS
+          built_at: ["src/threatmatch/converter.py:138"]
+
+data_types:
+  - type: report
+    declared: true
+    produced: true
+    endpoints: [4]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [4, 6]
+  - type: relationship
+    declared: true
+    produced: true
+    endpoints: [4]
+  - type: intrusion-set
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: threat-actor
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: malware
+    declared: false
+    produced: true
+    endpoints: [4]
+data_types_notes: |
+  The payloads are STIX objects forwarded with light patches
+  (src/threatmatch/converter.py:125-138); the code only checks the types threat-actor,
+  relationship and report / note / opinion / observed-data. The types listed for
+  endpoint 4 other than those come from README.md:94 and are not checked by the code;
+  the full set of types in profiles and alerts is unknown. The manifest's "alerts"
+  and "threat profiles" are ThreatMatch item kinds, not STIX types; intrusion-set,
+  threat-actor and malware are not named in the manifest. The author identity
+  "Security Alliance" (src/main.py:13-19) and the TLP marking
+  (src/threatmatch/converter.py:52-75) are added to every bundle and left out.
+
+state:
+  stored: >-
+    {"last_run": ISO-8601 string of the run start, e.g. "2025-08-18T10:00:00+00:00"};
+    older versions stored a unix timestamp, still read
+    (src/threatmatch/connector.py:120-126). Set after the bundle is sent.
+  references: ["src/threatmatch/connector.py:120-133", "src/threatmatch/connector.py:158-160"]
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The connector already uses the run start datetime; all three listings filter
+      on a date (date_since, modifiedAfter). A single datetime cursor works, though
+      the IOC paging would be safer with a per-feed cursor (max "modified" seen).
+  poll_new_ids:
+    endpoints: [1, 2, 3, 5, 6]
+    id_field: "profile / alert id (int) prefixed with the item type, e.g. profiles/123; indicator STIX id for IOCs"
+    next_cursor: |
+      Start datetime of the poll (as today), or for IOCs the max "modified" of the
+      returned indicators.
+  extract:
+    endpoints: [1, 4]
+    description: |
+      For a profile or alert id: GET /api/stix/{item_type}/{item_id} returns its STIX
+      objects. For an indicator id: the object was already returned by the TAXII
+      listing (endpoint 6); there is no per-indicator fetch in the code.
+  native_data_model: |
+    ThreatMatchItem(item_type: Literal["profiles", "alerts", "iocs"], item_id: str,
+    objects: list[dict]) where objects are raw STIX 2.1 dicts.
+  contract_gaps:
+    - The IOC listing returns full indicator objects; extract has nothing to fetch for them unless the provider keeps them from poll_new_ids.
+    - Two id spaces (profile/alert ints vs indicator STIX ids) behind one provider; ids must carry their item type.
+    - The "All content" TAXII group lookup (endpoint 5) is a prerequisite call for the IOC listing.
+    - The payload is already STIX; transform is a patch step (author, TLP, type rewrite, HTML stripping).
+
+documentation:
+  urls:
+    - url: https://www.secalliance.com/threat-intelligence-portal
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: >-
+    The vendor page says API documentation is on the developer platform, reachable
+    only to subscribers; no public API documentation URL is in the connector.
+
+open_questions:
+  - "Bug: self.work_id is never reset between runs (src/threatmatch/connector.py:23, 140, 175); a run with no new objects calls to_processed again on the previous run's work id."
+  - "Bug: the HTTPError raised for an 'error' field in a 2xx body (src/threatmatch/client.py:109-112) has no response, so e.response.status_code in the decorator (src/threatmatch/client.py:69) raises AttributeError."
+  - "Bug: for non-401 HTTP errors the decorator returns the error JSON as data (src/threatmatch/client.py:82); e.g. get_taxii_groups would then return a dict and _get_all_content_group_id would fail on group['name'] (src/threatmatch/connector.py:33). Non-JSON error bodies make e.response.json() raise."
+  - "IOC paging re-queries with modifiedAfter = modified of the last object (src/threatmatch/connector.py:51-56): if a page ends on objects sharing the same modified, items can be skipped or the loop can repeat; the recursion has no depth bound. Is the order of /api/taxii/objects guaranteed by modified ascending?"
+  - "date_since is truncated to minutes ('%Y-%m-%d %H:%M', src/threatmatch/connector.py:62), and the cursor is the run start, so items changed during a run are re-imported or missed depending on the API semantics of date_since (created or modified?)."
+  - Do /api/profiles/all and /api/alerts/all page their results? The code reads only "list" from one response.
+  - Which STIX types do profiles and alerts contain (identity, location, attack-pattern, vulnerability...)?
+  - No request timeout is set; a hanging request blocks the run.

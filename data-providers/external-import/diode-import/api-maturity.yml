@@ -1,0 +1,110 @@
+schema_version: 1
+connector:
+  name: diode-import
+  path: external-import/diode-import
+  data_source: "OpenCTI connector exports (send_to_directory / send_to_s3) in a shared directory or S3-compatible bucket"
+datasource_hint: data-providers/external-import/diode-import/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: bundle
+    main_artefact: bundle
+    stream_signal: "DIODE_IMPORT_GET_FROM_DIRECTORY / DIODE_IMPORT_GET_FROM_S3 select two sources of the same bundle envelopes, with cursors last_run_directory and last_run_s3 (src/diode_import.py:355-368)"
+    enabled_by: DIODE_IMPORT_GET_FROM_DIRECTORY, DIODE_IMPORT_GET_FROM_S3
+    extract_endpoints:
+      - method: LIST (glob)
+        url: "{DIODE_IMPORT_GET_FROM_DIRECTORY_PATH}/*.json"
+        role: listing
+        ref: "src/diode_import.py:371-373"
+      - method: READ (open)
+        url: "{DIODE_IMPORT_GET_FROM_DIRECTORY_PATH}/<file>.json"
+        role: lookup_by_id
+        ref: "src/diode_import.py:384-385"
+      - method: S3 ListObjectsV2
+        url: "{DIODE_IMPORT_S3_ENDPOINT}:{DIODE_IMPORT_S3_PORT}/{DIODE_IMPORT_GET_FROM_S3_BUCKET}?prefix={DIODE_IMPORT_GET_FROM_S3_FOLDER}/"
+        role: listing
+        ref: "src/diode_import.py:450-470"
+      - method: S3 GetObject
+        url: "{DIODE_IMPORT_S3_ENDPOINT}:{DIODE_IMPORT_S3_PORT}/{DIODE_IMPORT_GET_FROM_S3_BUCKET}/{key}"
+        role: lookup_by_id
+        ref: "src/diode_import.py:484-490"
+    enrich_endpoints: []
+    record_mutability: immutable
+    mutability_evidence:
+      - "Each file/object is an envelope written once by pycti send_to_directory / send_to_s3; the connector reads only bundle, applicant_id, connector, update (src/diode_import.py:268-319), no update field on the artefact"
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/diode_import.py:484"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        Files and keys are fetched individually (open / GetObject by key,
+        src/diode_import.py:384, 484). The listings return every file or key
+        and the connector compares the modification time with its cursor on its
+        own side (src/diode_import.py:376-381); the source has no "changed after
+        D" filter, so this is a client-side scan of a drop box. With
+        DIODE_IMPORT_DELETE_AFTER_IMPORT=true (default) the files are deleted
+        after import (src/diode_import.py:393-394, 507-510): the source holds
+        the read position, which earns no credit. Level 1.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: medium
+      rationale: |
+        S3 ListObjectsV2 offers Prefix, StartAfter (a key, not a date) and
+        returns LastModified, but has no modified-since filter; partitioned or
+        key-ordered files do not count as a date filter. The directory source
+        is a local file system. No higher level is available.
+    gap: null
+    qualifiers:
+      stateful_workaround: true
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection:
+        available: none
+        used: none
+      result_cap: "S3 ListObjectsV2 returns 1000 keys per page, handled by the boto3 paginator (src/diode_import.py:450)"
+      max_lookback: none
+
+documentation:
+  - url: https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html
+    found_in: "not in connector; S3 API used via boto3 (src/diode_import.py:450)"
+    reachable: not_checked
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 1
+  max_used_level: 1
+  streams_with_gap: []
+
+open_questions:
+  - "Is the S3 ListObjectsV2 documentation consistent with the S3-compatible servers (MinIO...) used in practice? Not fetched."
+  - "A failed GetObject is skipped while the cursor moves past it (src/diode_import.py:491-495): is it ever retried?"
+  - "With DIODE_IMPORT_DELETE_AFTER_IMPORT=false, is the mtime cursor alone reliable for files copied with preserved mtimes (src/diode_import.py:380)?"

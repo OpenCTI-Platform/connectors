@@ -1,0 +1,95 @@
+schema_version: 1
+connector:
+  name: crowdstrike-recon
+  path: external-import/crowdstrike-recon
+  data_source: CrowdStrike Falcon Recon (Exposure Monitoring) API
+datasource_hint: data-providers/external-import/crowdstrike-recon/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: notification
+    main_artefact: incident
+    stream_signal: "single pipeline: notifications listed then detailed, src/connector/connector.py:79-87"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{CROWDSTRIKE_RECON_API_BASE_URL}/recon/queries/notifications/v1"
+        role: listing
+        ref: "src/crowdstrike_client/api_client.py:178"
+      - method: GET
+        url: "{CROWDSTRIKE_RECON_API_BASE_URL}/recon/entities/notifications-detailed/v1"
+        role: lookup_by_id
+        ref: "src/crowdstrike_client/api_client.py:240"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "notification payload carries updated_date alongside created_date (datasource.yml endpoint 3 response; details.updated_date)"
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/crowdstrike_client/api_client.py:240"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: created
+          ref: "src/crowdstrike_client/api_client.py:105"
+      filter_complete: false
+      rationale: |
+        Ids are listed with FQL created_date:> (api_client.py:105) and fetched by
+        id in batches (api_client.py:240). Notifications are mutable
+        (updated_date), so a created filter misses updates and does not count.
+        Lookup by id remains: level 1.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/crowdstrike_client/api_client.py:240"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: created
+          ref: "src/crowdstrike_client/api_client.py:105"
+      filter_complete: false
+      confidence: low
+      rationale: |
+        The official Falcon API documentation is behind login and was not read.
+        Available is set equal to used. Whether the FQL filter accepts
+        updated_date is unknown.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: true
+      change_detection: null
+      result_cap: "offset+limit ceiling assumed ~10000, connector caps at 99 pages x 100 ids per run (src/crowdstrike_client/api_client.py:31,169)"
+      max_lookback: unknown
+
+documentation:
+  - url: https://pypi.org/project/pycti/
+    found_in: "README.md:62"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 1
+  max_used_level: 1
+  streams_with_gap: []
+
+open_questions:
+  - Does the Recon notifications FQL filter accept updated_date, which would make the listing complete (level 3)?
+  - What is the real offset+limit ceiling of query_notifications?
+  - Strict created_date:> with the per-run cap can skip notifications sharing the boundary date.

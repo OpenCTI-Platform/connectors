@@ -1,0 +1,374 @@
+schema_version: 4
+connector:
+  name: tweetfeed
+  path: external-import/tweetfeed
+  data_source: TweetFeed (tweetfeed.live, GitHub repository 0xDanielLopez/TweetFeed)
+  provider_class: TweetfeedStixDataProvider
+  summary: >-
+    Downloads the daily TweetFeed CSV files (IOCs shared on Twitter/X by security
+    researchers) from the raw GitHub repository, one file per day since the last
+    run, and imports each row (domain, IPv4, URL, SHA-256, MD5) as an observable
+    and/or an indicator linked by a based-on relationship.
+
+manifest:
+  title: TweetFeed
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: domain-name
+      as_stated: Observables (the manifest does not name the observable types)
+    - type: ipv4-addr
+      as_stated: Observables (the manifest does not name the observable types)
+    - type: url
+      as_stated: Observables (the manifest does not name the observable types)
+    - type: file
+      as_stated: Observables (the manifest does not name the observable types)
+    - type: indicator
+      as_stated: Indicators
+
+access_category:
+  primary: partitioned_files
+  patterns: [partitioned_files, flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    The connector computes one CSV URL per day (src/tweetfeed.py:85-90) and walks
+    every day from (last_run - 1 day) to today (src/tweetfeed.py:188,
+    src/tweetfeed.py:438-449). Past days are fetched again only for the overlap day
+    (yesterday is re-downloaded on every run). The current day is read from the
+    rolling file today.csv (src/tweetfeed.py:82-83), which is re-downloaded in full
+    on each run (every TWEETFEED_INTERVAL days, default 1). The code sends no
+    conditional headers and keeps no hash, so a changed file cannot be detected;
+    rows are re-sent and deduplicated by OpenCTI. According to the repository page,
+    the feed is published every 15 minutes and consumers are asked to send
+    If-None-Match / If-Modified-Since (raw.githubusercontent.com usually returns an
+    ETag, not checked). Payload size unknown (a day of IOCs, likely tens to
+    hundreds of KB).
+  rationale: |
+    The main data comes from per-day CSV files whose path
+    {YYYY}/{YYYYMM}/{YYYYMMDD}.csv is computed by the connector
+    (src/tweetfeed.py:76-90): partitioned_files. The current day uses today.csv, a
+    rolling file of the day re-downloaded in full, with no server-side filter
+    (src/tweetfeed.py:83): flat_file. No call fetches one IOC by id or value; the
+    TweetFeed public API offers GET /v1/ioc?value=... and GET /v1/since/{ISO8601}
+    (per https://tweetfeed.live/api/), but neither is used or defined in the code.
+
+client:
+  library: requests
+  library_version: "unknown (not pinned in src/requirements.txt; installed transitively by pycti==7.261127.0)"
+  wrapper: null
+  retries: "none; any exception is swallowed and an empty payload is returned (src/tweetfeed.py:237-238), and a non-200 status also yields an empty payload (src/tweetfeed.py:235); a failing day is silently skipped (src/tweetfeed.py:448-449)"
+  timeouts: "none, session.get(url) without timeout (src/tweetfeed.py:234)"
+  rate_limiting: "none; the main loop wakes every 60 s (src/tweetfeed.py:228) but runs only when TWEETFEED_INTERVAL days have elapsed (src/tweetfeed.py:190-193)"
+  proxy: "none explicit; requests honours HTTP(S)_PROXY environment variables by default"
+  ssl_verification: "default (verified), not configurable (src/tweetfeed.py:234)"
+  references: ["src/tweetfeed.py:106", "src/tweetfeed.py:230-239"]
+
+authentication:
+  mechanism: none
+  details: null
+  secret_settings: []
+  references: ["src/tweetfeed.py:234"]
+
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: |
+    CC0 1.0 Universal for the data feeds (CSV, JSON, RSS, MISP, STIX) and API
+    responses; attribution appreciated but not required. Data is community-sourced,
+    unverified, "best effort"; the terms forbid presenting an IOC as confirmed
+    malicious only because it is listed, and the site advises against using it
+    directly as a blocklist. The optional "external" block of /v1/ioc (abuse.ch
+    data, not used by the connector) is under abuse.ch terms.
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; subscription_link "https://tweetfeed.live"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "No API key or subscription mentioned; only an OpenCTI instance is a prerequisite."
+      reference: "README.md:14-16"
+    - source: settings
+      statement: "No credential setting; all TWEETFEED_* settings drive import behaviour only."
+      reference: "src/settings.py:34-76"
+    - source: code
+      statement: "Plain unauthenticated GET on raw.githubusercontent.com."
+      reference: "src/tweetfeed.py:234"
+    - source: vendor_page
+      statement: 'Home page titled "Free Live IOC Feeds from Twitter/X", no pricing.'
+      reference: "https://tweetfeed.live/"
+    - source: vendor_page
+      statement: "Terms of Service: the service is free, requires no authentication, data feeds under CC0 1.0 (Section 7); may be throttled or discontinued without notice (Section 5)."
+      reference: "https://tweetfeed.live/tos/"
+    - source: vendor_page
+      statement: "Repository README: feeds and API responses released under CC0 1.0 Universal, except the abuse.ch-sourced external block."
+      reference: "https://github.com/0xDanielLopez/TweetFeed"
+  pricing_url: null
+  terms_url: https://tweetfeed.live/tos/
+  rationale: |
+    The manifest, the README, the code (no credentials) and the vendor terms all
+    agree: the data is free, without registration or API key, and released under
+    CC0. No conflicting source.
+
+settings:
+  - name: TWEETFEED_DAYS_BACK_IN_TIME
+    default: 30
+    purpose: Number of days fetched back in time on the first run (no state)
+    reference: "src/settings.py:68"
+  - name: TWEETFEED_INTERVAL
+    default: 1
+    purpose: Days between two runs; the connector runs when now - last_run exceeds it
+    reference: "src/settings.py:52"
+  - name: TWEETFEED_CREATE_OBSERVABLES
+    default: true
+    purpose: Create observables (and labels / related-to relationships from tags)
+    reference: "src/settings.py:48"
+  - name: TWEETFEED_CREATE_INDICATORS
+    default: true
+    purpose: Create indicators
+    reference: "src/settings.py:44"
+  - name: TWEETFEED_CONFIDENCE_LEVEL
+    default: 25
+    purpose: x_opencti_score applied to observables and indicators
+    reference: "src/settings.py:40"
+  - name: TWEETFEED_UPDATE_EXISTING_DATA
+    default: true
+    purpose: update flag passed to pycti create calls
+    reference: "src/settings.py:56"
+  - name: TWEETFEED_ORG_NAME
+    default: Tweetfeed
+    purpose: Name of the author organization
+    reference: "src/settings.py:60"
+  - name: TWEETFEED_ORG_DESCRIPTION
+    default: "Tweetfeed, a connector to import IOC from Twitter."
+    purpose: Description of the author organization
+    reference: "src/settings.py:64"
+  - name: TWEETFEED_TLP_LEVEL
+    default: green
+    purpose: TLP marking applied to observables and indicators
+    reference: "src/settings.py:72"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: P1D
+    purpose: "Declared for the manager contract only; the connector schedules itself with TWEETFEED_INTERVAL (src/settings.py:17-19)"
+    reference: "src/settings.py:24"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: GET
+      url: "https://raw.githubusercontent.com/0xDanielLopez/TweetFeed/master/{YYYY}/{YYYYMM}/{YYYYMMDD}.csv"
+      parameters: []
+      pagination: date_window
+      purpose: Download the IOCs of one past day (one call per day between last_run - 1 day and yesterday)
+      access_pattern: partitioned_files
+      called_from: ["src/tweetfeed.py:85-90", "src/tweetfeed.py:445-446", "src/tweetfeed.py:234"]
+      response:
+        format: csv
+        description: |
+          CSV without header, one IOC per line, columns
+          date, user, type, value, tags, tweet_url (date in UTC, tags space-separated
+          hashtags). The connector splits on "," (src/tweetfeed.py:416), strips "#"
+          from tags and splits them on spaces (src/tweetfeed.py:417), and reads
+          user [1], type [2], value [3], tags [4], tweet_url [5]
+          (src/tweetfeed.py:244-250). The date column [0] is ignored. Rows are kept
+          only when type is ip / domain / url / sha256 / md5 and the value passes a
+          regex check (src/tweetfeed.py:418-436).
+        schema: |
+          2024-05-01 10:12:33,@researcher,domain,evil.example,#phishing #Emotet,https://twitter.com/researcher/status/123
+        existing_model: null
+      data_types:
+        - type: domain-name
+          condition: "TWEETFEED_CREATE_OBSERVABLES and type == domain"
+          built_at: ["src/tweetfeed.py:275-276", "src/tweetfeed.py:287"]
+        - type: ipv4-addr
+          condition: "TWEETFEED_CREATE_OBSERVABLES and type == ip"
+          built_at: ["src/tweetfeed.py:277-278", "src/tweetfeed.py:287"]
+        - type: url
+          condition: "TWEETFEED_CREATE_OBSERVABLES and type == url"
+          built_at: ["src/tweetfeed.py:279-280", "src/tweetfeed.py:287"]
+        - type: file
+          condition: "TWEETFEED_CREATE_OBSERVABLES and type in (sha256, md5)"
+          built_at: ["src/tweetfeed.py:281-284", "src/tweetfeed.py:287"]
+        - type: indicator
+          condition: TWEETFEED_CREATE_INDICATORS
+          built_at: ["src/tweetfeed.py:315", "src/tweetfeed.py:332"]
+        - type: relationship
+          condition: "based-on (indicator -> observable) when both are created; related-to (observable -> existing malware / intrusion-set) when a capitalised tag matches an entity already in OpenCTI and TWEETFEED_CREATE_OBSERVABLES"
+          built_at: ["src/tweetfeed.py:264", "src/tweetfeed.py:370", "src/tweetfeed.py:395"]
+    - id: 2
+      method: GET
+      url: "https://raw.githubusercontent.com/0xDanielLopez/TweetFeed/master/today.csv"
+      parameters: []
+      pagination: none
+      purpose: Download the IOCs of the current day (used instead of the daily file when the date equals the local current date)
+      access_pattern: flat_file
+      called_from: ["src/tweetfeed.py:82-83", "src/tweetfeed.py:445-446", "src/tweetfeed.py:234"]
+      response:
+        format: csv
+        description: |
+          Same CSV layout as endpoint 1, holding the rows of the current UTC day,
+          updated during the day (every 15 minutes according to the repository).
+          Same fields read (src/tweetfeed.py:244-250, src/tweetfeed.py:413-436).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: domain-name
+          condition: "TWEETFEED_CREATE_OBSERVABLES and type == domain"
+          built_at: ["src/tweetfeed.py:275-276", "src/tweetfeed.py:287"]
+        - type: ipv4-addr
+          condition: "TWEETFEED_CREATE_OBSERVABLES and type == ip"
+          built_at: ["src/tweetfeed.py:277-278", "src/tweetfeed.py:287"]
+        - type: url
+          condition: "TWEETFEED_CREATE_OBSERVABLES and type == url"
+          built_at: ["src/tweetfeed.py:279-280", "src/tweetfeed.py:287"]
+        - type: file
+          condition: "TWEETFEED_CREATE_OBSERVABLES and type in (sha256, md5)"
+          built_at: ["src/tweetfeed.py:281-284", "src/tweetfeed.py:287"]
+        - type: indicator
+          condition: TWEETFEED_CREATE_INDICATORS
+          built_at: ["src/tweetfeed.py:315", "src/tweetfeed.py:332"]
+        - type: relationship
+          condition: "same as endpoint 1"
+          built_at: ["src/tweetfeed.py:264", "src/tweetfeed.py:370", "src/tweetfeed.py:395"]
+
+data_types:
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [1, 2]
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [1, 2]
+  - type: url
+    declared: true
+    produced: true
+    endpoints: [1, 2]
+  - type: file
+    declared: true
+    produced: true
+    endpoints: [1, 2]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1, 2]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1, 2]
+data_types_notes: |
+  The manifest only says "Observables and Indicators"; the observable types
+  (domain-name, ipv4-addr, url, file with SHA-256 or MD5) come from the code
+  (src/tweetfeed.py:275-284). Built but not declared: relationship objects,
+  based-on indicator -> observable (src/tweetfeed.py:264) and related-to
+  observable -> malware / intrusion-set (src/tweetfeed.py:370,
+  src/tweetfeed.py:395). The related-to targets are not built from the feed: they
+  are looked up in OpenCTI by tag name (helper.api.malware.read /
+  intrusion_set.read, src/tweetfeed.py:354, src/tweetfeed.py:378), so malware
+  and intrusion-set are not produced. Lower-case tags become labels
+  (src/tweetfeed.py:403-410), and every row gets an external reference to the
+  tweet URL (src/tweetfeed.py:251-254); these are attributes, not STIX objects.
+  The author organization (src/tweetfeed.py:121) is left out. All objects are
+  created directly through the pycti API, not as a STIX bundle. No ipv6-addr
+  even though IP values could be IPv6: only IPv4 values pass the validator
+  (src/tweetfeed.py:45-49).
+
+state:
+  stored: "{\"last_run\": <int unix timestamp of the run start>}, e.g. {\"last_run\": 1733200000}"
+  references: ["src/tweetfeed.py:171-188", "src/tweetfeed.py:206"]
+
+stix_data_provider:
+  cursor:
+    type: date
+    rationale: |
+      The data is partitioned by UTC day. A cursor holding the last day whose file
+      was fully imported (a date, serialisable as YYYYMMDD) maps directly onto the
+      file names. Today's file is still growing, so the cursor must not move past
+      yesterday; today (and, per the vendor advice on late rows, the previous day)
+      is polled again on the next run. The current state (a unix timestamp of the
+      run start) can be converted to this date during migration.
+  poll_new_ids:
+    endpoints: []
+    id_field: "day partition key YYYYMMDD (computed, no network call)"
+    next_cursor: |
+      Without cursor: start at today - TWEETFEED_DAYS_BACK_IN_TIME. Otherwise start
+      at cursor - 1 day (overlap, as in src/tweetfeed.py:188). Return every day up
+      to today (UTC) as ids; next cursor = yesterday (UTC), the last closed day.
+      Today's id is returned again on the next poll.
+  extract:
+    endpoints: [1, 2]
+    description: |
+      extract("YYYYMMDD") downloads {YYYY}/{YYYYMM}/{YYYYMMDD}.csv (endpoint 1), or
+      today.csv (endpoint 2) when the id is the current UTC day, and parses it into
+      rows. A 404 (file not published yet / missing day) should be reported as an
+      empty day or an error rather than swallowed.
+  native_data_model: |
+    TweetFeedDay(day: date, rows: list[TweetFeedRow]) with
+    TweetFeedRow(date: datetime, user: str, type: Literal["url", "domain", "ip",
+    "sha256", "md5"], value: str, tags: list[str], tweet_url: str).
+  contract_gaps:
+    - "The id is a day file, not an IOC: one extract returns many records; per-IOC ids would need the composite (date, user, type, value) and the whole file anyway."
+    - "today.csv is mutable: the current day must be polled again until it is closed, so the same id comes back over several polls and its content changes."
+    - "No change detection in the code (no ETag / If-Modified-Since, no hash); overlapping days are re-downloaded and re-imported."
+    - "The transform is not pure today: tags are matched against malware and intrusion-set entities read from OpenCTI (src/tweetfeed.py:354, src/tweetfeed.py:378) and labels are created through the API (src/tweetfeed.py:403); this must move to the generic connector (or be dropped) for a pure transform."
+    - "Indicator valid_from is the run time, not the row date (src/tweetfeed.py:198-200, src/tweetfeed.py:324); the native model should carry the row date."
+    - "Errors are swallowed (src/tweetfeed.py:237-238, src/tweetfeed.py:448-449) while the state still advances (src/tweetfeed.py:206), so a failed day is lost; the provider should not move the cursor past a failed day."
+    - "The day boundary uses the local clock (src/tweetfeed.py:80-82, src/tweetfeed.py:442) while the files are UTC-based."
+
+documentation:
+  urls:
+    - url: https://tweetfeed.live/
+      found_in: "README.md:11"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://tweetfeed.live/docs/
+      found_in: "https://tweetfeed.live/ (linked from the home page)"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://tweetfeed.live/api/
+      found_in: "https://tweetfeed.live/docs/ (linked)"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://tweetfeed.live/tos/
+      found_in: "https://tweetfeed.live/ (linked from the home page)"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://github.com/0xDanielLopez/TweetFeed
+      found_in: "src/tweetfeed.py:83 (repository of the raw URLs)"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://twitter.com/0xDanielLopez
+      found_in: "README.md:11"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+  notes: |
+    The connector code has no API documentation link. The vendor documents a
+    public, unauthenticated REST API (api.tweetfeed.live) with GET /v1/since/{ISO8601}
+    (incremental listing, trailing 30 days, oldest first, 10,000-row cap with
+    X-Result-Window-End to continue), GET /v1/ioc?value=... (lookup by value), and a
+    read-only TAXII 2.1 server (added_after / limit / next). The repository page
+    asks consumers not to poll more often than every 15 minutes and to use
+    conditional requests; it advises against relying on the Git repository for a
+    fresh feed. The README lists year folders and today/week/month/year CSVs but
+    does not explicitly document the per-day {YYYY}/{YYYYMM}/{YYYYMMDD}.csv layout
+    used by the code.
+
+open_questions:
+  - "Are the per-day files {YYYY}/{YYYYMM}/{YYYYMMDD}.csv still published in the repository (the repository page lists year folders and today/week/month/year CSVs but does not document the per-day path)? To check without the connector, against the repository tree."
+  - "Should the rewrite switch to the documented API GET /v1/since/{ISO8601} (incremental_listing, datetime cursor) or the TAXII 2.1 server, which the vendor recommends over the raw GitHub files?"
+  - "Does raw.githubusercontent.com return an ETag / Last-Modified usable to skip unchanged days (not checked: endpoint URLs are not fetched)?"
+  - "Should the tag-to-malware / intrusion-set matching (lookups in OpenCTI) be kept in the new architecture, and where?"
+  - "Should IPv6 values be supported (currently dropped by the IPv4 validator)?"

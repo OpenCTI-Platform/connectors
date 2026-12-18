@@ -1,0 +1,131 @@
+schema_version: 1
+connector:
+  name: sigmahq
+  path: external-import/sigmahq
+  data_source: SigmaHQ Sigma rules (GitHub releases of SigmaHQ/sigma)
+datasource_hint: data-providers/external-import/sigmahq/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: rules
+    main_artefact: indicator
+    stream_signal: "single feed: one rule package (SIGMAHQ_RULE_PACKAGE) downloaded per run, src/connector/connector.py:167-169"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "https://api.github.com/repos/SigmaHQ/sigma/releases/latest"
+        role: listing
+        ref: "src/sigmahq_client/api_client.py:37, src/sigmahq_client/api_client.py:54"
+      - method: GET
+        url: "{assets[name == SIGMAHQ_RULE_PACKAGE + '.zip'].browser_download_url}"
+        role: file_download
+        ref: "src/sigmahq_client/api_client.py:90, src/connector/connector.py:68-76"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "The Sigma rule format carries a 'modified' date and a 'status' (experimental, test, stable, deprecated) that change over the life of a rule, https://github.com/SigmaHQ/sigma-specification"
+      - "Each new release is a new snapshot of the whole rule set in which existing rules can be changed; the connector re-imports every rule on each new tag (src/connector/connector.py:162-169)"
+      - "The indicator id is derived from the full rule text (src/connector/converter_to_stix.py:201), so a modified rule yields a new indicator"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Each run reads the metadata of the latest release only
+        (src/sigmahq_client/api_client.py:54) and, when its tag differs from
+        the stored rule_package_version (src/connector/connector.py:162-166),
+        downloads the whole rule package ZIP (src/sigmahq_client/api_client.py:90)
+        and re-imports every rule. The release tag is a version check of a
+        flat file, not a date filter on rules; no single rule is fetched by
+        its id or path. Level 0.
+    available:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://docs.github.com/en/rest/repos/contents"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "https://docs.github.com/en/rest/commits/commits"
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        The rules live as YAML files in the SigmaHQ/sigma GitHub repository.
+        The GitHub REST API lists commits "last updated after the given time"
+        (since) restricted to a path (path=rules/), and compares two refs
+        (the last ingested tag and the new one) returning the changed file
+        paths: both give the ids (file paths) of rules changed after a date
+        or a tag, and a commit date moves on every modification, so the
+        filter is on the update. Each rule can then be fetched by path at a
+        given ref with GET /repos/{owner}/{repo}/contents/{path}?ref=<tag>
+        (https://docs.github.com/en/rest/repos/contents). Confidence is
+        medium: the release packages (sigma_core, sigma_core+, ...) are
+        built from the repository with a selection by status/level, which
+        the connector would have to reproduce, and the file path (not the
+        Sigma rule UUID) is the lookup key.
+    gap: |
+      Keep the last ingested tag, then list the rule files changed between
+      that tag and the new release (GET /repos/SigmaHQ/sigma/compare/{old}...{new},
+      or commits with since and path) and fetch each changed file by path at
+      the new tag (contents API or raw.githubusercontent.com), instead of
+      re-downloading and re-importing the whole package (level 3). Removed
+      files reported by the comparison could also revoke indicators.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: marker
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection:
+        available: version
+        used: version
+      result_cap: "compare two commits returns up to 300 changed files for the entire comparison, https://docs.github.com/en/rest/commits/commits"
+      max_lookback: none
+
+documentation:
+  - url: https://docs.github.com/en/rest/overview/resources-in-the-rest-api
+    found_in: "src/sigmahq_client/api_client.py:20"
+    reachable: not_checked
+    access: public
+    is_api_documentation: true
+  - url: https://docs.github.com/en/rest/commits/commits
+    found_in: "GitHub REST API documentation (vendor platform), not in the connector"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://docs.github.com/en/rest/repos/contents
+    found_in: "GitHub REST API documentation (vendor platform), not in the connector"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://sigmahq.io
+    found_in: "__metadata__/connector_manifest.json:20"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://github.com/SigmaHQ/sigma-specification
+    found_in: "Sigma rule format specification, not in the connector"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: [rules]
+
+open_questions:
+  - "How are the release packages (sigma_all_rules, sigma_core, sigma_core+, sigma_core++, sigma_emerging_threats_addon) built from the repository files, so that a per-file incremental import reproduces the selection of SIGMAHQ_RULE_PACKAGE?"
+  - "The compare API returns at most 300 changed files; can a release touch more rules than that, which would require the commits listing (since + path) instead?"
+  - "Should the Sigma rule UUID ('id' field) rather than the file path or the rule text be the identity of the imported indicator, so renamed or modified rules update instead of duplicating?"
+  - "Unauthenticated GitHub REST calls are limited per IP; would a per-file incremental import need a GitHub token setting?"

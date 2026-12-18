@@ -1,0 +1,101 @@
+schema_version: 1
+connector:
+  name: cape
+  path: external-import/cape
+  data_source: CAPEv2 Sandbox (self-hosted, REST API apiv2)
+datasource_hint: data-providers/external-import/cape/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: report
+    main_artefact: report
+    stream_signal: "single pipeline: tasks/list then tasks/get/report/{id}, src/main.py:138-155"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{CAPE_API_URL}/tasks/list"
+        role: listing
+        ref: "src/cape/cape.py:815"
+      - method: GET
+        url: "{CAPE_API_URL}/tasks/get/report/{task_id}"
+        role: lookup_by_id
+        ref: "src/cape/cape.py:827"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence:
+      - "Only tasks with status reported and completed_on set are imported (src/main.py:145-152); nothing says whether a finished report is rewritten."
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/cape/cape.py:827"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The task list is called with no date filter, limit or offset
+        (src/cape/cape.py:815-819); new tasks are found client-side by comparing
+        task id with the stored id (src/main.py:152). That is not a source-side
+        filter, and a task finishing out of id order is missed. Each report is
+        fetched by task id (src/cape/cape.py:827): level 1.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/cape/cape.py:827"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        The CAPEv2 API documentation could not be read during this assessment
+        (fetch failed), so available equals used. The connector also defines
+        tasks/get/iocs/{id} (src/cape/cape.py:821), never called.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: offset
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: unknown
+      max_lookback: unknown
+
+documentation:
+  - url: https://github.com/kevoreilly/CAPEv2
+    found_in: "__metadata__/connector_manifest.json:21"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: https://capev2.readthedocs.io/en/latest/usage/api.html
+    found_in: "not in the connector; vendor documentation page tried"
+    reachable: false
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 1
+  max_used_level: 1
+  streams_with_gap: []
+
+open_questions:
+  - Does CAPEv2 apiv2 tasks/list accept a date filter (for example completed_after) or limit/offset, and does it return a default-limited page? The API docs could not be read.
+  - Are finished (reported) tasks ever modified after completion?
+  - Does tasks/list return tasks in descending id order, as the code assumes (src/main.py:145)?

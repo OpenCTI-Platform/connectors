@@ -1,0 +1,102 @@
+schema_version: 1
+connector:
+  name: bambenek
+  path: external-import/bambenek
+  data_source: Bambenek Consulting threat feeds (faf.bambenekconsulting.com)
+datasource_hint: data-providers/external-import/bambenek/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: feeds
+    main_artefact: indicator
+    stream_signal: "BAMBENEK_COLLECTIONS selects the files to download (src/bambenek_connector/config_variables.py:64-80); all files go through the same download and convert pipeline (src/bambenek_connector/client.py:36-45, src/bambenek_connector/connector.py:40-51)"
+    enabled_by: BAMBENEK_COLLECTIONS
+    extract_endpoints:
+      - method: GET
+        url: "https://faf.bambenekconsulting.com/feeds/dga/dga-feed.csv"
+        role: file_download
+        ref: "src/bambenek_connector/client.py:21"
+      - method: GET
+        url: "https://faf.bambenekconsulting.com/feeds/dga/dga-feed-high.csv"
+        role: file_download
+        ref: "src/bambenek_connector/client.py:22"
+      - method: GET
+        url: "https://faf.bambenekconsulting.com/feeds/dga/c2-dommasterlist.txt"
+        role: file_download
+        ref: "src/bambenek_connector/client.py:23"
+      - method: GET
+        url: "https://faf.bambenekconsulting.com/feeds/dga/c2-dommasterlist-high.txt"
+        role: file_download
+        ref: "src/bambenek_connector/client.py:24"
+      - method: GET
+        url: "https://faf.bambenekconsulting.com/feeds/dga/c2-ipmasterlist.txt"
+        role: file_download
+        ref: "src/bambenek_connector/client.py:25"
+      - method: GET
+        url: "https://faf.bambenekconsulting.com/feeds/dga/c2-ipmasterlist-high.txt"
+        role: file_download
+        ref: "src/bambenek_connector/client.py:26"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence:
+      - "Lines carry domain/ip, tag, fetch_date, ref_url (src/bambenek_connector/converter_to_stix.py:152-153, 198-199); no documentation says whether lines are revised. Feeds are described as updated hourly at most (README.md:227)."
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Each configured file is downloaded whole with no query parameters
+        (src/bambenek_connector/client.py:36-38) and re-sent in full on every run.
+        No id lookup, no date filter. State last_run is only logged
+        (src/bambenek_connector/connector.py:68-76).
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation was found: the README points to the base URL of the feeds
+        (README.md:228) and the vendor page https://bambeneklabs.com/threat-feeds/ is a
+        commercial presentation, not an API specification. Available is set equal to used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: none
+      max_lookback: none
+
+documentation:
+  - url: https://faf.bambenekconsulting.com/feeds/
+    found_in: "README.md:228"
+    reachable: not_checked
+    access: unknown
+    is_api_documentation: false
+  - url: https://bambeneklabs.com/threat-feeds/
+    found_in: "__metadata__/connector_manifest.json:20"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Does the server send ETag or Last-Modified headers on the feed files, allowing conditional downloads?
+  - Is there any vendor documentation of the feed format and update semantics (are lines ever revised or removed)?
+  - Does Bambenek offer any API with a since filter or per-indicator lookup besides the flat files?

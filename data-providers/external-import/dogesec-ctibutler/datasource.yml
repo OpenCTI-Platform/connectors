@@ -1,0 +1,318 @@
+schema_version: 4
+connector:
+  name: dogesec-ctibutler
+  path: external-import/dogesec-ctibutler
+  data_source: CTI Butler by dogesec (api.ctibutler.com)
+  provider_class: DogesecCtibutlerStixDataProvider
+  summary: >-
+    For each configured knowledge base (MITRE ATT&CK Enterprise/Mobile/ICS,
+    CAPEC, CWE, ATLAS, DISARM, locations), checks the latest installed version
+    on CTI Butler and, when it was not ingested yet, lists every object of that
+    version and downloads the STIX bundle of each object (the object and its
+    related objects), forwarded as is to OpenCTI.
+
+manifest:
+  title: CTI Butler by dogesec
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: unknown
+      as_stated: "frameworks such as MITRE ATT&CK (Enterprise, Mobile, and ICS), CAPEC, DISARM, ATLAS ... delivered as native STIX 2.1 objects"
+    - type: location
+      as_stated: "location ... datasets"
+    - type: identity
+      as_stated: "sector datasets"
+    - type: relationship
+      as_stated: "with preserved structure and relationships"
+
+access_category:
+  primary: partitioned_files
+  patterns: [partitioned_files, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/connector.py:170-172"
+  refresh: |
+    Each knowledge base is pulled again every CONNECTOR_DURATION_PERIOD (default
+    P7D, src/settings.py:30-33). The source tells when it changed: the
+    `versions/installed/` endpoint returns the installed versions, the first
+    one being taken as the latest (src/connector.py:91-105); a version already
+    present in the state is skipped (src/connector.py:100-103). A new version is
+    re-imported in full: object listing (200 per page) plus one bundle request
+    per object. Payload size depends on the knowledge base (thousands of objects
+    for ATT&CK Enterprise; exact counts not in the code).
+  rationale: |
+    The data is partitioned by knowledge-base release: the connector computes
+    the version to fetch (src/connector.py:105) and fetches each version once,
+    new versions appearing over time (state check src/connector.py:100,
+    src/connector.py:202). Within a version, it is a paged API listing
+    (src/connector.py:107-113, src/connector.py:75-86) filtered by `version`,
+    not by a date or a cursor, so the whole release is re-listed: closer to
+    partitioned_files (one partition per release) than to incremental_listing.
+    The listing is used only for the object ids (and a display name,
+    src/connector.py:159-164); the data actually sent is fetched per id by
+    GET v1/{kb}/objects/{id}/bundle/ (src/connector.py:170-174), a lookup_by_id.
+
+client:
+  library: requests
+  library_version: "<=2.33.0 (requirements.txt:2)"
+  wrapper: null
+  retries: "none (src/connector.py:81, src/connector.py:91)"
+  timeouts: "none (session.get without timeout, src/connector.py:81, src/connector.py:91)"
+  rate_limiting: "none in code; the vendor fair use policy is 1,000 requests per day per team member (pricing page)"
+  proxy: "none explicit (requests honours HTTP(S)_PROXY environment variables)"
+  ssl_verification: "requests default (verify=True), not configurable"
+  references: ["src/connector.py:70-73", "src/connector.py:75-86", "src/connector.py:91-95", "src/connector.py:170-172"]
+
+authentication:
+  mechanism: api_key_header
+  details: "Team API key in the `API-KEY` header of the requests session (src/connector.py:70-73). The key is created in the CTI Butler web app, Account Settings > API > Create Token, for a team on a plan with API access (README.md:53-64)."
+  secret_settings: [CTIBUTLER_API_KEY]
+  references: ["src/connector.py:65", "src/connector.py:71-73", "src/settings.py:43-45"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: "Sign-up is free and every plan starts with a 7-day trial, but API access comes with the paid plans; the README states the connector needs a team on a plan with API access (README.md:50, README.md:63)."
+  paid_offer: "Analyst plan ($24/month, 1 member) and Enterprise plan ($29/month, 10 members), both with REST and TAXII API access, fair use of 1,000 requests per day per team member (prices for annual billing)."
+  data_terms: "unknown (CTI Butler terms not found; the underlying frameworks have their own licenses, e.g. MITRE ATT&CK terms of use, DISARM CC BY(-SA) 4.0)"
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; subscription_link https://www.ctibutler.com/'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: '"CTI Butler team subscribed to a plan with API access enabled" and "If you don''t see a team listed, you do not belong to a team on a plan with API access. Please upgrade the teams account to continue."'
+      reference: "README.md:50"
+    - source: readme
+      statement: '"Sign up: Free tier available"; support portal "requires plan with email support"; only CTI Butler Web is supported, not self-hosted installations'
+      reference: "README.md:290"
+    - source: settings
+      statement: CTIBUTLER_API_KEY is mandatory (no default)
+      reference: "src/settings.py:43-45"
+    - source: vendor_page
+      statement: '"Sign up for free" calls to action; REST API is called "with your team API key"; no free plan described'
+      reference: https://www.ctibutler.com/
+    - source: vendor_page
+      statement: "Two paid plans (Analyst $24/month, Enterprise $29/month), both with REST/TAXII API access, 7-day trial, fair use 1,000 requests/day per team member"
+      reference: https://www.ctibutler.com/pricing/
+  pricing_url: https://www.ctibutler.com/pricing/
+  terms_url: null
+  rationale: |
+    The manifest says Free, but the README requires a team on a plan with API
+    access and the vendor pricing page lists only paid plans with API access
+    (a free sign-up and a 7-day trial do not make a lasting free tier for the
+    API). The README and vendor page are more specific and consistent with each
+    other: subscription. The CTI Butler self-hosted (open-source) edition exists
+    but the README says it is not supported by this connector (README.md:35).
+
+settings:
+  - name: CTIBUTLER_BASE_URL
+    default: https://api.ctibutler.com/
+    purpose: Base URL of the CTI Butler API (trailing slash normalised, src/connector.py:64)
+    reference: "src/settings.py:39-42"
+  - name: CTIBUTLER_API_KEY
+    default: null
+    purpose: Team API key sent in the API-KEY header (mandatory)
+    reference: "src/settings.py:43-45"
+  - name: CTIBUTLER_KNOWLEDGEBASES
+    default: null
+    purpose: "Comma-separated knowledge bases to import, validated against cwe, capec, location, attack-mobile, attack-ics, attack-enterprise, disarm, atlas (src/connector.py:20-45); mandatory"
+    reference: "src/settings.py:46-53"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: P7D
+    purpose: Period between two runs
+    reference: "src/settings.py:30-33"
+  - name: CTIBUTLER_INTERVAL_DAYS
+    default: null
+    purpose: Deprecated interval in days, migrated to CONNECTOR_DURATION_PERIOD
+    reference: "src/settings.py:54-61"
+
+endpoints:
+  count: 3
+  list:
+    - id: 1
+      method: GET
+      url: "{CTIBUTLER_BASE_URL}v1/{knowledge_base}/versions/installed/"
+      parameters: []
+      pagination: none
+      purpose: Get the installed versions of a knowledge base; the first one is taken as the latest and compared with the versions already ingested
+      access_pattern: auxiliary
+      called_from: ["src/connector.py:91-95"]
+      response:
+        format: json
+        description: |
+          JSON object; the connector reads `versions` (list of version strings)
+          and uses `versions[0]` (src/connector.py:95-105). Empty list raises
+          KnowledgeBaseIsEmpty.
+        schema: |
+          {"versions": ["<latest>", "<older>", ...]}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{CTIBUTLER_BASE_URL}v1/{knowledge_base}/objects/"
+      parameters:
+        - "version: latest installed version (src/connector.py:110-112)"
+        - "page: starting at 1 (src/connector.py:77)"
+        - "page_size: 200 (src/connector.py:77)"
+      pagination: page_number
+      purpose: List every STIX object of the chosen version of a knowledge base (ids used to request each object bundle)
+      access_pattern: partitioned_files
+      called_from: ["src/connector.py:107-113", "src/connector.py:81"]
+      response:
+        format: json
+        description: |
+          Paged JSON object; the connector reads `total_results_count` (loop
+          condition, src/connector.py:80-84) and `objects` (list of STIX
+          objects, src/connector.py:85). From each object it uses only `id`
+          (src/connector.py:171) and `external_references[0].external_id` for a
+          log name (src/connector.py:159-164).
+        schema: |
+          {"page_number": 1, "page_size": 200, "page_results_count": 200,
+           "total_results_count": 1234,
+           "objects": [{"type": "attack-pattern", "id": "attack-pattern--...",
+                        "external_references": [{"external_id": "T1059", ...}], ...}]}
+        existing_model: null
+      data_types: []
+    - id: 3
+      method: GET
+      url: "{CTIBUTLER_BASE_URL}v1/{knowledge_base}/objects/{stix_id}/bundle/"
+      parameters:
+        - "page: starting at 1 (src/connector.py:77)"
+        - "page_size: 200 (src/connector.py:77)"
+      pagination: page_number
+      purpose: Get the STIX objects of one object's bundle (the object and its related objects and relationships)
+      access_pattern: lookup_by_id
+      called_from: ["src/connector.py:170-172", "src/connector.py:81"]
+      response:
+        format: json
+        description: |
+          Same paged structure as endpoint 2 (`total_results_count`,
+          `objects`); all `objects` are wrapped into a bundle and sent untouched
+          (src/connector.py:173-174).
+        schema: |
+          {"total_results_count": 12, "objects": [{"type": "...", "id": "...", ...}]}
+        existing_model: null
+      data_types:
+        - type: unknown
+          condition: "depends on CTIBUTLER_KNOWLEDGEBASES"
+          built_at: ["src/connector.py:173"]
+
+data_types:
+  - type: unknown
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: location
+    declared: true
+    produced: unknown
+    endpoints: [3]
+  - type: identity
+    declared: true
+    produced: unknown
+    endpoints: [3]
+  - type: relationship
+    declared: true
+    produced: unknown
+    endpoints: [3]
+data_types_notes: |
+  The code never looks at the STIX types: it forwards every object of each
+  per-object bundle (src/connector.py:170-174); the connector scope is the
+  generic "ctibutler" (src/settings.py:26-29). The README entity mapping
+  (README.md:193-249) expects, per knowledge base: x-mitre-tactic,
+  attack-pattern, campaign, course-of-action, tool, malware, intrusion-set,
+  x-mitre-data-source, x-mitre-data-component, x-mitre-asset (ATT&CK);
+  attack-pattern (CAPEC); x-mitre-tactic, attack-pattern, course-of-action
+  (ATLAS, DISARM); location (location); identity (sector); plus relationships.
+  ATT&CK v18 x-mitre-detection-strategy and x-mitre-analytic objects are sent
+  and fail in OpenCTI (README.md:209). CWE is accepted by the code
+  (src/connector.py:21) though its custom `weakness` objects are not supported
+  by OpenCTI (README.md:213). The README and manifest list a `sector` knowledge
+  base, but the code rejects it (missing from KNOWLEDGE_BASES,
+  src/connector.py:20-29), so sector identities are declared but can never be
+  produced.
+
+state:
+  stored: 'versions: dict knowledge_base -> list of ingested version strings; updated: ISO datetime of the last update. e.g. {"versions": {"attack-enterprise": ["17_0"]}, "updated": "2026-12-01T00:00:00+00:00"}'
+  references: ["src/connector.py:188-203", "src/connector.py:129"]
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, list[str]]"
+    rationale: |
+      Change detection is per knowledge base and per release version, as the
+      connector already stores (src/connector.py:194-203). A date would not
+      help: the objects listing is filtered by version only.
+  poll_new_ids:
+    endpoints: [1, 2]
+    id_field: "STIX `id` of each listed object, qualified by knowledge base and version (e.g. attack-enterprise/17_0/attack-pattern--...)"
+    next_cursor: |
+      For each configured knowledge base, call endpoint 1; if versions[0] is not
+      in the cursor, list its objects with endpoint 2 (all pages) and return
+      their ids; the next cursor adds versions[0] to the knowledge base entry.
+      Knowledge bases already up to date return no id.
+  extract:
+    endpoints: [3]
+    description: |
+      GET v1/{kb}/objects/{id}/bundle/ (all pages, 200 objects each) and return
+      the list of STIX objects of that bundle.
+  native_data_model: |
+    CtibutlerObjectBundle: {knowledge_base: str, version: str, object_id: str,
+    objects: list[dict]} where objects are STIX 2.1 dicts; the transform step is
+    a pass-through (possibly dropping unsupported types such as weakness,
+    x-mitre-detection-strategy, x-mitre-analytic).
+  contract_gaps:
+    - A new release re-imports the whole knowledge base (every object id), not only the objects changed since the previous version; diffing on `modified` would need the previous listing.
+    - One request per object (plus pages) quickly exceeds the vendor fair use of 1,000 requests per day per team member for ATT&CK Enterprise; extract calls need throttling or a resumable cursor within a version.
+    - The version is marked ingested even when some object bundles failed (errors only reported, src/connector.py:175-186), so failed ids are never retried.
+    - Payload is already STIX; per-object bundles overlap heavily (shared related objects are re-sent many times).
+
+documentation:
+  urls:
+    - url: https://www.ctibutler.com/
+      found_in: "README.md:29"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://www.ctibutler.com/pricing/
+      found_in: "https://www.ctibutler.com/ (linked from the home page)"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://www.youtube.com/watch?v=AENI22ybO14
+      found_in: "README.md:57"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://dogesec.com/
+      found_in: "README.md:291"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://community.dogesec.com/
+      found_in: "README.md:296"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://support.dogesec.com/
+      found_in: "README.md:297"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+  notes: |
+    No API reference is linked from the connector or from the CTI Butler home
+    page; the endpoint shapes are inferred from the code. The open-source CTI
+    Butler project (github.com/muchdogesec) likely carries an OpenAPI spec, not
+    checked.
+
+open_questions:
+  - "Licensing conflict: manifest license_type Free vs README (plan with API access required) and vendor pricing (paid plans only, 7-day trial). Confirm whether any free plan includes API access."
+  - Is versions[0] of versions/installed/ guaranteed to be the latest version (ordering not documented in the code)?
+  - "Bug: `sector` is documented in README.md:91 and the manifest, but is missing from KNOWLEDGE_BASES (src/connector.py:20-29), so configuring it makes the connector fail at startup (ValueError, src/connector.py:41-44)."
+  - "Bug: retrieve() (src/connector.py:75-86) never checks the HTTP status and has no timeout; an error body without total_results_count raises KeyError, and a page returning no objects while total_results_count is still higher loops forever."
+  - "Bug: an already-ingested version raises VersionAlreadyIngested, re-raised (src/connector.py:130-132) and caught by _run_in_work, which marks that knowledge-base work as failed (src/connector.py:144-151) on every normal run without a new version."
+  - The request volume (one bundle request per object) against the 1,000 requests/day fair use policy is not handled; how does the API respond when the quota is exceeded?
+  - Terms of use / redistribution rights of the data served by CTI Butler are not stated.

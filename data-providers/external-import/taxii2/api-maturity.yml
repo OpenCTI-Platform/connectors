@@ -1,0 +1,111 @@
+schema_version: 1
+connector:
+  name: taxii2
+  path: external-import/taxii2
+  data_source: Any TAXII 2.0 / 2.1 server chosen by the user (generic TAXII 2 client)
+datasource_hint: data-providers/external-import/taxii2/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: bundle
+    main_artefact: bundle
+    stream_signal: "Single pipeline: every collection matched by TAXII2_COLLECTIONS is polled with the same Get Objects call, src/connector/connector.py:33"
+    enabled_by: TAXII2_COLLECTIONS
+    extract_endpoints:
+      - method: GET
+        url: "{api_root_url}collections/{collection_id}/objects/?added_after=...&limit=...&next=..."
+        role: listing
+        ref: "src/connector/client_taxii.py:149"
+    enrich_endpoints:
+      - method: GET
+        url: "{TAXII2_DISCOVERY_URL}"
+        purpose: discovery of API roots
+        ref: "src/connector/client_taxii.py:72"
+      - method: GET
+        url: "{api_root_url}"
+        purpose: API root information (title)
+        ref: "src/connector/client_taxii.py:85"
+      - method: GET
+        url: "{api_root_url}collections/"
+        purpose: collection listing, matched by title
+        ref: "src/connector/client_taxii.py:82"
+      - method: GET
+        url: "{api_root_url}collections/{collection_id}/manifest/?match[id]={id}"
+        purpose: TAXII 2.0 only, date_added of the last object to advance added_after
+        ref: "src/connector/client_taxii.py:157"
+    record_mutability: mutable
+    mutability_evidence:
+      - "STIX objects carry a modified field and several versions of one object can be served; the connector reads versions of ids (datasource.yml contract_gaps, src/connector/client_taxii.py:157 manifest)"
+      - "TAXII spec: objects are versioned, a new version is added with a new date_added https://docs.oasis-open.org/cti/taxii/v2.1/os/taxii-v2.1-os.html"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/connector/connector.py:109-115"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        Full STIX objects are listed with added_after (src/connector/connector.py:109-115,
+        src/connector/client_taxii.py:149). In TAXII, added_after filters on date_added, which is
+        set again when a new version of an object is added, so it is treated as an update-type
+        marker (medium confidence, from the spec, not from the code). No Get An Object call is
+        made; the manifest call (:157) is only used for 2.0 paging. Level 2.
+    available:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://docs.oasis-open.org/cti/taxii/v2.1/os/taxii-v2.1-os.html (Get An Object, GET /collections/{id}/objects/{object-id}/)"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "https://docs.oasis-open.org/cti/taxii/v2.1/os/taxii-v2.1-os.html (Get Objects, added_after)"
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "https://docs.oasis-open.org/cti/taxii/v2.1/os/taxii-v2.1-os.html (Get Object Manifests, added_after, returns id/date_added/version)"
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        From the TAXII 2.1 specification (not fetched in this run, known protocol): the collection
+        manifest endpoint lists ids with date_added and versions, accepts added_after, and Get An
+        Object fetches one object by id. Server support is mandatory in the spec but varies per server.
+    gap: |
+      List ids with the manifest endpoint (added_after), then fetch each object by id with Get An Object
+      (Collection.get_object in taxii2-client). Not implemented today; the full listing is used.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: true
+      change_detection: null
+      result_cap: "server defined page size; limit parameter only when TAXII2_ENABLE_URL_QUERY_LIMIT (src/connector/settings.py:146), paging by next token in 2.1"
+      max_lookback: "unknown, depends on the configured server; first run uses TAXII2_INITIAL_HISTORY hours (default 24)"
+
+documentation:
+  - url: https://docs.oasis-open.org/cti/taxii/v2.1/os/taxii-v2.1-os.html
+    found_in: "protocol specification named in datasource.yml documentation notes"
+    reachable: not_checked
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: [bundle]
+
+open_questions:
+  - "Spec not fetched: confirm manifest supports added_after and that date_added is renewed when a new object version is added."
+  - "The state stores the run start time rather than the server's date_added, so objects added during a run or with clock skew may be missed (src/connector/connector.py:136-144)."
+  - "Does each configured server support the manifest and Get An Object routes and any maximum lookback?"

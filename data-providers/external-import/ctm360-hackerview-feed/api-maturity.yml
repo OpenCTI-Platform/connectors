@@ -1,0 +1,203 @@
+schema_version: 1
+connector:
+  name: ctm360-hackerview-feed
+  path: external-import/ctm360-hackerview-feed
+  data_source: CTM360 HackerView API v2
+datasource_hint: data-providers/external-import/ctm360-hackerview-feed/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: issues
+    main_artefact: case-incident
+    stream_signal: "CTM360_HACKERVIEW_FEED_IMPORT_ISSUES enables the issues listing, src/connector/connector.py:100"
+    enabled_by: CTM360_HACKERVIEW_FEED_IMPORT_ISSUES
+    extract_endpoints:
+      - method: GET
+        url: "{CTM360_HACKERVIEW_FEED_API_BASE_URL}/api/v2/issues?first_seen=<last_run>&size=100&page=n"
+        role: listing
+        ref: "src/ctm360_hv_client/api_client.py:137-146"
+      - method: GET
+        url: "{CTM360_HACKERVIEW_FEED_API_BASE_URL}/api/v2/issues/{ticket_id}"
+        role: lookup_by_id
+        ref: "src/ctm360_hv_client/api_client.py:174-186"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload fields status, progress_status and last_updated are read, src/connector/converter_to_stix.py:143-196"
+      - "the connector polls each issue by id to follow its status changes, src/connector/case_status_tracker.py:129"
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/connector/case_status_tracker.py:129"
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/ctm360_hv_client/api_client.py:137-146"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The listing filters on first_seen (src/ctm360_hv_client/api_client.py:137-146),
+        a creation-type date, while issues change status afterwards: later changes
+        are missed by the listing, hence it does not count. An issue can be fetched
+        by id (src/connector/case_status_tracker.py:129): level 1.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/ctm360_hv_client/api_client.py:174-186"
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/ctm360_hv_client/api_client.py:137-146"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public API documentation found (only the platform URL is referenced).
+        Available is set equal to used. A last_updated field exists in the payload
+        but no documented filter on it is known.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: unknown
+      max_lookback: unknown
+
+  - name: resolved_issues
+    main_artefact: note
+    stream_signal: "CTM360_HACKERVIEW_FEED_IMPORT_RESOLVED_ISSUES enables the resolved_issues listing, src/connector/connector.py:116"
+    enabled_by: CTM360_HACKERVIEW_FEED_IMPORT_RESOLVED_ISSUES
+    extract_endpoints:
+      - method: GET
+        url: "{CTM360_HACKERVIEW_FEED_API_BASE_URL}/api/v2/resolved_issues?from_date=<last_run>&size=100&page=n"
+        role: listing
+        ref: "src/ctm360_hv_client/api_client.py:148-160"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence:
+      - "payload carries last_updated, src/connector/converter_to_stix.py:493-503, but what from_date filters on is not documented"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "src/ctm360_hv_client/api_client.py:148-160"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        from_date is a date filter whose meaning (resolution date, creation or
+        update) is not told by the code or docs: unknown, treated as created, with
+        mutability unknown. It does not count. No lookup by id for resolved issues
+        in the code.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "src/ctm360_hv_client/api_client.py:148-160"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation found; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: unknown
+      max_lookback: unknown
+
+  - name: assets
+    main_artefact: identity
+    stream_signal: "separate CTM360_HACKERVIEW_FEED_IMPORT_{DOMAIN,HOST,IP}_ASSETS settings and listing endpoints, src/connector/connector.py:133-181"
+    enabled_by: CTM360_HACKERVIEW_FEED_IMPORT_DOMAIN_ASSETS, CTM360_HACKERVIEW_FEED_IMPORT_HOST_ASSETS, CTM360_HACKERVIEW_FEED_IMPORT_IP_ASSETS
+    extract_endpoints:
+      - method: GET
+        url: "{CTM360_HACKERVIEW_FEED_API_BASE_URL}/api/v2/assets/domain?size=100&page=n"
+        role: listing
+        ref: "src/ctm360_hv_client/api_client.py:162-164"
+      - method: GET
+        url: "{CTM360_HACKERVIEW_FEED_API_BASE_URL}/api/v2/assets/host?size=100&page=n"
+        role: listing
+        ref: "src/ctm360_hv_client/api_client.py:166-168"
+      - method: GET
+        url: "{CTM360_HACKERVIEW_FEED_API_BASE_URL}/api/v2/assets/ip_address?size=100&page=n"
+        role: listing
+        ref: "src/ctm360_hv_client/api_client.py:170-172"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The three asset listings take no date filter and are re-read in full every
+        run (src/connector/connector.py:133-181); no lookup by id.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation found; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: unknown
+      max_lookback: none
+
+documentation:
+  - url: https://hackerview.ctm360.com
+    found_in: "README.md:4"
+    reachable: not_checked
+    access: unknown
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 1
+  streams_with_gap: []
+
+open_questions:
+  - Where is the HackerView API v2 documentation (semantics of first_seen and from_date, a filter on last_updated, an ids-only listing, lookup by id for resolved issues and assets)?
+  - Does from_date on resolved_issues filter on the resolution, creation or update date?
+  - Do the asset listings accept any date filter, and do assets change after publication?

@@ -1,0 +1,286 @@
+schema_version: 4
+connector:
+  name: email-intel-imap
+  path: external-import/email-intel-imap
+  data_source: "User's own IMAP mailbox (any IMAP server, including Google Workspace via XOAUTH2)"
+  provider_class: EmailIntelImapStixDataProvider
+  summary: >-
+    Polls one folder of an IMAP mailbox and turns each email received since the
+    last run into a STIX Report (threat-report) whose content is the email body
+    and whose files are the attachments of the accepted MIME types.
+
+manifest:
+  title: Email Intel IMAP
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Other]
+  solution_categories: ["Import, Export & Sharing"]
+  declared_data_types:
+    - type: report
+      as_stated: "transforming each message into an OpenCTI report / structured CTI reports"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/email_intel_imap/client.py:65"
+  refresh: null
+  rationale: |
+    The mailbox is searched on the server with IMAP SEARCH SINCE <date>
+    (imap_tools AND(date_gte=since_date), src/email_intel_imap/client.py:65 and
+    :101), which is an incremental listing with day granularity; the
+    time-of-day filter is then applied on the client side
+    (src/email_intel_imap/connector.py:38-45). imap_tools' MailBox.fetch then
+    fetches each message by UID (one UID FETCH per message with the default
+    bulk=False), which is a lookup by id done inside the library.
+
+client:
+  library: "imap-tools"
+  library_version: "imap-tools==1.16.0, google-auth==2.63.1 (src/requirements.txt:2,7)"
+  wrapper: "src/email_intel_imap/client.py:16 (BaseConnectorClient; ConnectorClient :37 and GoogleOAuthClient :68, chosen in src/main.py:15-43)"
+  retries: none
+  timeouts: "none (MailBox created without timeout, src/email_intel_imap/client.py:60, :95)"
+  rate_limiting: none
+  proxy: none
+  ssl_verification: "always IMAP over SSL with the default SSL context (imap_tools MailBox), not configurable; src/email_intel_imap/client.py:60"
+  references:
+    - "src/email_intel_imap/client.py:60-65"
+    - "src/email_intel_imap/client.py:95-101"
+
+authentication:
+  mechanism: other
+  details: |
+    Exactly one of two methods (validated in src/email_intel_imap/config.py:75-87):
+    - IMAP LOGIN with EMAIL_INTEL_IMAP_USERNAME / EMAIL_INTEL_IMAP_PASSWORD
+      (src/email_intel_imap/client.py:60-64);
+    - IMAP XOAUTH2 with a Google OAuth2 user token: the authorized-user JSON in
+      EMAIL_INTEL_IMAP_GOOGLE_TOKEN_JSON is loaded and refreshed against Google
+      when not fresh (client.py:77-85), then passed as access token
+      (client.py:95-99). The token is obtained once by hand (docs/gmail.md).
+  secret_settings: [EMAIL_INTEL_IMAP_PASSWORD, EMAIL_INTEL_IMAP_GOOGLE_TOKEN_JSON]
+  references:
+    - "src/email_intel_imap/config.py:58-65"
+    - "src/email_intel_imap/client.py:60"
+    - "src/email_intel_imap/client.py:77-99"
+    - "src/main.py:25-43"
+
+licensing:
+  model: self_hosted
+  requires_account: true
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Requires an IMAP-compatible mailbox; ingests intelligence the organisation receives by email."
+      reference: "README.md:46"
+    - source: settings
+      statement: "Only mailbox credentials (password or Google OAuth token); no vendor API key or plan."
+      reference: "src/email_intel_imap/config.py:48-69"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The source is the user's own mailbox; no CTI vendor license is involved.
+    The manifest "Free" is about the connector and is consistent. The terms of
+    the reports received by email depend on each sender (often TLP-marked),
+    which is why the connector applies EMAIL_INTEL_IMAP_TLP_LEVEL (default
+    amber+strict) to every report.
+
+settings:
+  - name: EMAIL_INTEL_IMAP_HOST
+    default: null
+    purpose: IMAP server hostname (required)
+    reference: "src/email_intel_imap/config.py:48"
+  - name: EMAIL_INTEL_IMAP_PORT
+    default: 993
+    purpose: IMAP server port
+    reference: "src/email_intel_imap/config.py:51"
+  - name: EMAIL_INTEL_IMAP_USERNAME
+    default: null
+    purpose: Login / XOAUTH2 user (required)
+    reference: "src/email_intel_imap/config.py:55"
+  - name: EMAIL_INTEL_IMAP_PASSWORD
+    default: null
+    purpose: IMAP password (secret), exclusive with the Google token
+    reference: "src/email_intel_imap/config.py:58"
+  - name: EMAIL_INTEL_IMAP_GOOGLE_TOKEN_JSON
+    default: null
+    purpose: Google authorized-user token JSON (secret), selects XOAUTH2
+    reference: "src/email_intel_imap/config.py:62"
+  - name: EMAIL_INTEL_IMAP_MAILBOX
+    default: INBOX
+    purpose: Folder selected at login
+    reference: "src/email_intel_imap/config.py:66"
+  - name: EMAIL_INTEL_IMAP_RELATIVE_IMPORT_START_DATE
+    default: P30D
+    purpose: First-run look-back window when no state exists
+    reference: "src/email_intel_imap/config.py:43"
+  - name: EMAIL_INTEL_IMAP_ATTACHMENTS_MIME_TYPES
+    default: "application/pdf,text/csv,text/plain"
+    purpose: Attachment MIME types kept as report files (client-side filter)
+    reference: "src/email_intel_imap/config.py:70"
+  - name: EMAIL_INTEL_IMAP_TLP_LEVEL
+    default: amber+strict
+    purpose: Marking applied to every report and file
+    reference: "src/email_intel_imap/config.py:37"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Polling period
+    reference: "src/email_intel_imap/config.py:26"
+
+endpoints:
+  count: 4
+  list:
+    - id: 1
+      method: POST
+      url: "Google OAuth2 token endpoint (token_uri of EMAIL_INTEL_IMAP_GOOGLE_TOKEN_JSON, via google-auth)"
+      parameters: [refresh_token, client_id, client_secret]
+      pagination: none
+      purpose: Refresh the Google access token used for XOAUTH2 (only with the Google token method)
+      access_pattern: auxiliary
+      called_from: ["src/email_intel_imap/client.py:85"]
+      response:
+        format: json
+        description: |
+          Handled by google-auth; only credentials.token is used.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: "IMAP LOGIN / AUTHENTICATE XOAUTH2 + SELECT"
+      url: "imaps://{EMAIL_INTEL_IMAP_HOST}:{EMAIL_INTEL_IMAP_PORT}/{EMAIL_INTEL_IMAP_MAILBOX}"
+      parameters: [username, "password or access_token", initial_folder]
+      pagination: none
+      purpose: Open the session and select the folder
+      access_pattern: auxiliary
+      called_from: ["src/email_intel_imap/client.py:60-64", "src/email_intel_imap/client.py:95-100"]
+      response:
+        format: other
+        description: |
+          IMAP status responses; nothing is read.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 3
+      method: "IMAP UID SEARCH"
+      url: "imaps://{EMAIL_INTEL_IMAP_HOST}:{EMAIL_INTEL_IMAP_PORT}/{EMAIL_INTEL_IMAP_MAILBOX}"
+      parameters: ["SINCE dd-Mon-yyyy (since_date.date(), day granularity, server internal date)"]
+      pagination: none
+      purpose: List the UIDs of messages received since the cursor day
+      access_pattern: incremental_listing
+      called_from: ["src/email_intel_imap/client.py:65", "src/email_intel_imap/client.py:101"]
+      response:
+        format: text
+        description: |
+          List of message UIDs (inside imap_tools MailBox.fetch).
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 4
+      method: "IMAP UID FETCH (RFC822 + FLAGS)"
+      url: "imaps://{EMAIL_INTEL_IMAP_HOST}:{EMAIL_INTEL_IMAP_PORT}/{EMAIL_INTEL_IMAP_MAILBOX}"
+      parameters: ["<uid>", "mark_seen=True (imap_tools default, not overridden)"]
+      pagination: none
+      purpose: Fetch each full message by UID (done by imap_tools inside fetch())
+      access_pattern: lookup_by_id
+      called_from: ["src/email_intel_imap/client.py:65", "src/email_intel_imap/client.py:101"]
+      response:
+        format: other
+        description: |
+          Raw RFC 822 message parsed by imap_tools into MailMessage. Fields read:
+          subject, from_, date (Date header), html / text body, attachments
+          (content_disposition, content_type, filename, payload)
+          (src/email_intel_imap/converter.py:41-106, connector.py:40-45).
+        schema: null
+        existing_model: "imap_tools.message.MailMessage (third-party), imported at src/email_intel_imap/client.py:11"
+      data_types:
+        - type: report
+          condition: "email Date header later than the cursor (connector.py:40-45)"
+          built_at: ["src/email_intel_imap/converter.py:84", "src/base_connector/converter.py:93"]
+
+data_types:
+  - type: report
+    declared: true
+    produced: true
+    endpoints: [4]
+data_types_notes: |
+  One Report per email (report_types [threat-report], published = email
+  Date, x_opencti_content = HTML body, x_opencti_files = accepted attachments
+  base64-encoded with the TLP marking), src/email_intel_imap/converter.py:84-106
+  and src/base_connector/converter.py:84-105. The author identity and the TLP
+  marking are added to the bundle (src/base_connector/connector.py:85-87) and
+  are left out here. No observables or indicators are extracted (README.md:205).
+  Declared and produced types match.
+
+state:
+  stored: |
+    {"last_email_ingestion": "2026-12-03T10:00:00+00:00"}: the time the work
+    was initiated (start_time set in initiate_work), written after the bundle is
+    sent; merged into any existing state.
+  references:
+    - "src/email_intel_imap/connector.py:16-26"
+    - "src/email_intel_imap/connector.py:49-57"
+    - "src/base_connector/connector.py:63-68"
+
+stix_data_provider:
+  cursor:
+    type: "dict {since: datetime, seen_uids: list[int], uidvalidity: int}"
+    rationale: |
+      IMAP SEARCH SINCE has day granularity on the internal date, while the
+      code filters on the Date header; a datetime alone either re-imports or
+      misses messages. IMAP UIDs are monotonic within a UIDVALIDITY, so a UID
+      cursor (UID SEARCH UID n+1:*) is the most robust; a datetime of the
+      newest internal date plus the UIDs seen that day is the conservative
+      alternative.
+  poll_new_ids:
+    endpoints: [3]
+    id_field: "IMAP UID (MailMessage.uid)"
+    next_cursor: |
+      Highest UID listed (with UIDVALIDITY), or the newest internal date of the
+      polled messages plus their UIDs, instead of the wall-clock start time.
+  extract:
+    endpoints: [4]
+    description: |
+      UID FETCH of one message (imap_tools mailbox.fetch(AND(uid=...),
+      mark_seen=False)), returning the parsed MailMessage.
+  native_data_model: |
+    A Pydantic model built from imap_tools MailMessage: uid, subject, from_,
+    date, html, text, attachments [{filename, content_type,
+    content_disposition, payload bytes}].
+  contract_gaps:
+    - "The IMAP session must be opened (login, select) for poll and kept or reopened for each extract."
+    - "Attachments travel as bytes inside the native model and the report (x_opencti_files)."
+
+documentation:
+  urls:
+    - url: "https://pypi.org/project/imap-tools/#search-criteria"
+      found_in: "src/email_intel_imap/client.py:51"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: "https://developers.google.com/identity/protocols/oauth2"
+      found_in: "docs/gmail.md:4"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: "https://github.com/mbroton/pyioga/blob/main/README.md"
+      found_in: "docs/gmail.md:24"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    The links document the imap_tools library and the Google OAuth setup, not
+    a data-source API: the source is a standard IMAP mailbox (RFC 3501).
+
+open_questions:
+  - "README.md:197 says emails are not marked as read, but MailBox.fetch is called without mark_seen=False (client.py:65, :101), and imap_tools marks fetched messages \\Seen by default."
+  - "A single email failing conversion raises ConnectorWarning out of the list comprehension (converter.py:107-110, connector.py:33-47): the whole run aborts, no bundle is sent and the state is not advanced, so one bad email blocks the connector on every run although the message says 'skipping'."
+  - "The server filter uses the internal (received) date while the client filter uses the Date header (connector.py:40-45): an email whose Date header is older than the last run but delivered later is silently dropped."
+  - "The cursor is the wall-clock start time of the run (connector.py:50, :56), not the newest message date; emails arriving while the run fetches are covered only through the Date-header check above."
+  - "Every run re-downloads all messages of the cursor day (day-granular SINCE) and of the 30-day window on first run, with no size limit."
