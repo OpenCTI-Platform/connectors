@@ -26,6 +26,7 @@
   - [Relationship Types](#relationship-types)
   - [Multi-Community Mode](#multi-community-mode)
   - [polykg Integration (Optional)](#polykg-integration-optional)
+- [Data Handling](#data-handling)
 - [Debugging](#debugging)
 - [Additional Information](#additional-information)
 
@@ -95,7 +96,7 @@ Key features:
 | `polyswarm_community`                | `POLYSWARM_COMMUNITY`                | No        | Community: `default` or `private` (default: `default`)                       |
 | `polyswarm_max_polling_time`         | `POLYSWARM_MAX_POLLING_TIME`         | No        | Maximum API polling time in seconds (default: `120`)                         |
 | `polyswarm_replace_with_lower_score` | `POLYSWARM_REPLACE_WITH_LOWER_SCORE` | No        | Overwrite score even if lower (default: `true`). Set `false` to keep higher. |
-| `polykg_api_url`                     | `POLYKG_API_URL`                     | No        | polykg knowledge graph API URL (default: empty = disabled)                   |
+| `polykg_api_url`                     | `POLYSWARM_POLYKG_API_URL`            | No        | polykg knowledge graph API URL (default: empty = disabled)                   |
 
 ---
 
@@ -279,8 +280,19 @@ If polykg is unreachable, the connector logs a warning and continues with
 PolySwarm-only enrichment. A circuit breaker skips polykg for 5 minutes after
 a connection failure to avoid blocking the single-threaded enrichment queue.
 
-Set `POLYKG_API_URL` to enable (e.g. `http://polykg:4141`). Leave empty or
+Set `POLYSWARM_POLYKG_API_URL` to enable (e.g. `http://polykg:4141`). Leave empty or
 unset to disable.
+
+---
+
+## Data Handling
+
+What leaves your environment, and when. The connector sends data to PolySwarm only when it enriches an observable, which is manual by default (`CONNECTOR_AUTO=false`).
+
+- **Hashes only.** The observable's file hash (SHA-256, SHA-1 or MD5) is sent to PolySwarm to look up existing scan results, and the SHA-256 is used to look up associated indicators. Files are never uploaded.
+- **Community.** Lookups are made in the community set in `POLYSWARM_COMMUNITY`. With `POLYSWARM_COMMUNITY=private`, each lookup is made in your private community and the same hash is also sent to the public `default` community (the connector queries both in parallel). Only the hash is sent, as a search, never a file upload. To avoid the public lookup, do not use `private` mode.
+- **Malware profiles (opt-in).** With `POLYSWARM_POLYKG_API_URL` set, the detected malware family name is sent to that URL, together with your PolySwarm API key for authentication.
+- **Nothing else.** No other OpenCTI data (other entities, reports, markings or users) is sent.
 
 ---
 
@@ -300,7 +312,7 @@ CONNECTOR_LOG_LEVEL=debug
 | Error Note: "401 Access Denied"  | Invalid API key or no community access   | Verify `POLYSWARM_API_KEY`                             |
 | Error Note: "429 Rate Limited"   | API quota exceeded                       | Reduce feeder rate or upgrade PolySwarm plan           |
 | Error Note: "Circuit Breaker"    | 5+ consecutive API failures              | Check network; breaker resets after 5 min              |
-| No profile enrichment            | polykg unreachable or not configured     | Set `POLYKG_API_URL` or verify polykg is running       |
+| No profile enrichment            | polykg unreachable or not configured     | Set `POLYSWARM_POLYKG_API_URL` or verify polykg is running       |
 | Score not updating               | Bundle import doesn't persist scores     | This is expected; connector uses explicit `update_field()` |
 
 ### Circuit Breaker
