@@ -1,115 +1,52 @@
 # -*- coding: utf-8 -*-
 """CrowdSec internal enrichment module."""
 
-import os
 import time
-from pathlib import Path
 from typing import Any, Dict
 from urllib.parse import urljoin
 
-import yaml
 from connectors_sdk import InternalEnrichmentConnector
-from pycti import OpenCTIConnectorHelper, get_config_variable
+from pycti import OpenCTIConnectorHelper
 
 from .builder import CrowdSecBuilder
 from .client import CrowdSecClient, QuotaExceedException
 from .constants import CTI_API_URL, CTI_URL
 from .helper import (
-    clean_config,
     get_ip_version,
     handle_none_cti_value,
     handle_observable_description,
 )
+from .settings import ConnectorSettings
 
 
 class CrowdSecEnrichment:
-    def __init__(self):
+    def __init__(self, config: ConnectorSettings, helper: OpenCTIConnectorHelper):
         self.crowdsec_ent = None
-        # Instantiate the connector helper from config
-        config_file_path = Path(__file__).parent.parent.resolve() / "config.yml"
-        self.config = (
-            yaml.load(open(config_file_path), Loader=yaml.FullLoader)
-            if os.path.isfile(config_file_path)
-            else {}
+        self.config = config
+        self.helper = helper
+        crowdsec_config = self.config.crowdsec
+        self.crowdsec_cti_key = crowdsec_config.key.get_secret_value()
+        self.crowdsec_api_version = crowdsec_config.api_version
+        self.max_tlp = self.config.connector.max_tlp
+        self.min_delay_between_enrichments = (
+            crowdsec_config.min_delay_between_enrichments
         )
-        self.helper = OpenCTIConnectorHelper(self.config)
-        self.crowdsec_cti_key = clean_config(
-            get_config_variable("CROWDSEC_KEY", ["crowdsec", "key"], self.config)
+        self.last_enrichment_date_in_description = (
+            crowdsec_config.last_enrichment_date_in_description
         )
-        self.crowdsec_api_version = clean_config(
-            get_config_variable(
-                "CROWDSEC_API_VERSION",
-                ["crowdsec", "api_version"],
-                self.config,
-                default="v2",
-            )
+        self.create_targeted_countries_sightings = (
+            crowdsec_config.create_targeted_countries_sightings
         )
-        self.max_tlp = clean_config(
-            get_config_variable(
-                "CROWDSEC_MAX_TLP",
-                ["crowdsec", "max_tlp"],
-                self.config,
-                default="TLP:AMBER",
-            )
+        self.indicator_create_from = crowdsec_config.indicator_create_from
+        self.attack_pattern_create_from_mitre = (
+            crowdsec_config.attack_pattern_create_from_mitre
         )
-        self.min_delay_between_enrichments = get_config_variable(
-            "CROWDSEC_MIN_DELAY_BETWEEN_ENRICHMENTS",
-            ["crowdsec", "min_delay_between_enrichments"],
-            self.config,
-            default=300,
-            isNumber=True,
+        self.vulnerability_create_from_cve = (
+            crowdsec_config.vulnerability_create_from_cve
         )
-        self.last_enrichment_date_in_description = get_config_variable(
-            "CROWDSEC_LAST_ENRICHMENT_DATE_IN_DESCRIPTION",
-            ["crowdsec", "last_enrichment_date_in_description"],
-            self.config,
-            default=True,
-        )
-        self.create_targeted_countries_sightings = get_config_variable(
-            "CROWDSEC_CREATE_TARGETED_COUNTRIES_SIGHTINGS",
-            ["crowdsec", "create_targeted_countries_sightings"],
-            self.config,
-            default=True,
-        )
-        raw_indicator_create_from = clean_config(
-            get_config_variable(
-                "CROWDSEC_INDICATOR_CREATE_FROM",
-                ["crowdsec", "indicator_create_from"],
-                self.config,
-                default="",
-            )
-        )
-        self.indicator_create_from = raw_indicator_create_from.split(",")
-        self.attack_pattern_create_from_mitre = get_config_variable(
-            "CROWDSEC_ATTACK_PATTERN_CREATE_FROM_MITRE",
-            ["crowdsec", "attack_pattern_create_from_mitre"],
-            self.config,
-            default=False,
-        )
-        self.vulnerability_create_from_cve = get_config_variable(
-            "CROWDSEC_VULNERABILITY_CREATE_FROM_CVE",
-            ["crowdsec", "vulnerability_create_from_cve"],
-            self.config,
-            default=True,
-        )
-        self.create_note = get_config_variable(
-            "CROWDSEC_CREATE_NOTE",
-            ["crowdsec", "create_note"],
-            self.config,
-            default=False,
-        )
-        self.create_sighting = get_config_variable(
-            "CROWDSEC_CREATE_SIGHTING",
-            ["crowdsec", "create_sighting"],
-            self.config,
-            default=True,
-        )
-        if self.crowdsec_api_version != "v2":
-            raise Exception(
-                f"crowdsec api version '{self.crowdsec_api_version}' is not supported "
-            )
-        else:
-            self.api_base_url = f"{CTI_API_URL}{self.crowdsec_api_version}/"
+        self.create_note = crowdsec_config.create_note
+        self.create_sighting = crowdsec_config.create_sighting
+        self.api_base_url = f"{CTI_API_URL}{self.crowdsec_api_version}/"
         self.client = CrowdSecClient(
             helper=self.helper,
             url=self.api_base_url,
