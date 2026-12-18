@@ -70,7 +70,7 @@ docker compose up -d
 
 1. Clone the repository
 2. Copy `src/config.yml.sample` to `src/config.yml` and configure it
-3. Install dependencies: `pip install -r src/requirements.txt`
+3. Install dependencies: `pip install -r requirements.txt`
 4. Run from the `src` directory: `python main.py`
 
 ---
