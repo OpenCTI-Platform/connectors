@@ -1,0 +1,26 @@
+{
+  "data": [
+    {
+      "ssl.serial_number": "0a1b2c3d",
+      "ssl.SHA1": "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD",
+      "ssl.issuer.organization": "Example CA",
+      "ssl.not_before": "2026-01-01T00:00:00Z",
+      "ssl.not_after": "2027-01-01T00:00:00Z",
+      "favicon_md5": "d41d8cd98f00b204e9800998ecf8427e",
+      "favicon_urls": [
+        "https://example.com/favicon.ico",
+        ""
+      ],
+      "geoip.country_name": "France"
+    },
+    {
+      "ssl.serial_number": "bad-dates",
+      "ssl.not_before": "not-a-date",
+      "favicon_md5": null,
+      "geoip.country_name": null
+    },
+    {
+      "scan_date": "2026-12-01"
+    }
+  ]
+}

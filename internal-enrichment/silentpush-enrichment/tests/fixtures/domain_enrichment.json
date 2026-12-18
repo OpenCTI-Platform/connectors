@@ -1,0 +1,157 @@
+{
+  "domain_string_frequency_probability": {
+    "avg_probability": 5.87455,
+    "dga_probability_score": 0,
+    "domain": "example.com",
+    "query": "example.com"
+  },
+  "domain_urls": {
+    "results_summary": {
+      "alexa_rank": 7087,
+      "alexa_top10k": true,
+      "alexa_top10k_score": 100,
+      "dynamic_domain_score": 0,
+      "is_dynamic_domain": false,
+      "is_url_shortener": false,
+      "results": 0,
+      "tranco_rank": 7087,
+      "tranco_top10k": true,
+      "tranco_top10k_score": 100,
+      "url_shortener_score": 0
+    }
+  },
+  "domaininfo": {
+    "age_score": 0,
+    "domain": "example.com",
+    "is_new": false,
+    "query": "example.com",
+    "registrar": "Example Registrar Inc.",
+    "whois_age": 10245,
+    "whois_created_date": "1998-11-14 05:00:00",
+    "zone": "com"
+  },
+  "host_flags": [
+    {
+      "domain": "example.com",
+      "host_has_expired_certificate": false,
+      "host_has_open_directory": false,
+      "host_has_open_s3_bucket": false
+    }
+  ],
+  "ip_diversity": {
+    "asn_diversity": "1",
+    "asns": [
+      64500
+    ],
+    "host": "example.com",
+    "ip_diversity_all": "1",
+    "ip_diversity_groups": "1"
+  },
+  "is_private_suffix": false,
+  "listing_score": 0,
+  "listing_score_explain": {},
+  "listing_score_feeds_explain": [],
+  "ns_reputation": {
+    "is_expired": false,
+    "is_parked": false,
+    "is_sinkholed": false,
+    "ns_reputation_max": 36,
+    "ns_reputation_score": 36,
+    "ns_srv_reputation": [
+      {
+        "domain": "example.com",
+        "ns_server": "ns1.example.com",
+        "ns_server_domain_density": 260722,
+        "ns_server_domains_listed": 20,
+        "ns_server_reputation": 35
+      },
+      {
+        "domain": "example-dns.net",
+        "ns_server": "dns1.example-dns.net",
+        "ns_server_domain_density": 45,
+        "ns_server_domains_listed": 0,
+        "ns_server_reputation": 0
+      },
+      {
+        "domain": "example-dns.org",
+        "ns_server": null,
+        "ns_server_domain_density": 45,
+        "ns_server_domains_listed": 0,
+        "ns_server_reputation": 0
+      }
+    ]
+  },
+  "nschanges": {
+    "results_summary": {
+      "has_change_circular": false,
+      "has_change_expire_from": false,
+      "has_change_expire_to": false,
+      "has_change_ns_in_domain_from": false,
+      "has_change_ns_in_domain_to": false,
+      "has_change_ns_srv_domain_density_low_from": false,
+      "has_change_ns_srv_domain_density_low_to": false,
+      "has_change_parked_from": false,
+      "has_change_parked_to": true,
+      "has_change_sinkhole_from": false,
+      "has_change_sinkhole_to": false,
+      "last_change_circular_to": false,
+      "last_change_expire_from": false,
+      "last_change_expire_to": false,
+      "last_change_ns_in_domain_from": false,
+      "last_change_ns_in_domain_to": false,
+      "last_change_ns_srv_domain_density_low_from": false,
+      "last_change_ns_srv_domain_density_low_to": false,
+      "last_change_parked_from": false,
+      "last_change_parked_to": false,
+      "last_change_sinkhole_from": false,
+      "last_change_sinkhole_to": false,
+      "changes_last_90_days": 0,
+      "domain": "example.com",
+      "last_change": 20251206,
+      "num_changes_all": 1,
+      "query": "example.com"
+    }
+  },
+  "private_suffix_info": {},
+  "sp_risk_score": 36,
+  "sp_risk_score_explain": {
+    "sp_risk_score_decider": "ns_reputation_score"
+  },
+  "enrichment_data": {
+    "ioc_name": "example.com",
+    "ioc_uuid": "0000000000000000",
+    "ioc_template": "domain",
+    "type": "domain",
+    "ioc_in_iofa_feed": false,
+    "total_feed": 74,
+    "total_ioc": 36,
+    "total_custom": 0,
+    "customer_domain_score": null,
+    "top_brands_domain_score": null,
+    "supplier_domain_score": null,
+    "total_score": 36,
+    "feeds_containing_ioc": [
+      {
+        "uuid": "00000000-0000-0000-0000-000000000000",
+        "name": "Example feed",
+        "vendor": "Example",
+        "category": "default",
+        "scope": "USER",
+        "state": "FEED",
+        "feed_score": 74,
+        "feed_tags": [
+          "x1"
+        ],
+        "sp_risk_score": 36,
+        "indicator_tags": [
+          "x1"
+        ],
+        "first_seen_on": "2026-05-08T18:06:42",
+        "last_seen_on": "2026-12-03T13:32:42",
+        "is_iofa": false,
+        "is_silent_push": true,
+        "organisation_name": "Example Org"
+      }
+    ]
+  }
+}
