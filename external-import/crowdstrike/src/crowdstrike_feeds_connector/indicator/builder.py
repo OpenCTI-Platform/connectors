@@ -301,10 +301,14 @@ class IndicatorBundleBuilder:
         # Get the labels.
         labels = self._get_labels()
 
-        # Skip indicators with labels entered in config (case-insensitive)
-        unwanted_labels = {lbl.lower() for lbl in self.indicator_unwanted_labels}
+        # Skip indicators with labels entered in config. Ignore case and spaces:
+        # labels are normalised ("MaliciousConfidence/Low" becomes
+        # "Malicious Confidence/Low"), the setting may use either form.
+        unwanted_labels = {
+            lbl.lower().replace(" ", "") for lbl in self.indicator_unwanted_labels
+        }
         for label in labels:
-            if str(label).lower() in unwanted_labels:
+            if str(label).lower().replace(" ", "") in unwanted_labels:
                 self.helper.connector_logger.warning(
                     "[WARNING] The indicator contains a label which is one of the excluded labels defined in the "
                     "configuration. Processing of this indicator is therefore ignored.",
