@@ -576,5 +576,5 @@ class RecordedFutureApiClient:
                 "Exception occured when trying to reach RecordedFuture's API : ",
                 {"error": str(e)},
             )
-        except Exception as err:
-            self.helper.connector_logger.error(err)
+            # Let the alerts run close its work in error instead of importing 0 alerts
+            raise

@@ -86,6 +86,11 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
             "Recorded Future Playbook Alerts",
         )
         current_state = self.helper.get_state()
+        failed_alerts = 0
+        # A category with a failed alert keeps its checkpoint, so the alert is retried
+        failed_categories = set()
+        # Lower bound of the categories without a checkpoint, kept if they fail
+        first_lower_bounds = {}
         for playbook_type in self.playbook_categories:
             self.api_recorded_future.playbook_alerts_summaries = []
             if (
@@ -105,11 +110,12 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
                     ],
                 )
             else:
+                first_lower_bounds[playbook_type] = (
+                    datetime.datetime.today() - datetime.timedelta(days=1)
+                ).strftime("%Y-%m-%dT%H:%M:%S")
                 self.api_recorded_future.get_playbook_id(
                     category=playbook_type,
-                    trigger_from=(
-                        datetime.datetime.today() - datetime.timedelta(days=1)
-                    ).strftime("%Y-%m-%dT%H:%M:%S"),
+                    trigger_from=first_lower_bounds[playbook_type],
                     trigger_to=timestamp.strftime("%Y-%m-%dT%H:%M:%S"),
                     priority_threshold=self.playbook_alert_priority_threshold[
                         playbook_type
@@ -148,10 +154,26 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
                         )
                 except Exception as err:
                     self.helper.connector_logger.error(err)
-                self.update_state(plb_alert.category)
+                    failed_alerts += 1
+                    failed_categories.add(plb_alert.category)
 
         for playbook_type in self.playbook_categories:
-            self.update_state(playbook_type)
+            if playbook_type not in failed_categories:
+                self.update_state(playbook_type)
+
+        if failed_alerts:
+            current_state = self.helper.get_state() or {}
+            for category in failed_categories & first_lower_bounds.keys():
+                current_state["last_playbook_alerts_run_" + category] = (
+                    first_lower_bounds[category]
+                )
+            self.helper.set_state(current_state)
+            self.helper.api.work.to_processed(
+                self.work_id,
+                f"{failed_alerts} playbook alert(s) failed, see the connector logs",
+                in_error=True,
+            )
+            return
 
         message = (
             f"{self.helper.connect_name} connector successfully run for Playbook Alerts"
