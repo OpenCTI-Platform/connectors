@@ -56,6 +56,10 @@ from connectors_sdk.logger import (
     configure_logging,
     get_logger,
 )
+from connectors_sdk.runner import (
+    ExternalImportDeclaration,
+    InternalEnrichmentDeclaration,
+)
 from connectors_sdk.settings.annotated_types import (
     DatetimeFromIsoString,
     ListFromString,
@@ -104,6 +108,9 @@ def _read_version() -> str:
 __version__ = _read_version()
 
 __all__ = [
+    # Runner
+    "ExternalImportDeclaration",
+    "InternalEnrichmentDeclaration",
     # Logger
     "ConnectorLoggerAdapter",
     "configure_logging",

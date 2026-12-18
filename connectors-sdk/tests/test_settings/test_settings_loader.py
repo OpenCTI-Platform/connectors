@@ -1,5 +1,6 @@
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -24,6 +25,37 @@ def test_settings_loader_should_get_connector_main_path(mock_main_path):
 
     # Then: The resolved main.py path matches the expected connector location
     assert main_path == Path("/app/src/main.py").resolve()
+
+
+def test_settings_loader_should_locate_files_from_cwd_when_started_by_the_runner(
+    tmp_path, monkeypatch
+):
+    """
+    Test that, with `python -m connectors_sdk`, the connector's files are looked up from the working directory.
+    The entrypoint is then the SDK itself, which must not be where `config.yml` is searched.
+    """
+
+    # Given: The SDK runner is the entrypoint, started from a connector directory
+    (tmp_path / "src").mkdir()
+    (tmp_path / "config.yml").write_text("opencti:\n  url: http://localhost\n")
+    (tmp_path / ".env").write_text("A=1\n")
+    monkeypatch.chdir(tmp_path)
+    runner_main = SimpleNamespace(
+        __file__="/site-packages/connectors_sdk/__main__.py",
+        __spec__=SimpleNamespace(name="connectors_sdk.__main__"),
+    )
+
+    # When: The files are located
+    with patch.dict(sys.modules, {"__main__": runner_main}):
+        main_path = _SettingsLoader._get_connector_main_path()
+        config_yml = _SettingsLoader._get_config_yml_file_path()
+        dot_env = _SettingsLoader._get_dot_env_file_path()
+
+    # Then: They are found in the working directory, not in the SDK package
+    cwd = Path.cwd()  # tmp_path, as the OS resolves it
+    assert main_path == cwd / "src" / "main.py"
+    assert config_yml == cwd / "config.yml"
+    assert dot_env == cwd / ".env"
 
 
 def test_settings_loader_should_raise_when_main_module_misses_file_attribute(

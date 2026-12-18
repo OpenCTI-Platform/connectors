@@ -1,0 +1,14 @@
+from connector.processor import {{ class_name }}Processor
+from connector.settings import ConnectorSettings
+from connectors_sdk import InternalEnrichmentDeclaration
+
+declaration = InternalEnrichmentDeclaration(
+    settings=ConnectorSettings,
+    processors=[{{ class_name }}Processor],
+)
+
+__all__ = [
+    "ConnectorSettings",
+    "{{ class_name }}Processor",
+    "declaration",
+]

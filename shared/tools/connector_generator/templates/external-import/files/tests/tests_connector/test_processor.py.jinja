@@ -1,0 +1,14 @@
+from unittest.mock import MagicMock
+
+from connector import ConnectorState, {{ class_name }}Processor
+
+
+def test_transform_should_return_nothing_without_data(settings_class, minimal_settings):
+    # TODO: replace with real tests once `collect()` and `transform()` are written
+    processor = {{ class_name }}Processor()
+    processor.inject_dependencies(
+        settings_class(minimal_settings)(), MagicMock(), ConnectorState()
+    )
+    processor.post_init()
+
+    assert processor.transform([]) == []

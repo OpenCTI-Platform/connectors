@@ -1,0 +1,11 @@
+# Deployment files of a connector: docker-compose.yml, config.yml.sample,
+# Dockerfile and .dockerignore.
+#
+# No questions: the values come from `introspect.py` (the settings, the
+# manifest and pyproject.toml of the connector). Render it with
+# `mise run connector generate <connector_dir> --out <dir>`.
+_subdirectory: files
+_templates_suffix: .jinja
+_envops:
+  trim_blocks: true
+  lstrip_blocks: true
