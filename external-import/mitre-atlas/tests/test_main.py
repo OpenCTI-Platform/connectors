@@ -42,7 +42,7 @@ class StubConnectorSettings(ConnectorSettings):
                     "duration_period": "P7D",
                 },
                 "mitre_atlas": {
-                    "url": "https://raw.githubusercontent.com/mitre-atlas/atlas-navigator-data/main/dist/stix-atlas.json",
+                    "url": "https://github.com/mitre-atlas/atlas-data/releases/latest/download/stix-atlas.json",
                 },
             }
         )
