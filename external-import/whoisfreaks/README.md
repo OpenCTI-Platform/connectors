@@ -61,22 +61,12 @@ OpenCTI connector practice:
 
 ## Configuration
 
-See [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md) for the full schema.
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-### Essential variables
+_The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
+For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
 
-| Environment variable | Description | Default |
-|----------------------|-------------|---------|
-| `OPENCTI_URL` | OpenCTI URL | required |
-| `OPENCTI_TOKEN` | OpenCTI API token | required |
-| `WHOISFREAKS_API_KEY` | WhoisFreaks API key | required |
-| `WHOISFREAKS_FEED_TYPES` | Comma-separated threat feeds: `malware`, `phishing`, `spam` | all three |
-| `WHOISFREAKS_NRD_FEED_TYPES` | Comma-separated NRD feeds (see below) | all four |
-| `WHOISFREAKS_PAGE_LIMIT` | Records per HTTP page | `5000` |
-| `WHOISFREAKS_CHECKPOINT_EVERY_PAGES` | Update in-memory offset every N pages; state is persisted at the end of the connector callback | `10` |
-| `WHOISFREAKS_IMPORT_SINCE` | Floor date (ISO datetime or duration e.g. `P7D`); skip if `last_update` is older | `P1D` |
-| `WHOISFREAKS_CREATE_INDICATORS_FOR_NRD` | Create Indicators for NRD (noisy at scale) | `false` |
-| `WHOISFREAKS_TLP_LEVEL` | TLP marking | `clear` |
+`WHOISFREAKS_API_KEY` is required. Enable only the feeds covered by your subscription with `WHOISFREAKS_FEED_TYPES` and `WHOISFREAKS_NRD_FEED_TYPES`.
 
 ### Subscription-aligned toggles
 

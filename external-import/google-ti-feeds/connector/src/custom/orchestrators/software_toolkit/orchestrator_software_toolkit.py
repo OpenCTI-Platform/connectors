@@ -198,3 +198,4 @@ class OrchestratorSoftwareToolkit(BaseOrchestrator):
                 "Failed to flush software toolkit batch processor",
                 {"prefix": LOG_PREFIX, "error": str(e)},
             )
+            raise

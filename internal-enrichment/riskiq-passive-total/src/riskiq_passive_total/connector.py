@@ -291,6 +291,8 @@ class RiskIQPassiveTotalConnector:
         :param opencti_entity: observable to enrich
         :return: None
         """
+        # Reset so the TLP of a previous message is never reused
+        self.tlp = None
 
         if len(opencti_entity["objectMarking"]) != 0:
             for marking_definition in opencti_entity["objectMarking"]:
@@ -309,7 +311,7 @@ class RiskIQPassiveTotalConnector:
         """
         Get the observable created/modified in OpenCTI and check which type to send for process
         The data passed in the data parameter is a dictionary with the following structure as shown in
-        https://docs.opencti.io/latest/development/connectors/#additional-implementations
+        https://filigran.io/docs/develop/build/connector/
         :param data: dict of data to process
         :return: string
         """

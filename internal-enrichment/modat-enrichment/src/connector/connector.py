@@ -137,6 +137,13 @@ class ModatConnector:
                 "[MODAT] Modat API returned HTTP error",
                 {"ip": observable_value, "status": status},
             )
+            if status in (401, 403):
+                # Name the setting to fix: the work shows this message.
+                raise requests.HTTPError(
+                    f"Modat API authentication failed (HTTP {status}): "
+                    "check MODAT_API_KEY",
+                    response=err.response,
+                ) from err
             raise
         except requests.RequestException as err:
             self.helper.connector_logger.error(

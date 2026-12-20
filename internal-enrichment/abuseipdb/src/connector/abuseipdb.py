@@ -1,4 +1,5 @@
 from collections import defaultdict
+from copy import deepcopy
 from typing import Dict
 
 import requests
@@ -57,6 +58,22 @@ class ConnectorAbuseIPDB:
         return mapping.get(str(category_number), "unknown category")
 
     def _process_message(self, data: Dict) -> str:
+        original_stix_objects = deepcopy(data["stix_objects"])
+        try:
+            self._enrich(data)
+        except Exception:
+            # A playbook waits for one bundle, even when the enrichment fails.
+            # Then pycti gets the error and reports it to OpenCTI.
+            if not data.get("event_type"):
+                self.helper.send_stix2_bundle(
+                    self.helper.stix2_create_bundle(original_stix_objects)
+                )
+            raise
+        serialized_bundle = self.helper.stix2_create_bundle(data["stix_objects"])
+        self.helper.send_stix2_bundle(serialized_bundle)
+        return "IP found in AbuseIPDB, knowledge attached."
+
+    def _enrich(self, data: Dict) -> None:
         opencti_entity = data["enrichment_entity"]
 
         # Extract TLP
@@ -174,9 +191,6 @@ class ConnectorAbuseIPDB:
                     custom_properties={"x_opencti_sighting_of_ref": stix_entity["id"]},
                 )
                 stix_objects.append(sighting)
-        serialized_bundle = self.helper.stix2_create_bundle(stix_objects)
-        self.helper.send_stix2_bundle(serialized_bundle)
-        return "IP found in AbuseIPDB, knowledge attached."
 
     # Start the main loop
     def run(self):

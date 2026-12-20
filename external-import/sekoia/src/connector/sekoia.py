@@ -5,12 +5,12 @@ import sys
 from datetime import datetime, timezone
 from functools import cached_property
 from posixpath import join as urljoin
-from typing import Any, Dict, Iterable, List, Set
+from typing import Dict, Iterable, List, Set
 
 import requests
-from pycti import OpenCTIConnectorHelper, OpenCTIStix2Utils, get_config_variable
+from pycti import OpenCTIConnectorHelper, OpenCTIStix2Utils
 from requests import RequestException
-from src.connector.models import ConfigLoader
+from src.connector.settings import ConnectorSettings
 
 ## MODIFICATION BY CYRILYXE (OPENCTI 6.0.5, the 2022-08-12)
 # By default, the def '_load_data_sets' (line 370ish in this file) uses relative path
@@ -21,9 +21,11 @@ gbl_scriptDir: str = os.path.dirname(os.path.realpath(__file__))
 
 # so i propose the change on the relative path with the concat of the script dir path (go to line 374)
 
+SEKOIA_SOURCE_NAME = "Sekoia.io"
+
 
 class SekoiaConnector(object):
-    def __init__(self, config: ConfigLoader, helper: OpenCTIConnectorHelper):
+    def __init__(self, config: ConnectorSettings, helper: OpenCTIConnectorHelper):
         # Instantiate the connector helper from config
 
         self.config = config
@@ -44,6 +46,7 @@ class SekoiaConnector(object):
         self.create_observables = self.config.sekoia.create_observables
         self.import_source_list = self.config.sekoia.import_source_list
         self.import_ioc_relationships = self.config.sekoia.import_ioc_relationships
+        self.max_external_references = self.config.sekoia.max_external_references
 
         self.all_labels = []
 
@@ -64,7 +67,17 @@ class SekoiaConnector(object):
 
     @cached_property
     def requested_types(self) -> str:
-        return self.helper.connect_scope
+        """Comma-separated STIX types sent to Sekoia as `match[type]`.
+
+        pycti gives the scope as a list when it comes from the settings, and as
+        the raw string when it comes from the CONNECTOR_SCOPE environment
+        variable. `requests` sends a list as repeated `match[type]` parameters,
+        which the Sekoia API answers with an empty page, so always send a string.
+        """
+        scope = self.helper.connect_scope
+        if isinstance(scope, str):
+            return scope
+        return ",".join(scope or [])
 
     def process_message(self):
         self.helper.connector_logger.info("Starting SEKOIA.IO connector")
@@ -102,12 +115,6 @@ class SekoiaConnector(object):
         self.helper.schedule_iso(
             message_callback=self.process_message, duration_period=self.duration_period
         )
-
-    @staticmethod
-    def get_config(name: str, config, default: Any = None):
-        env_name = f"SEKOIA_{name.upper()}"
-        result = get_config_variable(env_name, ["sekoia", name], config)
-        return result or default
 
     def get_collection_url(self):
         return urljoin(
@@ -197,6 +204,8 @@ class SekoiaConnector(object):
 
             items += all_related_objects + all_relationships
 
+        self._limit_external_references(items)
+
         if not self.send_confidence:
             self._remove_confidence_from_items(items)
 
@@ -221,7 +230,7 @@ class SekoiaConnector(object):
             has_sekoia_source = False
             external_references = item.setdefault("external_references", [])
             for ref in external_references:
-                if ref.get("source_name") == "Sekoia.io":
+                if ref.get("source_name") == SEKOIA_SOURCE_NAME:
                     has_sekoia_source = True
                 for key in list(ref.keys()):
                     if not ref[key]:
@@ -229,10 +238,46 @@ class SekoiaConnector(object):
             if not has_sekoia_source:
                 external_references.append(
                     {
-                        "source_name": "Sekoia.io",
+                        "source_name": SEKOIA_SOURCE_NAME,
                         "url": f"https://app.sekoia.io/intelligence/objects/{item['id']}",
                     }
                 )
+
+    def _limit_external_references(self, items: List[Dict]):
+        """
+        Keep at most `max_external_references` external references on each object.
+
+        The Sekoia.io reference is always kept and counts toward the limit.
+        The other references are kept in the order of the Sekoia.io API.
+        """
+        if self.max_external_references is None:
+            return
+
+        for item in items:
+            external_references = item.get("external_references") or []
+            references_count = len(external_references)
+            if references_count <= self.max_external_references:
+                continue
+            sekoia_references = []
+            other_references = []
+            for ref in external_references:
+                if ref.get("source_name") == SEKOIA_SOURCE_NAME:
+                    sekoia_references.append(ref)
+                else:
+                    other_references.append(ref)
+            item["external_references"] = (sekoia_references + other_references)[
+                : self.max_external_references
+            ]
+            self.helper.connector_logger.info(
+                "External references truncated",
+                {
+                    "object_id": item["id"],
+                    "max_external_references": self.max_external_references,
+                    "references_count": references_count,
+                    "removed_references_count": references_count
+                    - self.max_external_references,
+                },
+            )
 
     def _clean_ic_fields(self, items: List[Dict]) -> List[Dict]:
         """
@@ -305,12 +350,16 @@ class SekoiaConnector(object):
                 item["x_opencti_main_observable_type"] = (
                     OpenCTIStix2Utils.stix_observable_opencti_type(stix_type)
                 )
-                if item.get("revoked") is not None and item.get("revoked") is True:
-                    item["valid_until"] = item.get("modified")
                 if confidence_score is not None:
                     item["x_opencti_score"] = confidence_score
                 else:
                     item["x_opencti_score"] = item.get("confidence", None)
+                if item.get("revoked") is True:
+                    item["valid_until"] = item.get("modified")
+                    # Since OpenCTI 6.8.9, an upsert with an unchanged score keeps the
+                    # stored revoked and valid_until values, so the revocation would be
+                    # ignored. A score of 0 changes the score and lets it through.
+                    item["x_opencti_score"] = 0
 
     @staticmethod
     def _remove_confidence_from_items(items: List[Dict]):
@@ -470,7 +519,8 @@ class SekoiaConnector(object):
                 return res.content
             return res.json()
         except RequestException as ex:
-            if ex.response:
+            # A Response is falsy for 4xx/5xx statuses: compare with None
+            if ex.response is not None:
                 error = f"Request failed with status: {ex.response.status_code}"
                 self.helper.connector_logger.error(error)
             else:

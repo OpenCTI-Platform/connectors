@@ -44,13 +44,13 @@ See [Behavior](#behavior) for more details.
 
 Configuration parameters can be provided in either **`config.yml`** file, **`.env`** file or directly as **environment variables** (e.g. from **`docker-compose.yml`** for Docker deployments).
 
-Priority: **YAML > .env > environment > defaults**.
+Priority: **environment > YAML or .env > defaults**. Environment variables override the values of `config.yml` or `.env`.
 
 ### Configuration variables
 
 Find all the configuration variables available here: [Connector Configurations](./__metadata__)
 
-⚠️ Please be aware that `CONNECTOR_DURATION_PERIOD` default value takes precedence over `FLASHPOINT_INTERVAL` default value if none of them are set.
+⚠️ `FLASHPOINT_INTERVAL` (in minutes) is deprecated: use `CONNECTOR_DURATION_PERIOD` instead. When both are set, `CONNECTOR_DURATION_PERIOD` is used.
 
 ## Deployment
 
@@ -230,6 +230,11 @@ graph LR
 
 Indicators are collected from Flashpoint Technical Intelligence API v2 endpoint `/technical-intelligence/v2/indicators`.
 The connector performs incremental ingestion using `modified_at` and maps each compatible IoC to STIX Indicators and observables in OpenCTI.
+
+Only the `type:` tags of the sightings (`type:backdoor`, `type:trojan`, ...) are imported as labels of the Indicators and observables, plus a `dga` label on the network observables that an extracted malware configuration lists under a DGA key. The other tags (`port:`, `mutex:`, `certificate:`, ...) are not sent as labels; `actor:` and `malware:` tags become Intrusion Sets and Malware instead.
+
+> **Note — Labels created by earlier versions:**
+> Earlier versions sent every sighting tag as a label. OpenCTI never removes a label when an object is updated, so these labels stay on the objects already imported. To clean them up, delete them in *Settings > Taxonomies > Labels*.
 
 > **Note — Migration from MISP-based ingestion:**  
 > Previous versions of this connector used a MISP-feed approach to ingest indicators, storing state under `misp_last_run` / `misp_last_event` keys.

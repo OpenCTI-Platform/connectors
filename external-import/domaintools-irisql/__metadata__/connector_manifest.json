@@ -16,6 +16,7 @@
   "subscription_link": null,
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/domaintools-irisql",
   "manager_supported": true,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-domaintools-irisql",
   "container_type": "EXTERNAL_IMPORT"

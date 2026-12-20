@@ -19,8 +19,8 @@ class StubConnectorSettings(ConnectorSettings):
         return handler(
             {
                 "opencti": {"url": "http://localhost:8080", "token": "test-token"},
-                "connector": {"id": "connector-id"},
-                "ipgeolocation": {"api_key": "test-api-key", "max_tlp_level": "amber"},
+                "connector": {"id": "connector-id", "max_tlp": "TLP:AMBER"},
+                "ipgeolocation": {"api_key": "test-api-key"},
             }
         )
 

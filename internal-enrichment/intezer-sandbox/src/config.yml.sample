@@ -3,19 +3,17 @@ opencti:
   token: 'ChangeMe'
 
 connector:
-  type: 'INTERNAL_ENRICHMENT'
-  id: 'Intezer_Sandbox'
-  name: 'IntezerSandbox'
-  scope: 'Artifact'
-  auto: false # Enable/disable auto-enrichment of observables
-  confidence_level: 50 # From 0 (Unknown) to 100 (Fully trusted)
-  log_level: 'info'
+  #id: 'ChangeMe' # Optional (default: 'ed70b974-ca8e-48f9-8e4b-0af764296711'), a valid UUIDv4
+  name: 'IntezerSandbox' # Optional (default: 'IntezerSandbox')
+  #scope: 'Artifact' # Optional (default: ['Artifact'])
+  #auto: false # Optional (default: false), enable/disable auto-enrichment of observables
+  #log_level: 'error' # Optional (default: 'error')
+  #max_tlp: 'TLP:AMBER' # Optional (default: 'TLP:AMBER')
 
 intezer_sandbox:
   api_key: 'ChangeMe' # See https://analyze.intezer.com/account-details
-  family_color: '#0059f7' # Label color for malware family
-  malicious_color: '#d90e18' # Label color for malicious verdict
-  trusted_color: '#34a56f' # And so on...
-  unknown_color: '#ffff00'
-  suspicious_color: '#f79e00'
-  max_tlp: 'TLP:AMBER'
+  #family_color: '#0059f7' # Optional (default: '#0059f7'), label color for malware family
+  #malicious_color: '#d90e18' # Optional (default: '#d90e18'), label color for malicious verdict
+  #trusted_color: '#06c93a' # Optional (default: '#06c93a'), label color for trusted verdict
+  #unknown_color: '#ffff00' # Optional (default: '#ffff00'), label color for unknown verdict
+  #suspicious_color: '#f79e00' # Optional (default: '#f79e00'), label color for suspicious verdict

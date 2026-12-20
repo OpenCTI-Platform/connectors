@@ -1,0 +1,16 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  type: 'EXTERNAL_IMPORT'
+  id: 'ChangeMe'
+  name: 'Offensive Agency' # optional (default: 'Offensive Agency')
+  log_level: 'error' # optional (default: 'error')
+  duration_period: 'PT12H' # optional, ISO 8601 interval between two runs (default: 'PT12H')
+
+offensive_agency:
+  import_start_date: 'P7D' # optional, first run only: absolute date or duration relative to now (default: 'P7D')
+  min_level: 'confirmed' # optional, 'confirmed' or 'probable' (default: 'confirmed')
+  import_domains: true # optional (default: true)
+  indicator_validity: 'P30D' # optional, validity after the last observation, only without decay (default: 'P30D')
