@@ -6,8 +6,9 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Mapping, Optional
 
 import requests
+import stix2
 from connectors_sdk.models.enums import TLPLevel
-from pycti import MarkingDefinition, OpenCTIConnectorHelper
+from pycti import Indicator, MarkingDefinition, OpenCTIConnectorHelper
 from settings import ConnectorSettings
 
 __version__ = "0.0.1"
@@ -58,7 +59,7 @@ class TweetFeed:
     @staticmethod
     def _validate_urls(domain):
         urlvalidator = re.compile(
-            r"^((http|https):\/\/)[a-zA-Z0-9@:%._\+\-~#?&=\(\)]{1,256}\.[a-z]{2,6}(\/([a-zA-Z0-9@:%._\-\\+~#?&//=\(\)]*))?$"
+            r"^((http|https):\/\/)[a-zA-Z0-9@:%._\+\-~#?&=\(\)]{1,256}\.[a-z]{2,6}(\/([a-zA-Z0-9@:%._\-\\+~#?&//=\(\)']*))?$"
         )
         return urlvalidator.match(domain)
 
@@ -297,7 +298,9 @@ class TweetFeed:
         return _observable
 
     def create_indicators_i(self, ioc, external_reference, tags):
-        indicator = None
+        if not self.create_indicators:
+            return None
+
         type_ioc = ""
         if ioc["type"] == "domain":
             type_ioc = "Domain-Name:value"
@@ -310,41 +313,41 @@ class TweetFeed:
         elif ioc["type"] == "md5":
             type_ioc = "File:hashes.'MD5'"
 
-        if self.create_indicators:
-            if ioc["tags"][0] and ioc["tags"][0] != "":
-                indicator = self.helper.api.indicator.create(
-                    name=ioc["value"],
-                    description="TWEETFEED IOC " + ioc["value"],
-                    pattern_type="stix",
-                    pattern=f"[{type_ioc.lower()} = '" + ioc["value"] + "']",
-                    x_opencti_main_observable_type=type_ioc.split(":")[0],
-                    objectMarking=[self.tlp_marking_id],
-                    objectLabel=tags,
-                    value=ioc["value"],
-                    valid_from=self.data["Date"],
-                    createdBy=self.organization["id"],
-                    externalReferences=[external_reference["id"]],
-                    update=self.update,
-                    indicator_types=["malicious-activity"],
-                    x_opencti_score=self.score,
-                )
-            else:
-                indicator = self.helper.api.indicator.create(
-                    name=ioc["value"],
-                    description="TWEETFEED IOC " + ioc["value"],
-                    pattern_type="stix",
-                    pattern=f"[{type_ioc.lower()} = '" + ioc["value"] + "']",
-                    x_opencti_main_observable_type=type_ioc.split(":")[0],
-                    objectMarking=[self.tlp_marking_id],
-                    value=ioc["value"],
-                    valid_from=self.data["Date"],
-                    createdBy=self.organization["id"],
-                    externalReferences=[external_reference["id"]],
-                    update=self.update,
-                    indicator_types=["malicious-activity"],
-                    x_opencti_score=self.score,
-                )
-        return indicator
+        value = ioc["value"].replace("\n", " ").replace("\r", " ")
+        comparison = stix2.EqualityComparisonExpression(
+            stix2.ObjectPath.make_object_path(type_ioc.lower()),
+            stix2.StringConstant(value),
+        )
+        pattern = f"[{comparison}]"
+        try:
+            indicator = stix2.Indicator(
+                id=Indicator.generate_id(pattern),
+                pattern=pattern,
+                pattern_type="stix",
+            )
+            return self.helper.api.indicator.create(
+                stix_id=indicator.id,
+                name=ioc["value"],
+                description="TWEETFEED IOC " + ioc["value"],
+                pattern_type=indicator.pattern_type,
+                pattern=indicator.pattern,
+                x_opencti_main_observable_type=type_ioc.split(":")[0],
+                objectMarking=[self.tlp_marking_id],
+                objectLabel=tags if ioc["tags"][0] else None,
+                value=ioc["value"],
+                valid_from=self.data["Date"],
+                createdBy=self.organization["id"],
+                externalReferences=[external_reference["id"]],
+                update=self.update,
+                indicator_types=["malicious-activity"],
+                x_opencti_score=self.score,
+            )
+        except stix2.exceptions.InvalidValueError as err:
+            self.helper.connector_logger.warning(
+                "Skipping invalid TweetFeed indicator",
+                meta={"pattern": pattern, "error": str(err)},
+            )
+            return None
 
     def process_tags(self, observable, tags):
         taggs = []

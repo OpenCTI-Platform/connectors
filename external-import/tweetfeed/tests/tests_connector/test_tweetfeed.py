@@ -1,7 +1,10 @@
 from datetime import datetime
+from unittest.mock import MagicMock
 
 import pytest
 import requests
+import stix2
+from pycti import Indicator
 from tweetfeed import TweetFeed
 
 # ---------------------------------------------------------------------------
@@ -233,3 +236,115 @@ def test_download_ioc_file_returns_empty_bytes_on_network_error(
     result = tweetfeed_instance.download_ioc_file(url)
 
     assert result == b""
+
+
+# ---------------------------------------------------------------------------
+# indicator pattern escaping & validation
+# ---------------------------------------------------------------------------
+
+SHA256 = "a" * 64
+MD5 = "b" * 32
+
+
+@pytest.fixture
+def indicator_connector():
+    """TweetFeed creating indicators only, against a mocked OpenCTI API."""
+    instance = TweetFeed.__new__(TweetFeed)
+    instance.helper = MagicMock()
+    instance.helper.api.indicator.create.return_value = {"id": "indicator-id"}
+    instance.create_indicators = True
+    instance.create_observables = False
+    instance.update = False
+    instance.score = 50
+    instance.tlp_marking_id = "marking-id"
+    instance.organization = {"id": "organization-id"}
+    instance.data = {"Date": "2026-06-10T00:00:00.000Z"}
+    return instance
+
+
+def _assert_valid_stix_indicator(kwargs, expected_pattern):
+    assert kwargs["pattern"] == expected_pattern
+    assert kwargs["stix_id"] == Indicator.generate_id(expected_pattern)
+    stix2.Indicator(
+        id=kwargs["stix_id"],
+        pattern=kwargs["pattern"],
+        pattern_type=kwargs["pattern_type"],
+    )
+
+
+@pytest.mark.parametrize("tags", [[""], ["phishing"]])
+@pytest.mark.parametrize(
+    "ioc_type, value, expected_pattern",
+    [
+        ("domain", "example.com", "[domain-name:value = 'example.com']"),
+        ("ip", "1.2.3.4", "[ipv4-addr:value = '1.2.3.4']"),
+        ("url", "https://example.com/a", "[url:value = 'https://example.com/a']"),
+        ("sha256", SHA256, f"[file:hashes.'sha-256' = '{SHA256}']"),
+        ("md5", MD5, f"[file:hashes.'md5' = '{MD5}']"),
+        (
+            "url",
+            "https://example.org/a'b\\c\nd\re",
+            r"[url:value = 'https://example.org/a\'b\\c d e']",
+        ),
+    ],
+)
+def test_create_indicators_i_builds_valid_stix_pattern(
+    indicator_connector, ioc_type, value, expected_pattern, tags
+):
+    ioc = {"type": ioc_type, "value": value, "tags": tags}
+
+    indicator = indicator_connector.create_indicators_i(ioc, {"id": "ref-id"}, tags)
+
+    assert indicator == {"id": "indicator-id"}
+    kwargs = indicator_connector.helper.api.indicator.create.call_args.kwargs
+    assert kwargs["name"] == value
+    assert kwargs["objectLabel"] == (tags if tags[0] else None)
+    _assert_valid_stix_indicator(kwargs, expected_pattern)
+
+
+def test_parse_ioc_csv_imports_urls_with_quotes_and_backslashes(indicator_connector):
+    ioc_csv = "\n".join(
+        [
+            "2026-06-10 00:00:00,user,url,https://example.org/a'b,#phishing,https://x.com/1",
+            "2026-06-10 00:00:01,user,url,https://example.org/a\\b,,https://x.com/2",
+            f"2026-06-10 00:00:02,user,sha256,{SHA256},#phishing,https://x.com/3",
+            f"2026-06-10 00:00:03,user,md5,{MD5},,https://x.com/4",
+        ]
+    ).encode()
+
+    indicator_connector.parse_ioc_csv(ioc_csv)
+
+    calls = indicator_connector.helper.api.indicator.create.call_args_list
+    expected_patterns = [
+        r"[url:value = 'https://example.org/a\'b']",
+        r"[url:value = 'https://example.org/a\\b']",
+        f"[file:hashes.'sha-256' = '{SHA256}']",
+        f"[file:hashes.'md5' = '{MD5}']",
+    ]
+    assert len(calls) == len(expected_patterns)
+    for call, expected_pattern in zip(calls, expected_patterns):
+        _assert_valid_stix_indicator(call.kwargs, expected_pattern)
+
+
+@pytest.mark.parametrize(
+    "ioc_type, algorithm, digest",
+    [("md5", "md5", MD5), ("sha256", "sha-256", SHA256)],
+)
+def test_invalid_hash_indicator_logs_warning_and_continues(
+    indicator_connector, ioc_type, algorithm, digest
+):
+    for value in ("a'b\\c\nd\re", digest):
+        indicator_connector.process_line(
+            ["2026-06-10", "user", ioc_type, value, [""], "https://x.com/1"]
+        )
+
+    warning = indicator_connector.helper.connector_logger.warning
+    warning.assert_called_once()
+    assert warning.call_args.kwargs["meta"]["pattern"] == (
+        rf"[file:hashes.'{algorithm}' = 'a\'b\\c d e']"
+    )
+    create = indicator_connector.helper.api.indicator.create
+    create.assert_called_once()
+    _assert_valid_stix_indicator(
+        create.call_args.kwargs, f"[file:hashes.'{algorithm}' = '{digest}']"
+    )
