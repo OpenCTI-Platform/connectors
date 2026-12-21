@@ -138,7 +138,7 @@ To make one required, set `blocking=True` on its `Criterion` in
 | MS10 | no | Every `OpenCTIConnectorHelper` is built with `config=...to_helper_config()`. |
 | MS11 | yes | `ConnectorSettings` or `ConfigLoader` is exported from `src/__init__.py` or `src/main.py`, which is what the schema generator imports. |
 | MS12 | no | `tests/test-requirements.txt`, `tests/conftest.py`, the four named tests of `tests/tests_connector/test_settings.py` and the three of `tests/test_main.py`. |
-| MS13 | yes | The UUID `connector.id` defaults to appears in no other connector: two connectors must never share an id. The connector may repeat its own id, in its tests for instance. |
+| MS13 | yes | The UUID `connector.id` defaults to appears in no other connector: two connectors must never share an id. The connector may repeat its own id, in its tests for instance, and the `tests` directories of other connectors are not searched. |
 | MS14 | yes | `connector.scope` has a list default in the generated schema: the SDK field has none, so the config class must override it (not empty, except for external-import and stream). The repository's `tests/tests_metadata` require it. Only a proven gap blocks; a default that cannot be read statically is not judged. |
 
 The criteria that rely on the linter fail when the linter check returns no

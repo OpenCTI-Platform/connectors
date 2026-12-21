@@ -398,7 +398,9 @@ def connector_id_unique(ctx: ConnectorContext) -> CriterionResult:
     """The UUID ``connector.id`` defaults to appears in no other connector.
 
     Two connectors with the same id would share one identity in OpenCTI. Every
-    ``.py`` file of the repository outside this connector is searched. The
+    ``.py`` file of the repository outside this connector is searched, except
+    the ``tests`` directories of other connectors: a test fixture that reuses
+    an id as sample data does not give a second connector that identity. The
     connector itself may repeat its id, for instance in its tests, which the
     migration procedure asks for. With no UUID default there is nothing to compare:
     MS8 reports that.
@@ -422,7 +424,7 @@ def connector_id_unique(ctx: ConnectorContext) -> CriterionResult:
     others = sorted(
         p
         for p in uuid_locations(root).get(value.lower(), ())
-        if not p.is_relative_to(own)
+        if not p.is_relative_to(own) and "tests" not in p.relative_to(root).parts
     )
     if others:
         shown = ", ".join(_rel(p.relative_to(root.resolve())) for p in others[:3])

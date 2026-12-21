@@ -199,14 +199,25 @@ def test_ms13_fails_when_another_connector_uses_the_uuid(connector, repo):
     assert "external-import/other/src/settings.py" in result.reason
 
 
-def test_ms13_fails_when_another_connectors_tests_have_the_uuid(connector, repo):
+def test_ms13_ignores_the_uuid_in_the_tests_of_another_connector(connector, repo):
+    # The shodan case: another connector reuses the id as sample data in a fixture.
     ctx = connector()
     repo.add("external-import/other/tests/test_settings.py", f'ID = "{GOOD_UUID}"\n')
+    repo.add("external-import/other/tests/tests_connector/test_s.py", GOOD_UUID)
+
+    assert criteria.connector_id_unique(ctx).passed
+
+
+def test_ms13_still_fails_when_a_test_dir_is_not_the_only_place(connector, repo):
+    ctx = connector()
+    repo.add("external-import/other/tests/test_settings.py", f'ID = "{GOOD_UUID}"\n')
+    repo.add("external-import/other/src/settings.py", f'ID = "{GOOD_UUID}"\n')
 
     result = criteria.connector_id_unique(ctx)
 
     assert not result.passed
-    assert "external-import/other/tests/test_settings.py" in result.reason
+    assert "external-import/other/src/settings.py" in result.reason
+    assert "tests/" not in result.reason
 
 
 def test_ms13_matches_the_uuid_whatever_its_case(connector, repo):
