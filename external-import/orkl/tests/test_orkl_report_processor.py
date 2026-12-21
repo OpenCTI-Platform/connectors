@@ -18,7 +18,7 @@ from connectors_sdk.models import (
     Tool,
 )
 from connectors_sdk.models.enums import RelationshipType, ReportType
-from orkl.client_api import PAGE_SIZE
+from orkl.client_api import PAGE_SIZE, OrklClient
 from orkl.models import OrklLibraryEntry
 from orkl.processors.orkl_report_processor import (
     _ID_STABILITY_SENTINEL_DATE,
@@ -145,6 +145,47 @@ def _payload(bundle: list[Any]) -> list[Any]:
         for obj in bundle
         if obj is not ORKL_AUTHOR and not isinstance(obj, TLPMarking)
     ]
+
+
+@pytest.mark.parametrize("failure", ["repeated-page", "page-cap"])
+@pytest.mark.parametrize("initial_version", [None, 90])
+def test_full_sync_pagination_failure_does_not_advance_checkpoint(
+    monkeypatch, failure, initial_version
+):
+    """Exercise the real paginator and collector with a mocked HTTP boundary."""
+    from orkl import client_api
+
+    monkeypatch.setattr(client_api, "MAX_PAGES", 2)
+    client = OrklClient(API_BASE_URL)
+    client.get_library_version = MagicMock(return_value=100)
+    page = [{"id": f"entry-{index}"} for index in range(PAGE_SIZE)]
+    client._get = MagicMock()
+    if failure == "repeated-page":
+        client._get.return_value = page
+    else:
+        client._get.side_effect = [
+            page,
+            [{"id": f"next-{i}"} for i in range(PAGE_SIZE)],
+        ]
+    previous_sync = (
+        datetime.now(UTC) - timedelta(days=31) if initial_version is not None else None
+    )
+    state = OrklState(
+        last_library_version=initial_version, last_full_sync=previous_sync
+    )
+    processor = _make_processor(state=state, client=client)
+
+    error = None
+    try:
+        list(processor.collect())
+    except ApiClientError as err:
+        error = err
+
+    assert state.last_library_version == initial_version
+    assert state.last_full_sync == previous_sync
+    assert error is not None
+    assert "pagination" in str(error)
+    assert client._get.call_count == 2
 
 
 def _actors(result: list) -> list:
