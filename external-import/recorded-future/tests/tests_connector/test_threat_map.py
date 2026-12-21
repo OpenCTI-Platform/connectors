@@ -79,6 +79,21 @@ def test_threat_map_failure_closes_work_in_error_and_keeps_checkpoint():
     threat_map.helper.set_state.assert_not_called()
 
 
+# Scenario: the original error is kept when the work cannot be closed either (issue #8942)
+def test_threat_map_failure_survives_a_failing_work_closing():
+    # Given a failing threat map import and a platform that cannot close the work
+    threat_map = _given_threat_map([])
+    threat_map.rfapi.get_threat_maps.side_effect = RuntimeError("API down")
+    threat_map.helper.api.work.to_processed.side_effect = ConnectionError("down")
+
+    # When the threat maps are imported, then no exception escapes the run
+    _when_threat_map_run(threat_map)
+
+    # And the closing failure is logged as a warning
+    threat_map.helper.connector_logger.error.assert_called_once_with("API down")
+    threat_map.helper.connector_logger.warning.assert_called_once()
+
+
 # ── Given helpers ────────────────────────────────────────────────────────────
 
 

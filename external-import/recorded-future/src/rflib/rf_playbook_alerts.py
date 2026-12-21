@@ -3,10 +3,12 @@ import threading
 
 import pycti
 import pytz
+import requests
 import stix2
 from pycti import StixCoreRelationship
 
 from .constants import SUPPORTED_PLAYBOOK_ALERT_CATEGORIES, TLP_MAP
+from .rf_client import is_permanent_error
 from .utils import make_markdown_table
 
 
@@ -87,7 +89,8 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
         )
         current_state = self.helper.get_state()
         failed_alerts = 0
-        # A category with a failed alert keeps its checkpoint, so the alert is retried
+        # A category with an alert failed on a temporary API error keeps its checkpoint,
+        # so the alert is retried
         failed_categories = set()
         # Lower bound of the categories without a checkpoint, kept if they fail
         first_lower_bounds = {}
@@ -153,9 +156,25 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
                             + playbook_alert["data"]["playbook_alert_id"]
                         )
                 except Exception as err:
-                    self.helper.connector_logger.error(err)
-                    failed_alerts += 1
-                    failed_categories.add(plb_alert.category)
+                    alert_meta = {
+                        "alert_id": plb_alert.playbook_alert_id,
+                        "category": plb_alert.category,
+                    }
+                    if isinstance(
+                        err, requests.exceptions.RequestException
+                    ) and not is_permanent_error(err):
+                        self.helper.connector_logger.error(
+                            "[PLAYBOOK ALERTS] Alert failed, it will be retried",
+                            meta=alert_meta,
+                        )
+                        failed_alerts += 1
+                        failed_categories.add(plb_alert.category)
+                    else:
+                        # It would fail again: skip it, so it does not hold the checkpoint
+                        self.helper.connector_logger.warning(
+                            "[PLAYBOOK ALERTS] Alert skipped, it cannot be imported",
+                            meta={**alert_meta, "error": repr(err)},
+                        )
 
         for playbook_type in self.playbook_categories:
             if playbook_type not in failed_categories:

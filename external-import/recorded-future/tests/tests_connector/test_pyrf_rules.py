@@ -114,3 +114,18 @@ def test_rules_api_failure_is_raised_so_the_alerts_work_is_closed_in_error():
     ):
         with pytest.raises(requests.exceptions.ConnectionError):
             client.get_prioritedrule_ids(limit=100)
+
+
+def test_playbook_alert_lookup_failure_is_raised_so_the_alert_is_retried():
+    """A failing lookup must not return None, which would make the alert look unimportable."""
+    client = _client()
+    summary = MagicMock(
+        playbook_alert_id="a1", category="domain_abuse", title="Alert a1"
+    )
+
+    with patch(
+        "rflib.pyrf.RFSession.post",
+        side_effect=requests.exceptions.ConnectionError("blocked"),
+    ):
+        with pytest.raises(requests.exceptions.ConnectionError):
+            client.get_complete_playbook_alert(summary)

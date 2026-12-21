@@ -105,7 +105,7 @@ class AnalystNote(threading.Thread):
                 previous_run=previous_run,
             )
         except Exception as e:
-            self.helper.connector_logger.exception(
+            self.helper.connector_logger.error(
                 "[ANALYST NOTES] Import failed, checkpoint not advanced",
                 {"error": str(e)},
             )

@@ -1,10 +1,16 @@
 from unittest.mock import MagicMock
 
+import pytest
+import requests
 from rflib.rf_playbook_alerts import RecordedFuturePlaybookAlertConnector
+
+# pycti AppLogger methods: it has no exception()
+PYCTI_LOGGER_METHODS = ["debug", "info", "warning", "error"]
 
 
 def _given_connector(summaries, categories=("domain_abuse",)):
     helper = MagicMock()
+    helper.connector_logger = MagicMock(spec=PYCTI_LOGGER_METHODS)
     state = {}
     helper.get_state.side_effect = lambda: state
     helper.set_state.side_effect = state.update
@@ -35,9 +41,19 @@ def _full_alert(status="Active"):
     return {"data": {"panel_status": {"status": status}, "playbook_alert_id": "id"}}
 
 
-# Scenario: a failing alert closes the work in error and keeps the checkpoint (issue #8942)
-def test_failed_playbook_alert_closes_work_in_error_and_keeps_checkpoint():
-    # Given two alerts of one category with a checkpoint, the second one fails to be converted
+def _http_error(status_code):
+    return requests.exceptions.HTTPError(response=MagicMock(status_code=status_code))
+
+
+# Scenario: an alert failing on a temporary API error closes the work in error and keeps the checkpoint (issue #8942)
+@pytest.mark.parametrize(
+    "temporary_error",
+    [requests.exceptions.ConnectionError("down"), _http_error(503), _http_error(429)],
+)
+def test_failed_playbook_alert_closes_work_in_error_and_keeps_checkpoint(
+    temporary_error,
+):
+    # Given two alerts of one category with a checkpoint, the second one fails on a temporary API error
     connector = _given_connector([_summary("a1"), _summary("a2")])
     checkpoint = "2026-12-01T00:00:00"
     connector.helper.get_state()["last_playbook_alerts_run_domain_abuse"] = checkpoint
@@ -46,7 +62,7 @@ def test_failed_playbook_alert_closes_work_in_error_and_keeps_checkpoint():
     )
     connector.create_incident_from_playbook_alert_domain_abuse.side_effect = [
         None,
-        KeyError("boom"),
+        temporary_error,
     ]
 
     # When the playbook alerts run
@@ -58,6 +74,48 @@ def test_failed_playbook_alert_closes_work_in_error_and_keeps_checkpoint():
     )
     state = connector.helper.get_state()
     assert state["last_playbook_alerts_run_domain_abuse"] == checkpoint
+    # And the log names the failed alert
+    connector.helper.connector_logger.error.assert_called_once_with(
+        "[PLAYBOOK ALERTS] Alert failed, it will be retried",
+        meta={"alert_id": "a2", "category": "domain_abuse"},
+    )
+
+
+# Scenario: an alert that would fail again is skipped and does not hold the checkpoint
+@pytest.mark.parametrize(
+    "permanent_error", [KeyError("panel_status"), _http_error(404)]
+)
+def test_alert_failing_on_a_permanent_error_is_skipped_and_checkpoint_advances(
+    permanent_error,
+):
+    # Given two alerts of one category with a checkpoint, the first one cannot be imported
+    connector = _given_connector([_summary("a1"), _summary("a2")])
+    checkpoint = "2026-12-01T00:00:00"
+    connector.helper.get_state()["last_playbook_alerts_run_domain_abuse"] = checkpoint
+    connector.api_recorded_future.get_complete_playbook_alert.return_value = (
+        _full_alert()
+    )
+    connector.create_incident_from_playbook_alert_domain_abuse.side_effect = [
+        permanent_error,
+        None,
+    ]
+
+    # When the playbook alerts run
+    connector.run()
+
+    # Then the next alert is still imported and the work is closed as a success
+    assert connector.create_incident_from_playbook_alert_domain_abuse.call_count == 2
+    connector.helper.api.work.to_processed.assert_called_once_with(
+        "work-1", "RecordedFuture connector successfully run for Playbook Alerts"
+    )
+    # And the checkpoint advances past the skipped alert
+    state = connector.helper.get_state()
+    assert state["last_playbook_alerts_run_domain_abuse"] > checkpoint
+    # And the skip is logged as a warning naming the alert
+    connector.helper.connector_logger.warning.assert_called_once()
+    meta = connector.helper.connector_logger.warning.call_args.kwargs["meta"]
+    assert meta["alert_id"] == "a1"
+    assert meta["category"] == "domain_abuse"
 
 
 # Scenario: a failure on the first run keeps the lower bound of the query for the next run
@@ -67,8 +125,8 @@ def test_failed_first_run_keeps_the_query_lower_bound_for_the_next_run():
     connector.api_recorded_future.get_complete_playbook_alert.return_value = (
         _full_alert()
     )
-    connector.create_incident_from_playbook_alert_domain_abuse.side_effect = KeyError(
-        "boom"
+    connector.create_incident_from_playbook_alert_domain_abuse.side_effect = (
+        requests.exceptions.ConnectionError("down")
     )
     get_playbook_id = connector.api_recorded_future.get_playbook_id
 
