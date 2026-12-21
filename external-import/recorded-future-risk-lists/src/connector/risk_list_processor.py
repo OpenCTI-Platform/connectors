@@ -21,7 +21,6 @@ from connectors_sdk import (
     ApiForbiddenError,
     BaseDataProcessor,
     DataConversionError,
-    ErrorStore,
 )
 from connectors_sdk.models import (
     URL,
@@ -117,14 +116,11 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
         return hashlib.sha256(json.dumps(relevant, sort_keys=True).encode()).hexdigest()
 
     def process(self) -> None:
-        """Run the pipeline, recording an unexpected failure before it propagates."""
+        """Run the pipeline, raising an unexpected failure as a standard error."""
         try:
             super().process()
         except Exception as err:
-            # The connector swallows it to keep the schedule running, and reports
-            # the recorded errors to OpenCTI
-            ErrorStore().record_error(to_connector_error(err))
-            raise
+            raise to_connector_error(err) from err
 
     def collect(self) -> Iterable[dict[str, str]]:
         """Return the rows of the risk list, or none when it did not change."""
@@ -152,7 +148,7 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
                 "Could not read the risk list, skipping it until the next run",
                 meta={"risk_list": self.risk_list, "error": str(err)},
             )
-            ErrorStore().record_error(to_connector_error(err))
+            to_connector_error(err)  # reported: a standard error records itself
             return []
 
         # The ETag only says that the file did not change: a different threshold,
@@ -214,18 +210,16 @@ class RiskListProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
                 "Risk list download failed, it will be read again on the next run",
                 meta={"risk_list": self.risk_list, "error": str(err)},
             )
-            ErrorStore().record_error(to_connector_error(err))
+            to_connector_error(err)  # reported: a standard error records itself
 
         if objects:
             yield [self.author, self.tlp_marking, *objects.values()]
 
         if stats["failed"]:
             # One error per list: the rows are listed in the warnings above
-            ErrorStore().record_error(
-                DataConversionError(
-                    f"{stats['failed']} rows of the {self.risk_list} risk list "
-                    "could not be converted"
-                )
+            DataConversionError(  # reported: a standard error records itself
+                f"{stats['failed']} rows of the {self.risk_list} risk list "
+                "could not be converted"
             )
 
         if complete and self._etag is not None:

@@ -13,6 +13,7 @@ from connectors_sdk import (
     ApiServerError,
     BaseDataProcessor,
     ErrorStore,
+    UnknownError,
 )
 
 
@@ -525,9 +526,10 @@ def test_unexpected_failure_is_reported_and_propagates(connector_settings):
     processor = _processor(connector_settings)
 
     with patch.object(BaseDataProcessor, "process", side_effect=KeyError("Name")):
-        with pytest.raises(KeyError):
+        with pytest.raises(UnknownError) as raised:
             processor.process()
 
+    assert isinstance(raised.value.__cause__, KeyError)
     assert _recorded() == [("other.unknown", "[KeyError] 'Name'")]
 
 

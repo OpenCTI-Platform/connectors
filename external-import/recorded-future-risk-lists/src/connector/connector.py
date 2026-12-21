@@ -1,27 +1,17 @@
 """Connector reporting the errors of each run to OpenCTI."""
 
-from typing import Any
-
-from connectors_sdk import ErrorStore, ExternalImportConnector
+from connectors_sdk import ExternalImportConnector, report_connector_errors
 
 
 class RiskListsConnector(ExternalImportConnector):
-    """External import connector returning its run errors to pycti.
+    """External import connector reporting the errors of each run to OpenCTI.
 
-    pycti sends the errors a scheduled callback returns to OpenCTI with the
-    connector's ping. The processors record them in the `ErrorStore`.
+    shortcut: the SDK base class does not report them yet, so the callback is
+    decorated here. Remove this class once ExternalImportConnector does it
+    (OpenCTI-Platform/connectors#8702).
     """
 
-    def callback(self) -> list[dict[str, Any]]:  # type: ignore[override]
-        """Run the connector once and return the errors of the run.
-
-        Returns:
-            The recorded errors, in the format pycti expects.
-        """
-        store = ErrorStore()
-        # A run starts with an empty store, so only its own errors are reported
-        store.clear()
+    @report_connector_errors
+    def callback(self) -> None:
+        """Run the connector once, reporting the errors created during the run."""
         super().callback()
-        errors = [error.convert_to_pycti_format() for error in store.get_errors()]
-        store.clear()
-        return errors

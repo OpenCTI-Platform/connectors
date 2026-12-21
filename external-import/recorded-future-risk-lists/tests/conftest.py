@@ -7,6 +7,7 @@ available to every test in the same folder and its subfolders.
 
 import os
 import sys
+from collections.abc import Generator
 from typing import Any
 
 import pytest
@@ -86,6 +87,8 @@ def connector_settings() -> TestConnectorSettings:
 
 
 @pytest.fixture(autouse=True)
-def clear_error_store() -> None:
-    """Start every test with an empty `ErrorStore`, which is shared by the process."""
-    ErrorStore().clear()
+def record_errors() -> Generator[None, None, None]:
+    """Record the standard errors of each test, in an `ErrorStore` emptied before it."""
+    ErrorStore().start_recording()
+    yield
+    ErrorStore().stop_recording()

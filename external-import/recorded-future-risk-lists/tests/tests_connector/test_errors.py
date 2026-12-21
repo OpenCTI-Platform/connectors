@@ -13,7 +13,6 @@ from connectors_sdk import (
     ApiServerError,
     ApiUnauthorizedError,
     DataConversionError,
-    ErrorStore,
     ExternalImportConnector,
 )
 
@@ -67,21 +66,21 @@ def _connector(connector_settings):
     )
 
 
-def test_callback_returns_the_recorded_errors_in_the_pycti_format(connector_settings):
+def test_callback_reports_the_errors_created_during_the_run(connector_settings):
     def run(_self):
-        ErrorStore().record_error(DataConversionError("2 rows failed"))
+        DataConversionError("2 rows failed")
 
     with patch.object(ExternalImportConnector, "callback", run):
-        errors = _connector(connector_settings).callback()
+        with pytest.raises(ExceptionGroup) as raised:
+            _connector(connector_settings).callback()
 
-    assert errors == [
+    assert [e.convert_to_pycti_format() for e in raised.value.exceptions] == [
         {"code": "data.conversion", "message": "2 rows failed", "criticity": 30}
     ]
-    assert ErrorStore().get_errors() == []
 
 
 def test_callback_does_not_report_the_errors_of_a_previous_run(connector_settings):
-    ErrorStore().record_error(DataConversionError("old"))
+    DataConversionError("old")
 
     with patch.object(ExternalImportConnector, "callback", lambda _self: None):
-        assert _connector(connector_settings).callback() == []
+        _connector(connector_settings).callback()
