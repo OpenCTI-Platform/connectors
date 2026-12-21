@@ -123,6 +123,10 @@ def test_validate_domain_rejects_invalid_domains(domain):
         "http://example.com",
         "https://example.com/path",
         "https://example.com/path?q=1&r=2",
+        "https://example.org?q=a'b",
+        "https://example.org#a'b",
+        "https://us'er:pa'ss@example.org/path",
+        "https://us'er@example.org?q=a'b",
     ],
 )
 def test_validate_urls_accepts_valid_urls(url):
@@ -136,6 +140,13 @@ def test_validate_urls_accepts_valid_urls(url):
         "example.com",
         "http://",
         "",
+        "https://exa'mple.org",
+        "https://exa'mple.org/path",
+        "https://example.o'rg?q=a",
+        "https://user@exa'mple.org/path",
+        "https://exa'mple.org?q=@example.com",
+        "https://exa'mple.org/@example.com",
+        "ftp://us'er@example.com",
     ],
 )
 def test_validate_urls_rejects_invalid_urls(url):
@@ -324,6 +335,75 @@ def test_parse_ioc_csv_imports_urls_with_quotes_and_backslashes(indicator_connec
     assert len(calls) == len(expected_patterns)
     for call, expected_pattern in zip(calls, expected_patterns):
         _assert_valid_stix_indicator(call.kwargs, expected_pattern)
+
+
+def test_parse_ioc_csv_imports_urls_with_quotes_in_query_or_userinfo(
+    indicator_connector,
+):
+    ioc_csv = "\n".join(
+        [
+            "2026-06-10 00:00:00,user,url,https://example.org?q=a'b,#phishing,https://x.com/1",
+            "2026-06-10 00:00:01,user,url,https://us'er@example.org/a,,https://x.com/2",
+            "2026-06-10 00:00:02,user,url,https://exa'mple.org/a,,https://x.com/3",
+        ]
+    ).encode()
+
+    indicator_connector.parse_ioc_csv(ioc_csv)
+
+    calls = indicator_connector.helper.api.indicator.create.call_args_list
+    expected_patterns = [
+        r"[url:value = 'https://example.org?q=a\'b']",
+        r"[url:value = 'https://us\'er@example.org/a']",
+    ]
+    assert len(calls) == len(expected_patterns)
+    for call, expected_pattern in zip(calls, expected_patterns):
+        _assert_valid_stix_indicator(call.kwargs, expected_pattern)
+
+
+def test_parse_ioc_csv_keeps_importing_after_multiline_and_short_rows(
+    indicator_connector,
+):
+    ioc_csv = "\r\n".join(
+        [
+            '2026-06-10 00:00:00,"evil\nuser",ip,1.2.3.4,#phishing,https://x.com/1',
+            '2026-06-10 00:00:01,user,url,"https://example.org/a\nb",,https://x.com/2',
+            "2026-06-10 00:00:02,user,ip",
+            "",
+            " 2026-06-10 00:00:03,user,domain,example.com,#phishing #scam,https://x.com/3 ",
+        ]
+    ).encode()
+
+    indicator_connector.parse_ioc_csv(ioc_csv)
+
+    api = indicator_connector.helper.api
+    expected_patterns = [
+        "[ipv4-addr:value = '1.2.3.4']",
+        "[domain-name:value = 'example.com']",
+    ]
+    calls = api.indicator.create.call_args_list
+    assert len(calls) == len(expected_patterns)
+    for call, expected_pattern in zip(calls, expected_patterns):
+        _assert_valid_stix_indicator(call.kwargs, expected_pattern)
+    assert [c.kwargs["url"] for c in api.external_reference.create.call_args_list] == [
+        "https://x.com/1",
+        "https://x.com/3",
+    ]
+    warning = indicator_connector.helper.connector_logger.warning
+    warning.assert_called_once()
+    assert warning.call_args.kwargs["meta"]["fields"] == 3
+
+
+def test_parse_ioc_csv_keeps_tag_parsing(indicator_connector):
+    indicator_connector.process_line = MagicMock()
+    ioc_csv = (
+        b"2026-06-10 00:00:00,user,ip,1.2.3.4,#phishing #scam,https://x.com/1\n"
+        b"2026-06-10 00:00:01,user,ip,5.6.7.8,,https://x.com/2\n"
+    )
+
+    indicator_connector.parse_ioc_csv(ioc_csv)
+
+    rows = [call.args[0] for call in indicator_connector.process_line.call_args_list]
+    assert [row[4] for row in rows] == [["phishing", "scam"], [""]]
 
 
 @pytest.mark.parametrize(

@@ -1,3 +1,5 @@
+import csv
+import io
 import random
 import re
 import sys
@@ -59,7 +61,7 @@ class TweetFeed:
     @staticmethod
     def _validate_urls(domain):
         urlvalidator = re.compile(
-            r"^((http|https):\/\/)[a-zA-Z0-9@:%._\+\-~#?&=\(\)]{1,256}\.[a-z]{2,6}(\/([a-zA-Z0-9@:%._\-\\+~#?&//=\(\)']*))?$"
+            r"^((http|https):\/\/)([a-zA-Z0-9:%._\+\-~&=\(\)']*@)?[a-zA-Z0-9@:%._\+\-~#?&=\(\)]{1,256}\.[a-z]{2,6}([\/?#]([a-zA-Z0-9@:%._\-\\+~#?&//=\(\)']*))?$"
         )
         return urlvalidator.match(domain)
 
@@ -414,29 +416,37 @@ class TweetFeed:
         return taggs
 
     def parse_ioc_csv(self, ioc_txt):
-        for line in ioc_txt.splitlines():
-            if line:
-                current_line = line.decode("utf-8").strip().split(",")
-                current_line[4] = current_line[4].replace("#", "").split(" ")
-                if current_line[2] == "ip":
-                    if TweetFeed._validate_ipv4(current_line[3]):
-                        self.process_line(current_line)
+        # newline="" keeps line breaks inside quoted fields for csv.reader
+        reader = csv.reader(io.StringIO(ioc_txt.decode("utf-8"), newline=""))
+        for row in reader:
+            current_line = [field.strip() for field in row]
+            if len(current_line) < 6:
+                if any(current_line):
+                    self.helper.connector_logger.warning(
+                        "Skipping malformed TweetFeed CSV row",
+                        meta={"line": reader.line_num, "fields": len(current_line)},
+                    )
+                continue
+            current_line[4] = current_line[4].replace("#", "").split(" ")
+            if current_line[2] == "ip":
+                if TweetFeed._validate_ipv4(current_line[3]):
+                    self.process_line(current_line)
 
-                elif current_line[2] == "domain":
-                    if TweetFeed._validate_domain(current_line[3]):
-                        self.process_line(current_line)
+            elif current_line[2] == "domain":
+                if TweetFeed._validate_domain(current_line[3]):
+                    self.process_line(current_line)
 
-                elif current_line[2] == "url":
-                    if TweetFeed._validate_urls(current_line[3]):
-                        self.process_line(current_line)
+            elif current_line[2] == "url":
+                if TweetFeed._validate_urls(current_line[3]):
+                    self.process_line(current_line)
 
-                elif current_line[2] == "sha256":
-                    if TweetFeed._validate_sha256(current_line[3]):
-                        self.process_line(current_line)
+            elif current_line[2] == "sha256":
+                if TweetFeed._validate_sha256(current_line[3]):
+                    self.process_line(current_line)
 
-                elif current_line[2] == "md5":
-                    if TweetFeed._validate_md5(current_line[3]):
-                        self.process_line(current_line)
+            elif current_line[2] == "md5":
+                if TweetFeed._validate_md5(current_line[3]):
+                    self.process_line(current_line)
 
     def process_ioc_per_date(self, last_update):
         delta = datetime.today() - last_update
