@@ -1,0 +1,22 @@
+version: '3'
+services:
+  connector-breachspider:
+    image: opencti/connector-breachspider:latest
+    environment:
+      # Generic parameters (connection with OpenCTI)
+      - OPENCTI_URL=http://localhost
+      - OPENCTI_TOKEN=CHANGEME
+      # Common parameters for connectors of type INTERNAL_ENRICHMENT
+      - CONNECTOR_ID=CHANGEME
+      - CONNECTOR_NAME=BreachSpider # optional (default: 'BreachSpider')
+      - CONNECTOR_SCOPE=Software # optional (default: 'Software')
+      - CONNECTOR_LOG_LEVEL=error # optional (default: 'error')
+      - CONNECTOR_AUTO=false # optional (default: false)
+      - CONNECTOR_MAX_TLP=green # optional, highest TLP of the entities to enrich: 'clear', 'white', 'green', 'amber', 'amber+strict', 'red' (default: 'green')
+      # BreachSpider parameters
+      - BREACHSPIDER_API_KEY=CHANGEME
+      - BREACHSPIDER_API_BASE_URL=https://breachspider.com # optional (default: 'https://breachspider.com')
+      - BREACHSPIDER_INCLUDE_UNCONFIRMED=false # optional, also link CVEs not confirmed for the exact version (default: false)
+      - BREACHSPIDER_MAX_CVES=250 # optional, most CVEs read per software, 1-1000 (default: 250)
+      - BREACHSPIDER_CREATE_REVIEW_NOTE=true # optional, note on unresolved / needs-review results (default: true)
+    restart: always
