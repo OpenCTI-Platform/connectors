@@ -116,3 +116,27 @@ def test_process_attribute_without_comment(attribute_type, value):
     )
 
     assert result["indicator"]["pattern"]
+
+
+@pytest.mark.parametrize(
+    "tag_name",
+    [
+        "tlp:clear",
+        "tlp:white",
+        "tlp:green",
+        "tlp:amber",
+        "tlp:amber+strict",
+        "tlp:red",
+        "TLP:CLEAR",
+        "TLP:Amber",
+    ],
+)
+def test_resolve_tags_skips_tlp_tags(tag_name):
+    """TLP tags become markings, so they must not also be added as labels."""
+    config = MagicMock()
+    config.misp_feed.create_tags_as_labels = True
+    connector = MispFeed(config=config, helper=MagicMock())
+
+    labels = connector._resolve_tags([{"name": tag_name}, {"name": "my-label"}])
+
+    assert labels == ["my-label"]
