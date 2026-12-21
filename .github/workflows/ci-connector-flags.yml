@@ -3,8 +3,8 @@ name: Connector Flags
 # Advisory only. It tells a contributor when a connector they changed meets the
 # criteria of a manifest flag such as manager_supported, and how to enable it
 # with `connector-flags apply`. It also tells them when a flag that is already on
-# no longer meets the criteria that decide whether its config schema can be
-# generated. It never fails a PR and is not a required check.
+# no longer meets its required criteria. It never fails a PR and is not a required
+# check.
 on:
   pull_request:
 
@@ -41,7 +41,8 @@ jobs:
     if: needs.detect.outputs.has_connectors == 'true'
     runs-on: ubuntu-latest
     # The job never fails the PR: findings are annotations, a job summary and a
-    # comment, and the step ends with `exit 0` whatever the tool does.
+    # comment, and `continue-on-error` keeps a crash of the tool from turning the PR
+    # red. The tool's own errors stay in the log of the step.
     continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -60,10 +61,10 @@ jobs:
       - name: Install connector-flags
         run: uv pip install ./shared/tools/connector_linter ./shared/tools/connector_flags
 
-      # `--schema-generation-only` narrows the check of flags that are already on to
-      # the criteria that decide whether the config schema can be generated, so a
-      # long-standing gap on an old connector is not reported as a regression.
-      # Flags that are off always get the full check.
+      # The check runs once, on the full criteria, for flags that are off and for
+      # flags that are already on: a required criterion that fails on an active flag
+      # is a regression. Its JSON goes through render_flags_report.py, which prints the
+      # same annotations and markdown as `--format github` and `--format markdown`.
       #
       # `connector_paths` is built by build_flags_matrix.py, which keeps only paths
       # made of letters, digits and `._/-`, so splitting it on whitespace is safe.
@@ -76,12 +77,9 @@ jobs:
           set -f
           : > suggestions.md
           # shellcheck disable=SC2086
-          uv run connector-flags check $CONNECTOR_PATHS --schema-generation-only --format github || true
-          # shellcheck disable=SC2086
-          uv run connector-flags check $CONNECTOR_PATHS --schema-generation-only --format markdown >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
-          # shellcheck disable=SC2086
-          uv run connector-flags check $CONNECTOR_PATHS --schema-generation-only --only-activatable --only-regressed --format markdown > suggestions.md 2>/dev/null || true
-          exit 0
+          uv run connector-flags check $CONNECTOR_PATHS --format json > flags.json
+          uv run python .github/scripts/render_flags_report.py flags.json \
+            --summary "$GITHUB_STEP_SUMMARY" --suggestions suggestions.md
 
       - name: Upload suggestions
         if: always()
