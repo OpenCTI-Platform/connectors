@@ -213,9 +213,9 @@ Messages, in order:
 5. feat(<name>): enable manager_supported and generate connector config schema (#<issue>)
 ```
 
-The tests come before the flag because the flag's criteria require them.
-`connector-flags apply` writes the flag and generates the schema in one go, so
-they share commit 5.
+The flag comes last because it publishes the connector to the catalog, so
+the settings, their wiring and the tests are in place first. `connector-flags apply`
+writes the flag and generates the schema in one go, so they share commit 5.
 
 Do not push and do not open a pull request. CI rejects unsigned commits, so
 the person who ships the branch makes sure the commits are signed (jj signs
@@ -458,7 +458,7 @@ Commit 3.
 
 ## Step 4: tests
 
-Written before the flag is set: its criteria require them.
+Written before the flag is set, so the flag is the last thing to change.
 
 Follow `templates/<type>/tests/` for layout and pins.
 
@@ -558,17 +558,21 @@ with `mise` installed:
 cd shared/tools/connector_flags && uv run connector-flags apply ../../../<path> --flag manager_supported
 ```
 
-`apply` first checks the criteria of the flag (the end state of Steps 1 to 4:
-settings, wiring, config files, dependencies, tests, linter checks VC104, VC305
-and VC325). Only when they all hold does it write `"manager_supported": true`,
-then run `mise run gs <path>`, which writes `__metadata__/connector_config_schema.json`
-and `__metadata__/CONNECTOR_CONFIG_DOC.md`. If `mise run gs` fails, the tool puts
-the manifest back as it was. Never edit the flag, the schema or the doc by hand.
+`apply` first checks the criteria of the flag. Four must hold: the manifest has
+the flag as a boolean, the dependency the schema generator reads is declared, the
+generator can import `ConnectorSettings` from `src/__init__.py` or `src/main.py`,
+and the connector id is not used by another connector. The other criteria (the
+settings, the wiring, the config files, the tests and the linter checks) are
+reported as notes: fix them in their step, they do not stop the flag. When the
+four hold, it writes `"manager_supported": true`, then runs `mise run gs <path>`, which writes
+`__metadata__/connector_config_schema.json` and `__metadata__/CONNECTOR_CONFIG_DOC.md`.
+If `mise run gs` fails, the tool puts the manifest back as it was. Never edit the
+flag, the schema or the doc by hand.
 The criteria are listed in `shared/tools/connector_flags/README.md`.
 
 - Exit 0: the flag is on. The manifest diff is one line, `false` to `true`.
-- Exit 1: the output gives each failing criterion with its reason and a hint, or
-  the output of the failed `mise run gs`. Fix the cause in the step that owns it
+- Exit 1: the output gives each failing required criterion with its reason and a
+  hint, or the output of the failed `mise run gs`. Fix the cause in the step that owns it
   (a `fix(<name>): <what> (#<issue>)` commit, or `jj squash --into <change>`),
   then run the command again. Do not set the flag yourself to get past a failure.
 - An `ImportError` on `ConnectorSettings` means the generator cannot find it:

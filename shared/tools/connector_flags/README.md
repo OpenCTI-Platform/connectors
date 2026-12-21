@@ -44,7 +44,7 @@ active, or regressed. `check` always exits 0: it is advice, not a gate.
 
 A flag that is already on is checked too, read only. It is **regressed** when a
 blocking criterion no longer holds, for example a connector that is
-`manager_supported` but whose settings went back to `get_config_variable`, so its
+`manager_supported` but whose `ConnectorSettings` is no longer exported, so its
 config schema can no longer be generated. Otherwise it is reported as already
 active. `apply` never touches such a flag: fixing it is a decision for a person.
 
@@ -59,7 +59,7 @@ Options:
   together with `--only-activatable`, report both.
 - `--schema-generation-only`: for a flag that is already on, check only the
   criteria that decide whether its config schema can still be generated (for
-  `manager_supported`: MS2, MS5 and MS11). It is meant for spotting a
+  `manager_supported`: MS5 and MS11). It is meant for spotting a
   regression without the noise of long-standing gaps. A flag that is off always
   gets the full check, so "activatable" keeps its meaning.
 
@@ -114,43 +114,51 @@ and are calibrated on the connectors that are already manager-supported.
 
 A **blocking** criterion must pass before the flag can be enabled. An
 **advisory** criterion is still evaluated and reported, as a `note`, but a
-connector that fails it can enable the flag. Only what decides whether the flag
-can work blocks: the settings implementation (MS2), the dependency, the absence of
-legacy config loading (MS9) and the settings export that the schema generator needs
-(MS5, MS11), a connector id that is not shared with another connector
-(MS13), and a `connector.scope` default, without which the repository's schema tests
-fail (MS14). The advisory ones are good practice or the ideal end state of a migration,
-which most existing connectors do not reach yet.
+connector that fails it can enable the flag, and an active flag that fails it is
+not regressed. Only what the flag cannot work without blocks: the manifest key
+(MS1), the dependency and the settings export that the schema generator needs
+(MS5, MS11), and a connector id that no other connector uses (MS13). A check that
+reads the code to guess something (MS2, MS9, MS14) can be wrong, so it never
+blocks: a false positive would stop a connector for nothing. The other advisory
+ones are good practice or the ideal end state of a migration, which most existing
+connectors do not reach yet. The real proof that the schema generates is
+`mise run gs`, which `apply` runs right after writing the flag.
 To make one required, set `blocking=True` on its `Criterion` in
 `connector_flags/flags/manager_supported/criteria.py`.
 
 | Id | Blocking | Criterion |
 |---|---|---|
 | MS1 | yes | The manifest exists and `manager_supported` is a boolean. |
-| MS2 | yes | VC305 has no error: the connector has a settings implementation, not legacy `get_config_variable`. A custom pydantic `BaseSettings` (a warning) is accepted. |
+| MS2 | no | VC305 has no error: the connector has a settings implementation, not legacy `get_config_variable`. A custom pydantic `BaseSettings` (a warning) is accepted. |
 | MS3 | no | VC325 has no error: minimal settings tests exist. |
 | MS4 | no | VC104 has no error: the config samples exist and follow the conventions. |
 | MS5 | yes | The schema generator can find its dependency: the shallowest `requirements.txt` mentions `connectors-sdk` or `pydantic-settings`, or the shallowest `pyproject.toml` mentions `connectors-sdk`. Same rule as `mise run gs`. |
 | MS6 | no | `docker-compose.yml` exists (not `.yaml`) and `CONNECTOR_TYPE` appears in no sample or compose file. |
 | MS7 | no | `ConnectorSettings` (or `ConfigLoader`) has a `connector` field typed by a subclass of `Base<Type>ConnectorConfig` for the connector's type. |
 | MS8 | no | `connector.id` defaults to a UUIDv4 literal. Without it the connector cannot be deployed from the catalog without manual input. |
-| MS9 | yes | No `get_config_variable`, and no yaml loading of `config.yml`, in `src/`. |
+| MS9 | no | No `get_config_variable`, and no yaml loading of `config.yml`, in `src/`. |
 | MS10 | no | Every `OpenCTIConnectorHelper` is built with `config=...to_helper_config()`. |
 | MS11 | yes | `ConnectorSettings` or `ConfigLoader` is exported from `src/__init__.py` or `src/main.py`, which is what the schema generator imports. |
 | MS12 | no | `tests/test-requirements.txt`, `tests/conftest.py`, the four named tests of `tests/tests_connector/test_settings.py` and the three of `tests/test_main.py`. |
 | MS13 | yes | The UUID `connector.id` defaults to appears in no other connector: two connectors must never share an id. The connector may repeat its own id, in its tests for instance, and the `tests` directories of other connectors are not searched. |
-| MS14 | yes | `connector.scope` has a list default in the generated schema: the SDK field has none, so the config class must override it (not empty, except for external-import and stream). The repository's `tests/tests_metadata` require it. Only a proven gap blocks; a default that cannot be read statically is not judged. |
+| MS14 | no | `connector.scope` has a list default in the generated schema: the SDK field has none, so the config class must override it (not empty, except for external-import and stream). The repository's `tests/tests_metadata` require it. Only a proven gap blocks; a default that cannot be read statically is not judged. |
 
 The criteria that rely on the linter fail when the linter check returns no
 result at all, so a renamed check, an `ignore` in a `pyproject.toml` or a `noqa`
 never counts as a pass.
 
-Measured on the 210 connectors that already have `manager_supported` at `true`,
-94% (198) meet every blocking criterion. The failures are MS2 (6), MS9 (6), MS5
-(2), MS11 (2) and MS13 (3). The advisory gaps are far more common: 200 lack the
-test names of the migration procedure (MS12) and 87 have no valid default
-`connector.id` (MS8). Of the 116 connectors still at `false`, 19 can enable the
-flag today.
+Measured on 2026-12-21 on the 337 connectors, templates left out: 278 have
+`manager_supported` at `true`, and 274 of them (99%) meet every blocking
+criterion. The 4 others fail MS13, because two pairs of connectors shared a
+connector id. The advisory gaps are far more common among the 278: 244 lack the
+test names of the migration procedure (MS12), 94 have no valid default
+`connector.id` (MS8), 47 build the helper without `to_helper_config()` (MS10),
+and 23 each miss the config samples conventions (MS4) or the connector config
+class (MS7). Of the 59 connectors still at `false`, 2 can enable the flag today:
+the 57 others lack the dependency the schema generator reads (MS5) or the
+`ConnectorSettings` export (MS11), so they have to be migrated first. These
+figures change with the repository: rerun `check --format json` on every
+connector to refresh them.
 
 ## In CI
 

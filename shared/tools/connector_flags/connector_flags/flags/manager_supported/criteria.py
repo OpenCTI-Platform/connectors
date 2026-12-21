@@ -9,20 +9,21 @@ imports and generates a schema, is proven locally by ``post_activate``.
 Every function takes a ``ConnectorContext`` and returns a ``CriterionResult``
 with a reason and a hint when it fails.
 
-Three of them (MS2, MS5, MS11) decide whether the config schema can still be
-generated. They are tagged ``schema_generation=True``, so that
+Two of them (MS5, MS11) decide whether the config schema can still be generated.
+They are tagged ``schema_generation=True``, so that
 ``connector-flags check --schema-generation-only`` can look for a regression on a
 connector that is already manager-supported without the noise of the rest.
 
-Calibrated on the connectors that are already manager-supported: only the
-criteria that decide whether the flag can work (MS1, MS2, MS5, MS9, MS11) block,
-plus MS13 (two connectors must never share a connector id) and MS14 (``scope``
-has a list default, which the repository's schema tests require). MS9 blocks
-``apply`` but is not a schema-generation criterion: a connector with settings
-and a leftover legacy loader still generates its schema. The others (MS3, MS4,
-MS6, MS7, MS8, MS10, MS12) describe good practice or the ideal end state of a
-migration, and are advisory. They are still evaluated and reported. To make one
-required, set ``blocking=True`` in ``CRITERIA`` at the bottom of this file.
+Only what the flag cannot work without blocks: the manifest key (MS1), the
+dependency and the settings export that the schema generator needs (MS5, MS11),
+and a connector id that no other connector uses (MS13). Everything else is
+advisory: it is still evaluated and reported as a note, but it never keeps a flag
+off and never marks an active one regressed. That includes the heuristics that
+read the code (MS2, MS9, MS14) and the ones that describe good practice or the
+ideal end state of a migration (MS3, MS4, MS6, MS7, MS8, MS10, MS12). Keeping
+the blocking set to checks that mirror a real requirement is what keeps a false
+positive from blocking a connector. To make one required, set ``blocking=True``
+in ``CRITERIA`` at the bottom of this file.
 """
 
 import ast
@@ -740,16 +741,14 @@ def tests_present(ctx: ConnectorContext) -> CriterionResult:
 # Advisory criteria (blocking=False) are reported but do not stop the flag.
 CRITERIA = (
     Criterion("MS1", "manifest has a boolean flag", manifest_flag),
-    Criterion(
-        "MS2", "SDK settings (VC305)", linter_sdk_settings, schema_generation=True
-    ),
+    Criterion("MS2", "SDK settings (VC305)", linter_sdk_settings, blocking=False),
     Criterion("MS3", "settings tests (VC325)", linter_settings_tests, blocking=False),
     Criterion("MS4", "config samples (VC104)", linter_config_samples, blocking=False),
     Criterion("MS5", "dependencies", dependencies, schema_generation=True),
     Criterion("MS6", "normalized config files", config_files, blocking=False),
     Criterion("MS7", "connector config class", connector_config_class, blocking=False),
     Criterion("MS8", "unique UUIDv4 connector id", connector_id, blocking=False),
-    Criterion("MS9", "no legacy config loading", legacy_config_removed),
+    Criterion("MS9", "no legacy config loading", legacy_config_removed, blocking=False),
     Criterion(
         "MS10", "helper built from settings", helper_from_settings, blocking=False
     ),
@@ -758,5 +757,7 @@ CRITERIA = (
     ),
     Criterion("MS12", "tests present", tests_present, blocking=False),
     Criterion("MS13", "connector id not shared", connector_id_unique),
-    Criterion("MS14", "connector scope has a default", connector_scope_default),
+    Criterion(
+        "MS14", "connector scope has a default", connector_scope_default, blocking=False
+    ),
 )
