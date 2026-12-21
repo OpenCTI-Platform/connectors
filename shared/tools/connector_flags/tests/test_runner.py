@@ -71,7 +71,7 @@ def test_active_flag_whose_criteria_fail_is_reported_regressed(
     assert fake_flag.calls == []
 
 
-def test_a_raising_criterion_is_a_failed_criterion_not_a_crash(
+def test_a_raising_criterion_is_an_error_not_a_blocked_or_regressed_flag(
     fake_flag, make_connector
 ):
     def boom(ctx):
@@ -87,8 +87,30 @@ def test_a_raising_criterion_is_a_failed_criterion_not_a_crash(
 
     report = evaluate_flag(connector, FlagRegistry.get("boom_flag"))
 
-    assert report.status is FlagStatus.BLOCKED
-    assert report.failed[0].reason == "Criterion raised RuntimeError: kaput"
+    assert report.status is FlagStatus.ERROR
+    assert report.message == "B1 raised RuntimeError: kaput"
+
+
+def test_a_raising_criterion_never_writes_the_manifest_on_apply(
+    fake_flag, make_connector
+):
+    def boom(ctx):
+        raise RuntimeError("kaput")
+
+    @FlagRegistry.register
+    class Boom(FlagDefinition):
+        key = "boom_flag"
+        description = "d"
+        criteria = (Criterion("B1", "boom", boom),)
+
+    connector = make_connector(manifest_text("boom_flag"))
+    path = connector / "__metadata__" / "connector_manifest.json"
+    before = path.read_bytes()
+
+    report = apply_flag(connector, FlagRegistry.get("boom_flag"))
+
+    assert report.status is FlagStatus.ERROR
+    assert path.read_bytes() == before
 
 
 def test_connector_with_unknown_type_is_an_error_report(fake_flag, tmp_path):

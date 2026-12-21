@@ -75,16 +75,11 @@ def _evaluate(
         try:
             result = criterion.func(ctx)
         except Exception as err:
-            outcomes.append(
-                CriterionOutcome(
-                    criterion.id,
-                    criterion.name,
-                    False,
-                    f"Criterion raised {type(err).__name__}: {err}",
-                    blocking=criterion.blocking,
-                )
+            # A bug in a check says nothing about the connector: report an error
+            # rather than a failure that would block or regress it.
+            return _error(
+                connector, flag, f"{criterion.id} raised {type(err).__name__}: {err}"
             )
-            continue
         outcomes.append(
             CriterionOutcome(
                 criterion.id,
