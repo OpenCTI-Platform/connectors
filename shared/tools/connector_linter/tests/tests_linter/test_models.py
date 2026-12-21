@@ -24,3 +24,22 @@ class TestConnectorTypeDetection:
 
         with pytest.raises(ValueError, match="Unable to determine connector type"):
             ConnectorContext.load(connector_dir)
+
+
+class TestSourceFiles:
+    """Python files collected as the connector's sources."""
+
+    def test_collects_src_and_nested_connector_src(self, tmp_path):
+        connector_dir = tmp_path / "external-import" / "nested"
+        (connector_dir / "src").mkdir(parents=True)
+        (connector_dir / "connector" / "src" / "pkg").mkdir(parents=True)
+        (connector_dir / "src" / "main.py").write_text("")
+        (connector_dir / "connector" / "src" / "pkg" / "run.py").write_text("")
+        (connector_dir / "connector" / "other.py").write_text("")
+
+        ctx = ConnectorContext.load(connector_dir)
+
+        assert sorted(p.as_posix() for p in ctx.src_files) == [
+            "connector/src/pkg/run.py",
+            "src/main.py",
+        ]

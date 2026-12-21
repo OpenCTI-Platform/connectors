@@ -129,8 +129,11 @@ jobs:
 
       # Findings are surfaced as annotations and in the PR comment (see
       # vclint-comment), but this step never fails the check: connector
-      # errors stay visible without turning the PR red. VC105/VC305 on new
+      # errors stay visible without turning the PR red. VC105/VC305/VC328 on new
       # connectors (see vclint-new-connector-settings below) remain blocking.
+      # VC328 (run errors reported to OpenCTI) is ignored here, except for a
+      # connector whose manifest declares "error_observability": true: it must
+      # keep its promise. Otherwise VC328 only applies to new connectors.
       - name: Run connector-linter
         run: |
           set -o pipefail
@@ -138,8 +141,12 @@ jobs:
           while IFS= read -r connector_path; do
             [ -z "$connector_path" ] && continue
             echo "::group::Linting ${connector_path}"
-            uv run connector-linter check "$connector_path" --format github | tee -a annotations.txt || true
-            uv run connector-linter check "$connector_path" --format markdown --verbose >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+            ignore_args=(--ignore VC328)
+            if [ "$(jq -r '.error_observability // false' "${connector_path}/__metadata__/connector_manifest.json" 2>/dev/null)" = "true" ]; then
+              ignore_args=()
+            fi
+            uv run connector-linter check "$connector_path" "${ignore_args[@]}" --format github | tee -a annotations.txt || true
+            uv run connector-linter check "$connector_path" "${ignore_args[@]}" --format markdown --verbose >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
             echo "" >> "$GITHUB_STEP_SUMMARY"
             echo "::endgroup::"
           done <<< "${{ matrix.connector_paths }}"
@@ -277,8 +284,9 @@ jobs:
   # Newly-added connectors are not yet "verified" or "manager_supported", so
   # they are skipped by the `vclint` job above (which only targets eligible
   # connectors and is blocking only for the "verified-with-date" subset). This
-  # job enforces VC105 (no absolute date) and VC305 (connectors-sdk
-  # BaseConnectorSettings) as hard, blocking requirements for any connector
+  # job enforces VC105 (no absolute date), VC305 (connectors-sdk
+  # BaseConnectorSettings) and VC328 (report_connector_errors) as hard,
+  # blocking requirements for any connector
   # introduced for the first time in this PR, so new code never lands with
   # absolute dates in config/scheduling or the legacy get_config_variable() pattern.
   vclint-new-connector-settings:
@@ -306,13 +314,13 @@ jobs:
       - name: Install connector-linter
         run: uv pip install ./shared/tools/connector_linter
 
-      - name: Run VC105/VC305 (connectors-sdk settings) on new connectors
+      - name: Run VC105/VC305/VC328 (connectors-sdk settings and error reporting) on new connectors
         run: |
           exit_code=0
           while IFS= read -r connector_path; do
             [ -z "$connector_path" ] && continue
-            echo "::group::Checking VC105/VC305 for ${connector_path}"
-            uv run connector-linter check "$connector_path" --select VC105 --select VC305 --format github || exit_code=$?
+            echo "::group::Checking VC105/VC305/VC328 for ${connector_path}"
+            uv run connector-linter check "$connector_path" --select VC105 --select VC305 --select VC328 --format github || exit_code=$?
             echo "::endgroup::"
           done <<< "${{ matrix.connector_paths }}"
           exit "$exit_code"

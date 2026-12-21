@@ -207,9 +207,12 @@ class ConnectorContext:
         ctx.all_files = [
             p.relative_to(ctx.path) for p in ctx.path.rglob("*") if p.is_file()
         ]
+        # connector/src: a connector packaged as a Python project (google-ti-feeds)
+        # keeps its code there, and only the entry point under src/
         ctx.src_files = [
             p.relative_to(ctx.path)
-            for p in (ctx.path / "src").rglob("*.py")
+            for source_dir in ("src", "connector/src")
+            for p in (ctx.path / source_dir).rglob("*.py")
             if p.is_file()
         ]
 
