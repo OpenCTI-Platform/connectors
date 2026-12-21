@@ -3,14 +3,13 @@ opencti:
   token: 'ChangeMe'
 
 connector:
-  type: 'INTERNAL_ENRICHMENT'
   id: 'ChangeMe'
-  name: 'Vulners' # optional (default: 'Vulners')
-  scope: 'Vulnerability' # optional (default: 'Vulnerability')
-  log_level: 'error' # optional (default: 'error')
-  auto: true # optional, enable/disable auto-enrichment of OpenCTI entities (default: false)
-  max_tlp: 'TLP:AMBER' # optional, available values: 'TLP:CLEAR', 'TLP:WHITE', 'TLP:GREEN', 'TLP:AMBER', 'TLP:AMBER+STRICT', 'TLP:RED' (default: 'TLP:AMBER')
+  #name: 'Vulners' # Optional (default: 'Vulners')
+  #scope: 'Vulnerability' # Optional (default: ['Vulnerability'])
+  #log_level: 'error' # Optional (default: 'error')
+  #auto: false # Optional (default: false), enable/disable auto-enrichment of OpenCTI entities
+  #max_tlp: 'amber' # Optional (default: 'amber'), entities with a higher TLP are skipped
 
 vulners:
   api_key: 'ChangeMe'
-  api_base_url: 'https://vulners.com' # optional (default: 'https://vulners.com')
+  #api_base_url: 'https://vulners.com' # Optional (default: 'https://vulners.com')

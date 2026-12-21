@@ -12,6 +12,7 @@ the whole history is imported.
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from src.connector.cve_connector import (
     HISTORY_PROGRESS_KEY,
     HISTORY_START_YEAR_KEY,
@@ -47,7 +48,10 @@ def _make_connector(state: dict) -> CVEConnector:
 
 
 def _run(connector: CVEConnector, fail_on_call: int | None = None) -> list[dict]:
-    """Run process_data once; the ingestion of window `fail_on_call` (1-based) fails."""
+    """Run process_data once; the ingestion of window `fail_on_call` (1-based) fails.
+
+    A failing run raises its error, so pycti can report it to OpenCTI.
+    """
     calls: list[dict] = []
 
     async def fake_ingest(cve_params):
@@ -61,7 +65,11 @@ def _run(connector: CVEConnector, fail_on_call: int | None = None) -> list[dict]
         ),
         patch("src.connector.cve_connector.time.sleep"),
     ):
-        connector.process_data()
+        if fail_on_call is None:
+            connector.process_data()
+        else:
+            with pytest.raises(RuntimeError, match="OpenCTI API unavailable"):
+                connector.process_data()
     return calls
 
 
@@ -117,7 +125,6 @@ def test_interrupted_history_resumes_at_the_next_window():
     assert state[HISTORY_PROGRESS_KEY] == int(
         _parse(first_calls[interrupted_window - 2]["lastModEndDate"]).timestamp()
     )
-    connector.helper.connector_logger.error.assert_called_once()
 
     second_calls = _run(connector)
 

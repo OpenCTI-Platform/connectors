@@ -46,6 +46,11 @@ class OpenCTIStream:
         self.config = config
         self.helper = helper
         self._stream_thread = None
+        # pycti's `listen_stream()` replaces itself on the helper with the thread it
+        # starts (`self.listen_stream = ListenStream(...)`), so `helper.listen_stream`
+        # can be called only once. Keep the bound method to be able to restart the
+        # SSE consumer after its thread dies.
+        self._listen_stream = helper.listen_stream
 
     def _live_stream_url(self) -> str:
         """Resolve the OpenCTI URL to subscribe to.
@@ -196,7 +201,7 @@ class OpenCTIStream:
             # Decoupling source from target lets the connector listen to a remote
             # OpenCTI while pushing bundles back into the OpenCTI it is registered with
             # (typical queue-mode A→B replication setup).
-            self._stream_thread = self.helper.listen_stream(
+            self._stream_thread = self._listen_stream(
                 self._on_event,
                 url=self._live_stream_url(),
                 token=self._live_stream_token(),

@@ -54,14 +54,18 @@ class ConnectorClient:
             return response
         except HttpResponseError as err:
             raise ConnectorClientError(
-                message="[API] An error occurred during request",
-                metadata={"url_path": str(request), "error": str(err)},
+                message=f"[API] An error occurred during request: {err.message}",
+                metadata={
+                    "url_path": str(request),
+                    "status_code": err.status_code,
+                    "error": str(err),
+                },
             ) from err
 
     def upload_stix_objects(
         self, stix_objects: list[dict[str, Any]], source_system: str
     ) -> HttpResponse:
-        return self._send_request(
+        response = self._send_request(
             client=self.threat_intel_client,
             request=self.threat_intel_client.post(
                 url=f"/workspaces/{self.config.microsoft_sentinel_intel.workspace_id}/threat-intelligence-stix-objects:upload",
@@ -71,6 +75,33 @@ class ConnectorClient:
                 content={"stixobjects": stix_objects, "sourcesystem": source_system},
             ),
         )
+        # Sentinel answers 200 even when it rejects objects: it lists them and keeps the others
+        body = response.body()
+        if not body:
+            return response
+        # The objects are already stored: an unexpected body is logged, never raised
+        try:
+            errors = json.loads(body).get("errors") or []
+        except (ValueError, AttributeError):
+            errors = None
+        if not isinstance(errors, list) or not all(
+            isinstance(error, dict) for error in errors
+        ):
+            self.helper.connector_logger.warning(
+                "[API] Unreadable upload response", meta={"body": str(body)}
+            )
+            return response
+        for error in errors:
+            index = error.get("recordIndex")
+            valid_index = isinstance(index, int) and 0 <= index < len(stix_objects)
+            self.helper.connector_logger.warning(
+                "[API] Sentinel rejected a STIX object",
+                meta={
+                    "stix_id": stix_objects[index].get("id") if valid_index else None,
+                    "errors": error.get("validationErrorMessages"),
+                },
+            )
+        return response
 
     def query_indicators(self, stix_id: str, source_system: str) -> HttpResponse:
         content = {
@@ -116,7 +147,7 @@ class ConnectorClient:
             raise ConnectorClientError(
                 message=f"[API] Failed to decode response body: {response.body()}",
                 metadata={"error": str(e)},
-            )
+            ) from e
 
         indicators = body.get("value")
         if indicators is None:
@@ -177,6 +208,17 @@ class ConnectorClient:
                     ),
                 )
             except ConnectorClientError as err:
+                # Already deleted since the query: a replay would fail the same way forever
+                if (err.metadata or {}).get("status_code") in (404, 410):
+                    self.helper.connector_logger.warning(
+                        message="[API] Indicator already deleted from Sentinel, skipping",
+                        meta={
+                            "indicator_stix_id": indicator_id,
+                            "indicator_microsoft_id": indicator_microsoft_id,
+                            "status_code": err.metadata["status_code"],
+                        },
+                    )
+                    continue
                 self.helper.connector_logger.error(
                     message="[API] Failed to delete indicator",
                     meta={
@@ -188,7 +230,8 @@ class ConnectorClient:
 
         if errors:
             raise ConnectorClientError(
-                message=f"[API] Failed to delete {len(errors)}/{len(indicators)} indicators",
+                message=f"[API] Failed to delete {len(errors)}/{len(indicators)} indicators: "
+                + "; ".join(str(e) for e in errors),
                 metadata={"errors": [str(e) for e in errors]},
             )
         return last_response

@@ -31,7 +31,8 @@ TheHive is a scalable security incident response platform designed for SOCs and 
 ### Requirements
 
 - OpenCTI Platform >= 6.x
-- TheHive 5.2+ instance
+- TheHive 5.2+ instance (TheHive 4 is not supported: the connector relies on
+  thehive4py 2.x, which only targets TheHive 5)
 - TheHive API key with read access
 
 ## Configuration variables
@@ -39,7 +40,7 @@ TheHive is a scalable security incident response platform designed for SOCs and 
 Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
 _The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
-For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
+For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://filigran.io/docs/deploy/integrations/how-they-run/)._
 
 ## Deployment
 

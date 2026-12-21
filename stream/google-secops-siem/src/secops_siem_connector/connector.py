@@ -2,7 +2,9 @@ import json
 import sys
 from json import JSONDecodeError
 
+from google.auth.exceptions import GoogleAuthError
 from pycti import OpenCTIConnectorHelper
+from requests import RequestException
 from secops_siem_connector.settings import ConnectorSettings
 from secops_siem_services import CTIConverter, SecOpsEntitiesClient
 
@@ -82,11 +84,9 @@ class SecOpsSIEMConnector:
         try:
             parsed_msg = json.loads(msg.data)
             return parsed_msg
-        except json.JSONDecodeError:
-            self.helper.connector_logger.error(
-                "[ERROR] Data cannot be parsed to JSON", {"msg_data": msg.data}
-            )
-            raise JSONDecodeError("Data cannot be parsed to JSON", msg.data, 0)
+        except json.JSONDecodeError as err:
+            # Logged by process_message, which skips the message
+            raise JSONDecodeError("Data cannot be parsed to JSON", msg.data, 0) from err
 
     def _upsert_ioc_rule(self, indicator: dict) -> None:
         """
@@ -101,9 +101,10 @@ class SecOpsSIEMConnector:
                 self.helper.connector_logger.info(
                     "[API] Entities have been successfully ingested",
                 )
-            else:
-                self.helper.connector_logger.error(
-                    "[API] Error while ingesting indicator"
+            # False: rejected by the API, already logged as a warning by ingest()
+            elif entities_ingested is None:
+                self.helper.connector_logger.warning(
+                    "[API] Indicator not ingested, skipped"
                 )
 
     def process_message(self, msg) -> None:
@@ -116,7 +117,7 @@ class SecOpsSIEMConnector:
         The method is specifically designed to handle entities of type 'Indicator' with a pattern type of 'stix'.
 
         The msg passed in the data parameter is a dictionary with the following structure as shown in
-        https://docs.opencti.io/latest/development/connectors/#additional-implementations
+        https://filigran.io/docs/develop/build/connector/
 
         :param msg:
             The message event received from the OpenCTI stream. This is expected to contain the event type
@@ -138,11 +139,15 @@ class SecOpsSIEMConnector:
 
         Error Handling:
             - Gracefully handles keyboard interrupts and system exits, logging an appropriate message.
-            - Logs any unexpected exceptions as errors.
+            - Raises a missing stream ID and the errors of the SecOps SIEM API (credentials,
+              configuration, quota, outage), so that they reach pycti, which stops the stream
+              without moving past the failed message.
+            - Logs any other exception, specific to the message, as a warning and skips the message.
         """
-        try:
-            self.check_stream_id()
+        # A configuration error: every following message would fail too
+        self.check_stream_id()
 
+        try:
             parsed_msg = self.validate_json(msg)
             data = parsed_msg["data"]
 
@@ -172,8 +177,16 @@ class SecOpsSIEMConnector:
                 {"connector_name": self.helper.connect_name},
             )
             sys.exit(0)
+        except (RequestException, GoogleAuthError):
+            # Systemic error: let it reach pycti so the stream stops and resumes
+            # no later than this message
+            raise
         except Exception as err:
-            self.helper.connector_logger.error(str(err))
+            # Only this message is concerned: the stream goes on
+            self.helper.connector_logger.warning(
+                "Message skipped, it cannot be processed",
+                {"error": str(err), "msg_data": msg.data},
+            )
 
     def run(self):
         """

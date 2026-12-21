@@ -3,6 +3,7 @@
 | Status            | Date | Comment |
 |-------------------|------|---------|
 | Filigran Verified | -    | -       |
+| Error Observability | 2026-12-02 | Partial |
 
 ---
 
@@ -160,7 +161,7 @@ Additionally, `Location` and `Identity` (targeted countries, sectors) are extrac
 | `vulnerabilities`     | Vulnerability           |
 | `software_toolkits`   | Tool                    |
 
-The IOC delta packages already embed these relationships, so no extra API call is made to resolve them. `GTI_INDICATOR_SUBENTITIES` selects which ones are sent to OpenCTI. `attack_techniques` is excluded by default because it accounts for most of the relationships of the IOC feed (several techniques per IOC, on most IOCs); add it to `GTI_INDICATOR_SUBENTITIES` to import the Attack-Patterns and their `indicates` relationships.
+The IOC delta packages already embed these relationships, so no extra API call is made to resolve them. `GTI_INDICATOR_SUBENTITIES` selects which ones are sent to OpenCTI. `attack_techniques` is excluded by default because it accounts for most of the relationships of the IOC feed (several techniques per IOC, on most IOCs); adding it to `GTI_INDICATOR_SUBENTITIES` currently creates no Attack-Pattern or relationship, because the IOC delta feed carries no technique names (see the Note on Attack-Patterns in [Data mapping](#data-mapping)).
 
 #### Configurable filters
 
@@ -235,6 +236,7 @@ All sub-entities are converted to STIX 2.1 objects and linked to the parent Vuln
 | `GTI_VULNERABILITY_ORIGINS`        | Filter by origin                                                                   | `["google threat intelligence"]` | [See available values](https://gtidocs.virustotal.com/docs/threat-intelligence-objects-modifiers-values)                     |
 | `GTI_VULNERABILITY_EXTRA_FILTERS`  | Optional list of additional filters to add to query when fetching vulnerabilities  | `[]`                             | [See available filters](https://gtidocs.virustotal.com/reference/list-collections#allowed-filters-by-object-collection_type) |
 | `GTI_VULNERABILITY_SUBENTITIES`    | Comma-separated list of sub-entity types to fetch and link for each vulnerability. An empty value disables sub-entity fetching entirely, which can help reduce API quota usage. | `["malware_families", "attack_techniques", "threat_actors"]` | `malware_families`, `attack_techniques`, `threat_actors`, `campaigns`, `reports`, `domains`, `files`, `urls`, `ip_addresses` |
+| `GTI_VULNERABILITY_ASSESSMENT_LABELS` | Add the Mandiant assessment of each vulnerability as labels (risk rating, priority, exploit availability, exploitation state), e.g. `gti-risk-rating:high`. See the [vulnerability attribute mapping](#vulnerability-gti-vulnerability). | `false` | `true`, `false` |
 
 ### 6. Software Toolkits
 
@@ -290,7 +292,7 @@ Unlike the other collections which use the `/collections` search endpoint, the I
 | Sub-entity type       | OpenCTI entity produced |
 |-----------------------|-------------------------|
 | `malware_families`    | Malware                 |
-| `attack_techniques`   | Attack-Pattern          |
+| `attack_techniques`   | Attack-Pattern (currently none, see the Note on Attack-Patterns in [Data mapping](#data-mapping)) |
 | `threat_actors`       | Intrusion-Set           |
 | `software_toolkits`   | Tool                    |
 
@@ -302,7 +304,7 @@ Unlike the other collections which use the `/collections` search endpoint, the I
 | `GTI_INDICATOR_MIN_SCORE`         | Minimum GTI score an indicator must have to be imported via Delta Sync            | `50`                               | Integer between `0` and `100`, or unset/`100` to disable the filter                                                          |
 | `GTI_INDICATOR_REQUIRE_MALWARE_FAMILY` | Only import indicators associated with at least one Malware Family           | `false`                            | `true` / `false`                                                                                                             |
 | `GTI_INDICATOR_REQUIRE_THREAT_ACTOR`   | Only import indicators associated with at least one Threat Actor             | `false`                            | `true` / `false`                                                                                                             |
-| `GTI_INDICATOR_SUBENTITIES`       | Comma-separated list of sub-entity types to link to each indicator. Does not change API quota usage. An empty value imports the indicators without any relationship. | `["malware_families", "threat_actors", "software_toolkits"]` | `malware_families`, `threat_actors`, `software_toolkits`, `attack_techniques` |
+| `GTI_INDICATOR_SUBENTITIES`       | Comma-separated list of sub-entity types to link to each indicator. Does not change API quota usage. An empty value imports the indicators without any relationship. | `["malware_families", "threat_actors", "software_toolkits"]` | `malware_families`, `threat_actors`, `software_toolkits`, `attack_techniques` (currently creates no Attack-Pattern, see the Note on Attack-Patterns in [Data mapping](#data-mapping)) |
 
 ---
 
@@ -315,6 +317,10 @@ This section describes how GTI entities are mapped to OpenCTI STIX 2.1 objects.
 > - **As a sub-entity** of another collection (e.g., a threat actor referenced by a campaign) — in this case, only **first-level attributes** are populated (typically: `name`, `description`, `created_by_ref`, and first-level relationships such as `targeted_region` or `targeted_industry`). Sub-entity relationships (e.g., malware used by a threat actor) are **not** fetched.
 >
 > To get the complete data for an entity type, enable its dedicated collection.
+
+> **Note on Attack-Patterns:** For every collection, Attack-Patterns are keyed by their MITRE ID, so they update the existing MITRE ATT&CK technique (with GTI's technique name) instead of creating a duplicate. A technique returned by GTI without a name is skipped.
+>
+> The GTI IOC delta feed does not carry attack technique names. With `attack_techniques` in `GTI_INDICATOR_SUBENTITIES`, no Attack-Patterns (and no relationships to them) are created for indicators. One warning per IOC package reports how many technique references were skipped.
 
 ### Intrusion-Set
 
@@ -507,8 +513,8 @@ These relationships are **only produced when the Campaigns collection is enabled
 |-----------------------------------------|--------------------------------------|--------------------------------------------------|
 | `name`                                  | `name`                               | The CVE identifier (e.g., CVE-2024-1234)         |
 | `description`                           | `description`                        | Full text description of the vulnerability       |
-| `creation_date`                         | `created`                            | UTC timestamp of object creation                 |
-| `last_modification_date`                | `modified`                           | UTC timestamp of last modification               |
+| `date_of_disclosure`, else `creation_date` | `created`                       | Public disclosure date, shown as "Original creation date" in OpenCTI. When GTI has no usable disclosure date, the date GTI started tracking the CVE |
+| `last_modification_date`                | `modified`                           | UTC timestamp of last modification, never before `created` |
 | `cvss.cvssv3_x.base_score`              | `x_opencti_base_score`               | CVSS v3.x base score                             |
 | `cvss.cvssv3_x.vector`                  | `x_opencti_cvss_vector_string`       | CVSS v3.x vector string (normalized to 3.1)      |
 | `cvss.cvssv3_x.temporal_score`          | `x_opencti_cvss_temporal_score`      | CVSS v3.x temporal score                         |
@@ -523,6 +529,15 @@ These relationships are **only produced when the Campaigns collection is enabled
 | `cwe.id`                                | `x_opencti_cwe`                      | CWE identifier                                   |
 | `tags_details`                          | `labels`                             | From `tags_details[].value`                      |
 | `sources`                               | `external_references`                | Source URLs and GTI VirusTotal link              |
+| `risk_rating`                           | `labels`                             | `gti-risk-rating:<value>`, only with `GTI_VULNERABILITY_ASSESSMENT_LABELS=true` |
+| `priority`                              | `labels`                             | `gti-priority:<value>`, only with `GTI_VULNERABILITY_ASSESSMENT_LABELS=true` |
+| `exploit_availability`                  | `labels`                             | `gti-exploit-availability:<value>`, only with `GTI_VULNERABILITY_ASSESSMENT_LABELS=true` |
+| `exploitation_state`                    | `labels`                             | `gti-exploitation-state:<value>`, only with `GTI_VULNERABILITY_ASSESSMENT_LABELS=true` |
+
+Assessment values are lower-cased and spaces become dashes: `Publicly Available` gives `gti-exploit-availability:publicly-available`. Empty values add no label.
+
+> [!NOTE]
+> When several sources send the same vulnerability, OpenCTI keeps the oldest `created` date. The GTI disclosure date is usually the oldest one, so it also replaces the date set by an earlier version of this connector (GTI creation date) or by the CVE connector (NVD publication date). Vulnerabilities already in OpenCTI are only corrected when the connector imports them again.
 
 #### First-level entities produced (composite mapping)
 
@@ -627,7 +642,7 @@ Relationships are extracted directly from the IOC delta feed data (no additional
 | `malware_families`       | Indicator          | `indicates`       | Malware            |
 | `threat_actors`          | Indicator          | `indicates`       | Intrusion-Set      |
 | `software_toolkits`      | Indicator          | `indicates`       | Tool               |
-| `attack_techniques`      | Indicator          | `indicates`       | Attack-Pattern     |
+| `attack_techniques`      | Indicator          | `indicates`       | Attack-Pattern (currently none, see the Note on Attack-Patterns in [Data mapping](#data-mapping)) |
 
 ---
 
@@ -684,7 +699,7 @@ Here’s a high-level overview to get the connector up and running:
 Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
 _The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
-For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
+For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://filigran.io/docs/deploy/integrations/how-they-run/)._
 
 ### Development
 
