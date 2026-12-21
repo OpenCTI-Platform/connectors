@@ -34,6 +34,7 @@ DETECTIONS = (
     ("tor", "tor", "Tor", True),
     ("resproxy", "residential-proxy", "Residential proxy", True),
     ("dcproxy", "datacenter-proxy", "Datacenter proxy", True),
+    ("ispproxy", "isp-proxy", "ISP proxy", True),
     ("mobproxy", "mobile-proxy", "Mobile proxy", True),
     ("pubproxy", "public-proxy", "Public proxy", True),
     ("hosting", "hosting", "Hosting", False),

@@ -76,6 +76,32 @@
       ],
       "type": "string"
     },
+    "GREYNOISE_FEED_FEED_SCOPE": {
+      "default": "greynoise",
+      "description": "GreyNoise datasets to include. greynoise is the default and leaves the feed query unchanged. community, personal, and any combination of the three add a workspace_label filter.",
+      "enum": [
+        "greynoise",
+        "community",
+        "personal",
+        "greynoise+community",
+        "greynoise+personal",
+        "community+personal",
+        "greynoise+community+personal"
+      ],
+      "type": "string"
+    },
+    "GREYNOISE_FEED_CALLBACK_ENABLED": {
+      "default": false,
+      "description": "Also import the GreyNoise callback IP file as indicators. Callback IPs with no existing indicator are scored with the malicious score for stage 2 and the suspicious score otherwise.",
+      "type": "boolean"
+    },
+    "GREYNOISE_FEED_CALLBACK_DAYS": {
+      "default": 7,
+      "description": "Lookback window in days for the callback file.",
+      "maximum": 7,
+      "minimum": 1,
+      "type": "integer"
+    },
     "GREYNOISE_FEED_LIMIT": {
       "default": 10000,
       "description": "Max number of indicators to ingest.",

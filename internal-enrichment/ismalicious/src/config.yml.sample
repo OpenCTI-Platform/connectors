@@ -14,7 +14,10 @@ connector:
 
 ismalicious:
   # api_url: "https://api.ismalicious.com"
+  # The X-API-KEY value from your isMalicious account page (Base64 of apiKey:apiSecret),
+  # or the API key alone with its secret in api_secret
   api_key: "ChangeMe"
+  # api_secret: "ChangeMe"
   # Observable types to enrich
   # enrich_ipv4: true
   # enrich_ipv6: true

@@ -89,6 +89,7 @@ def test_transform_keyless_vpn(processor):
     assert "| VPN | Yes |" in note.content
     assert "| Hosting | Not checked |" in note.content
     assert "| Residential proxy | Not checked |" in note.content
+    assert "| ISP proxy | Not checked |" in note.content
     assert "does not mean the address is clean" in note.content
 
 
@@ -123,6 +124,30 @@ def test_transform_paid_tor(processor):
     assert "| VPN | No |" in note.content
     assert "**Organization**: Artikel10 e.V." in note.content
     assert "**Location**: Berlin, Berlin, Germany" in note.content
+
+
+def test_transform_paid_isp_proxy(processor):
+    answer = {
+        **PAID_TOR,
+        **{f"is_{flag}": False for flag in ("tor", "resproxy", "pubproxy", "hosting")},
+        "is_ispproxy": True,
+        "ispproxy": {
+            "provider": "acme",
+            "provider_name": "Acme Proxies",
+            "first_seen": "2026-12-04",
+            "last_seen": "2026-12-17",
+            "confidence": "high",
+        },
+    }
+    objects = processor.transform(IPAnswer(**answer), build_message("185.220.101.1"))
+
+    [ip] = of_type(objects, IPV4Address)
+    assert ip.labels == ["isp-proxy"]
+    [infrastructure] = of_type(objects, Infrastructure)
+    assert infrastructure.name == "Acme Proxies"
+    [note] = of_type(objects, Note)
+    assert "| ISP proxy | Yes | Acme Proxies | high | 2026-12-17 |" in note.content
+    assert "| Datacenter proxy | No |" in note.content
 
 
 def test_transform_ipv6(processor):
