@@ -38,7 +38,20 @@ saw, from where, since when, and whether the public lists agree.
 
 ## Configuration variables
 
-Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
+The options specific to this connector (the `opencti` and `connector` options are the standard ones):
+
+| Variable | Default | Description |
+|---|---|---|
+| `ROGUE22_API_KEY` | required | Rogue22 API key. |
+| `ROGUE22_API_BASE_URL` | `https://api.rogue22.net/v1` | Rogue22 API base URL. |
+| `ROGUE22_INDICATOR_TTL_HOURS` | `48` | Hours the indicator is valid (1 to 720). |
+| `ROGUE22_CREATE_AUTONOMOUS_SYSTEM` | `true` | Create the autonomous system of the address. |
+| `ROGUE22_CREATE_COUNTRY` | `true` | Create the country of the address. |
+| `ROGUE22_CREATE_ATTACK_PATTERN` | `true` | Link the indicator to MITRE T1110 Brute Force. |
+| `ROGUE22_CREATE_NOTE` | `true` | Add a note with the evidence. |
+| `CONNECTOR_SCOPE` | `IPv4-Addr,IPv6-Addr` | Entity types the connector enriches. |
+| `CONNECTOR_MAX_TLP` | `amber+strict` | Highest TLP of the entities to enrich. |
+| `CONNECTOR_AUTO` | `false` | Enrich automatically (off by default: each lookup spends a daily credit). |
 
 _The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
 For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://filigran.io/docs/deploy/integrations/how-they-run/)._
