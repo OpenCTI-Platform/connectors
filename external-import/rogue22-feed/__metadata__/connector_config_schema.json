@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://www.filigran.io/connectors/rogue22-feed_config.schema.json",
+  "type": "object",
+  "properties": {
+    "OPENCTI_URL": {
+      "description": "The base URL of the OpenCTI instance.",
+      "format": "uri",
+      "maxLength": 2083,
+      "minLength": 1,
+      "type": "string"
+    },
+    "OPENCTI_TOKEN": {
+      "description": "The API token to connect to OpenCTI.",
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
+    },
+    "CONNECTOR_NAME": {
+      "default": "Rogue22 Feed",
+      "description": "The name of the connector.",
+      "type": "string"
+    },
+    "CONNECTOR_SCOPE": {
+      "default": [
+        "Indicator",
+        "IPv4-Addr",
+        "IPv6-Addr"
+      ],
+      "description": "The scope of the connector: the types of entities it imports.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "CONNECTOR_LOG_LEVEL": {
+      "default": "error",
+      "description": "The minimum level of logs to display.",
+      "enum": [
+        "debug",
+        "info",
+        "warn",
+        "warning",
+        "error"
+      ],
+      "type": "string"
+    },
+    "CONNECTOR_TYPE": {
+      "const": "EXTERNAL_IMPORT",
+      "default": "EXTERNAL_IMPORT",
+      "type": "string"
+    },
+    "CONNECTOR_DURATION_PERIOD": {
+      "default": "PT1H",
+      "description": "Time to wait between two runs of the connector, as an ISO 8601 duration (e.g. `PT1H` for one hour).",
+      "format": "duration",
+      "type": "string"
+    },
+    "ROGUE22_FEED_API_BASE_URL": {
+      "default": "https://api.rogue22.net/v1",
+      "description": "Rogue22 API base URL.",
+      "format": "uri",
+      "maxLength": 2083,
+      "minLength": 1,
+      "type": "string"
+    },
+    "ROGUE22_FEED_API_KEY": {
+      "description": "Rogue22 API key with realtime data (create one on https://rogue22.com/account).",
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
+    },
+    "ROGUE22_FEED_WINDOW_DAYS": {
+      "default": 1,
+      "description": "How many days back the list looks.",
+      "maximum": 90,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "ROGUE22_FEED_MIN_ATTEMPTS": {
+      "default": 3,
+      "description": "Minimum login attempts for an address to be imported.",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "ROGUE22_FEED_MIN_SENSORS": {
+      "default": 3,
+      "description": "Minimum number of independent Rogue22 sensors that must have seen the address. 3 or more is a strong sign of a real scanner.",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "ROGUE22_FEED_MIN_CONFIDENCE": {
+      "default": 80,
+      "description": "Minimum Rogue22 confidence (0 to 100) for an address to be imported. 80 or more is high.",
+      "maximum": 100,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "ROGUE22_FEED_MAX_INDICATORS": {
+      "default": 5000,
+      "description": "Most addresses imported in one run, highest confidence first. A guard against flooding the platform.",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "ROGUE22_FEED_INDICATOR_TTL_HOURS": {
+      "default": 48,
+      "description": "How long, in hours, each indicator is valid (OpenCTI decay rules can shorten or replace it).",
+      "maximum": 720,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "ROGUE22_FEED_TLP_LEVEL": {
+      "description": "TLP marking applied to every object the connector creates. Rogue22 data is for the customer's own organisation, hence amber+strict.",
+      "enum": [
+        "clear",
+        "white",
+        "green",
+        "amber",
+        "amber+strict",
+        "red"
+      ],
+      "type": "string",
+      "default": "amber+strict"
+    }
+  },
+  "required": [
+    "OPENCTI_URL",
+    "OPENCTI_TOKEN",
+    "ROGUE22_FEED_API_KEY"
+  ],
+  "additionalProperties": true
+}
