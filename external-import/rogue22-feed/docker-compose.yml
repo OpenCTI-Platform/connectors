@@ -1,0 +1,25 @@
+version: '3'
+services:
+  connector-rogue22-feed:
+    image: opencti/connector-rogue22-feed:latest # 'rogue22-feed' being the name of connector's directory
+    environment:
+      # Generic parameters (connection with OpenCTI)
+      - OPENCTI_URL=http://localhost
+      - OPENCTI_TOKEN=ChangeMe
+      # Common parameters for connectors of type EXTERNAL_IMPORT
+      - CONNECTOR_ID=ChangeMe
+      # - CONNECTOR_NAME=Rogue22 Feed # optional (default: 'Rogue22 Feed')
+      # - CONNECTOR_SCOPE=Indicator,IPv4-Addr,IPv6-Addr # optional (default: 'Indicator,IPv4-Addr,IPv6-Addr')
+      # - CONNECTOR_LOG_LEVEL=error # optional (default: 'error')
+      # - CONNECTOR_DURATION_PERIOD=PT1H # optional, interval in ISO-8601 format between two runs of the connector (default: 'PT1H')
+      # Custom parameters for connector-rogue22-feed
+      # - ROGUE22_FEED_API_BASE_URL=https://api.rogue22.net/v1 # optional (default: 'https://api.rogue22.net/v1')
+      - ROGUE22_FEED_API_KEY=ChangeMe
+      # - ROGUE22_FEED_WINDOW_DAYS=1 # optional, days back the list looks, 1 to 90 (default: 1)
+      # - ROGUE22_FEED_MIN_ATTEMPTS=3 # optional, minimum login attempts (default: 3)
+      # - ROGUE22_FEED_MIN_SENSORS=3 # optional, minimum independent sensors that saw the address (default: 3)
+      # - ROGUE22_FEED_MIN_CONFIDENCE=80 # optional, minimum Rogue22 confidence, 0 to 100 (default: 80)
+      # - ROGUE22_FEED_MAX_INDICATORS=5000 # optional, most addresses per run, highest confidence first (default: 5000)
+      # - ROGUE22_FEED_INDICATOR_TTL_HOURS=48 # optional, hours each indicator is valid, 1 to 720 (default: 48)
+      # - ROGUE22_FEED_TLP_LEVEL=amber+strict # optional, available values: 'clear', 'white', 'green', 'amber', 'amber+strict', 'red' (default: 'amber+strict')
+    restart: always
