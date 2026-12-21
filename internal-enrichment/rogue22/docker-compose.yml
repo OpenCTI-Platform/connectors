@@ -1,0 +1,24 @@
+version: '3'
+services:
+  connector-rogue22:
+    image: opencti/connector-rogue22:latest # 'rogue22' being the name of connector's directory
+    environment:
+      # Generic parameters (connection with OpenCTI)
+      - OPENCTI_URL=http://localhost
+      - OPENCTI_TOKEN=ChangeMe
+      # Common parameters for connectors of type INTERNAL_ENRICHMENT
+      - CONNECTOR_ID=ChangeMe
+      # - CONNECTOR_NAME=Rogue22 # optional (default: 'Rogue22')
+      # - CONNECTOR_SCOPE=IPv4-Addr,IPv6-Addr # optional, OpenCTI entity types to enrich, each handled by a processor (default: 'IPv4-Addr,IPv6-Addr')
+      # - CONNECTOR_LOG_LEVEL=error # optional (default: 'error')
+      # - CONNECTOR_AUTO=false # optional (default: false)
+      # - CONNECTOR_MAX_TLP=amber+strict # optional, highest TLP of the entities to enrich, available values: 'clear', 'white', 'green', 'amber', 'amber+strict', 'red' (default: 'amber+strict')
+      # Custom parameters for connector-rogue22
+      # - ROGUE22_API_BASE_URL=https://api.rogue22.net/v1 # optional (default: 'https://api.rogue22.net/v1')
+      - ROGUE22_API_KEY=ChangeMe
+      # - ROGUE22_INDICATOR_TTL_HOURS=48 # optional, hours the indicator is valid, 1 to 720 (default: 48)
+      # - ROGUE22_CREATE_AUTONOMOUS_SYSTEM=true # optional (default: true)
+      # - ROGUE22_CREATE_COUNTRY=true # optional (default: true)
+      # - ROGUE22_CREATE_ATTACK_PATTERN=true # optional, link the indicator to MITRE T1110 Brute Force (default: true)
+      # - ROGUE22_CREATE_NOTE=true # optional, add a note with the evidence (default: true)
+    restart: always

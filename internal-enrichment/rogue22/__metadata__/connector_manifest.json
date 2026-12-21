@@ -1,0 +1,29 @@
+{
+  "title": "Rogue22",
+  "slug": "rogue22",
+  "description": "Rogue22 publishes live lists of the addresses attacking SSH, built from its own sensors and servers. This connector looks up IPv4 and IPv6 addresses in OpenCTI and adds what Rogue22 knows: a confidence score and the ssh-bruteforce label on the address, an indicator based on it, a sighting by Rogue22 (attempt count, first and last seen), the network operator (autonomous system), the country, the MITRE ATT&CK technique T1110 (Brute Force) and a note with the evidence (attempts, independent sensors, public blocklists that also list it, regions). Everything it creates is marked TLP:AMBER+STRICT. Requires a Rogue22 API key (https://rogue22.com).",
+  "short_description": "Adds Rogue22's live SSH attacker intelligence to IP addresses: confidence score, indicator, sighting, network, country, MITRE T1110 and a note.",
+  "logo": "internal-enrichment/rogue22/__metadata__/logo.png",
+  "use_cases": [
+    "Detection & Response Enablement",
+    "Adversary & Campaign Insights"
+  ],
+  "solution_categories": [
+    "Threat Intelligence Feed",
+    "Enrichment & Reputation"
+  ],
+  "license_type": "Commercial",
+  "contact": "support@rogue22.com",
+  "verified": false,
+  "last_verified_date": null,
+  "playbook_supported": true,
+  "max_confidence_level": 50,
+  "support_version": ">=6.8.12",
+  "subscription_link": "https://rogue22.com",
+  "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/rogue22",
+  "manager_supported": false,
+  "error_observability": false,
+  "container_version": "rolling",
+  "container_image": "opencti/connector-rogue22",
+  "container_type": "INTERNAL_ENRICHMENT"
+}
