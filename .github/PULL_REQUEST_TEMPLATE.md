@@ -29,7 +29,7 @@ PR TITLE FORMAT (enforced by CI):
      last slice, Refs for another. Never copy the RFC's content here. Checked by FEP-0001's checker. -->
 
 Implements: RFC-OCTI-NNNN MS-001 (AC-001, AC-002)
-Closes #123
+Closes #<issue-number>
 
 - Feature flag: `<key>` (default off) — or — none
 
