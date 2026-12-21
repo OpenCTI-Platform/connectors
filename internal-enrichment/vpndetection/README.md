@@ -4,7 +4,7 @@
 |--------|------|---------|
 | Community | - | - |
 
-This connector enriches IPv4 and IPv6 observables with [VPNDetection](https://vpndetection.io): whether the address is a VPN, a privacy relay such as iCloud Private Relay, a Tor node, a residential, datacenter, mobile or public proxy, a hosting or CDN address or a known bot, with the provider behind each where one is known.
+This connector enriches IPv4 and IPv6 observables with [VPNDetection](https://vpndetection.io): whether the address is a VPN, a privacy relay such as iCloud Private Relay, a Tor node, a residential, datacenter, ISP, mobile or public proxy, a hosting or CDN address or a known bot, with the provider behind each where one is known.
 
 ## Table of Contents
 
@@ -60,7 +60,7 @@ python3 main.py
 
 Each enrichment is one lookup of the address. It adds:
 
-- labels on the address, one per detection: `vpn`, `privacy-relay`, `tor`, `residential-proxy`, `datacenter-proxy`, `mobile-proxy`, `public-proxy`, `hosting`, `cdn` and `bot`, and an external reference to its page on vpndetection.io
+- labels on the address, one per detection: `vpn`, `privacy-relay`, `tor`, `residential-proxy`, `datacenter-proxy`, `isp-proxy`, `mobile-proxy`, `public-proxy`, `hosting`, `cdn` and `bot`, and an external reference to its page on vpndetection.io
 - an `anonymization` Infrastructure for each VPN, relay or proxy provider named, which `consists-of` the address
 - the autonomous system (`belongs-to`) and the country (`located-at`)
 - a note listing every detection as yes, no or not checked, with its provider, confidence and the date the address was last seen as such, then the ASN, the prefix, the organization, the location and the hostname
