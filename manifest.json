@@ -1759,6 +1759,185 @@
       }
     },
     {
+      "title": "Recorded Future Risk Lists",
+      "slug": "recorded-future-risk-lists",
+      "description": "Imports the Recorded Future Risk Lists (IP, Domain, URL, Hash and Vulnerability) as indicators, observables and vulnerabilities, with their risk score, triggered risk rules and related Malware, Threat Actors and MITRE ATT&CK techniques.\n\nThe lists are read from the Recorded Future Fusion v3 files API. A list whose file did not change since the last run is not downloaded again, and the others are sent in batched bundles, one OpenCTI work per list.\n\nThis connector runs separately from the Recorded Future connector, which keeps importing Analyst Notes, Alerts, Playbook Alerts and Threat Maps.",
+      "short_description": "Imports the Recorded Future Risk Lists (IP, Domain, URL, Hash, Vulnerability) from the Fusion v3 API, as indicators and vulnerabilities with their risk score and related threats.",
+      "logo": "data:image/png;base64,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",
+      "use_cases": [
+        "Detection & Response Enablement",
+        "Vulnerability & Exploit Awareness"
+      ],
+      "solution_categories": [
+        "Threat Intelligence Feed"
+      ],
+      "license_type": "Commercial",
+      "contact": null,
+      "verified": false,
+      "last_verified_date": null,
+      "playbook_supported": false,
+      "max_confidence_level": 55,
+      "support_version": ">=6.8.12",
+      "subscription_link": "https://www.recordedfuture.com/get-started",
+      "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/recorded-future-risk-lists",
+      "manager_supported": true,
+      "error_observability": true,
+      "container_version": "rolling",
+      "container_image": "opencti/connector-recorded-future-risk-lists",
+      "container_type": "EXTERNAL_IMPORT",
+      "config_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://www.filigran.io/connectors/recorded-future-risk-lists_config.schema.json",
+        "type": "object",
+        "properties": {
+          "OPENCTI_URL": {
+            "description": "The base URL of the OpenCTI instance.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "OPENCTI_TOKEN": {
+            "description": "The API token to connect to OpenCTI.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "CONNECTOR_NAME": {
+            "default": "Recorded Future Risk Lists",
+            "description": "The name of the connector.",
+            "type": "string"
+          },
+          "CONNECTOR_SCOPE": {
+            "default": [
+              "indicator",
+              "ipv4-addr",
+              "ipv6-addr",
+              "domain-name",
+              "url",
+              "stixfile",
+              "vulnerability"
+            ],
+            "description": "The scope of the connector.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "CONNECTOR_LOG_LEVEL": {
+            "default": "error",
+            "description": "The minimum level of logs to display.",
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "warning",
+              "error"
+            ],
+            "type": "string"
+          },
+          "CONNECTOR_TYPE": {
+            "const": "EXTERNAL_IMPORT",
+            "default": "EXTERNAL_IMPORT",
+            "type": "string"
+          },
+          "CONNECTOR_DURATION_PERIOD": {
+            "default": "PT6H",
+            "description": "Time to wait between two runs of the connector, as an ISO 8601 duration (e.g. `PT6H` for six hours). A risk list whose file did not change since the last run is skipped.",
+            "format": "duration",
+            "type": "string"
+          },
+          "RECORDED_FUTURE_RISK_LISTS_TOKEN": {
+            "description": "Recorded Future API token (`X-RFToken`).",
+            "format": "password",
+            "minLength": 1,
+            "type": "string",
+            "writeOnly": true
+          },
+          "RECORDED_FUTURE_RISK_LISTS_TLP": {
+            "description": "TLP marking applied to every imported object.",
+            "enum": [
+              "clear",
+              "white",
+              "green",
+              "amber",
+              "amber+strict",
+              "red"
+            ],
+            "type": "string",
+            "default": "amber+strict"
+          },
+          "RECORDED_FUTURE_RISK_LISTS_RISK_LISTS": {
+            "default": [
+              "ip",
+              "domain",
+              "url",
+              "hash",
+              "vulnerability"
+            ],
+            "description": "Comma-separated risk lists to import. Available: ip, domain, url, hash, vulnerability.",
+            "items": {
+              "description": "Recorded Future risk lists the connector can import.",
+              "enum": [
+                "ip",
+                "domain",
+                "url",
+                "hash",
+                "vulnerability"
+              ],
+              "title": "RiskList",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "RECORDED_FUTURE_RISK_LISTS_RISK_LIST_THRESHOLD": {
+            "default": 70,
+            "description": "Minimum risk score (0-100) of an imported entry. Leave empty to import every entry.",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "RECORDED_FUTURE_RISK_LISTS_RISKRULES_AS_LABEL": {
+            "default": false,
+            "description": "Add the triggered risk rules as labels.",
+            "type": "boolean"
+          },
+          "RECORDED_FUTURE_RISK_LISTS_RISKLIST_AS_LABEL": {
+            "default": false,
+            "description": "Add the name of the risk list as a label, for example `risk-list:ip`.",
+            "type": "boolean"
+          },
+          "RECORDED_FUTURE_RISK_LISTS_RISKLIST_RELATED_ENTITIES": {
+            "default": [
+              "Malware",
+              "Threat Actor",
+              "MitreAttackIdentifier"
+            ],
+            "description": "Comma-separated related entity types to import. Available: Malware, Threat Actor, MitreAttackIdentifier. Hash and URL, accepted by the `recorded-future` connector, are ignored.",
+            "items": {
+              "description": "Recorded Future entity types imported from the `Links` column.",
+              "enum": [
+                "Malware",
+                "Threat Actor",
+                "MitreAttackIdentifier",
+                "Hash",
+                "URL"
+              ],
+              "title": "RelatedEntityType",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "OPENCTI_URL",
+          "OPENCTI_TOKEN",
+          "RECORDED_FUTURE_RISK_LISTS_TOKEN"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
       "title": "Zvelo",
       "slug": "zvelo",
       "description": "The Zvelo connector ingests indicators of compromise (IOCs) from Zvelo Cyber Threat Intelligence Feeds.The connector supports the ingestion of the two following data collections:\n- Zvelo PhishBlocklist: Phishing threat intelligence data feed\n- Zvelo Malicious Detailed Detection: Malicious threat intelligence data feed.\n\nThe connector ingests the following entities:\n- Indicators: Malicious Indicators are ingested as Indicators\n- Observables: Some related information linked to the malicious IOC are ingested as observables and linked to the Indicator. Example: IP addresses associated with the malicious indicator (ip_info)\n- Malware: When defined, malware families associated to the Indicator are ingested as Malware and associated to the Indicator\n\nAPI documentation: https://docs.zvelo.io.",
