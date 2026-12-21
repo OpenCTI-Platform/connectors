@@ -4,6 +4,7 @@ import requests
 from pycti import OpenCTIConnectorHelper
 
 from .constants import SUPPORTED_PLAYBOOK_ALERT_CATEGORIES
+from .rf_client import RFSession
 
 
 class RecordedFutureApiError(Exception):
@@ -77,6 +78,7 @@ class RecordedFutureApiClient:
         priority_alerts_only: bool = False,
     ):
         self.x_rf_token = x_rf_token
+        self.session = RFSession({})
         self.base_url = base_url
         self.priorited_rules: list[PrioritiedRule] = []
         self.unfound_rf_rules_in_vocabularies: list[PrioritiedRule] = []
@@ -179,7 +181,7 @@ class RecordedFutureApiClient:
                 else ""
             )
 
-            response = requests.get(
+            response = self.session.get(
                 self.base_url + "v3/alerts",
                 headers={
                     "X-RFToken": self.x_rf_token,
@@ -281,7 +283,7 @@ class RecordedFutureApiClient:
                 ("updated", "modified"),
             ]:
                 while int(from_api) < int(alert_count):
-                    response = requests.post(
+                    response = self.session.post(
                         str(self.base_url + "playbook-alert/search"),
                         headers={
                             "X-RFToken": self.x_rf_token,
@@ -369,7 +371,7 @@ class RecordedFutureApiClient:
 
             # for vulnerability, the endpoint doesn't correspond to alert category
             if playbook_alert_summary.category == "cyber_vulnerability":
-                response = requests.post(
+                response = self.session.post(
                     str(
                         self.base_url
                         + "playbook-alert/"
@@ -384,7 +386,7 @@ class RecordedFutureApiClient:
                     json={"panels": ["status", "summary", "log"]},
                 )
             else:
-                response = requests.post(
+                response = self.session.post(
                     str(
                         self.base_url
                         + "playbook-alert/"
@@ -428,7 +430,7 @@ class RecordedFutureApiClient:
 
     def get_image_alert(self, image_id):
         try:
-            response = requests.get(
+            response = self.session.get(
                 str(self.base_url + "v3/alerts/image"),
                 headers={
                     "X-RFToken": self.x_rf_token,
@@ -525,7 +527,7 @@ class RecordedFutureApiClient:
             from_api = 0
             self.alert_count = 1
             while from_api < self.alert_count:
-                response = requests.get(
+                response = self.session.get(
                     str(self.base_url + "v2/alert/rule"),
                     headers={
                         "X-RFToken": self.x_rf_token,
@@ -553,18 +555,22 @@ class RecordedFutureApiClient:
                             self.extract_priority_rules(each_rule)
                         elif not self.priority_alerts_only:
                             self.extract_priority_rules(each_rule)
-                    self.priorited_rules.append(
-                        PrioritiedRule(
-                            "Fake-Id-Playbook-Alert",
-                            "Domain Abuse",
-                            "TYPOSQUATTING DETECTION",
-                        )
-                    )
                 else:
                     # If data does not contain mandatory counts field, log the error
                     self.helper.connector_logger.error(
                         "Response does not contain mandatory <counts> field"
                     )
+                    break
+            # Placeholder rule carrying the "TYPOSQUATTING DETECTION" intelligence
+            # goal, so that its incident type vocabulary exists. Appended once,
+            # after pagination, rather than once per page of rules.
+            self.priorited_rules.append(
+                PrioritiedRule(
+                    "Fake-Id-Playbook-Alert",
+                    "Domain Abuse",
+                    "TYPOSQUATTING DETECTION",
+                )
+            )
         except requests.exceptions.RequestException as e:
             self.helper.connector_logger.error(
                 "Exception occured when trying to reach RecordedFuture's API : ",

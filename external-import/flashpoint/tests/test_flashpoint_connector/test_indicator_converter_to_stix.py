@@ -1,5 +1,6 @@
 from unittest.mock import Mock
 
+import pytest
 from connectors_sdk.models import (
     URL,
     AttackPattern,
@@ -562,6 +563,46 @@ def test_convert_indicator_to_stix_should_add_malware_description_from_html():
     malware_objects = [obj for obj in octi_objects if isinstance(obj, Malware)]
     assert len(malware_objects) == 1
     assert malware_objects[0].description == "A backdoor trojan used by APT groups."
+
+
+@pytest.mark.parametrize("placeholder", ["N/A", "n/a", " N/A ", "<p>N/A</p>"])
+def test_convert_indicator_to_stix_should_ignore_placeholder_malware_description(
+    placeholder,
+):
+    """The "N/A" placeholder must not become the description of the Malware."""
+    converter = _build_converter()
+    indicator = {
+        "id": "ind-mw-desc-na",
+        "type": "file",
+        "value": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "created_at": "2026-03-06T12:00:00Z",
+        "modified_at": "2026-03-06T12:00:00Z",
+        "malware_description": placeholder,
+        "sightings": [
+            {
+                "id": "sight-desc-na",
+                "source": "flashpoint_extraction",
+                "sighted_at": "2026-03-06T11:00:00Z",
+                "tags": ["malware:cobaltstrike"],
+            }
+        ],
+    }
+
+    octi_objects = converter.convert_indicator_to_stix(indicator)
+
+    malware_objects = [obj for obj in octi_objects if isinstance(obj, Malware)]
+    assert len(malware_objects) == 1
+    assert malware_objects[0].description is None
+
+
+def test_resolve_malware_description_keeps_real_text_containing_na():
+    """Only the whole placeholder is dropped, not a description mentioning it."""
+    assert (
+        IndicatorConverterToStix._resolve_malware_description(
+            {"malware_description": "Loader, N/A for macOS."}
+        )
+        == "Loader, N/A for macOS."
+    )
 
 
 def test_convert_indicator_to_stix_should_add_ignite_url_as_external_reference():
@@ -1189,6 +1230,23 @@ def test_collect_sighting_tags_from_both_sources():
     assert set(tags) == {"a", "b", "c"}
 
 
+def test_collect_sighting_tags_should_skip_null_and_non_string_tags():
+    tags = IndicatorConverterToStix._collect_sighting_tags(
+        {
+            "sightings": [{"tags": None}, {"tags": ["a", None, 42]}, {}],
+            "latest_sighting": {"tags": [{"name": "b"}, "c"]},
+        }
+    )
+    assert tags == ["a", "c"]
+
+
+def test_collect_sighting_tags_should_accept_null_sightings():
+    tags = IndicatorConverterToStix._collect_sighting_tags(
+        {"sightings": None, "latest_sighting": None}
+    )
+    assert tags == []
+
+
 def test_extract_entities_from_tags_empty_names_ignored():
     actors, malware = IndicatorConverterToStix._extract_entities_from_tags(
         {
@@ -1207,6 +1265,81 @@ def test_extract_entities_from_tags_empty_names_ignored():
     )
     assert len(actors) == 0
     assert len(malware) == 0
+
+
+def test_convert_indicator_to_stix_should_not_send_entity_tags_as_labels():
+    """Issue #8160: malware: and actor: tags become entities, not labels."""
+    converter = _build_converter()
+    indicator = _build_mitre_indicator(
+        tags=["malware:berbew", "actor:apt27", "type:trojan", "source:feed"]
+    )
+
+    octi_objects = converter.convert_indicator_to_stix(indicator)
+
+    indicators = [obj for obj in octi_objects if isinstance(obj, Indicator)]
+    observables = [obj for obj in octi_objects if isinstance(obj, IPV4Address)]
+    assert len(indicators) == 1
+    assert len(observables) == 1
+    assert indicators[0].labels == ["type:trojan"]
+    assert observables[0].labels == ["type:trojan"]
+    # The entities and their indicates relationships are still created.
+    assert [obj.name for obj in octi_objects if isinstance(obj, Malware)] == ["berbew"]
+    assert [obj.name for obj in octi_objects if isinstance(obj, IntrusionSet)] == [
+        "apt27"
+    ]
+    targets = {
+        type(rel.target)
+        for rel in _relationships(octi_objects, RelationshipType.INDICATES)
+    }
+    assert {Malware, IntrusionSet} <= targets
+
+
+def test_convert_indicator_to_stix_should_only_send_type_tags_as_labels():
+    """Issue #8655: sample parameters and unknown prefixes are not labels."""
+    converter = _build_converter()
+    indicator = _build_mitre_indicator(
+        tags=[
+            "port:4444",
+            "mutex:abc",
+            "aes_key:00ff",
+            "unknown_prefix:value",
+            "malware:",
+            "actor: ",
+            "type:",
+            "type: ",
+            "type:backdoor",
+            " type: backdoor ",
+            "type:RAT",
+        ]
+    )
+
+    octi_objects = converter.convert_indicator_to_stix(indicator)
+
+    octi_indicator = next(obj for obj in octi_objects if isinstance(obj, Indicator))
+    observable = next(obj for obj in octi_objects if isinstance(obj, IPV4Address))
+    assert sorted(octi_indicator.labels) == ["type:RAT", "type:backdoor"]
+    assert sorted(observable.labels) == ["type:RAT", "type:backdoor"]
+    # Empty entity tags create no entity.
+    assert not any(isinstance(obj, (Malware, IntrusionSet)) for obj in octi_objects)
+
+
+def test_convert_extracted_config_should_not_send_malware_tags_as_labels():
+    """Issue #8160: config observables keep type: labels, not malware: ones."""
+    converter = _build_converter(import_extracted_config_domains_urls=True)
+    indicator = _build_extracted_config(
+        '{"Hosts": "example.com", "ip": ["162.216.243.56"]}',
+        tags=["malware:strrat", "type:trojan"],
+    )
+
+    octi_objects = converter.convert_indicator_to_stix(indicator)
+
+    observables = [
+        obj for obj in octi_objects if isinstance(obj, (DomainName, IPV4Address))
+    ]
+    assert len(observables) == 2
+    assert all(observable.labels == ["type:trojan"] for observable in observables)
+    assert [obj.name for obj in octi_objects if isinstance(obj, Malware)] == ["strrat"]
+    assert len(_relationships(octi_objects, RelationshipType.COMMUNICATES_WITH)) == 2
 
 
 def test_build_external_references_with_href_and_id():

@@ -53,7 +53,7 @@ class InternalExportConnector:
 
         Args:
             data: Payload of the export request as documented in
-                https://docs.opencti.io/latest/development/connectors/.
+                https://filigran.io/docs/develop/build/connector/.
         """
         raise NotImplementedError
 

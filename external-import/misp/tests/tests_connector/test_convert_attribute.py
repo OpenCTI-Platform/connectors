@@ -212,3 +212,74 @@ def test_invalid_values_fall_back_to_ipv6(attribute_converter, value):
 
     assert isinstance(result, stix2.IPv6Address)
     assert result.value == value
+
+
+def _make_attribute_with_galaxies(galaxies):
+    """Build an `ExtendedAttributeItem` carrying MISP galaxies."""
+    return ExtendedAttributeItem.model_validate(
+        {
+            "type": "ip-dst",
+            "category": "Network activity",
+            "value": "1.2.3.4",
+            "to_ids": True,
+            "timestamp": "1700000000",
+            "comment": "test",
+            "Galaxy": galaxies,
+        }
+    )
+
+
+_REGION_GALAXY = {
+    "name": "Regions UN M49",
+    "type": "region",
+    "namespace": "misp",
+    "GalaxyCluster": [{"value": "150 - Europe"}],
+}
+_COUNTRY_GALAXY = {
+    "name": "Country",
+    "type": "country",
+    "namespace": "misp",
+    "GalaxyCluster": [{"description": "France", "meta": {"ISO": "FR"}}],
+}
+
+
+def _related_to_targets(stix_objects, observable_id):
+    return {
+        o.target_ref
+        for o in stix_objects
+        if isinstance(o, stix2.Relationship)
+        and o.relationship_type == "related-to"
+        and o.source_ref == observable_id
+    }
+
+
+def test_region_location_does_not_raise():
+    # GIVEN an attribute tagged with a region galaxy: the Location has no
+    # `country` property (previously crashed with KeyError: 'country')
+    attribute = _make_attribute_with_galaxies([_REGION_GALAXY])
+
+    # WHEN processing the attribute
+    stix_objects = _process(attribute)
+
+    # THEN processing succeeds and the region Location is emitted
+    regions = [o for o in stix_objects if isinstance(o, stix2.Location)]
+    assert [r.region for r in regions] == ["Europe"]
+
+
+def test_only_country_locations_are_linked_to_observables():
+    # GIVEN an attribute tagged with both a country and a region galaxy
+    attribute = _make_attribute_with_galaxies([_COUNTRY_GALAXY, _REGION_GALAXY])
+
+    # WHEN processing the attribute
+    stix_objects = _process(attribute)
+
+    # THEN the observable is linked to the country only (current behaviour)
+    observable = next(o for o in stix_objects if isinstance(o, stix2.IPv4Address))
+    locations = {
+        o.get("country") or o.get("region"): o.id
+        for o in stix_objects
+        if isinstance(o, stix2.Location)
+    }
+    targets = _related_to_targets(stix_objects, observable.id)
+    assert locations["FR"] in targets
+    assert locations["Europe"] not in targets

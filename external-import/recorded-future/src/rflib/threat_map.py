@@ -3,16 +3,16 @@ from datetime import datetime, timezone
 from urllib import parse
 
 from .constants import THREAT_MAP_TYPE_MAPPER
-from .rf_to_stix2 import IntrusionSet
+from .rf_to_stix2 import ConversionError, IntrusionSet
 
 
 class ThreatMap(threading.Thread):
-    def __init__(self, helper, rfapi, tlp, risk_list_threshold):
+    def __init__(self, helper, rfapi, tlp, links_sources=None):
         threading.Thread.__init__(self)
         self.helper = helper
         self.rfapi = rfapi
         self.tlp = tlp
-        self.risk_list_threshold = risk_list_threshold
+        self.links_sources = links_sources
 
     def run(self):
         try:
@@ -63,7 +63,7 @@ class ThreatMap(threading.Thread):
 
                 # Getting all entities (TA or Malware) with their links
                 entities_mapped_with_links = self.rfapi.get_entities_links(
-                    entities_mapped_ids
+                    entities_mapped_ids, self.links_sources
                 )
 
                 if entities_mapped_with_links is not None:
@@ -91,12 +91,29 @@ class ThreatMap(threading.Thread):
                                     _name, _type, **entity_kwargs
                                 )
 
-                                # Map data with related entities
-                                entity_to_stix2.map_data(entity_with_links, self.tlp)
+                                try:
+                                    # Map data with related entities
+                                    entity_to_stix2.map_data(
+                                        entity_with_links, self.tlp
+                                    )
 
-                                # Create bundle
-                                entity_to_stix2.build_bundle(entity_to_stix2)
-                                bundle = entity_to_stix2.to_stix_bundle()
+                                    # Create bundle
+                                    entity_to_stix2.build_bundle(entity_to_stix2)
+                                    bundle = entity_to_stix2.to_stix_bundle()
+                                except ConversionError as err:
+                                    # Skip this entity only, so one unsupported
+                                    # related entity does not abort the whole run
+                                    total_mapped_entities -= 1
+                                    self.helper.connector_logger.warning(
+                                        "[THREAT MAPS] Skipping entity that could not be converted",
+                                        meta={
+                                            "entity": _name,
+                                            "type": _type,
+                                            "threat_map": threat_map["type"],
+                                            "error": str(err),
+                                        },
+                                    )
+                                    continue
 
                                 self.helper.connector_logger.info(
                                     "[THREAT MAPS] Sending Bundle to server with "

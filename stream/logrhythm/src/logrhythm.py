@@ -8,13 +8,12 @@ import logging
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 from queue import Queue
 
 import requests
-import yaml
 from prometheus_client import Counter, Gauge, start_http_server
-from pycti import OpenCTIConnectorHelper, get_config_variable
+from pycti import OpenCTIConnectorHelper
+from settings import ConnectorSettings
 
 
 class LogrhythmList:
@@ -329,17 +328,6 @@ def fix_loggers() -> None:
     ).setLevel(logging.CRITICAL)
 
 
-def load_config_file() -> dict:
-    config_file = Path(__file__).parent / "config.yml.sample"
-
-    if not config_file.is_file():
-        return {}
-
-    config_content = config_file.read_text()
-    config = yaml.safe_load(config_content)
-    return config
-
-
 def check_helper(helper: OpenCTIConnectorHelper) -> None:
     if (
         helper.connect_live_stream_id is None
@@ -354,49 +342,27 @@ if __name__ == "__main__":
     fix_loggers()
 
     # load and check config
-    config = load_config_file()
+    config = ConnectorSettings()
     # create opencti helper
-    helper = OpenCTIConnectorHelper(config)
+    helper = OpenCTIConnectorHelper(config=config.to_helper_config())
     helper.log_info("connector helper initialized")
     check_helper(helper)
 
     # read config
-    ignore_types = get_config_variable(
-        "LOGRHYTHM_IGNORE_TYPES", ["logrhythm", "ignore_types"], config
-    ).split(",")
-    logrhythm_url = get_config_variable("LOGRHYTHM_URL", ["logrhythm", "url"], config)
-    logrhythm_token = get_config_variable(
-        "LOGRHYTHM_TOKEN", ["logrhythm", "token"], config
-    )
-    logrhythm_entity = get_config_variable(
-        "LOGRHYTHM_entity", ["logrhythm", "entity"], config
-    )
-    logrhythm_ssl_verify = get_config_variable(
-        "LOGRHYTHM_SSL_VERIFY", ["logrhythm", "ssl_verify"], config, False, True
-    )
-    logrhythm_list_name = get_config_variable(
-        "LOGRHYTHM_LIST_NAME", ["logrhythm", "list_name"], config
-    )
+    ignore_types = config.logrhythm.ignore_types
+    logrhythm_url = config.logrhythm.url
+    logrhythm_token = config.logrhythm.token.get_secret_value()
+    logrhythm_entity = config.logrhythm.entity
+    logrhythm_ssl_verify = config.logrhythm.ssl_verify
+    logrhythm_list_name = config.logrhythm.list_name
 
     # additional connector conf
-    consumer_count: int = get_config_variable(
-        "CONNECTOR_CONSUMER_COUNT",
-        ["connector", "consumer_count"],
-        config,
-        isNumber=True,
-        default=10,
-    )
+    consumer_count: int = config.connector.consumer_count
 
     # metrics conf
-    enable_prom_metrics: bool = get_config_variable(
-        "METRICS_ENABLE", ["metrics", "enable"], config, default=False
-    )
-    metrics_port: int = get_config_variable(
-        "METRICS_PORT", ["metrics", "port"], config, isNumber=True, default=9113
-    )
-    metrics_addr: str = get_config_variable(
-        "METRICS_ADDR", ["metrics", "addr"], config, default="0.0.0.0"
-    )
+    enable_prom_metrics: bool = config.metrics.enable
+    metrics_port: int = config.metrics.port
+    metrics_addr: str = config.metrics.addr
 
     # create lr_list instance
     lr_list = LogrhythmList(

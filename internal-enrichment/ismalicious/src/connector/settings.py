@@ -41,7 +41,18 @@ class IsMaliciousConfig(BaseConfigModel):
         default="https://api.ismalicious.com",
     )
     api_key: SecretStr = Field(
-        description="The isMalicious API key.",
+        description=(
+            "The X-API-KEY value shown under API credentials on your isMalicious "
+            "account page (Base64 of apiKey:apiSecret). Or the API key alone, "
+            "with its secret in ISMALICIOUS_API_SECRET."
+        ),
+    )
+    api_secret: SecretStr | None = Field(
+        description=(
+            "The isMalicious API secret. Only when ISMALICIOUS_API_KEY holds the "
+            "API key alone; leave unset when it holds the X-API-KEY value."
+        ),
+        default=None,
     )
     max_tlp: str | None = DeprecatedField(
         deprecated="Use 'CONNECTOR_MAX_TLP' in the 'connector' section instead.",

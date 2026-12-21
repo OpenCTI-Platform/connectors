@@ -28,7 +28,7 @@ class SentinelOneIntelConnector:
         try:
             data = json.loads(msg.data)["data"]
         except Exception as e:
-            raise ValueError(f"Cannot process the message: {e}")
+            raise ValueError(f"Cannot process the message: {e}") from e
 
         # Handle the Creation or Update of an Indicator with a stix pattern.
         # An update carries the full indicator, so it is pushed again to

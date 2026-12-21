@@ -57,10 +57,6 @@ PAP_RED = stix2.MarkingDefinition(
 )
 
 
-class ConverterError(Exception):
-    """Custom exception for conversion errors."""
-
-
 class ConverterConfigError(Exception):
     """Custom exception for converter config errors."""
 

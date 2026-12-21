@@ -1,13 +1,12 @@
 FROM python:3.12-alpine
 
-ENV CONNECTOR_TYPE=STREAM
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 
 COPY src /opt/opencti-connector-metras-stream
 
 RUN apk --no-cache upgrade && \
-    apk --no-cache add libmagic libffi libxml2 libxslt && \
+    apk --no-cache add libffi && \
     apk --no-cache add --virtual .build-deps git build-base libffi-dev libxml2-dev libxslt-dev && \
     cd /opt/opencti-connector-metras-stream && \
     pip3 install --no-cache-dir -r requirements.txt && \

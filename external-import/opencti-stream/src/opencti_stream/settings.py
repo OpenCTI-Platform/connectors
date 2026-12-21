@@ -2,8 +2,9 @@ from datetime import timedelta
 
 from connectors_sdk import (
     BaseConfigModel,
-    BaseConnectorSettings,
     BaseExternalImportConnectorConfig,
+    BaseExternalImportConnectorSettings,
+    ListFromString,
 )
 from pydantic import Field, HttpUrl, SecretStr
 
@@ -25,6 +26,10 @@ class ExternalImportConnectorConfig(BaseExternalImportConnectorConfig):
     name: str = Field(
         description="The name of the connector.",
         default="OpenCTI Stream",
+    )
+    scope: ListFromString = Field(
+        description="The scope of the connector.",
+        default=["opencti-stream"],
     )
     duration_period: timedelta = Field(
         description=(
@@ -87,9 +92,19 @@ class OpenCTIStreamSettings(BaseConfigModel):
         ),
         default=None,
     )
+    include_files: bool = Field(
+        description=(
+            "Whether to embed the content of the files attached to each object "
+            "(base64-encoded) in the forwarded bundle, so that the target instance "
+            "also receives the files. Files are downloaded from the OpenCTI the "
+            "stream is read from. Disabled by default because it increases the "
+            "size of every bundle carrying files."
+        ),
+        default=False,
+    )
 
 
-class ConnectorSettings(BaseConnectorSettings):
+class ConnectorSettings(BaseExternalImportConnectorSettings):
     """Top-level settings for the OpenCTI Stream connector."""
 
     connector: ExternalImportConnectorConfig = Field(

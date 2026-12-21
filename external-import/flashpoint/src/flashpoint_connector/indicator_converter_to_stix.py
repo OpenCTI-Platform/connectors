@@ -40,6 +40,9 @@ from flashpoint_connector.extracted_config import (
 from flashpoint_connector.utils import is_domain
 from pycti import OpenCTIConnectorHelper
 
+# Placeholders Flashpoint uses instead of a real malware description.
+MISSING_DESCRIPTION_VALUES = frozenset({"N/A", "NA", "NONE", "NULL"})
+
 
 class IndicatorConverterToStix:
     """Convert Flashpoint indicators into STIX/OpenCTI objects.
@@ -614,17 +617,21 @@ class IndicatorConverterToStix:
 
     @staticmethod
     def _collect_sighting_tags(indicator: dict) -> list[str]:
-        """Collect all tags from sightings and latest_sighting."""
-        all_tags: list[str] = []
+        """Collect all tags from sightings and latest_sighting.
 
-        for sighting in indicator.get("sightings", []):
-            all_tags.extend(sighting.get("tags", []))
-
+        Null tag lists and tags that are not strings are skipped.
+        """
+        sightings = list(indicator.get("sightings") or [])
         latest_sighting = indicator.get("latest_sighting")
         if latest_sighting:
-            all_tags.extend(latest_sighting.get("tags", []))
+            sightings.append(latest_sighting)
 
-        return all_tags
+        return [
+            tag
+            for sighting in sightings
+            for tag in (sighting.get("tags") or [])
+            if isinstance(tag, str)
+        ]
 
     @staticmethod
     def _extract_entities_from_tags(indicator: dict) -> tuple[list[str], list[str]]:
@@ -649,12 +656,41 @@ class IndicatorConverterToStix:
         return actor_names, malware_names
 
     @classmethod
+    def _collect_label_tags(cls, indicator: dict) -> list[str]:
+        """Collect the sighting tags sent as labels (the `type:` ones only).
+
+        The other tags are mostly parameters extracted from one sample
+        (`port:`, `mutex:`, `aes_key:`, `certificate:`, ...), which would
+        create an unbounded number of labels. The whitespace around the tag
+        and its value is removed, so that `type: trojan` and `type:trojan`
+        give the same label.
+        """
+        labels: list[str] = []
+        for tag in cls._collect_sighting_tags(indicator):
+            stripped_tag = tag.strip()
+            if not stripped_tag.startswith("type:"):
+                continue
+            value = stripped_tag[len("type:") :].strip()
+            if value:
+                labels.append(f"type:{value}")
+        return labels
+
+    @classmethod
     def _resolve_malware_description(cls, indicator: dict) -> str | None:
-        """Return the malware description without HTML, if any."""
+        """Return the malware description without HTML, if any.
+
+        Flashpoint sends the literal placeholder "N/A" when it has no
+        description. It is treated as no description, so that it never
+        overwrites the description of a Malware that already exists in the
+        platform (the Malware id only depends on its name).
+        """
         raw_description = indicator.get("malware_description")
-        if raw_description and raw_description.strip():
-            return cls._strip_html(raw_description) or None
-        return None
+        if not raw_description or not raw_description.strip():
+            return None
+        description = cls._strip_html(raw_description)
+        if not description or description.upper() in MISSING_DESCRIPTION_VALUES:
+            return None
+        return description
 
     def _build_tag_entities(
         self, indicator: dict
@@ -970,11 +1006,7 @@ class IndicatorConverterToStix:
             for name in sorted(malware_names)
         ]
 
-        base_labels = {
-            tag
-            for tag in self._collect_sighting_tags(indicator)
-            if tag.startswith(("malware:", "type:"))
-        }
+        base_labels = set(self._collect_label_tags(indicator))
         observables = [
             self._create_network_observable(
                 endpoint.kind,
@@ -1073,7 +1105,7 @@ class IndicatorConverterToStix:
         )
 
         description = indicator.get("description") or ""
-        labels = self._normalize_labels(self._collect_sighting_tags(indicator))
+        labels = self._normalize_labels(self._collect_label_tags(indicator))
         score = self._resolve_score(indicator)
 
         octi_indicator = Indicator(

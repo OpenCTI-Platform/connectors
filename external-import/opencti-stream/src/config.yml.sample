@@ -3,7 +3,6 @@ opencti:
   token: 'ChangeMe'
 
 connector:
-  type: 'EXTERNAL_IMPORT'
   id: 'ChangeMe'
   name: 'OpenCTI Stream' # optional (default: 'OpenCTI Stream')
   scope: 'opencti-stream' # required
@@ -36,3 +35,4 @@ connector:
 
 # stream:
 #   default_applicant_id: null # optional (default: null)
+#   include_files: false # optional (default: false), embed file contents in bundles
