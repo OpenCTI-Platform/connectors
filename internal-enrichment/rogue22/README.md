@@ -21,6 +21,9 @@ honeypot sensors and real servers. This connector enriches the IPv4 and IPv6 add
 knows about them. Where a plain blocklist only says "listed", Rogue22 tells an analyst how sure it is, how much it
 saw, from where, since when, and whether the public lists agree.
 
+> **Licence of the service:** Rogue22 is a commercial service, **free for now**: a free API key currently includes
+> 1,000 lookups a day. The connector itself is open source (Apache 2.0).
+
 ## Installation
 
 ### Requirements

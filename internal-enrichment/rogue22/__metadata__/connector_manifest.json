@@ -1,7 +1,7 @@
 {
   "title": "Rogue22",
   "slug": "rogue22",
-  "description": "Rogue22 publishes live lists of the addresses attacking SSH, built from its own sensors and servers. This connector looks up IPv4 and IPv6 addresses in OpenCTI and adds what Rogue22 knows: a confidence score and the ssh-bruteforce label on the address, an indicator based on it, a sighting by Rogue22 (attempt count, first and last seen), the network operator (autonomous system), the country, the MITRE ATT&CK technique T1110 (Brute Force) and a note with the evidence (attempts, independent sensors, public blocklists that also list it, regions). Everything it creates is marked TLP:AMBER+STRICT. Requires a Rogue22 API key (https://rogue22.com).",
+  "description": "Rogue22 publishes live lists of the addresses attacking SSH, built from its own sensors and servers. This connector looks up IPv4 and IPv6 addresses in OpenCTI and adds what Rogue22 knows: a confidence score and the ssh-bruteforce label on the address, an indicator based on it, a sighting by Rogue22 (attempt count, first and last seen), the network operator (autonomous system), the country, the MITRE ATT&CK technique T1110 (Brute Force) and a note with the evidence (attempts, independent sensors, public blocklists that also list it, regions). Everything it creates is marked TLP:AMBER+STRICT. Requires a Rogue22 API key (https://rogue22.com). Rogue22 is a commercial service that is free for now: a free API key currently includes 1,000 lookups a day.",
   "short_description": "Adds Rogue22's live SSH attacker intelligence to IP addresses: confidence score, indicator, sighting, network, country, MITRE T1110 and a note.",
   "logo": "internal-enrichment/rogue22/__metadata__/logo.png",
   "use_cases": [
