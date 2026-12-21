@@ -109,9 +109,12 @@ class IndicatorsProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
             author=self.author,
             markings=markings,
         )
+        # Leave the description unset when the feed has none, so nothing already
+        # imported for the address can be overwritten with an empty value.
+        optional = {"description": item.description} if item.description else {}
         indicator = Indicator(
             name=f"SSH attacker {item.ip}",
-            description=item.description,
+            **optional,
             pattern=f"[ipv{item.version}-addr:value = '{item.ip}']",
             pattern_type="stix",
             main_observable_type="IPv6-Addr" if item.version == 6 else "IPv4-Addr",

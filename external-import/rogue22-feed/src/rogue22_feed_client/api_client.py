@@ -11,6 +11,7 @@ from typing import Any
 
 import requests
 from connectors_sdk import ApiClientError, BaseClientApi
+from pydantic import ValidationError
 from rogue22_feed_client.models import FeedIndicator
 
 
@@ -62,7 +63,8 @@ class Rogue22FeedClient(BaseClientApi):
         Raises:
             ApiForbiddenError: If the key does not have realtime data (HTTP 403).
             ApiRateLimitError: If the daily limit of the key is reached (HTTP 429).
-            ApiClientError: If the request fails for another reason.
+            ApiClientError: If the request fails for another reason, or the
+                response is not a STIX bundle.
         """
         bundle = self._get(
             "/feed/daily.stix.json",
@@ -73,6 +75,22 @@ class Rogue22FeedClient(BaseClientApi):
                 "ttl": ttl_hours,
             },
         )
-        objects = bundle.get("objects", []) if isinstance(bundle, dict) else []
-        found = (FeedIndicator.from_stix(obj) for obj in objects)
-        return [indicator for indicator in found if indicator is not None]
+        if (
+            not isinstance(bundle, dict)
+            or bundle.get("type") != "bundle"
+            or not isinstance(bundle.get("objects"), list)
+        ):
+            # An HTML error page or a JSON error object must not look like a
+            # successful, empty import (the SDK would advance `last_run`).
+            raise ApiClientError("Unexpected response: not a STIX bundle")
+        indicators = []
+        for obj in bundle["objects"]:
+            try:
+                indicator = FeedIndicator.from_stix(obj)
+            except (ValueError, TypeError, ValidationError):
+                # One malformed entry must not stop the others from being imported.
+                self.logger.warning("Skipping a malformed indicator in the feed")
+                continue
+            if indicator is not None:
+                indicators.append(indicator)
+        return indicators

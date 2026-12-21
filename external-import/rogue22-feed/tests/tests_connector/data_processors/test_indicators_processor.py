@@ -149,3 +149,13 @@ def test_transform_should_skip_an_address_that_fails(processor):
     [page] = list(processor.transform(items))
     values = {o.value for o in page if isinstance(o, IPV4Address)}
     assert "1.1.1.1" in values and "2.2.2.2" in values
+
+
+def test_transform_should_leave_the_description_unset_when_the_feed_has_none(processor):
+    """Test that a missing description is not sent as an empty value."""
+    no_description = item("5.5.5.5")
+    no_description.description = None
+    [page] = list(processor.transform([no_description]))
+    [indicator] = [o for o in page if isinstance(o, Indicator)]
+    assert indicator.description is None
+    assert '"description"' not in indicator.to_stix2_object().serialize()

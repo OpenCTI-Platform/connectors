@@ -3,7 +3,7 @@
 from unittest.mock import MagicMock, patch
 
 import pytest
-from connectors_sdk import ApiForbiddenError
+from connectors_sdk import ApiClientError, ApiForbiddenError
 from rogue22_feed_client import FeedIndicator, Rogue22FeedClient
 
 
@@ -56,10 +56,46 @@ def test_get_indicators_should_keep_only_address_indicators(client):
     assert indicators[1].version == 6
 
 
-def test_get_indicators_should_cope_with_an_unexpected_body(client):
-    """Test that a body that is not a bundle gives an empty list."""
-    with patch.object(client, "_get", return_value="oops"):
+@pytest.mark.parametrize(
+    "body",
+    [
+        "oops",
+        None,
+        {"error": "nope"},
+        {"type": "bundle"},
+        {"type": "bundle", "objects": "x"},
+    ],
+)
+def test_get_indicators_should_reject_a_response_that_is_not_a_bundle(client, body):
+    """Test that an error page or a JSON error object is a failure, not an empty import."""
+    with patch.object(client, "_get", return_value=body):
+        with pytest.raises(ApiClientError):
+            client.get_indicators(1, 3, 3, 48)
+
+
+def test_get_indicators_should_accept_an_empty_bundle(client):
+    """Test that a valid bundle with no indicator is a successful, empty result."""
+    with patch.object(client, "_get", return_value={"type": "bundle", "objects": []}):
         assert client.get_indicators(1, 3, 3, 48) == []
+
+
+def test_get_indicators_should_skip_a_malformed_indicator_and_keep_the_rest(client):
+    """Test that one bad entry does not stop its neighbours from being imported."""
+    bundle = {
+        "type": "bundle",
+        "objects": [
+            {"type": "indicator", "pattern": "[ipv4-addr:value = '1.1.1.1']"},
+            {
+                "type": "indicator",
+                "pattern": "[ipv4-addr:value = '2.2.2.2']",
+                "x_rogue22_attempts": "unknown",
+            },
+            {"type": "indicator", "pattern": "[ipv4-addr:value = '3.3.3.3']"},
+        ],
+    }
+    with patch.object(client, "_get", return_value=bundle):
+        indicators = client.get_indicators(1, 3, 3, 48)
+    assert [i.ip for i in indicators] == ["1.1.1.1", "3.3.3.3"]
 
 
 def test_get_indicators_should_raise_api_errors(client):
