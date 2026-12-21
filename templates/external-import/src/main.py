@@ -20,7 +20,9 @@ Steps performed below:
        calls `collect()` then `transform()`, sends the resulting STIX
        bundle to OpenCTI, persists the updated state, then waits
        `duration_period` before running again. You never write this loop
-       yourself -- only the processors' `collect`/`transform`.
+       yourself -- only the processors' `collect`/`transform`. The connector
+       class (`connector/connector.py`) reports the errors of each run to
+       OpenCTI with `report_connector_errors`.
 
 Notes:
     Any exception raised during startup or a run is caught here so it can
@@ -36,10 +38,9 @@ TODO:
 
 import traceback
 
-from connector import ConnectorSettings, ConnectorState
+from connector import ConnectorSettings, ConnectorState, TemplateConnector
 from connector.data_processors import ReportsProcessor, VulnerabilitiesProcessor
 from connectors_sdk import BaseDataProcessor
-from connectors_sdk import ExternalImportConnector as TemplateConnector
 
 if __name__ == "__main__":
     try:
