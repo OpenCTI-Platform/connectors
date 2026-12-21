@@ -1,0 +1,14 @@
+{
+  "extraKnownMarketplaces": {
+    "filigran": {
+      "source": {
+        "source": "github",
+        "repo": "XTM-Flow/filigran-flow"
+      },
+      "autoUpdate": true
+    }
+  },
+  "enabledPlugins": {
+    "flow@filigran": true
+  }
+}

@@ -22,6 +22,17 @@ PR TITLE FORMAT (enforced by CI):
 *
 *
 
+### Specification
+
+<!-- The approved RFC this pull request implements, the slice of its delivery plan it delivers and the
+     acceptance criteria it covers - a bug fix too: its RFC has no PRD. Then its public ticket: Closes for the
+     last slice, Refs for another. Never copy the RFC's content here. Checked by FEP-0001's checker. -->
+
+Implements: RFC-OCTI-NNNN MS-001 (AC-001, AC-002)
+Closes #123
+
+- Feature flag: `<key>` (default off) — or — none
+
 ### Checklist
 
 <!--
@@ -34,6 +45,9 @@ By doing this, you are actively helping us to improve the quality of the entire 
 - [ ] I have signed my commits using GPG key.
 - [ ] I tested the code for its functionality using different use cases
 - [ ] I added/update the relevant documentation (either on github or on notion)
+- [ ] Tests cover the acceptance criteria (or the bug reproduction) listed in Specification
+- [ ] The code agrees with its RFC, or the RFC is amended first
+- [ ] Nothing confidential from the specification is copied into this public pull request
 - [ ] Where necessary I refactored code to improve the overall quality
 
 <!-- For completed items, change [ ] to [x]. -->
