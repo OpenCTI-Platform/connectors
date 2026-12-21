@@ -1,0 +1,27 @@
+{
+  "title": "IP2Location.io",
+  "slug": "ip2location",
+  "description": "Enrich IPv4 and IPv6 observables with the IP2Location.io IP geolocation API. Each enrichment links the IP to its country and city (with coordinates) and to its autonomous system. Depending on the plan of the API key, it also links the ISP organization, adds proxy, VPN, Tor, hosting and threat labels, and attaches a note with the region, time zone, usage type, proxy details and fraud score. Private and reserved addresses are skipped without calling the API. A Free plan key is enough for the location and the autonomous system.",
+  "short_description": "Enrich IP addresses with IP2Location.io: country, city, autonomous system, ISP, and proxy, VPN, Tor and hosting flags.",
+  "logo": "internal-enrichment/ip2location/__metadata__/logo.png",
+  "use_cases": [
+    "Infrastructure & Attack Surface Visibility"
+  ],
+  "solution_categories": [
+    "Enrichment & Reputation"
+  ],
+  "license_type": "Commercial",
+  "contact": "support@ip2location.io",
+  "verified": false,
+  "last_verified_date": null,
+  "playbook_supported": true,
+  "max_confidence_level": 50,
+  "support_version": ">=6.8.12",
+  "subscription_link": "https://www.ip2location.io/pricing",
+  "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/ip2location",
+  "manager_supported": true,
+  "error_observability": false,
+  "container_version": "rolling",
+  "container_image": "opencti/connector-ip2location",
+  "container_type": "INTERNAL_ENRICHMENT"
+}

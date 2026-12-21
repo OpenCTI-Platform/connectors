@@ -1,6 +1,8 @@
-pycti==7.261204.1
+pycti==7.261215.0
+pydantic==2.14.4
 countryinfo
 validators
 ipinfo
 pandas
 tabulate # Required for Pandas to Markdown
+connectors-sdk @ git+https://github.com/OpenCTI-Platform/connectors.git@master#subdirectory=connectors-sdk

@@ -1,0 +1,20 @@
+version: '3'
+services:
+  connector-internetdata:
+    image: opencti/connector-internetdata:latest
+    environment:
+      # Generic parameters (connection with OpenCTI)
+      - OPENCTI_URL=http://localhost
+      - OPENCTI_TOKEN=ChangeMe
+      # Common parameters for connectors of type INTERNAL_ENRICHMENT
+      # - CONNECTOR_ID=0220df24-20d1-4094-b8fe-38d0b6f139ce
+      # - CONNECTOR_NAME=InternetData
+      # - CONNECTOR_SCOPE=IPv4-Addr,IPv6-Addr
+      # - CONNECTOR_LOG_LEVEL=error
+      # - CONNECTOR_AUTO=false # Each enrichment is one InternetData lookup
+      # - CONNECTOR_MAX_TLP=green # Available values: clear, white, green, amber, amber+strict, red
+      # Custom parameters for connector-internetdata
+      # - INTERNETDATA_API_KEY=ChangeMe # Optional: a paid plan adds the VPN and proxy flags (https://internetdata.io/terms, https://internetdata.io/privacy)
+      # - INTERNETDATA_API_BASE_URL=https://api.internetdata.io
+      # - INTERNETDATA_TLP_LEVEL=clear # Available values: clear, white, green, amber, amber+strict, red
+    restart: always

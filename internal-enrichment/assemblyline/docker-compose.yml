@@ -1,32 +1,30 @@
 version: '3'
 services:
   connector-assemblyline:
-    image: opencti/connector-assemblyline:rolling
+    image: opencti/connector-assemblyline:latest
     environment:
-      - OPENCTI_URL=http://localhost:8080
+      - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
-      - CONNECTOR_ID=ChangeMe
-      - CONNECTOR_TYPE=INTERNAL_ENRICHMENT
-      - CONNECTOR_NAME=AssemblyLine
-      - CONNECTOR_SCOPE=Artifact,StixFile
-      - CONNECTOR_AUTO=true
-      - CONNECTOR_CONFIDENCE_LEVEL=80 # 0 (Unknown) - 100 (Fully trusted)
-      - CONNECTOR_LOG_LEVEL=info
+      #- CONNECTOR_ID=ChangeMe # Optional (default: 'c1d327f4-ce1e-4994-bc4c-3b2e6fd238ba')
+      #- CONNECTOR_NAME=AssemblyLine # Optional (default: 'AssemblyLine')
+      #- CONNECTOR_SCOPE=Artifact,StixFile # Optional (default: ['Artifact', 'StixFile'])
+      #- CONNECTOR_AUTO=false # Optional (default: false)
+      #- CONNECTOR_LOG_LEVEL=error # Optional (default: 'error')
+      #- CONNECTOR_MAX_TLP=TLP:AMBER # Optional (default: 'TLP:AMBER'), observables marked above this TLP are skipped
       # AssemblyLine configuration
       - ASSEMBLYLINE_URL=https://assemblyline.example.com
       - ASSEMBLYLINE_USER=ChangeMe
       - ASSEMBLYLINE_APIKEY=ChangeMe
-      - ASSEMBLYLINE_VERIFY_SSL=true
-      - ASSEMBLYLINE_SUBMISSION_PROFILE=static_with_dynamic # static, dynamic, static_with_dynamic
-      - ASSEMBLYLINE_CLASSIFICATION=TLP:C
-      - ASSEMBLYLINE_TIMEOUT=600 # Maximum wait time for analysis (seconds)
-      - ASSEMBLYLINE_FORCE_RESUBMIT=false
-      - ASSEMBLYLINE_MAX_FILE_SIZE_MB=1
-      - ASSEMBLYLINE_INCLUDE_SUSPICIOUS=false
-      - ASSEMBLYLINE_CREATE_ATTACK_PATTERNS=true
-      - ASSEMBLYLINE_CREATE_MALWARE_ANALYSIS=true
-      - ASSEMBLYLINE_CREATE_OBSERVABLES=true
-      - ASSEMBLYLINE_SEQUENTIAL_MODE=true # Wait for AssemblyLine to be idle before submitting (bounded by ASSEMBLYLINE_TIMEOUT)
-      - ASSEMBLYLINE_POLL_INTERVAL=30 # Seconds between checks when AssemblyLine is busy
-      - ASSEMBLYLINE_MAX_TLP=TLP:AMBER # Observables marked above this TLP are skipped
+      #- ASSEMBLYLINE_VERIFY_SSL=true # Optional (default: true)
+      #- ASSEMBLYLINE_SUBMISSION_PROFILE=static_with_dynamic # Optional (default: 'static_with_dynamic'), static, dynamic, static_with_dynamic
+      #- ASSEMBLYLINE_CLASSIFICATION=TLP:C # Optional (default: 'TLP:C')
+      #- ASSEMBLYLINE_TIMEOUT=600 # Optional (default: 600), maximum wait time for analysis (seconds)
+      #- ASSEMBLYLINE_FORCE_RESUBMIT=false # Optional (default: false)
+      #- ASSEMBLYLINE_MAX_FILE_SIZE_MB=1 # Optional (default: 1)
+      #- ASSEMBLYLINE_INCLUDE_SUSPICIOUS=false # Optional (default: false)
+      #- ASSEMBLYLINE_CREATE_ATTACK_PATTERNS=true # Optional (default: true)
+      #- ASSEMBLYLINE_CREATE_MALWARE_ANALYSIS=true # Optional (default: true)
+      #- ASSEMBLYLINE_CREATE_OBSERVABLES=true # Optional (default: true)
+      #- ASSEMBLYLINE_SEQUENTIAL_MODE=true # Optional (default: true), wait for AssemblyLine to be idle before submitting
+      #- ASSEMBLYLINE_POLL_INTERVAL=30 # Optional (default: 30), seconds between checks when AssemblyLine is busy
     restart: always

@@ -233,4 +233,4 @@ CONNECTOR_LOG_LEVEL=debug
 - **External References**: Bidirectional linking between OpenCTI and SOAR
 - **Queue Processing**: Worker queue prevents stream timeouts for large entities
 - **Artifact Bulk Creation**: Related entities added as artifacts in bulk
-- **Documentation**: [OpenCTI Docs](https://docs.opencti.io), [Splunk SOAR Docs](https://docs.splunk.com/Documentation/SOAR)
+- **Documentation**: [OpenCTI Docs](https://filigran.io/docs/opencti/), [Splunk SOAR Docs](https://docs.splunk.com/Documentation/SOAR)

@@ -102,7 +102,7 @@ Older connectors still use `get_config_variable`, a monolithic single file or
 - **Errors:** use the SDK exceptions (`ConfigValidationError` at startup,
   `DataRetrievalError` for source failures, `UseCaseError` for conversion
   failures) and always `raise ... from err`. See
-  `connectors-sdk/docs/HOW-TO-Handle-errors-in-connectors.md`.
+  `connectors-sdk/docs/HOW_TO_Handle_errors_in_connectors.md`.
 - Never pass a `datetime` to `Note.generate_id()`: use `created=None`. A
   timestamp creates a new note on every run and floods the RabbitMQ queue.
 - Environment variables are `<SECTION>_<FIELD>` in upper case, where the
@@ -361,6 +361,27 @@ commit it builds. To generate against the SDK published on GitHub instead
 The SDK pins an exact pycti version. If the connector's `requirements.txt`
 pins an older pycti, dependency resolution fails and generation stops. Rebase
 on the latest `master` before regenerating.
+
+## Testing a managed deployment
+
+A bug seen only in a managed deployment is fixed where the wrong value comes
+from, not in the connector or the SDK that receives it.
+
+- Deploy from the catalog UI (Integrations → Available → Deploy), which is
+  the path users take. When you call `managedConnectorAdd` or
+  `managedConnectorEdit` yourself, send each value in
+  `manager_contract_configuration` as the form does: a string, with `array`
+  values joined by commas (`X509-Certificate,IPv4-Addr`) and booleans as
+  `true`/`false`. Never send a JSON-serialized value such as
+  `["X509-Certificate"]`: the platform stores it unchanged, a new SDK
+  connector then crashes at startup and a legacy connector gets a broken
+  scope silently.
+- Before changing a connector or `connectors-sdk` for a deployment bug,
+  reproduce it through the catalog UI and inspect only the affected non-secret
+  environment variables (never dump the full `docker inspect` output) to find
+  which component produced the value: the UI, the platform API or XTM Composer.
+  If only a direct API call triggers it, the fix belongs in OpenCTI or in
+  the calling script. Open an issue there instead of patching the SDK.
 
 ## CI overview
 

@@ -181,6 +181,13 @@ class UstaConnector:
         TLP (e.g. ``amber`` on a Deep Sight ticket) differs from the
         connector-level default.
 
+        Objects are deduplicated across the whole feed, so a shared SDO/SCO
+        (e.g. a Malware or Domain-Name) appears only in the first batch that
+        contains it.  Any object referenced from a batch but sent in another
+        one is added to that batch as well (see ``_missing_refs``), so
+        ``cleanup_inconsistent_bundle`` never drops the referencing
+        relationship or note.
+
         Args:
             stix_objects: Flat list of STIX objects to send.
             work_id: OpenCTI work item ID to associate with the bundle.
@@ -196,10 +203,12 @@ class UstaConnector:
         total_sent = 0
         batch_num = 0
 
+        objects_by_id = {obj.id: obj for obj in stix_objects}
         stix_iter = iter(stix_objects)
 
         while batch := list(islice(stix_iter, self.BUNDLE_BATCH_SIZE)):
             batch_num += 1
+            missing_refs = self._missing_refs(batch, objects_by_id)
 
             # Include author + all TLP markings in every batch so that
             # cleanup_inconsistent_bundle never drops objects whose per-record
@@ -207,6 +216,7 @@ class UstaConnector:
             # connector-level default.
             batch_with_meta = (
                 batch
+                + missing_refs
                 + [
                     self.converter.author,
                 ]
@@ -226,11 +236,49 @@ class UstaConnector:
                 {
                     "batch": batch_num,
                     "objects_in_batch": len(batch),
+                    "added_refs": len(missing_refs),
                     "total_sent": total_sent,
                 },
             )
 
         return total_sent
+
+    def _missing_refs(
+        self, batch: list[Any], objects_by_id: dict[str, Any]
+    ) -> list[Any]:
+        """
+        Return the objects referenced from ``batch`` that are not in it.
+
+        Follows every top-level ``*_ref`` / ``*_refs`` property (e.g.
+        ``source_ref``, ``target_ref``, ``object_refs``), including those of
+        the added objects.  Only objects of the current feed are added; the
+        author and TLP markings are already part of every batch.
+
+        Args:
+            batch: STIX objects of the current batch.
+            objects_by_id: All STIX objects of the feed, keyed by ID.
+
+        Returns:
+            Referenced objects to add to the batch.
+        """
+        known_ids = {obj.id for obj in batch}
+        known_ids.add(self.converter.author.id)
+        known_ids.update(marking.id for marking in self.converter.TLP_MARKINGS)
+
+        missing: list[Any] = []
+        pending = list(batch)
+        while pending:
+            obj = pending.pop()
+            for key, value in obj.items():
+                if not key.endswith(("_ref", "_refs")):
+                    continue
+                for ref in [value] if isinstance(value, str) else value:
+                    ref_obj = objects_by_id.get(ref)
+                    if ref_obj is not None and ref not in known_ids:
+                        known_ids.add(ref)
+                        missing.append(ref_obj)
+                        pending.append(ref_obj)
+        return missing
 
     # ------------------------------------------------------------------
     # Generic feed collector (DRY core)
