@@ -61,7 +61,9 @@ For more information regarding variables, please refer to [OpenCTI's documentati
 ### Docker Deployment
 
 Before building the Docker container, set the version of `pycti` in `src/requirements.txt` equal to the version of
-your OpenCTI platform.
+your OpenCTI platform. The `connectors-sdk` pins its own `pycti` version, so also pick a `connectors-sdk` revision
+(branch or tag) that matches that platform version in the same file; the defaults (`pycti` 7.261215.0 with the SDK on
+`master`) go together. The image runs as an unprivileged user.
 
 Build a Docker image using the provided `Dockerfile`:
 

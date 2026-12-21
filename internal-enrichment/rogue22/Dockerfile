@@ -21,5 +21,9 @@ WORKDIR /opt/opencti-connector-rogue22
 RUN pip3 install --no-cache-dir -r requirements.txt && \
     apk del git build-base libffi-dev libxml2-dev libxslt-dev
 
-# Expose and entrypoint
+# Run as an unprivileged user, not root
+RUN adduser -D -H -u 10001 connector
+USER connector
+
+# Entrypoint
 ENTRYPOINT ["python", "main.py"]
