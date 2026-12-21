@@ -255,7 +255,7 @@ LEGACY = "x = get_config_variable('A')\n"
 def test_the_schema_generation_criteria_are_tagged(flag):
     tagged = [c.id for c in flag.criteria if c.schema_generation]
 
-    assert tagged == ["MS2", "MS5", "MS9", "MS11"]
+    assert tagged == ["MS2", "MS5", "MS11"]
 
 
 def test_an_active_flag_that_lost_its_criteria_is_reported_regressed(
@@ -287,7 +287,7 @@ def test_schema_generation_only_evaluates_just_those_criteria(flag, connector, r
     connector(
         {
             "__metadata__/connector_manifest.json": '{"manager_supported": true}\n',
-            "src/legacy.py": LEGACY,
+            "src/requirements.txt": "pycti\n",  # MS5: schema generator has no dependency
             "tests/test_main.py": None,  # MS12 would fail, but it is not a schema criterion
             "docker-compose.yml": "services: {}\n",  # MS6/MS4 would fail too
         }
@@ -295,9 +295,28 @@ def test_schema_generation_only_evaluates_just_those_criteria(flag, connector, r
 
     report = evaluate_flag(repo.path, flag, schema_generation_only=True)
 
-    assert {o.id for o in report.outcomes} == {"MS2", "MS5", "MS9", "MS11"}
+    assert {o.id for o in report.outcomes} == {"MS2", "MS5", "MS11"}
     assert report.status is FlagStatus.REGRESSED
-    assert "MS9" in {o.id for o in report.failed}
+    assert "MS5" in {o.id for o in report.failed}
+
+
+def test_a_leftover_legacy_loader_blocks_apply_but_is_not_a_schema_regression(
+    flag, connector, repo
+):
+    # A connector with working settings and a dead legacy loader still generates
+    # its schema: only the full check (and so `apply`) objects to it.
+    connector(
+        {
+            "__metadata__/connector_manifest.json": '{"manager_supported": true}\n',
+            "src/legacy.py": LEGACY,
+        }
+    )
+
+    full = evaluate_flag(repo.path, flag)
+    narrow = evaluate_flag(repo.path, flag, schema_generation_only=True)
+
+    assert "MS9" in {o.id for o in full.failed}
+    assert "MS9" not in {o.id for o in narrow.outcomes}
 
 
 def test_a_uuid_shared_with_another_connector_blocks_the_flag(

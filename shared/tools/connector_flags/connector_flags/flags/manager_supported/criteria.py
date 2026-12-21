@@ -9,7 +9,7 @@ imports and generates a schema, is proven locally by ``post_activate``.
 Every function takes a ``ConnectorContext`` and returns a ``CriterionResult``
 with a reason and a hint when it fails.
 
-Four of them (MS2, MS5, MS9, MS11) decide whether the config schema can still be
+Three of them (MS2, MS5, MS11) decide whether the config schema can still be
 generated. They are tagged ``schema_generation=True``, so that
 ``connector-flags check --schema-generation-only`` can look for a regression on a
 connector that is already manager-supported without the noise of the rest.
@@ -17,9 +17,12 @@ connector that is already manager-supported without the noise of the rest.
 Calibrated on the connectors that are already manager-supported: only the
 criteria that decide whether the flag can work (MS1, MS2, MS5, MS9, MS11) block,
 plus MS13 (two connectors must never share a connector id) and MS14 (``scope``
-has a list default, which the repository's schema tests require). The others (MS3, MS4, MS6, MS7, MS8, MS10, MS12) describe good practice or the
-ideal end state of a migration, and are advisory. They are still evaluated and reported. To make one required, set
-``blocking=True`` in ``CRITERIA`` at the bottom of this file.
+has a list default, which the repository's schema tests require). MS9 blocks
+``apply`` but is not a schema-generation criterion: a connector with settings
+and a leftover legacy loader still generates its schema. The others (MS3, MS4,
+MS6, MS7, MS8, MS10, MS12) describe good practice or the ideal end state of a
+migration, and are advisory. They are still evaluated and reported. To make one
+required, set ``blocking=True`` in ``CRITERIA`` at the bottom of this file.
 """
 
 import ast
@@ -744,9 +747,7 @@ CRITERIA = (
     Criterion("MS6", "normalized config files", config_files, blocking=False),
     Criterion("MS7", "connector config class", connector_config_class, blocking=False),
     Criterion("MS8", "unique UUIDv4 connector id", connector_id, blocking=False),
-    Criterion(
-        "MS9", "no legacy config loading", legacy_config_removed, schema_generation=True
-    ),
+    Criterion("MS9", "no legacy config loading", legacy_config_removed),
     Criterion(
         "MS10", "helper built from settings", helper_from_settings, blocking=False
     ),

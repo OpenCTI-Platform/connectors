@@ -59,7 +59,7 @@ Options:
   together with `--only-activatable`, report both.
 - `--schema-generation-only`: for a flag that is already on, check only the
   criteria that decide whether its config schema can still be generated (for
-  `manager_supported`: MS2, MS5, MS9 and MS11). It is meant for spotting a
+  `manager_supported`: MS2, MS5 and MS11). It is meant for spotting a
   regression without the noise of long-standing gaps. A flag that is off always
   gets the full check, so "activatable" keeps its meaning.
 
@@ -116,8 +116,8 @@ A **blocking** criterion must pass before the flag can be enabled. An
 **advisory** criterion is still evaluated and reported, as a `note`, but a
 connector that fails it can enable the flag. Only what decides whether the flag
 can work blocks: the settings implementation (MS2), the dependency, the absence of
-legacy config loading and the settings export that the schema generator needs
-(MS5, MS9, MS11), a connector id that is not shared with another connector
+legacy config loading (MS9) and the settings export that the schema generator needs
+(MS5, MS11), a connector id that is not shared with another connector
 (MS13), and a `connector.scope` default, without which the repository's schema tests
 fail (MS14). The advisory ones are good practice or the ideal end state of a migration,
 which most existing connectors do not reach yet.
