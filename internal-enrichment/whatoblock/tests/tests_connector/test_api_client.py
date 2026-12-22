@@ -1,0 +1,218 @@
+"""Tests of `WhatoblockClient`, against recorded answers of the API."""
+
+import json
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
+
+import pytest
+import requests
+from whatoblock_client import WhatoblockClient, WhatoblockError
+
+
+def test_returns_the_answer(make_client):
+    client, api = make_client("malicious-222.140.182.96.json")
+    answer = client.lookup("222.140.182.96")
+    assert answer.verdict == "malicious"
+    assert answer.score == 88
+    assert api.paths == ["/v1/ip/222.140.182.96"]
+
+
+def test_sends_the_key_in_a_header():
+    client = WhatoblockClient(base_url="https://api.whatoblock.com", api_key="k")
+    assert client.session_headers["X-API-Key"] == "k"
+    assert client.session_headers["User-Agent"].startswith("whatoblock-opencti/")
+
+
+def test_ipv6_address_goes_into_the_path_as_written(make_client):
+    client, api = make_client("suspicious-2605-a140-2087-4287--1.json")
+    client.lookup("2605:a140:2087:4287::1")
+    assert api.paths == ["/v1/ip/2605:a140:2087:4287::1"]
+
+
+def test_rate_limited_is_retried_once_after_retry_after(make_client, sleeps):
+    client, _ = make_client("error-429-rate_limited.json", "not_seen-193.0.14.129.json")
+    assert client.lookup("193.0.14.129").verdict == "not_seen"
+    assert sleeps == [1]
+
+
+def test_rate_limited_twice_fails(make_client, sleeps):
+    client, _ = make_client(
+        "error-429-rate_limited.json", "error-429-rate_limited.json"
+    )
+    with pytest.raises(WhatoblockError) as err:
+        client.lookup("193.0.14.129")
+    assert err.value.code == "rate_limited"
+    assert sleeps == [1]
+
+
+def test_quota_exhausted_is_never_waited_out(make_client, sleeps):
+    client, api = make_client("error-429-quota_exhausted.json")
+    with pytest.raises(WhatoblockError) as err:
+        client.lookup("193.0.14.129")
+    assert err.value.status == 429
+    assert err.value.code == "quota_exhausted"
+    assert "resets at 2026-12-16T00:00:00Z" in str(err.value)
+    assert sleeps == []
+    assert len(api.paths) == 1
+
+
+def test_unavailable_with_short_retry_after_is_retried(make_client, sleeps):
+    client, _ = make_client("error-503-unavailable.json", "known_service-1.1.1.1.json")
+    assert client.lookup("1.1.1.1").verdict == "known_service"
+    assert sleeps == [30]
+
+
+def test_unavailable_with_long_retry_after_fails_at_once(make_client, sleeps):
+    long_wait = {
+        "status": 503,
+        "headers": {"retry-after": "600"},
+        "body": {
+            "error": "unavailable",
+            "code": "unavailable",
+            "message": "Try again later.",
+        },
+    }
+    client, _ = make_client(long_wait)
+    with pytest.raises(WhatoblockError):
+        client.lookup("1.1.1.1")
+    assert sleeps == []
+
+
+def test_unauthorized_fails_without_the_key_in_the_message(make_client):
+    client, _ = make_client("error-401.json")
+    with pytest.raises(WhatoblockError) as err:
+        client.lookup("1.1.1.1")
+    assert err.value.status == 401
+    assert "test-key" not in str(err.value)
+
+
+def test_dropped_connection_is_retried_once(make_client):
+    client, _ = make_client(
+        requests.ConnectionError("reset"), "known_service-1.1.1.1.json"
+    )
+    assert client.lookup("1.1.1.1").verdict == "known_service"
+
+
+def test_two_dropped_connections_fail(make_client):
+    client, _ = make_client(
+        requests.ConnectionError("reset"), requests.ConnectionError("reset")
+    )
+    with pytest.raises(WhatoblockError, match="not reachable: ConnectionError"):
+        client.lookup("1.1.1.1")
+
+
+def test_error_without_json_has_no_code(make_client):
+    client, _ = make_client({"status": 500, "headers": {}, "body": "<html>"})
+    with pytest.raises(WhatoblockError) as err:
+        client.lookup("1.1.1.1")
+    assert str(err.value) == "whatoblock API answered 500: no JSON body"
+    assert err.value.code is None
+
+
+def test_answer_without_json_is_a_failure(make_client):
+    client, _ = make_client({"status": 200, "headers": {}, "body": "<html>"})
+    with pytest.raises(WhatoblockError, match="without JSON"):
+        client.lookup("1.1.1.1")
+
+
+def test_answer_with_an_unknown_verdict_is_a_failure(make_client):
+    client, _ = make_client(
+        {"status": 200, "headers": {}, "body": {"ip": "1.1.1.1", "verdict": "clean"}}
+    )
+    with pytest.raises(WhatoblockError, match="without a verdict"):
+        client.lookup("1.1.1.1")
+
+
+def test_answer_with_a_wrong_type_is_a_failure(make_client):
+    body = {"ip": "1.1.1.1", "verdict": "malicious", "score": "high"}
+    client, _ = make_client({"status": 200, "headers": {}, "body": body})
+    with pytest.raises(WhatoblockError, match="unexpected values in: score"):
+        client.lookup("1.1.1.1")
+
+
+def test_null_lists_read_as_empty(make_client):
+    body = {"ip": "1.1.1.1", "verdict": "not_seen", "reasons": None, "c2": None}
+    client, _ = make_client({"status": 200, "headers": {}, "body": body})
+    assert client.lookup("1.1.1.1").reasons == []
+
+
+class _QuotaHandler(BaseHTTPRequestHandler):
+    """A local API that is out of quota for hours."""
+
+    requests_seen: list[dict[str, str]] = []
+
+    def do_GET(self):  # noqa: N802
+        self.requests_seen.append({"path": self.path, **dict(self.headers)})
+        body = json.dumps(
+            {"code": "quota_exhausted", "message": "The lookup allowance is used up."}
+        ).encode()
+        self.send_response(429)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Retry-After", "52487")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+def test_http_quota_exhausted_fails_at_once_over_a_real_connection():
+    """`BaseClientApi` retries are off: urllib3 must not sleep the Retry-After out."""
+    server = HTTPServer(("127.0.0.1", 0), _QuotaHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        client = WhatoblockClient(
+            base_url=f"http://127.0.0.1:{server.server_port}/",
+            api_key="test-key",
+            timeout=5,
+        )
+        with pytest.raises(WhatoblockError) as err:
+            client.lookup("2605:a140:2087:4287::1")
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert err.value.code == "quota_exhausted"
+    [seen] = _QuotaHandler.requests_seen
+    assert seen["path"] == "/v1/ip/2605:a140:2087:4287::1"
+    assert seen["X-API-Key"] == "test-key"
+
+
+class _SlowHandler(BaseHTTPRequestHandler):
+    """A local API that answers after the client's timeout."""
+
+    def do_GET(self):  # noqa: N802
+        time.sleep(2)
+        body = json.dumps({"ip": "1.1.1.1", "verdict": "not_seen"}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except OSError:
+            pass
+
+    def log_message(self, *args):
+        pass
+
+
+def test_http_timeout_names_the_wait_over_a_real_connection():
+    """urllib3 reports the read timeout as a ConnectionError: the message still says timeout."""
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _SlowHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        client = WhatoblockClient(
+            base_url=f"http://127.0.0.1:{server.server_port}/",
+            api_key="test-key",
+            timeout=1,
+        )
+        with pytest.raises(WhatoblockError) as err:
+            client.lookup("1.1.1.1")
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert str(err.value) == "whatoblock API did not answer within 1 seconds"

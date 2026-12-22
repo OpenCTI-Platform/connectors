@@ -1,0 +1,346 @@
+"""Tests of `IPProcessor`, with recorded API answers and a mock OpenCTI API."""
+
+import json
+from unittest.mock import patch
+
+import pytest
+from conftest import build_message, settings_with
+from connector import IPProcessor
+from connector.converter import build_author
+from connector.enrichment_processors.ip_processor import ssl_verify_option
+from connectors_sdk import BaseEnrichmentProcessor
+from connectors_sdk.connectors.internal_enrichment.exceptions import (
+    UnsupportedEntityError,
+)
+from connectors_sdk.exceptions.error import DataRetrievalError
+from pycti import Identity, Indicator
+
+AUTHOR_ID = build_author().id
+
+
+def stix(objects):
+    """The objects as STIX dicts, as the connector sends them."""
+    dicts = []
+    for obj in objects:
+        if hasattr(obj, "to_stix2_object"):
+            obj = obj.to_stix2_object()
+        dicts.append(json.loads(obj.serialize()))
+    return dicts
+
+
+def by_type(objects, stix_type):
+    return [o for o in objects if o["type"] == stix_type]
+
+
+def ext(obj):
+    """The OpenCTI extension of an observable."""
+    return next(iter(obj["extensions"].values()))
+
+
+def observable(objects, ip):
+    return next(o for o in objects if o.get("value") == ip)
+
+
+def our_indicator(ip, revoked=False, author=AUTHOR_ID, stix_type="ipv4-addr"):
+    return {
+        "id": "indicator-internal-id",
+        "standard_id": Indicator.generate_id(f"[{stix_type}:value = '{ip}']"),
+        "revoked": revoked,
+        "createdBy": {"standard_id": author},
+    }
+
+
+def enrich(processor, message):
+    return stix(processor.process(message))
+
+
+def test_processor_is_an_enrichment_processor():
+    assert issubclass(IPProcessor, BaseEnrichmentProcessor)
+    assert IPProcessor.handled_entity_types == {"IPv4-Addr", "IPv6-Addr"}
+
+
+def test_author_keeps_the_id_earlier_versions_used():
+    """Indicators written before stay recognised as the connector's own."""
+    assert AUTHOR_ID == Identity.generate_id("whatoblock", "organization")
+
+
+def test_verdict_labels_are_created_with_their_colors(make_processor, opencti_api):
+    make_processor()
+    created = {
+        c.kwargs["value"]: c.kwargs["color"]
+        for c in opencti_api.label.read_or_create_unchecked.call_args_list
+    }
+    assert created == {
+        "whatoblock:malicious": "#d32f2f",
+        "whatoblock:suspicious": "#f57c00",
+        "whatoblock:known_service": "#4caf50",
+    }
+
+
+def test_malicious_creates_an_indicator_until_valid_until(make_processor, opencti_api):
+    processor = make_processor("malicious-222.140.182.96.json")
+    message = build_message("222.140.182.96")
+    objects = enrich(processor, message)
+
+    ip = observable(objects, "222.140.182.96")
+    assert ip["id"] == message.stix_entity.id
+    assert ip["x_opencti_score"] == 88
+    assert sorted(ip["x_opencti_labels"]) == [
+        "whatoblock:c2_server",
+        "whatoblock:malicious",
+        "whatoblock:malicious_behaviour",
+        "whatoblock:scanning",
+    ]
+    [reference] = ext(ip)["external_references"]
+    assert reference["source_name"] == "whatoblock"
+    assert reference["url"].endswith("?q=222.140.182.96")
+    assert "created_by_ref" not in ip
+    assert "object_marking_refs" not in ip
+
+    [indicator] = by_type(objects, "indicator")
+    assert indicator["pattern"] == "[ipv4-addr:value = '222.140.182.96']"
+    assert indicator["id"] == Indicator.generate_id(indicator["pattern"])
+    assert indicator["valid_from"] == "2026-12-07T03:00:00Z"
+    assert indicator["valid_until"] == "2027-01-05T02:00:00Z"
+    assert indicator["indicator_types"] == ["malicious-activity"]
+    assert indicator["confidence"] == 85
+    assert indicator["x_opencti_score"] == 88
+    assert indicator["x_opencti_detection"] is True
+    assert indicator["created_by_ref"] == AUTHOR_ID
+    assert (
+        "Reasons: c2_server, malicious_behaviour, scanning." in indicator["description"]
+    )
+    assert "Seen from 2026-12-06T00:00:00Z to 2026-12-07T03:00:00Z" in (
+        indicator["description"]
+    )
+
+    relationships = {
+        r["relationship_type"]: r for r in by_type(objects, "relationship")
+    }
+    assert relationships["based-on"]["source_ref"] == indicator["id"]
+    assert relationships["based-on"]["target_ref"] == ip["id"]
+    assert relationships["belongs-to"]["source_ref"] == ip["id"]
+    assert relationships["located-at"]["source_ref"] == ip["id"]
+    assert relationships["related-to"]["source_ref"] == ip["id"]
+    assert by_type(objects, "autonomous-system")[0]["number"] == 4837
+    assert by_type(objects, "location")[0]["country"] == "CN"
+    assert by_type(objects, "file")[0]["hashes"]["SHA-256"].startswith("4293c1d8")
+    assert by_type(objects, "identity")[0]["name"] == "whatoblock"
+    opencti_api.stix_domain_object.update_field.assert_not_called()
+
+
+def test_sample_served_by_two_c2s_becomes_one_file(make_processor):
+    processor = make_processor("suspicious-136.158.30.165.json")
+    objects = enrich(processor, build_message("136.158.30.165"))
+    assert len(by_type(objects, "file")) == 1
+
+
+def test_markings_of_the_observable_go_on_what_the_connector_links(make_processor):
+    processor = make_processor("malicious-222.140.182.96.json")
+    message = build_message("222.140.182.96", markings=("TLP:GREEN",))
+    objects = enrich(processor, message)
+    marking = message.enrichment_entity.objectMarking[0]["standard_id"]
+    for obj in by_type(objects, "relationship") + by_type(objects, "indicator"):
+        assert obj["object_marking_refs"] == [marking]
+    assert "object_marking_refs" not in observable(objects, "222.140.182.96")
+
+
+def test_verdict_drop_removes_old_labels_and_revokes_our_indicator(
+    make_processor, opencti_api
+):
+    opencti_api.indicator.read.return_value = our_indicator("136.158.30.165")
+    processor = make_processor("suspicious-136.158.30.165.json")
+    message = build_message(
+        "136.158.30.165",
+        labels=(
+            "whatoblock:malicious",
+            "whatoblock:c2_download",
+            "whatoblock:scanning",
+            "apt-x",
+        ),
+    )
+    objects = enrich(processor, message)
+
+    removed = {
+        c.kwargs["label_id"]
+        for c in opencti_api.stix_cyber_observable.remove_label.call_args_list
+    }
+    assert removed == {"label-whatoblock:malicious", "label-whatoblock:c2_download"}
+    update = opencti_api.stix_domain_object.update_field.call_args.kwargs
+    assert update["id"] == "indicator-internal-id"
+    assert {"key": "revoked", "value": [True]} in update["input"]
+    assert {"key": "valid_until", "value": ["2026-12-17T10:30:00Z"]} in update["input"]
+    assert {"key": "x_opencti_detection", "value": [False]} in update["input"]
+
+    assert by_type(objects, "indicator") == []
+    assert sorted(observable(objects, "136.158.30.165")["x_opencti_labels"]) == [
+        "whatoblock:malicious_earlier",
+        "whatoblock:scanning",
+        "whatoblock:suspicious",
+    ]
+
+
+def test_malicious_again_reactivates_and_moves_our_revoked_indicator(
+    make_processor, opencti_api
+):
+    opencti_api.indicator.read.return_value = our_indicator(
+        "222.140.182.96", revoked=True
+    )
+    processor = make_processor("malicious-222.140.182.96.json")
+    enrich(processor, build_message("222.140.182.96"))
+
+    update = opencti_api.stix_domain_object.update_field.call_args.kwargs
+    assert {"key": "revoked", "value": [False]} in update["input"]
+    assert {"key": "valid_until", "value": ["2027-01-05T02:00:00Z"]} in update["input"]
+    assert {"key": "x_opencti_score", "value": [88]} in update["input"]
+    assert {"key": "x_opencti_detection", "value": [True]} in update["input"]
+
+
+def test_verdict_change_moves_the_label_of_our_indicator(make_processor, opencti_api):
+    indicator = our_indicator("23.191.200.64")
+    indicator["objectLabel"] = [
+        {"id": "label-whatoblock:malicious", "value": "whatoblock:malicious"},
+        {"id": "label-apt-x", "value": "apt-x"},
+    ]
+    opencti_api.indicator.read.return_value = indicator
+    processor = make_processor(
+        "suspicious-23.191.200.64.json", suspicious_indicators=True
+    )
+    objects = enrich(processor, build_message("23.191.200.64"))
+
+    opencti_api.stix_domain_object.remove_label.assert_called_once_with(
+        id="indicator-internal-id", label_id="label-whatoblock:malicious"
+    )
+    [sent] = by_type(objects, "indicator")
+    assert sent["labels"] == ["whatoblock:suspicious"]
+
+
+def test_indicator_of_another_author_is_left_alone(make_processor, opencti_api):
+    opencti_api.indicator.read.return_value = our_indicator(
+        "136.158.30.165", author="identity--00000000-0000-4000-8000-000000000000"
+    )
+    processor = make_processor("suspicious-136.158.30.165.json")
+    enrich(processor, build_message("136.158.30.165"))
+    opencti_api.stix_domain_object.update_field.assert_not_called()
+
+
+def test_earlier_results_off_uses_no_opencti_api(make_processor, opencti_api):
+    processor = make_processor(
+        "suspicious-136.158.30.165.json", update_earlier_results=False
+    )
+    message = build_message("136.158.30.165", labels=("whatoblock:malicious",))
+    objects = enrich(processor, message)
+    assert processor.earlier_results is None
+    assert by_type(objects, "ipv4-addr")
+    opencti_api.label.read_or_create_unchecked.assert_not_called()
+    opencti_api.indicator.read.assert_not_called()
+    opencti_api.stix_cyber_observable.remove_label.assert_not_called()
+
+
+def test_suspicious_gets_no_indicator_by_default(make_processor):
+    processor = make_processor("suspicious-23.191.200.64.json")
+    assert by_type(enrich(processor, build_message("23.191.200.64")), "indicator") == []
+
+
+def test_suspicious_indicator_when_enabled_and_valid_until_ahead(make_processor):
+    processor = make_processor(
+        "suspicious-23.191.200.64.json", suspicious_indicators=True
+    )
+    [indicator] = by_type(
+        enrich(processor, build_message("23.191.200.64")), "indicator"
+    )
+    assert indicator["indicator_types"] == ["anomalous-activity"]
+    assert indicator["confidence"] == 45
+    assert indicator["valid_until"] == "2026-12-24T04:00:00Z"
+    assert indicator["x_opencti_detection"] is False
+
+
+def test_suspicious_with_past_valid_until_is_context_only(make_processor):
+    processor = make_processor(
+        "suspicious-136.158.30.165.json", suspicious_indicators=True
+    )
+    objects = enrich(processor, build_message("136.158.30.165"))
+    assert by_type(objects, "indicator") == []
+
+
+def test_known_service_scores_zero_without_indicator(make_processor):
+    processor = make_processor("known_service-1.1.1.1.json")
+    objects = enrich(processor, build_message("1.1.1.1"))
+    ip = observable(objects, "1.1.1.1")
+    assert ip["x_opencti_score"] == 0
+    assert sorted(ip["x_opencti_labels"]) == [
+        "whatoblock:allowlisted",
+        "whatoblock:known_service",
+    ]
+    assert by_type(objects, "indicator") == []
+
+
+def test_not_seen_writes_nothing_but_takes_our_verdict_off(make_processor, opencti_api):
+    opencti_api.indicator.read.return_value = our_indicator("193.0.14.129")
+    processor = make_processor("not_seen-193.0.14.129.json")
+    message = build_message(
+        "193.0.14.129", labels=("whatoblock:suspicious", "whatoblock:scanning")
+    )
+    assert processor.process(message) == []
+    assert opencti_api.stix_cyber_observable.remove_label.call_count == 2
+    update = opencti_api.stix_domain_object.update_field.call_args.kwargs
+    assert {"key": "revoked", "value": [True]} in update["input"]
+
+
+def test_ipv6_without_evidence_url(make_processor, opencti_api):
+    processor = make_processor("suspicious-2605-a140-2087-4287--1.json")
+    message = build_message("2605:a140:2087:4287::1", entity_type="IPv6-Addr")
+    ip = observable(enrich(processor, message), "2605:a140:2087:4287::1")
+    assert ip["type"] == "ipv6-addr"
+    assert ip["id"] == message.stix_entity.id
+    assert not ext(ip).get("external_references")
+    opencti_api.indicator.read.assert_called_once_with(
+        id=Indicator.generate_id("[ipv6-addr:value = '2605:a140:2087:4287::1']")
+    )
+
+
+@pytest.mark.parametrize(
+    "answer",
+    ["error-401.json", "error-429-quota_exhausted.json", "error-503-unavailable.json"],
+)
+def test_failed_lookup_fails_and_changes_nothing(make_processor, opencti_api, answer):
+    processor = make_processor(answer, answer)
+    message = build_message("222.140.182.96", labels=("whatoblock:malicious",))
+    with pytest.raises(DataRetrievalError, match="whatoblock API answered"):
+        processor.process(message)
+    opencti_api.stix_cyber_observable.remove_label.assert_not_called()
+    opencti_api.stix_domain_object.update_field.assert_not_called()
+
+
+def test_network_value_is_not_looked_up(make_processor):
+    processor = make_processor()
+    with pytest.raises(UnsupportedEntityError, match="not a single IP address"):
+        processor.process(build_message("1.2.3.0/24"))
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (None, None),
+        ("false", False),
+        ("True", True),
+        ("/etc/ssl/ca.pem", "/etc/ssl/ca.pem"),
+        (True, True),
+    ],
+)
+def test_ssl_verify_option_reads_like_pycti(value, expected):
+    assert ssl_verify_option(value) == expected
+
+
+def test_opencti_api_client_gets_the_helper_connection_options(opencti_api):
+    processor = IPProcessor()
+    processor.inject_dependencies(settings=settings_with({}))
+    with patch(
+        "connector.enrichment_processors.ip_processor.OpenCTIApiClient",
+        return_value=opencti_api,
+    ) as api_client:
+        processor.post_init()
+    kwargs = api_client.call_args.kwargs
+    assert kwargs["url"] == "http://localhost:8080/"
+    assert kwargs["token"] == "test-token"
+    assert kwargs["perform_health_check"] is False

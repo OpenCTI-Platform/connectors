@@ -1,0 +1,159 @@
+"""Enrich IPv4 and IPv6 addresses with the whatoblock IP Intelligence API."""
+
+import ipaddress
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+from connector.converter import (
+    build_author,
+    build_observable,
+    context_objects,
+    indicator_objects,
+    indicator_wanted,
+    labels_for,
+)
+from connector.earlier_results import EarlierResults
+from connector.settings import ConnectorSettings
+from connectors_sdk import BaseEnrichmentProcessor, EnrichmentMessage
+from connectors_sdk.connectors.internal_enrichment.exceptions import (
+    UnsupportedEntityError,
+)
+from connectors_sdk.exceptions.error import DataRetrievalError
+from connectors_sdk.models import BaseIdentifiedObject, Reference
+from pycti import OpenCTIApiClient
+from whatoblock_client import IPAnswer, WhatoblockClient, WhatoblockError
+
+
+def ssl_verify_option(value: object) -> bool | str | None:
+    """`OPENCTI_SSL_VERIFY` as pycti reads it: a boolean, or a CA bundle path."""
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered in {"true", "1", "yes", "on"}:
+            return True
+        if lowered in {"false", "0", "no", "off"}:
+            return False
+        return value
+    if isinstance(value, bool) or value is None:
+        return value
+    return bool(value)
+
+
+@dataclass(frozen=True)
+class Lookup:
+    """The answer for one address and the time it was looked up."""
+
+    answer: IPAnswer
+    checked_at: datetime
+
+
+class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
+    """Enrich an IPv4 or IPv6 address with its whatoblock verdict."""
+
+    handled_entity_types = frozenset({"IPv4-Addr", "IPv6-Addr"})
+
+    def post_init(self) -> None:
+        """Create the API client, the author and the OpenCTI API client, once."""
+        config = self.settings.whatoblock
+        self.client = WhatoblockClient(
+            base_url=str(config.api_base_url),
+            api_key=config.api_key.get_secret_value(),
+        )
+        self.author = build_author()
+        self.earlier_results: EarlierResults | None = None
+        if config.update_earlier_results:
+            opencti = self.settings.opencti
+            # The same connection options as the helper's own API client.
+            api = OpenCTIApiClient(
+                url=str(opencti.url),
+                token=opencti.token.get_secret_value(),
+                log_level=self.settings.connector.log_level,
+                ssl_verify=ssl_verify_option(getattr(opencti, "ssl_verify", None)),
+                custom_headers=getattr(opencti, "custom_headers", None),
+                json_logging=opencti.json_logging,
+                perform_health_check=False,
+            )
+            self.earlier_results = EarlierResults(api, self.author.id, self.logger)
+            self.earlier_results.create_verdict_labels()
+
+    @staticmethod
+    def now() -> datetime:
+        return datetime.now(UTC).replace(microsecond=0)
+
+    def collect(self, message: EnrichmentMessage) -> Lookup:
+        """Look the address up.
+
+        Raises:
+            UnsupportedEntityError: When the value is not a single address, such
+                as a network stored as an `IPv4-Addr`. Nothing is looked up and
+                the work names the reason.
+            DataRetrievalError: When the lookup fails. The observable then keeps
+                what it had: a failed lookup is never written as clean.
+        """
+        value = message.stix_entity.value
+        try:
+            ipaddress.ip_address(value)
+        except ValueError:
+            self.logger.warning(
+                "Skipping a value that is not a single IP address",
+                meta={**message.to_log_metadata(), "value": value},
+            )
+            raise UnsupportedEntityError(
+                f"{value!r} is not a single IP address, nothing sent"
+            ) from None
+        try:
+            answer = self.client.lookup(value)
+        except WhatoblockError as err:
+            raise DataRetrievalError(str(err)) from err
+        now = self.now()
+        if self.earlier_results is not None:
+            self.earlier_results.update(
+                message,
+                answer,
+                now,
+                indicator_wanted(
+                    answer, now, self.settings.whatoblock.suspicious_indicators
+                ),
+            )
+        self.logger.info(
+            "Address looked up",
+            meta={
+                **message.to_log_metadata(),
+                "verdict": answer.verdict,
+                "score": answer.score,
+            },
+        )
+        return Lookup(answer=answer, checked_at=now)
+
+    def transform(
+        self, data: Lookup, message: EnrichmentMessage
+    ) -> list[BaseIdentifiedObject]:
+        """Convert the answer to STIX: score and labels on the address, its context and an indicator."""
+        if data.answer.verdict == "not_seen":
+            return []
+        answer = data.answer
+        entity_type = message.enrichment_entity.entity_type
+        value = message.stix_entity.value
+        entity = Reference(id=message.stix_entity.id)
+        markings = [
+            Reference(id=marking["standard_id"])
+            for marking in getattr(message.enrichment_entity, "objectMarking", None)
+            or []
+        ]
+        objects: list = [
+            self.author,
+            build_observable(entity_type, value, answer, labels_for(answer)),
+        ]
+        objects += context_objects(entity, answer, self.author, markings)
+        if indicator_wanted(
+            answer, data.checked_at, self.settings.whatoblock.suspicious_indicators
+        ):
+            objects += indicator_objects(
+                entity,
+                entity_type,
+                value,
+                answer,
+                self.author,
+                markings,
+                data.checked_at,
+            )
+        return objects

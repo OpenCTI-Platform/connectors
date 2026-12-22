@@ -1,0 +1,17 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  # id: '5960aa56-dbe4-4a6e-8d50-c6923028db9a'
+  # name: 'whatoblock IP Intelligence'
+  # scope: 'IPv4-Addr,IPv6-Addr'
+  # log_level: 'error'
+  # auto: false # Each enrichment is one lookup, counted against the daily allowance of the key
+  # max_tlp: 'amber' # Available values: clear, white, green, amber, amber+strict, red
+
+whatoblock:
+  api_key: 'ChangeMe'
+  # api_base_url: 'https://api.whatoblock.com'
+  # suspicious_indicators: false # Also create an indicator for a suspicious answer while its valid_until lies ahead
+  # update_earlier_results: true # Remove outdated whatoblock labels and revoke or reactivate the connector's indicator through the OpenCTI API

@@ -1,0 +1,167 @@
+{
+ "status": 200,
+ "headers": {
+  "content-type": "application/json"
+ },
+ "body": {
+  "ip": "136.158.30.165",
+  "seen": true,
+  "verdict": "suspicious",
+  "score": 27,
+  "reasons": [
+   "malicious_earlier",
+   "scanning"
+  ],
+  "earlier_reasons": [
+   "c2_download",
+   "malicious_behaviour"
+  ],
+  "spoofable": false,
+  "shared_exit": false,
+  "window": {
+   "hours": 744,
+   "from": "2026-11-16T10:00:00Z",
+   "to": "2026-12-17T10:00:00Z",
+   "basis": "cti"
+  },
+  "first_seen": "2026-12-05T17:00:00Z",
+  "last_seen": "2026-12-08T00:00:00Z",
+  "valid_until": "2026-12-15T01:00:00Z",
+  "observations": {
+   "scanner": {
+    "tcp": 26,
+    "udp": 0
+   },
+   "heartbeat": 0,
+   "c2_client": 4,
+   "c2_server": 0,
+   "active_hours": 2
+  },
+  "known_scanner": false,
+  "ai_crawler": false,
+  "web_crawler": false,
+  "country": "PH",
+  "asn": {
+   "number": 17639,
+   "name": "ComClark Network & Technology Corp"
+  },
+  "hostname": "165.30.158.136.convergeict.com",
+  "usage": {
+   "type": "isp",
+   "confidence": "high"
+  },
+  "known_networks": [],
+  "vpn": null,
+  "known_bots": [],
+  "c2": {
+   "role": "client",
+   "downloads_from": [
+    "45.58.184.12",
+    "172.245.145.169"
+   ],
+   "botnet_ids": [
+    "42b570cc-5782-5d01-aad5-f1056dc745a1",
+    "dcab32d8-0037-5094-9bbb-9dc0f47f2477"
+   ],
+   "botnet_ids_total": 2,
+   "samples": [
+    {
+     "sha256": "2371a00ddd8b0a220b818aaed2cfa0a7453a35662579005113445e686ae23216",
+     "md5": "808c722e8a8c165b817196f050f70d39",
+     "sha1": "104c7633f2320b8d1385132a36e36a24536309e4",
+     "c2_ip": "45.58.184.12",
+     "botnet_id": "42b570cc-5782-5d01-aad5-f1056dc745a1",
+     "events": 3,
+     "last_seen": "2026-12-08T00:00:00Z"
+    },
+    {
+     "sha256": "2371a00ddd8b0a220b818aaed2cfa0a7453a35662579005113445e686ae23216",
+     "md5": "808c722e8a8c165b817196f050f70d39",
+     "sha1": "104c7633f2320b8d1385132a36e36a24536309e4",
+     "c2_ip": "172.245.145.169",
+     "botnet_id": "dcab32d8-0037-5094-9bbb-9dc0f47f2477",
+     "events": 1,
+     "last_seen": "2026-12-05T17:00:00Z"
+    }
+   ]
+  },
+  "ports": [
+   {
+    "port": 445,
+    "transport": "tcp",
+    "events": 26,
+    "last_seen": "2026-12-08T00:00:00Z"
+   }
+  ],
+  "cves": [],
+  "tags": [
+   {
+    "name": "smb_login_attempt",
+    "intent": "malicious",
+    "category": "credential",
+    "events": 6,
+    "last_seen": "2026-12-08T00:00:00Z"
+   },
+   {
+    "name": "remote_service_exec",
+    "intent": "malicious",
+    "category": "exploit",
+    "events": 4,
+    "last_seen": "2026-12-08T00:00:00Z"
+   }
+  ],
+  "sent": {
+   "paths": [],
+   "user_agents": [],
+   "usernames": [],
+   "commands": []
+  },
+  "fingerprints": {
+   "ja4": [],
+   "hassh": []
+  },
+  "protocols": [
+   {
+    "name": "smb",
+    "events": 14,
+    "last_seen": "2026-12-08T00:00:00Z"
+   },
+   {
+    "name": "msrpc",
+    "events": 12,
+    "last_seen": "2026-12-08T00:00:00Z"
+   }
+  ],
+  "scanner_projects": [],
+  "oast_callback": [],
+  "targets": {
+   "countries": [
+    {
+     "country": "US",
+     "events": 13
+    }
+   ],
+   "industries": [
+    {
+     "industry": "government",
+     "events": 11
+    },
+    {
+     "industry": "healthcare",
+     "events": 11
+    }
+   ]
+  },
+  "evidence_url": "https://whatoblock.com/tcp-udp-scanner/ip?q=136.158.30.165",
+  "as_of": {
+   "lookup_snapshot": "2026-12-17T10:00:00Z",
+   "feed_generation": {
+    "snapshot_at": "2026-12-17T10:00:00Z",
+    "sequence": 2112
+   }
+  },
+  "counted": true,
+  "in_your_feeds": [],
+  "feeds_unavailable": []
+ }
+}

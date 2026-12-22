@@ -1,0 +1,335 @@
+{
+ "status": 200,
+ "headers": {
+  "content-type": "application/json"
+ },
+ "body": {
+  "ip": "23.191.200.64",
+  "seen": true,
+  "verdict": "suspicious",
+  "score": 52,
+  "reasons": [
+   "malicious_earlier",
+   "scanning",
+   "tor_exit"
+  ],
+  "earlier_reasons": [
+   "c2_download",
+   "malicious_behaviour"
+  ],
+  "spoofable": false,
+  "shared_exit": true,
+  "window": {
+   "hours": 744,
+   "from": "2026-11-16T10:00:00Z",
+   "to": "2026-12-17T10:00:00Z",
+   "basis": "cti"
+  },
+  "first_seen": "2026-11-18T11:00:00Z",
+  "last_seen": "2026-12-17T03:00:00Z",
+  "valid_until": "2026-12-24T04:00:00Z",
+  "observations": {
+   "scanner": {
+    "tcp": 94,
+    "udp": 0
+   },
+   "heartbeat": 108,
+   "c2_client": 19,
+   "c2_server": 0,
+   "active_hours": 123
+  },
+  "known_scanner": false,
+  "ai_crawler": false,
+  "web_crawler": false,
+  "country": "US",
+  "asn": {
+   "number": 401401,
+   "name": "Unredacted Inc"
+  },
+  "hostname": null,
+  "usage": null,
+  "known_networks": [],
+  "vpn": null,
+  "known_bots": [],
+  "c2": {
+   "role": "client",
+   "downloads_from": [
+    "212.83.160.70"
+   ],
+   "botnet_ids": [
+    "dfbcc109-7945-513c-9bed-cd2b4a9e639c"
+   ],
+   "botnet_ids_total": 1,
+   "samples": []
+  },
+  "ports": [
+   {
+    "port": 443,
+    "transport": "tcp",
+    "events": 20,
+    "last_seen": "2026-12-05T00:00:00Z"
+   },
+   {
+    "port": 8000,
+    "transport": "tcp",
+    "events": 17,
+    "last_seen": "2026-12-03T21:00:00Z"
+   },
+   {
+    "port": 5050,
+    "transport": "tcp",
+    "events": 11,
+    "last_seen": "2026-11-24T00:00:00Z"
+   },
+   {
+    "port": 8888,
+    "transport": "tcp",
+    "events": 11,
+    "last_seen": "2026-12-03T23:00:00Z"
+   },
+   {
+    "port": 8443,
+    "transport": "tcp",
+    "events": 8,
+    "last_seen": "2026-12-03T21:00:00Z"
+   },
+   {
+    "port": 6666,
+    "transport": "tcp",
+    "events": 7,
+    "last_seen": "2026-12-07T16:00:00Z"
+   },
+   {
+    "port": 8080,
+    "transport": "tcp",
+    "events": 7,
+    "last_seen": "2026-11-26T23:00:00Z"
+   },
+   {
+    "port": 8088,
+    "transport": "tcp",
+    "events": 6,
+    "last_seen": "2026-11-21T23:00:00Z"
+   },
+   {
+    "port": 81,
+    "transport": "tcp",
+    "events": 3,
+    "last_seen": "2026-11-21T15:00:00Z"
+   },
+   {
+    "port": 80,
+    "transport": "tcp",
+    "events": 2,
+    "last_seen": "2026-11-26T23:00:00Z"
+   },
+   {
+    "port": 53,
+    "transport": "tcp",
+    "events": 1,
+    "last_seen": "2026-11-26T23:00:00Z"
+   },
+   {
+    "port": 8082,
+    "transport": "tcp",
+    "events": 1,
+    "last_seen": "2026-11-21T23:00:00Z"
+   }
+  ],
+  "cves": [],
+  "tags": [
+   {
+    "name": "command_injection",
+    "intent": "malicious",
+    "category": "exploit",
+    "events": 19,
+    "last_seen": "2026-12-05T00:00:00Z"
+   },
+   {
+    "name": "downloader",
+    "intent": "malicious",
+    "category": "malware",
+    "events": 19,
+    "last_seen": "2026-12-05T00:00:00Z"
+   },
+   {
+    "name": "ua_rotation",
+    "intent": "suspicious",
+    "category": "tool",
+    "events": 16,
+    "last_seen": "2026-11-18T22:00:00Z"
+   },
+   {
+    "name": "webshell_probe",
+    "intent": "malicious",
+    "category": "recon",
+    "events": 3,
+    "last_seen": "2026-11-21T23:00:00Z"
+   },
+   {
+    "name": "exchange_probe",
+    "intent": "suspicious",
+    "category": "recon",
+    "events": 1,
+    "last_seen": "2026-11-25T19:00:00Z"
+   },
+   {
+    "name": "web_login_attempt",
+    "intent": "malicious",
+    "category": "credential",
+    "events": 1,
+    "last_seen": "2026-11-25T19:00:00Z"
+   }
+  ],
+  "sent": {
+   "paths": [
+    {
+     "value": "/",
+     "events": 31,
+     "last_seen": "2026-12-03T21:00:00Z"
+    },
+    {
+     "value": "/robots.txt",
+     "events": 7,
+     "last_seen": "2026-12-01T15:00:00Z"
+    },
+    {
+     "value": "/favicon.ico",
+     "events": 3,
+     "last_seen": "2026-12-01T16:00:00Z"
+    },
+    {
+     "value": "/admin/ajax.php",
+     "events": 2,
+     "last_seen": "2026-11-21T23:00:00Z"
+    },
+    {
+     "value": "/admin/config.php",
+     "events": 2,
+     "last_seen": "2026-11-21T23:00:00Z"
+    },
+    {
+     "value": "/a2billing/config.all.php?x",
+     "events": 1,
+     "last_seen": "2026-11-21T23:00:00Z"
+    },
+    {
+     "value": "/ajax.php?cmd=cat+ajax.php&",
+     "events": 1,
+     "last_seen": "2026-11-21T23:00:00Z"
+    },
+    {
+     "value": "/nwebmail/config.all.php?",
+     "events": 1,
+     "last_seen": "2026-12-03T08:00:00Z"
+    },
+    {
+     "value": "/owa/auth.owa",
+     "events": 1,
+     "last_seen": "2026-11-25T19:00:00Z"
+    },
+    {
+     "value": "/recordings/s.php?",
+     "events": 1,
+     "last_seen": "2026-12-05T00:00:00Z"
+    }
+   ],
+   "user_agents": [
+    {
+     "value": "Mozilla/5.0",
+     "events": 19,
+     "last_seen": "2026-12-05T00:00:00Z"
+    },
+    {
+     "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+     "events": 2,
+     "last_seen": "2026-11-25T19:00:00Z"
+    },
+    {
+     "value": "MyCustomUserAgent/1.0",
+     "events": 2,
+     "last_seen": "2026-11-21T23:00:00Z"
+    },
+    {
+     "value": "g03bnzILPABpHunh",
+     "events": 1,
+     "last_seen": "2026-11-18T22:00:00Z"
+    },
+    {
+     "value": "kmGgvKnQZBAJf4F",
+     "events": 1,
+     "last_seen": "2026-11-18T22:00:00Z"
+    }
+   ],
+   "usernames": [],
+   "commands": []
+  },
+  "fingerprints": {
+   "ja4": [
+    {
+     "value": "t13i9012h2_c6771aded2ed_57a60bdf03d1",
+     "events": 15,
+     "last_seen": "2026-11-24T00:00:00Z"
+    },
+    {
+     "value": "t13i200900_a8347f2c98c8_a44465630f39",
+     "events": 8,
+     "last_seen": "2026-12-07T16:00:00Z"
+    }
+   ],
+   "hassh": []
+  },
+  "protocols": [
+   {
+    "name": "http",
+    "events": 70,
+    "last_seen": "2026-12-05T00:00:00Z"
+   },
+   {
+    "name": "tls",
+    "events": 23,
+    "last_seen": "2026-12-07T16:00:00Z"
+   }
+  ],
+  "scanner_projects": [],
+  "oast_callback": [],
+  "targets": {
+   "countries": [
+    {
+     "country": "CA",
+     "events": 1
+    },
+    {
+     "country": "FR",
+     "events": 1
+    },
+    {
+     "country": "IE",
+     "events": 1
+    },
+    {
+     "country": "SE",
+     "events": 1
+    }
+   ],
+   "industries": [
+    {
+     "industry": "gaming",
+     "events": 4
+    }
+   ]
+  },
+  "evidence_url": "https://whatoblock.com/tcp-udp-scanner/ip?q=23.191.200.64",
+  "as_of": {
+   "lookup_snapshot": "2026-12-17T10:00:00Z",
+   "feed_generation": {
+    "snapshot_at": "2026-12-17T10:00:00Z",
+    "sequence": 2112
+   }
+  },
+  "counted": true,
+  "in_your_feeds": [],
+  "feeds_unavailable": []
+ },
+ "note": "Entry of the recorded batch-wide.json answer, the same shape as a single answer."
+}
