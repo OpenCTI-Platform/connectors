@@ -15,7 +15,14 @@ from connectors_sdk.models import (
     Relationship,
     TLPMarking,
 )
-from fixtures import CAPPED, KEYLESS_BASICS, KEYLESS_TOR, PAID_TOR, PAID_VPN
+from fixtures import (
+    CAPPED,
+    KEYLESS_BASICS,
+    KEYLESS_TOR,
+    PAID_PLACE,
+    PAID_TOR,
+    PAID_VPN,
+)
 from internetdata_client import IPAnswer
 
 
@@ -141,6 +148,22 @@ def test_transform_paid_tor(processor):
     assert "| VPN | No |" in note.content
     assert "**Organization**: Artikel10 e.V." in note.content
     assert "**Location**: Berlin, State of Berlin, Germany" in note.content
+
+
+def test_transform_paid_place(processor):
+    objects = processor.transform(IPAnswer(**PAID_PLACE), build_message("128.112.0.1"))
+
+    [note] = of_type(objects, Note)
+    assert "**Location**: Princeton, New Jersey, United States" in note.content
+    assert "**Place**: Princeton University (university)" in note.content
+
+
+def test_transform_without_a_place(processor):
+    answer = IPAnswer(**{**PAID_PLACE, "is_place": False, "place": {}})
+    objects = processor.transform(answer, build_message("128.112.0.1"))
+
+    [note] = of_type(objects, Note)
+    assert "**Place**" not in note.content
 
 
 def test_transform_ipv6(processor):
