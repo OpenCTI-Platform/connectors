@@ -1,0 +1,19 @@
+opencti:
+  url: 'http://localhost:8080'
+  token: 'ChangeMe'
+
+connector:
+  type: 'EXTERNAL_IMPORT'
+  id: 'ChangeMe' # a UUIDv4 of your choice
+  name: 'HC IntelLab' # optional
+  log_level: 'error' # optional
+  duration_period: 'PT1H' # optional, time between two syncs (ISO 8601)
+
+hc_intellab:
+  api_url: 'https://kong.hellocyberlab.io/v1/data-api/ChangeMe' # the Data API URL shown in HC IntelLab
+  export_key: 'ChangeMe' # the Data API's auth code
+  page_size: 100 # optional, 1 to 500
+  full_sync_period: 'P7D' # optional, how often to read everything again
+  deletions: 'ignore' # optional: ignore, revoke or delete
+  author_name: 'HC IntelLab' # optional
+  tlp_level: 'amber' # optional: clear, green, amber, amber+strict, red

@@ -80,6 +80,9 @@ class BaseRFConnector:
         # self.helper.config['uri'] = self.helper.config['uri'].replace('rabbitmq', '172.19.0.6')
 
         self.rf_pull_threat_maps = self.config.recorded_future.pull_threat_maps
+        self.rf_threat_maps_links_sources = (
+            self.config.recorded_future.threat_maps_links_sources
+        )
 
         # Handle risk list related entities
         if self.config.recorded_future.risklist_related_entities is None:
@@ -94,9 +97,6 @@ class BaseRFConnector:
             )
 
         self.rf_pull_analyst_notes = self.config.recorded_future.pull_analyst_notes
-        self.last_published_notes_interval = (
-            self.config.recorded_future.last_published_notes
-        )
         self.duration_period = self.config.connector.duration_period
         self.rf_interval = self.config.recorded_future.interval
         self.priority_alerts_only = self.config.alert.priority_alerts_only
@@ -203,6 +203,7 @@ class RFConnector:
                     self.RF.helper,
                     self.RF.rfapi,
                     self.RF.tlp,
+                    self.RF.rf_threat_maps_links_sources,
                 )
                 self.threat_maps.start()
                 threads.append(self.threat_maps)
@@ -216,7 +217,6 @@ class RFConnector:
                 self.analyst_notes = AnalystNote(
                     self.RF.helper,
                     self.RF.rfapi,
-                    self.RF.last_published_notes_interval,
                     self.RF.rf_initial_lookback,
                     self.RF.rf_pull_signatures,
                     self.RF.rf_insikt_only,

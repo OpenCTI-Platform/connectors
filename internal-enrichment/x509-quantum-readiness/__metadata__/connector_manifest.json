@@ -1,0 +1,27 @@
+{
+  "title": "X509 Quantum Readiness",
+  "slug": "x509-quantum-readiness",
+  "description": "Label X.509 certificate observables that rely on a quantum-vulnerable algorithm. The connector reads the signature and public-key algorithms already stored on the certificate, whatever the source that created it (Censys, Shodan, Shadowserver, imports...), and adds the label quantum-vulnerable when either one is RSA, ECDSA, ECDH, EdDSA, DSA, DH, SM2 or GOST R 34.10. Certificates that use only ML-DSA, SLH-DSA, ML-KEM or FN-DSA get no label. It makes no external call, so it can run on every certificate automatically.",
+  "short_description": "Label X.509 certificates whose signature or public-key algorithm is not quantum-ready (RSA, ECDSA, EdDSA, DSA, DH...), from the algorithms already stored, with no external call.",
+  "logo": null,
+  "use_cases": [
+    "Infrastructure & Attack Surface Visibility"
+  ],
+  "solution_categories": [
+    "Enrichment & Reputation"
+  ],
+  "license_type": "Free",
+  "contact": null,
+  "verified": true,
+  "last_verified_date": null,
+  "playbook_supported": true,
+  "max_confidence_level": 50,
+  "support_version": ">=6.8.13",
+  "subscription_link": null,
+  "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/x509-quantum-readiness",
+  "manager_supported": true,
+  "error_observability": false,
+  "container_version": "rolling",
+  "container_image": "opencti/connector-x509-quantum-readiness",
+  "container_type": "INTERNAL_ENRICHMENT"
+}

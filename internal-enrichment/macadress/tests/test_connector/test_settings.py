@@ -8,6 +8,7 @@ from connector.settings import (
     InternalEnrichmentConnectorConfig,
     MacadressConfig,
 )
+from connectors_sdk import BaseInternalEnrichmentConnectorSettings
 from connectors_sdk.models.enums import TLPLevel
 from pydantic import SecretStr
 
@@ -59,3 +60,23 @@ def test_deprecated_macadress_max_tlp_is_migrated_to_connector_max_tlp():
         settings = FakeConnectorSettings()
 
     assert settings.connector.max_tlp == TLPLevel.RED
+
+
+def test_settings_are_internal_enrichment_settings():
+    """The catalog reads the connector type from the settings class, not from `CONNECTOR_TYPE`."""
+
+    class FakeConnectorSettings(ConnectorSettings):
+        @classmethod
+        def _load_config_dict(cls, _, handler) -> dict[str, Any]:
+            return handler(
+                {
+                    "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+                    "connector": {"id": "3dc00c31-f8f4-470b-bfb4-35a11ccd5c75"},
+                    "macadress": {"api_key": "mk_x"},
+                }
+            )
+
+    settings = FakeConnectorSettings()
+
+    assert isinstance(settings, BaseInternalEnrichmentConnectorSettings)
+    assert settings.connector.type == "INTERNAL_ENRICHMENT"

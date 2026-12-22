@@ -9,10 +9,7 @@
 - [Introduction](#introduction)
 - [Installation](#installation)
   - [Requirements](#requirements)
-- [Configuration](#configuration)
-  - [OpenCTI Configuration](#opencti-configuration)
-  - [Base Connector Configuration](#base-connector-configuration)
-  - [Host.io Configuration](#hostio-configuration)
+- [Configuration variables](#configuration-variables)
 - [Deployment](#deployment)
   - [Docker Deployment](#docker-deployment)
   - [Manual Deployment](#manual-deployment)
@@ -45,41 +42,20 @@ This internal enrichment connector enriches IP addresses and domain names using 
 
 ### Requirements
 
-- OpenCTI Platform >= 7.261127.0
+- OpenCTI Platform >= 7.261215.0
 - Host.io/IPinfo API token
 - Network access to Host.io and IPinfo APIs
 
 ---
 
-## Configuration
+## Configuration variables
 
-### OpenCTI Configuration
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-| Parameter | Docker envvar | Mandatory | Description |
-|-----------|---------------|-----------|-------------|
-| `opencti_url` | `OPENCTI_URL` | Yes | The URL of the OpenCTI platform |
-| `opencti_token` | `OPENCTI_TOKEN` | Yes | The default admin token configured in the OpenCTI platform |
+_The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
+For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
 
-### Base Connector Configuration
-
-| Parameter | Docker envvar | Mandatory | Description |
-|-----------|---------------|-----------|-------------|
-| `connector_id` | `CONNECTOR_ID` | Yes | A valid arbitrary `UUIDv4` unique for this connector |
-| `connector_name` | `CONNECTOR_NAME` | Yes | The name of the connector instance |
-| `connector_scope` | `CONNECTOR_SCOPE` | Yes | Supported: `IPv4-Addr`, `Domain-Name`, `IPv6-Addr` |
-| `connector_confidence_level` | `CONNECTOR_CONFIDENCE_LEVEL` | Yes | Default confidence level (1-100) |
-| `connector_log_level` | `CONNECTOR_LOG_LEVEL` | Yes | Log level (`debug`, `info`, `warn`, `error`) |
-| `connector_update_existing_data` | `CONNECTOR_UPDATE_EXISTING_DATA` | No | Whether to update existing data |
-
-### Host.io Configuration
-
-| Parameter | Docker envvar | Mandatory | Description |
-|-----------|---------------|-----------|-------------|
-| `hostio_token` | `HOSTIO_TOKEN` | Yes | Token for Host.io or IPinfo API |
-| `hostio_limit` | `HOSTIO_LIMIT` | Yes | Limit for returned results (default: 5) |
-| `hostio_labels` | `HOSTIO_LABELS` | Yes | Comma-separated list of labels to add |
-| `hostio_marking_refs` | `HOSTIO_MARKING_REFS` | Yes | TLP marking reference |
-| `hostio_tlp_max` | `HOSTIO_TLP_MAX` | No | Maximum TLP level to process |
+`HOSTIO_TLP_MAX` is deprecated: use `CONNECTOR_MAX_TLP` instead (default: `TLP:WHITE`).
 
 ---
 
@@ -99,25 +75,20 @@ services:
     environment:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
-      - CONNECTOR_NAME=hostio
-      - CONNECTOR_SCOPE=IPv4-Addr,Domain-Name,IPv6-Addr
-      - CONNECTOR_ID=ChangeMe
-      - CONNECTOR_CONFIDENCE_LEVEL=70
-      - CONNECTOR_LOG_LEVEL=error
+      - CONNECTOR_MAX_TLP=TLP:AMBER
       - HOSTIO_TOKEN=ChangeMe
       - HOSTIO_LIMIT=5
       - HOSTIO_LABELS=hostio,osint
       - HOSTIO_MARKING_REFS=TLP:WHITE
-      - HOSTIO_TLP_MAX=TLP:AMBER
     restart: always
 ```
 
 ### Manual Deployment
 
 1. Clone the repository
-2. Copy configuration and configure
-3. Install dependencies: `pip install -r requirements.txt`
-4. Run: `python main.py`
+2. Copy `config.yml.sample` to `config.yml` and configure it
+3. Install dependencies: `pip install -r src/requirements.txt`
+4. Run: `python src/main.py`
 
 ---
 
@@ -215,7 +186,7 @@ Enable debug logging by setting `CONNECTOR_LOG_LEVEL=debug` to see detailed conn
 Common issues:
 - **API Rate Limits**: Adjust `HOSTIO_LIMIT` based on your subscription
 - **Invalid Token**: Verify your Host.io/IPinfo API token
-- **TLP Restrictions**: Check that entity TLP does not exceed `HOSTIO_TLP_MAX`
+- **TLP Restrictions**: Check that entity TLP does not exceed `CONNECTOR_MAX_TLP`
 
 ---
 

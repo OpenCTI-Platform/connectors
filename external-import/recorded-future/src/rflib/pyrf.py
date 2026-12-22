@@ -3,7 +3,18 @@ from datetime import datetime, timedelta, timezone
 import requests
 from pycti import OpenCTIConnectorHelper
 
-from .constants import SUPPORTED_PLAYBOOK_ALERT_CATEGORIES
+from .constants import PLAYBOOK_ALERT_PRIORITIES, SUPPORTED_PLAYBOOK_ALERT_CATEGORIES
+from .rf_client import RFSession
+
+# RF rejects a search page whose "from" + "limit" exceeds 10,000 results
+PLAYBOOK_SEARCH_MAX_RESULTS = 10000
+PLAYBOOK_SEARCH_PAGE_SIZE = 100
+
+
+def _as_utc(date):
+    """Parse an ISO date, naive dates being UTC."""
+    parsed = datetime.fromisoformat(date)
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
 class RecordedFutureApiError(Exception):
@@ -77,6 +88,7 @@ class RecordedFutureApiClient:
         priority_alerts_only: bool = False,
     ):
         self.x_rf_token = x_rf_token
+        self.session = RFSession({})
         self.base_url = base_url
         self.priorited_rules: list[PrioritiedRule] = []
         self.unfound_rf_rules_in_vocabularies: list[PrioritiedRule] = []
@@ -179,7 +191,7 @@ class RecordedFutureApiClient:
                 else ""
             )
 
-            response = requests.get(
+            response = self.session.get(
                 self.base_url + "v3/alerts",
                 headers={
                     "X-RFToken": self.x_rf_token,
@@ -268,87 +280,98 @@ class RecordedFutureApiClient:
         return alerts
 
     def get_playbook_id(self, category, trigger_from, trigger_to, priority_threshold):
-        try:
+        """Collect the summaries of the alerts created or updated in the window.
+
+        Raises on any API failure so the caller keeps its checkpoint.
+        """
+        summaries = {}
+        window_start = _as_utc(trigger_from)
+        # The updated pass has no priority filter: an alert downgraded below the
+        # threshold must still reach OpenCTI to update its Incident.
+        for created_or_updated, order_by, priorities in [
+            ("created", "created", PLAYBOOK_ALERT_PRIORITIES[priority_threshold]),
+            ("updated", "modified", None),
+        ]:
+            search = {
+                "limit": PLAYBOOK_SEARCH_PAGE_SIZE,
+                "order_by": order_by,
+                "direction": "asc",
+                "category": [str(category)],
+            }
+            if priorities:
+                search["priority"] = priorities
+            range_from = trigger_from
+            last_date = None
             from_api = 0
             alert_count = 1
-            priority_matrix = {
-                "High": ["High"],
-                "Moderate": ["High", "Moderate"],
-                "Informational": ["High", "Moderate", "Informational"],
-            }
-            for created_or_updated, order_by in [
-                ("created", "created"),
-                ("updated", "modified"),
-            ]:
-                while int(from_api) < int(alert_count):
-                    response = requests.post(
-                        str(self.base_url + "playbook-alert/search"),
-                        headers={
-                            "X-RFToken": self.x_rf_token,
-                            "Content-Type": "application/json",
-                            "accept": "application/json",
-                        },
-                        json={
-                            "from": from_api,
-                            "limit": 100,
-                            "order_by": order_by,
-                            "direction": "asc",
-                            "category": [str(category)],
-                            str(created_or_updated + "_range"): {
-                                "from": trigger_from,
-                                "until": trigger_to,
-                            },
-                            "priority": priority_matrix[priority_threshold],
-                        },
-                    )
-                    # If there is an error during the request, the method raise the error
-                    response.raise_for_status()
-
-                    # Check if the response has correct content type
-                    self._header_response_control(response)
-
-                    data = response.json()
-
-                    # Validates the integrity and expected structure of the response data
-                    self._data_control(
-                        data=data,
-                        expected_status_message="Playbook alert search successful",
-                    )
-
-                    # If the response contains data and contains the counts field, extract priority rules
-                    if data.get("counts"):
-
-                        if data["counts"]["total"] == 0:
-                            alert_count = 0
-                            from_api = 1
-                        else:
-                            alert_count = data["counts"]["total"]
-                        from_api = from_api + data["counts"]["returned"]
-                        for playbook_alert_summary in data["data"]:
-                            self.playbook_alerts_summaries.append(
-                                PlaybookAlertSummary(
-                                    playbook_alert_id=playbook_alert_summary[
-                                        "playbook_alert_id"
-                                    ],
-                                    priority=playbook_alert_summary["priority"],
-                                    created=playbook_alert_summary[created_or_updated],
-                                    category=playbook_alert_summary["category"],
-                                    title=playbook_alert_summary["title"],
-                                )
-                            )
-                    else:
-                        # If data does not contain mandatory counts field, log the error
-                        self.helper.connector_logger.error(
-                            "Response does not contain mandatory <counts> field"
+            while from_api < alert_count:
+                if from_api + PLAYBOOK_SEARCH_PAGE_SIZE > PLAYBOOK_SEARCH_MAX_RESULTS:
+                    # RF rejects pages past 10,000 results: restart the search from
+                    # the last date seen (inclusive, deduplicated below)
+                    if last_date == range_from:
+                        raise ValueError(
+                            "More than 10,000 playbook alerts share the same date"
                         )
+                    range_from, from_api = last_date, 0
+                response = self.session.post(
+                    str(self.base_url + "playbook-alert/search"),
+                    headers={
+                        "X-RFToken": self.x_rf_token,
+                        "Content-Type": "application/json",
+                        "accept": "application/json",
+                    },
+                    json={
+                        **search,
+                        "from": from_api,
+                        f"{created_or_updated}_range": {
+                            "from": range_from,
+                            "until": trigger_to,
+                        },
+                    },
+                )
+                # If there is an error during the request, the method raise the error
+                response.raise_for_status()
 
-        except requests.exceptions.RequestException as e:
-            self.helper.connector_logger.error(
-                "Exception occurred when trying to reach RecordedFuture's API : ",
-                {"error": str(e)},
-            )
-        except Exception as err:
-            self.helper.connector_logger.error(err)
+                # Check if the response has correct content type
+                self._header_response_control(response)
+
+                data = response.json()
+
+                # Validates the integrity and expected structure of the response data
+                self._data_control(
+                    data=data,
+                    expected_status_message="Playbook alert search successful",
+                )
+
+                counts = data.get("counts")
+                if not counts:
+                    raise ValueError(
+                        "Response does not contain mandatory <counts> field"
+                    )
+                alert_count = counts["total"]
+                from_api += counts["returned"]
+                if counts["returned"] == 0:
+                    break
+                for playbook_alert_summary in data["data"]:
+                    # Created in the window: the created pass already handled it
+                    if (
+                        created_or_updated == "updated"
+                        and _as_utc(playbook_alert_summary["created"]) >= window_start
+                    ):
+                        continue
+                    summaries[playbook_alert_summary["playbook_alert_id"]] = (
+                        PlaybookAlertSummary(
+                            playbook_alert_id=playbook_alert_summary[
+                                "playbook_alert_id"
+                            ],
+                            priority=playbook_alert_summary["priority"],
+                            created=playbook_alert_summary[created_or_updated],
+                            category=playbook_alert_summary["category"],
+                            title=playbook_alert_summary["title"],
+                        )
+                    )
+                last_date = data["data"][-1][created_or_updated]
+        self.playbook_alerts_summaries = list(summaries.values())
 
     def get_complete_playbook_alert(self, playbook_alert_summary):
         try:
@@ -369,7 +392,7 @@ class RecordedFutureApiClient:
 
             # for vulnerability, the endpoint doesn't correspond to alert category
             if playbook_alert_summary.category == "cyber_vulnerability":
-                response = requests.post(
+                response = self.session.post(
                     str(
                         self.base_url
                         + "playbook-alert/"
@@ -384,7 +407,7 @@ class RecordedFutureApiClient:
                     json={"panels": ["status", "summary", "log"]},
                 )
             else:
-                response = requests.post(
+                response = self.session.post(
                     str(
                         self.base_url
                         + "playbook-alert/"
@@ -423,12 +446,14 @@ class RecordedFutureApiClient:
                 "Exception occured when trying to reach RecordedFuture's API : ",
                 {"error": str(e)},
             )
+            # The caller retries the alert on a temporary error
+            raise
         except Exception as err:
             self.helper.connector_logger.error(err)
 
     def get_image_alert(self, image_id):
         try:
-            response = requests.get(
+            response = self.session.get(
                 str(self.base_url + "v3/alerts/image"),
                 headers={
                     "X-RFToken": self.x_rf_token,
@@ -525,7 +550,7 @@ class RecordedFutureApiClient:
             from_api = 0
             self.alert_count = 1
             while from_api < self.alert_count:
-                response = requests.get(
+                response = self.session.get(
                     str(self.base_url + "v2/alert/rule"),
                     headers={
                         "X-RFToken": self.x_rf_token,
@@ -574,5 +599,5 @@ class RecordedFutureApiClient:
                 "Exception occured when trying to reach RecordedFuture's API : ",
                 {"error": str(e)},
             )
-        except Exception as err:
-            self.helper.connector_logger.error(err)
+            # Let the alerts run close its work in error instead of importing 0 alerts
+            raise

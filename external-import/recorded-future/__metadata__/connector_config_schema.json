@@ -72,7 +72,7 @@
     },
     "RECORDED_FUTURE_INITIAL_LOOKBACK": {
       "default": 240,
-      "description": "Initial lookback period in hours when first running the connector.",
+      "description": "Initial lookback period in hours when first running the connector (alerts and analyst notes).",
       "exclusiveMinimum": 0,
       "type": "integer"
     },
@@ -102,7 +102,8 @@
     },
     "RECORDED_FUTURE_LAST_PUBLISHED_NOTES": {
       "default": 24,
-      "description": "Time window in hours for fetching recently published analyst notes.",
+      "deprecated": true,
+      "description": "Deprecated, ignored: analyst notes are now fetched from the most recent published date already imported.",
       "exclusiveMinimum": 0,
       "type": "integer"
     },
@@ -237,6 +238,17 @@
       "default": false,
       "description": "Whether to import Threat Actors and Malware from Recorded Future threat maps.",
       "type": "boolean"
+    },
+    "RECORDED_FUTURE_THREAT_MAPS_LINKS_SOURCES": {
+      "default": [
+        "insikt"
+      ],
+      "description": "Limits the search based on the source type: technical links, links from Insikt notes or both. Leave an empty string or add 'technical,insikt' to fetch all. Allowed: technical or insikt.",
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "type": "array"
     },
     "ALERT_ENABLE": {
       "default": false,

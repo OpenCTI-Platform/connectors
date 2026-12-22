@@ -10,9 +10,6 @@
 - [Installation](#installation)
   - [Requirements](#requirements)
 - [Configuration](#configuration)
-  - [OpenCTI Configuration](#opencti-configuration)
-  - [Base Connector Configuration](#base-connector-configuration)
-  - [LastInfoSec Configuration](#lastinfosec-configuration)
 - [Deployment](#deployment)
   - [Docker Deployment](#docker-deployment)
   - [Manual Deployment](#manual-deployment)
@@ -46,31 +43,14 @@ This connector enriches files, domains, hostnames, and URLs using the LastInfoSe
 
 ## Configuration
 
-### OpenCTI Configuration
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-| Parameter | Docker envvar | Mandatory | Description |
-|-----------|---------------|-----------|-------------|
-| `opencti_url` | `OPENCTI_URL` | Yes | The URL of the OpenCTI platform |
-| `opencti_token` | `OPENCTI_TOKEN` | Yes | The default admin token configured in the OpenCTI platform |
+_The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml.sample` are the same as for any other connector.
+For more information regarding these variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
 
-### Base Connector Configuration
+> **Note:** `CONFIG_LIS_APIKEY_CTI` is deprecated. Use `LASTINFOSEC_API_KEY_CTI` instead.
 
-| Parameter | Docker envvar | Mandatory | Description |
-|-----------|---------------|-----------|-------------|
-| `connector_id` | `CONNECTOR_ID` | Yes | A valid arbitrary `UUIDv4` unique for this connector |
-| `connector_name` | `CONNECTOR_NAME` | Yes | The name of the connector instance |
-| `connector_scope` | `CONNECTOR_SCOPE` | Yes | Supported: `StixFile`, `Domain-Name`, `Hostname`, `Url` |
-| `connector_auto` | `CONNECTOR_AUTO` | Yes | Enable/disable auto-enrichment |
-| `connector_confidence_level` | `CONNECTOR_CONFIDENCE_LEVEL` | Yes | Default confidence level (0-100) |
-| `connector_log_level` | `CONNECTOR_LOG_LEVEL` | Yes | Log level (`debug`, `info`, `warn`, `error`) |
-
-### LastInfoSec Configuration
-
-| Parameter | Docker envvar | Mandatory | Description |
-|-----------|---------------|-----------|-------------|
-| `api_key_cti` | `CONFIG_LIS_APIKEY_CTI` | Yes | LastInfoSec API key |
-| `proxy_http` | `PROXY_HTTP` | No | HTTP proxy (optional) |
-| `proxy_https` | `PROXY_HTTPS` | No | HTTPS proxy (optional) |
+> **Note:** `opencti.proxy_http` / `opencti.proxy_https` in `config.yml` are deprecated. Use `proxy.http` / `proxy.https` instead; both are still accepted, and the new ones take precedence. The environment variables `PROXY_HTTP` and `PROXY_HTTPS` are unchanged.
 
 ---
 
@@ -91,20 +71,15 @@ services:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
       - CONNECTOR_ID=ChangeMe
-      - CONNECTOR_NAME=Last Info Sec Enrichment
-      - CONNECTOR_SCOPE=StixFile,Domain-Name,Hostname,Url
-      - CONNECTOR_AUTO=true
-      - CONNECTOR_CONFIDENCE_LEVEL=50
-      - CONNECTOR_LOG_LEVEL=error
-      - CONFIG_LIS_APIKEY_CTI=ChangeMe
+      - LASTINFOSEC_API_KEY_CTI=ChangeMe
     restart: always
 ```
 
 ### Manual Deployment
 
 1. Clone the repository
-2. Copy `config.yml.sample` to `config.yml` and configure
-3. Install dependencies: `pip install -r requirements.txt`
+2. Copy `src/config.yml.sample` to `src/config.yml` and configure
+3. Install dependencies: `pip install -r src/requirements.txt`
 4. Run the connector
 
 ---

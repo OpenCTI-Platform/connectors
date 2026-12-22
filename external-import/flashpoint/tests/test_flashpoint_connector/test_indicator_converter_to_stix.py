@@ -1230,6 +1230,23 @@ def test_collect_sighting_tags_from_both_sources():
     assert set(tags) == {"a", "b", "c"}
 
 
+def test_collect_sighting_tags_should_skip_null_and_non_string_tags():
+    tags = IndicatorConverterToStix._collect_sighting_tags(
+        {
+            "sightings": [{"tags": None}, {"tags": ["a", None, 42]}, {}],
+            "latest_sighting": {"tags": [{"name": "b"}, "c"]},
+        }
+    )
+    assert tags == ["a", "c"]
+
+
+def test_collect_sighting_tags_should_accept_null_sightings():
+    tags = IndicatorConverterToStix._collect_sighting_tags(
+        {"sightings": None, "latest_sighting": None}
+    )
+    assert tags == []
+
+
 def test_extract_entities_from_tags_empty_names_ignored():
     actors, malware = IndicatorConverterToStix._extract_entities_from_tags(
         {
@@ -1263,8 +1280,8 @@ def test_convert_indicator_to_stix_should_not_send_entity_tags_as_labels():
     observables = [obj for obj in octi_objects if isinstance(obj, IPV4Address)]
     assert len(indicators) == 1
     assert len(observables) == 1
-    assert sorted(indicators[0].labels) == ["source:feed", "type:trojan"]
-    assert sorted(observables[0].labels) == ["source:feed", "type:trojan"]
+    assert indicators[0].labels == ["type:trojan"]
+    assert observables[0].labels == ["type:trojan"]
     # The entities and their indicates relationships are still created.
     assert [obj.name for obj in octi_objects if isinstance(obj, Malware)] == ["berbew"]
     assert [obj.name for obj in octi_objects if isinstance(obj, IntrusionSet)] == [
@@ -1277,15 +1294,32 @@ def test_convert_indicator_to_stix_should_not_send_entity_tags_as_labels():
     assert {Malware, IntrusionSet} <= targets
 
 
-def test_convert_indicator_to_stix_should_keep_empty_entity_tags_as_labels():
-    """A tag that creates no entity (empty name) is left as it was."""
+def test_convert_indicator_to_stix_should_only_send_type_tags_as_labels():
+    """Issue #8655: sample parameters and unknown prefixes are not labels."""
     converter = _build_converter()
-    indicator = _build_mitre_indicator(tags=["malware:", "actor: "])
+    indicator = _build_mitre_indicator(
+        tags=[
+            "port:4444",
+            "mutex:abc",
+            "aes_key:00ff",
+            "unknown_prefix:value",
+            "malware:",
+            "actor: ",
+            "type:",
+            "type: ",
+            "type:backdoor",
+            " type: backdoor ",
+            "type:RAT",
+        ]
+    )
 
     octi_objects = converter.convert_indicator_to_stix(indicator)
 
     octi_indicator = next(obj for obj in octi_objects if isinstance(obj, Indicator))
-    assert sorted(octi_indicator.labels) == ["actor: ", "malware:"]
+    observable = next(obj for obj in octi_objects if isinstance(obj, IPV4Address))
+    assert sorted(octi_indicator.labels) == ["type:RAT", "type:backdoor"]
+    assert sorted(observable.labels) == ["type:RAT", "type:backdoor"]
+    # Empty entity tags create no entity.
     assert not any(isinstance(obj, (Malware, IntrusionSet)) for obj in octi_objects)
 
 

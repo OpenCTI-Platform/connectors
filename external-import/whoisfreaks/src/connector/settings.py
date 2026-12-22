@@ -5,8 +5,8 @@ from typing import Annotated, Literal
 
 from connectors_sdk import (
     BaseConfigModel,
-    BaseConnectorSettings,
     BaseExternalImportConnectorConfig,
+    BaseExternalImportConnectorSettings,
     DatetimeFromIsoString,
     ListFromString,
 )
@@ -172,7 +172,7 @@ class WhoisFreaksConfig(BaseConfigModel):
     )
 
 
-class ConnectorSettings(BaseConnectorSettings):
+class ConnectorSettings(BaseExternalImportConnectorSettings):
     """Complete connector settings."""
 
     connector: ExternalImportConnectorConfig = Field(

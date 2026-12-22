@@ -27,7 +27,7 @@ from connectors_sdk.client.exceptions import (
 )
 from connectors_sdk.client.rate_limit import RateLimit, _RateLimitAdapter
 from connectors_sdk.logger._class_logger import _ClassLoggerMixin
-from requests.adapters import Retry
+from requests.adapters import Retry  # type: ignore[attr-defined,unused-ignore]
 
 # ---------------------------------------------------------------------------
 # Base client

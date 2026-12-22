@@ -71,7 +71,11 @@ class ActorsAPI(BaseCrowdstrikeClient):
         """
         response = self.cs_intel.query_mitre_attacks(id=str(actor_id))
 
-        self.handle_api_error(cast(dict[str, Any], response))
+        # A 403 (permission denied) is only logged: the TTPs are optional data.
+        self.handle_api_error(
+            cast(dict[str, Any], response),
+            raise_on_error=cast(dict[str, Any], response).get("status_code") != 403,
+        )
         self.helper.connector_logger.info(
             f"Getting MITRE attacks for actor ID: {actor_id}..."
         )

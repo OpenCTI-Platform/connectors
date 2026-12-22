@@ -23,12 +23,6 @@ The ANY.RUN Sandbox connector analyzes URL and StixFile observables in the ANY.R
     - [Requirements](#requirements)
     - [Generate API-KEY](#generate-api-key)
   - [Configuration variables](#configuration-variables)
-    - [OpenCTI environment variables](#opencti-environment-variables)
-    - [Base connector environment variables](#base-connector-environment-variables)
-    - [Base ANY.RUN environment variables](#base-anyrun-environment-variables)
-    - [ANY.RUN Windows environment variables](#anyrun-windows-environment-variables)
-    - [ANY.RUN Linux environment variables](#anyrun-linux-environment-preferences)
-    - [ANY.RUN Android environment variables](#anyrun-android-environment-preferences)
   - [Deployment](#deployment)
     - [Docker Deployment](#docker-deployment)
     - [Manual Deployment](#manual-deployment)
@@ -84,67 +78,7 @@ You can enable the connector in one of the following ways:
 
 There are a number of configuration options, which are set either in `docker-compose.yml` (for Docker) or in `config.yml` (for manual deployment).
 
-#### OpenCTI environment variables
-| Parameter                    | Docker envvar                    | Mandatory | Description                                                                                                                                                                                  |
-|------------------------------|----------------------------------|-----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `opencti_url`                | `OPENCTI_URL`                    | Yes       | The URL of the OpenCTI platform. Note that final `/` should be avoided. Example value: `http://opencti:8080`                                                                                 |
-| `opencti_token`              | `OPENCTI_TOKEN`                  | Yes       | The default admin token configured in the OpenCTI platform parameters file. We recommend setting up a separate ``OPENCTI_TOKEN`` named **ANY.RUN** to identify the work of our integrations. |
-
-#### Base connector environment variables
-| Parameter                    | Docker envvar                    | Mandatory | Description                                                                                                                                                                                  |
-|------------------------------|----------------------------------|-----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `connector_id`               | `CONNECTOR_ID`                   | Yes       | A valid arbitrary `UUIDv4` that must be unique for this connector.                                                                                                                           |
-| `connector_type`             | `CONNECTOR_TYPE`                 | Yes       | A connector type.                                                                                                                                                                            |
-| `connector_name`             | `CONNECTOR_NAME`                 | Yes       | A connector name to be shown in OpenCTI.                                                                                                                                                     |
-| `connector_scope`            | `CONNECTOR_SCOPE`                | Yes       | Supported scope. E. g., `text/html`.                                                                                                                                                         |                     
-| `connector_auto`             | `CONNECTOR_AUTO`                 | Yes       | Enable/disable auto-enrichment of observables.                                                                                                                                               |
-| `connector_confidence_level` | `CONNECTOR_CONFIDENCE_LEVEL`     | Yes       | The default confidence level for created sightings (a number between 0 and 100, where 0 = Unknown and 100 = Fully trusted).                                                                  |
-| `connector_log_level`        | `CONNECTOR_LOG_LEVEL`            | Yes       | The log level for this connector, could be `debug`, `info`, `warn` or `error` (less verbose).                                                                                                |
-
-#### Base ANY.RUN environment variables
-| Parameter                    | Docker envvar                    | Mandatory | Description                                                                                                                                                                                  |
-|------------------------------|----------------------------------|-----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `token`                      | `ANYRUN_API_KEY`                 | Yes       | ANY.RUN Sandbox API-KEY. See "Generate API KEY" section in the README file.                                                                                                                  |
-| `opt_timeout`                      | `ANYRUN_OPT_TIMEOUT`                 | No        | Select analysis completion time. Size range: 10-660 seconds.                                                                                                                                 |
-| `opt_network_connect`                      | `ANYRUN_OPT_NETWORK_CONNECT`                 | No        | Enable network connection.                                                                                                                                                                   |
-| `opt_network_fakenet`                      | `ANYRUN_OPT_NETWORK_FAKENET`                 | No        | Enable FakeNet feature.                                                                                                                                                                      |
-| `opt_network_tor`                      | `ANYRUN_TOR`                 | No        | Enable TOR using.                                                                                                                                                                            |
-| `opt_network_geo`                      | `ANYRUN_GEO`                 | No        | TOR geolocation option. Example: US, AU                                                                                                                                                      |
-| `opt_network_mitm`                      | `ANYRUN_MITM`                 | No        | Enable HTTPS MITM Proxy using.                                                                                                                                                               |
-| `opt_network_residential_proxy`                      | `ANYRUN_RESIDENTIAL_PROXY`                 | No        | Residential proxy using.                                                                                                                                                                     |
-| `opt_network_residential_proxy_geo`                      | `ANYRUN_RESIDENTIAL_PROXY_GEO`                 | No        | Residential proxy geolocation option. Example: US, AU.                                                                                                                                       |
-| `opt_privacy_type`                      | `ANYRUN_PRIVACY_TYPE`                 | No        | Privacy settings. Supports: public, bylink, owner, byteam.                                                                                                                                   |
-| `obj_ext_extension`                      | `ANYRUN_OBJ_EXT_EXTENSION`                 | No        | Automatically change file extension to valid.                                                                                                                                                |
-| `env_locale`                      | `ANYRUN_ENV_LOCALE`                 | No        | Operation system's language. Use locale identifier or country name (Ex: "en-US" or "Brazil"). Case-insensitive.                                                                              |
-
-#### ANY.RUN Windows environment variables
-| Parameter                    | Docker envvar                    | Mandatory | Description                                                                                                   |
-|------------------------------|----------------------------------|-----------|---------------------------------------------------------------------------------------------------------------|
-|`os_type`                      | `ANYRUN_OS_TYPE`                 | Yes       | Must be `windows`|      
-| `env_version`                | `ANYRUN_ENV_VERSION`                    | No       | Version of OS. Supports: 7, 10, 11.  |
-| `env_bitness`              | `ANYRUN_ENV_BITNESS`                  | No       | Bitness of Operation System. Supports 32, 64.                                   |
-| `env_type`               | `ANYRUN_ENV_TYPE`                   | No       | Environment preset type. You can select **development** env for OS Windows 10 x64. For all other cases, **complete** env is required.                                            |
-| `obj_ext_startfolder`             | `ANYRUN_OBJ_EXT_STARTFOLDER`                 | No       | Supports: desktop, home, downloads, appdata, temp, windows, root.                                                                                             |
-| `obj_ext_cmd`             | `ANYRUN_OBJ_EXT_CMD`                 | No       | Optional command-line arguments for the analyzed object. Use an empty string ("") to apply the default behavior. |
-| `obj_force_elevation`            | `ANYRUN_OBJ_FORCE_ELEVATION`                | No       | Forces the file to execute with elevated privileges and an elevated token (for PE32, PE32+, PE64 files only). |                     
-| `obj_ext_browser`             | `ANYRUN_OBJ_EXT_BROWSER`                 | No       | Browser name. Supports: Google Chrome, Mozilla Firefox, Internet Explorer, Microsoft Edge.                    |
-
-
-#### ANY.RUN Linux environment preferences
-| Parameter                    | Docker envvar                    | Mandatory | Description                                             |
-|------------------------------|----------------------------------|-----------|---------------------------------------------------------|
-|`os_type`                      | `ANYRUN_OS_TYPE`                 | Yes       | Must be `linux`| 
-| `obj_ext_startfolder`             | `ANYRUN_OBJ_EXT_STARTFOLDER`                 | No        | Start object from. Supports: desktop, home, downloads, temp.                                       |
-| `obj_ext_cmd`             | `ANYRUN_OBJ_EXT_CMD`                 | No       | Optional command-line arguments for the analyzed object. Use an empty string ("") to apply the default behavior. |
-| `run_as_root`            | `ANYRUN_RUN_AS_ROOT`                | No       | Run file with superuser privileges.                     |                     
-| `obj_ext_browser`             | `ANYRUN_OBJ_EXT_BROWSER`                 | No       | Browser name. Supports: Google Chrome, Mozilla Firefox. |
-
-
-#### ANY.RUN Android environment preferences
-| Parameter                    | Docker envvar                    | Mandatory | Description                                                                                                  |
-|------------------------------|----------------------------------|-----------|--------------------------------------------------------------------------------------------------------------|
-|`os_type`                      | `ANYRUN_OS_TYPE`                 | Yes       | Must be `android`| 
-| `obj_ext_cmd`             | `ANYRUN_OBJ_EXT_CMD`                 | No       | Optional command-line arguments for the analyzed object. Use an empty string ("") to apply the default behavior. |
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
 ## Deployment
 
@@ -204,7 +138,7 @@ connector-anyrun-task:
     - ANYRUN_ENV_BITNESS=64 # Bitness of Operation System. Supports 32, 64.
     - ANYRUN_ENV_TYPE=complete # Environment preset type. You can select **development** env for OS Windows 10 x64. For all other cases, **complete** env is required.
     - ANYRUN_OBJ_EXT_STARTFOLDER=temp # Supports: desktop, home, downloads, appdata, temp, windows, root.
-    - ANYRUN_OBJ_EXT_CMD="" # Optional command-line arguments for the analyzed object. Use an empty string ("") to apply the default behavior.
+    - ANYRUN_OBJ_EXT_CMD= # Optional command-line arguments for the analyzed object. Leave it empty to apply the default behavior.
     - ANYRUN_OBJ_FORCE_ELEVATION=false # Forces the file to execute with elevated privileges and an elevated token (for PE32, PE32+, PE64 file  s only).
     # Only for the Url analysis.
     # - ANYRUN_OBJ_EXT_BROWSER=Microsoft Edge # Browser name. Supports: Google Chrome, Mozilla Firefox, Internet Explorer, Microsoft Edge.
@@ -212,14 +146,14 @@ connector-anyrun-task:
     # Linux analysis environment.
     # - ANYRUN_OS_TYPE=linux # Type of OS. Must be linux
     # - ANYRUN_OBJ_EXT_STARTFOLDER=temp # Start object from. Supports: desktop, home, downloads, appdata, temp, windows, root.
-    # - ANYRUN_OBJ_EXT_CMD="" # Optional command-line arguments for the analyzed object. Use an empty string ("") to apply the default behavior.
+    # - ANYRUN_OBJ_EXT_CMD= # Optional command-line arguments for the analyzed object. Leave it empty to apply the default behavior.
     # - ANYRUN_RUN_AS_ROOT=true # Run file with superuser privileges.
     # Only for the Url analysis.
     # - ANYRUN_OBJ_EXT_BROWSER=Google Chrome # Browser name. Supports: Google Chrome, Mozilla Firefox.
 
     # Android analysis environment.
     # - ANYRUN_OS_TYPE=android # Type of OS. Must be android
-    # - ANYRUN_OBJ_EXT_CMD="" # Optional command-line arguments for the analyzed object. Use an empty string ("") to apply the default behavior.
+    # - ANYRUN_OBJ_EXT_CMD= # Optional command-line arguments for the analyzed object. Leave it empty to apply the default behavior.
   restart: always
 ```
 

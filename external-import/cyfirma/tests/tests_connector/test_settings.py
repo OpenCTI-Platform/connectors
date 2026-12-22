@@ -108,20 +108,27 @@ def test_settings_should_accept_valid_input(settings_dict):
                     "url": "http://localhost:8080",
                     "token": "test-token",
                 },
-                "connector": {
-                    "name": "Test Connector",
-                    "scope": "test, connector",
-                    "log_level": "error",
-                    "duration_period": "PT5M",
+                "cyfirma": {
+                    "api_base_url": "http://test.com",
+                },
+            },
+            "cyfirma.api_key",
+            id="missing_cyfirma_api_key",
+        ),
+        pytest.param(
+            {
+                "opencti": {
+                    "url": "http://localhost:8080",
+                    "token": "test-token",
                 },
                 "cyfirma": {
                     "api_base_url": "http://test.com",
                     "api_key": "test-api-key",
-                    "tlp_level": "clear",
+                    "look_back_days": 8,
                 },
             },
-            "connector.id",
-            id="missing_connector_id",
+            "cyfirma.look_back_days",
+            id="invalid_cyfirma_look_back_days",
         ),
     ],
 )
@@ -138,6 +145,35 @@ def test_settings_should_raise_when_invalid_input(settings_dict, field_name):
     with pytest.raises(ConfigValidationError) as err:
         FakeConnectorSettings()
     assert str("Error validating configuration") in str(err.value)
+
+
+def test_settings_should_provide_catalog_defaults():
+    """
+    Test that the connector section is fully optional (catalog / composer deployment).
+    """
+
+    class FakeConnectorSettings(ConnectorSettings):
+        @classmethod
+        def _load_config_dict(cls, _, handler) -> dict[str, Any]:
+            return handler(
+                {
+                    "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+                    "cyfirma": {
+                        "api_base_url": "http://test.com",
+                        "api_key": "test-api-key",
+                    },
+                }
+            )
+
+    settings = FakeConnectorSettings()
+
+    assert settings.connector.id == "9e53b238-260c-48d8-86af-d745bf4b1a52"
+    assert settings.connector.name == "CYFIRMA"
+    assert settings.connector.scope == ["cyfirma"]
+    assert settings.connector.type == "EXTERNAL_IMPORT"
+    assert settings.connector.duration_period.total_seconds() == 3600
+    assert settings.cyfirma.look_back_days == 7
+    assert settings.cyfirma.tlp_level == "clear"
 
 
 def test_api_key_is_secret():

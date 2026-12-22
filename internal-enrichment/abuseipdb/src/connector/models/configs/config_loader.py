@@ -30,7 +30,7 @@ class ConfigLoaderConnector(_ConfigLoaderConnector):
         description="Name of the connector.",
     )
     scope: ListFromString = Field(
-        default=["IPv4-Addr"],
+        default=["IPv4-Addr", "IPv6-Addr"],
         description="The scope defines the set of entity types that the enrichment connector is allowed to process.",
     )
 
