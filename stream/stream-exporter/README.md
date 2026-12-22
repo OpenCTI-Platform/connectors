@@ -82,7 +82,7 @@ There are a number of configuration options, which are set either in `docker-com
 
 The names carry the connector's section because pycti already reads `S3_*` and the `s3` section of `config.yml` for `CONNECTOR_SEND_TO_S3`, which this connector does not use.
 
-The new names are read from version 7.26XXXX.0 of the connector. The former names, `MINIO_*` variables and the `minio` section of `config.yml`, are read too, with a deprecation warning in the logs. Earlier images read only the former names: keep them as long as you may run or go back to such an image. An environment variable wins over `config.yml`, whatever its name. Within the environment, or within `config.yml`, the new name wins over the former one. A variable set to an empty value counts as set and hides the other names: a text setting then takes its default, an empty port stops the connector at startup.
+The new names are read from version [PLACEHOLDER] of the connector. The former names, `MINIO_*` variables and the `minio` section of `config.yml`, are read too, with a deprecation warning in the logs. Earlier images read only the former names: keep them as long as you may run or go back to such an image. An environment variable wins over `config.yml`, whatever its name. Within the environment, or within `config.yml`, the new name wins over the former one. A variable or a key of `config.yml` set to an empty value counts as not set: it no longer hides the other name nor `config.yml` (earlier images gave the default, except for the port, which stopped them). A missing endpoint, port or bucket stops the connector at startup, with the names of the settings.
 
 ## Deployment
 

@@ -144,51 +144,108 @@ def test_a_setting_set_nowhere_takes_its_raw_default():
     assert settings.names_ignored == []
 
 
-def test_an_empty_new_variable_counts_as_set(monkeypatch):
-    # As for any setting read by get_config_variable, an empty variable gives
-    # the default and hides config.yml: it hides the former names the same way.
+def test_an_empty_new_variable_does_not_hide_the_minio_variable(monkeypatch):
+    monkeypatch.setenv("STREAM_EXPORTER_S3_PORT", "")
+    monkeypatch.setenv("MINIO_PORT", "19000")
+    settings = S3Settings({})
+
+    assert settings.get("port", isNumber=True) == 19000
+    assert settings.former_names_used == ["MINIO_PORT"]
+    assert settings.names_ignored == []
+
+
+def test_an_empty_variable_does_not_hide_the_config_file(monkeypatch):
     monkeypatch.setenv("STREAM_EXPORTER_S3_FOLDER", "")
-    monkeypatch.setenv("MINIO_FOLDER", "stream")
-    settings = S3Settings({"minio": {"folder": "stream"}})
-
-    assert settings.get("folder") is None
-    assert settings.names_ignored == ["MINIO_FOLDER", "minio.folder"]
-
-
-def test_an_empty_minio_variable_counts_as_set(monkeypatch):
     monkeypatch.setenv("MINIO_FOLDER", "")
     settings = S3Settings({"stream_exporter": {"s3_folder": "stream"}})
 
+    assert settings.get("folder") == "stream"
+    assert settings.former_names_used == []
+    assert settings.names_ignored == []
+
+
+def test_an_empty_variable_alone_gives_the_default(monkeypatch):
+    monkeypatch.setenv("STREAM_EXPORTER_S3_CERT_CHECK", "")
+    monkeypatch.setenv("MINIO_FOLDER", "")
+    settings = S3Settings({})
+
+    assert settings.get("cert_check", default="true") == "true"
     assert settings.get("folder") is None
-    assert settings.former_names_used == ["MINIO_FOLDER"]
-    assert settings.names_ignored == ["stream_exporter.s3_folder"]
+    assert settings.former_names_used == []
+    assert settings.names_ignored == []
 
 
-def test_a_key_without_value_in_the_minio_section_counts_as_set():
-    settings = S3Settings({"minio": {"cert_check": None}})
-
-    assert settings.get("cert_check", default="true") is None
-    assert settings.former_names_used == ["minio.cert_check"]
-
-
-def test_a_key_without_value_in_the_new_section_hides_the_minio_section():
+@pytest.mark.parametrize("empty", [None, ""])
+def test_an_empty_key_in_the_new_section_does_not_hide_the_minio_section(empty):
     settings = S3Settings(
-        {"stream_exporter": {"s3_bucket": None}, "minio": {"bucket": "former"}}
+        {"stream_exporter": {"s3_bucket": empty}, "minio": {"bucket": "former"}}
     )
 
-    assert settings.get("bucket") is None
+    assert settings.get("bucket") == "former"
+    assert settings.former_names_used == ["minio.bucket"]
+    assert settings.names_ignored == []
+
+
+@pytest.mark.parametrize("empty", [None, ""])
+def test_an_empty_key_in_the_minio_section_gives_the_default(empty):
+    settings = S3Settings({"minio": {"cert_check": empty}})
+
+    assert settings.get("cert_check", default="true") == "true"
     assert settings.former_names_used == []
-    assert settings.names_ignored == ["minio.bucket"]
 
 
-def test_an_empty_key_in_the_new_section_hides_the_minio_section():
-    settings = S3Settings(
-        {"stream_exporter": {"s3_bucket": ""}, "minio": {"bucket": "former"}}
+def test_a_false_or_zero_value_in_the_config_file_counts_as_set():
+    settings = S3Settings({"stream_exporter": {"s3_cert_check": False}})
+
+    assert settings.get("cert_check", default="true") is False
+
+
+def test_an_empty_minio_variable_does_not_hide_the_minio_section(monkeypatch):
+    monkeypatch.setenv("MINIO_PORT", "")
+    settings = S3Settings({"minio": {"port": "9000"}})
+
+    assert settings.get("port", isNumber=True) == 9000
+    assert settings.former_names_used == ["minio.port"]
+    assert settings.names_ignored == []
+
+
+def test_an_empty_port_variable_alone_is_not_parsed(monkeypatch):
+    monkeypatch.setenv("STREAM_EXPORTER_S3_PORT", "")
+    settings = S3Settings({})
+
+    assert settings.get("port", isNumber=True) is None
+
+
+def test_a_zero_value_in_the_config_file_counts_as_set():
+    settings = S3Settings({"stream_exporter": {"s3_folder": 0}})
+
+    assert settings.get("folder") == 0
+
+
+def test_require_names_the_missing_settings(monkeypatch):
+    monkeypatch.setenv("STREAM_EXPORTER_S3_ENDPOINT", "storage")
+    monkeypatch.setenv("STREAM_EXPORTER_S3_PORT", "")
+    settings = S3Settings({})
+
+    with pytest.raises(ValueError) as error:
+        settings.require("endpoint", "port", "bucket")
+
+    assert str(error.value) == (
+        "Missing S3 settings: "
+        "STREAM_EXPORTER_S3_PORT / stream_exporter.s3_port "
+        "(formerly MINIO_PORT / minio.port), "
+        "STREAM_EXPORTER_S3_BUCKET / stream_exporter.s3_bucket "
+        "(formerly MINIO_BUCKET / minio.bucket)"
     )
 
-    assert settings.get("bucket") is None
-    assert settings.former_names_used == []
-    assert settings.names_ignored == ["minio.bucket"]
+
+def test_require_accepts_settings_read_under_any_name(monkeypatch):
+    monkeypatch.setenv("MINIO_ENDPOINT", "storage")
+    settings = S3Settings(
+        {"minio": {"port": 9000}, "stream_exporter": {"s3_bucket": "b"}}
+    )
+
+    settings.require("endpoint", "port", "bucket")
 
 
 @pytest.mark.parametrize(
@@ -261,6 +318,7 @@ def test_the_defaults_are_unchanged(monkeypatch, build_exporter):
         {
             "STREAM_EXPORTER_S3_ENDPOINT": "storage",
             "STREAM_EXPORTER_S3_PORT": "9000",
+            "STREAM_EXPORTER_S3_BUCKET": "export",
             "STREAM_EXPORTER_S3_ACCESS_KEY": "access",
             "STREAM_EXPORTER_S3_SECRET_KEY": "secret",
         },
@@ -271,7 +329,7 @@ def test_the_defaults_are_unchanged(monkeypatch, build_exporter):
     minio.assert_called_once_with(
         "storage:9000", "access", "secret", secure=None, cert_check="true"
     )
-    assert (exporter.minio_bucket, exporter.minio_folder) == (None, None)
+    assert (exporter.minio_bucket, exporter.minio_folder) == ("export", None)
 
 
 def test_the_former_names_reach_the_client_and_are_logged_without_values(
@@ -357,10 +415,87 @@ def test_the_minio_section_of_the_config_file_reaches_the_client(build_exporter)
     )
 
 
+def test_an_empty_new_variable_reaches_the_client_through_the_former_one(
+    monkeypatch, build_exporter
+):
+    set_environment(
+        monkeypatch,
+        {
+            "STREAM_EXPORTER_S3_ENDPOINT": "storage",
+            "STREAM_EXPORTER_S3_PORT": "",
+            "MINIO_PORT": "19000",
+            "STREAM_EXPORTER_S3_BUCKET": "export",
+            "STREAM_EXPORTER_S3_ACCESS_KEY": "access",
+            "STREAM_EXPORTER_S3_SECRET_KEY": "secret",
+        },
+    )
+
+    _, minio, warning = build_exporter()
+
+    minio.assert_called_once_with(
+        "storage:19000", "access", "secret", secure=None, cert_check="true"
+    )
+    assert warning.call_args_list == [
+        call(
+            "Deprecated MinIO setting names, rename them to their "
+            "STREAM_EXPORTER_S3_* / stream_exporter.s3_* names",
+            meta={"names": ["MINIO_PORT"]},
+        )
+    ]
+
+
+def test_an_empty_port_is_refused_by_name_after_the_warnings(
+    monkeypatch, build_exporter
+):
+    set_environment(
+        monkeypatch,
+        {
+            "STREAM_EXPORTER_S3_ENDPOINT": "storage",
+            "STREAM_EXPORTER_S3_PORT": "",
+            "MINIO_BUCKET": "export",
+        },
+    )
+
+    with pytest.raises(ValueError, match="STREAM_EXPORTER_S3_PORT"):
+        build_exporter()
+    assert build_exporter.warning.call_args_list == [
+        call(
+            "Deprecated MinIO setting names, rename them to their "
+            "STREAM_EXPORTER_S3_* / stream_exporter.s3_* names",
+            meta={"names": ["MINIO_BUCKET"]},
+        )
+    ]
+
+
+@pytest.mark.parametrize("name", ["STREAM_EXPORTER_S3_ENDPOINT", "MINIO_ENDPOINT"])
+def test_an_empty_endpoint_is_refused_by_name(monkeypatch, build_exporter, name):
+    set_environment(
+        monkeypatch,
+        {name: "", "STREAM_EXPORTER_S3_PORT": "9000", "STREAM_EXPORTER_S3_BUCKET": "b"},
+    )
+
+    with pytest.raises(ValueError, match="STREAM_EXPORTER_S3_ENDPOINT"):
+        build_exporter()
+
+
+def test_a_missing_bucket_is_refused_by_name(monkeypatch, build_exporter):
+    set_environment(
+        monkeypatch,
+        {"STREAM_EXPORTER_S3_ENDPOINT": "storage", "STREAM_EXPORTER_S3_PORT": "9000"},
+    )
+
+    with pytest.raises(ValueError, match="STREAM_EXPORTER_S3_BUCKET"):
+        build_exporter()
+
+
 def test_the_warnings_come_before_an_invalid_port(monkeypatch, build_exporter):
     set_environment(
         monkeypatch,
-        {"STREAM_EXPORTER_S3_PORT": "", "MINIO_PORT": "9000", "MINIO_BUCKET": "export"},
+        {
+            "STREAM_EXPORTER_S3_PORT": "not-a-port",
+            "MINIO_PORT": "9000",
+            "MINIO_BUCKET": "export",
+        },
     )
 
     with pytest.raises(ValueError):

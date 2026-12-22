@@ -53,17 +53,8 @@ class StreamExporterConnector:
         self.metrics = Metrics(self.helper.connect_name)
 
         s3_settings = S3Settings(config)
-        if s3_settings.former_names_used:
-            self.helper.connector_logger.warning(
-                "Deprecated MinIO setting names, rename them to their "
-                "STREAM_EXPORTER_S3_* / stream_exporter.s3_* names",
-                meta={"names": s3_settings.former_names_used},
-            )
-        if s3_settings.names_ignored:
-            self.helper.connector_logger.warning(
-                "S3 setting names ignored, the setting is read from its other name",
-                meta={"names": s3_settings.names_ignored},
-            )
+        s3_settings.log_names(self.helper.connector_logger)
+        s3_settings.require("endpoint", "port", "bucket")
         minio_endpoint = s3_settings.get("endpoint")
         minio_port = s3_settings.get("port", isNumber=True)
         self.minio_bucket = s3_settings.get("bucket")

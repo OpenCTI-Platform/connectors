@@ -63,17 +63,8 @@ class StreamImporterConnector(ExternalImportConnector):
         minio_secret_key = s3_settings.get("SECRET_KEY")
         secure = s3_settings.get("SECURE", default="true")
         cert_check = s3_settings.get("CERT_CHECK", default="true")
-        if s3_settings.former_names_used:
-            self.helper.connector_logger.warning(
-                "Deprecated MinIO setting names, rename them to their "
-                "STREAM_IMPORTER_S3_* names",
-                meta={"names": s3_settings.former_names_used},
-            )
-        if s3_settings.names_ignored:
-            self.helper.connector_logger.warning(
-                "S3 setting names ignored, the setting is read from its new name",
-                meta={"names": s3_settings.names_ignored},
-            )
+        s3_settings.log_names(self.helper.connector_logger)
+        s3_settings.require("SRC_PATH", "DST_PATH")
         # Extract the bucket and the path for the source and the destination.
         self.minio_src_bucket, self.minio_src_path = (
             src_path.split("/", 1) if "/" in src_path else (src_path, "")
@@ -116,6 +107,7 @@ class StreamImporterConnector(ExternalImportConnector):
         self.perfect_sync = str_to_bool(os.environ.get("PERFECT_SYNC", default="false"))
         self.helper.log_info(f"Perfect synchronization: {self.perfect_sync}")
 
+        s3_settings.require("ENDPOINT", "PORT")
         self.helper.log_info(f"S3 endpoint: {minio_endpoint}:{minio_port}")
         self.helper.log_info(
             f"Bucket to fetch the stream: {self.minio_src_bucket}/{self.minio_src_path}"

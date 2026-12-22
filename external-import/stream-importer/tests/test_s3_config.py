@@ -97,19 +97,46 @@ def test_a_setting_set_nowhere_takes_its_default():
     assert S3Settings({}).get("SECURE", default="true") == "true"
 
 
-def test_an_empty_new_variable_counts_as_set():
-    settings = S3Settings(
-        {"STREAM_IMPORTER_S3_SRC_RECURSE": "", "MINIO_SRC_RECURSE": "true"}
+def test_an_empty_new_variable_does_not_hide_the_minio_variable():
+    settings = S3Settings({"STREAM_IMPORTER_S3_SECURE": "", "MINIO_SECURE": "true"})
+
+    assert settings.get("SECURE", default="false") == "true"
+    assert settings.former_names_used == ["MINIO_SECURE"]
+    assert settings.names_ignored == []
+
+
+def test_an_empty_variable_alone_gives_the_default():
+    settings = S3Settings({"STREAM_IMPORTER_S3_SRC_RECURSE": "", "MINIO_DST_PATH": ""})
+
+    assert settings.get("SRC_RECURSE", default="false") == "false"
+    assert settings.get("DST_PATH") is None
+    assert settings.former_names_used == []
+    assert settings.names_ignored == []
+
+
+def test_an_empty_minio_variable_is_not_reported_as_ignored():
+    settings = S3Settings({"STREAM_IMPORTER_S3_SECURE": "true", "MINIO_SECURE": ""})
+
+    assert settings.get("SECURE") == "true"
+    assert settings.former_names_used == []
+    assert settings.names_ignored == []
+
+
+def test_require_names_the_missing_settings():
+    settings = S3Settings({"STREAM_IMPORTER_S3_SRC_PATH": "export/stream"})
+    for field in ("SRC_PATH", "DST_PATH", "ENDPOINT"):
+        settings.get(field)
+
+    with pytest.raises(ValueError) as error:
+        settings.require("SRC_PATH", "DST_PATH", "ENDPOINT")
+
+    assert str(error.value) == (
+        "Missing S3 settings: "
+        "STREAM_IMPORTER_S3_DST_PATH (formerly MINIO_DST_PATH), "
+        "STREAM_IMPORTER_S3_ENDPOINT (formerly MINIO_ENDPOINT)"
     )
-
-    assert settings.get("SRC_RECURSE", default="false") == ""
-
-
-def test_an_empty_minio_variable_counts_as_set():
-    settings = S3Settings({"MINIO_SRC_RECURSE": ""})
-
-    assert settings.get("SRC_RECURSE", default="false") == ""
-    assert settings.former_names_used == ["MINIO_SRC_RECURSE"]
+    assert settings.former_names_used == []
+    assert settings.names_ignored == []
 
 
 def test_the_new_names_reach_the_client_without_warning(monkeypatch, helper, minio):
@@ -143,6 +170,75 @@ def test_the_new_names_reach_the_client_without_warning(monkeypatch, helper, min
         "processed/2024",
     )
     helper.connector_logger.warning.assert_not_called()
+
+
+def test_an_empty_new_variable_reaches_the_client_through_the_former_one(
+    monkeypatch, helper, minio
+):
+    set_environment(
+        monkeypatch,
+        {
+            "STREAM_IMPORTER_S3_ENDPOINT": "storage",
+            "STREAM_IMPORTER_S3_PORT": "9000",
+            "STREAM_IMPORTER_S3_SRC_PATH": "export/stream",
+            "STREAM_IMPORTER_S3_DST_PATH": "done",
+            "STREAM_IMPORTER_S3_ACCESS_KEY": "access",
+            "STREAM_IMPORTER_S3_SECRET_KEY": "secret",
+            "STREAM_IMPORTER_S3_SECURE": "",
+            "MINIO_SECURE": "false",
+        },
+    )
+
+    connector_module.StreamImporterConnector()
+
+    minio.assert_called_once_with(
+        "storage:9000", "access", "secret", secure=False, cert_check=True
+    )
+    helper.connector_logger.warning.assert_called_once_with(
+        "Deprecated MinIO setting names, rename them to their "
+        "STREAM_IMPORTER_S3_* names",
+        meta={"names": ["MINIO_SECURE"]},
+    )
+
+
+@pytest.mark.parametrize("name", ["STREAM_IMPORTER_S3_DST_PATH", "MINIO_DST_PATH"])
+def test_an_empty_destination_is_refused_by_name_after_the_warnings(
+    monkeypatch, helper, minio, name
+):
+    monkeypatch.setenv("MINIO_SRC_PATH", "export/stream")
+    monkeypatch.setenv(name, "")
+
+    with pytest.raises(ValueError, match="STREAM_IMPORTER_S3_DST_PATH"):
+        connector_module.StreamImporterConnector()
+    helper.connector_logger.warning.assert_called_once_with(
+        "Deprecated MinIO setting names, rename them to their "
+        "STREAM_IMPORTER_S3_* names",
+        meta={"names": ["MINIO_SRC_PATH"]},
+    )
+    minio.assert_not_called()
+
+
+@pytest.mark.parametrize("name", ["STREAM_IMPORTER_S3_PORT", "MINIO_PORT"])
+def test_an_empty_port_is_refused_by_name(monkeypatch, helper, minio, name):
+    monkeypatch.setenv("STREAM_IMPORTER_S3_ENDPOINT", "storage")
+    monkeypatch.setenv("STREAM_IMPORTER_S3_SRC_PATH", "export/stream")
+    monkeypatch.setenv("STREAM_IMPORTER_S3_DST_PATH", "done")
+    monkeypatch.setenv(name, "")
+
+    with pytest.raises(ValueError, match="STREAM_IMPORTER_S3_PORT"):
+        connector_module.StreamImporterConnector()
+    minio.assert_not_called()
+
+
+def test_a_missing_endpoint_is_refused_by_name(monkeypatch, helper, minio):
+    monkeypatch.setenv("STREAM_IMPORTER_S3_SRC_PATH", "export/stream")
+    monkeypatch.setenv("STREAM_IMPORTER_S3_DST_PATH", "done")
+    monkeypatch.setenv("STREAM_IMPORTER_S3_PORT", "9000")
+    monkeypatch.setenv("STREAM_IMPORTER_S3_ENDPOINT", "")
+
+    with pytest.raises(ValueError, match="STREAM_IMPORTER_S3_ENDPOINT"):
+        connector_module.StreamImporterConnector()
+    minio.assert_not_called()
 
 
 def test_the_defaults_are_unchanged(monkeypatch, helper, minio):
@@ -243,6 +339,8 @@ def test_one_bucket_without_a_destination_folder_is_refused(
 
 
 def test_one_bucket_with_a_destination_folder_is_accepted(monkeypatch, helper, minio):
+    monkeypatch.setenv("STREAM_IMPORTER_S3_ENDPOINT", "storage")
+    monkeypatch.setenv("STREAM_IMPORTER_S3_PORT", "9000")
     monkeypatch.setenv("MINIO_SRC_PATH", "export/stream")
     monkeypatch.setenv("STREAM_IMPORTER_S3_DST_PATH", "export/processed")
 
@@ -293,7 +391,7 @@ def test_the_deprecation_warning_comes_before_a_missing_path(
 ):
     monkeypatch.setenv("MINIO_DST_PATH", "done")
 
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError, match="STREAM_IMPORTER_S3_SRC_PATH"):
         connector_module.StreamImporterConnector()
     helper.connector_logger.warning.assert_called_once_with(
         "Deprecated MinIO setting names, rename them to their "
