@@ -1,7 +1,10 @@
-from unittest.mock import MagicMock
+import datetime
+from unittest.mock import MagicMock, patch
 
 import pytest
+import pytz
 import requests
+from rflib.pyrf import RecordedFutureApiClient
 from rflib.rf_playbook_alerts import RecordedFuturePlaybookAlertConnector
 
 # pycti AppLogger methods: it has no exception()
@@ -156,3 +159,204 @@ def test_successful_playbook_alerts_close_work_and_save_checkpoint():
         "work-1", "RecordedFuture connector successfully run for Playbook Alerts"
     )
     connector.helper.set_state.assert_called()
+
+
+RUN_START = datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=pytz.UTC)
+
+
+def _run_at(connector, run_start=RUN_START):
+    with patch("rflib.rf_playbook_alerts.datetime.datetime") as dt:
+        dt.now.return_value = run_start
+        connector.run()
+
+
+# Scenario: the checkpoint is the end of the search window, so alerts triggered during the run are fetched next time
+def test_checkpoint_is_the_end_of_the_search_window():
+    connector = _given_connector([])
+    connector.helper.get_state()["last_playbook_alerts_run_domain_abuse"] = "old"
+
+    _run_at(connector)
+
+    kwargs = connector.api_recorded_future.get_playbook_id.call_args.kwargs
+    assert kwargs["trigger_from"] == "old"
+    assert kwargs["trigger_to"] == "2026-01-02T03:04:05"
+    state = connector.helper.get_state()
+    assert state["last_playbook_alerts_run_domain_abuse"] == "2026-01-02T03:04:05"
+
+
+# Scenario: the first run starts 24 hours before the run start, in UTC
+def test_first_run_starts_one_day_before_the_run_start_in_utc():
+    connector = _given_connector([])
+
+    _run_at(connector)
+
+    kwargs = connector.api_recorded_future.get_playbook_id.call_args.kwargs
+    assert kwargs["trigger_from"] == "2026-01-01T03:04:05"
+
+
+# Scenario: a failed search keeps the checkpoint and closes the work in error
+def test_failed_search_keeps_checkpoint_and_closes_work_in_error():
+    connector = _given_connector([])
+    connector.helper.get_state()["last_playbook_alerts_run_domain_abuse"] = "old"
+    connector.api_recorded_future.get_playbook_id.side_effect = _http_error(503)
+
+    _run_at(connector)
+
+    state = connector.helper.get_state()
+    assert state["last_playbook_alerts_run_domain_abuse"] == "old"
+    connector.helper.api.work.to_processed.assert_called_once_with(
+        "work-1", "1 playbook alert(s) failed, see the connector logs", in_error=True
+    )
+
+
+def _alert_with_priority(priority):
+    return {
+        "data": {
+            "panel_status": {"status": "Active", "priority": priority},
+            "playbook_alert_id": "id",
+        }
+    }
+
+
+# Scenario: an alert within the threshold never triggers an OpenCTI lookup
+def test_alert_within_threshold_is_not_looked_up():
+    connector = _given_connector([])
+
+    assert not connector._is_new_below_threshold(
+        _alert_with_priority("High"), "incident--1", "domain_abuse"
+    )
+    connector.helper.api.incident.read.assert_not_called()
+
+
+# Scenario: an updated alert below the threshold is imported only if its Incident exists
+@pytest.mark.parametrize("existing, skipped", [(None, True), ({"id": "x"}, False)])
+def test_alert_below_threshold_is_skipped_only_when_its_incident_is_new(
+    existing, skipped
+):
+    connector = _given_connector([])
+    connector.helper.api.incident.read.return_value = existing
+
+    result = connector._is_new_below_threshold(
+        _alert_with_priority("Informational"), "incident--1", "domain_abuse"
+    )
+
+    assert result is skipped
+    connector.helper.api.incident.read.assert_called_once_with(id="incident--1")
+
+
+# Scenario: a failing Incident lookup is temporary, so the alert is retried
+def test_failed_incident_lookup_keeps_checkpoint():
+    connector = _given_connector([_summary("a1")])
+    connector.helper.get_state()["last_playbook_alerts_run_domain_abuse"] = "old"
+    connector.helper.api.incident.read.side_effect = RuntimeError("platform down")
+    connector.api_recorded_future.get_complete_playbook_alert.return_value = (
+        _alert_with_priority("Informational")
+    )
+    connector.create_incident_from_playbook_alert_domain_abuse = (
+        lambda alert: connector._is_new_below_threshold(alert, "i", "domain_abuse")
+    )
+
+    _run_at(connector)
+
+    state = connector.helper.get_state()
+    assert state["last_playbook_alerts_run_domain_abuse"] == "old"
+    connector.helper.api.work.to_processed.assert_called_once_with(
+        "work-1", "1 playbook alert(s) failed, see the connector logs", in_error=True
+    )
+
+
+def _given_client():
+    client = RecordedFutureApiClient.__new__(RecordedFutureApiClient)
+    client.helper = MagicMock()
+    client.base_url = "https://api.test/"
+    client.x_rf_token = "token"
+    client.playbook_alerts_summaries = []
+    client.session = MagicMock()
+    client._header_response_control = MagicMock()
+    client._data_control = MagicMock()
+    return client
+
+
+def _search_page(items, total, created_or_updated, date=None):
+    response = MagicMock()
+    response.json.return_value = {
+        "counts": {"total": total, "returned": len(items)},
+        "data": [
+            {
+                "playbook_alert_id": alert_id,
+                "priority": "High",
+                created_or_updated: date or f"date-{alert_id}",
+                "category": "domain_abuse",
+                "title": alert_id,
+            }
+            for alert_id in items
+        ],
+    }
+    return response
+
+
+# Scenario: the updated pass sends its own request, without the priority filter, and an alert returned by both passes is kept once
+def test_search_runs_created_and_updated_passes():
+    client = _given_client()
+    client.session.post.side_effect = [
+        _search_page(["a1", "a2"], 2, "created"),
+        _search_page(["a2", "a3"], 2, "updated"),
+    ]
+
+    client.get_playbook_id("domain_abuse", "from", "to", "High")
+
+    bodies = [c.kwargs["json"] for c in client.session.post.call_args_list]
+    assert [b["order_by"] for b in bodies] == ["created", "modified"]
+    assert "created_range" in bodies[0] and "priority" in bodies[0]
+    assert "updated_range" in bodies[1] and "priority" not in bodies[1]
+    assert bodies[1]["from"] == 0
+    ids = sorted(s.playbook_alert_id for s in client.playbook_alerts_summaries)
+    assert ids == ["a1", "a2", "a3"]
+
+
+# Scenario: a search failure is raised, so the caller keeps its checkpoint
+def test_search_raises_on_api_error():
+    client = _given_client()
+    client.session.post.return_value.raise_for_status.side_effect = _http_error(503)
+
+    with pytest.raises(requests.exceptions.HTTPError):
+        client.get_playbook_id("domain_abuse", "from", "to", "High")
+
+
+# Scenario: past the 10,000 results cap, the search restarts from the last date seen
+@patch("rflib.pyrf.PLAYBOOK_SEARCH_PAGE_SIZE", 2)
+@patch("rflib.pyrf.PLAYBOOK_SEARCH_MAX_RESULTS", 4)
+def test_search_restarts_from_last_date_at_results_cap():
+    client = _given_client()
+    client.session.post.side_effect = [
+        _search_page(["a1", "a2"], 5, "created"),
+        _search_page(["a3", "a4"], 5, "created"),
+        _search_page(["a4", "a5"], 2, "created"),
+        _search_page([], 0, "updated"),
+    ]
+
+    client.get_playbook_id("domain_abuse", "start", "end", "High")
+
+    bodies = [c.kwargs["json"] for c in client.session.post.call_args_list]
+    assert [b["from"] for b in bodies] == [0, 2, 0, 0]
+    assert [b["created_range"]["from"] for b in bodies[:3]] == [
+        "start",
+        "start",
+        "date-a4",
+    ]
+    ids = [s.playbook_alert_id for s in client.playbook_alerts_summaries]
+    assert ids == ["a1", "a2", "a3", "a4", "a5"]
+
+
+# Scenario: a cap reached on a single date cannot be split, so the search fails
+@patch("rflib.pyrf.PLAYBOOK_SEARCH_PAGE_SIZE", 2)
+@patch("rflib.pyrf.PLAYBOOK_SEARCH_MAX_RESULTS", 4)
+def test_search_raises_when_cap_reached_on_one_date():
+    client = _given_client()
+    client.session.post.side_effect = [
+        _search_page(["a1", "a2"], 9, "created", date="same"),
+        _search_page(["a3", "a4"], 9, "created", date="same"),
+    ]
+
+    with pytest.raises(ValueError):
+        client.get_playbook_id("domain_abuse", "same", "end", "High")
