@@ -109,6 +109,14 @@ class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         """
         self.earlier_results.set_draft_id(draft_id)
 
+    def allow_direct_updates(self, allowed: bool) -> None:
+        """Whether this message may update earlier results through the API.
+
+        Called by `WhatoblockConnector` around each message: not when its bundle
+        goes to validation outside a draft.
+        """
+        self.earlier_results.allow_direct_updates(allowed)
+
     @staticmethod
     def now() -> datetime:
         return datetime.now(UTC).replace(microsecond=0)

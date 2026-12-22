@@ -24,12 +24,20 @@ def prepare(make_client, opencti_api):
     """Start the connector with a mock helper, and build one message for it."""
 
     def prepare_message(
-        *answers, playbook=False, draft_id="", whatoblock=None, **message_kwargs
+        *answers,
+        playbook=False,
+        draft_id="",
+        whatoblock=None,
+        validate_before_import=False,
+        force_validation=False,
+        **message_kwargs,
     ):
         helper = MagicMock()
         helper.playbook = {"playbook_id": "p"} if playbook else None
         # pycti sets the draft of the message on the helper before the callback
         helper.draft_id = draft_id
+        helper.connect_validate_before_import = validate_before_import
+        helper.force_validation = force_validation
         helper.stix2_create_bundle.side_effect = (
             OpenCTIConnectorHelper.stix2_create_bundle
         )
@@ -299,3 +307,56 @@ def test_verdict_drop_in_a_playbook_passes_the_new_labels_on_only(prepare):
         "whatoblock:suspicious",
     ]
     assert data == received
+
+
+@pytest.mark.parametrize(
+    "flag", [{"validate_before_import": True}, {"force_validation": True}]
+)
+def test_bundle_for_validation_updates_nothing_through_the_api(
+    prepare, opencti_api, flag
+):
+    opencti_api.indicator.read.return_value = indicator_of("192.0.2.129", AUTHOR_ID)
+    connector, helper, data, _ = prepare(
+        "not_seen-192.0.2.129.json", ip="192.0.2.129", **flag
+    )
+    with_labels(data, "whatoblock:suspicious")
+    connector.callback(data)
+    opencti_api.stix_cyber_observable.remove_label.assert_not_called()
+    opencti_api.stix_domain_object.update_field.assert_not_called()
+    opencti_api.stix_domain_object.remove_label.assert_not_called()
+
+
+def test_bundle_for_validation_still_leaves_out_a_foreign_indicator(run, opencti_api):
+    opencti_api.indicator.read.return_value = indicator_of(
+        "203.0.113.96", OTHER_AUTHOR_ID
+    )
+    _, sent, _, _ = run(
+        "malicious-203.0.113.96.json", ip="203.0.113.96", validate_before_import=True
+    )
+    [bundle] = sent
+    assert "indicator" not in {o["type"] for o in bundle["objects"]}
+    opencti_api.stix_domain_object.update_field.assert_not_called()
+
+
+def test_validation_in_a_draft_updates_the_draft(prepare, opencti_api):
+    opencti_api.indicator.read.return_value = indicator_of("192.0.2.129", AUTHOR_ID)
+    connector, _, data, _ = prepare(
+        "not_seen-192.0.2.129.json",
+        ip="192.0.2.129",
+        draft_id="draft-1",
+        validate_before_import=True,
+    )
+    with_labels(data, "whatoblock:suspicious")
+    connector.callback(data)
+    opencti_api.stix_cyber_observable.remove_label.assert_called_once()
+    opencti_api.stix_domain_object.update_field.assert_called_once()
+
+
+def test_direct_updates_are_allowed_again_after_a_message_for_validation(
+    prepare, opencti_api
+):
+    connector, _, data, _ = prepare(
+        "not_seen-192.0.2.129.json", ip="192.0.2.129", force_validation=True
+    )
+    connector.callback(data)
+    assert connector.processor.earlier_results.direct_updates is True

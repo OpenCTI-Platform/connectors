@@ -186,6 +186,10 @@ An enrichment started in a draft runs in that draft: the bundle goes to the draf
 the connector removes and the indicator it revokes or updates change in the draft only. Live
 knowledge changes when the draft is approved.
 
+With `CONNECTOR_VALIDATE_BEFORE_IMPORT=true`, or when a message asks for validation, and no draft, the
+connector updates nothing through the API: only the bundle goes to validation, so labels of an
+earlier verdict stay.
+
 ### Errors
 
 Any failed lookup fails the work. The work shows the reason, such as

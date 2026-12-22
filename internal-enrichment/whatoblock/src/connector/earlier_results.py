@@ -14,7 +14,10 @@ indicator with that id before it puts one in the bundle: when another author
 created it, the bundle leaves the indicator out, so that it stays as it is.
 
 Every read and update runs in the draft of the message, if any:
-`WhatoblockConnector` sets it on the client for each message.
+`WhatoblockConnector` sets it on the client for each message. When the bundle
+of a message goes to validation (`CONNECTOR_VALIDATE_BEFORE_IMPORT`, or a
+message that asks for it) and there is no draft, nothing is updated through the
+API: the update would skip the validation.
 """
 
 from dataclasses import dataclass
@@ -63,10 +66,15 @@ class EarlierResults:
         self.author_id = author_id
         self.logger = logger
         self.update = update
+        self.direct_updates = True
 
     def set_draft_id(self, draft_id: str) -> None:
         """Work in a draft, or in live knowledge with `""`, as pycti does for its own clients."""
         self.api.set_draft_id(draft_id)
+
+    def allow_direct_updates(self, allowed: bool) -> None:
+        """Whether this message may update earlier results through the API."""
+        self.direct_updates = allowed
 
     def create_verdict_labels(self) -> None:
         """Create the three verdict labels with their colors, once at start."""
@@ -99,19 +107,25 @@ class EarlierResults:
             What the conversion needs to know.
         """
         entity = message.enrichment_entity
+        update = self.update and self.direct_updates
+        if self.update and not self.direct_updates:
+            self.logger.info(
+                "Earlier results not updated: the bundle goes to validation",
+                meta=message.to_log_metadata(),
+            )
         removed: set[str] = set()
-        if self.update:
+        if update:
             removed = self._remove_outdated_labels(entity, labels_for(answer))
-        if not (self.update or indicator_wanted):
+        if not (update or indicator_wanted):
             return EarlierState()
         pattern = pattern_for(entity.entity_type, message.stix_entity.value)
         indicator = self.api.indicator.read(id=Indicator.generate_id(pattern))
         ours = bool(indicator) and self._is_ours(indicator)
         foreign = bool(indicator) and not ours
         revoked = False
-        if self.update and ours and not indicator_wanted:
+        if update and ours and not indicator_wanted:
             revoked = self._revoke(indicator, now)
-        elif self.update and ours:
+        elif update and ours:
             self._refresh(indicator, answer)
         if foreign and indicator_wanted:
             self.logger.info(
