@@ -34,6 +34,70 @@ _URL_RE = re.compile(r"^https?://", re.IGNORECASE)
 IMPORT_TIMEOUT = 300
 
 
+# Cookie and consent banners (RFC-OCTI-0033): the only places where cookie
+# dismissal looks for a button. Selectors are case-insensitive.
+_CONSENT_CONTAINER_SELECTOR = ", ".join(
+    [
+        *(
+            # Never `html` or `body`: some sites put e.g. `cookies-not-set` on
+            # `<body>`, which would make the whole page a banner.
+            f'[{attr}*="{word}" i]:not(html):not(body)'
+            for attr in ("id", "class")
+            # No generic "cmp": Adobe AEM puts `cmp-container`, `cmp-teaser`... on
+            # most sections. Platform roots are named below.
+            for word in ("cookie", "consent", "gdpr")
+        ),
+        '[aria-label*="cookie" i]',
+        '[aria-label*="consent" i]',
+        "#onetrust-banner-sdk",
+        "#CybotCookiebotDialog",
+        "#didomi-host",
+        "#qc-cmp2-container",
+        "#usercentrics-root",
+    ]
+)
+# Dialogs count as a banner only when their text mentions cookies or consent.
+_CONSENT_DIALOG_SELECTOR = '[role="dialog"], [role="alertdialog"], [aria-modal="true"]'
+_CONSENT_TEXT_RE = re.compile(r"cookie|consent", re.IGNORECASE)
+# A link only counts when it stays on the page: this selects every `a`, and
+# `_is_same_page_link` checks its href.
+_BANNER_BUTTON_SELECTOR = (
+    'button, [role="button"], input[type="button"], input[type="submit"], a'
+)
+# Everything read about a candidate button in one round trip. `el.href` is the
+# URL as the browser resolves it (`<base href>` included).
+_READ_BUTTON_SCRIPT = """el => {
+  const rect = el.getBoundingClientRect();
+  const isLink = el.localName === "a";
+  let rawHref = null;
+  let href = null;
+  if (isLink) {
+    // An SVG `a` has an SVGAnimatedString `href`, an HTML one a string
+    rawHref = typeof el.href === "string"
+      ? el.getAttribute("href")
+      : (el.href && el.href.baseVal) || null;
+    href = rawHref === null ? null : String(new URL(rawHref, document.baseURI));
+  }
+  return {
+    isLink: isLink,
+    rawHref: rawHref,
+    href: href,
+    visible: rect.width > 0 && rect.height > 0
+      && getComputedStyle(el).visibility === "visible",
+    disabled: el.matches(":disabled") || el.getAttribute("aria-disabled") === "true",
+    text: el.innerText || "",
+    ariaLabel: el.getAttribute("aria-label") || "",
+    value: el.getAttribute("value") || "",
+  };
+}"""
+_CLOSE_LABEL_RE = re.compile(r"^(close|dismiss|×)$", re.IGNORECASE)
+_BANNER_LABEL_RE = re.compile(
+    r"^(accept( all)?( cookies)?|allow( all)?( cookies)?|agree|i agree|ok|okay"
+    r"|got it|i understand|yes|continue|close|dismiss|×)$",
+    re.IGNORECASE,
+)
+
+
 def is_valid_url(url: str) -> bool:
     return bool(_URL_RE.match(url.strip()))
 
@@ -202,6 +266,84 @@ class ImportExternalReferenceConnector:
         else:
             await route.continue_()
 
+    @staticmethod
+    def _is_same_page_link(
+        href: str | None, resolved_href: str | None, page_url: str
+    ) -> bool:
+        """Tell whether an `a` link stays on the page: a missing href,
+        `javascript:` and a URL equal to the page's own, fragment apart, all do.
+
+        `href` is the attribute as written, `resolved_href` the URL the browser
+        resolved it to (so that `<base href>` is honoured: with a `<base>`
+        elsewhere, a bare `#` leaves the page).
+        """
+        if href is None or href.strip().lower().startswith("javascript:"):
+            return True
+        target = urllib.parse.urldefrag(resolved_href or "")[0]
+        return target == urllib.parse.urldefrag(page_url)[0]
+
+    async def _cookie_button_candidates(self, page: Page) -> list:
+        """List the (handle, label) pairs of the buttons to try, in click order.
+
+        The buttons are snapshotted once, as element handles, so the element
+        that is inspected is the one that is clicked. Only visible, enabled
+        buttons inside a cookie or consent container are looked at, and only
+        those whose whole label is an accept or close phrase. Accept phrases
+        come before close phrases, each group in page order. Locators pierce
+        open shadow DOM, and a button reached through several nested
+        containers is listed once.
+        """
+        containers = page.locator(_CONSENT_CONTAINER_SELECTOR).or_(
+            page.locator(_CONSENT_DIALOG_SELECTOR).filter(has_text=_CONSENT_TEXT_RE)
+        )
+        handles = await containers.locator(_BANNER_BUTTON_SELECTOR).element_handles()
+        accept, close = [], []
+        for el in handles:
+            try:
+                # One call that does not wait for the element
+                info = await el.evaluate(_READ_BUTTON_SCRIPT)
+                if info["isLink"] and not self._is_same_page_link(
+                    info["rawHref"], info["href"], page.url
+                ):
+                    continue
+                if not info["visible"] or info["disabled"]:
+                    continue
+                label = (
+                    info["text"].strip()
+                    or info["ariaLabel"].strip()
+                    or info["value"].strip()
+                )
+                label = " ".join(label.split())
+            except Exception as e:
+                self.helper.connector_logger.debug(
+                    "Reading a cookie banner button failed", meta={"error": str(e)}
+                )
+                continue
+            if not _BANNER_LABEL_RE.match(label):
+                continue
+            if _CLOSE_LABEL_RE.match(label):
+                close.append((el, label))
+            else:
+                accept.append((el, label))
+        return accept + close
+
+    async def _reload_start_page(self, page: Page, start_url: str) -> None:
+        """Load the page again after a banner click took it away. A failed
+        navigation, or an answer that is missing or not 2xx, fails the fetch."""
+        try:
+            resp = await page.goto(start_url, wait_until="domcontentloaded")
+            await page.wait_for_load_state("load")
+        except Exception as err:
+            raise RuntimeError(
+                f"Reloading {start_url} after cookie dismissal failed: {err}"
+            ) from err
+        if resp is None or not resp.ok:
+            status = resp.status if resp is not None else None
+            raise RuntimeError(
+                f"Reloading {start_url} after cookie dismissal failed "
+                f"(HTTP status: {status})"
+            )
+
     async def _dismiss_cookies(self, page: Page) -> bool:
         """
         Attempts to dismiss cookies or consent banners/popups on a web page asynchronously.
@@ -210,66 +352,91 @@ class ImportExternalReferenceConnector:
         :return: bool: Returns True if any consent/banner element was successfully handled, otherwise False.
         """
         found = False
-        # Broader selectors: id/class, case-insensitive, more keywords
-        keywords = [
-            "accept",
-            "agree",
-            "allow",
-            "consent",
-            "continue",
-            "got it",
-            "understand",
-            "ok",
-            "yes",
-            "close",
-            "dismiss",
-        ]
-        selectors = []
-        for kw in keywords:
-            selectors.extend(
-                [
-                    f'button:has-text("{kw}")',
-                    f'a:has-text("{kw}")',
-                    f'[id*="{kw}"]',
-                    f'[class*="{kw}"]',
-                ]
+        start_url = urllib.parse.urldefrag(page.url)[0]
+        try:
+            candidates = await self._cookie_button_candidates(page)
+        except Exception as e:
+            candidates = []
+            self.helper.connector_logger.debug(
+                "Looking for cookie banner buttons failed", meta={"error": str(e)}
             )
-        # Try clicking only the first visible, enabled, interactive element for each selector
-        for selector in selectors:
+        for el, label in candidates:
+            clicked = False
+            navigated = asyncio.Event()
+            pending = []
+
+            def on_navigated(frame, navigated=navigated):
+                if frame == page.main_frame:
+                    navigated.set()
+
+            def on_request(request, pending=pending):
+                # A navigation starts here, before it commits: a slow server
+                # would otherwise be seen only after the page was read.
+                if request.is_navigation_request() and request.frame == page.main_frame:
+                    pending.append(request)
+
+            def on_request_done(request, pending=pending):
+                # Finished or failed (aborted, download, 204...): nothing is
+                # pending any more, whether the page committed or not.
+                if request in pending:
+                    pending.remove(request)
+
+            page.on("framenavigated", on_navigated)
+            page.on("request", on_request)
+            page.on("requestfinished", on_request_done)
+            page.on("requestfailed", on_request_done)
             try:
-                locs = page.locator(selector)
-                count = await locs.count()
-                if count == 0:
-                    continue
-                for i in range(count):
-                    el = locs.nth(i)
-                    try:
-                        # Only click if visible and enabled
-                        if not await el.is_visible() or not await el.is_enabled():
-                            continue
-                        # For generic id/class selectors, only click if tag is button or a
-                        tag = (await el.evaluate("el => el.tagName")).lower()
-                        if selector.startswith("[id*") or selector.startswith(
-                            "[class*"
-                        ):
-                            if tag not in ("button", "a"):
-                                continue
-                        await el.click(timeout=1000, force=True)
-                        found = True
-                        self.helper.connector_logger.debug(
-                            f"Clicked cookie/banner selector: {selector} (index {i})"
-                        )
-                        # After a successful click, break for this selector
-                        await asyncio.sleep(0.5)
-                        break
-                    except Exception as e:
-                        self.helper.connector_logger.debug(
-                            f"Failed to click {selector} (index {i}): {e}"
-                        )
-                if found:
-                    break
-            except Exception:
-                continue
+                try:
+                    await el.click(timeout=1000, force=True)
+                    clicked = True
+                except Exception as e:
+                    self.helper.connector_logger.debug(
+                        "Failed to click cookie banner button",
+                        meta={"label": label, "error": str(e)},
+                    )
+                await asyncio.sleep(0.5)
+                try:
+                    if pending and not navigated.is_set():
+                        await asyncio.wait_for(navigated.wait(), timeout=5)
+                    if navigated.is_set():
+                        await page.wait_for_load_state("load")
+                except Exception as e:
+                    self.helper.connector_logger.debug(
+                        "Waiting for the page after a banner click failed",
+                        meta={"label": label, "error": str(e)},
+                    )
+            finally:
+                page.remove_listener("framenavigated", on_navigated)
+                page.remove_listener("request", on_request)
+                page.remove_listener("requestfinished", on_request_done)
+                page.remove_listener("requestfailed", on_request_done)
+            # A navigation that started but did not commit in time is a page
+            # left: reading the page now would race with it.
+            stuck = bool(pending) and not navigated.is_set()
+            if stuck:
+                new_url = urllib.parse.urldefrag(pending[0].url)[0]
+                try:
+                    await page.evaluate("() => window.stop()")
+                except Exception as e:
+                    self.helper.connector_logger.debug(
+                        "Stopping the pending navigation failed",
+                        meta={"error": str(e)},
+                    )
+            else:
+                new_url = urllib.parse.urldefrag(page.url)[0]
+            if stuck or new_url != start_url:
+                self.helper.connector_logger.warning(
+                    "Cookie dismissal left the page; loading it again",
+                    meta={"start_url": start_url, "new_url": new_url},
+                )
+                await self._reload_start_page(page, start_url)
+                return clicked
+            if clicked:
+                found = True
+                self.helper.connector_logger.debug(
+                    "Clicked cookie banner button", meta={"label": label}
+                )
+                break
         # Fallback: try to hide/remove banners/popups via JS if nothing was clicked
         if not found:
             try:
