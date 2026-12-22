@@ -11,11 +11,11 @@ from whatoblock_client import WhatoblockClient, WhatoblockError
 
 
 def test_returns_the_answer(make_client):
-    client, api = make_client("malicious-222.140.182.96.json")
-    answer = client.lookup("222.140.182.96")
+    client, api = make_client("malicious-203.0.113.96.json")
+    answer = client.lookup("203.0.113.96")
     assert answer.verdict == "malicious"
     assert answer.score == 88
-    assert api.paths == ["/v1/ip/222.140.182.96"]
+    assert api.paths == ["/v1/ip/203.0.113.96"]
 
 
 def test_sends_the_key_in_a_header():
@@ -25,14 +25,14 @@ def test_sends_the_key_in_a_header():
 
 
 def test_ipv6_address_goes_into_the_path_as_written(make_client):
-    client, api = make_client("suspicious-2605-a140-2087-4287--1.json")
-    client.lookup("2605:a140:2087:4287::1")
-    assert api.paths == ["/v1/ip/2605:a140:2087:4287::1"]
+    client, api = make_client("suspicious-2001-db8-2087-4287--1.json")
+    client.lookup("2001:db8:2087:4287::1")
+    assert api.paths == ["/v1/ip/2001:db8:2087:4287::1"]
 
 
 def test_rate_limited_is_retried_once_after_retry_after(make_client, sleeps):
-    client, _ = make_client("error-429-rate_limited.json", "not_seen-193.0.14.129.json")
-    assert client.lookup("193.0.14.129").verdict == "not_seen"
+    client, _ = make_client("error-429-rate_limited.json", "not_seen-192.0.2.129.json")
+    assert client.lookup("192.0.2.129").verdict == "not_seen"
     assert sleeps == [1]
 
 
@@ -41,7 +41,7 @@ def test_rate_limited_twice_fails(make_client, sleeps):
         "error-429-rate_limited.json", "error-429-rate_limited.json"
     )
     with pytest.raises(WhatoblockError) as err:
-        client.lookup("193.0.14.129")
+        client.lookup("192.0.2.129")
     assert err.value.code == "rate_limited"
     assert sleeps == [1]
 
@@ -49,7 +49,7 @@ def test_rate_limited_twice_fails(make_client, sleeps):
 def test_quota_exhausted_is_never_waited_out(make_client, sleeps):
     client, api = make_client("error-429-quota_exhausted.json")
     with pytest.raises(WhatoblockError) as err:
-        client.lookup("193.0.14.129")
+        client.lookup("192.0.2.129")
     assert err.value.status == 429
     assert err.value.code == "quota_exhausted"
     assert "resets at 2026-12-16T00:00:00Z" in str(err.value)
@@ -58,8 +58,10 @@ def test_quota_exhausted_is_never_waited_out(make_client, sleeps):
 
 
 def test_unavailable_with_short_retry_after_is_retried(make_client, sleeps):
-    client, _ = make_client("error-503-unavailable.json", "known_service-1.1.1.1.json")
-    assert client.lookup("1.1.1.1").verdict == "known_service"
+    client, _ = make_client(
+        "error-503-unavailable.json", "known_service-192.0.2.53.json"
+    )
+    assert client.lookup("192.0.2.53").verdict == "known_service"
     assert sleeps == [30]
 
 
@@ -75,23 +77,23 @@ def test_unavailable_with_long_retry_after_fails_at_once(make_client, sleeps):
     }
     client, _ = make_client(long_wait)
     with pytest.raises(WhatoblockError):
-        client.lookup("1.1.1.1")
+        client.lookup("192.0.2.53")
     assert sleeps == []
 
 
 def test_unauthorized_fails_without_the_key_in_the_message(make_client):
     client, _ = make_client("error-401.json")
     with pytest.raises(WhatoblockError) as err:
-        client.lookup("1.1.1.1")
+        client.lookup("192.0.2.53")
     assert err.value.status == 401
     assert "test-key" not in str(err.value)
 
 
 def test_dropped_connection_is_retried_once(make_client):
     client, _ = make_client(
-        requests.ConnectionError("reset"), "known_service-1.1.1.1.json"
+        requests.ConnectionError("reset"), "known_service-192.0.2.53.json"
     )
-    assert client.lookup("1.1.1.1").verdict == "known_service"
+    assert client.lookup("192.0.2.53").verdict == "known_service"
 
 
 def test_two_dropped_connections_fail(make_client):
@@ -99,13 +101,13 @@ def test_two_dropped_connections_fail(make_client):
         requests.ConnectionError("reset"), requests.ConnectionError("reset")
     )
     with pytest.raises(WhatoblockError, match="not reachable: ConnectionError"):
-        client.lookup("1.1.1.1")
+        client.lookup("192.0.2.53")
 
 
 def test_error_without_json_has_no_code(make_client):
     client, _ = make_client({"status": 500, "headers": {}, "body": "<html>"})
     with pytest.raises(WhatoblockError) as err:
-        client.lookup("1.1.1.1")
+        client.lookup("192.0.2.53")
     assert str(err.value) == "whatoblock API answered 500: no JSON body"
     assert err.value.code is None
 
@@ -113,28 +115,28 @@ def test_error_without_json_has_no_code(make_client):
 def test_answer_without_json_is_a_failure(make_client):
     client, _ = make_client({"status": 200, "headers": {}, "body": "<html>"})
     with pytest.raises(WhatoblockError, match="without JSON"):
-        client.lookup("1.1.1.1")
+        client.lookup("192.0.2.53")
 
 
 def test_answer_with_an_unknown_verdict_is_a_failure(make_client):
     client, _ = make_client(
-        {"status": 200, "headers": {}, "body": {"ip": "1.1.1.1", "verdict": "clean"}}
+        {"status": 200, "headers": {}, "body": {"ip": "192.0.2.53", "verdict": "clean"}}
     )
     with pytest.raises(WhatoblockError, match="without a verdict"):
-        client.lookup("1.1.1.1")
+        client.lookup("192.0.2.53")
 
 
 def test_answer_with_a_wrong_type_is_a_failure(make_client):
-    body = {"ip": "1.1.1.1", "verdict": "malicious", "score": "high"}
+    body = {"ip": "192.0.2.53", "verdict": "malicious", "score": "high"}
     client, _ = make_client({"status": 200, "headers": {}, "body": body})
     with pytest.raises(WhatoblockError, match="unexpected values in: score"):
-        client.lookup("1.1.1.1")
+        client.lookup("192.0.2.53")
 
 
 def test_null_lists_read_as_empty(make_client):
-    body = {"ip": "1.1.1.1", "verdict": "not_seen", "reasons": None, "c2": None}
+    body = {"ip": "192.0.2.53", "verdict": "not_seen", "reasons": None, "c2": None}
     client, _ = make_client({"status": 200, "headers": {}, "body": body})
-    assert client.lookup("1.1.1.1").reasons == []
+    assert client.lookup("192.0.2.53").reasons == []
 
 
 class _QuotaHandler(BaseHTTPRequestHandler):
@@ -170,13 +172,13 @@ def test_http_quota_exhausted_fails_at_once_over_a_real_connection():
             timeout=5,
         )
         with pytest.raises(WhatoblockError) as err:
-            client.lookup("2605:a140:2087:4287::1")
+            client.lookup("2001:db8:2087:4287::1")
     finally:
         server.shutdown()
         server.server_close()
     assert err.value.code == "quota_exhausted"
     [seen] = _QuotaHandler.requests_seen
-    assert seen["path"] == "/v1/ip/2605:a140:2087:4287::1"
+    assert seen["path"] == "/v1/ip/2001:db8:2087:4287::1"
     assert seen["X-API-Key"] == "test-key"
 
 
@@ -185,7 +187,7 @@ class _SlowHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):  # noqa: N802
         time.sleep(2)
-        body = json.dumps({"ip": "1.1.1.1", "verdict": "not_seen"}).encode()
+        body = json.dumps({"ip": "192.0.2.53", "verdict": "not_seen"}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
@@ -211,7 +213,7 @@ def test_http_timeout_names_the_wait_over_a_real_connection():
             timeout=1,
         )
         with pytest.raises(WhatoblockError) as err:
-            client.lookup("1.1.1.1")
+            client.lookup("192.0.2.53")
     finally:
         server.shutdown()
         server.server_close()

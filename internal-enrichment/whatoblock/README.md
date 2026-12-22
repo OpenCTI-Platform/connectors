@@ -199,7 +199,7 @@ keeps what it had. A failed lookup is never written as clean.
   The message names the reset time.
 - An answer the connector cannot read (no JSON, no verdict, a field of an unexpected type) fails
   the work before anything is written.
-- Observables whose value is not a single address, such as a `1.2.3.0/24` network stored as
+- Observables whose value is not a single address, such as a `198.51.100.0/24` network stored as
   `IPv4-Addr`, are skipped without a lookup.
 
 In a playbook the connector always passes the bundle on, also when it skips an observable or the

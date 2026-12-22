@@ -82,7 +82,7 @@ def test_connector_refuses_a_scope_without_processor():
 
 
 def test_enriched_address_replaces_the_original_in_one_bundle(run):
-    _, sent, data, _ = run("malicious-222.140.182.96.json", ip="222.140.182.96")
+    _, sent, data, _ = run("malicious-203.0.113.96.json", ip="203.0.113.96")
     [bundle] = sent
     ips = [o for o in bundle["objects"] if o["id"] == data["stix_entity"]["id"]]
     assert len(ips) == 1
@@ -99,26 +99,24 @@ def test_enriched_address_replaces_the_original_in_one_bundle(run):
 
 
 def test_not_seen_sends_nothing(run):
-    outcome, sent, _, _ = run("not_seen-193.0.14.129.json", ip="193.0.14.129")
+    outcome, sent, _, _ = run("not_seen-192.0.2.129.json", ip="192.0.2.129")
     assert sent == []
     assert outcome == "No enrichment data found"
 
 
 def test_not_seen_in_a_playbook_passes_the_bundle_on(run):
-    _, sent, data, _ = run(
-        "not_seen-193.0.14.129.json", ip="193.0.14.129", playbook=True
-    )
+    _, sent, data, _ = run("not_seen-192.0.2.129.json", ip="192.0.2.129", playbook=True)
     assert [b["objects"] for b in sent] == [data["stix_objects"]]
 
 
 def test_failed_lookup_fails_the_work(run):
     with pytest.raises(DataRetrievalError, match="401 unauthorized"):
-        run("error-401.json", ip="222.140.182.96")
+        run("error-401.json", ip="203.0.113.96")
 
 
 def test_failed_lookup_in_a_playbook_passes_the_bundle_on_and_fails(prepare):
     connector, helper, data, _ = prepare(
-        "error-401.json", ip="222.140.182.96", playbook=True
+        "error-401.json", ip="203.0.113.96", playbook=True
     )
     with pytest.raises(DataRetrievalError, match="401 unauthorized"):
         connector.callback(data)
@@ -126,21 +124,21 @@ def test_failed_lookup_in_a_playbook_passes_the_bundle_on_and_fails(prepare):
 
 
 def test_observable_above_max_tlp_is_not_sent(run):
-    outcome, sent, _, api = run(ip="222.140.182.96", markings=("TLP:RED",))
+    outcome, sent, _, api = run(ip="203.0.113.96", markings=("TLP:RED",))
     assert api.paths == []
     assert sent == []
     assert "not allowed" in outcome
 
 
 def test_network_value_is_skipped_with_its_reason(run):
-    outcome, sent, _, api = run(ip="1.2.3.0/24")
+    outcome, sent, _, api = run(ip="198.51.100.0/24")
     assert api.paths == []
     assert sent == []
-    assert outcome == "'1.2.3.0/24' is not a single IP address, nothing sent"
+    assert outcome == "'198.51.100.0/24' is not a single IP address, nothing sent"
 
 
 def test_network_value_in_a_playbook_passes_the_bundle_on(run):
-    _, sent, data, api = run(ip="1.2.3.0/24", playbook=True)
+    _, sent, data, api = run(ip="198.51.100.0/24", playbook=True)
     assert api.paths == []
     assert [b["objects"] for b in sent] == [data["stix_objects"]]
 
@@ -195,9 +193,9 @@ def draft_calls(opencti_api):
 
 
 def test_earlier_results_are_updated_in_the_draft_of_the_message(prepare, opencti_api):
-    opencti_api.indicator.read.return_value = indicator_of("136.158.30.165", AUTHOR_ID)
+    opencti_api.indicator.read.return_value = indicator_of("198.51.100.165", AUTHOR_ID)
     connector, helper, data, _ = prepare(
-        "suspicious-136.158.30.165.json", ip="136.158.30.165", draft_id="draft-1"
+        "suspicious-198.51.100.165.json", ip="198.51.100.165", draft_id="draft-1"
     )
     with_labels(data, "whatoblock:malicious")
     connector.callback(data)
@@ -216,7 +214,7 @@ def test_earlier_results_are_updated_in_the_draft_of_the_message(prepare, openct
 
 def test_live_message_reads_and_updates_live_knowledge(prepare, opencti_api):
     connector, _, data, _ = prepare(
-        "suspicious-136.158.30.165.json", ip="136.158.30.165", draft_id=None
+        "suspicious-198.51.100.165.json", ip="198.51.100.165", draft_id=None
     )
     connector.callback(with_labels(data, "whatoblock:malicious"))
     assert draft_calls(opencti_api) == [call.set_draft_id(""), call.set_draft_id("")]
@@ -224,7 +222,7 @@ def test_live_message_reads_and_updates_live_knowledge(prepare, opencti_api):
 
 def test_draft_is_left_after_a_failed_lookup(prepare, opencti_api):
     connector, _, data, _ = prepare(
-        "error-401.json", ip="222.140.182.96", draft_id="draft-1"
+        "error-401.json", ip="203.0.113.96", draft_id="draft-1"
     )
     with pytest.raises(DataRetrievalError):
         connector.callback(data)
@@ -236,9 +234,9 @@ def test_draft_is_left_after_a_failed_lookup(prepare, opencti_api):
 
 def test_malicious_with_an_indicator_of_another_author_leaves_it_out(run, opencti_api):
     opencti_api.indicator.read.return_value = indicator_of(
-        "222.140.182.96", OTHER_AUTHOR_ID
+        "203.0.113.96", OTHER_AUTHOR_ID
     )
-    _, sent, data, _ = run("malicious-222.140.182.96.json", ip="222.140.182.96")
+    _, sent, data, _ = run("malicious-203.0.113.96.json", ip="203.0.113.96")
     [bundle] = sent
     types = {o["type"] for o in bundle["objects"]}
     assert "indicator" not in types
@@ -255,7 +253,7 @@ def test_not_seen_in_a_playbook_passes_the_address_on_without_our_labels(
     prepare, opencti_api
 ):
     connector, helper, data, _ = prepare(
-        "not_seen-193.0.14.129.json", ip="193.0.14.129", playbook=True
+        "not_seen-192.0.2.129.json", ip="192.0.2.129", playbook=True
     )
     with_labels(data, "whatoblock:suspicious", "whatoblock:scanning", "apt-x")
     received = deepcopy(data)
@@ -270,16 +268,14 @@ def test_not_seen_in_a_playbook_passes_the_address_on_without_our_labels(
 
 
 def test_not_seen_in_a_playbook_without_our_labels_passes_the_bundle_on(run):
-    _, sent, data, _ = run(
-        "not_seen-193.0.14.129.json", ip="193.0.14.129", playbook=True
-    )
+    _, sent, data, _ = run("not_seen-192.0.2.129.json", ip="192.0.2.129", playbook=True)
     assert [b["objects"] for b in sent] == [data["stix_objects"]]
 
 
 def test_not_seen_in_a_playbook_keeps_our_labels_when_updates_are_off(prepare):
     connector, helper, data, _ = prepare(
-        "not_seen-193.0.14.129.json",
-        ip="193.0.14.129",
+        "not_seen-192.0.2.129.json",
+        ip="192.0.2.129",
         playbook=True,
         whatoblock={"update_earlier_results": False},
     )
@@ -290,7 +286,7 @@ def test_not_seen_in_a_playbook_keeps_our_labels_when_updates_are_off(prepare):
 
 def test_verdict_drop_in_a_playbook_passes_the_new_labels_on_only(prepare):
     connector, helper, data, _ = prepare(
-        "suspicious-136.158.30.165.json", ip="136.158.30.165", playbook=True
+        "suspicious-198.51.100.165.json", ip="198.51.100.165", playbook=True
     )
     with_labels(data, "whatoblock:malicious", "whatoblock:c2_download")
     received = deepcopy(data)
