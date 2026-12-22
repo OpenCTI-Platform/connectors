@@ -70,6 +70,9 @@ Keep `CONNECTOR_AUTO=false` unless your plan covers every IP observable your pla
 The connector's OpenCTI user needs the Connector role. With `WHATOBLOCK_UPDATE_EARLIER_RESULTS=true`
 it also needs to update observables and indicators and to create labels.
 
+The image runs the connector as the unprivileged user `connector`: a `config.yml` mounted into the
+container must be readable by it.
+
 ### Decay exclusion rule
 
 OpenCTI's built in decay rule for IP indicators (a lifetime of 47 days, revoked at score 20)
