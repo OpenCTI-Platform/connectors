@@ -204,6 +204,7 @@ Validates Python source code patterns. Uses AST analysis for structural checks.
 | VC325 | ERROR | Common | `minimal-settings-tests` | Connector must have minimal settings tests covering valid and invalid inputs |
 | VC326 | ERROR | Common | `list-from-string-default` | `ListFromString` settings must define a default value (even an empty list) |
 | VC327 | WARNING | Common | `log-meta` | connectors-sdk log messages must be static, with variable data passed in `meta` (no f-string, `%`, `.format()` or `str(err)` message). pycti and stdlib loggers are not checked |
+| VC328 | ERROR | External Import | `sdk-error-reporting` | Run callback must report its errors to OpenCTI: wrapped by connectors-sdk `report_connector_errors` (decorator or call, aliased or `connectors_sdk.`-qualified), or given to `schedule_process`/`schedule_iso` and defined in the connector so its errors escape it. No top-level catch-all `except` (bare, `Exception` or `BaseException`, alone or in a tuple) that does not re-raise; no `ErrorStore` use |
 
 ### VC4xx — Docker
 
@@ -420,6 +421,35 @@ uv run connector-linter list | grep VC507
 ```
 
 The `--format github` output produces `::error` / `::warning` annotations that appear inline in PR diffs.
+
+### Checks required on new connectors
+
+The `vclint-new-connector-settings` job of `ci-connector-verified-linter.yml` runs
+`VC105`, `VC305` and `VC328` on every connector added for the first time in a pull
+request, and a failure blocks the PR. To add a check to this list, add a
+`--select VCxxx` to that job.
+
+`VC328` (`sdk-error-reporting`) requires an external-import connector to report the
+errors of each run to OpenCTI. Two forms pass:
+
+- the callback given to `helper.schedule_process` is wrapped by
+  `connectors_sdk.report_connector_errors`, which also reports the errors handled during
+  the run. With `ExternalImportConnector`, subclass it and decorate `callback()`, as
+  `templates/external-import/src/connector/connector.py` does;
+- the callback given to `schedule_process` or `schedule_iso` is defined in the connector
+  and lets its errors escape (like `external-import/s3`): pycti sends the error that
+  escapes it to OpenCTI.
+
+In both forms, a top-level `except Exception` must re-raise (handlers of a `try` in a loop
+or nested in another `try` may skip an item; a handler re-raises only if a `raise` is one of
+its own statements, not under an `if`), and `ErrorStore` must not be used. A callback
+defined in another file is only accepted with the decorator. See
+`connectors-sdk/docs/HOW_TO_Handle_errors_in_connectors.md`.
+
+The `vclint` job ignores VC328, except for a connector whose manifest declares
+`"error_observability": true`: it must keep its promise. Other existing connectors are not
+affected. VC328 does not apply to internal-enrichment or stream connectors (no SDK
+mechanism for them yet).
 
 ### JSON output for scripting
 

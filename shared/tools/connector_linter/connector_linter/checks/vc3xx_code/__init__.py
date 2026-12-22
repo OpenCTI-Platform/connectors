@@ -30,4 +30,5 @@ VC324: Relationship should not set both start_time and stop_time.
 VC325: Connector must have minimal settings tests covering valid and invalid inputs.
 VC326: ListFromString settings must define a default value.
 VC327: connectors-sdk log messages must be static, with variable data passed in meta.
+VC328: External-import connectors must report errors with report_connector_errors.
 """

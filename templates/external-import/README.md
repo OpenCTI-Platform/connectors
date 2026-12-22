@@ -124,9 +124,23 @@ To turn this template into your own external-import connector:
 4. **Processors** (`src/connector/data_processors/`): one processor per data type/feature
    flag. Implement `collect()` (fetch + resume params), `transform()` (map + skip invalid
    items + update checkpoint), and a private `_convert_*()` mapping method per entity.
-5. **Entry point** (`src/main.py`): register your processors behind their feature flags.
-6. Regenerate `__metadata__/connector_config_schema.json` and `CONNECTOR_CONFIG_DOC.md`
+5. **Connector** (`src/connector/connector.py`): keep the subclass of `ExternalImportConnector`
+   whose `callback()` is decorated with `report_connector_errors`. It reports to OpenCTI every
+   `ConnectorError` created during a run, including the ones the connector handles (the
+   linter check VC328 requires new connectors to report their run errors, see below). Do not
+   call `ErrorStore` yourself.
+6. **Entry point** (`src/main.py`): register your processors behind their feature flags.
+7. Regenerate `__metadata__/connector_config_schema.json` and `CONNECTOR_CONFIG_DOC.md`
    from the settings model — never edit these generated files by hand.
+
+## Error reporting
+
+In a processor, raise the standardized errors of `connectors-sdk` (`ProviderApi*Error` when
+the source fails, `DataConversionError` when one item cannot be converted) with
+`raise ... from err`. A `ConnectorError` records itself when it is created, and
+`report_connector_errors` raises all the errors of a run at its end so that pycti sends them to
+OpenCTI. A top-level `except Exception` in a decorated callback must log and re-raise. See
+`connectors-sdk/docs/HOW_TO_Handle_errors_in_connectors.md`.
 
 ## Debugging
 
