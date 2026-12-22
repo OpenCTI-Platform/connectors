@@ -215,22 +215,78 @@ def test_verdict_change_moves_the_label_of_our_indicator(make_processor, opencti
     assert sent["labels"] == ["whatoblock:suspicious"]
 
 
+OTHER_AUTHOR = "identity--00000000-0000-4000-8000-000000000000"
+
+
 def test_indicator_of_another_author_is_left_alone(make_processor, opencti_api):
     opencti_api.indicator.read.return_value = our_indicator(
-        "136.158.30.165", author="identity--00000000-0000-4000-8000-000000000000"
+        "136.158.30.165", author=OTHER_AUTHOR
     )
     processor = make_processor("suspicious-136.158.30.165.json")
     enrich(processor, build_message("136.158.30.165"))
     opencti_api.stix_domain_object.update_field.assert_not_called()
 
 
-def test_earlier_results_off_uses_no_opencti_api(make_processor, opencti_api):
+@pytest.mark.parametrize("update_earlier_results", [True, False])
+@pytest.mark.parametrize("author", [OTHER_AUTHOR, None])
+def test_malicious_leaves_out_an_indicator_of_another_author(
+    make_processor, opencti_api, update_earlier_results, author
+):
+    indicator = our_indicator("222.140.182.96", author=author)
+    if author is None:
+        indicator["createdBy"] = None
+    opencti_api.indicator.read.return_value = indicator
+    processor = make_processor(
+        "malicious-222.140.182.96.json",
+        update_earlier_results=update_earlier_results,
+    )
+    objects = enrich(processor, build_message("222.140.182.96"))
+
+    assert by_type(objects, "indicator") == []
+    assert "based-on" not in {
+        r["relationship_type"] for r in by_type(objects, "relationship")
+    }
+    assert observable(objects, "222.140.182.96")["x_opencti_score"] == 88
+    assert by_type(objects, "autonomous-system")
+    opencti_api.stix_domain_object.update_field.assert_not_called()
+    opencti_api.stix_domain_object.remove_label.assert_not_called()
+
+
+def test_suspicious_indicator_leaves_out_an_indicator_of_another_author(
+    make_processor, opencti_api
+):
+    opencti_api.indicator.read.return_value = our_indicator(
+        "23.191.200.64", author=OTHER_AUTHOR
+    )
+    processor = make_processor(
+        "suspicious-23.191.200.64.json", suspicious_indicators=True
+    )
+    objects = enrich(processor, build_message("23.191.200.64"))
+    assert by_type(objects, "indicator") == []
+    opencti_api.stix_domain_object.update_field.assert_not_called()
+
+
+def test_earlier_results_off_only_reads_the_indicator(make_processor, opencti_api):
+    processor = make_processor(
+        "malicious-222.140.182.96.json", update_earlier_results=False
+    )
+    message = build_message("222.140.182.96", labels=("whatoblock:suspicious",))
+    objects = enrich(processor, message)
+    assert by_type(objects, "indicator")
+    opencti_api.indicator.read.assert_called_once()
+    opencti_api.label.read_or_create_unchecked.assert_not_called()
+    opencti_api.stix_cyber_observable.remove_label.assert_not_called()
+    opencti_api.stix_domain_object.update_field.assert_not_called()
+
+
+def test_earlier_results_off_without_indicator_uses_no_opencti_api(
+    make_processor, opencti_api
+):
     processor = make_processor(
         "suspicious-136.158.30.165.json", update_earlier_results=False
     )
     message = build_message("136.158.30.165", labels=("whatoblock:malicious",))
     objects = enrich(processor, message)
-    assert processor.earlier_results is None
     assert by_type(objects, "ipv4-addr")
     opencti_api.label.read_or_create_unchecked.assert_not_called()
     opencti_api.indicator.read.assert_not_called()

@@ -6,9 +6,10 @@ from unittest.mock import MagicMock, patch
 import pytest
 from conftest import NOW, message_data, settings_with
 from connector import IPProcessor
+from connector.converter import build_author
 from connectors_sdk import ConfigValidationError, InternalEnrichmentConnector
 from connectors_sdk.exceptions.error import DataRetrievalError
-from pycti import OpenCTIConnectorHelper
+from pycti import Indicator, OpenCTIConnectorHelper
 
 PATCH_HELPER = (
     "connectors_sdk.connectors.internal_enrichment.internal_enrichment_connector"
@@ -138,3 +139,37 @@ def test_network_value_in_a_playbook_passes_the_bundle_on(run):
     _, sent, data, api = run(ip="1.2.3.0/24", playbook=True)
     assert api.paths == []
     assert [b["objects"] for b in sent] == [data["stix_objects"]]
+
+
+AUTHOR_ID = build_author().id
+OTHER_AUTHOR_ID = "identity--00000000-0000-4000-8000-000000000000"
+
+
+def indicator_of(ip, author):
+    return {
+        "id": "indicator-internal-id",
+        "standard_id": Indicator.generate_id(f"[ipv4-addr:value = '{ip}']"),
+        "revoked": False,
+        "createdBy": {"standard_id": author},
+    }
+
+
+def sent_address(bundle, data):
+    return next(o for o in bundle["objects"] if o["id"] == data["stix_entity"]["id"])
+
+
+def test_malicious_with_an_indicator_of_another_author_leaves_it_out(run, opencti_api):
+    opencti_api.indicator.read.return_value = indicator_of(
+        "222.140.182.96", OTHER_AUTHOR_ID
+    )
+    _, sent, data, _ = run("malicious-222.140.182.96.json", ip="222.140.182.96")
+    [bundle] = sent
+    types = {o["type"] for o in bundle["objects"]}
+    assert "indicator" not in types
+    assert "based-on" not in {
+        o["relationship_type"] for o in bundle["objects"] if o["type"] == "relationship"
+    }
+    assert sent_address(bundle, data)["x_opencti_score"] == 88
+    assert {"autonomous-system", "location", "file"} <= types
+    opencti_api.stix_domain_object.update_field.assert_not_called()
+    opencti_api.stix_domain_object.remove_label.assert_not_called()

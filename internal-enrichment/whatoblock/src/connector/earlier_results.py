@@ -1,4 +1,4 @@
-"""Take an earlier whatoblock verdict off an observable when a new answer drops it.
+"""What an earlier enrichment left in OpenCTI, read and updated through the OpenCTI API.
 
 A verdict can drop on a later lookup, for example from `malicious` to
 `suspicious` once its evidence ages. The bundle cannot express that: OpenCTI
@@ -7,8 +7,14 @@ does not move the `valid_until` of an existing indicator. So, when
 `WHATOBLOCK_UPDATE_EARLIER_RESULTS` is on, the connector does these three
 updates through the OpenCTI API, and only on what it wrote itself: labels with
 the `whatoblock:` prefix and the indicator whose author is whatoblock.
+
+OpenCTI keeps one indicator per pattern, and the id of the connector's
+indicator comes from the pattern. Whatever the setting, the connector reads the
+indicator with that id before it puts one in the bundle: when another author
+created it, the bundle leaves the indicator out, so that it stays as it is.
 """
 
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
@@ -24,20 +30,36 @@ from pycti import Indicator
 from whatoblock_client import IPAnswer, iso
 
 
-class EarlierResults:
-    """Updates what an earlier enrichment wrote, through the OpenCTI API."""
+@dataclass(frozen=True)
+class EarlierState:
+    """What the conversion needs to know about the earlier results of an address.
 
-    def __init__(self, api: Any, author_id: str, logger: Any) -> None:
-        """Create the updater.
+    Attributes:
+        foreign_indicator: Whether an indicator with the connector's id exists
+            and another author created it. The bundle then leaves it out.
+    """
+
+    foreign_indicator: bool = False
+
+
+class EarlierResults:
+    """Reads and, when enabled, updates what an earlier enrichment wrote."""
+
+    def __init__(self, api: Any, author_id: str, logger: Any, update: bool) -> None:
+        """Create the reader.
 
         Args:
             api: A `pycti.OpenCTIApiClient`.
             author_id: The STIX id of the connector's author.
             logger: The processor's logger.
+            update: Whether to update earlier results
+                (`WHATOBLOCK_UPDATE_EARLIER_RESULTS`). When off, the client only
+                reads the indicator of the address.
         """
         self.api = api
         self.author_id = author_id
         self.logger = logger
+        self.update = update
 
     def create_verdict_labels(self) -> None:
         """Create the three verdict labels with their colors, once at start."""
@@ -51,30 +73,44 @@ class EarlierResults:
                     meta={"label": LABEL_PREFIX + verdict},
                 )
 
-    def update(
+    def check(
         self,
         message: EnrichmentMessage,
         answer: IPAnswer,
         now: datetime,
         indicator_wanted: bool,
-    ) -> None:
-        """Bring labels and indicator in line with the new answer.
+    ) -> EarlierState:
+        """Read the indicator of the address and, when enabled, bring labels and indicator in line.
 
         Args:
             message: The enrichment message.
             answer: The new answer.
             now: The time of the lookup.
             indicator_wanted: Whether the new answer supports an indicator.
+
+        Returns:
+            What the conversion needs to know.
         """
         entity = message.enrichment_entity
-        removed = self._remove_outdated_labels(entity, labels_for(answer))
+        removed: set[str] = set()
+        if self.update:
+            removed = self._remove_outdated_labels(entity, labels_for(answer))
+        if not (self.update or indicator_wanted):
+            return EarlierState()
         pattern = pattern_for(entity.entity_type, message.stix_entity.value)
-        indicator = self._our_indicator(pattern)
+        indicator = self.api.indicator.read(id=Indicator.generate_id(pattern))
+        ours = bool(indicator) and self._is_ours(indicator)
+        foreign = bool(indicator) and not ours
         revoked = False
-        if indicator and not indicator_wanted:
+        if self.update and ours and not indicator_wanted:
             revoked = self._revoke(indicator, now)
-        elif indicator:
+        elif self.update and ours:
             self._refresh(indicator, answer)
+        if foreign and indicator_wanted:
+            self.logger.info(
+                "Indicator of another author for the address, left out of the bundle",
+                meta=message.to_log_metadata(),
+            )
         if removed or revoked:
             self.logger.info(
                 "Earlier whatoblock verdict taken off",
@@ -84,6 +120,7 @@ class EarlierResults:
                     "indicator_revoked": revoked,
                 },
             )
+        return EarlierState(foreign_indicator=foreign)
 
     def _remove_outdated_labels(self, entity: Any, labels: set[str]) -> set[str]:
         """A bundle only adds labels, so the labels the answer no longer gives come off by API."""
@@ -97,15 +134,9 @@ class EarlierResults:
                 removed.add(value)
         return removed
 
-    def _our_indicator(self, pattern: str) -> dict[str, Any] | None:
-        """The indicator for this pattern, if this connector's author created it."""
-        indicator = self.api.indicator.read(id=Indicator.generate_id(pattern))
-        if (
-            indicator
-            and (indicator.get("createdBy") or {}).get("standard_id") == self.author_id
-        ):
-            return indicator
-        return None
+    def _is_ours(self, indicator: dict[str, Any]) -> bool:
+        """Whether this connector's author created the indicator."""
+        return (indicator.get("createdBy") or {}).get("standard_id") == self.author_id
 
     def _revoke(self, indicator: dict[str, Any], now: datetime) -> bool:
         if indicator.get("revoked"):

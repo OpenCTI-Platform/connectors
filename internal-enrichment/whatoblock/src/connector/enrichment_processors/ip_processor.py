@@ -12,7 +12,7 @@ from connector.converter import (
     indicator_wanted,
     labels_for,
 )
-from connector.earlier_results import EarlierResults
+from connector.earlier_results import EarlierResults, EarlierState
 from connector.settings import ConnectorSettings
 from connectors_sdk import BaseEnrichmentProcessor, EnrichmentMessage
 from connectors_sdk.connectors.internal_enrichment.exceptions import (
@@ -44,6 +44,7 @@ class Lookup:
 
     answer: IPAnswer
     checked_at: datetime
+    earlier: EarlierState = EarlierState()
 
 
 class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
@@ -59,20 +60,21 @@ class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             api_key=config.api_key.get_secret_value(),
         )
         self.author = build_author()
-        self.earlier_results: EarlierResults | None = None
+        opencti = self.settings.opencti
+        # The same connection options as the helper's own API client.
+        api = OpenCTIApiClient(
+            url=str(opencti.url),
+            token=opencti.token.get_secret_value(),
+            log_level=self.settings.connector.log_level,
+            ssl_verify=ssl_verify_option(getattr(opencti, "ssl_verify", None)),
+            custom_headers=getattr(opencti, "custom_headers", None),
+            json_logging=opencti.json_logging,
+            perform_health_check=False,
+        )
+        self.earlier_results = EarlierResults(
+            api, self.author.id, self.logger, update=config.update_earlier_results
+        )
         if config.update_earlier_results:
-            opencti = self.settings.opencti
-            # The same connection options as the helper's own API client.
-            api = OpenCTIApiClient(
-                url=str(opencti.url),
-                token=opencti.token.get_secret_value(),
-                log_level=self.settings.connector.log_level,
-                ssl_verify=ssl_verify_option(getattr(opencti, "ssl_verify", None)),
-                custom_headers=getattr(opencti, "custom_headers", None),
-                json_logging=opencti.json_logging,
-                perform_health_check=False,
-            )
-            self.earlier_results = EarlierResults(api, self.author.id, self.logger)
             self.earlier_results.create_verdict_labels()
 
     @staticmethod
@@ -105,15 +107,14 @@ class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         except WhatoblockError as err:
             raise DataRetrievalError(str(err)) from err
         now = self.now()
-        if self.earlier_results is not None:
-            self.earlier_results.update(
-                message,
-                answer,
-                now,
-                indicator_wanted(
-                    answer, now, self.settings.whatoblock.suspicious_indicators
-                ),
-            )
+        earlier = self.earlier_results.check(
+            message,
+            answer,
+            now,
+            indicator_wanted(
+                answer, now, self.settings.whatoblock.suspicious_indicators
+            ),
+        )
         self.logger.info(
             "Address looked up",
             meta={
@@ -122,7 +123,7 @@ class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
                 "score": answer.score,
             },
         )
-        return Lookup(answer=answer, checked_at=now)
+        return Lookup(answer=answer, checked_at=now, earlier=earlier)
 
     def transform(
         self, data: Lookup, message: EnrichmentMessage
@@ -144,7 +145,9 @@ class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             build_observable(entity_type, value, answer, labels_for(answer)),
         ]
         objects += context_objects(entity, answer, self.author, markings)
-        if indicator_wanted(
+        # The indicator id comes from the pattern: an indicator another author
+        # created for the address has the same id, and stays as it is.
+        if not data.earlier.foreign_indicator and indicator_wanted(
             answer, data.checked_at, self.settings.whatoblock.suspicious_indicators
         ):
             objects += indicator_objects(

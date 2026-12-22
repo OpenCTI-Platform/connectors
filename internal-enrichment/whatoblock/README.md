@@ -160,10 +160,8 @@ default), on every enrichment the connector, through the OpenCTI API:
   malicious again: reactivated, with the new `valid_until`, score, type, confidence and verdict
   label.
 
-It only changes an indicator whose author is `whatoblock`. OpenCTI keeps one indicator per pattern,
-so an indicator another source created for the same address is left as it is. At start it creates
-the labels `whatoblock:malicious`, `whatoblock:suspicious` and `whatoblock:known_service` with their
-colors.
+It only changes an indicator whose author is `whatoblock`. At start it creates the labels
+`whatoblock:malicious`, `whatoblock:suspicious` and `whatoblock:known_service` with their colors.
 
 A `not_seen` answer removes the connector's labels and revokes its indicator, but the observable
 keeps the score an earlier enrichment gave it.
@@ -171,6 +169,12 @@ keeps the score an earlier enrichment gave it.
 With `WHATOBLOCK_UPDATE_EARLIER_RESULTS=false` the connector writes only through the bundle: labels
 of an earlier verdict stay, and an indicator stays active until the `valid_until` it was created
 with, also when a later answer is `suspicious`, `known_service` or `not_seen`.
+
+OpenCTI keeps one indicator per pattern, so an indicator another source created for the same address
+has the id of the connector's indicator. Whatever the setting, before an answer becomes an indicator
+the connector reads the indicator with that id. When its author is not `whatoblock`, the indicator
+and its `based-on` relationship stay out of the bundle and the existing indicator is left as it is.
+The observable is enriched as usual.
 
 ### Errors
 
