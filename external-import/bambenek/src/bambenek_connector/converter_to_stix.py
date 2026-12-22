@@ -1,5 +1,5 @@
 from csv import DictReader
-from datetime import datetime, timezone
+from datetime import datetime
 from ipaddress import AddressValueError, ip_address
 
 import pycti
@@ -90,6 +90,34 @@ class ConverterToStix:
         reader = DictReader(entities, fieldnames=fieldnames, delimiter=",")
         return list(reader)
 
+    def _parse_fetch_date(self, entity: dict, collection: str) -> datetime | None:
+        """
+        Parse the fetch date of a feed row, logging a warning if the row is malformed.
+        :param entity: row returned by _csv_strings_to_dict
+        :param collection: collection the row comes from
+        :return: fetch date or none if the row must be skipped
+        """
+        # DictReader stores surplus values under the None key. A trailing comma only
+        # adds an empty value there, the other columns are still aligned.
+        if any(entity.get(None, [])):
+            reason = "unexpected extra columns"
+        elif entity["fetch_date"] is None:
+            reason = "missing fetch date"
+        else:
+            try:
+                return parse(entity["fetch_date"])
+            except (ValueError, OverflowError):
+                reason = "invalid fetch date"
+        self.helper.connector_logger.warning(
+            "[CONVERTER] Skipping malformed feed row",
+            meta={
+                "collection": collection,
+                "reason": reason,
+                "row": list(entity.values()),
+            },
+        )
+        return None
+
     def _convert_ip_to_stix(
         self, ip: str, labels: list[str]
     ) -> tuple[IPv4Address | IPv6Address | None, int | None]:
@@ -153,8 +181,8 @@ class ConverterToStix:
         entities_as_dict = self._csv_strings_to_dict(entities, domain_schema)
         stix_objects = []
         for entity in entities_as_dict:
-            if "domain" not in entity.keys():
-                self.helper.log_warning(f"Missing domain for {entity}")
+            fetch_date = self._parse_fetch_date(entity, collection)
+            if fetch_date is None:
                 continue
             bundle_objects = []
             cleaned_tag = entity.get("tag", "").replace(
@@ -175,9 +203,7 @@ class ConverterToStix:
                 name=entity.get("domain"),
                 observable_type="Domain-Name",
                 labels=[cleaned_tag, collection],
-                valid_from=parse(
-                    entity.get("fetch_date", datetime.now(timezone.utc).isoformat())
-                ),
+                valid_from=fetch_date,
             )
             # create relation between observable and indicator
             stix_relationship = self._create_relation(
@@ -199,8 +225,8 @@ class ConverterToStix:
         entities_as_dict = self._csv_strings_to_dict(entities, ip_schema)
         stix_objects = []
         for entity in entities_as_dict:
-            if "ip" not in entity.keys():
-                self.helper.log_warning(f"Missing ip for {entity}")
+            fetch_date = self._parse_fetch_date(entity, collection)
+            if fetch_date is None:
                 continue
             bundle_objects = []
             cleaned_tag = entity.get("tag", "").replace(
@@ -218,9 +244,7 @@ class ConverterToStix:
                 name=entity.get("ip"),
                 observable_type=observable_type,
                 labels=[cleaned_tag, collection],
-                valid_from=parse(
-                    entity.get("fetch_date", datetime.now(timezone.utc).isoformat())
-                ),
+                valid_from=fetch_date,
             )
             # create relation between observable and indicator
             stix_relationship = self._create_relation(
