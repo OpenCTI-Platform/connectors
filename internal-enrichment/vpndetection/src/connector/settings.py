@@ -47,11 +47,15 @@ class VPNDetectionConfig(BaseConfigModel):
     )
     api_key: SecretStr | None = Field(
         description=(
-            "Optional VPNDetection API key (https://vpndetection.io/pricing). The "
-            "connector works without one, unlimited, but the VPN flag then goes after "
+            "Optional VPNDetection API key ("
+            "https://vpndetection.io/pricing?utm_source=github&utm_medium=referral&utm_campaign=integration-connectors"
+            "). The connector works without one, but the VPN flag then goes after "
             "your first lookups: a free key keeps it, and a paid key adds the proxy, "
             "hosting, CDN and bot flags, the providers and the organization (terms: "
-            "https://vpndetection.io/terms, privacy: https://vpndetection.io/privacy)."
+            "https://vpndetection.io/terms?utm_source=github&utm_medium=referral&utm_campaign=integration-connectors"
+            ", privacy: "
+            "https://vpndetection.io/privacy?utm_source=github&utm_medium=referral&utm_campaign=integration-connectors"
+            ")."
         ),
         default=None,
     )

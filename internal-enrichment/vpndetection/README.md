@@ -17,7 +17,7 @@ This connector enriches IPv4 and IPv6 observables with [VPNDetection](https://vp
 
 ## Introduction
 
-It works without an API key, unlimited ([terms](https://vpndetection.io/terms), [privacy](https://vpndetection.io/privacy)), though the VPN flag then goes after your first lookups. A free key keeps it, and a [paid key](https://vpndetection.io/pricing) adds the proxy, hosting, CDN and bot flags, the providers, the city and the organization the address is registered to. The key goes in the `Authorization` header, never in the URL.
+It works without an API key ([terms](https://vpndetection.io/terms?utm_source=github&utm_medium=referral&utm_campaign=integration-connectors), [privacy](https://vpndetection.io/privacy?utm_source=github&utm_medium=referral&utm_campaign=integration-connectors)), though the VPN flag then goes after your first lookups. A free key keeps it, and a [paid key](https://vpndetection.io/pricing?utm_source=github&utm_medium=referral&utm_campaign=integration-connectors) adds the proxy, hosting, CDN and bot flags, the providers, the city and the organization the address is registered to. The key goes in the `Authorization` header, never in the URL.
 
 ## Installation
 
