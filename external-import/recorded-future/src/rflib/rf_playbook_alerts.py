@@ -9,6 +9,7 @@ import stix2
 from pycti import StixCoreRelationship
 
 from .constants import (
+    OPT_IN_PLAYBOOK_ALERT_CATEGORIES,
     PLAYBOOK_ALERT_PRIORITIES,
     SUPPORTED_PLAYBOOK_ALERT_CATEGORIES,
     TLP_MAP,
@@ -75,9 +76,14 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
             "Informational": "low",
         }
 
-        # option categories is empty means all supported categories
+        # option categories is empty means all supported categories, except the
+        # opt-in ones that need an extra Recorded Future module
         if not categories:
-            self.playbook_categories = SUPPORTED_PLAYBOOK_ALERT_CATEGORIES
+            self.playbook_categories = [
+                category
+                for category in SUPPORTED_PLAYBOOK_ALERT_CATEGORIES
+                if category not in OPT_IN_PLAYBOOK_ALERT_CATEGORIES
+            ]
         else:
             for category in categories:
                 if category in SUPPORTED_PLAYBOOK_ALERT_CATEGORIES:
@@ -1052,7 +1058,7 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
             name=supplier,
             identity_class="organization",
             created_by_ref=self.author["id"],
-            object_marking_refs=self.tlp,
+            # no marking: the supplier is a shared entity, a TLP would restrict it
             external_references=[
                 stix2.ExternalReference(
                     source_name="Recorded Future",
@@ -1094,7 +1100,11 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
             created_by_ref=self.author["id"],
             object_marking_refs=self.tlp,
         )
+        # the marking travels in the bundle, otherwise cleanup_inconsistent_bundle
+        # drops it from every object as a missing reference
         bundle_objects = [self.author, organization, incident, targets]
+        if self.tlp:
+            bundle_objects.append(self.tlp)
 
         for entry in data["panel_log_v2"]:
             lines = self._third_party_risk_log_lines(entry)
@@ -1117,4 +1127,9 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
             )
 
         bundle = stix2.Bundle(objects=bundle_objects, allow_custom=True).serialize()
-        self.helper.send_stix2_bundle(bundle, update=True, work_id=self.work_id)
+        self.helper.send_stix2_bundle(
+            bundle,
+            update=True,
+            work_id=self.work_id,
+            cleanup_inconsistent_bundle=True,
+        )

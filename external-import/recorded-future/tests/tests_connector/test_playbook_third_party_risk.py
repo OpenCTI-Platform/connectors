@@ -3,6 +3,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 import stix2
+from pycti.utils.opencti_stix2_splitter import OpenCTIStix2Splitter
 from rflib.pyrf import RecordedFutureApiClient
 from rflib.rf_playbook_alerts import RecordedFuturePlaybookAlertConnector
 
@@ -141,7 +142,29 @@ def test_alert_becomes_incident_targeting_the_supplier():
     )
     assert relationship["target_ref"] == organization["id"]
     assert organization["external_references"][0]["external_id"] == "B_HE4"
-    assert connector.helper.send_stix2_bundle.call_args.kwargs["update"] is True
+    # the supplier is a shared entity: a TLP would hide it from other users
+    assert "object_marking_refs" not in organization
+    assert incident["object_marking_refs"] == [stix2.TLP_AMBER.id]
+    kwargs = connector.helper.send_stix2_bundle.call_args.kwargs
+    assert kwargs["update"] is True
+    assert kwargs["cleanup_inconsistent_bundle"] is True
+
+
+# Scenario: the TLP survives the cleanup of inconsistent bundles done by pycti
+def test_marking_survives_bundle_cleanup():
+    connector = _connector()
+
+    connector.create_incident_from_playbook_alert_third_party_risk(_alert())
+
+    bundle = connector.helper.send_stix2_bundle.call_args.args[0]
+    _, _, bundles = OpenCTIStix2Splitter().split_bundle_with_expectations(
+        bundle, cleanup_inconsistent_bundle=True
+    )
+    objects = [o for b in bundles for o in json.loads(b)["objects"]]
+    assert _of_type(objects, "incident")
+    for stix_type in ("incident", "relationship", "note"):
+        for stix_object in _of_type(objects, stix_type):
+            assert stix_object["object_marking_refs"] == [stix2.TLP_AMBER.id]
 
 
 # Scenario: the description shows the current evidence on one line per rule
@@ -401,3 +424,37 @@ def test_empty_evidence_and_entity_tags_in_log():
         " for 11 IP Addresses including 136.27.40.120, 136.33.189.165"
     ) in note["content"]
     assert "<e " not in note["content"]
+
+
+# Scenario: a blank categories option loads every category except third_party_risk,
+# which needs the Third-Party Intelligence module; naming it still loads it
+@pytest.mark.parametrize(
+    "categories, expected",
+    [
+        (
+            None,
+            [
+                "domain_abuse",
+                "identity_novel_exposures",
+                "code_repo_leakage",
+                "cyber_vulnerability",
+            ],
+        ),
+        (["third_party_risk"], ["third_party_risk"]),
+    ],
+)
+def test_blank_categories_leave_third_party_risk_out(categories, expected):
+    connector = RecordedFuturePlaybookAlertConnector(
+        MagicMock(),
+        MagicMock(),
+        categories,
+        "Informational",
+        "Informational",
+        "Informational",
+        "Informational",
+        "Informational",
+        False,
+        "amber",
+    )
+
+    assert connector.playbook_categories == expected

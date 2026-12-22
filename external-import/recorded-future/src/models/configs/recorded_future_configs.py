@@ -252,7 +252,7 @@ class _ConfigLoaderPlaybookAlert(ConfigBaseSettings):
     categories: Optional[ListFromString] = Field(
         default=["domain_abuse", "identity_novel_exposures", "code_repo_leakage"],
         description=(
-            "Comma-separated list of Playbook Alert categories to import. Leave blank to fetch all categories available to your licence. "
+            "Comma-separated list of Playbook Alert categories to import. Leave blank to fetch all categories available to your licence, except 'third_party_risk'. "
             "Supported values: 'domain_abuse', 'identity_novel_exposures', 'code_repo_leakage', 'cyber_vulnerability', "
             "'third_party_risk' (requires the Third-Party Intelligence module)."
         ),
