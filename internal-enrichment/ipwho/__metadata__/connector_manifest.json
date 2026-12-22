@@ -1,0 +1,27 @@
+{
+  "title": "IPWho.org",
+  "slug": "ipwho",
+  "description": "Enrich IPv4 and IPv6 observables with the IPWho.org IP geolocation API. Each enrichment links the IP to its country and city (with coordinates, when the API has both) and to its autonomous system and organization, and attaches a note with the region, postal code, coordinates, accuracy radius, ISP and organization. The connector adds location and network data only and does not read the security fields of the API. An IP location is an estimate. Private, reserved and non public addresses are skipped without calling the API. A Free plan key is enough.",
+  "short_description": "Enrich IP addresses with IPWho.org: country, city, autonomous system and organization, plus a note with region, postal code and accuracy radius.",
+  "logo": "internal-enrichment/ipwho/__metadata__/logo.png",
+  "use_cases": [
+    "Infrastructure & Attack Surface Visibility"
+  ],
+  "solution_categories": [
+    "Enrichment & Reputation"
+  ],
+  "license_type": "Commercial",
+  "contact": "info+support@lavrox.com",
+  "verified": false,
+  "last_verified_date": null,
+  "playbook_supported": true,
+  "max_confidence_level": 50,
+  "support_version": ">=6.8.12",
+  "subscription_link": "https://www.ipwho.org/pricing",
+  "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/ipwho",
+  "manager_supported": true,
+  "error_observability": false,
+  "container_version": "rolling",
+  "container_image": "opencti/connector-ipwho",
+  "container_type": "INTERNAL_ENRICHMENT"
+}
