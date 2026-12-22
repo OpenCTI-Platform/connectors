@@ -139,6 +139,30 @@ def test_null_lists_read_as_empty(make_client):
     assert client.lookup("192.0.2.53").reasons == []
 
 
+def test_redirect_is_not_followed(make_client):
+    redirect = {
+        "status": 301,
+        "headers": {"location": "https://elsewhere.example/v1/ip/192.0.2.1"},
+        "body": "",
+    }
+    client, api = make_client(redirect)
+    with pytest.raises(WhatoblockError) as err:
+        client.lookup("192.0.2.1")
+    assert str(err.value) == (
+        "whatoblock API answered 301, a redirect, not followed: "
+        "check WHATOBLOCK_API_BASE_URL"
+    )
+    assert err.value.status == 301
+    assert api.kwargs == [{"allow_redirects": False, "stream": True}]
+
+
+def test_body_over_the_limit_is_not_read(make_client):
+    body = {"ip": "192.0.2.1", "verdict": "not_seen", "padding": "x" * (1024 * 1024)}
+    client, _ = make_client({"status": 200, "headers": {}, "body": body})
+    with pytest.raises(WhatoblockError, match="with a body over 1048576 bytes"):
+        client.lookup("192.0.2.1")
+
+
 class _QuotaHandler(BaseHTTPRequestHandler):
     """A local API that is out of quota for hours."""
 
@@ -218,3 +242,87 @@ def test_http_timeout_names_the_wait_over_a_real_connection():
         server.shutdown()
         server.server_close()
     assert str(err.value) == "whatoblock API did not answer within 1 seconds"
+
+
+class _Recorder(BaseHTTPRequestHandler):
+    """Records the requests it gets, answers with the class's `answer`."""
+
+    seen: list[dict[str, str]] = []
+    answer: tuple[int, dict[str, str], bytes] = (200, {}, b"")
+
+    def do_GET(self):  # noqa: N802
+        self.seen.append({"path": self.path, **dict(self.headers)})
+        status, headers, body = self.answer
+        self.send_response(status)
+        for name, value in headers.items():
+            self.send_header(name, value)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except OSError:
+            pass
+
+    def log_message(self, *args):
+        pass
+
+
+def _serve(handler, host="127.0.0.1"):
+    server = ThreadingHTTPServer((host, 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def test_redirect_to_another_host_never_gets_the_key_over_a_real_connection():
+    class Elsewhere(_Recorder):
+        seen = []
+        answer = (
+            200,
+            {},
+            json.dumps({"ip": "192.0.2.1", "verdict": "not_seen"}).encode(),
+        )
+
+    elsewhere = _serve(Elsewhere, host="127.0.0.2")
+
+    class Api(_Recorder):
+        seen = []
+        answer = (
+            301,
+            {"Location": f"http://127.0.0.2:{elsewhere.server_port}/v1/ip/192.0.2.1"},
+            b"",
+        )
+
+    api = _serve(Api)
+    try:
+        client = WhatoblockClient(
+            base_url=f"http://127.0.0.1:{api.server_port}/",
+            api_key="test-key",
+            timeout=5,
+        )
+        with pytest.raises(WhatoblockError, match="answered 301, a redirect"):
+            client.lookup("192.0.2.1")
+    finally:
+        for server in (api, elsewhere):
+            server.shutdown()
+            server.server_close()
+    assert len(Api.seen) == 1
+    assert Elsewhere.seen == []
+
+
+def test_body_over_the_limit_is_not_read_over_a_real_connection():
+    class Big(_Recorder):
+        seen = []
+        answer = (200, {"Content-Type": "application/json"}, b" " * (3 * 1024 * 1024))
+
+    server = _serve(Big)
+    try:
+        client = WhatoblockClient(
+            base_url=f"http://127.0.0.1:{server.server_port}/",
+            api_key="test-key",
+            timeout=5,
+        )
+        with pytest.raises(WhatoblockError, match="answered 200 with a body over"):
+            client.lookup("192.0.2.1")
+    finally:
+        server.shutdown()
+        server.server_close()

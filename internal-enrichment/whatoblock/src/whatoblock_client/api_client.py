@@ -1,5 +1,6 @@
 """HTTP client for the whatoblock IP Intelligence API, single address lookups."""
 
+import json
 import time
 from collections.abc import Callable
 from typing import Any
@@ -14,6 +15,8 @@ VERDICTS = {"malicious", "suspicious", "known_service", "not_seen"}
 # A `429 rate_limited` or `503` answer is retried once when its Retry-After is
 # this short. A `429 quota_exhausted` is never retried: it lasts until the reset.
 MAX_RETRY_WAIT = 60
+# An answer for one address is a few kilobytes: a longer body is not read.
+MAX_BODY_BYTES = 1024 * 1024
 
 
 class WhatoblockError(Exception):
@@ -33,7 +36,9 @@ class WhatoblockClient(BaseClientApi):
     `BaseClientApi` retries are turned off (`max_retries=0`): urllib3 would
     follow the Retry-After of a `429 quota_exhausted`, which runs to the next
     reset, often hours away. `lookup()` retries what is worth retrying itself.
-    The API key goes in the `X-API-Key` header, never in the URL.
+    The API key goes in the `X-API-Key` header, never in the URL. Redirects are
+    not followed: requests would send the header to the new location, also on
+    another host.
     """
 
     def __init__(
@@ -79,7 +84,10 @@ class WhatoblockClient(BaseClientApi):
         path = f"/v1/ip/{ip}"
         for attempt in (1, 2):
             try:
-                response = self._raw_request("GET", path)
+                response = self._raw_request(
+                    "GET", path, allow_redirects=False, stream=True
+                )
+                body = _read_body(response)
             except requests.RequestException as err:
                 # A reused connection can drop before the answer arrives. A GET
                 # is safe to resend.
@@ -88,9 +96,15 @@ class WhatoblockClient(BaseClientApi):
                 raise WhatoblockError(_unreachable(err, self._timeout)) from err
 
             if response.status_code == 200:
-                return _answer(response)
+                return _answer(body)
+            if 300 <= response.status_code < 400:
+                raise WhatoblockError(
+                    f"whatoblock API answered {response.status_code}, a redirect, "
+                    "not followed: check WHATOBLOCK_API_BASE_URL",
+                    status=response.status_code,
+                )
 
-            code, message = _error(response)
+            code, message = _error(body)
             wait = _retry_after(response)
             retryable = (
                 response.status_code == 429 and code == "rate_limited"
@@ -107,9 +121,31 @@ class WhatoblockClient(BaseClientApi):
         raise AssertionError("unreachable")  # pragma: no cover
 
 
-def _answer(response: requests.Response) -> IPAnswer:
+def _read_body(response: requests.Response) -> bytes:
+    """The body of the answer, read up to `MAX_BODY_BYTES`."""
+    body = bytearray()
     try:
-        body = response.json()
+        for chunk in response.iter_content(chunk_size=64 * 1024):
+            body += chunk
+            if len(body) > MAX_BODY_BYTES:
+                raise WhatoblockError(
+                    f"whatoblock API answered {response.status_code} with a body "
+                    f"over {MAX_BODY_BYTES} bytes, not read",
+                    status=response.status_code,
+                )
+    finally:
+        response.close()
+    return bytes(body)
+
+
+def _json(body: bytes) -> Any:
+    """The body as JSON. Raises `ValueError` when it is none."""
+    return json.loads(body.decode("utf-8"))
+
+
+def _answer(raw: bytes) -> IPAnswer:
+    try:
+        body = _json(raw)
     except ValueError as err:
         raise WhatoblockError("whatoblock API answered 200 without JSON") from err
     if not isinstance(body, dict) or body.get("verdict") not in VERDICTS:
@@ -125,9 +161,9 @@ def _answer(response: requests.Response) -> IPAnswer:
         ) from err
 
 
-def _error(response: requests.Response) -> tuple[str | None, str]:
+def _error(raw: bytes) -> tuple[str | None, str]:
     try:
-        body = response.json()
+        body = _json(raw)
     except ValueError:
         return None, "no JSON body"
     if not isinstance(body, dict):

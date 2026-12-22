@@ -37,12 +37,19 @@ class FakeResponse:
     def __init__(self, record: dict[str, Any]) -> None:
         self.status_code = record["status"]
         self.headers = CaseInsensitiveDict(record["headers"])
-        self._body = record["body"]
+        body = record["body"]
+        # A string body is sent as it is (not JSON), anything else as JSON.
+        self.content = (
+            body.encode() if isinstance(body, str) else json.dumps(body).encode()
+        )
+        self.closed = False
 
-    def json(self) -> Any:
-        if isinstance(self._body, str):
-            raise ValueError("not JSON")
-        return self._body
+    def iter_content(self, chunk_size: int) -> Any:
+        for start in range(0, len(self.content), chunk_size):
+            yield self.content[start : start + chunk_size]
+
+    def close(self) -> None:
+        self.closed = True
 
 
 class FakeApi:
@@ -51,9 +58,11 @@ class FakeApi:
     def __init__(self, *answers: Any) -> None:
         self.answers = list(answers)
         self.paths: list[str] = []
+        self.kwargs: list[dict[str, Any]] = []
 
     def __call__(self, method: str, path: str, **kwargs: Any) -> FakeResponse:
         self.paths.append(path)
+        self.kwargs.append(kwargs)
         answer = self.answers.pop(0)
         if isinstance(answer, Exception):
             raise answer

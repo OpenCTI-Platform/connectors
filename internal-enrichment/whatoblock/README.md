@@ -199,6 +199,9 @@ keeps what it had. A failed lookup is never written as clean.
   The message names the reset time.
 - An answer the connector cannot read (no JSON, no verdict, a field of an unexpected type) fails
   the work before anything is written.
+- A redirect is not followed, so the API key never goes to another address: the work fails with
+  `whatoblock API answered 301, a redirect, not followed`. Check `WHATOBLOCK_API_BASE_URL`. An
+  answer over 1 MiB is not read and fails the work.
 - Observables whose value is not a single address, such as a `198.51.100.0/24` network stored as
   `IPv4-Addr`, are skipped without a lookup.
 
