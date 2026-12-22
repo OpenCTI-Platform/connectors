@@ -1,11 +1,11 @@
 """Tests of the connector created in `src/main.py`, through its callback."""
 
 import json
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 from conftest import NOW, message_data, settings_with
-from connector import IPProcessor
+from connector import IPProcessor, WhatoblockConnector
 from connector.converter import build_author
 from connectors_sdk import ConfigValidationError, InternalEnrichmentConnector
 from connectors_sdk.exceptions.error import DataRetrievalError
@@ -22,9 +22,11 @@ PATCH_API = "connector.enrichment_processors.ip_processor.OpenCTIApiClient"
 def prepare(make_client, opencti_api):
     """Start the connector with a mock helper, and build one message for it."""
 
-    def prepare_message(*answers, playbook=False, **message_kwargs):
+    def prepare_message(*answers, playbook=False, draft_id="", **message_kwargs):
         helper = MagicMock()
         helper.playbook = {"playbook_id": "p"} if playbook else None
+        # pycti sets the draft of the message on the helper before the callback
+        helper.draft_id = draft_id
         helper.stix2_create_bundle.side_effect = (
             OpenCTIConnectorHelper.stix2_create_bundle
         )
@@ -33,9 +35,7 @@ def prepare(make_client, opencti_api):
             json.loads(bundle)
         )
         processor = IPProcessor()
-        connector = InternalEnrichmentConnector(
-            settings=settings_with({}), enrichment_processors=[processor]
-        )
+        connector = WhatoblockConnector(settings=settings_with({}), processor=processor)
         with patch(PATCH_HELPER, return_value=helper), patch(
             PATCH_API, return_value=opencti_api
         ):
@@ -63,17 +63,16 @@ def run(prepare):
 
 
 def test_connector_accepts_the_default_scope():
-    connector = InternalEnrichmentConnector(
-        settings=settings_with({}), enrichment_processors=[IPProcessor()]
-    )
+    connector = WhatoblockConnector(settings=settings_with({}), processor=IPProcessor())
+    assert isinstance(connector, InternalEnrichmentConnector)
     assert connector.settings.connector.scope == ["IPv4-Addr", "IPv6-Addr"]
 
 
 def test_connector_refuses_a_scope_without_processor():
     with pytest.raises(ConfigValidationError):
-        InternalEnrichmentConnector(
+        WhatoblockConnector(
             settings=settings_with({}, {"scope": "IPv4-Addr,Domain-Name"}),
-            enrichment_processors=[IPProcessor()],
+            processor=IPProcessor(),
         )
 
 
@@ -143,6 +142,24 @@ def test_network_value_in_a_playbook_passes_the_bundle_on(run):
 
 AUTHOR_ID = build_author().id
 OTHER_AUTHOR_ID = "identity--00000000-0000-4000-8000-000000000000"
+SCO_EXTENSION = "extension-definition--f93e2c80-4231-4f9a-af8b-95c9bd566a82"
+
+
+def with_labels(data, *labels):
+    """The message with `labels` on the observable, in OpenCTI and in its STIX bundle.
+
+    OpenCTI puts the labels of an observable in its SCO extension.
+    """
+    data["enrichment_entity"]["objectLabel"] = [
+        {"id": f"label-{v}", "value": v} for v in labels
+    ]
+    for obj in data["stix_objects"]:
+        if obj["id"] == data["stix_entity"]["id"]:
+            obj.setdefault("extensions", {})[SCO_EXTENSION] = {
+                "extension_type": "property-extension",
+                "labels": list(labels),
+            }
+    return data
 
 
 def indicator_of(ip, author):
@@ -156,6 +173,50 @@ def indicator_of(ip, author):
 
 def sent_address(bundle, data):
     return next(o for o in bundle["objects"] if o["id"] == data["stix_entity"]["id"])
+
+
+def draft_calls(opencti_api):
+    return [c for c in opencti_api.mock_calls if c[0] == "set_draft_id"]
+
+
+def test_earlier_results_are_updated_in_the_draft_of_the_message(prepare, opencti_api):
+    opencti_api.indicator.read.return_value = indicator_of("136.158.30.165", AUTHOR_ID)
+    connector, helper, data, _ = prepare(
+        "suspicious-136.158.30.165.json", ip="136.158.30.165", draft_id="draft-1"
+    )
+    with_labels(data, "whatoblock:malicious")
+    connector.callback(data)
+
+    names = [c[0] for c in opencti_api.mock_calls]
+    first_write = names.index("stix_cyber_observable.remove_label")
+    assert names.index("set_draft_id") < names.index("indicator.read")
+    assert names.index("set_draft_id") < first_write
+    assert names.index("stix_domain_object.update_field") > first_write
+    assert draft_calls(opencti_api) == [
+        call.set_draft_id("draft-1"),
+        call.set_draft_id(""),
+    ]
+    assert names[-1] == "set_draft_id"
+
+
+def test_live_message_reads_and_updates_live_knowledge(prepare, opencti_api):
+    connector, _, data, _ = prepare(
+        "suspicious-136.158.30.165.json", ip="136.158.30.165", draft_id=None
+    )
+    connector.callback(with_labels(data, "whatoblock:malicious"))
+    assert draft_calls(opencti_api) == [call.set_draft_id(""), call.set_draft_id("")]
+
+
+def test_draft_is_left_after_a_failed_lookup(prepare, opencti_api):
+    connector, _, data, _ = prepare(
+        "error-401.json", ip="222.140.182.96", draft_id="draft-1"
+    )
+    with pytest.raises(DataRetrievalError):
+        connector.callback(data)
+    assert draft_calls(opencti_api) == [
+        call.set_draft_id("draft-1"),
+        call.set_draft_id(""),
+    ]
 
 
 def test_malicious_with_an_indicator_of_another_author_leaves_it_out(run, opencti_api):

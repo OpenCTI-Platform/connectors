@@ -19,6 +19,7 @@ Table of Contents
   - [Behavior](#behavior)
     - [What each verdict becomes](#what-each-verdict-becomes)
     - [Enriching again](#enriching-again)
+    - [Drafts](#drafts)
     - [Errors](#errors)
   - [Debugging](#debugging)
   - [Additional information](#additional-information)
@@ -175,6 +176,12 @@ has the id of the connector's indicator. Whatever the setting, before an answer 
 the connector reads the indicator with that id. When its author is not `whatoblock`, the indicator
 and its `based-on` relationship stay out of the bundle and the existing indicator is left as it is.
 The observable is enriched as usual.
+
+### Drafts
+
+An enrichment started in a draft runs in that draft: the bundle goes to the draft, and the labels
+the connector removes and the indicator it revokes or updates change in the draft only. Live
+knowledge changes when the draft is approved.
 
 ### Errors
 

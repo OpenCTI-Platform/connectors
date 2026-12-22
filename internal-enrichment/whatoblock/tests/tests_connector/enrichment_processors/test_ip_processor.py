@@ -293,6 +293,16 @@ def test_earlier_results_off_without_indicator_uses_no_opencti_api(
     opencti_api.stix_cyber_observable.remove_label.assert_not_called()
 
 
+def test_set_draft_id_goes_to_the_opencti_api_client(make_processor, opencti_api):
+    processor = make_processor()
+    processor.set_draft_id("draft-1")
+    processor.set_draft_id("")
+    assert [c.args for c in opencti_api.set_draft_id.call_args_list] == [
+        ("draft-1",),
+        ("",),
+    ]
+
+
 def test_suspicious_gets_no_indicator_by_default(make_processor):
     processor = make_processor("suspicious-23.191.200.64.json")
     assert by_type(enrich(processor, build_message("23.191.200.64")), "indicator") == []

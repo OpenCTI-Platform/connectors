@@ -12,6 +12,9 @@ OpenCTI keeps one indicator per pattern, and the id of the connector's
 indicator comes from the pattern. Whatever the setting, the connector reads the
 indicator with that id before it puts one in the bundle: when another author
 created it, the bundle leaves the indicator out, so that it stays as it is.
+
+Every read and update runs in the draft of the message, if any:
+`WhatoblockConnector` sets it on the client for each message.
 """
 
 from dataclasses import dataclass
@@ -60,6 +63,10 @@ class EarlierResults:
         self.author_id = author_id
         self.logger = logger
         self.update = update
+
+    def set_draft_id(self, draft_id: str) -> None:
+        """Work in a draft, or in live knowledge with `""`, as pycti does for its own clients."""
+        self.api.set_draft_id(draft_id)
 
     def create_verdict_labels(self) -> None:
         """Create the three verdict labels with their colors, once at start."""

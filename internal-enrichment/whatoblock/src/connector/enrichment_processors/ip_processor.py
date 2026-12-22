@@ -77,6 +77,14 @@ class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         if config.update_earlier_results:
             self.earlier_results.create_verdict_labels()
 
+    def set_draft_id(self, draft_id: str) -> None:
+        """Read and update OpenCTI in the draft of the message, or live with `""`.
+
+        Called by `WhatoblockConnector` around each message. pycti handles one
+        message at a time and sets the draft on its own API clients the same way.
+        """
+        self.earlier_results.set_draft_id(draft_id)
+
     @staticmethod
     def now() -> datetime:
         return datetime.now(UTC).replace(microsecond=0)
