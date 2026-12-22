@@ -315,10 +315,9 @@ class TweetFeed:
         elif ioc["type"] == "md5":
             type_ioc = "File:hashes.'MD5'"
 
-        value = ioc["value"].replace("\n", " ").replace("\r", " ")
         comparison = stix2.EqualityComparisonExpression(
             stix2.ObjectPath.make_object_path(type_ioc.lower()),
-            stix2.StringConstant(value),
+            stix2.StringConstant(ioc["value"]),
         )
         pattern = f"[{comparison}]"
         try:
@@ -418,7 +417,17 @@ class TweetFeed:
     def parse_ioc_csv(self, ioc_txt):
         # newline="" keeps line breaks inside quoted fields for csv.reader
         reader = csv.reader(io.StringIO(ioc_txt.decode("utf-8"), newline=""))
-        for row in reader:
+        while True:
+            try:
+                row = next(reader)
+            except StopIteration:
+                break
+            except csv.Error as err:
+                self.helper.connector_logger.warning(
+                    "Stopping TweetFeed CSV parsing after malformed CSV data",
+                    meta={"line": reader.line_num, "error": str(err)},
+                )
+                break
             current_line = [field.strip() for field in row]
             if len(current_line) < 6:
                 if any(current_line):

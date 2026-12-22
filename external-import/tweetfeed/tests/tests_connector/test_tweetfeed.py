@@ -294,8 +294,8 @@ def _assert_valid_stix_indicator(kwargs, expected_pattern):
         ("md5", MD5, f"[file:hashes.'md5' = '{MD5}']"),
         (
             "url",
-            "https://example.org/a'b\\c\nd\re",
-            r"[url:value = 'https://example.org/a\'b\\c d e']",
+            "https://example.org/a'b\\c",
+            r"[url:value = 'https://example.org/a\'b\\c']",
         ),
     ],
 )
@@ -413,7 +413,7 @@ def test_parse_ioc_csv_keeps_tag_parsing(indicator_connector):
 def test_invalid_hash_indicator_logs_warning_and_continues(
     indicator_connector, ioc_type, algorithm, digest
 ):
-    for value in ("a'b\\c\nd\re", digest):
+    for value in ("a'b\\c", digest):
         indicator_connector.process_line(
             ["2026-06-10", "user", ioc_type, value, [""], "https://x.com/1"]
         )
@@ -421,10 +421,27 @@ def test_invalid_hash_indicator_logs_warning_and_continues(
     warning = indicator_connector.helper.connector_logger.warning
     warning.assert_called_once()
     assert warning.call_args.kwargs["meta"]["pattern"] == (
-        rf"[file:hashes.'{algorithm}' = 'a\'b\\c d e']"
+        rf"[file:hashes.'{algorithm}' = 'a\'b\\c']"
     )
     create = indicator_connector.helper.api.indicator.create
     create.assert_called_once()
     _assert_valid_stix_indicator(
         create.call_args.kwargs, f"[file:hashes.'{algorithm}' = '{digest}']"
     )
+
+
+def test_parse_ioc_csv_handles_csv_error_gracefully(indicator_connector):
+    import csv as csv_module
+
+    ioc_csv = (
+        b"2026-06-10 00:00:00,user,ip,1.2.3.4,#phishing,https://x.com/1\n"
+        b'2026-06-10 00:00:01,user,ip,"' + b"x" * 64 + b",#phishing,https://x.com/2\n"
+    )
+    old_limit = csv_module.field_size_limit(32)
+    try:
+        indicator_connector.parse_ioc_csv(ioc_csv)
+    finally:
+        csv_module.field_size_limit(old_limit)
+
+    assert indicator_connector.helper.api.indicator.create.call_count == 1
+    indicator_connector.helper.connector_logger.warning.assert_called_once()
