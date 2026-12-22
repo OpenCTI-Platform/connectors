@@ -157,6 +157,8 @@ def test_description_lists_current_evidence():
     assert "| Recent Reported Cyber Attack | 3 |" in description
     # the newline and the pipe of the evidence text cannot break the table
     assert "see / link" in description
+    # the entity tag keeps only its text
+    assert "Attack on Google see / link" in description
 
 
 # Scenario: a downgraded alert without evidence is low severity, with "None" rules
@@ -346,3 +348,56 @@ def test_structured_evidence_and_replaced_evidence_in_one_log_entry():
     rule = "Hosts Recently Communicating With C&C Server"
     assert f"- Evidence added: {rule} (level 3) 24 hosts" in note["content"]
     assert f"- Evidence removed: {rule} (level 3) 21 hosts" in note["content"]
+
+
+# Scenario: an evidence without a summary shows the rule description, and the entity
+# tags of the log evidence keep only their text in the Note (recorded on 2026-12-22)
+def test_empty_evidence_and_entity_tags_in_log():
+    connector = _connector()
+    assessments = [
+        {
+            "risk_rule": "Recent Reported Cyber Attack",
+            "level": 3,
+            "added": "2026-02-26T15:34:37.575Z",
+            "evidence": {"type": "summary_string", "summary": "", "data": []},
+            "metadata": {
+                "assessment_description": "Recorded Future has identified reports"
+                " of a cyber attack.\n\nReported cyber attacks may recur."
+            },
+        }
+    ]
+    log = [
+        {
+            "id": "uuid:7",
+            "created": "2026-12-22T06:03:44.777Z",
+            "changes": [
+                {
+                    "type": "assessment_change",
+                    "risk_attribute": "Likely IT Policy Violations",
+                    "added": {
+                        "level": 3,
+                        "evidence_string": "Recent Tor Node seen for 11 IP Addresses"
+                        " including <e id=ip:136.27.40.120>136.27.40.120</e>,"
+                        " <e id=ip:136.33.189.165>136.33.189.165</e>",
+                    },
+                }
+            ],
+        }
+    ]
+
+    connector.create_incident_from_playbook_alert_third_party_risk(
+        _alert(assessments=assessments, log=log)
+    )
+
+    objects = _sent_objects(connector)
+    (incident,) = _of_type(objects, "incident")
+    (note,) = _of_type(objects, "note")
+    assert (
+        "| Recent Reported Cyber Attack | 3 | Recorded Future has identified reports"
+        " of a cyber attack. Reported cyber attacks may recur. |"
+    ) in incident["description"]
+    assert (
+        "- Evidence added: Likely IT Policy Violations (level 3) Recent Tor Node seen"
+        " for 11 IP Addresses including 136.27.40.120, 136.33.189.165"
+    ) in note["content"]
+    assert "<e " not in note["content"]

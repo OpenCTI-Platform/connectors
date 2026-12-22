@@ -1,4 +1,5 @@
 import datetime
+import re
 import threading
 
 import pycti
@@ -14,6 +15,9 @@ from .constants import (
 )
 from .rf_client import is_permanent_error
 from .utils import make_markdown_table
+
+# Recorded Future marks entities in free text as <e id=ip:1.2.3.4>1.2.3.4</e>
+ENTITY_TAG = re.compile(r"<e\b[^>]*>(.*?)</e>", re.S)
 
 
 class OpenCTILookupError(Exception):
@@ -966,7 +970,7 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
     @staticmethod
     def _table_cell(value):
         """Keep a free text on one line so it cannot break a markdown table."""
-        return str(value).replace("|", "/").replace("\n", " ").strip()
+        return " ".join(ENTITY_TAG.sub(r"\1", str(value)).replace("|", "/").split())
 
     def _third_party_risk_description(self, panel_status, assessments):
         description = make_markdown_table(
@@ -992,7 +996,12 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
                         self._table_cell(assessment["risk_rule"]),
                         str(assessment["level"]),
                         self._table_cell(
-                            (assessment.get("evidence") or {}).get("summary") or ""
+                            (assessment.get("evidence") or {}).get("summary")
+                            # some evidence comes without a summary: describe the rule
+                            or (assessment.get("metadata") or {}).get(
+                                "assessment_description"
+                            )
+                            or ""
                         ),
                         str(assessment["added"]),
                     ]
@@ -1018,7 +1027,7 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
                             f"{evidence.get('evidence_string', '')}"
                         )
                         # one line, so the text stays inside its bullet
-                        lines.append(" ".join(text.split()))
+                        lines.append(" ".join(ENTITY_TAG.sub(r"\1", text).split()))
         return lines
 
     def create_incident_from_playbook_alert_third_party_risk(self, playbook_alert):
