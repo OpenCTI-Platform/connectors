@@ -262,9 +262,10 @@ def test_run_sends_dismissed_third_party_alert_to_the_converter():
 
 
 # Scenario: the detail of a Third-Party alert asks only the panels it has
-@patch("rflib.pyrf.requests.post")
-def test_detail_request_uses_third_party_panels(post):
+def test_detail_request_uses_third_party_panels():
     client = RecordedFutureApiClient.__new__(RecordedFutureApiClient)
+    client.session = MagicMock()
+    post = client.session.post
     client.helper = MagicMock()
     client.base_url = "https://api.test/"
     client.x_rf_token = "token"
@@ -278,3 +279,70 @@ def test_detail_request_uses_third_party_panels(post):
         "https://api.test/playbook-alert/third_party_risk/" + GOOGLE_ALERT_ID
     )
     assert post.call_args.kwargs["json"] == {"panels": ["status", "summary", "log"]}
+
+
+# Scenario: structured evidence (ip_rule, hosts_communication) is kept as text, and a
+# log entry holding both an added and a removed evidence gives one Note with both
+def test_structured_evidence_and_replaced_evidence_in_one_log_entry():
+    connector = _connector()
+    assessments = [
+        {
+            "risk_rule": "Hosts Recently Communicating With C&C Server",
+            "level": 3,
+            "added": "2026-12-15T04:31:12.013Z",
+            "evidence": {
+                "type": "hosts_communication",
+                "summary": "43,648 sightings: C&C communication from 24 hosts",
+                "data": [
+                    {
+                        "recent_timestamp": "2026-12-15T03:00:00.000Z",
+                        "malware_family": "Cobalt Strike",
+                        "client_ip_address": "192.0.2.10",
+                        "malware_ip_address": "198.51.100.7",
+                    }
+                ],
+            },
+        },
+        {
+            "risk_rule": "Recent High-Impact Abuse of Company Infrastructure",
+            "level": 3,
+            "added": "2026-12-14T16:22:04.868Z",
+            "evidence": {
+                "type": "ip_rule",
+                "summary": "10+ sightings: Validated C&C Server seen for 23 IP Addresses",
+                "data": [{"name": "C&C", "criticality": "Very Malicious"}],
+            },
+        },
+    ]
+    log = [
+        {
+            "id": "uuid:9",
+            "created": "2026-12-15T04:31:12.013Z",
+            "changes": [
+                {
+                    "type": "assessment_change",
+                    "risk_attribute": "Hosts Recently Communicating With C&C Server",
+                    "added": {"level": 3, "evidence_string": "24 hosts"},
+                    "removed": {"level": 3, "evidence_string": "21 hosts"},
+                }
+            ],
+        }
+    ]
+
+    connector.create_incident_from_playbook_alert_third_party_risk(
+        _alert(assessments=assessments, log=log)
+    )
+
+    objects = _sent_objects(connector)
+    (incident,) = _of_type(objects, "incident")
+    (note,) = _of_type(objects, "note")
+    assert (
+        "43,648 sightings: C&C communication from 24 hosts" in incident["description"]
+    )
+    assert "Validated C&C Server seen for 23 IP Addresses" in incident["description"]
+    # no observable or malware is created from the structured data
+    assert _of_type(objects, "ipv4-addr") == []
+    assert _of_type(objects, "malware") == []
+    rule = "Hosts Recently Communicating With C&C Server"
+    assert f"- Evidence added: {rule} (level 3) 24 hosts" in note["content"]
+    assert f"- Evidence removed: {rule} (level 3) 21 hosts" in note["content"]
