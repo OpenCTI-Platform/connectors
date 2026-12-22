@@ -249,21 +249,25 @@ Manifest rules (`__metadata__/connector_manifest.json`):
   lists in `CONTRIBUTING.md`.
 - `short_description`: 250 characters or fewer.
 - Logo: square PNG or JPEG, at least 96x96.
-- Never change `verified`, `last_verified_date` or `manager_supported`:
-  maintainers own them. The one exception is the manager-supported migration
-  below, which sets `manager_supported` to `true`.
+- Never change `verified` or `last_verified_date`: maintainers own them.
+- Never edit `manager_supported` by hand. Turn it on with
+  `connector-flags apply <path>`: it checks the criteria first, writes `true`
+  in the manifest, then generates the config schema with `mise run gs` and
+  undoes its own write if that fails. Nobody sets it back to `false`: the tool
+  never turns a flag off, and a flag that is already `true` is left untouched.
 
 ## Migrating a connector to manager-supported mode
 
 Legacy connectors (`get_config_variable`, `config.yml` loading) are migrated
 in place by the procedure in
 `.claude/skills/connector-manager-supported-migration/SKILL.md`:
-Pydantic settings wired into the existing code, manifest flag, generated
-schema and tests, one commit per step, no restructuring. Tools that load
-skills from `.claude/` (Claude Code, GitHub Copilot) pick it up as a skill.
-With other tools, follow that file directly: the procedure is tool-neutral,
-and only its "Run modes" section (several connectors in parallel) needs a tool
-that launches subagents.
+Pydantic settings wired into the existing code, tests, then the manifest flag
+and generated schema through `connector-flags apply`, one commit per step, 
+no restructuring. Tools that loadskills from `.claude/` (Claude Code, GitHub Copilot)
+pick it up as a skill. 
+With other tools, follow that file directly: 
+the procedure is tool-neutral, and only its "Run modes" section 
+(several connectors in parallel) needs a toolthat launches subagents.
 
 ## Deprecating a connector
 
@@ -302,6 +306,19 @@ Verified linter (VC checks, run in CI on every manager-supported connector):
 ```bash
 cd shared/tools/connector_linter && uv run connector-linter check ../../../external-import/myconnector
 ```
+
+Connector flags (read only: says whether `manager_supported` can be turned on,
+which criteria fail, and whether a flag that is already on has regressed, for
+example a connector whose config schema can no longer be generated; always exits
+0). `connector-flags apply` is the only way to set the flag, see "Creating a
+connector". Add `--schema-generation-only` to check an active flag against the
+schema criteria only:
+
+```bash
+cd shared/tools/connector_flags && uv run connector-flags check ../../../external-import/myconnector
+```
+
+To add a flag or a check to the tool, follow `shared/tools/connector_flags/AGENTS.md`.
 
 Tests, in an isolated venv created by the script:
 
@@ -393,6 +410,10 @@ connector directories changed.
 - `ci-tests-connectors.yml`: `run_test.sh` per changed connector.
 - `ci-connector-verified-linter.yml`: connector-linter on changed connectors,
   results posted as a PR comment.
+- `ci-connector-flags.yml`: advisory only, never blocks. On changed connectors
+  with a `manager_supported` flag, `connector-flags check` annotates, summarizes
+  and comments when it can be turned on, or when it is on but its schema criteria
+  no longer hold. Also runs the tool's tests.
 - `ci-unused-deps.yml`: deptry on changed connectors.
 - `ci-config-schema.yml`: config schema generation on changed
   manager-supported connectors (all of them when the generation tooling or
