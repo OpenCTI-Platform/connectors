@@ -211,10 +211,11 @@ keeps what it had. A failed lookup is never written as clean.
   while, and automatic enrichment sends one lookup per new address. A changed key is used at once.
 
 In a playbook the connector always passes the bundle on, also when it skips an observable or the
-lookup fails. For `malicious`, `suspicious` and `known_service` the observable it passes on carries
-the `whatoblock:` labels of the new answer only. For `not_seen` with
-`WHATOBLOCK_UPDATE_EARLIER_RESULTS=true` it passes the observable on without the `whatoblock:` labels
-it removed.
+lookup fails. The observable in the bundle it returns carries only the `whatoblock:` labels of the new
+answer: for `not_seen` with `WHATOBLOCK_UPDATE_EARLIER_RESULTS=true` it leaves out the labels it
+removed. OpenCTI 7.261215.0 merges the bundle a step returns with the bundle of the step before and
+adds up their labels, so a later step can still see the labels of an earlier verdict, and a later step
+that imports the bundle adds them back. A bundle cannot remove a label.
 
 ## Debugging
 
