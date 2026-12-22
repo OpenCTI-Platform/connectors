@@ -1,0 +1,21 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  type: 'INTERNAL_ENRICHMENT'
+  id: 'ChangeMe'
+  name: 'Rogue22' # optional (default: 'Rogue22')
+  scope: 'IPv4-Addr,IPv6-Addr' # optional, OpenCTI entity types to enrich, each handled by a processor (default: 'IPv4-Addr,IPv6-Addr')
+  log_level: 'error' # optional (default: 'error')
+  auto: false # optional, enable/disable auto-enrichment of OpenCTI entities (default: false)
+  max_tlp: 'amber+strict' # optional, highest TLP of the entities to enrich, available values: 'clear', 'white', 'green', 'amber', 'amber+strict', 'red' (default: 'amber+strict')
+
+rogue22:
+  api_base_url: 'https://api.rogue22.net/v1' # optional (default: 'https://api.rogue22.net/v1')
+  api_key: 'ChangeMe'
+  indicator_ttl_hours: 48 # optional, hours the indicator is valid, 1 to 720 (default: 48)
+  create_autonomous_system: true # optional, create the autonomous system of the address (default: true)
+  create_country: true # optional, create the country of the address (default: true)
+  create_attack_pattern: true # optional, link the indicator to MITRE T1110 Brute Force (default: true)
+  create_note: true # optional, add a note with the evidence (default: true)
