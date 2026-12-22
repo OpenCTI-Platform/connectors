@@ -20,7 +20,7 @@ sys.path.append(os.path.join(os.path.dirname(__file__), "..", "src"))
 from connector import ConnectorSettings, IPProcessor  # noqa: E402
 from connectors_sdk import EnrichmentMessage  # noqa: E402
 from connectors_sdk.models import IPV4Address, IPV6Address  # noqa: E402
-from whatoblock_client import WhatoblockClient  # noqa: E402
+from whatoblock_client import WhatoblockClient, api_client  # noqa: E402
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures")
 # The recorded answers are from 17 December 2026, so the tests run at that time.
@@ -87,6 +87,14 @@ def settings_with(whatoblock: dict[str, Any], connector: dict[str, Any] | None =
 @pytest.fixture
 def connector_settings() -> ConnectorSettings:
     return settings_with({})
+
+
+@pytest.fixture(autouse=True)
+def no_held_keys():
+    """A key the API refused in one test is not held in the next."""
+    api_client._held_keys.clear()
+    yield
+    api_client._held_keys.clear()
 
 
 @pytest.fixture

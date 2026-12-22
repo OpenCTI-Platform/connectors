@@ -433,3 +433,12 @@ def test_opencti_api_client_gets_the_helper_connection_options(opencti_api):
     assert kwargs["url"] == "http://localhost:8080/"
     assert kwargs["token"] == "test-token"
     assert kwargs["perform_health_check"] is False
+
+
+def test_refused_key_fails_the_next_message_without_a_request(make_processor):
+    processor = make_processor("error-401.json")
+    with pytest.raises(DataRetrievalError, match="401 unauthorized"):
+        processor.process(build_message("192.0.2.1"))
+    # No answer left: a request would fail the test with IndexError
+    with pytest.raises(DataRetrievalError, match="no request sent"):
+        processor.process(build_message("192.0.2.2"))

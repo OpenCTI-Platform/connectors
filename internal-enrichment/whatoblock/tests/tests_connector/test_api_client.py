@@ -7,7 +7,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 
 import pytest
 import requests
+from conftest import FakeApi
 from whatoblock_client import WhatoblockClient, WhatoblockError
+from whatoblock_client.api_client import HOLD_QUOTA_MAX, HOLD_UNAUTHORIZED
 
 
 def test_returns_the_answer(make_client):
@@ -326,3 +328,129 @@ def test_body_over_the_limit_is_not_read_over_a_real_connection():
     finally:
         server.shutdown()
         server.server_close()
+
+
+class Clock:
+    """A monotonic clock the test moves by hand."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def held_client(clock, *answers, api_key="test-key"):
+    client = WhatoblockClient(
+        base_url="https://api.whatoblock.com/",
+        api_key=api_key,
+        sleep=lambda _: None,
+        clock=clock,
+    )
+    api = FakeApi(*answers)
+    client._raw_request = api
+    return client, api
+
+
+def test_refused_key_sends_nothing_for_five_minutes():
+    clock = Clock()
+    client, api = held_client(clock, "error-401.json", "not_seen-192.0.2.129.json")
+    with pytest.raises(WhatoblockError) as first:
+        client.lookup("192.0.2.129")
+    clock.now += HOLD_UNAUTHORIZED - 1
+    with pytest.raises(WhatoblockError) as held:
+        client.lookup("192.0.2.129")
+    assert str(held.value) == (
+        f"{first.value} (answer to an earlier lookup with this key, no request sent)"
+    )
+    assert held.value.status == 401
+    assert len(api.paths) == 1
+    clock.now += 2
+    assert client.lookup("192.0.2.129").verdict == "not_seen"
+    assert len(api.paths) == 2
+
+
+def test_hold_is_shared_by_clients_of_the_same_key_only():
+    clock = Clock()
+    client, _ = held_client(clock, "error-401.json")
+    with pytest.raises(WhatoblockError):
+        client.lookup("192.0.2.129")
+    same_key, same_api = held_client(clock, "not_seen-192.0.2.129.json")
+    with pytest.raises(WhatoblockError, match="no request sent"):
+        same_key.lookup("192.0.2.129")
+    assert same_api.paths == []
+    other_key, other_api = held_client(
+        clock, "not_seen-192.0.2.129.json", api_key="new-key"
+    )
+    assert other_key.lookup("192.0.2.129").verdict == "not_seen"
+    assert len(other_api.paths) == 1
+
+
+def test_quota_exhausted_is_held_until_the_reset_at_most_15_minutes():
+    clock = Clock()
+    client, api = held_client(
+        clock, "error-429-quota_exhausted.json", "not_seen-192.0.2.129.json"
+    )
+    with pytest.raises(WhatoblockError):
+        client.lookup("192.0.2.129")
+    clock.now += HOLD_QUOTA_MAX - 1
+    with pytest.raises(
+        WhatoblockError, match="quota_exhausted.*no request sent"
+    ) as held:
+        client.lookup("192.0.2.129")
+    assert held.value.code == "quota_exhausted"
+    clock.now += 2
+    assert client.lookup("192.0.2.129").verdict == "not_seen"
+    assert len(api.paths) == 2
+
+
+def test_quota_exhausted_with_a_near_reset_is_held_until_then():
+    clock = Clock()
+    near = {
+        "status": 429,
+        "headers": {"retry-after": "120"},
+        "body": {"code": "quota_exhausted", "message": "Used up."},
+    }
+    client, api = held_client(clock, near, "not_seen-192.0.2.129.json")
+    with pytest.raises(WhatoblockError):
+        client.lookup("192.0.2.129")
+    clock.now += 121
+    assert client.lookup("192.0.2.129").verdict == "not_seen"
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        ("error-429-rate_limited.json", "error-429-rate_limited.json"),
+        ("error-503-unavailable.json", "error-503-unavailable.json"),
+        ({"status": 500, "headers": {}, "body": "<html>"},),
+    ],
+)
+def test_other_errors_do_not_hold_the_key(answers):
+    clock = Clock()
+    client, api = held_client(clock, *answers, "not_seen-192.0.2.129.json")
+    with pytest.raises(WhatoblockError):
+        client.lookup("192.0.2.129")
+    assert client.lookup("192.0.2.129").verdict == "not_seen"
+
+
+def test_hold_is_thread_safe():
+    clock = Clock()
+    client, _ = held_client(clock, "error-401.json")
+    with pytest.raises(WhatoblockError):
+        client.lookup("192.0.2.129")
+    errors = []
+
+    def lookup():
+        try:
+            held_client(clock)[0].lookup("192.0.2.129")
+        except WhatoblockError as err:
+            errors.append(str(err))
+
+    threads = [threading.Thread(target=lookup) for _ in range(20)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(errors) == 20
+    assert all("no request sent" in e for e in errors)

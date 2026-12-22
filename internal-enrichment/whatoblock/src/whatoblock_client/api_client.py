@@ -1,6 +1,8 @@
 """HTTP client for the whatoblock IP Intelligence API, single address lookups."""
 
+import hashlib
 import json
+import threading
 import time
 from collections.abc import Callable
 from typing import Any
@@ -17,6 +19,16 @@ VERDICTS = {"malicious", "suspicious", "known_service", "not_seen"}
 MAX_RETRY_WAIT = 60
 # An answer for one address is a few kilobytes: a longer body is not read.
 MAX_BODY_BYTES = 1024 * 1024
+# After a refused key no request is sent with it for a while (seconds): repeated
+# refused keys can block the client address for a while, and automatic
+# enrichment sends one lookup per new address. A `quota_exhausted` is held until
+# its reset, at most 15 minutes, so a raised allowance is seen soon.
+HOLD_UNAUTHORIZED = 300
+HOLD_QUOTA_MAX = 900
+# For the whole process, by SHA-256 of the key: (monotonic time until which no
+# request is sent, the error the API gave).
+_held_keys: dict[str, tuple[float, "WhatoblockError"]] = {}
+_held_keys_lock = threading.Lock()
 
 
 class WhatoblockError(Exception):
@@ -47,6 +59,7 @@ class WhatoblockClient(BaseClientApi):
         api_key: str,
         timeout: int = 30,
         sleep: Callable[[float], Any] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         """Create the client.
 
@@ -55,10 +68,14 @@ class WhatoblockClient(BaseClientApi):
             api_key: The whatoblock API key.
             timeout: Timeout of one request, in seconds.
             sleep: Waits before a retry (replaced in the tests).
+            clock: Monotonic time for the hold of a refused key (replaced in
+                the tests).
         """
         super().__init__(base_url=base_url, timeout=timeout, max_retries=0)
         self._api_key = api_key
+        self._key_digest = hashlib.sha256(api_key.encode()).hexdigest()
         self._sleep = sleep
+        self._clock = clock
 
     @property
     def session_headers(self) -> dict[str, str]:
@@ -79,8 +96,10 @@ class WhatoblockClient(BaseClientApi):
             The answer, with one of the four verdicts.
 
         Raises:
-            WhatoblockError: When the API gives no usable answer.
+            WhatoblockError: When the API gives no usable answer, or refused
+                this key a short time ago (then nothing is sent).
         """
+        self._check_hold()
         path = f"/v1/ip/{ip}"
         for attempt in (1, 2):
             try:
@@ -113,12 +132,37 @@ class WhatoblockClient(BaseClientApi):
                 self._sleep(wait)
                 continue
             status = f"{response.status_code} {code}" if code else response.status_code
-            raise WhatoblockError(
+            error = WhatoblockError(
                 f"whatoblock API answered {status}: {message}",
                 status=response.status_code,
                 code=code,
             )
+            self._hold(error, wait)
+            raise error
         raise AssertionError("unreachable")  # pragma: no cover
+
+    def _check_hold(self) -> None:
+        """Fail without a request while the key is held after a refusal."""
+        with _held_keys_lock:
+            until, error = _held_keys.get(self._key_digest, (0.0, None))
+        if error is not None and until > self._clock():
+            raise WhatoblockError(
+                f"{error} (answer to an earlier lookup with this key, "
+                "no request sent)",
+                status=error.status,
+                code=error.code,
+            )
+
+    def _hold(self, error: WhatoblockError, retry_after: int) -> None:
+        """Hold the key after a `401`, or a `429 quota_exhausted` until its reset."""
+        if error.status == 401:
+            hold = HOLD_UNAUTHORIZED
+        elif error.status == 429 and error.code == "quota_exhausted":
+            hold = min(retry_after, HOLD_QUOTA_MAX)
+        else:
+            return
+        with _held_keys_lock:
+            _held_keys[self._key_digest] = (self._clock() + hold, error)
 
 
 def _read_body(response: requests.Response) -> bytes:

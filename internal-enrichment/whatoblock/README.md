@@ -204,6 +204,10 @@ keeps what it had. A failed lookup is never written as clean.
   answer over 1 MiB is not read and fails the work.
 - Observables whose value is not a single address, such as a `198.51.100.0/24` network stored as
   `IPv4-Addr`, are skipped without a lookup.
+- Refused key: after `401` the connector sends no request with that key for 5 minutes, and after
+  `429 quota_exhausted` none until the reset, at most 15 minutes. Lookups in that time fail with the
+  earlier error and `no request sent`. Repeated refused keys can block the client address for a
+  while, and automatic enrichment sends one lookup per new address. A changed key is used at once.
 
 In a playbook the connector always passes the bundle on, also when it skips an observable or the
 lookup fails. For `malicious`, `suspicious` and `known_service` the observable it passes on carries
