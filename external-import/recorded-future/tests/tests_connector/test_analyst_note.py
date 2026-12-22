@@ -6,9 +6,13 @@ import requests
 from rflib.analyst_note import CHECKPOINT_OVERLAP, AnalystNote
 from rflib.rf_client import ANALYST_NOTES_SEARCH_ENDPOINT, RFClient
 
+# pycti AppLogger methods: it has no exception()
+PYCTI_LOGGER_METHODS = ["debug", "info", "warning", "error"]
+
 
 def _build_analyst_note(state, notes=None):
     helper = MagicMock()
+    helper.connector_logger = MagicMock(spec=PYCTI_LOGGER_METHODS)
     helper.get_state.return_value = state
     rfapi = MagicMock()
     rfapi.get_analyst_notes.return_value = notes or []

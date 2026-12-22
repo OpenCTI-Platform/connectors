@@ -612,3 +612,46 @@ def test_row_below_threshold_is_logged_with_list_threshold():
             "risk_score_threshold": 90,
         },
     )
+
+
+# Scenario: a failing risk list closes its work in error and does not touch the closed ones (issue #8942)
+def test_failing_risk_list_closes_its_work_in_error_and_keeps_checkpoint():
+    helper = _mock_helper()
+    helper.api.work.initiate_work.side_effect = ["work-ip", "work-vuln"]
+    risk_list = _build_risk_list(helper=helper)
+    mapper = {
+        "IpAddress": {"class": MagicMock(), "path": "/public/opencti/default_ip.csv"},
+        "Vuln": {"class": MagicMock(), "path": "/public/opencti/vuln.csv"},
+    }
+
+    # Given the first list is empty and the second one fails in the middle of its rows
+    with patch("rflib.risk_list.RISK_LIST_TYPE_MAPPER", mapper), patch(
+        "csv.DictReader", side_effect=[iter([]), RuntimeError("bad csv")]
+    ):
+        risk_list.run()
+
+    # Then the first work is closed once as a success, the second one in error
+    calls = helper.api.work.to_processed.call_args_list
+    assert [c.args[0] for c in calls] == ["work-ip", "work-vuln"]
+    assert "in_error" not in calls[0].kwargs
+    assert calls[1].args[1] == "bad csv"
+    assert calls[1].kwargs == {"in_error": True}
+    helper.set_state.assert_not_called()
+
+
+# Scenario: the original error is kept when the work cannot be closed either (issue #8942)
+def test_failing_risk_list_survives_a_failing_work_closing():
+    helper = _mock_helper()
+    helper.api.work.to_processed.side_effect = ConnectionError("down")
+    risk_list = _build_risk_list(helper=helper)
+    mapper = {
+        "IpAddress": {"class": MagicMock(), "path": "/public/opencti/default_ip.csv"}
+    }
+
+    with patch("rflib.risk_list.RISK_LIST_TYPE_MAPPER", mapper), patch(
+        "csv.DictReader", side_effect=RuntimeError("bad csv")
+    ):
+        risk_list.run()
+
+    helper.connector_logger.error.assert_called_once_with("bad csv")
+    helper.connector_logger.warning.assert_called_once()

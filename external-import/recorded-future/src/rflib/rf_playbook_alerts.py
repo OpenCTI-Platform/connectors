@@ -3,10 +3,12 @@ import threading
 
 import pycti
 import pytz
+import requests
 import stix2
 from pycti import StixCoreRelationship
 
 from .constants import SUPPORTED_PLAYBOOK_ALERT_CATEGORIES, TLP_MAP
+from .rf_client import is_permanent_error
 from .utils import make_markdown_table
 
 
@@ -86,6 +88,12 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
             "Recorded Future Playbook Alerts",
         )
         current_state = self.helper.get_state()
+        failed_alerts = 0
+        # A category with an alert failed on a temporary API error keeps its checkpoint,
+        # so the alert is retried
+        failed_categories = set()
+        # Lower bound of the categories without a checkpoint, kept if they fail
+        first_lower_bounds = {}
         for playbook_type in self.playbook_categories:
             self.api_recorded_future.playbook_alerts_summaries = []
             if (
@@ -105,11 +113,12 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
                     ],
                 )
             else:
+                first_lower_bounds[playbook_type] = (
+                    datetime.datetime.today() - datetime.timedelta(days=1)
+                ).strftime("%Y-%m-%dT%H:%M:%S")
                 self.api_recorded_future.get_playbook_id(
                     category=playbook_type,
-                    trigger_from=(
-                        datetime.datetime.today() - datetime.timedelta(days=1)
-                    ).strftime("%Y-%m-%dT%H:%M:%S"),
+                    trigger_from=first_lower_bounds[playbook_type],
                     trigger_to=timestamp.strftime("%Y-%m-%dT%H:%M:%S"),
                     priority_threshold=self.playbook_alert_priority_threshold[
                         playbook_type
@@ -147,11 +156,43 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
                             + playbook_alert["data"]["playbook_alert_id"]
                         )
                 except Exception as err:
-                    self.helper.connector_logger.error(err)
-                self.update_state(plb_alert.category)
+                    alert_meta = {
+                        "alert_id": plb_alert.playbook_alert_id,
+                        "category": plb_alert.category,
+                    }
+                    if isinstance(
+                        err, requests.exceptions.RequestException
+                    ) and not is_permanent_error(err):
+                        self.helper.connector_logger.error(
+                            "[PLAYBOOK ALERTS] Alert failed, it will be retried",
+                            meta=alert_meta,
+                        )
+                        failed_alerts += 1
+                        failed_categories.add(plb_alert.category)
+                    else:
+                        # It would fail again: skip it, so it does not hold the checkpoint
+                        self.helper.connector_logger.warning(
+                            "[PLAYBOOK ALERTS] Alert skipped, it cannot be imported",
+                            meta={**alert_meta, "error": repr(err)},
+                        )
 
         for playbook_type in self.playbook_categories:
-            self.update_state(playbook_type)
+            if playbook_type not in failed_categories:
+                self.update_state(playbook_type)
+
+        if failed_alerts:
+            current_state = self.helper.get_state() or {}
+            for category in failed_categories & first_lower_bounds.keys():
+                current_state["last_playbook_alerts_run_" + category] = (
+                    first_lower_bounds[category]
+                )
+            self.helper.set_state(current_state)
+            self.helper.api.work.to_processed(
+                self.work_id,
+                f"{failed_alerts} playbook alert(s) failed, see the connector logs",
+                in_error=True,
+            )
+            return
 
         message = (
             f"{self.helper.connect_name} connector successfully run for Playbook Alerts"
