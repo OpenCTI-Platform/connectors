@@ -360,3 +360,17 @@ def test_direct_updates_are_allowed_again_after_a_message_for_validation(
     )
     connector.callback(data)
     assert connector.processor.earlier_results.direct_updates is True
+
+
+def test_playbook_with_validation_passes_our_labels_on(prepare, opencti_api):
+    """No label came off through the API, so none is dropped from the bundle."""
+    connector, helper, data, _ = prepare(
+        "not_seen-192.0.2.129.json",
+        ip="192.0.2.129",
+        playbook=True,
+        validate_before_import=True,
+    )
+    with_labels(data, "whatoblock:suspicious", "apt-x")
+    connector.callback(data)
+    opencti_api.stix_cyber_observable.remove_label.assert_not_called()
+    assert [b["objects"] for b in helper.sent] == [data["stix_objects"]]

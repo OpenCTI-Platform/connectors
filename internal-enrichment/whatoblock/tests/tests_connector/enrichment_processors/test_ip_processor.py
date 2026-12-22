@@ -475,3 +475,27 @@ def test_refused_key_fails_the_next_message_without_a_request(make_processor):
     # No answer left: a request would fail the test with IndexError
     with pytest.raises(DataRetrievalError, match="no request sent"):
         processor.process(build_message("192.0.2.2"))
+
+
+@pytest.mark.parametrize(
+    ("answer", "ip", "logged"),
+    [
+        (
+            "not_seen-192.0.2.129.json",
+            "192.0.2.129",
+            "Earlier results left as they are: no update through the API while "
+            "validation is on",
+        ),
+        (
+            "suspicious-198.51.100.165.json",
+            "198.51.100.165",
+            "Earlier results not updated: the bundle goes to validation",
+        ),
+    ],
+)
+def test_validation_is_logged_by_what_happens(make_processor, answer, ip, logged):
+    processor = make_processor(answer)
+    processor.allow_direct_updates(False)
+    with patch.object(processor.earlier_results, "logger") as logger:
+        processor.process(build_message(ip))
+    assert logged in [c.args[0] for c in logger.info.call_args_list]

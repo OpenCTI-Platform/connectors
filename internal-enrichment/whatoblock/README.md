@@ -198,8 +198,9 @@ keeps what it had. A failed lookup is never written as clean.
 
 - `429 rate_limited` and `503 unavailable` are retried once after the `Retry-After` the API sends,
   when it is 60 seconds or less. A server error without `Retry-After` is not retried. A connection
-  that drops or times out before the lookup reaches the API is retried once. A lookup without an
-  answer within 30 seconds is not retried: the API may have counted it.
+  that cannot be opened (refused, timed out, name not resolved) is retried once. A connection that
+  drops after the lookup was sent, or a lookup without an answer within 30 seconds, is not retried:
+  the API may have counted it.
 - `429 quota_exhausted` is not retried: its `Retry-After` runs to the next reset, often hours away.
   The message names the reset time.
 - An answer the connector cannot read (no JSON, no verdict, a field of an unexpected type) fails

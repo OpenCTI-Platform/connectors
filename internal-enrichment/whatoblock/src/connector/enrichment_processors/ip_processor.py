@@ -205,13 +205,16 @@ class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
     ) -> list[dict[str, Any]]:
         """For `not_seen` in a playbook: the address the next step gets, without our labels.
 
-        With `WHATOBLOCK_UPDATE_EARLIER_RESULTS` on, the `whatoblock:` labels came
-        off the observable through the API. A copy of the address received, without
-        them, replaces it in the bundle passed on. The message is not changed.
-        Outside playbooks nothing is sent for `not_seen`.
+        With `WHATOBLOCK_UPDATE_EARLIER_RESULTS` on, and no validation that held
+        the API updates back, the `whatoblock:` labels came off the observable
+        through the API. A copy of the address received, without them, replaces it
+        in the bundle passed on. The message is not changed. Outside playbooks
+        nothing is sent for `not_seen`.
         """
         if not (
-            message.from_playbook and self.settings.whatoblock.update_earlier_results
+            message.from_playbook
+            and self.settings.whatoblock.update_earlier_results
+            and self.earlier_results.direct_updates
         ):
             return []
         received = next(

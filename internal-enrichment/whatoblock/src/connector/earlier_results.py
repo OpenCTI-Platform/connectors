@@ -110,7 +110,12 @@ class EarlierResults:
         update = self.update and self.direct_updates
         if self.update and not self.direct_updates:
             self.logger.info(
-                "Earlier results not updated: the bundle goes to validation",
+                (
+                    "Earlier results left as they are: no update through the API "
+                    "while validation is on"
+                    if answer.verdict == "not_seen"
+                    else "Earlier results not updated: the bundle goes to validation"
+                ),
                 meta=message.to_log_metadata(),
             )
         removed: set[str] = set()

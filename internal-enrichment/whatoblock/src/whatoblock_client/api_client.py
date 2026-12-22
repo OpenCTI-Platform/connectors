@@ -110,9 +110,9 @@ class WhatoblockClient(BaseClientApi):
                 )
                 body = _read_body(response)
             except requests.RequestException as err:
-                # A reused connection can drop, or the connection can time out,
-                # before the request arrives: resent once. After a read timeout
-                # the API may have counted the lookup: not resent.
+                # Resent once only when the connection could not be opened. After
+                # a read timeout or a connection dropped once the request was
+                # sent, the API may have counted the lookup: not resent.
                 if attempt == 1 and _resendable(err):
                     continue
                 raise WhatoblockError(_unreachable(err, self._timeout)) from err
@@ -222,20 +222,49 @@ def _error(raw: bytes) -> tuple[str | None, str]:
     return body.get("code") or body.get("error"), body.get("message", "")
 
 
-def _is_read_timeout(err: requests.RequestException) -> bool:
-    # With retries off, urllib3 reports a read timeout as a ConnectionError
-    # around a ReadTimeoutError.
-    reason = getattr(err.args[0], "reason", None) if err.args else None
-    return isinstance(err, requests.ReadTimeout) or (
-        type(reason).__name__ == "ReadTimeoutError"
+def _causes(err: BaseException) -> list[BaseException]:
+    """The error and what it wraps: urllib3's errors inside requests' errors."""
+    found: list[BaseException] = []
+    pending: list[object] = [err]
+    while pending:
+        item = pending.pop()
+        if not isinstance(item, BaseException) or item in found:
+            continue
+        found.append(item)
+        pending += [getattr(item, "reason", None), item.__cause__, item.__context__]
+        pending += list(item.args)
+    return found
+
+
+def _wraps(err: BaseException, *names: str) -> bool:
+    """Whether the error or what it wraps is one of urllib3's errors `names` (or a subclass)."""
+    return any(
+        klass.__name__ in names
+        for cause in _causes(err)
+        for klass in type(cause).__mro__
     )
 
 
+def _is_read_timeout(err: requests.RequestException) -> bool:
+    # With retries off, urllib3 reports a read timeout as a ConnectionError
+    # around a ReadTimeoutError, before the headers inside a MaxRetryError, while
+    # reading the body directly.
+    return isinstance(err, requests.ReadTimeout) or _wraps(err, "ReadTimeoutError")
+
+
 def _resendable(err: requests.RequestException) -> bool:
-    """Whether the request surely did not reach the API: connect timeout or dropped connection."""
+    """Whether the connection could not be opened, so the request surely did not reach the API.
+
+    A connect timeout, a refused connection or a name that does not resolve. A
+    connection that drops after the request was sent is not resendable: the API
+    may have counted the lookup.
+    """
     if isinstance(err, requests.ConnectTimeout):
         return True
-    return isinstance(err, requests.ConnectionError) and not _is_read_timeout(err)
+    if not isinstance(err, requests.ConnectionError) or _is_read_timeout(err):
+        return False
+    # NameResolutionError is a NewConnectionError in urllib3 2.
+    return _wraps(err, "NewConnectionError", "ConnectTimeoutError")
 
 
 def _unreachable(err: requests.RequestException, timeout: int) -> str:

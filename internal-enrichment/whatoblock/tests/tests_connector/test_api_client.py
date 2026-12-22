@@ -8,6 +8,12 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 import pytest
 import requests
 from conftest import FakeApi
+from urllib3.exceptions import (
+    MaxRetryError,
+    NewConnectionError,
+    ProtocolError,
+    ReadTimeoutError,
+)
 from whatoblock_client import WhatoblockClient, WhatoblockError
 from whatoblock_client.api_client import HOLD_QUOTA_MAX, HOLD_UNAUTHORIZED
 
@@ -91,19 +97,43 @@ def test_unauthorized_fails_without_the_key_in_the_message(make_client):
     assert "test-key" not in str(err.value)
 
 
-def test_dropped_connection_is_retried_once(make_client):
-    client, _ = make_client(
-        requests.ConnectionError("reset"), "known_service-192.0.2.53.json"
+def refused_connection() -> requests.ConnectionError:
+    """How requests reports a connection that could not be opened."""
+    return requests.ConnectionError(
+        MaxRetryError(
+            None, "/v1/ip/192.0.2.53", NewConnectionError(None, "Connection refused")
+        )
     )
+
+
+def test_connection_that_could_not_be_opened_is_retried_once(make_client):
+    client, api = make_client(refused_connection(), "known_service-192.0.2.53.json")
     assert client.lookup("192.0.2.53").verdict == "known_service"
+    assert len(api.paths) == 2
 
 
-def test_two_dropped_connections_fail(make_client):
-    client, _ = make_client(
-        requests.ConnectionError("reset"), requests.ConnectionError("reset")
-    )
+def test_two_connections_that_could_not_be_opened_fail(make_client):
+    client, _ = make_client(refused_connection(), refused_connection())
     with pytest.raises(WhatoblockError, match="not reachable: ConnectionError"):
         client.lookup("192.0.2.53")
+
+
+@pytest.mark.parametrize(
+    "dropped",
+    [
+        requests.ConnectionError("reset"),
+        requests.ConnectionError(
+            ProtocolError("Connection aborted.", ConnectionResetError(104, "reset"))
+        ),
+        # A read timeout while the body arrives: no MaxRetryError around it
+        requests.ConnectionError(ReadTimeoutError(None, "/", "Read timed out.")),
+    ],
+)
+def test_connection_dropped_after_the_request_is_not_retried(make_client, dropped):
+    client, api = make_client(dropped, "known_service-192.0.2.53.json")
+    with pytest.raises(WhatoblockError):
+        client.lookup("192.0.2.53")
+    assert len(api.paths) == 1
 
 
 def test_read_timeout_is_not_retried(make_client):
@@ -513,3 +543,62 @@ def test_hold_is_thread_safe():
         thread.join()
     assert len(errors) == 20
     assert all("no request sent" in e for e in errors)
+
+
+class _StallingBodyHandler(BaseHTTPRequestHandler):
+    """A local API that sends the headers at once, then stalls in the body."""
+
+    requests_seen: list[str] = []
+
+    def do_GET(self):  # noqa: N802
+        self.requests_seen.append(self.path)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", "100")
+        self.end_headers()
+        self.wfile.write(b'{"ip": "192.0.2.53",')
+        self.wfile.flush()
+        time.sleep(2)
+
+    def log_message(self, *args):
+        pass
+
+
+def test_body_that_stalls_after_the_headers_is_not_retried():
+    """The lookup reached the API and may be counted: not sent again."""
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _StallingBodyHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        client = WhatoblockClient(
+            base_url=f"http://127.0.0.1:{server.server_port}/",
+            api_key="test-key",
+            timeout=1,
+        )
+        with pytest.raises(WhatoblockError) as err:
+            client.lookup("192.0.2.53")
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert str(err.value) == "whatoblock API did not answer within 1 seconds"
+    assert len(_StallingBodyHandler.requests_seen) == 1
+
+
+def test_refused_connection_is_retried_once_over_a_real_socket():
+    """Nothing listens on the port: the connection cannot be opened, tried twice."""
+    sleeps = []
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _StallingBodyHandler)
+    port = server.server_port
+    server.server_close()
+    client = WhatoblockClient(
+        base_url=f"http://127.0.0.1:{port}/",
+        api_key="test-key",
+        timeout=1,
+        sleep=sleeps.append,
+    )
+    calls = []
+    send = client._raw_request
+    client._raw_request = lambda *a, **k: calls.append(a) or send(*a, **k)
+    with pytest.raises(WhatoblockError, match="not reachable: ConnectionError"):
+        client.lookup("192.0.2.53")
+    assert len(calls) == 2
