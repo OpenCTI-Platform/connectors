@@ -58,7 +58,7 @@ The connector's defaults are `CONNECTOR_SCOPE=IPv4-Addr,IPv6-Addr`, `CONNECTOR_A
 | Parameter | config.yml | Docker environment variable | Default | Mandatory | Description |
 |---|---|---|---|---|---|
 | API key | `whatoblock.api_key` | `WHATOBLOCK_API_KEY` | | Yes | Your whatoblock API key |
-| API base URL | `whatoblock.api_base_url` | `WHATOBLOCK_API_BASE_URL` | `https://api.whatoblock.com` | No | The API's base URL |
+| API base URL | `whatoblock.api_base_url` | `WHATOBLOCK_API_BASE_URL` | `https://api.whatoblock.com` | No | The API's base URL, `https` only (plain `http` only on a loopback address, for a local test server) |
 | Suspicious indicators | `whatoblock.suspicious_indicators` | `WHATOBLOCK_SUSPICIOUS_INDICATORS` | `false` | No | Also create indicators for suspicious answers |
 | Update earlier results | `whatoblock.update_earlier_results` | `WHATOBLOCK_UPDATE_EARLIER_RESULTS` | `true` | No | Take an earlier verdict off when a new lookup drops it (see [Enriching again](#enriching-again)) |
 

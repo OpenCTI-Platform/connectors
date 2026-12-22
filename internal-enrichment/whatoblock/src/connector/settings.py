@@ -4,6 +4,8 @@ The values are read from environment variables or from `config.yml` (see
 `config.yml.sample`), and validated when the connector starts.
 """
 
+import ipaddress
+
 from connectors_sdk import (
     BaseConfigModel,
     BaseInternalEnrichmentConnectorConfig,
@@ -11,7 +13,17 @@ from connectors_sdk import (
     ListFromString,
 )
 from connectors_sdk.models.enums import TLPLevel
-from pydantic import Field, HttpUrl, SecretStr
+from pydantic import Field, HttpUrl, SecretStr, field_validator
+
+
+def _is_loopback(host: str) -> bool:
+    """Whether `host` names this machine (`localhost`, 127.0.0.0/8, `::1`)."""
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host.strip("[]")).is_loopback
+    except ValueError:
+        return False
 
 
 class InternalEnrichmentConnectorConfig(BaseInternalEnrichmentConnectorConfig):
@@ -40,7 +52,8 @@ class WhatoblockConfig(BaseConfigModel):
     """The options specific to the whatoblock IP Intelligence API."""
 
     api_base_url: HttpUrl = Field(
-        description="whatoblock IP Intelligence API base URL.",
+        description="whatoblock IP Intelligence API base URL. Only `https` is "
+        "accepted, except for a local test server on a loopback address.",
         default=HttpUrl("https://api.whatoblock.com"),
     )
     api_key: SecretStr = Field(
@@ -54,6 +67,17 @@ class WhatoblockConfig(BaseConfigModel):
         "only `malicious` answers become indicators.",
         default=False,
     )
+
+    @field_validator("api_base_url")
+    @classmethod
+    def https_only(cls, value: HttpUrl) -> HttpUrl:
+        """Refuse a plain `http` URL: the API key would cross the network in clear text."""
+        if value.scheme == "https" or _is_loopback(value.host or ""):
+            return value
+        raise ValueError(
+            "must use https, the API key would otherwise be sent in clear text"
+        )
+
     update_earlier_results: bool = Field(
         description="On each enrichment, remove the `whatoblock:` labels the new "
         "answer no longer gives, and revoke or reactivate the indicator this "

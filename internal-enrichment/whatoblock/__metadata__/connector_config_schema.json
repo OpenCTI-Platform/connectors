@@ -69,7 +69,7 @@
     },
     "WHATOBLOCK_API_BASE_URL": {
       "default": "https://api.whatoblock.com/",
-      "description": "whatoblock IP Intelligence API base URL.",
+      "description": "whatoblock IP Intelligence API base URL. Only `https` is accepted, except for a local test server on a loopback address.",
       "format": "uri",
       "maxLength": 2083,
       "minLength": 1,

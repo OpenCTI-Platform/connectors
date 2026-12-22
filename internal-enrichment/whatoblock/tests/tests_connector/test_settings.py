@@ -89,6 +89,16 @@ def test_settings_should_accept_valid_input(settings_dict):
             },
             id="invalid_whatoblock_api_base_url",
         ),
+        pytest.param(
+            {
+                "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+                "whatoblock": {
+                    "api_key": "test-api-key",
+                    "api_base_url": "http://api.whatoblock.com",
+                },
+            },
+            id="plain_http_whatoblock_api_base_url",
+        ),
     ],
 )
 def test_settings_should_raise_when_invalid_input(settings_dict):
@@ -113,3 +123,16 @@ def test_settings_defaults():
     assert settings.whatoblock.suspicious_indicators is False
     assert settings.whatoblock.update_earlier_results is True
     assert "test-api-key" not in repr(settings)
+
+
+@pytest.mark.parametrize(
+    "url", ["http://localhost:8000", "http://127.0.0.1:8000", "http://[::1]:8000"]
+)
+def test_settings_accept_plain_http_on_a_loopback_address(url):
+    settings = fake_settings(
+        {
+            "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+            "whatoblock": {"api_key": "test-api-key", "api_base_url": url},
+        }
+    )
+    assert settings.whatoblock.api_base_url.scheme == "http"
