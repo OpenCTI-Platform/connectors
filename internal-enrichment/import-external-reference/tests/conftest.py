@@ -3,6 +3,8 @@ import sys
 from unittest.mock import MagicMock
 
 import pytest
+from browser_fixtures import chromium  # noqa: F401  # pylint: disable=unused-import
+from connector_fixtures import connector  # noqa: F401  # pylint: disable=unused-import
 from network_fixtures import (  # noqa: F401  # pylint: disable=unused-import
     fake_internet,
     local_server,

@@ -6,6 +6,7 @@ import socket
 import socketserver
 import ssl
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 
@@ -35,16 +36,36 @@ def no_proxy_environment(monkeypatch):
             monkeypatch.delenv(name)
 
 
+#: Route value that makes `local_server` close the connection without answering.
+DROP = object()
+
+
 class _RecordingHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         length = int(self.headers.get("Content-Length") or 0)
         self.server.request_bodies.append(self.rfile.read(length))
         self.do_GET()
 
+    def _next_response(self):
+        route = self.server.routes.get(self.path, (404, {}, b""))
+        if not isinstance(route, list):
+            return route
+        with self.server.route_lock:
+            hits = self.server.route_hits.get(self.path, 0)
+            self.server.route_hits[self.path] = hits + 1
+        return route[min(hits, len(route) - 1)]
+
     def do_GET(self):
         self.server.requests.append((self.headers.get("Host"), self.path))
         self.server.request_headers.append(dict(self.headers))
-        status, headers, body = self.server.routes.get(self.path, (404, {}, b""))
+        response = self._next_response()
+        time.sleep(self.server.delays.get(self.path, 0))
+        if response is DROP:
+            # Close the connection without answering.
+            self.close_connection = True
+            self.connection.shutdown(socket.SHUT_RDWR)
+            return
+        status, headers, body = response
         self.send_response(status)
         for name, value in headers.items():
             self.send_header(name, value)
@@ -60,13 +81,20 @@ class _RecordingHandler(BaseHTTPRequestHandler):
 def local_server():
     """Serve canned responses on 127.0.0.1 and record each request.
 
-    Tests fill `local_server.routes[path] = (status, headers, body)` and read
+    Tests fill `local_server.routes[path] = (status, headers, body)`. A route
+    may also be a list of such responses, served in order (the last one
+    repeats), and any response may be `DROP`, which closes the connection
+    without answering. `local_server.delays[path] = seconds` makes the server
+    wait that long before answering `path`. Tests read
     `local_server.requests`, a list of (Host header, path),
     `local_server.request_headers`, the headers of each request, and
     `local_server.request_bodies`, the body of each POST.
     """
     server = ThreadingHTTPServer(("127.0.0.1", 0), _RecordingHandler)
     server.routes = {}
+    server.delays = {}
+    server.route_hits = {}
+    server.route_lock = threading.Lock()
     server.requests = []
     server.request_headers = []
     server.request_bodies = []
