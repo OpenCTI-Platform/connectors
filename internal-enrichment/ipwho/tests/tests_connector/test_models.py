@@ -165,3 +165,9 @@ def test_validation_errors_never_hold_the_input(payload):
     assert "SECRETKEY" not in str(raised.value)
     assert "SECRETKEY" not in repr(raised.value)
     assert "input_value" not in str(raised.value)
+
+
+@pytest.mark.parametrize("success", ["true", "True", 1, 0, "yes", None, []])
+def test_success_must_be_a_json_boolean(success):
+    with pytest.raises(ValidationError):
+        IPWhoResponse.model_validate({"success": success, "data": {}})

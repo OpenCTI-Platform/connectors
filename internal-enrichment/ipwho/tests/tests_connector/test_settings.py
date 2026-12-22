@@ -1,3 +1,4 @@
+import traceback
 from typing import Any
 
 import pytest
@@ -53,3 +54,43 @@ def test_unusable_api_key_raises(api_key):
 def test_missing_api_key_raises():
     with pytest.raises(ConfigValidationError):
         build_settings({"opencti": OPENCTI})
+
+
+@pytest.mark.parametrize(
+    "url", ["http://api.ipwho.org", "http://localhost:8080", "ftp://api.ipwho.org"]
+)
+def test_a_url_that_is_not_https_is_refused(url):
+    with pytest.raises(ConfigValidationError):
+        build_settings(
+            {
+                "opencti": OPENCTI,
+                "ipwho": {"api_key": "test-key", "api_base_url": url},
+            }
+        )
+
+
+def test_an_https_url_is_accepted():
+    settings = build_settings(
+        {
+            "opencti": OPENCTI,
+            "ipwho": {
+                "api_key": "test-key",
+                "api_base_url": "https://proxy.test/ipwho",
+            },
+        }
+    )
+
+    assert str(settings.ipwho.api_base_url) == "https://proxy.test/ipwho"
+
+
+@pytest.mark.parametrize(
+    "api_key", ["CANARY\nKEY", "CANARY-clé", "CANARY\u0007bell", "   "]
+)
+def test_a_rejected_api_key_is_not_in_the_start_up_error(api_key):
+    """`main.py` prints the whole chain of the error: it must not hold the key."""
+    with pytest.raises(ConfigValidationError) as raised:
+        build_settings({"opencti": OPENCTI, "ipwho": {"api_key": api_key}})
+
+    printed = "".join(traceback.format_exception(raised.value))
+    assert "CANARY" not in printed
+    assert api_key.strip() == "" or api_key.strip() not in printed

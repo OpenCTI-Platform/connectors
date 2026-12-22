@@ -83,7 +83,7 @@
     },
     "IPWHO_TLP_LEVEL": {
       "default": "clear",
-      "description": "TLP marking applied to the relationships and the note the connector creates. Shared entities (countries, cities, autonomous systems, organizations) are never marked.",
+      "description": "TLP marking applied to the relationships and the note the connector creates. If the enriched IP address has a stricter TLP, that one is used instead. Shared entities (countries, cities, autonomous systems, organizations) are never marked.",
       "enum": [
         "clear",
         "white",

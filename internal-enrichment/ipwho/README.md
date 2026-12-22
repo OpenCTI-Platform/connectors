@@ -126,7 +126,8 @@ organization but there are other details, only the note is created.
 | `geoLocation.region`, `postal_Code`, `latitude` and `longitude`, `accuracy_radius` (km), `connection.isp`, `connection.org` | Note attached to the IP (`IPWHO_CREATE_NOTE`) |
 
 All the objects are created by the `IPWho.org` organization. The `IPWHO_TLP_LEVEL` marking (default `clear`) is applied
-to the relationships and the note only. Countries, cities, autonomous systems and organizations are shared entities, so
+to the relationships and the note only, and when the enriched IP address has a stricter TLP (`TLP:GREEN` for example),
+that stricter level is used instead, because the note repeats the address. Countries, cities, autonomous systems and organizations are shared entities, so
 the connector never marks them. The enriched IP is not modified: the relationships and the note point to it.
 
 All the ids are deterministic, so enriching the same address again with the same data updates the same objects. The id

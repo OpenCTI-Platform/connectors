@@ -13,7 +13,7 @@ from connectors_sdk import (
     ListFromString,
 )
 from connectors_sdk.models.enums import TLPLevel
-from pydantic import Field, HttpUrl, SecretStr, field_validator
+from pydantic import ConfigDict, Field, HttpUrl, SecretStr, field_validator
 
 
 class InternalEnrichmentConnectorConfig(BaseInternalEnrichmentConnectorConfig):
@@ -64,7 +64,8 @@ class IPWhoConfig(BaseConfigModel):
         Field(
             description=(
                 "TLP marking applied to the relationships and the note the connector "
-                "creates. Shared entities (countries, cities, autonomous systems, "
+                "creates. If the enriched IP address has a stricter TLP, that one is "
+                "used instead. Shared entities (countries, cities, autonomous systems, "
                 "organizations) are never marked."
             ),
             default="clear",
@@ -77,6 +78,14 @@ class IPWhoConfig(BaseConfigModel):
         ),
         default=True,
     )
+
+    @field_validator("api_base_url")
+    @classmethod
+    def _require_https(cls, value: HttpUrl) -> HttpUrl:
+        """Refuse a plain `http://` URL: the API key and the queried IP would travel in clear."""
+        if value.scheme != "https":
+            raise ValueError("The API base URL must start with https://")
+        return value
 
     @field_validator("api_key")
     @classmethod
@@ -92,7 +101,13 @@ class IPWhoConfig(BaseConfigModel):
 
 
 class ConnectorSettings(BaseInternalEnrichmentConnectorSettings):
-    """All the configuration of the connector."""
+    """All the configuration of the connector.
+
+    `hide_input_in_errors` keeps the rejected values out of the validation
+    error that `main.py` prints at start-up, so a rejected API key is never shown.
+    """
+
+    model_config = ConfigDict(hide_input_in_errors=True)
 
     connector: InternalEnrichmentConnectorConfig = Field(
         default_factory=InternalEnrichmentConnectorConfig

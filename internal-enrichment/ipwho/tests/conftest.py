@@ -20,7 +20,7 @@ SETTINGS_DICT: dict[str, Any] = {
         "log_level": "error",
         "auto": True,
     },
-    "ipwho": {"api_base_url": "http://test.com", "api_key": "test-api-key"},
+    "ipwho": {"api_base_url": "https://test.com", "api_key": "test-api-key"},
 }
 
 
@@ -49,8 +49,13 @@ def mock_opencti_connector_helper(monkeypatch):
     monkeypatch.setattr(f"{module_import_path}.PingAlive", MagicMock())
 
 
-def build_message(value: str, entity_type: str = "IPv4-Addr") -> EnrichmentMessage:
-    """Build the enrichment message OpenCTI sends for an IP address."""
+def build_message(
+    value: str, entity_type: str = "IPv4-Addr", tlp: str | None = None
+) -> EnrichmentMessage:
+    """Build the enrichment message OpenCTI sends for an IP address.
+
+    `tlp` is the TLP of the IP address, written as OpenCTI does (`TLP:GREEN`).
+    """
     ip_class = IPV6Address if entity_type == "IPv6-Addr" else IPV4Address
     stix_entity = dict(ip_class(value=value).to_stix2_object())
     return EnrichmentMessage.model_validate(
@@ -58,7 +63,9 @@ def build_message(value: str, entity_type: str = "IPv4-Addr") -> EnrichmentMessa
             "enrichment_entity": {
                 "id": "opencti-internal-id",
                 "entity_type": entity_type,
-                "objectMarking": [],
+                "objectMarking": (
+                    [{"definition_type": "TLP", "definition": tlp}] if tlp else []
+                ),
             },
             "stix_entity": stix_entity,
             "stix_objects": [stix_entity],

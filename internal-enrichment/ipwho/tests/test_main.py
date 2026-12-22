@@ -28,7 +28,7 @@ def test_connector_is_instantiated(mock_opencti_connector_helper, settings):
     connector._init_dependencies()
 
     assert connector.settings == settings
-    assert processor.client._base_url == "http://test.com"
+    assert processor.client._base_url == "https://test.com"
 
 
 def test_connector_refuses_a_scope_without_processor(settings):

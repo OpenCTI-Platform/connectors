@@ -3,8 +3,27 @@
 Documentation: https://www.ipwho.org/docs
 """
 
+import copy
+
 from connectors_sdk import ApiClientError, BaseClientApi
 from ipwho_client.models import IPWhoResponse
+from pydantic import ValidationError
+
+
+def _status_only(error: ApiClientError, method: str, path: str) -> ApiClientError:
+    """A copy of an API error that holds the HTTP status only.
+
+    The SDK errors keep the response body (`response_body`) and, for a malformed
+    body, an excerpt of it in the message and the exception chain. The copy has
+    the same class (so `ApiNotFoundError`, `ApiRateLimitError`... still work), no
+    body and no chain.
+    """
+    clean = copy.copy(error)
+    clean.args = (f"HTTP {error.status_code} on {method} {path}",)
+    clean.response_body = None
+    clean.__cause__ = None
+    clean.__context__ = None
+    return clean
 
 
 class IPWhoClient(BaseClientApi):
@@ -45,18 +64,34 @@ class IPWhoClient(BaseClientApi):
 
         Raises:
             ApiClientError: If the request fails (invalid key, quota exceeded,
-                unknown address, redirect...). The message holds the HTTP status
-                only.
-            pydantic.ValidationError: If the body is not a valid response. The
-                error never holds the body.
+                unknown address, redirect, unreadable body...). The message
+                holds the HTTP status only, and the error holds neither the
+                response body nor the exception it comes from.
         """
         path = f"/ip/{ip}"
-        response = self._raw_request("GET", path, allow_redirects=False)
-        if 300 <= response.status_code < 400:
-            raise ApiClientError(
-                f"Redirect ({response.status_code}) on GET {path} not followed",
-                status_code=response.status_code,
-            )
-        if not response.ok:
-            self._raise_for_status(response, "GET", path)
-        return IPWhoResponse.model_validate(self._parse_response(response))
+        failure: ApiClientError | None = None
+        parsed: object = None
+        try:
+            response = self._raw_request("GET", path, allow_redirects=False)
+            if 300 <= response.status_code < 400:
+                raise ApiClientError(
+                    f"Redirect ({response.status_code}) on GET {path} not followed",
+                    status_code=response.status_code,
+                )
+            if not response.ok:
+                self._raise_for_status(response, "GET", path)
+            parsed = self._parse_response(response)
+        except ApiClientError as err:
+            failure = _status_only(err, "GET", path)
+        if failure is not None:
+            raise failure
+        try:
+            return IPWhoResponse.model_validate(parsed)
+        except ValidationError:
+            pass
+        # Raised outside the `except`, so the error has no chain: pydantic keeps
+        # the rejected input in `ValidationError.errors()`.
+        raise ApiClientError(
+            "Unexpected response format on GET " + path,
+            status_code=response.status_code,
+        )

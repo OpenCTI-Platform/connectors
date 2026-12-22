@@ -21,7 +21,7 @@ must not reach the logs.
 import re
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
 MAX_ASN = 2**32 - 1
 # Half of the Earth's circumference, in kilometers: the largest possible radius
@@ -156,5 +156,5 @@ class IPWhoResponse(BaseModel):
 
     model_config = ConfigDict(extra="ignore", hide_input_in_errors=True)
 
-    success: bool
+    success: StrictBool
     data: IPWhoData | None = None

@@ -1,3 +1,4 @@
+import traceback
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -8,7 +9,6 @@ from connectors_sdk import (
     ApiUnauthorizedError,
 )
 from ipwho_client import IPWhoClient, IPWhoResponse
-from pydantic import ValidationError
 from tests_connector.mock_responses import US_RESPONSE
 
 
@@ -107,5 +107,84 @@ def test_a_redirect_is_an_error_even_with_a_json_body(client, status):
 @pytest.mark.parametrize("body", [None, [], "text", {"data": {}}])
 def test_get_ip_refuses_a_body_that_is_not_a_response(client, body):
     with patch("requests.Session.request", return_value=fake_response(body=body)):
-        with pytest.raises(ValidationError):
+        with pytest.raises(ApiClientError) as raised:
             client.get_ip("8.8.8.8")
+
+    assert raised.value.status_code == 200
+    assert raised.value.response_body is None
+
+
+def formatted_chain(error: BaseException) -> str:
+    return "".join(traceback.format_exception(error))
+
+
+def assert_holds_no_content(error: ApiClientError, secret: str) -> None:
+    """The error holds the status only: no body, no cause, no context."""
+    assert error.response_body is None
+    assert error.__cause__ is None
+    assert error.__context__ is None
+    assert secret not in str(error)
+    assert secret not in repr(error.args)
+    assert secret not in formatted_chain(error)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"success": True, "data": "key SECRETBODY"},
+        {"success": True, "data": {"ip": 5, "security": {"isThreat": "SECRETBODY"}}},
+        {"success": "SECRETBODY"},
+    ],
+)
+def test_an_invalid_response_error_holds_none_of_the_content(client, payload):
+    """pydantic keeps the rejected input in `ValidationError.errors()`: it must not leak."""
+    with patch("requests.Session.request", return_value=fake_response(body=payload)):
+        with pytest.raises(ApiClientError) as raised:
+            client.get_ip("8.8.8.8")
+
+    assert_holds_no_content(raised.value, "SECRETBODY")
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 429, 500, 503])
+def test_an_http_error_holds_the_status_only(client, status):
+    reply = fake_response(status_code=status, body={"message": "SECRETBODY"})
+    with patch("requests.Session.request", return_value=reply):
+        with pytest.raises(ApiClientError) as raised:
+            client.get_ip("8.8.8.8")
+
+    assert raised.value.status_code == status
+    assert str(status) in str(raised.value)
+    assert_holds_no_content(raised.value, "SECRETBODY")
+
+
+def test_a_malformed_json_error_holds_none_of_the_body(client):
+    reply = fake_response()
+    reply.json.side_effect = ValueError("SECRETBODY")
+    with patch("requests.Session.request", return_value=reply):
+        with pytest.raises(ApiClientError) as raised:
+            client.get_ip("8.8.8.8")
+
+    assert raised.value.status_code == 200
+    assert_holds_no_content(raised.value, "SECRETBODY")
+
+
+def test_a_rate_limit_error_keeps_its_type_and_retry_after(client):
+    reply = fake_response(
+        status_code=429,
+        body={"message": "SECRETBODY"},
+        headers={"Content-Type": "application/json", "Retry-After": "120"},
+    )
+    with patch("requests.Session.request", return_value=reply):
+        with pytest.raises(ApiRateLimitError) as raised:
+            client.get_ip("8.8.8.8")
+
+    assert raised.value.retry_after == 120
+    assert_holds_no_content(raised.value, "SECRETBODY")
+
+
+def test_a_success_value_that_is_not_a_boolean_is_refused(client):
+    for success in ("true", 1, "yes"):
+        reply = fake_response(body={**US_RESPONSE, "success": success})
+        with patch("requests.Session.request", return_value=reply):
+            with pytest.raises(ApiClientError):
+                client.get_ip("8.8.8.8")

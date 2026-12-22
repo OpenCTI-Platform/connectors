@@ -1,6 +1,6 @@
 import traceback
 from copy import deepcopy
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 import requests
@@ -10,6 +10,7 @@ from connector.enrichment_processors.ip_processor import (
     number_text,
     public_ip,
     same_ip,
+    strictest_tlp,
     table_cell,
 )
 from connectors_sdk import (
@@ -19,11 +20,10 @@ from connectors_sdk import (
     ApiUnauthorizedError,
 )
 from connectors_sdk.exceptions.error import DataRetrievalError
-from ipwho_client import IPWhoResponse
+from ipwho_client import IPWhoClient, IPWhoResponse
 from pycti import Identity as PyctiIdentity
 from pycti import Location as PyctiLocation
 from pycti import StixCoreRelationship
-from pydantic import ValidationError
 from tests_connector.mock_responses import FULL_RESPONSE, US_RESPONSE, with_data
 
 
@@ -232,16 +232,6 @@ def test_collect_raises_a_data_retrieval_error_on_api_failure(
     processor, ipv4_message, error
 ):
     processor.client.get_ip.side_effect = error
-
-    with pytest.raises(DataRetrievalError):
-        processor.collect(ipv4_message)
-
-
-def test_collect_raises_on_an_invalid_response(processor, ipv4_message):
-    try:
-        IPWhoResponse.model_validate({"data": {}})
-    except ValidationError as err:
-        processor.client.get_ip.side_effect = err
 
     with pytest.raises(DataRetrievalError):
         processor.collect(ipv4_message)
@@ -617,7 +607,7 @@ def build_processor(settings, **ipwho_changes):
 def test_the_client_is_built_from_the_settings(settings):
     processor = build_processor(settings)
 
-    assert processor.client._base_url == "http://test.com"
+    assert processor.client._base_url == "https://test.com"
     assert processor.client.session_headers["X-API-Key"] == "test-api-key"
 
 
@@ -698,23 +688,17 @@ def formatted_chain(error: BaseException) -> str:
     return "".join(traceback.format_exception(error))
 
 
-@pytest.mark.parametrize(
-    "payload",
-    [
-        {"success": True, "data": "key SECRETKEY"},
-        {"success": True, "data": {"ip": 5, "security": {"isThreat": "SECRETKEY"}}},
-    ],
-)
-def test_the_traceback_of_an_invalid_response_holds_no_content(
-    processor, ipv4_message, payload
-):
-    try:
-        IPWhoResponse.model_validate(payload)
-    except ValidationError as err:
-        processor.client.get_ip.side_effect = err
+def test_an_invalid_response_is_reported_without_its_content(processor, ipv4_message):
+    """End to end with the real client: a bad reply gives a short error and no content."""
+    reply = MagicMock(status_code=200, ok=True)
+    reply.headers = {"Content-Type": "application/json"}
+    reply.json.return_value = {"success": True, "data": {"ip": 5, "org": "SECRETKEY"}}
+    reply.text = "SECRETKEY"
+    processor.client = IPWhoClient(base_url="https://test.com", api_key="test-api-key")
 
-    with pytest.raises(DataRetrievalError) as raised:
-        processor.collect(ipv4_message)
+    with patch("requests.Session.request", return_value=reply):
+        with pytest.raises(DataRetrievalError, match="unreadable") as raised:
+            processor.collect(ipv4_message)
 
     assert "SECRETKEY" not in formatted_chain(raised.value)
     assert "input_value" not in formatted_chain(raised.value)
@@ -727,3 +711,107 @@ def test_an_unreadable_200_is_not_reported_as_an_http_failure(processor, ipv4_me
 
     with pytest.raises(DataRetrievalError, match="unreadable"):
         processor.collect(ipv4_message)
+
+
+# TLP of the enrichment: the stricter of the setting and the TLP of the IP
+
+
+def marking_level(marking: dict) -> str:
+    """The TLP of a marking-definition: `TLP:GREEN`, `TLP:AMBER+STRICT`..."""
+    if "x_opencti_definition" in marking:
+        return marking["x_opencti_definition"]
+    return f"TLP:{marking['definition']['tlp'].upper()}"
+
+
+@pytest.mark.parametrize(
+    "configured, source, expected",
+    [
+        ("clear", [], "clear"),
+        ("clear", ["TLP:GREEN"], "green"),
+        ("clear", ["TLP:CLEAR"], "clear"),
+        ("clear", ["TLP:WHITE"], "clear"),
+        ("amber", ["TLP:GREEN"], "amber"),
+        ("green", ["TLP:AMBER+STRICT"], "amber+strict"),
+        ("clear", ["TLP:GREEN", "TLP:AMBER"], "amber"),
+        ("green", ["TLP:RED"], "red"),
+        ("clear", ["PAP:AMBER", "TLP:NOT-A-LEVEL"], "clear"),
+    ],
+)
+def test_strictest_tlp(configured, source, expected):
+    assert strictest_tlp(configured, source) == expected
+
+
+def test_a_green_ip_gets_a_green_note_and_relationships_with_the_default_setting(
+    processor,
+):
+    message = build_message("8.8.8.8", tlp="TLP:GREEN")
+
+    stix = transform(processor, FULL_RESPONSE, message)
+
+    [marking] = by_type(stix, "marking-definition")
+    assert marking_level(marking) == "TLP:GREEN"
+    assert by_type(stix, "note")[0]["object_marking_refs"] == [marking["id"]]
+    assert by_type(stix, "relationship")
+    for rel in by_type(stix, "relationship"):
+        assert rel["object_marking_refs"] == [marking["id"]]
+
+
+def test_a_stricter_setting_wins_over_the_tlp_of_the_ip(settings):
+    processor = build_processor(settings, tlp_level="amber")
+
+    stix = transform(processor, US_RESPONSE, build_message("8.8.8.8", tlp="TLP:GREEN"))
+
+    [marking] = by_type(stix, "marking-definition")
+    assert marking_level(marking) == "TLP:AMBER"
+
+
+def test_an_ip_without_tlp_gets_the_configured_marking(processor):
+    stix = transform(processor, US_RESPONSE, build_message("8.8.8.8"))
+
+    [marking] = by_type(stix, "marking-definition")
+    assert marking["x_opencti_definition"] == "TLP:CLEAR"
+
+
+def test_shared_entities_stay_unmarked_for_a_green_ip(processor):
+    stix = transform(
+        processor, FULL_RESPONSE, build_message("8.8.8.8", tlp="TLP:GREEN")
+    )
+
+    for obj in stix:
+        if obj["type"] in {"location", "autonomous-system", "identity"}:
+            assert "object_marking_refs" not in obj
+
+
+# An organization named like the author
+
+
+def test_an_organization_named_like_the_author_is_not_added_a_second_time(
+    processor, ipv4_message
+):
+    response = with_data(
+        US_RESPONSE,
+        connection={**US_RESPONSE["data"]["connection"], "org": "IPWho.org"},
+    )
+
+    stix = transform(processor, response, ipv4_message)
+
+    [author] = by_type(stix, "identity")
+    assert author["name"] == "IPWho.org"
+    assert "created_by_ref" not in author
+    related = [
+        rel
+        for rel in by_type(stix, "relationship")
+        if rel["relationship_type"] == "related-to"
+    ]
+    assert [rel["target_ref"] for rel in related] == [author["id"]]
+
+
+def test_an_isp_named_like_the_author_is_not_added_a_second_time(
+    processor, ipv4_message
+):
+    connection = {**US_RESPONSE["data"]["connection"], "org": None, "isp": "IPWho.org"}
+    response = with_data(US_RESPONSE, connection=connection)
+
+    stix = transform(processor, response, ipv4_message)
+
+    assert [o["name"] for o in by_type(stix, "identity")] == ["IPWho.org"]

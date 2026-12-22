@@ -37,9 +37,27 @@ from connectors_sdk.models import (
 )
 from connectors_sdk.models.enums import RelationshipType
 from ipwho_client import IPWhoClient, IPWhoData
-from pydantic import ValidationError
 
 GLOBAL_UNICAST_IPV6 = ipaddress.IPv6Network("2000::/3")
+
+# Rank of the TLP levels, the least restrictive first. OpenCTI writes the levels of
+# an entity as `TLP:<LEVEL>` (`TLP:AMBER+STRICT`); the setting uses lower case.
+TLP_RANK = {"clear": 0, "white": 0, "green": 1, "amber": 2, "amber+strict": 3, "red": 4}
+
+
+def strictest_tlp(configured: str, source_levels: list[str]) -> str:
+    """The most restrictive of the configured TLP and the TLP of the source entity.
+
+    The note repeats the address and the relationships describe it, so they must
+    not be readable by more people than the address itself. A level that is not
+    a known TLP is ignored.
+    """
+    strictest = configured
+    for level in source_levels:
+        name = level.removeprefix("TLP:").lower()
+        if name in TLP_RANK and TLP_RANK[name] > TLP_RANK[strictest]:
+            strictest = name
+    return strictest
 
 
 def build_author() -> OrganizationAuthor:
@@ -128,8 +146,10 @@ class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             api_key=config.api_key.get_secret_value(),
         )
         self.author = build_author()
-        # Only applied to the relationships and the note, never to shared entities
-        self.tlp_marking = TLPMarking(level=config.tlp_level)
+        # Applied to the relationships and the note, never to shared entities. The
+        # marking of an enrichment is the stricter of this level and the TLP of
+        # the enriched IP address.
+        self.tlp_level = config.tlp_level
         self.create_note = config.create_note
 
     def collect(self, message: EnrichmentMessage) -> IPWhoData | None:
@@ -171,8 +191,6 @@ class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             raise DataRetrievalError(
                 f"IPWho.org request failed ({type(err).__name__})"
             ) from err
-        except ValidationError as err:
-            raise DataRetrievalError("IPWho.org returned an invalid response") from err
         if not response.success or response.data is None:
             raise DataRetrievalError("IPWho.org reported a failed lookup")
         if not same_ip(response.data.ip, ip):
@@ -196,36 +214,44 @@ class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         if data is None:
             return []
         ip = Reference(id=message.stix_entity.id)
+        marking = TLPMarking(
+            level=strictest_tlp(self.tlp_level, message.enrichment_entity.tlp_levels)
+        )
         objects: list[Any] = []
-        objects.extend(self._build_locations(data, ip))
-        objects.extend(self._build_autonomous_system(data, ip))
-        objects.extend(self._build_organization(data, ip))
+        objects.extend(self._build_locations(data, ip, marking))
+        objects.extend(self._build_autonomous_system(data, ip, marking))
+        objects.extend(self._build_organization(data, ip, marking))
         if self.create_note:
-            objects.extend(self._build_note(data, ip, message.stix_entity.value))
+            objects.extend(
+                self._build_note(data, ip, message.stix_entity.value, marking)
+            )
         if not objects:
             self.logger.info(
                 "IPWho.org returned no usable location or network data",
                 meta=message.to_log_metadata(),
             )
             return []
-        return [self.author, self.tlp_marking, *objects]
+        return [self.author, marking, *objects]
 
     def _relationship(
         self,
         relationship_type: RelationshipType,
         source: BaseIdentifiedEntity | Reference,
         target: BaseIdentifiedEntity,
+        marking: TLPMarking,
     ) -> Relationship:
-        """Build a relationship, with the author and the configured marking."""
+        """Build a relationship, with the author and the marking."""
         return Relationship(
             type=relationship_type,
             source=source,
             target=target,
             author=self.author,
-            markings=[self.tlp_marking],
+            markings=[marking],
         )
 
-    def _build_locations(self, data: IPWhoData, ip: Reference) -> list[Any]:
+    def _build_locations(
+        self, data: IPWhoData, ip: Reference, marking: TLPMarking
+    ) -> list[Any]:
         """Build the country and the city, each one linked to the IP by `located-at`.
 
         The country is named after its ISO 3166 name (as the other OpenCTI
@@ -254,7 +280,9 @@ class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             country = Country(name=location.country, author=self.author)
         if country is not None:
             objects.append(country)
-            objects.append(self._relationship(RelationshipType.LOCATED_AT, ip, country))
+            objects.append(
+                self._relationship(RelationshipType.LOCATED_AT, ip, country, marking)
+            )
 
         if location.city:
             coordinates = location.coordinates
@@ -265,14 +293,20 @@ class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
                 author=self.author,
             )
             objects.append(city)
-            objects.append(self._relationship(RelationshipType.LOCATED_AT, ip, city))
+            objects.append(
+                self._relationship(RelationshipType.LOCATED_AT, ip, city, marking)
+            )
             if country is not None:
                 objects.append(
-                    self._relationship(RelationshipType.LOCATED_AT, city, country)
+                    self._relationship(
+                        RelationshipType.LOCATED_AT, city, country, marking
+                    )
                 )
         return objects
 
-    def _build_autonomous_system(self, data: IPWhoData, ip: Reference) -> list[Any]:
+    def _build_autonomous_system(
+        self, data: IPWhoData, ip: Reference, marking: TLPMarking
+    ) -> list[Any]:
         """Build the autonomous system (shared, no marking) and its `belongs-to` relationship."""
         connection = data.connection
         if connection is None or connection.asn_number is None:
@@ -284,10 +318,14 @@ class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         )
         return [
             autonomous_system,
-            self._relationship(RelationshipType.BELONGS_TO, ip, autonomous_system),
+            self._relationship(
+                RelationshipType.BELONGS_TO, ip, autonomous_system, marking
+            ),
         ]
 
-    def _build_organization(self, data: IPWhoData, ip: Reference) -> list[Any]:
+    def _build_organization(
+        self, data: IPWhoData, ip: Reference, marking: TLPMarking
+    ) -> list[Any]:
         """Build the organization of the IP (shared, no marking).
 
         The API returns an organization (`org`) and an ISP (`isp`). The
@@ -301,12 +339,23 @@ class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         if not name:
             return []
         organization = Organization(name=name, author=self.author)
+        if organization.id == self.author.id:
+            # The API names the organization "IPWho.org": same STIX id as the
+            # author. A second identity with this id would replace the author in
+            # the bundle, so the author is the target and nothing is added.
+            return [
+                self._relationship(
+                    RelationshipType.RELATED_TO, ip, self.author, marking
+                )
+            ]
         return [
             organization,
-            self._relationship(RelationshipType.RELATED_TO, ip, organization),
+            self._relationship(RelationshipType.RELATED_TO, ip, organization, marking),
         ]
 
-    def _build_note(self, data: IPWhoData, ip: Reference, address: str) -> list[Any]:
+    def _build_note(
+        self, data: IPWhoData, ip: Reference, address: str, marking: TLPMarking
+    ) -> list[Any]:
         """Build a note with the details that have no STIX object of their own.
 
         The note has no date, so the same details give the same note id.
@@ -365,6 +414,6 @@ class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
                 content=content,
                 objects=[ip],
                 author=self.author,
-                markings=[self.tlp_marking],
+                markings=[marking],
             )
         ]
