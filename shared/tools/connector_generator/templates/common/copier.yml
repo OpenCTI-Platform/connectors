@@ -1,0 +1,92 @@
+# What every connector has: manifest, pyproject.toml, README, test setup.
+#
+# It owns every question and computed value of a new connector. The code and the
+# tests of a type come from templates/<connector type>, rendered right after with
+# these answers. Use `mise run connector new <type> <slug>`: it does both, then
+# formats the code and runs the checks.
+_subdirectory: files
+_templates_suffix: .jinja
+_envops:
+  trim_blocks: true
+  lstrip_blocks: true
+
+connector_type:
+  type: str
+  help: Type of connector
+  choices:
+    - internal-enrichment
+    - external-import
+
+slug:
+  type: str
+  help: Name of the connector, lowercase words joined by '-' (e.g. my-source)
+  validator: >-
+    {% if not slug | regex_search('^[a-z][a-z0-9]*(-[a-z0-9]+)*$') %}
+    Use lowercase words joined by '-'
+    {% elif slug in ['opencti', 'connector'] %}
+    '{{ slug }}' collides with a settings section
+    {% endif %}
+
+title:
+  type: str
+  help: Display name
+  default: "{{ slug.replace('-', ' ').title() }}"
+
+short_description:
+  type: str
+  help: One sentence, 250 characters at most (also the description in pyproject.toml)
+  default: "TODO: describe what the connector does."
+  validator: >-
+    {% if short_description | length > 250 %}
+    250 characters at most
+    {% endif %}
+
+scope:
+  type: str
+  help: Entity types, comma-separated
+  default: "{{ 'IPv4-Addr' if connector_type == 'internal-enrichment' else 'Report' }}"
+
+connector_id:
+  type: str
+  help: UUID of the connector (`mise run connector new` generates it)
+  validator: >-
+    {% if not connector_id | regex_search('^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$') %}
+    Use a UUID v4
+    {% endif %}
+
+# Computed from the answers above, never asked
+class_name:
+  type: str
+  when: false
+  default: "{{ slug.replace('-', ' ').title().replace(' ', '') }}"
+
+section:
+  type: str
+  when: false
+  default: "{{ slug.replace('-', '_') }}"
+
+container_type:
+  type: str
+  when: false
+  default: "{{ 'INTERNAL_ENRICHMENT' if connector_type == 'internal-enrichment' else 'EXTERNAL_IMPORT' }}"
+
+scope_list:
+  type: json
+  when: false
+  default: "{{ scope.split(',') | map('trim') | list | tojson }}"
+
+# Catalog values that depend on the type, for the manifest
+use_case:
+  type: str
+  when: false
+  default: "{{ 'Infrastructure & Attack Surface Visibility' if connector_type == 'internal-enrichment' else 'Vulnerability & Exploit Awareness' }}"
+
+solution_category:
+  type: str
+  when: false
+  default: "{{ 'Enrichment & Reputation' if connector_type == 'internal-enrichment' else 'Threat Intelligence Feed' }}"
+
+playbook_supported:
+  type: bool
+  when: false
+  default: "{{ connector_type == 'internal-enrichment' }}"

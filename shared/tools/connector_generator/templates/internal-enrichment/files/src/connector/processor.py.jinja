@@ -1,0 +1,36 @@
+from typing import Any
+
+from connector.settings import ConnectorSettings
+from connectors_sdk import BaseEnrichmentProcessor, EnrichmentMessage
+from connectors_sdk.models import BaseIdentifiedObject, OrganizationAuthor, TLPMarking
+
+
+class {{ class_name }}Processor(BaseEnrichmentProcessor[ConnectorSettings]):
+    """Enrich an entity with data from the source.
+
+    TODO: write the processor (see `internal-enrichment/spur-enrichment-poc`).
+    `collect()` fetches (network, no STIX), `transform()` converts (STIX, no
+    network). The base class checks the scope and the TLP and sends the bundle.
+    """
+
+    handled_entity_types = frozenset({{ scope_list | tojson }})
+
+    def post_init(self) -> None:
+        """Build the API client, the author and the marking once."""
+        self.author = OrganizationAuthor(name={{ title | tojson }})
+        self.tlp_marking = TLPMarking(level=self.settings.{{ section }}.tlp_level)
+        # TODO: build the API client here
+
+    def collect(self, message: EnrichmentMessage) -> Any:
+        """Fetch the data of the entity, `None` when the source does not know it."""
+        # TODO: call the source with `message.stix_entity`
+        return None
+
+    def transform(
+        self, data: Any, message: EnrichmentMessage
+    ) -> list[BaseIdentifiedObject]:
+        """Convert the data to STIX, `[]` when there is nothing to add."""
+        if data is None:
+            return []
+        # TODO: return the author, the marking and the new objects
+        return []

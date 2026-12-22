@@ -1,0 +1,9 @@
+# The code and the tests of a connector of type internal-enrichment.
+#
+# No question: the answers come from templates/common, which `new` renders
+# first (see cli.py).
+_subdirectory: files
+_templates_suffix: .jinja
+_envops:
+  trim_blocks: true
+  lstrip_blocks: true

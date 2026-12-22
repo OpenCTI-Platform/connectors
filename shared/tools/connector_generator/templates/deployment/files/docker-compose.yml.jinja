@@ -1,0 +1,17 @@
+version: '3'
+services:
+  connector-{{ slug }}:
+    image: opencti/connector-{{ slug }}:latest
+    environment:
+{% for section in sections %}
+      {{ section.header }}
+{% for setting in section.settings %}
+{% if setting.required %}
+      - {{ setting.env }}={{ setting.value }}
+{% else %}
+      # - {{ setting.env }}={{ setting.value }}{% if setting.comment %} # {{ setting.comment }}{% endif %}
+
+{% endif %}
+{% endfor %}
+{% endfor %}
+    restart: always

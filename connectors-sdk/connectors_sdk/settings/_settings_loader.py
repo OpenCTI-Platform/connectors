@@ -20,6 +20,9 @@ if TYPE_CHECKING:
     from connectors_sdk.settings.base_settings import BaseConnectorSettings
 
 
+_RUNNER_MODULE = "connectors_sdk.__main__"
+
+
 class _SettingsLoader(_ClassLoggerMixin, BaseSettings):
     model_config = SettingsConfigDict(
         frozen=True,
@@ -42,6 +45,11 @@ class _SettingsLoader(_ClassLoggerMixin, BaseSettings):
         """
         main = sys.modules.get("__main__")
         if main and getattr(main, "__file__", None):
+            if getattr(getattr(main, "__spec__", None), "name", None) == _RUNNER_MODULE:
+                # Started with `python -m connectors_sdk`: the entrypoint is the
+                # SDK itself, so the connector's files are looked up from the
+                # working directory, as if `main.py` were in its `src/`.
+                return Path.cwd() / "src" / "main.py"
             return Path(main.__file__).resolve()  # type: ignore
 
         raise RuntimeError(

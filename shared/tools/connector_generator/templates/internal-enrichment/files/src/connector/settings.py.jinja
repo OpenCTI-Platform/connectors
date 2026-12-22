@@ -1,0 +1,49 @@
+from connectors_sdk import (
+    BaseConfigModel,
+    BaseInternalEnrichmentConnectorConfig,
+    BaseInternalEnrichmentConnectorSettings,
+    ListFromString,
+)
+from connectors_sdk.models.enums import TLPLevel
+from pydantic import Field, HttpUrl, SecretStr
+
+
+class InternalEnrichmentConnectorConfig(BaseInternalEnrichmentConnectorConfig):
+    """Defaults of the connector section, common to every enrichment connector."""
+
+    id: str = Field(
+        description="The UUID of the connector.",
+        default="{{ connector_id }}",
+    )
+    name: str = Field(
+        description="The name of the connector.",
+        default={{ title | tojson }},
+    )
+    scope: ListFromString = Field(
+        description="The scope of the connector.",
+        default={{ scope_list | tojson }},
+    )
+
+
+class {{ class_name }}Config(BaseConfigModel):
+    """Settings specific to this connector."""
+
+    # TODO: replace with what the source needs (credentials, filters, flags)
+    api_base_url: HttpUrl = Field(
+        description="API base URL.",
+        default="https://api.example.com",
+    )
+    api_key: SecretStr = Field(description="API key.")
+    tlp_level: TLPLevel = Field(
+        description="TLP marking applied to the objects created by the connector.",
+        default=TLPLevel.CLEAR,
+    )
+
+
+class ConnectorSettings(BaseInternalEnrichmentConnectorSettings):
+    """Settings of the connector: the common sections and the `{{ section }}` section."""
+
+    connector: InternalEnrichmentConnectorConfig = Field(
+        default_factory=InternalEnrichmentConnectorConfig
+    )
+    {{ section }}: {{ class_name }}Config = Field(default_factory={{ class_name }}Config)

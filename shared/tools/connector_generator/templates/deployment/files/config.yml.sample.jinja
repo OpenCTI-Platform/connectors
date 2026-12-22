@@ -1,0 +1,14 @@
+{% for section in sections %}
+{{ section.name }}:
+{% for setting in section.settings %}
+{% if setting.required %}
+  {{ setting.name }}: {{ setting.yaml_value }}
+{% else %}
+  {{ '' if setting.active else '# ' }}{{ setting.name }}: {{ setting.yaml_value }}{% if setting.comment %} # {{ setting.comment }}{% endif %}
+
+{% endif %}
+{% endfor %}
+{% if not loop.last %}
+
+{% endif %}
+{% endfor %}

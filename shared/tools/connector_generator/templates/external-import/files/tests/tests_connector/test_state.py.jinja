@@ -1,0 +1,10 @@
+import json
+
+from connector import ConnectorState
+
+
+def test_state_should_start_empty_and_serialize_to_json():
+    state = ConnectorState()
+
+    assert all(value is None for value in state.model_dump().values())
+    json.dumps(state.model_dump(mode="json"))
