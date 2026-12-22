@@ -24,7 +24,6 @@ def config_dict() -> dict[str, Any]:
             "base_url": "https://test-obstracts-url/",
             "api_key": "test-api-key",
             "feed_ids": "feed-1,feed-2",
-            "days_to_backfill": "7",
         },
     }
 

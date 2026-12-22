@@ -16,7 +16,6 @@ def test_connector_init(mocked_helper, mock_session: MagicMock, mock_config) -> 
     assert connector.api_key == "test-api-key"
     assert connector.feed_ids == ["feed-1", "feed-2"]
     assert connector.config.connector.duration_period == timedelta(hours=1)
-    assert connector.days_to_backfill == 7
     assert connector.session.headers == {"API-KEY": "test-api-key"}
 
 
@@ -118,7 +117,29 @@ def test_list_feeds_success(
     assert len(feeds) == 2
     assert feeds[0]["id"] == "feed-1"
     assert feeds[1]["id"] == "feed-2"
-    mock_session.get.assert_called()
+    mock_session.get.assert_called_once()
+    request_params = mock_session.get.call_args.kwargs["params"]
+    assert request_params["show_only_my_feeds"] == "true"
+    assert request_params["include_offline"] == "true"
+    assert request_params["include_dormant"] == "true"
+
+
+@pytest.mark.parametrize("disabled_status", ["OFFLINE", "DORMANT"])
+def test_list_feeds_can_exclude_each_inactive_status(
+    mock_session, mocked_helper, mock_config, monkeypatch, disabled_status
+):
+    monkeypatch.setenv(f"OBSTRACTS_INCLUDE_{disabled_status}", "false")
+    response = MagicMock()
+    response.json.return_value = {"total_results_count": 0, "feeds": []}
+    mock_session.get.return_value = response
+
+    assert ObstractsConnector().list_feeds() == []
+
+    request_params = mock_session.get.call_args.kwargs["params"]
+    assert request_params["show_only_my_feeds"] == "true"
+    for status in ("OFFLINE", "DORMANT"):
+        expected = "false" if status == disabled_status else "true"
+        assert request_params[f"include_{status.lower()}"] == expected
 
 
 @freezegun.freeze_time("2026-02-18T15:24:00Z")
@@ -255,7 +276,7 @@ def test_get_posts_after_last_with_state(
     assert "updated_after" in mock_session.get.call_args[1]["params"]
     assert (
         mock_session.get.call_args[1]["params"]["updated_after"]
-        == "2026-02-17T15:24:00Z"
+        == "2026-02-17T15:24:00+00:00"
     )
 
     # Verify process_post was called
@@ -263,11 +284,23 @@ def test_get_posts_after_last_with_state(
 
 
 @freezegun.freeze_time("2026-02-18T15:24:00Z")
-def test_get_posts_after_last_no_state(
-    mocker: MockerFixture, mock_session: MagicMock, connector: ObstractsConnector
+@pytest.mark.parametrize(
+    "checkpoint", [None, "2025-11-01T00:00:00Z", "2025-12-20T15:24:00Z"]
+)
+def test_get_posts_after_last_caps_backfill(
+    mock_session: MagicMock,
+    mocked_helper,
+    mock_config,
+    checkpoint,
+    monkeypatch,
 ) -> None:
-    """Test get_posts_after_last with no state (uses backfill)"""
-    connector.helper.get_state.return_value = {"feeds": {}}
+    monkeypatch.setenv("OBSTRACTS_DAYS_TO_BACKFILL", "365")
+    connector = ObstractsConnector()
+    connector.helper.get_state.return_value = {
+        "feeds": (
+            {"feed-1": {"latest_post_update_time": checkpoint}} if checkpoint else {}
+        )
+    }
 
     feed = {"id": "feed-1", "title": "Test Feed"}
 
@@ -278,12 +311,10 @@ def test_get_posts_after_last_no_state(
     }
     mock_session.get.return_value = mock_response
 
-    mocker.patch.object(connector, "process_post")
-
     connector.get_posts_after_last(feed, "work-id")
 
-    # Verify backfill date was used (7 days ago)
-    expected_date = (datetime.now(UTC) - timedelta(days=7)).isoformat()
+    # Verify backfill date was used (60 days ago)
+    expected_date = (datetime.now(UTC) - timedelta(days=60)).isoformat()
     assert "updated_after" in mock_session.get.call_args[1]["params"]
     assert isinstance(mock_session.get.call_args[1]["params"]["updated_after"], str)
     assert expected_date == mock_session.get.call_args[1]["params"]["updated_after"]
