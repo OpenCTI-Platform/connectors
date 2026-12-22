@@ -46,7 +46,12 @@ def test_stix_quote_escapes_backslashes_before_quotes_and_newlines():
     # Quotes, backslashes, and CR/LF escaped by _stix_quote form a valid STIX pattern.
     raw_value = "user'name\\test\r\n@example.com"
     pattern = f"[email-addr:value = '{_stix_quote(raw_value)}']"
-    indicator = stix2.Indicator(name="check", pattern=pattern, pattern_type="stix")
+    indicator = stix2.Indicator(
+        id=pycti.Indicator.generate_id(pattern),
+        name="check",
+        pattern=pattern,
+        pattern_type="stix",
+    )
     assert indicator.pattern == pattern
 
 
@@ -122,7 +127,11 @@ def test_process_artifact_escapes_and_skips_invalid_file_hash_without_aborting()
 
 def test_create_indicator_skips_invalid_stix_pattern_and_continues():
     helper = _fake_helper()
-    author = stix2.Identity(name="IPQS", identity_class="organization")
+    author = stix2.Identity(
+        id=pycti.Identity.generate_id("IPQS", "organization"),
+        name="IPQS",
+        identity_class="organization",
+    )
     observable = {
         "id": "obs-internal-id",
         "standard_id": "artifact--12345678-1234-4123-8123-123456789abc",
@@ -159,7 +168,11 @@ def test_create_indicator_skips_invalid_stix_pattern_and_continues():
 
 def test_create_indicator_redacts_sensitive_invalid_pattern():
     helper = _fake_helper()
-    author = stix2.Identity(name="IPQS", identity_class="organization")
+    author = stix2.Identity(
+        id=pycti.Identity.generate_id("IPQS", "organization"),
+        name="IPQS",
+        identity_class="organization",
+    )
     observable = {
         "id": "obs-internal-id",
         "standard_id": "email-addr--12345678-1234-4123-8123-123456789abc",
