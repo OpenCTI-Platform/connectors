@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pytest
 from conftest import build_message, settings_with
 from connector import IPProcessor
-from connector.converter import build_author
+from connector.converter import build_author, without_stale_labels
 from connector.enrichment_processors.ip_processor import ssl_verify_option
 from connectors_sdk import BaseEnrichmentProcessor
 from connectors_sdk.connectors.internal_enrichment.exceptions import (
@@ -303,6 +303,28 @@ def test_set_draft_id_goes_to_the_opencti_api_client(make_processor, opencti_api
     ]
 
 
+def test_without_stale_labels_filters_every_label_location():
+    received = {
+        "id": "ipv4-addr--x",
+        "labels": ["whatoblock:malicious", "apt-x"],
+        "x_opencti_labels": ["whatoblock:scanning", "whatoblock:suspicious"],
+        "x_opencti_tags": [{"value": "whatoblock:malicious"}, {"value": "apt-x"}],
+        "extensions": {
+            "ext": {"labels": ["whatoblock:malicious", "apt-y"], "score": 70}
+        },
+    }
+    kept = without_stale_labels(received, keep={"whatoblock:suspicious"})
+    assert kept == {
+        "id": "ipv4-addr--x",
+        "labels": ["apt-x"],
+        "x_opencti_labels": ["whatoblock:suspicious"],
+        "x_opencti_tags": [{"value": "apt-x"}],
+        "extensions": {"ext": {"labels": ["apt-y"], "score": 70}},
+    }
+    assert received["labels"] == ["whatoblock:malicious", "apt-x"]
+    assert received["extensions"]["ext"]["labels"] == ["whatoblock:malicious", "apt-y"]
+
+
 def test_suspicious_gets_no_indicator_by_default(make_processor):
     processor = make_processor("suspicious-23.191.200.64.json")
     assert by_type(enrich(processor, build_message("23.191.200.64")), "indicator") == []
@@ -347,6 +369,7 @@ def test_not_seen_writes_nothing_but_takes_our_verdict_off(make_processor, openc
     message = build_message(
         "193.0.14.129", labels=("whatoblock:suspicious", "whatoblock:scanning")
     )
+    # Outside playbooks nothing is sent for not_seen
     assert processor.process(message) == []
     assert opencti_api.stix_cyber_observable.remove_label.call_count == 2
     update = opencti_api.stix_domain_object.update_field.call_args.kwargs

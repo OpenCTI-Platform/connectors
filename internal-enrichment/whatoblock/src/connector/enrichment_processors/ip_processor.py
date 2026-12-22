@@ -3,6 +3,7 @@
 import ipaddress
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
 
 from connector.converter import (
     build_author,
@@ -11,6 +12,7 @@ from connector.converter import (
     indicator_objects,
     indicator_wanted,
     labels_for,
+    without_stale_labels,
 )
 from connector.earlier_results import EarlierResults, EarlierState
 from connector.settings import ConnectorSettings
@@ -19,7 +21,7 @@ from connectors_sdk.connectors.internal_enrichment.exceptions import (
     UnsupportedEntityError,
 )
 from connectors_sdk.exceptions.error import DataRetrievalError
-from connectors_sdk.models import BaseIdentifiedObject, Reference
+from connectors_sdk.models import Reference
 from pycti import OpenCTIApiClient
 from whatoblock_client import IPAnswer, WhatoblockClient, WhatoblockError
 
@@ -133,12 +135,14 @@ class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         )
         return Lookup(answer=answer, checked_at=now, earlier=earlier)
 
-    def transform(
-        self, data: Lookup, message: EnrichmentMessage
-    ) -> list[BaseIdentifiedObject]:
-        """Convert the answer to STIX: score and labels on the address, its context and an indicator."""
+    def transform(self, data: Lookup, message: EnrichmentMessage) -> list[Any]:
+        """Convert the answer to STIX: score and labels on the address, its context and an indicator.
+
+        The address is rebuilt with the labels of the new answer only, so the
+        bundle never carries a `whatoblock:` label of an earlier verdict.
+        """
         if data.answer.verdict == "not_seen":
-            return []
+            return self._forwarded_without_our_labels(message)
         answer = data.answer
         entity_type = message.enrichment_entity.entity_type
         value = message.stix_entity.value
@@ -168,3 +172,26 @@ class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
                 data.checked_at,
             )
         return objects
+
+    def _forwarded_without_our_labels(
+        self, message: EnrichmentMessage
+    ) -> list[dict[str, Any]]:
+        """For `not_seen` in a playbook: the address the next step gets, without our labels.
+
+        With `WHATOBLOCK_UPDATE_EARLIER_RESULTS` on, the `whatoblock:` labels came
+        off the observable through the API. A copy of the address received, without
+        them, replaces it in the bundle passed on. The message is not changed.
+        Outside playbooks nothing is sent for `not_seen`.
+        """
+        if not (
+            message.from_playbook and self.settings.whatoblock.update_earlier_results
+        ):
+            return []
+        received = next(
+            (o for o in message.stix_objects if o.get("id") == message.stix_entity.id),
+            None,
+        )
+        if received is None:
+            return []
+        forwarded = without_stale_labels(received, keep=set())
+        return [forwarded] if forwarded != received else []

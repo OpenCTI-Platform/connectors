@@ -1,6 +1,7 @@
 """Tests of the connector created in `src/main.py`, through its callback."""
 
 import json
+from copy import deepcopy
 from unittest.mock import MagicMock, call, patch
 
 import pytest
@@ -22,7 +23,9 @@ PATCH_API = "connector.enrichment_processors.ip_processor.OpenCTIApiClient"
 def prepare(make_client, opencti_api):
     """Start the connector with a mock helper, and build one message for it."""
 
-    def prepare_message(*answers, playbook=False, draft_id="", **message_kwargs):
+    def prepare_message(
+        *answers, playbook=False, draft_id="", whatoblock=None, **message_kwargs
+    ):
         helper = MagicMock()
         helper.playbook = {"playbook_id": "p"} if playbook else None
         # pycti sets the draft of the message on the helper before the callback
@@ -35,7 +38,9 @@ def prepare(make_client, opencti_api):
             json.loads(bundle)
         )
         processor = IPProcessor()
-        connector = WhatoblockConnector(settings=settings_with({}), processor=processor)
+        connector = WhatoblockConnector(
+            settings=settings_with(whatoblock or {}), processor=processor
+        )
         with patch(PATCH_HELPER, return_value=helper), patch(
             PATCH_API, return_value=opencti_api
         ):
@@ -175,6 +180,16 @@ def sent_address(bundle, data):
     return next(o for o in bundle["objects"] if o["id"] == data["stix_entity"]["id"])
 
 
+def sent_labels(address):
+    """The labels of an observable, wherever the bundle puts them."""
+    labels = set(address.get("labels") or []) | set(
+        address.get("x_opencti_labels") or []
+    )
+    for extension in (address.get("extensions") or {}).values():
+        labels |= set(extension.get("labels") or [])
+    return sorted(labels)
+
+
 def draft_calls(opencti_api):
     return [c for c in opencti_api.mock_calls if c[0] == "set_draft_id"]
 
@@ -234,3 +249,57 @@ def test_malicious_with_an_indicator_of_another_author_leaves_it_out(run, openct
     assert {"autonomous-system", "location", "file"} <= types
     opencti_api.stix_domain_object.update_field.assert_not_called()
     opencti_api.stix_domain_object.remove_label.assert_not_called()
+
+
+def test_not_seen_in_a_playbook_passes_the_address_on_without_our_labels(
+    prepare, opencti_api
+):
+    connector, helper, data, _ = prepare(
+        "not_seen-193.0.14.129.json", ip="193.0.14.129", playbook=True
+    )
+    with_labels(data, "whatoblock:suspicious", "whatoblock:scanning", "apt-x")
+    received = deepcopy(data)
+    connector.callback(data)
+
+    assert opencti_api.stix_cyber_observable.remove_label.call_count == 2
+    [bundle] = helper.sent
+    assert len(bundle["objects"]) == len(data["stix_objects"])
+    assert sent_labels(sent_address(bundle, data)) == ["apt-x"]
+    # The message itself is not changed
+    assert data == received
+
+
+def test_not_seen_in_a_playbook_without_our_labels_passes_the_bundle_on(run):
+    _, sent, data, _ = run(
+        "not_seen-193.0.14.129.json", ip="193.0.14.129", playbook=True
+    )
+    assert [b["objects"] for b in sent] == [data["stix_objects"]]
+
+
+def test_not_seen_in_a_playbook_keeps_our_labels_when_updates_are_off(prepare):
+    connector, helper, data, _ = prepare(
+        "not_seen-193.0.14.129.json",
+        ip="193.0.14.129",
+        playbook=True,
+        whatoblock={"update_earlier_results": False},
+    )
+    with_labels(data, "whatoblock:suspicious", "apt-x")
+    connector.callback(data)
+    assert [b["objects"] for b in helper.sent] == [data["stix_objects"]]
+
+
+def test_verdict_drop_in_a_playbook_passes_the_new_labels_on_only(prepare):
+    connector, helper, data, _ = prepare(
+        "suspicious-136.158.30.165.json", ip="136.158.30.165", playbook=True
+    )
+    with_labels(data, "whatoblock:malicious", "whatoblock:c2_download")
+    received = deepcopy(data)
+    connector.callback(data)
+
+    [bundle] = helper.sent
+    assert sent_labels(sent_address(bundle, data)) == [
+        "whatoblock:malicious_earlier",
+        "whatoblock:scanning",
+        "whatoblock:suspicious",
+    ]
+    assert data == received

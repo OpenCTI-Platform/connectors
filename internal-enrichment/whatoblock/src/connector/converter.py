@@ -3,7 +3,9 @@
 No network call happens here.
 """
 
+from copy import deepcopy
 from datetime import datetime
+from typing import Any
 
 import stix2
 from connectors_sdk.models import (
@@ -93,6 +95,41 @@ def summary(answer: IPAnswer) -> str:
             f"in the last {hours} hours, valid until {iso(answer.valid_until)}."
         )
     return "\n\n".join(lines)
+
+
+def without_stale_labels(stix_object: dict[str, Any], keep: set[str]) -> dict[str, Any]:
+    """A copy of a STIX object without the `whatoblock:` labels that are not in `keep`.
+
+    OpenCTI puts the labels of an observable in `labels`, `x_opencti_labels`,
+    `x_opencti_tags` or the `labels` of an extension: all are filtered. Other
+    labels and properties stay, and `stix_object` is not changed.
+    """
+
+    def stale(value: Any) -> bool:
+        return (
+            isinstance(value, str)
+            and value.startswith(LABEL_PREFIX)
+            and value not in keep
+        )
+
+    copy = deepcopy(stix_object)
+    extensions = copy.get("extensions")
+    holders = [copy] + (
+        [e for e in extensions.values() if isinstance(e, dict)]
+        if isinstance(extensions, dict)
+        else []
+    )
+    for holder in holders:
+        for key in ("labels", "x_opencti_labels"):
+            if isinstance(holder.get(key), list):
+                holder[key] = [v for v in holder[key] if not stale(v)]
+        if isinstance(holder.get("x_opencti_tags"), list):
+            holder["x_opencti_tags"] = [
+                t
+                for t in holder["x_opencti_tags"]
+                if not (isinstance(t, dict) and stale(t.get("value")))
+            ]
+    return copy
 
 
 def evidence_reference(answer: IPAnswer) -> ExternalReference | None:

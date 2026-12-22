@@ -200,7 +200,10 @@ keeps what it had. A failed lookup is never written as clean.
   `IPv4-Addr`, are skipped without a lookup.
 
 In a playbook the connector always passes the bundle on, also when it skips an observable or the
-lookup fails.
+lookup fails. For `malicious`, `suspicious` and `known_service` the observable it passes on carries
+the `whatoblock:` labels of the new answer only. For `not_seen` with
+`WHATOBLOCK_UPDATE_EARLIER_RESULTS=true` it passes the observable on without the `whatoblock:` labels
+it removed.
 
 ## Debugging
 
