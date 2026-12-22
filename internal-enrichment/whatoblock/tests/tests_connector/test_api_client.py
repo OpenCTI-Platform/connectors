@@ -106,6 +106,60 @@ def test_two_dropped_connections_fail(make_client):
         client.lookup("192.0.2.53")
 
 
+def test_read_timeout_is_not_retried(make_client):
+    client, api = make_client(
+        requests.ReadTimeout("read timed out"), "known_service-192.0.2.53.json"
+    )
+    with pytest.raises(WhatoblockError, match="did not answer within 30 seconds"):
+        client.lookup("192.0.2.53")
+    assert len(api.paths) == 1
+
+
+def test_connect_timeout_is_retried_once(make_client):
+    client, api = make_client(
+        requests.ConnectTimeout("connect timed out"), "known_service-192.0.2.53.json"
+    )
+    assert client.lookup("192.0.2.53").verdict == "known_service"
+    assert len(api.paths) == 2
+
+
+def test_broken_answer_is_not_retried(make_client):
+    client, api = make_client(
+        requests.exceptions.ChunkedEncodingError("cut"), "known_service-192.0.2.53.json"
+    )
+    with pytest.raises(WhatoblockError, match="not reachable: ChunkedEncodingError"):
+        client.lookup("192.0.2.53")
+    assert len(api.paths) == 1
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"status": 503, "headers": {}, "body": "<html>Service unavailable</html>"},
+        {"status": 503, "headers": {}, "body": {"code": "unavailable", "message": ""}},
+        {"status": 502, "headers": {}, "body": ""},
+        {"status": 504, "headers": {}, "body": ""},
+    ],
+)
+def test_server_error_without_retry_after_is_not_retried(make_client, sleeps, answer):
+    client, api = make_client(answer, "known_service-192.0.2.53.json")
+    with pytest.raises(WhatoblockError, match=f"answered {answer['status']}"):
+        client.lookup("192.0.2.53")
+    assert sleeps == []
+    assert len(api.paths) == 1
+
+
+def test_rate_limited_without_retry_after_waits_one_second(make_client, sleeps):
+    no_header = {
+        "status": 429,
+        "headers": {},
+        "body": {"code": "rate_limited", "message": "Too many requests."},
+    }
+    client, _ = make_client(no_header, "known_service-192.0.2.53.json")
+    assert client.lookup("192.0.2.53").verdict == "known_service"
+    assert sleeps == [1]
+
+
 def test_error_without_json_has_no_code(make_client):
     client, _ = make_client({"status": 500, "headers": {}, "body": "<html>"})
     with pytest.raises(WhatoblockError) as err:
@@ -211,7 +265,10 @@ def test_http_quota_exhausted_fails_at_once_over_a_real_connection():
 class _SlowHandler(BaseHTTPRequestHandler):
     """A local API that answers after the client's timeout."""
 
+    requests_seen: list[str] = []
+
     def do_GET(self):  # noqa: N802
+        self.requests_seen.append(self.path)
         time.sleep(2)
         body = json.dumps({"ip": "192.0.2.53", "verdict": "not_seen"}).encode()
         self.send_response(200)
@@ -244,6 +301,8 @@ def test_http_timeout_names_the_wait_over_a_real_connection():
         server.shutdown()
         server.server_close()
     assert str(err.value) == "whatoblock API did not answer within 1 seconds"
+    # The API may have counted the lookup: not sent again
+    assert len(_SlowHandler.requests_seen) == 1
 
 
 class _Recorder(BaseHTTPRequestHandler):

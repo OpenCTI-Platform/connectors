@@ -14,8 +14,10 @@ from whatoblock_client.models import IPAnswer
 
 VERSION = "1.0.0"
 VERDICTS = {"malicious", "suspicious", "known_service", "not_seen"}
-# A `429 rate_limited` or `503` answer is retried once when its Retry-After is
-# this short. A `429 quota_exhausted` is never retried: it lasts until the reset.
+# A `429 rate_limited` answer (Retry-After 1 s when it has none) and a `503` with
+# a Retry-After are retried once when the wait is this short. A `429
+# quota_exhausted` is never retried: it lasts until the reset. A 5xx without
+# Retry-After (an error page in front of the API) is not retried.
 MAX_RETRY_WAIT = 60
 # An answer for one address is a few kilobytes: a longer body is not read.
 MAX_BODY_BYTES = 1024 * 1024
@@ -108,9 +110,10 @@ class WhatoblockClient(BaseClientApi):
                 )
                 body = _read_body(response)
             except requests.RequestException as err:
-                # A reused connection can drop before the answer arrives. A GET
-                # is safe to resend.
-                if attempt == 1:
+                # A reused connection can drop, or the connection can time out,
+                # before the request arrives: resent once. After a read timeout
+                # the API may have counted the lookup: not resent.
+                if attempt == 1 and _resendable(err):
                     continue
                 raise WhatoblockError(_unreachable(err, self._timeout)) from err
 
@@ -124,11 +127,15 @@ class WhatoblockClient(BaseClientApi):
                 )
 
             code, message = _error(body)
-            wait = _retry_after(response)
-            retryable = (
-                response.status_code == 429 and code == "rate_limited"
-            ) or response.status_code == 503
-            if attempt == 1 and retryable and wait <= MAX_RETRY_WAIT:
+            retry_after = _retry_after(response)
+            if response.status_code == 429 and code == "rate_limited":
+                wait = retry_after or 1
+            else:
+                wait = retry_after
+            retryable = (response.status_code == 429 and code == "rate_limited") or (
+                response.status_code == 503 and retry_after is not None
+            )
+            if attempt == 1 and retryable and wait and wait <= MAX_RETRY_WAIT:
                 self._sleep(wait)
                 continue
             status = f"{response.status_code} {code}" if code else response.status_code
@@ -137,7 +144,7 @@ class WhatoblockClient(BaseClientApi):
                 status=response.status_code,
                 code=code,
             )
-            self._hold(error, wait)
+            self._hold(error, retry_after or 1)
             raise error
         raise AssertionError("unreachable")  # pragma: no cover
 
@@ -215,17 +222,31 @@ def _error(raw: bytes) -> tuple[str | None, str]:
     return body.get("code") or body.get("error"), body.get("message", "")
 
 
-def _unreachable(err: requests.RequestException, timeout: int) -> str:
+def _is_read_timeout(err: requests.RequestException) -> bool:
     # With retries off, urllib3 reports a read timeout as a ConnectionError
     # around a ReadTimeoutError.
     reason = getattr(err.args[0], "reason", None) if err.args else None
-    if isinstance(err, requests.Timeout) or type(reason).__name__ == "ReadTimeoutError":
+    return isinstance(err, requests.ReadTimeout) or (
+        type(reason).__name__ == "ReadTimeoutError"
+    )
+
+
+def _resendable(err: requests.RequestException) -> bool:
+    """Whether the request surely did not reach the API: connect timeout or dropped connection."""
+    if isinstance(err, requests.ConnectTimeout):
+        return True
+    return isinstance(err, requests.ConnectionError) and not _is_read_timeout(err)
+
+
+def _unreachable(err: requests.RequestException, timeout: int) -> str:
+    if isinstance(err, requests.Timeout) or _is_read_timeout(err):
         return f"whatoblock API did not answer within {timeout} seconds"
     return f"whatoblock API not reachable: {type(err).__name__}"
 
 
-def _retry_after(response: requests.Response) -> int:
+def _retry_after(response: requests.Response) -> int | None:
+    """The Retry-After in seconds (at least 1), or `None` when there is none."""
     try:
-        return max(int(response.headers.get("Retry-After", "1")), 1)
-    except ValueError:
-        return 1
+        return max(int(response.headers["Retry-After"]), 1)
+    except (KeyError, TypeError, ValueError):
+        return None
