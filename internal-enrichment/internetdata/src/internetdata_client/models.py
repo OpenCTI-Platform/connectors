@@ -29,6 +29,15 @@ class Location(BaseModel):
     city: str | None = Field(description="The city (paid key).", default=None)
 
 
+class Place(BaseModel):
+    """The venue the address's network serves, such as an airport or a campus (paid key)."""
+
+    category: str | None = Field(
+        description="The kind of place, e.g. `university`.", default=None
+    )
+    name: str | None = Field(description="The place's name.", default=None)
+
+
 class ASN(BaseModel):
     """The autonomous system that announces the address."""
 
@@ -101,6 +110,7 @@ class IPAnswer(BaseModel):
     cdn: Detection | None = None
     bot: Detection | None = None
     location: Location | None = None
+    place: Place | None = None
     asn: ASN | None = None
     company: Company | None = None
     abuse: Abuse | None = None
