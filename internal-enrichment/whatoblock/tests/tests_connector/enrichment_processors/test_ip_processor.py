@@ -7,7 +7,10 @@ import pytest
 from conftest import build_message, settings_with
 from connector import IPProcessor
 from connector.converter import build_author, without_stale_labels
-from connector.enrichment_processors.ip_processor import ssl_verify_option
+from connector.enrichment_processors.ip_processor import (
+    refusal_reason,
+    ssl_verify_option,
+)
 from connectors_sdk import BaseEnrichmentProcessor
 from connectors_sdk.connectors.internal_enrichment.exceptions import (
     UnsupportedEntityError,
@@ -433,6 +436,36 @@ def test_opencti_api_client_gets_the_helper_connection_options(opencti_api):
     assert kwargs["url"] == "http://localhost:8080/"
     assert kwargs["token"] == "test-token"
     assert kwargs["perform_health_check"] is False
+
+
+@pytest.mark.parametrize(
+    ("value", "reason"),
+    [
+        ("fe80::1%eth0", "has an IPv6 zone id, which the API does not accept"),
+        ("2001:db8::1%1", "has an IPv6 zone id, which the API does not accept"),
+        (" 192.0.2.1", "is not a single IP address"),
+        ("192.0.2.1 ", "is not a single IP address"),
+        ("192.0.2.0/24", "is not a single IP address"),
+        ("192.0.2.01", "is not a single IP address"),
+        ("0000:0000:0000:0000:0000:ffff:192.000.002.001", "is not a single IP address"),
+        ("example.org", "is not a single IP address"),
+        ("192.0.2.1", None),
+        ("2001:db8::1", None),
+        ("::ffff:192.0.2.1", None),
+    ],
+)
+def test_refusal_reason_matches_what_the_api_refuses(value, reason):
+    assert refusal_reason(value) == reason
+
+
+def test_ipv6_zone_id_is_refused_without_a_lookup(make_processor):
+    processor = make_processor()
+    with pytest.raises(
+        UnsupportedEntityError,
+        match="'fe80::1%eth0' has an IPv6 zone id, which the API does not accept, "
+        "nothing sent",
+    ):
+        processor.process(build_message("fe80::1%eth0", entity_type="IPv6-Addr"))
 
 
 def test_refused_key_fails_the_next_message_without_a_request(make_processor):

@@ -40,6 +40,28 @@ def ssl_verify_option(value: object) -> bool | str | None:
     return bool(value)
 
 
+# The API reads at most 45 characters, the longest form of an IPv6 address.
+MAX_ADDRESS_LENGTH = 45
+
+
+def refusal_reason(value: Any) -> str | None:
+    """Why the API would refuse `value` (400 `invalid_ip`), or `None` when it is a single address.
+
+    Python accepts an IPv6 zone id (`fe80::1%eth0`), the API does not.
+    """
+    if not isinstance(value, str):
+        return "is not a single IP address"
+    if "%" in value:
+        return "has an IPv6 zone id, which the API does not accept"
+    if len(value) > MAX_ADDRESS_LENGTH or value != value.strip():
+        return "is not a single IP address"
+    try:
+        ipaddress.ip_address(value)
+    except ValueError:
+        return "is not a single IP address"
+    return None
+
+
 @dataclass(frozen=True)
 class Lookup:
     """The answer for one address and the time it was looked up."""
@@ -102,16 +124,13 @@ class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
                 what it had: a failed lookup is never written as clean.
         """
         value = message.stix_entity.value
-        try:
-            ipaddress.ip_address(value)
-        except ValueError:
+        refusal = refusal_reason(value)
+        if refusal:
             self.logger.warning(
-                "Skipping a value that is not a single IP address",
+                "Skipping a value the API would refuse",
                 meta={**message.to_log_metadata(), "value": value},
             )
-            raise UnsupportedEntityError(
-                f"{value!r} is not a single IP address, nothing sent"
-            ) from None
+            raise UnsupportedEntityError(f"{value!r} {refusal}, nothing sent")
         try:
             answer = self.client.lookup(value)
         except WhatoblockError as err:
