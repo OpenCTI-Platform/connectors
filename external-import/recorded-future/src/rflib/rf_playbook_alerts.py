@@ -96,6 +96,7 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
             "Recorded Future Playbook Alerts",
         )
         current_state = self.helper.get_state()
+        failed_searches = 0
         failed_alerts = 0
         for playbook_type in self.playbook_categories:
             self.api_recorded_future.playbook_alerts_summaries = []
@@ -123,7 +124,7 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
                     "[PLAYBOOK ALERTS] Search failed, it will be retried",
                     meta={"category": playbook_type, "error": str(err)},
                 )
-                failed_alerts += 1
+                failed_searches += 1
                 continue
 
             # A category with an alert failed on a temporary error keeps its
@@ -188,10 +189,15 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
                 # the run are fetched by the next one
                 self.update_state(playbook_type, timestamp)
 
+        failures = []
+        if failed_searches:
+            failures.append(f"{failed_searches} playbook alert search(es)")
         if failed_alerts:
+            failures.append(f"{failed_alerts} playbook alert(s)")
+        if failures:
             self.helper.api.work.to_processed(
                 self.work_id,
-                f"{failed_alerts} playbook alert(s) failed, see the connector logs",
+                f"{' and '.join(failures)} failed, see the connector logs",
                 in_error=True,
             )
             return

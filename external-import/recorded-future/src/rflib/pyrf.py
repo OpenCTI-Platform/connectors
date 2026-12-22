@@ -11,6 +11,12 @@ PLAYBOOK_SEARCH_MAX_RESULTS = 10000
 PLAYBOOK_SEARCH_PAGE_SIZE = 100
 
 
+def _as_utc(date):
+    """Parse an ISO date, naive dates being UTC."""
+    parsed = datetime.fromisoformat(date)
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
 class RecordedFutureApiError(Exception):
     """Wrap exceptions emitted in RecordedFutureApiClient"""
 
@@ -279,6 +285,7 @@ class RecordedFutureApiClient:
         Raises on any API failure so the caller keeps its checkpoint.
         """
         summaries = {}
+        window_start = _as_utc(trigger_from)
         # The updated pass has no priority filter: an alert downgraded below the
         # threshold must still reach OpenCTI to update its Incident.
         for created_or_updated, order_by, priorities in [
@@ -346,6 +353,12 @@ class RecordedFutureApiClient:
                 if counts["returned"] == 0:
                     break
                 for playbook_alert_summary in data["data"]:
+                    # Created in the window: the created pass already handled it
+                    if (
+                        created_or_updated == "updated"
+                        and _as_utc(playbook_alert_summary["created"]) >= window_start
+                    ):
+                        continue
                     summaries[playbook_alert_summary["playbook_alert_id"]] = (
                         PlaybookAlertSummary(
                             playbook_alert_id=playbook_alert_summary[

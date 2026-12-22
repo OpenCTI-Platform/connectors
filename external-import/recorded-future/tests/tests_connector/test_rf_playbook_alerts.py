@@ -205,7 +205,34 @@ def test_failed_search_keeps_checkpoint_and_closes_work_in_error():
     state = connector.helper.get_state()
     assert state["last_playbook_alerts_run_domain_abuse"] == "old"
     connector.helper.api.work.to_processed.assert_called_once_with(
-        "work-1", "1 playbook alert(s) failed, see the connector logs", in_error=True
+        "work-1",
+        "1 playbook alert search(es) failed, see the connector logs",
+        in_error=True,
+    )
+
+
+# Scenario: the work message tells failed searches apart from failed alerts
+def test_work_message_counts_failed_searches_and_failed_alerts():
+    connector = _given_connector(
+        [_summary("a1")], categories=("domain_abuse", "code_repo_leakage")
+    )
+    api = connector.api_recorded_future
+
+    def search(category, **_):
+        if category == "code_repo_leakage":
+            raise _http_error(503)
+        api.playbook_alerts_summaries = [_summary("a1")]
+
+    api.get_playbook_id.side_effect = search
+    api.get_complete_playbook_alert.side_effect = _http_error(503)
+
+    _run_at(connector)
+
+    connector.helper.api.work.to_processed.assert_called_once_with(
+        "work-1",
+        "1 playbook alert search(es) and 1 playbook alert(s) failed, "
+        "see the connector logs",
+        in_error=True,
     )
 
 
@@ -277,41 +304,57 @@ def _given_client():
     return client
 
 
-def _search_page(items, total, created_or_updated, date=None):
+WINDOW_START = "2026-02-01T00:00:00"
+BEFORE_WINDOW = "2026-01-15T00:00:00.000Z"
+
+
+def _found(alert_id, created, updated=None):
+    return {
+        "playbook_alert_id": alert_id,
+        "priority": "High",
+        "created": created,
+        "updated": updated or created,
+        "category": "domain_abuse",
+        "title": alert_id,
+    }
+
+
+def _search_page(alerts, total):
     response = MagicMock()
     response.json.return_value = {
-        "counts": {"total": total, "returned": len(items)},
-        "data": [
-            {
-                "playbook_alert_id": alert_id,
-                "priority": "High",
-                created_or_updated: date or f"date-{alert_id}",
-                "category": "domain_abuse",
-                "title": alert_id,
-            }
-            for alert_id in items
-        ],
+        "counts": {"total": total, "returned": len(alerts)},
+        "data": alerts,
     }
     return response
 
 
-# Scenario: the updated pass sends its own request, without the priority filter, and an alert returned by both passes is kept once
-def test_search_runs_created_and_updated_passes():
+def _in_window(second):
+    return f"2026-02-01T00:00:{second:02d}.000Z"
+
+
+# Scenario: the created pass filters on priority, and the updated pass only keeps alerts created before the window
+def test_search_updated_pass_skips_alerts_created_in_the_window():
     client = _given_client()
     client.session.post.side_effect = [
-        _search_page(["a1", "a2"], 2, "created"),
-        _search_page(["a2", "a3"], 2, "updated"),
+        _search_page([_found("new", _in_window(1))], 1),
+        _search_page(
+            [
+                _found("new", _in_window(1), _in_window(2)),
+                _found("new-below-threshold", _in_window(3)),
+                _found("old", BEFORE_WINDOW, _in_window(4)),
+            ],
+            3,
+        ),
     ]
 
-    client.get_playbook_id("domain_abuse", "from", "to", "High")
+    client.get_playbook_id("domain_abuse", WINDOW_START, "end", "High")
 
     bodies = [c.kwargs["json"] for c in client.session.post.call_args_list]
     assert [b["order_by"] for b in bodies] == ["created", "modified"]
     assert "created_range" in bodies[0] and "priority" in bodies[0]
     assert "updated_range" in bodies[1] and "priority" not in bodies[1]
-    assert bodies[1]["from"] == 0
-    ids = sorted(s.playbook_alert_id for s in client.playbook_alerts_summaries)
-    assert ids == ["a1", "a2", "a3"]
+    ids = [s.playbook_alert_id for s in client.playbook_alerts_summaries]
+    assert ids == ["new", "old"]
 
 
 # Scenario: a search failure is raised, so the caller keeps its checkpoint
@@ -320,7 +363,7 @@ def test_search_raises_on_api_error():
     client.session.post.return_value.raise_for_status.side_effect = _http_error(503)
 
     with pytest.raises(requests.exceptions.HTTPError):
-        client.get_playbook_id("domain_abuse", "from", "to", "High")
+        client.get_playbook_id("domain_abuse", WINDOW_START, "end", "High")
 
 
 # Scenario: past the 10,000 results cap, the search restarts from the last date seen
@@ -328,21 +371,22 @@ def test_search_raises_on_api_error():
 @patch("rflib.pyrf.PLAYBOOK_SEARCH_MAX_RESULTS", 4)
 def test_search_restarts_from_last_date_at_results_cap():
     client = _given_client()
+    alerts = [_found(f"a{n}", _in_window(n)) for n in range(1, 6)]
     client.session.post.side_effect = [
-        _search_page(["a1", "a2"], 5, "created"),
-        _search_page(["a3", "a4"], 5, "created"),
-        _search_page(["a4", "a5"], 2, "created"),
-        _search_page([], 0, "updated"),
+        _search_page(alerts[0:2], 5),
+        _search_page(alerts[2:4], 5),
+        _search_page(alerts[3:5], 2),
+        _search_page([], 0),
     ]
 
-    client.get_playbook_id("domain_abuse", "start", "end", "High")
+    client.get_playbook_id("domain_abuse", WINDOW_START, "end", "High")
 
     bodies = [c.kwargs["json"] for c in client.session.post.call_args_list]
     assert [b["from"] for b in bodies] == [0, 2, 0, 0]
     assert [b["created_range"]["from"] for b in bodies[:3]] == [
-        "start",
-        "start",
-        "date-a4",
+        WINDOW_START,
+        WINDOW_START,
+        _in_window(4),
     ]
     ids = [s.playbook_alert_id for s in client.playbook_alerts_summaries]
     assert ids == ["a1", "a2", "a3", "a4", "a5"]
@@ -353,10 +397,11 @@ def test_search_restarts_from_last_date_at_results_cap():
 @patch("rflib.pyrf.PLAYBOOK_SEARCH_MAX_RESULTS", 4)
 def test_search_raises_when_cap_reached_on_one_date():
     client = _given_client()
+    same = _in_window(0)
     client.session.post.side_effect = [
-        _search_page(["a1", "a2"], 9, "created", date="same"),
-        _search_page(["a3", "a4"], 9, "created", date="same"),
+        _search_page([_found("a1", same), _found("a2", same)], 9),
+        _search_page([_found("a3", same), _found("a4", same)], 9),
     ]
 
     with pytest.raises(ValueError):
-        client.get_playbook_id("domain_abuse", "same", "end", "High")
+        client.get_playbook_id("domain_abuse", same, "end", "High")
