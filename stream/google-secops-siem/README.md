@@ -268,21 +268,42 @@ graph LR
 
 ### UDM Field Mapping
 
-| Google SecOps UDM Field             | OpenCTI Source                                   |
-|-------------------------------------|--------------------------------------------------|
-| metadata.vendor_name                | `FILIGRAN`                                       |
-| metadata.product_name               | `OPENCTI`                                        |
-| metadata.collected_timestamp        | UTC timestamp when indicator is submitted        |
-| metadata.product_entity_id          | Indicator `identifier` value                     |
-| metadata.description                | Indicator `description` value                    |
-| metadata.interval.start_time        | Indicator `valid_from` value                     |
-| metadata.interval.end_time          | Indicator `valid_until` value (omitted if unset) |
-| metadata.entity_type                | Mapped from observable type                      |
-| metadata.threat.confidence_details  | Indicator `confidence` value                     |
-| metadata.threat.confidence_score    | Indicator `confidence` value                     |
-| metadata.threat.risk_score          | Indicator `score` value                          |
-| metadata.threat.category_details    | Indicator associated labels                      |
-| metadata.threat.url_back_to_product | OpenCTI URL link to the indicator                |
+| Google SecOps UDM Field             | OpenCTI Source                                                  |
+|-------------------------------------|-----------------------------------------------------------------|
+| metadata.vendor_name                | `FILIGRAN`                                                      |
+| metadata.product_name               | `OPENCTI`                                                       |
+| metadata.collected_timestamp        | UTC timestamp when indicator is submitted                       |
+| metadata.product_entity_id          | Indicator `identifier` value                                    |
+| metadata.description                | Indicator `description` value                                   |
+| metadata.source_type                | `ENTITY_CONTEXT`                                                |
+| metadata.interval.start_time        | Indicator `valid_from` value                                    |
+| metadata.interval.end_time          | Indicator `valid_until` value (`9999-12-31T23:59:59Z` if unset) |
+| metadata.entity_type                | Mapped from observable type                                     |
+| metadata.threat.threat_name         | Indicator `name` value                                          |
+| metadata.threat.threat_feed_name    | `OpenCTI`                                                       |
+| metadata.threat.confidence          | Band of the indicator `confidence` (see below)                  |
+| metadata.threat.severity            | Band of the indicator `score` (see below)                       |
+| metadata.threat.confidence_details  | Indicator `confidence` value                                    |
+| metadata.threat.confidence_score    | Indicator `confidence` value                                    |
+| metadata.threat.risk_score          | Indicator `score` value                                         |
+| metadata.threat.category_details    | Indicator associated labels                                     |
+| metadata.threat.url_back_to_product | OpenCTI URL link to the indicator                               |
+
+| Score  | Severity        |
+|--------|-----------------|
+| 0-19   | `INFORMATIONAL` |
+| 20-39  | `LOW`           |
+| 40-59  | `MEDIUM`        |
+| 60-79  | `HIGH`          |
+| 80-100 | `CRITICAL`      |
+
+| Confidence | UDM confidence      |
+|------------|---------------------|
+| 1-29       | `LOW_CONFIDENCE`    |
+| 30-69      | `MEDIUM_CONFIDENCE` |
+| 70-100     | `HIGH_CONFIDENCE`   |
+
+A field is omitted when the indicator has no score or no confidence.
 
 ## Debugging
 

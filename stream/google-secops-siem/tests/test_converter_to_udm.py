@@ -161,13 +161,20 @@ class TestCTIConverterChronicle(object):
                 "start_time": "2024-12-10T09:19:46.528Z",
                 "end_time": "2025-07-13T09:14:20.754Z",
             },
-            "threat": {
-                "confidence_details": "100",
-                "confidence_score": 100,
-                "risk_score": 35,
-                "category_details": ["chronicle"],
-                "url_back_to_product": "http://localhost:8080/dashboard/observations/indicators/52dfd627-a875-4c05-bb21-12302ed66220",
-            },
+            "source_type": "ENTITY_CONTEXT",
+            "threat": [
+                {
+                    "threat_name": "ioc chronicle",
+                    "threat_feed_name": "OpenCTI",
+                    "confidence": "HIGH_CONFIDENCE",
+                    "severity": "LOW",
+                    "confidence_details": "100",
+                    "confidence_score": 100,
+                    "risk_score": 35,
+                    "category_details": ["chronicle"],
+                    "url_back_to_product": "http://localhost:8080/dashboard/observations/indicators/52dfd627-a875-4c05-bb21-12302ed66220",
+                }
+            ],
         }
 
         # Assert
@@ -202,37 +209,103 @@ class TestCTIConverterChronicle(object):
                 "start_time": "2024-12-10T09:19:46.528Z",
                 "end_time": "2025-07-13T09:14:20.754Z",
             },
-            "threat": {
-                "confidence_details": "100",
-                "confidence_score": 100,
-                "risk_score": 35,
-                "category_details": ["chronicle"],
-                "url_back_to_product": None,
-            },
+            "source_type": "ENTITY_CONTEXT",
+            "threat": [
+                {
+                    "threat_name": "ioc chronicle",
+                    "threat_feed_name": "OpenCTI",
+                    "confidence": "HIGH_CONFIDENCE",
+                    "severity": "LOW",
+                    "confidence_details": "100",
+                    "confidence_score": 100,
+                    "risk_score": 35,
+                    "category_details": ["chronicle"],
+                    "url_back_to_product": None,
+                }
+            ],
         }
 
         # Assert
         assert metadata == expected_metadata_result
 
-    def test_correct_metadata_generation_missing_valid_until(self) -> None:
+    def _generate_metadata(self, score: int | None = 35, **overrides) -> dict:
         """
-        Check that metadata interval has no end_time when indicator has no valid_until
-        :return: None
+        Generate the metadata of the sample indicator, with some values replaced
+        :param score: OpenCTI score of the indicator
+        :param overrides: Indicator fields to replace, None removes the field
+        :return: Entity metadata
         """
-        # Arrange
-        ioc_data_no_valid_until = copy.deepcopy(self.fake_ioc_data)
-        del ioc_data_no_valid_until["valid_until"]
-
-        # Mock get_attribute_in_extension method to return a specific value for score
+        data = copy.deepcopy(self.fake_ioc_data) | overrides
+        data = {key: value for key, value in data.items() if value is not None}
         self.mock_helper.get_attribute_in_extension.side_effect = [
-            35,
+            score,
             self.fake_opencti_ioc_id,
         ]
-
-        # Mock helper method to return a specific value for opencti_url
         self.mock_helper.opencti_url = "http://localhost:8080"
+        return self.CTIConverter.generate_entity_metadata(data)
 
-        metadata = self.CTIConverter.generate_entity_metadata(ioc_data_no_valid_until)
+    def test_rfc_xint_0002_tst_001_source_type(self) -> None:
+        assert self._generate_metadata()["source_type"] == "ENTITY_CONTEXT"
 
-        # Assert
-        assert metadata["interval"] == {"start_time": "2024-12-10T09:19:46.528Z"}
+    def test_rfc_xint_0002_tst_002_threat_name_and_feed(self) -> None:
+        threat = self._generate_metadata()["threat"]
+
+        assert len(threat) == 1
+        assert threat[0]["threat_name"] == "ioc chronicle"
+        assert threat[0]["threat_feed_name"] == "OpenCTI"
+
+    @pytest.mark.parametrize(
+        "confidence, expected",
+        [
+            (None, None),
+            (0, None),
+            (1, "LOW_CONFIDENCE"),
+            (29, "LOW_CONFIDENCE"),
+            (30, "MEDIUM_CONFIDENCE"),
+            (69, "MEDIUM_CONFIDENCE"),
+            (70, "HIGH_CONFIDENCE"),
+            (100, "HIGH_CONFIDENCE"),
+        ],
+    )
+    def test_rfc_xint_0002_tst_003_confidence(self, confidence, expected) -> None:
+        threat = self._generate_metadata(confidence=confidence)["threat"][0]
+
+        assert threat.get("confidence") == expected
+
+    @pytest.mark.parametrize(
+        "score, expected",
+        [
+            (None, None),
+            (0, "INFORMATIONAL"),
+            (19, "INFORMATIONAL"),
+            (20, "LOW"),
+            (39, "LOW"),
+            (40, "MEDIUM"),
+            (59, "MEDIUM"),
+            (60, "HIGH"),
+            (79, "HIGH"),
+            (80, "CRITICAL"),
+            (100, "CRITICAL"),
+        ],
+    )
+    def test_rfc_xint_0002_tst_004_severity(self, score, expected) -> None:
+        threat = self._generate_metadata(score=score)["threat"][0]
+
+        assert threat.get("severity") == expected
+
+    def test_rfc_xint_0002_tst_005_no_valid_until(self) -> None:
+        metadata = self._generate_metadata(valid_until=None)
+
+        assert metadata["interval"] == {
+            "start_time": "2024-12-10T09:19:46.528Z",
+            "end_time": "9999-12-31T23:59:59Z",
+        }
+
+    def test_rfc_xint_0002_tst_006_existing_threat_fields_kept(self) -> None:
+        threat = self._generate_metadata()["threat"][0]
+
+        assert threat["confidence_details"] == "100"
+        assert threat["confidence_score"] == 100
+        assert threat["risk_score"] == 35
+        assert threat["category_details"] == ["chronicle"]
+        assert threat["url_back_to_product"].endswith(self.fake_opencti_ioc_id)
