@@ -20,6 +20,9 @@ def mock_opencti_connector_helper(monkeypatch):
     monkeypatch.setattr(f"{module_import_path}.PingAlive", MagicMock())
 
 
+DURATION_PERIOD = "PT24H"
+
+
 class StubConnectorSettings(ConnectorSettings):
     """`ConnectorSettings` with realistic values, without any env var or file."""
 
@@ -33,7 +36,7 @@ class StubConnectorSettings(ConnectorSettings):
                     "name": "CrowdSec Import",
                     "scope": "IPv4-Addr,IPv6-Addr",
                     "log_level": "error",
-                    "duration_period": "PT24H",
+                    "duration_period": DURATION_PERIOD,
                 },
                 "crowdsec": {
                     "key": "test-key",
@@ -102,4 +105,25 @@ def test_connector_is_instantiated(mock_opencti_connector_helper):
     assert (
         connector.tlp_marking.id
         == "marking-definition--34098fce-860f-48ae-8e50-ebd3cc5e41da"
+    )
+
+
+@pytest.mark.parametrize(
+    "duration_period, expected_seconds",
+    [("PT24H", 86400), ("PT0S", 0)],
+)
+def test_run_schedules_the_process_with_the_duration_period_in_seconds(
+    mock_opencti_connector_helper, monkeypatch, duration_period, expected_seconds
+):
+    monkeypatch.setattr(f"{__name__}.DURATION_PERIOD", duration_period)
+    settings = StubConnectorSettings()
+    helper = OpenCTIConnectorHelper(config=settings.to_helper_config())
+    helper.schedule_process = MagicMock()
+    connector = CrowdSecImporter(config=settings, helper=helper)
+
+    connector.run()
+
+    helper.schedule_process.assert_called_once_with(
+        message_callback=connector.process_message,
+        duration_period=expected_seconds,
     )
