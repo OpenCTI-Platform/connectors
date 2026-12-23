@@ -29,8 +29,6 @@ This connector enables organizations to feed QRadar reference sets with OpenCTI 
 Key features:
 - Real-time streaming of indicators to QRadar reference sets
 - Automatic reference set creation per observable type
-- Multi-threaded consumer architecture
-- Entity type filtering
 - Support for create, update, and delete operations
 
 ## Installation
@@ -66,14 +64,16 @@ Configure the connector in `docker-compose.yml`:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
       - CONNECTOR_ID=ChangeMe
-      - CONNECTOR_NAME=QRadar
-      - CONNECTOR_SCOPE=qradar
-      - CONNECTOR_LOG_LEVEL=info
-      - CONNECTOR_LIVE_STREAM_ID=ChangeMe
-      - QRADAR_URL=https://qradar.example.com
-      - QRADAR_SSL_VERIFY=true
+      - CONNECTOR_LIVE_STREAM_ID=ChangeMe # ID of the live stream created in the OpenCTI UI
+      # - CONNECTOR_LIVE_STREAM_LISTEN_DELETE=true
+      # - CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES=true
+      # - CONNECTOR_NAME=QRadar
+      # - CONNECTOR_SCOPE=qradar
+      # - CONNECTOR_LOG_LEVEL=error
+      - QRADAR_URL=https://qradar1.changeme.com
+      # - QRADAR_SSL_VERIFY=true
       - QRADAR_TOKEN=ChangeMe
-      - QRADAR_REFERENCE_NAME=OpenCTI
+      # - QRADAR_REFERENCE_NAME=OpenCTI
     restart: always
 ```
 
@@ -178,6 +178,4 @@ CONNECTOR_LOG_LEVEL=debug
 ## Additional information
 
 - **Reference Set Per Type**: Separate reference sets are created for each observable type
-- **Multi-threading**: Adjust `CONNECTOR_CONSUMER_COUNT` based on throughput requirements
-- **Ignore Types**: Common types to ignore: `label`, `marking-definition`, `identity`
 - **QRadar Rules**: Reference sets can be used in QRadar rules for threat detection
