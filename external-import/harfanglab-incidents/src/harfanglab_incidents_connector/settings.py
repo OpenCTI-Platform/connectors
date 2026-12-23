@@ -1,5 +1,6 @@
 """OpenCTI Harfanglab Incidents connector settings module."""
 
+from datetime import timedelta
 from typing import Any, Literal
 
 from connectors_sdk import (
@@ -25,6 +26,13 @@ class HarfanglabIncidentsConnectorConfig(BaseExternalImportConnectorConfig):
     scope: ListFromString = Field(
         description="The scope of the connector.",
         default=["harfanglab"],
+    )
+    duration_period: timedelta = Field(
+        description=(
+            "The period of time to await between two runs of the connector, "
+            "in ISO-8601 duration format."
+        ),
+        default=timedelta(minutes=5),
     )
 
 

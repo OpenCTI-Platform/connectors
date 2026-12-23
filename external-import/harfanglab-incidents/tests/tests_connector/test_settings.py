@@ -9,7 +9,7 @@ from harfanglab_incidents_connector.settings import ConnectorSettings
 
 MINIMAL_VALID_SETTINGS_DICT = {
     "opencti": {"url": "http://localhost:8080", "token": "test-token"},
-    "connector": {"duration_period": "PT5M"},
+    "connector": {},
     "harfanglab_incidents": {
         "url": "https://harfanglab.example.com",
         "token": "test-harfanglab-token",
@@ -128,12 +128,9 @@ def _without(section: str, field: str) -> dict[str, Any]:
         pytest.param(
             {
                 **MINIMAL_VALID_SETTINGS_DICT,
-                "connector": {"id": 123, "duration_period": "PT5M"},
+                "connector": {"id": 123},
             },
             id="invalid_connector_id",
-        ),
-        pytest.param(
-            _without("connector", "duration_period"), id="missing_duration_period"
         ),
         pytest.param(_without("harfanglab_incidents", "url"), id="missing_url"),
         pytest.param(_without("harfanglab_incidents", "token"), id="missing_token"),

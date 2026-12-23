@@ -7,7 +7,7 @@ connector:
   #name: 'Harfanglab Incidents Connector'
   #scope: 'harfanglab'
   #log_level: 'error'
-  duration_period: 'PT5M' # Interval given for scheduler process in ISO-8601 format
+  #duration_period: 'PT5M' # Interval given for scheduler process in ISO-8601 format (default PT5M)
   #============================================#
   # Optional connector's definition parameters #
   #============================================#

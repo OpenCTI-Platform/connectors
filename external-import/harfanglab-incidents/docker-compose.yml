@@ -11,7 +11,7 @@ services:
       # - CONNECTOR_NAME=Harfanglab Incidents Connector # Default 'Harfanglab Incidents Connector'
       # - CONNECTOR_SCOPE=harfanglab # Default harfanglab
       # - CONNECTOR_LOG_LEVEL=error # Default error
-      - CONNECTOR_DURATION_PERIOD=PT5M # ISO8601 format in String, start with 'P...' for Period
+      # - CONNECTOR_DURATION_PERIOD=PT5M # Default PT5M, ISO8601 format in String, start with 'P...' for Period
 
       # Connector's definition parameters OPTIONAL
       # - CONNECTOR_QUEUE_THRESHOLD=500 # Default 500Mo, Float accepted
