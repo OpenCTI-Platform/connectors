@@ -150,13 +150,21 @@ graph LR
 
 ### Reference Set Naming
 
-Reference sets are created per observable type using the format: `{base_name}_{type}`
+Reference sets are created at startup (if missing) per observable type, named `{base_name} - {label}`.
+The base name comes from `QRADAR_REFERENCE_NAME` (default `OpenCTI`):
 
-| Base Name | Observable Type | Reference Set Name  |
-|-----------|-----------------|---------------------|
-| OpenCTI   | IPv4-Addr       | OpenCTI_IPv4-Addr   |
-| OpenCTI   | Domain-Name     | OpenCTI_Domain-Name |
-| OpenCTI   | URL             | OpenCTI_URL         |
+| Observable Type | Reference Set Name (default base name) | QRadar Entry Type |
+|-----------------|----------------------------------------|-------------------|
+| IPv4-Addr       | OpenCTI - IPv4 Addresses               | IP                |
+| IPv6-Addr       | OpenCTI - IPv6 Addresses               | ALNIC             |
+| Domain-Name     | OpenCTI - Domain Names                 | ALNIC             |
+| Hostname        | OpenCTI - Hostnames                    | ALNIC             |
+| URL             | OpenCTI - URLs                         | ALNIC             |
+| Email-Addr      | OpenCTI - Email Addresses              | ALNIC             |
+| MD5 hash        | OpenCTI - MD5 File Hashes              | ALNIC             |
+| SHA-1 hash      | OpenCTI - SHA1 File Hashes             | ALNIC             |
+| SHA-256 hash    | OpenCTI - SHA256 File Hashes           | ALNIC             |
+| SHA-512 hash    | OpenCTI - SHA512 File Hashes           | ALNIC             |
 
 ## Debugging
 

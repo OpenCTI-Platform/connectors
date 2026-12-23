@@ -40,7 +40,7 @@ class QRadarConfig(BaseConfigModel):
         default=True,
     )
     reference_name: str = Field(
-        description="Base name of the QRadar reference sets managed by the connector. One set is created per observable type, named after the base name and the type (for example OpenCTI_IPv4-Addr).",
+        description="Base name of the QRadar reference sets managed by the connector. One set is created per observable type, named '<base name> - <type label>', for example 'OpenCTI - IPv4 Addresses' or 'OpenCTI - Domain Names'.",
         default="OpenCTI",
     )
 
