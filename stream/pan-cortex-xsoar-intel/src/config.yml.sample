@@ -8,12 +8,12 @@ connector:
   # live_stream_listen_delete: true
   # live_stream_no_dependencies: true
   # name: 'PAN Cortex XSOAR Intel'
-  # scope: 'xsoar' # Reserved
+  # scope: 'xsoar' # not used by this stream connector, kept for compatibility
   # log_level: 'error'
   # consumer_count: 10 # number of consumer/worker used to push data to PAN XSOAR
 
 xsoar:
-  url: 'https://xsoar.changeme.com'
+  url: 'ChangeMe'
   key_id: 'ChangeMe'
   key: 'ChangeMe'
   # ssl_verify: true

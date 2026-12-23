@@ -65,11 +65,8 @@ Configure the connector in `docker-compose.yml`:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
       - CONNECTOR_ID=ChangeMe
-      - CONNECTOR_NAME=PAN Cortex XSOAR Intel
-      - CONNECTOR_SCOPE=xsoar
-      - CONNECTOR_LOG_LEVEL=info
       - CONNECTOR_LIVE_STREAM_ID=ChangeMe
-      - XSOAR_URL=https://api-xsoar.example.com
+      - XSOAR_URL=ChangeMe
       - XSOAR_KEY_ID=ChangeMe
       - XSOAR_KEY=ChangeMe
     restart: always

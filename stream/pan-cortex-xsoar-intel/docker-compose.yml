@@ -13,7 +13,7 @@ services:
       # - CONNECTOR_SCOPE=xsoar
       # - CONNECTOR_LOG_LEVEL=error
       # - CONNECTOR_CONSUMER_COUNT=10 # number of consumer/worker used to push data to PAN XSOAR
-      - XSOAR_URL=https://xsoar.changeme.com
+      - XSOAR_URL=ChangeMe
       - XSOAR_KEY_ID=ChangeMe
       - XSOAR_KEY=ChangeMe
       # - XSOAR_SSL_VERIFY=true
