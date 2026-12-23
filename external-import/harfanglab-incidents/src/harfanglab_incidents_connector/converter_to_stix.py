@@ -24,7 +24,7 @@ class ConverterToStix:
 
         self.author = self.create_author()
         self.marking_definition = MARKING_DEFINITIONS_BY_NAME.get(
-            self.config.harfanglab_default_marking,
+            self.config.harfanglab_incidents.default_marking,
             MARKING_DEFINITIONS_BY_NAME["TLP:CLEAR"],
         )
 
@@ -198,7 +198,7 @@ class ConverterToStix:
             external_references=[
                 {
                     "source_name": "HarfangLab - Threats",
-                    "url": f"{self.config.harfanglab_api_base_url}/threat/{threat.id}/summary",
+                    "url": f"{self.config.harfanglab_incidents.url}/threat/{threat.id}/summary",
                     "external_id": threat.id,
                 }
             ],
@@ -243,7 +243,7 @@ class ConverterToStix:
             external_references=[
                 {
                     "source_name": "Harfanglab - Security Events",
-                    "url": f"{self.config.harfanglab_api_base_url}/security-event/{alert.id}/summary",
+                    "url": f"{self.config.harfanglab_incidents.url}/security-event/{alert.id}/summary",
                     "external_id": alert.id,
                 }
             ],
@@ -292,7 +292,7 @@ class ConverterToStix:
             name=indicator_name,
             pattern=indicator_pattern,
             pattern_type=indicator_pattern_type,
-            x_opencti_score=self.config.harfanglab_default_score,
+            x_opencti_score=self.config.harfanglab_incidents.default_score,
             author=self.author,
             created_at=alert_intelligence.created_at,
             updated_at=alert_intelligence.updated_at,
@@ -392,7 +392,7 @@ class ConverterToStix:
             external_references=[
                 {
                     "source_name": "Harfanglab - Security Events",
-                    "url": f"{self.config.harfanglab_api_base_url}/security-event/{alert.id}/summary",
+                    "url": f"{self.config.harfanglab_incidents.url}/security-event/{alert.id}/summary",
                     "external_id": alert.id,
                 }
             ],

@@ -1,14 +1,15 @@
 import sys
 from datetime import datetime
 
+from dateutil import tz
 from dateutil.parser import parse
 from pycti import OpenCTIConnectorHelper
 
 from .client_api import HarfanglabClient
-from .config_variables import ConfigConnector
 from .constants import EPOCH_DATETIME
 from .converter_to_stix import ConverterToStix
 from .models import harfanglab, opencti
+from .settings import ConnectorSettings
 
 
 class HarfanglabIncidentsConnector:
@@ -24,7 +25,7 @@ class HarfanglabIncidentsConnector:
     ---
 
     Attributes
-        - `config (ConfigConnector())`:
+        - `config (ConnectorSettings())`:
             Initialize the connector with necessary configuration environment variables
 
         - `helper (OpenCTIConnectorHelper(config))`:
@@ -51,12 +52,14 @@ class HarfanglabIncidentsConnector:
         """
         Initialize the Connector with necessary configurations
         """
-        self.config = ConfigConnector()
-        self.helper = OpenCTIConnectorHelper(self.config.load)
+        self.config = ConnectorSettings()
+        self.helper = OpenCTIConnectorHelper(config=self.config.to_helper_config())
         self.api = HarfanglabClient(self.helper, self.config)
         self.converter_to_stix = ConverterToStix(self.helper, self.config)
 
-        self.should_import_case_incidents = self.config.harfanglab_import_threats
+        self.should_import_case_incidents = (
+            self.config.harfanglab_incidents.import_threats
+        )
         self.last_import_datetime_key = (
             "last_case_incident_datetime"
             if self.should_import_case_incidents
@@ -110,7 +113,12 @@ class HarfanglabIncidentsConnector:
                 parse(state_last_datetime) if state_last_datetime else None
             )
         if state_last_datetime is None:
-            state_last_datetime = self.config.harfanglab_import_start_datetime
+            start_date = self.config.harfanglab_incidents.import_start_date
+            state_last_datetime = (
+                parse(start_date).replace(tzinfo=tz.UTC)
+                if start_date
+                else EPOCH_DATETIME
+            )
         return state_last_datetime
 
     def _set_state_last_datetime(self, value: datetime):
@@ -352,5 +360,5 @@ class HarfanglabIncidentsConnector:
         """
         self.helper.schedule_iso(
             message_callback=self.process_message,
-            duration_period=self.config.duration_period,
+            duration_period=self.config.connector.duration_period,
         )

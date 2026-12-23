@@ -14,12 +14,13 @@ class HarfanglabClient:
         self.helper = helper
         self.config = config
 
-        self.api_base_url = self.config.harfanglab_api_base_url
-        self.ssl_verify = self.config.harfanglab_ssl_verify
+        self.api_base_url = self.config.harfanglab_incidents.url
+        self.ssl_verify = self.config.harfanglab_incidents.ssl_verify
 
         # Define headers in session and update when needed
         headers = {
-            "Authorization": "Token " + self.config.harfanglab_token,
+            "Authorization": "Token "
+            + self.config.harfanglab_incidents.token.get_secret_value(),
             "Accept": "application/json",
         }
         self.session = requests.Session()
@@ -61,8 +62,8 @@ class HarfanglabClient:
         """
         path = "/api/data/alert/alert/Alert"
         params = {
-            "status": self.config.harfanglab_alert_statuses,
-            "alert_type": self.config.harfanglab_alert_types,
+            "status": self.config.harfanglab_incidents.alert_statuses,
+            "alert_type": self.config.harfanglab_incidents.alert_types,
             "maturity": "stable",
             "ordering": "alert_time",  # alert_time ASC
             "limit": 100,
