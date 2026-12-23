@@ -49,7 +49,8 @@
       "type": "string"
     },
     "CONNECTOR_DURATION_PERIOD": {
-      "description": "The period of time to await between two runs of the connector.",
+      "default": "PT5M",
+      "description": "The period of time to await between two runs of the connector, in ISO-8601 duration format.",
       "format": "duration",
       "type": "string"
     },
@@ -108,7 +109,6 @@
   "required": [
     "OPENCTI_URL",
     "OPENCTI_TOKEN",
-    "CONNECTOR_DURATION_PERIOD",
     "HARFANGLAB_INCIDENTS_URL",
     "HARFANGLAB_INCIDENTS_TOKEN",
     "HARFANGLAB_INCIDENTS_ALERT_STATUSES",
