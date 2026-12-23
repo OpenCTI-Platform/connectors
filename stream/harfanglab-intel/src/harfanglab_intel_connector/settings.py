@@ -19,11 +19,14 @@ class HarfanglabIntelConnectorConfig(BaseStreamConnectorConfig):
         default="b34811b3-8c57-4bfd-84fd-f87740340fb7",
     )
     name: str = Field(
-        description="The name of the connector.",
+        description="The name of the connector, as displayed in OpenCTI.",
         default="HarfangLab Intel",
     )
     scope: ListFromString = Field(
-        description="The scope of the connector.",
+        description=(
+            "The scope of the connector, as a comma-separated list of labels "
+            "(for example `harfanglab`)."
+        ),
         default=["harfanglab"],
     )
 
@@ -31,24 +34,46 @@ class HarfanglabIntelConnectorConfig(BaseStreamConnectorConfig):
 class HarfanglabIntelConfig(BaseConfigModel):
     """Settings specific to the HarfangLab Intel connector."""
 
-    url: str = Field(description="The URL of the HarfangLab instance.")
+    url: str = Field(
+        description=(
+            "The base URL of the HarfangLab instance the rules are pushed to "
+            "(for example `https://harfanglab.example.com`)."
+        ),
+    )
     ssl_verify: bool = Field(
-        description="Whether to verify the SSL certificate of the HarfangLab instance.",
+        description=(
+            "Whether to verify the SSL certificate of the HarfangLab instance. "
+            "Set to `false` only for instances with a self-signed certificate."
+        ),
         default=True,
     )
-    token: SecretStr = Field(description="The HarfangLab API token.")
+    token: SecretStr = Field(
+        description=(
+            "The HarfangLab API token used to authenticate against the instance. "
+            "It must be allowed to read and write threat intelligence sources "
+            "and rules."
+        ),
+    )
     source_list_name: str = Field(
-        description="The name of the HarfangLab source list the rules are stored in.",
+        description=(
+            "The name of the HarfangLab source list the rules are stored in. "
+            "The list is looked up by exact name and created when it does not "
+            "exist (for example `from_OpenCTI`)."
+        ),
     )
     remove_indicator: bool = Field(
         description=(
-            "Permanently delete (true) or only disable (false) the rules "
-            "of the indicators removed from OpenCTI."
+            "How to handle an indicator deleted in OpenCTI. When `true`, its "
+            "rule is permanently deleted from HarfangLab. When `false`, the "
+            "rule is only disabled and stays in HarfangLab."
         ),
         default=False,
     )
     rule_maturity: Literal["stable", "testing"] = Field(
-        description="The status given to the rules created in HarfangLab.",
+        description=(
+            "The status given to the rules created in HarfangLab. "
+            "Accepted values are `stable` and `testing`."
+        ),
     )
 
 

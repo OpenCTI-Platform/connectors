@@ -18,14 +18,14 @@
     },
     "CONNECTOR_NAME": {
       "default": "HarfangLab Intel",
-      "description": "The name of the connector.",
+      "description": "The name of the connector, as displayed in OpenCTI.",
       "type": "string"
     },
     "CONNECTOR_SCOPE": {
       "default": [
         "harfanglab"
       ],
-      "description": "The scope of the connector.",
+      "description": "The scope of the connector, as a comma-separated list of labels (for example `harfanglab`).",
       "items": {
         "type": "string"
       },
@@ -79,31 +79,31 @@
       "type": "string"
     },
     "HARFANGLAB_INTEL_URL": {
-      "description": "The URL of the HarfangLab instance.",
+      "description": "The base URL of the HarfangLab instance the rules are pushed to (for example `https://harfanglab.example.com`).",
       "type": "string"
     },
     "HARFANGLAB_INTEL_SSL_VERIFY": {
       "default": true,
-      "description": "Whether to verify the SSL certificate of the HarfangLab instance.",
+      "description": "Whether to verify the SSL certificate of the HarfangLab instance. Set to `false` only for instances with a self-signed certificate.",
       "type": "boolean"
     },
     "HARFANGLAB_INTEL_TOKEN": {
-      "description": "The HarfangLab API token.",
+      "description": "The HarfangLab API token used to authenticate against the instance. It must be allowed to read and write threat intelligence sources and rules.",
       "format": "password",
       "type": "string",
       "writeOnly": true
     },
     "HARFANGLAB_INTEL_SOURCE_LIST_NAME": {
-      "description": "The name of the HarfangLab source list the rules are stored in.",
+      "description": "The name of the HarfangLab source list the rules are stored in. The list is looked up by exact name and created when it does not exist (for example `from_OpenCTI`).",
       "type": "string"
     },
     "HARFANGLAB_INTEL_REMOVE_INDICATOR": {
       "default": false,
-      "description": "Permanently delete (true) or only disable (false) the rules of the indicators removed from OpenCTI.",
+      "description": "How to handle an indicator deleted in OpenCTI. When `true`, its rule is permanently deleted from HarfangLab. When `false`, the rule is only disabled and stays in HarfangLab.",
       "type": "boolean"
     },
     "HARFANGLAB_INTEL_RULE_MATURITY": {
-      "description": "The status given to the rules created in HarfangLab.",
+      "description": "The status given to the rules created in HarfangLab. Accepted values are `stable` and `testing`.",
       "enum": [
         "stable",
         "testing"
