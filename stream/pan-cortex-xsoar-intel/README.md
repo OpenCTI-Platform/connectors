@@ -46,6 +46,8 @@ There are a number of configuration options, which are set either in `docker-com
 
 Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
+> **Stream start point.** With `CONNECTOR_LIVE_STREAM_RECOVER=true` (default), the connector replays the historical events of the stream on its first run. With `false`, it does not replay by itself, but without `CONNECTOR_LIVE_STREAM_START_TIMESTAMP` it still starts from the beginning of the stream and processes its whole history. To start from a point in time, set `CONNECTOR_LIVE_STREAM_START_TIMESTAMP` to an epoch in milliseconds (13 digits). These settings only apply on the first run, when the connector has no state yet.
+
 ## Deployment
 
 ### Docker Deployment
