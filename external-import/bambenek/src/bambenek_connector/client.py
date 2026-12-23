@@ -15,7 +15,10 @@ class ConnectorClient:
         self.config = config
 
         self.base_url = "https://faf.bambenekconsulting.com/feeds/"
-        self.auth = (self.config.bambenek_username, self.config.bambenek_password)
+        self.auth = (
+            self.config.bambenek.username,
+            self.config.bambenek.password.get_secret_value(),
+        )
         self.session = requests.Session()
         self.collection_url = {
             "c2_dga": "dga/dga-feed.csv",
