@@ -1,3 +1,5 @@
+import runpy
+import sys
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -108,3 +110,44 @@ def test_connector_unwraps_s3_secrets(mock_opencti_connector_helper, monkeypatch
     assert connector.s3_port == 9000
     assert connector.s3_use_ssl is False
     assert connector.s3_bucket_region == "us-east-1"
+
+
+def _run_main_with_isolated_config(monkeypatch, tmp_path):
+    monkeypatch.setattr("time.sleep", MagicMock())
+    # The SDK locates config.yml from `__main__.__file__`, which pytest does not set.
+    # Point it under tmp_path so no local config.yml or .env can be found.
+    monkeypatch.setattr(
+        sys.modules["__main__"],
+        "__file__",
+        str(tmp_path / "src" / "diode_import.py"),
+        raising=False,
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        runpy.run_module("diode_import", run_name="__main__")
+
+    return exc_info.value.code
+
+
+def test_main_prints_only_field_paths_and_exits_1(monkeypatch, capsys, tmp_path):
+    monkeypatch.delenv("OPENCTI_URL", raising=False)
+    monkeypatch.setenv("OPENCTI_TOKEN", "super-secret-token-value")
+    monkeypatch.setenv("DIODE_IMPORT_S3_SECRET_KEY", "super-secret-s3-key-value")
+
+    assert _run_main_with_isolated_config(monkeypatch, tmp_path) == 1
+
+    captured = capsys.readouterr()
+    assert "opencti.url: missing" in captured.err
+    assert "super-secret" not in captured.out + captured.err
+
+
+def test_main_prints_traceback_on_other_startup_failure(monkeypatch, capsys, tmp_path):
+    monkeypatch.setenv("OPENCTI_URL", "http://localhost:8080")
+    monkeypatch.setenv("OPENCTI_TOKEN", "test-token")
+    monkeypatch.setattr(
+        "pycti.OpenCTIConnectorHelper", MagicMock(side_effect=OSError("boom"))
+    )
+
+    assert _run_main_with_isolated_config(monkeypatch, tmp_path) == 1
+
+    assert "Traceback" in capsys.readouterr().err
