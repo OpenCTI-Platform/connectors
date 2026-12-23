@@ -132,8 +132,9 @@ flowchart LR
 1. **URL Caching**: Uses LRU cache to prevent fetching the same URL repeatedly
 2. **Browser Rendering**: Uses headless browser to render JavaScript-heavy pages.
    [DuckDuckGo autoconsent](https://github.com/duckduckgo/autoconsent) answers
-   the cookie and consent popups it recognizes (opt-out when it can) and never
-   clicks anything else in the page
+   the cookie and consent popups it recognizes: it refuses consent when the
+   popup offers it. Popups with no way to refuse (accept-only walls) stay
+   visible, and it never clicks anything else in the page
 3. **PDF Generation**: Converts web pages to PDF using wkhtmltopdf
 4. **Markdown Conversion**: Extracts text content and formats as Markdown
 5. **File Timestamping**: Optional timestamping to prevent file overwrites

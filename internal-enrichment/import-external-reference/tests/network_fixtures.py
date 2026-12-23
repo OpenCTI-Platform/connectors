@@ -13,6 +13,7 @@ import pytest
 
 _FAKE_DNS = {
     "allowed.test": "93.184.215.14",
+    "www.allowed.test": "93.184.215.14",
     "other-allowed.test": "93.184.215.15",
     "restricted.test": "10.0.0.5",
     "proxy.test": "93.184.215.99",
