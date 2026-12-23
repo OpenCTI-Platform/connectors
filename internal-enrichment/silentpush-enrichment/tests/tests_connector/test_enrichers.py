@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 import pytest
 from connector.use_cases import (
     DomainEnricher,
@@ -97,7 +99,14 @@ def test_domain_enricher_builds_full_bundle(helper, client):
     ]
     asn = of_type(objects, AutonomousSystem)[0]
     assert (asn.number, asn.name) == (64500, "EXAMPLE-AS")
-    assert len(relationships(objects, "A Record")) == 2
+    assert len(relationships(objects, "Domain infrastructure variance")) == 2
+    seen_first = datetime(2026, 4, 10, 8, 10, 54, tzinfo=timezone.utc)
+    seen_last = datetime(2026, 10, 28, 16, 1, 28, tzinfo=timezone.utc)
+    # The second IP was seen only once: stop_time is dropped, start_time is kept
+    assert [
+        (rel.start_time, rel.stop_time)
+        for rel in relationships(objects, "Domain infrastructure variance")
+    ] == [(seen_first, seen_last), (seen_first, None)]
 
     # webscan: valid certificate kept, invalid one skipped with a warning
     certificate = of_type(objects, X509Certificate)[0]

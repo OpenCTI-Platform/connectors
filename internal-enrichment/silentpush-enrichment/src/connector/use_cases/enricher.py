@@ -129,7 +129,7 @@ class Enricher:
             target=target,
             description=description,
             start_time=start_time,
-            stop_time=stop_time
+            stop_time=stop_time,
         )
         return relationship
 
@@ -139,8 +139,8 @@ class Enricher:
         relationship_type: str,
         description: str,
         source: BaseObservableEntity | None = None,
-        start_time: datetime | None = None,
-        stop_time: datetime | None = None,
+        start_time: str | None = None,
+        stop_time: str | None = None,
     ) -> None:
         """
         Add target object and relationship to the octi bundle
@@ -148,15 +148,22 @@ class Enricher:
         :param relationship_type: Relationship type in string
         :param description: Description of the relationship
         :param source: Source OpenCTI object
+        :param start_time: Silent Push timestamp of the first sighting
+        :param stop_time: Silent Push timestamp of the last sighting
         """
+        start = self.parse_sp_datetime(start_time)
+        stop = self.parse_sp_datetime(stop_time)
+        # STIX requires stop_time to be strictly later than start_time
+        if start and stop and stop <= start:
+            stop = None
         self.octi_observables.append(target)
         relationship = self.create_relationship(
             relationship_type=relationship_type,
             target=target,
             description=description,
             source=source,
-            start_time=self.parse_sp_datetime(start_time),
-            stop_time=self.parse_sp_datetime(stop_time)
+            start_time=start,
+            stop_time=stop,
         )
         self.octi_observables.append(relationship)
 

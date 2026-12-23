@@ -6,11 +6,15 @@
         {
           "ip": "192.0.2.20",
           "asn": 64500,
-          "asnname": "EXAMPLE-AS"
+          "asname": "EXAMPLE-AS",
+          "first_seen": "2026-04-10 08:10:54",
+          "last_seen": "2026-10-28 16:01:28"
         },
         {
           "ip": "192.0.2.21",
-          "asn": null
+          "asn": null,
+          "first_seen": "2026-04-10 08:10:54",
+          "last_seen": "2026-04-10 08:10:54"
         },
         {
           "ip": null

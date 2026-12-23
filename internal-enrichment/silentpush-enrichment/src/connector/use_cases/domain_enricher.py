@@ -101,7 +101,7 @@ class DomainEnricher(Enricher):
                     RelationshipType.RESOLVES_TO,
                     description="Domain infrastructure variance",
                     start_time=asn_timeline.get("first_seen"),
-                    stop_time=asn_timeline.get("last_seen")
+                    stop_time=asn_timeline.get("last_seen"),
                 )
                 asn_number = asn_timeline.get("asn")
                 if not asn_number:
