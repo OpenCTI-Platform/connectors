@@ -3,11 +3,21 @@ import threading
 
 import pycti
 import pytz
+import requests
 import stix2
 from pycti import StixCoreRelationship
 
-from .constants import SUPPORTED_PLAYBOOK_ALERT_CATEGORIES, TLP_MAP
+from .constants import (
+    PLAYBOOK_ALERT_PRIORITIES,
+    SUPPORTED_PLAYBOOK_ALERT_CATEGORIES,
+    TLP_MAP,
+)
+from .rf_client import is_permanent_error
 from .utils import make_markdown_table
+
+
+class OpenCTILookupError(Exception):
+    """The OpenCTI lookup of an existing Incident failed (temporary)."""
 
 
 class RecordedFuturePlaybookAlertConnector(threading.Thread):
@@ -86,36 +96,40 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
             "Recorded Future Playbook Alerts",
         )
         current_state = self.helper.get_state()
+        failed_searches = 0
+        failed_alerts = 0
         for playbook_type in self.playbook_categories:
             self.api_recorded_future.playbook_alerts_summaries = []
-            if (
-                current_state is not None
-                and str("last_playbook_alerts_run_" + playbook_type) in current_state
-            ):
-                current_state_datetime = datetime.datetime.strptime(
-                    current_state[str("last_playbook_alerts_run_" + playbook_type)],
-                    "%Y-%m-%dT%H:%M:%S",
-                )
-                self.api_recorded_future.get_playbook_id(
-                    category=playbook_type,
-                    trigger_from=current_state_datetime.strftime("%Y-%m-%dT%H:%M:%S"),
-                    trigger_to=timestamp.strftime("%Y-%m-%dT%H:%M:%S"),
-                    priority_threshold=self.playbook_alert_priority_threshold[
-                        playbook_type
-                    ],
-                )
+            state_key = f"last_playbook_alerts_run_{playbook_type}"
+            if current_state is not None and state_key in current_state:
+                trigger_from = current_state[state_key]
             else:
+                # Persist the initial bound: a retry after a temporary failure must
+                # search the same window instead of a later one
+                initial_from = timestamp - datetime.timedelta(days=1)
+                self.update_state(playbook_type, initial_from)
+                trigger_from = initial_from.strftime("%Y-%m-%dT%H:%M:%S")
+            try:
                 self.api_recorded_future.get_playbook_id(
                     category=playbook_type,
-                    trigger_from=(
-                        datetime.datetime.today() - datetime.timedelta(days=1)
-                    ).strftime("%Y-%m-%dT%H:%M:%S"),
+                    trigger_from=trigger_from,
                     trigger_to=timestamp.strftime("%Y-%m-%dT%H:%M:%S"),
                     priority_threshold=self.playbook_alert_priority_threshold[
                         playbook_type
                     ],
                 )
+            except Exception as err:
+                # Keep the old checkpoint so the next run searches the same window
+                self.helper.connector_logger.error(
+                    "[PLAYBOOK ALERTS] Search failed, it will be retried",
+                    meta={"category": playbook_type, "error": str(err)},
+                )
+                failed_searches += 1
+                continue
 
+            # A category with an alert failed on a temporary error keeps its
+            # checkpoint, so the alert is retried
+            category_failed = False
             for plb_alert in self.api_recorded_future.playbook_alerts_summaries:
                 try:
                     self.helper.connector_logger.info(
@@ -124,6 +138,8 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
                     playbook_alert = (
                         self.api_recorded_future.get_complete_playbook_alert(plb_alert)
                     )
+                    if playbook_alert is None:
+                        raise ValueError("Playbook alert could not be retrieved")
                     if playbook_alert["data"]["panel_status"]["status"] != "Dismissed":
                         if plb_alert.category == "identity_novel_exposures":
                             self.create_incident_from_playbook_alert_identity_novel_exposures(
@@ -147,11 +163,44 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
                             + playbook_alert["data"]["playbook_alert_id"]
                         )
                 except Exception as err:
-                    self.helper.connector_logger.error(err)
-                self.update_state(plb_alert.category)
+                    alert_meta = {
+                        "alert_id": plb_alert.playbook_alert_id,
+                        "category": plb_alert.category,
+                    }
+                    if isinstance(err, OpenCTILookupError) or (
+                        isinstance(err, requests.exceptions.RequestException)
+                        and not is_permanent_error(err)
+                    ):
+                        self.helper.connector_logger.error(
+                            "[PLAYBOOK ALERTS] Alert failed, it will be retried",
+                            meta=alert_meta,
+                        )
+                        failed_alerts += 1
+                        category_failed = True
+                    else:
+                        # It would fail again: skip it, so it does not hold the checkpoint
+                        self.helper.connector_logger.warning(
+                            "[PLAYBOOK ALERTS] Alert skipped, it cannot be imported",
+                            meta={**alert_meta, "error": repr(err)},
+                        )
 
-        for playbook_type in self.playbook_categories:
-            self.update_state(playbook_type)
+            if not category_failed:
+                # Same instant as the search window end: alerts triggered during
+                # the run are fetched by the next one
+                self.update_state(playbook_type, timestamp)
+
+        failures = []
+        if failed_searches:
+            failures.append(f"{failed_searches} playbook alert search(es)")
+        if failed_alerts:
+            failures.append(f"{failed_alerts} playbook alert(s)")
+        if failures:
+            self.helper.api.work.to_processed(
+                self.work_id,
+                f"{' and '.join(failures)} failed, see the connector logs",
+                in_error=True,
+            )
+            return
 
         message = (
             f"{self.helper.connect_name} connector successfully run for Playbook Alerts"
@@ -162,32 +211,24 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
         if self.debug_var:
             self.helper.connector_logger.error(text)
 
-    def update_state(self, playbook_type):
-        timestamp_checkpoint = datetime.datetime.now(pytz.timezone("UTC"))
+    def _is_new_below_threshold(self, playbook_alert, incident_id, category):
+        """An updated alert below the threshold only updates an existing Incident."""
+        priority = playbook_alert["data"]["panel_status"]["priority"]
+        threshold = self.playbook_alert_priority_threshold[category]
+        if priority in PLAYBOOK_ALERT_PRIORITIES[threshold]:
+            return False
+        try:
+            existing = self.helper.api.incident.read(id=incident_id)
+        except Exception as err:
+            raise OpenCTILookupError(str(err)) from err
+        return existing is None
+
+    def update_state(self, playbook_type, timestamp):
         current_state = self.helper.get_state() or {}
-        if (
-            current_state is not None
-            and str("last_playbook_alerts_run_" + playbook_type) in current_state
-        ):
-            last_playbook_alerts_run = timestamp_checkpoint.strftime(
-                "%Y-%m-%dT%H:%M:%S"
-            )
-
-            current_state.update(
-                {"last_playbook_alerts_run_" + playbook_type: last_playbook_alerts_run}
-            )
-            self.helper.set_state(current_state)
-        else:
-            last_playbook_alerts_run = timestamp_checkpoint.strftime(
-                "%Y-%m-%dT%H:%M:%S"
-            )
-
-            current_state = self.helper.get_state() or {}
-            current_state.update(
-                {"last_playbook_alerts_run_" + playbook_type: last_playbook_alerts_run}
-            )
-
-            self.helper.set_state(current_state)
+        current_state[f"last_playbook_alerts_run_{playbook_type}"] = timestamp.strftime(
+            "%Y-%m-%dT%H:%M:%S"
+        )
+        self.helper.set_state(current_state)
 
     def create_incident_from_playbook_alert_cyber_vulnerability(self, playbook_alert):
         """
@@ -330,6 +371,10 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
             external_references=[stix_external_ref],
             created_by_ref=self.author["id"],
         )
+        if self._is_new_below_threshold(
+            playbook_alert, stix_incident["id"], "cyber_vulnerability"
+        ):
+            return
         bundle_objects.append(stix_incident)
 
         stix_vulnerability = stix2.Vulnerability(
@@ -399,6 +444,10 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
             external_references=[stix_external_ref],
             created_by_ref=self.author["id"],
         )
+        if self._is_new_below_threshold(
+            playbook_alert, stix_incident["id"], "code_repo_leakage"
+        ):
+            return
         bundle_objects.append(stix_incident)
 
         summary_content = ""
@@ -534,6 +583,10 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
             labels=["Identity Novel Exposures"],
             created_by_ref=self.author["id"],
         )
+        if self._is_new_below_threshold(
+            playbook_alert, stix_incident["id"], "identity_novel_exposures"
+        ):
+            return
         bundle_objects.append(stix_incident)
         summary_content = ""
         summary_content = (
@@ -750,6 +803,10 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
             labels=["Domain Abuse"],
             created_by_ref=self.author["id"],
         )
+        if self._is_new_below_threshold(
+            playbook_alert, stix_incident["id"], "domain_abuse"
+        ):
+            return
         bundle_objects.append(stix_incident)
         stix_url = stix2.DomainName(
             value=playbook_alert["data"]["panel_status"]["entity_name"],

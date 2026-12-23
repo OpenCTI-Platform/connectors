@@ -272,7 +272,7 @@ class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             )
             facts.append(("Abuse contact", contact))
         if data.location is not None:
-            place = ", ".join(
+            location = ", ".join(
                 part
                 for part in (
                     data.location.city,
@@ -281,7 +281,12 @@ class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
                 )
                 if part
             )
-            facts.append(("Location", place))
+            facts.append(("Location", location))
+        if data.place is not None and data.place.name:
+            kind = (data.place.category or "").replace("_", " ")
+            facts.append(
+                ("Place", f"{data.place.name} ({kind})" if kind else data.place.name)
+            )
         facts.append(("Hostname", data.hostname))
         facts_lines = [f"- **{title}**: {value}" for title, value in facts if value]
         if facts_lines:

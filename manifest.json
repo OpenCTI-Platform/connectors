@@ -360,6 +360,162 @@
       }
     },
     {
+      "title": "HC IntelLab",
+      "slug": "hc-intellab",
+      "description": "Imports a team's threat intelligence from HC IntelLab into OpenCTI: adversaries, malware, tools, infrastructure and identities, with their observables (IPs, domains, URLs, emails, file hashes), analyst notes with their sources, and the MITRE ATT&CK groups, software and techniques they are linked to. Data comes from an HC IntelLab Data API in STIX 2.1. ATT&CK objects keep MITRE's identifiers, so they merge with the data of the MITRE ATT&CK connector. Later runs import only what changed, and deletions in HC IntelLab can be ignored, revoked or deleted in OpenCTI.",
+      "short_description": "Import your team's HC IntelLab threat actors, observables, notes and ATT&CK links into OpenCTI.",
+      "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMgAAADICAYAAACtWK6eAAAvwUlEQVR4nO3dd5gcxZk/8O9bVd0TNiqtIiATBKyQhJCQQMa/WYExPhuDsT2LMcEctpENxonjHAi9bThnG4czGDmbvA2cg2zgzFkaJ0BIJKElIwwIgbI2TOquen9/9MyyklYJpA1Qn4fR8zDTPVsz029XersasCzLsizLsizLsizLsizLsizLsizLsizLsizLsizLsizLsizLsizLsizLsizLsizLsizLsizLsizLsizLsizLsizLsizLsizLsizLsizLsizLsizLsizLsizLsizLsizLsizLsizLsizLsizLst5CaLAL0Fc2m5UA0NzczB0dUwkIEASB3sVulMlkZEtLiwGAjo4OCoLAAOB9Xd7d54lMBqL6f01NHRw0NzN8nzGw5SR4HgFtyE4NaO3KMQQATVNbGACas6+VpSOIj421K5dUtlnHwcosA20YhHJbAO8gWHf0PADPEzt8DTt7bQDttIyA53micmLY++Vlpmy2XWa8xcpj3qvv7zGLjLdYZbPtcqe/0TA3VD4YAeBpbz/936Sbfg8bfYCQYlW5WPjjyn/e+r/xD0DbnLHi5/Y/7KTxjWPHnCuEnMHMzGyWr3/1yV++/MQDG/rfb+BNmfu+6clkY0YpWVsul7oMm1dNVH52y8aNL6x5Kre+ul02m5VB0MyAb173H/M8kUGLaEGL8X3a9n3UtI9/Y5yqbRwHShzg1DfuJ6TTwLpUA0P1INQZkCGwALiTGF3kJrpNudQZ5re8AF1+Iere/MqKn31pDQC99Z9lsQRLRA5LDPw3UP4hZvADxPMEfJ9nZM75bzdZcwEJAWYDIgE2GuVy4WuPLP71pZXtTLyLJ3zfN9OPO2uuSqZuU05iEtiAAZAQiMrFZ8Lu/AdW3HfTir77DaC4KeP7mDH/nG9L6X5WOq6kytdttAZzFBrD6w1HDxkT/bFY3Py7p+/742qgGih70ExkpmwQiOD00zX4tV3e9uHPjB056agZlEzPUk5qDgQmC+FMhhS1QjpKOsneP8Hx+/T5BJXSUvyiDkswOopgdDdH+jmGWaXLxQd0oeuBzhceWvFM8KN125UnmzWgwT9BvRGDGiCVA0FPz5x9Ubp2xA/L5UIEZur9VUBQjiuL+c5zHs1df32fAweHzjuvNp3Ew46bOlBHpZBBovKBtHQTbljo7lhX6Jn90r3txYH+kaqf68jMOVclahsujcpFZrAGg0DExCxAJIgEhIxbKFFY2mh06aauLZt/8OxDf3gGRABfIXZVm3gei741xeEf/8bU2rEHnCQTte8USh0lVHKscBMAANZR/DAaAAzHZ5U+x0Dfw6FvsIAp/n4FCQGSDkgogABTLkCH4Ro20QM6331PfvOae1Ze+/nHe7+L9nYZrFzJw7VWGeQahAmZFjlTHvig4yanRlHERJCvvQwtpBImLP9j+V9+/g6AKZNpkblcLjriuDPPStfWXx/pMCKQ2updwZFSrsp3bTrtsb/f/NvqATtAH0oAMAfNPnW/hsbRHSRkGmwIoG2/6+pJ2wCAECSldBBFpU1hufjtR3M3fBOAiftS/R9c1eA4OPvlMSOmzPywTCSzQiXmqHRdAswwURmsI8PMDBBATPHZp7du2FMMcOUfYsTRJUg5JBwXBEI531UyUfE+Xexu73rlpd8++YsvvgzEfZa4f79ds29IG8yOLAHE9c+uq2fmUcwsaNvOHrFgMDHxuPHjx6cB4u7uQwkAEqmaqSCxw5qBSLB0UocAwNq1zQN2IshmswQAjY3jpinl1rJh7ic4gPgAJSJIIkhm5jAqRURyRDLd+LWZJ/z7PYcc896JgG9QGd3biucJ3ydz1H9cf9rY2cc/lB4z6Ydu3ah3CCkTUaFbR8W85ihkAIKIJBFkXAsQ4fWfGCkuMom43CRBRByFHBXyOix0aylVIlE3OpMeM/nHIw+atmJu2/9cd9TFv5rlExnfJ+N5LHY1cDGUDHpBSUgm2vlZxTC7Uo5IbrWflBF2/kOTYAxUrdEv3rOGHRFIMWuOomLkJmrn19dN/L9D5546GUGgvb4HlccCvm9mff6nc5JjxrULlZwYFXvCqJjXzIarAQHqNzD3PiKqBgyz5qiY11Exr6WbGpkcMe785JhJ98+76s5g1lfa5/g+Gfi+yXiL1XAY/Rr0AAGArdvB/RNCbn248a6/XB6EH6DaRypsWv2YDss9FHeN9qBZQUQgFZYLkVTOobV1Y+6ZNue0Sb7vm+qZ16ts6TSM+YpK1ipdzocAnLh5OkBBsUP0Wq0YhRwWuiICpFPX8KFU46j7jr3qT7ceefHPm3P+/AggjoeJh66hESBvLux5nuhYvuiFSJf/23ETEgAxs2ZG7wO7GKEiIhWFpUg6yYNkbeP/TJp0TCp+JW5ajZ91cpqU22zCEhOJPTjImAE2cXn6lokN8Nqjb1l7t41f2/16keJgBxhhvluzMeTWjmhNj97//mOuXPTV5uwFtUHQqrPtLDHo/eH+2QDZB3zfZ8/zxKO56y8v9Gy6FiQiqVwplSOV40rluJJIUBwoOz7giEjpsBgmkrWzRx508GXwfZPNTiUAiGpTAnH1RDutTZm5epCDmUkoEk5SqFStdFJ1UiXTUiZTUiVSQsiEENIVQrpCJpLx88m0dFK10knVSumkBAlJ8XuyZkCDdy9giEgCQFjo0iSoNlE36vLGmafcO/fy9hODVopPGEOwb6J2vYn1OrAfp2OYR5Zcf8Hhx37wp65KztGMGiEwSTrOYQQ5WzrJMWwiGKMNVdpi2yFSOippx019oXnOKTcGQWtHxluscv787oOPP/tpka4/MApLeuuRPGZmMiAmIZWQypUQArrYA6PDTabY8yyIXtLl4ioTlV8kFpvJmJ4o7OlkI4iEYZmobYCkNBvTKBxnf+mkJoOxn5DyYFJOg5NISzYGJirDmMiAiYlY7KqJR0QSbDgsdmmZSB1BUt19jP/b7933i89eBt8vZttZVgJmSLABsm+R53nk+/5DAB7q+8LB0949KT1qTKuS7sXScSfoKNJbDXH3eQ9jGI6TSDrphi8C+Gj3mqcIAMpb1n9P1TS8WyhHmSiK4oOTQUJKlUhINhqmXH4lLG56QIfFv5Y6Ny/Lb3r16ad/c9ka7FG/qJeYevqVE5P7jz9YJhqPEYlkRig1U7rpJhICplyCMUZX5hh3UhsQEaB0WDIEIrd+zMXHfuLa4zrXrfr3oJUer5wAotdRvr3OBsi+xb7vcyaTUatT0yUANKwrmZNPHq99338JwPf2n3XSzSMbJvzETaROicJyvzUJEYTWZZbS/cCU6e9rW75wwapMxlO575335zmX3foxp3bUt1SyZlTcrRGICp1bwnzpLl0u3FbsfvWvj373grXbvme2neVzm5aLwsvPEQDsP7KWnnnmtdfdkd08BmMMECczNmfBPpFZeevlLwJ4EcBiAF9vvuC/x9WMHn+C4ybfD5InqlRtA5sIOgw1EROwg5oRQGXyEVGpJ3Jq6uc2qClLjrz4Vxfm/Pm3VWqSQU86tQGyj1UmKSMg13tGXL6MCR0dMrO2mXI5f80LwAeOnH9u4CTSp+mo3yAhY1grJ1mbrK97H4AfAkuqE4W/mHrud/5cd9Bh79LF7vEyWbsmv/nlvzz63fNXVXf2mMWihctl4eXnKDVhEx844nxTacb0NmU6dvQBPE+gdX61tiF4HmU7ptLa5jFUyfd6BcCNAG6c8dlrJycax31EJdNnq0T6MGaGDosR8c6HnAmkomJeC+U01Y1/W3D0FcGXglb6pscs/HhOc9CCxAbIPsUUBKQPPvK4McmaSccJErX5cvfyZ4g6AOgcQPFM+Vd194uvnFt3wMTpUjkHso4M+uuTEFg4ifkAfphraTG5ysSb79OLAH7ed1OPWSxasFBi1iz4QIQFs8Pqa8uxAKPmnVc3dvbcEVL3jKZEw4Rkqm5stYHHIKE7Nz374PfPz8H3dZ98Nobvc1B5nxzQm3fVvDLLvk/PA/ja+PO97+8/6ahW4aQ+66Zqj9RhCSYKdbWj3h8ikhyVmYXk9MiJ35jr/c9+PtGn41bj4CWd2gDZR7zKTPe0d5z5OTdZ8yUhxFiQgKNryjNPOO/3PZvXfuqp5YvWAz4yGU/lcn7njAkf+ZbjuNdFILPt6ZbAxEYTCZqCgw9OwPdLAMj3yVQzeJumtvDalUuoe81T1BEEZvnCBXFQLACaz//+/unRY44mmXi7VImpRDSFlGoCIS2dFEhWD4X4ODR1Y3Ds1+++t2vVivMe8//jCTDTjnLagpUrGVjZm0mc8+fn1wC/Gn/yye37z/74J1Sy5hKnpn5ilO9ijt9oBwMSgmAMwmJPlBo14cI5/u/S3bd++ZPZLCK/jTEYiY82QPaFbFb6vq9nZM75dLKm/mqtQxgdGY6ToZxEqu5DYJ5w8MHvPv7MM+eGvg8DgDb1bPjDKCf5DSmdEcwmztasIqLKiOqkiamJY1bjmZdQzer0fZODb7Lt7TLnnx4BjOULgblfvHky1dSdJpR6L4HmyFRNHQkZJ4DpME5cjHO2DIflrQ8+AhI1I47F/s13Tr/4mrmPCrF26yBhyrYHIiDaek7HaxHZbLtc2zyGcv78/JpFi35w2PlXtTfsd+QVTjL9SSEU6XJxx7UJxR34sKczTI+a8O+U/a+k79NHvDYWfuUP76VfabcMuXHnNwFCEOgpszKjhVKe1qFhbXScvRs3YsrFfNlJ1sxLjW34oO/7pnK1Ib+w/O5XmM0TJAT6m19gNhBCug2ppvr4mcqcuucJECFobdUA42j/DyfNu+qu21Xj6McSDaO+p1J1J5By6qJSQYf5Lh0WurUJy4aN5srfEdXZ794HIMs9m8uJxtGTE4mRF4IZmbYlsvczgjhobdWHXfijUYd//BtTp3/6h29DJqNy/vwoCFp1C1pMxvNUxlusnlh42Zr7Lz/5U4WNr7zLlArPOuk6ucs5FIJT7t4UJUeOO2Pu5bdf5xMZz+M3kkf2utgaZC/LZrMiCAJdN/Kgo4RwR2uttx2+JRAEmI1KpN8L4Kbq03Fjm0q7+hvMfVpg8VndAMBc7/YPy0TtRdJNzhPKgS4VEOa7dPwnWVSSC7cqyi4oE5ZZJmveAQC5thaNNiYIwQecc0Vy/IFHfUMkas5iHdWSVOG8CVOex4lfWhR1rbvF9+kRAMbz2kTTazXKnw87+2tzGw+ZdrVbN+JsXS4y2JgdjXQRSIWF7ig5avz5R1/a/pjv04+y2XYZBK0DNk/ypg4QGsTRD0JaxsdtP78lV+cJqAaIr1Hv8+LunyEzECCKZl58wwHJEaN+qtK1JwKAKReMDktMFGfyVkv0Oj5E5bIc0XuceG1ttOioTyg5eUZ7ctSE90U9nWClAFBCuKkjhHKOIKUunve1/10UFoo/9n36PyC+LiTb3i6D1tYNAM6Z/eWblycax3ybpOOYqGyIxA6ChIWJykalar/UnPVuDILWjX1Kts8N2yYWm6hy5O3sh4+cASlM/39715vQHub7bqsF5tBTLqlLNDT8NtEw6kRTLoa6XDAAVQLjDSYuMrRQDplS/mEAePcP73R93zc4/tj3JxvHvi/s2hTGzTTDYM0mKpuw2B0BcFSq5rREbc09x1y56LbmBT9oDlpbdfPKLCPbLrPtLJd9/YwflDa8cqoJw83SSQpms4OJSxImLAmhnPHOAZMPB4Bstn3AjtthGyBhKb8hzq/bcYRoNvUDWaYB5/umrvnIDyXqRx1Z7t4cZ/TuZGJuO3EfwGyVkNj7MJFyk065e3PedK37MUBYl2wyAKBqGk8mImYCxfMb1QdENeWlknpv3NqRH2x8W/O9c6+47WLfJ4OgVTevbOOMt1gt+9ZZd3a/+uK7dVhcLd3UzoKEQUSCnQHP/B22AWKG+bXOe4twkhmm+GLeXW68beKickgoV6hkSqpKQqKqPJxUnYrKxTWF7vUfXvaDC570PCOWnT8rAgAp3VHxyWknk39xv0tExW5NJOoTIyd855grfx9M+8jXR/i+b5o61nHGW6we/cHH7t/04sqTolLhxbgm4W3bpIakYhOFG0uFl58CgKA9O2BXJb6p+yBvBSTJoV10W+Jrz4mFVFI6CQkCdDEPE4UvgrlTF7ufhlSrIVAGE6lETdkUe/617rF7g2eCr6+rXr3YMZUlAB2W8iuduhHvBQzv6hxLRBJGc1Ts1on6pg+JI5zDmi/47mnBNa3PoLIkUc6fv3L6RdecWjvh4HtkIj1Sl3qiyqoRDCZyUnUy7Nz4k45r/vOVbHu7rAwtDwgbIMNcVCjehxH4CDHztl0OZmgikHJTAkIg6uncEpWLf+OoeA9RYtnLSxd1vPDHazdjJx3evotCBCvbGABK61df76QbPi+U67AOQwBqp1cvVuc28lsiJ9VwxMj9p93dfMF3T+q4pvWZnOeJSt7VQ7P+45enuKMm/tpJ1R9UfTcdllHcuOZX9OQ/roLniaC1dUCvabcBMpx5nuh57vmb3LqGSxJ1o/YL850hV1frYUiVqpEchQjzXf/Q5cL1pVefX/TIdRev3v5tWHRMfa2JVl1NMdfWov2+l0P7vokzBD732JxL2y9yG8b82KlpcHS5AB2VDRjYYdo+ACKhwmJX5KRqD2zc74g/Hnb+91qe8C9eE3gQlUD8x6GnnDezcU72g0KHU6ASeVPu/Pv9fnbJ3vza9oQNkGEsA4jc9V/ZcNRXbmkl6f7GSdUdUlkKAqZURNS96S/lfNd3ln3tjDur+3jMoiMAIQgQBFkDEO9wpRG/n6d838BjsdSn62Z8/qcPpUdP/ARA73LS9fsDjKhU0JVljfqtUYiECgvdkZNumNI44eBfY9Yn3uuhTVdTZp70/S78/he/2mqneK4HGITMXhsgw1jOhwEzPUh035hM9qjJmQ+fiig8EtLpIXBu6ZUfWgwAYKZM2xK5XY3wer2WJLkUwNJDTzmvrn76ie+TqYYL3XTDPBOVd5qcSCRUmO/Ubv2IE2cdf9x7fZ9+W5kj0QBTxuudsUdTxzoeyD7HtmyADHdEDM8T63y/e10uuBFx6nmMmbKtcb5UDoj6qxFer/iMzyKDJSLnz+/C739xE4BbZn/l5o8n6kb7KlkzLir27DSDF0KyWzfyXQB+W11IGyDO+bsziTQwbIC8Gfi+qZ55qxm91TNv0O9U/t76u2RygOlNXMxmzTKihdM//cM/14w7+HqntuHtUbFnu4X9qggAJKWB11aYH2psgLxpDOaZlzhojQOxMmy7atKkSSdOWnDdzW79yFOjfGdEfdJVYvFyj2FP18PAawMDQ82wnSi0hqacPz9Ctl2+tHp14b5f/+j08pZ1dzs1DYphoteWETKRSqRV2LPlle71L98KMOXaWobMQg192QCx9r6gVeOKKwSevbv08hP/PKO0ZcPdKlGjVDIt41n7OqXD8upy5+Yznlj4hTWehx1ejDXYbBPL2jd834CZXiDa9AK+8Z7ZX77h/U7d6PeQUCld6L6/Z9O6Wx/74Sderc7SD3Zxd8QGiLXvEHHlJkZm2dfPugPAHVu9Pjj3btkjNkD2EdrJyvN9thqSzYq9ixgAZdvbBZDtfTbIwmBvzMnsYzZA9hmjdtHFY3C8wUDenmGQcDwJOPzYTvo+ku/Z+GKkw6i/jAsCGxCRMdHj/exqDSE2QPayIAg0PE+s/Ef7IyaK7lRuQoK53LuqO3NIUjk6LBXKhe5fAEAu97qWAbUGgA2QfcEHwEzdPZsvCIs9y5WbdJUTr+wunYTDrHvCYvfZj99/x9M7u8WaNfhsgOwTvgERnln6Py/966Un5hd7Nn+hVOz5XanYc1e51PPtno0vH/Po326+Pb5rlA2Oocx20vcdBkAbnvxn14Yn/3k1gKu3erVyK+tBKZm1297UAcIMkclkFPC8ymQyg1KG7u5DacuYhHDrRvYO6XagQ8P3h+WozlvNmztAiPO5XG6rldUHXm4Hz9vm1XDw5gwQJjLGQAk1Z3rL2aeD4TLrQT9jC1LC6NKaFX+/dXEcHDZIhro3ZYAQQRodwnGTJxPJkwe7PH0Zk8JRJ358WdjVuWDFff6DNkiGtjdlgFQZo3nHi5ENDiLAcZKzqY7umj4nO/fRpf7zlXuEDKlyWrHhO8y7G/dJ73vP7qHyACDDcrGsnNQYqk1fAoArq7tbQ9Cw+2Fqa59kADBheQ0bA9rVqmlDk2ITMTEdDUDkcm0avN09c6whYNgFSJUA5Qe7DG9E5e44CvEq72+BrN7hadgFSFNTEwOATsrnjdEM7E5a+dBCgCYhiIEnAESZjKewW+nx1kAbdgESBIHxPE88vviWDh1FtygnIRkcMdDnmuch/ABHJKWjw7I2YfH7wLb3B7GGkmE5iuX7bQy0ISy2fpoE1SgncYog8YZvhzEQOL4/4GYdFS989O+33A/PE4Hv6wG+s5i1m4ZlgFSvUuu4DxsBnNp8XPbdiUTdO6VKJGA00P/NigafMShHhaeizk2/61i+6IXhcMnpW90wDRAAvf1ccMffg7sA3DXI5dkzNjiGheEcIEAlSJqzWWfM2rQAJmN1aiNPLIwc9LSSHVuCXK7F2OAYHoZ7gMQ1SBCU+z75TJ/XBr5I28tms3Lt2mZqaurgtWtbCPCHRLmsXRvOAVINADUjc9bJKpGaZ4xBVC4sXvHXm+5CnybYIJcxvgx3W7aJNSwM1wARAMwhx7x3Ym167C3KTR4nhACYoZR7yZHHf+z/UO484+G/B+uq2w5CGXuDc3rLuScRmXnG6EYp1aMb1z17xwu+v8kmKg59Q3S4Z6cIAM+aNcupSY25wU2mjzO6HIZhMQqjUqR1GCVTNSdApW+It/Wq+wxsGT2PJh1zTGrm8efdlEim7kok665IpRs+4ybqfjZ67OHLZmY+PBuI79g0wGWz9sCw+3EymYwAwEX3oOMdN9kShqUIIIdAqvKQYamgVSL1riOOy/4/wDfIZgf0c3qeR/B9Mzox5dtusuYMrcMoCks6CkOto2KoHPdAUjW/m37saU3xnM7w+x3eKobdD9PdfSgBgFtbP28HqxcSE7OUipVTczQAZAZ0Ybb4WvNDZn/gQKHcc6OwpAkkiaiSzUuODkuhSqQnsFNzLkCcydhaZKgatj+MFErG98HbYR+cwAOfBJjNdhAA1I8ae7h0nBpmjsvSB4ME2LCj3LkDXT5rzwzbABnqBJOmnWfpEhMLwOZiDWU2QPYRjq/vsAlWw5wNEMvaCRsglrUTNkAsaydsgFj7HjNlvMXKYxYes8i2s8QwmSAdrqkm1nDheQJEJgdEOb+f14Z4PpoNEGufyWbbZeC36mkf+fqI9KFTF6hEai4D0kSlp/MbV133qH/RU0M9SGyAWPtExlusAn9+dORF1zbXTDjoDpWuO5SNBpiBZA2km/rErC/ecPZy/6zfwWOBIXqn22HRDrSGl8zixSrnz49mff66aTUTD75LJtOHRvmuMCoWdFQuGF3oDoVw6ty6kT+bseC7E+ELM1T7JEOyUNYw5XnCYxa5+fOjo77wi5OSYw+6RzjuflExr0HkEEESSIDI0WEhcmoaRqsRE04DGBm0DMljcUgWynodqiNFHotse7vMeItVfI/yAUEZb7GC7xufyMy5/PbPpcYesIikatLloiEiuf0eBCJi4SYPHaAyvi62D/Jm4PFrI0XbvJTxFqtcW4sG7YPETWbKtC2ROX9+lPPnR9Mv/NGUmnFv+45bO+J9UanArMuGaMdLzDAYzHrTXi/XXmQDZLhjJhCZw868anz9gYedLROp+czcrUv5P75052/ac/78PHwg286yeSXY94nxxi5Dpmy2XSCbRUCkc0B06CmX1DXOfsdnlJu6RCVrGsJCjyawANEOgoOZiGDKJdKdPXcCQFPHurhMnicyaBEtaDEdUwNau3IM5fz5+g2W+XWzATKMZTyIHFE0+9JgXqJ+xK1Oun6SicL4uKwf9aEDP/SZL00+5ZM/jNZuuDVopQ2v7bdYNU1tYQQBgiBrKjmV/V5bAzCy2UAgm8XalUso58+PgqBVIwBmfeHG0YlRI84g4Vyk0nWH6FIeYaFbx02qHbfuGKzddKMqrFu98KEffPRez2Ph+6Srw8I5+Gb7+3IxDcYaxjZAhrGc36annIHRTiLdrhI1E8s9m8tgktVjXbrJQ1Wq9sdQ8tJjr/zjrVzuur3z9tsfyPnzy9u9GRG8K4xAG4A2wP+qMGBmgBAE0AjizQ7IfDTZ1PK+OY5bcxoJ0arS9RNMWEaY79QEiH77G1XMzATtphtVceOaW+9//KYLEAcHZ7PtMgha9YzPLZyaHjPhTF0qTRNCbjagJUvbTv0VQHowgsQGyLBG3Dj55lPd+saJYaEzIhJufOKOz94mLBpdJpZucoJwEp/XpcTnG8/62Ipjzbn/1FGUM8XCM2tX5J55Ib2+E0GgfZ8M+s52Z7NyQtjUOL553kGOW3MIKTdDQswj6UxViTR0WESY79IU23FgAAAbBgl2U3WqsGnNz+/33r8AzAYAMlgsA39+NOfSW89wG5uuk4lUHaeiuCMv5FnHXLnojJ7HV2RXHNK2JV4xaeCCxAbIMEdSHQkI7n9dYhJEAEchR1FoiEjKRGoaCTXNYV4QOl086bjTXtpPiB59xNndxkRrwOghohSkmiAT6RqYqB7Mk1SqFgCBdQQTlTgsdJld1hgVzKyFciVA1LN+tf/AlR9s47gbgowXd/KP/tLNJ7sNo38NwIl6OkMmEogrMJ1sbDqBDznsavinnet5bcL3B64/YgNkmNPMPbvciIgIkABgwrJhLjPAEFIJkmo/gODUNoJEZQFw5rh1ZTRYEFhrjop5AxCIQJXA22VggJkZZFQyLaNSfkN507oFy7555u2ex4IIPOv85Srnzw9nfenG97iNTbcBUEaHhoicuCIkACzCfJeRbrJ1xoJr23yfnh/I9BQ7DzLMRaWue0xUrlQfvDtnVhHfDo4kAOIoZNah0WHRRMWCjgp5HRULWpcLxkSh4ShixCFWvYXc7hwzzMyapCKVSMly9+a786s6jl32zTNvz7a3S98HZ9shli+cHc768k0fSjaOvY0EJYzWTNh25IsIRpNQTkrVp94GANmOqQN2peagBwgbTbwbE1rG6K232Y1x/V1cEz7sZTxPPfydj/2l3L2pPVE3SoHj5sxuBkqMiAAIqtQKvY/4QBWV13cXx38fpJI10ujoldKWdRfed/nJ7374us89nW1vlwgCgAQHraRnf/nmz6ZGjLsVRCnWIdMOh4UBNswg9ABAc3N2wH7XQQ+QGr2pCEJhB21oYqMhSIxtPGhGEwBsGZMQAECGJXY+Ns5md5oBw1iuo4PBzKtX5s4tbnz1vyFE6KRqJUgQgyMM2IqSbBgcgYhU/PdLYfemn5RWdcy93z/tGjATPE+sXTmGgiDQOPxwd27bb3+UHjPp+2wMwWgGif4DkdkIN0Fal58prFraATBV5nIGxGD2QRhgWrOG8uOaxXoCHVRdTHfrrdgI5SacqDQZwJPVp8ul7pcTqXoCg7bficDMpE15/T79BIMtaGYQ8UtA4aXg6otmXXL9L53axs8Lx8k6NQ0JE5XjPgfYABAE0N65yxAzxycnQyAhnKQQyhFhvrMc9Wy5pdy59vvLvvnRhwAg294u0Rqgvb3NEFE087M/PTw1ZuLPnNoR88JCd3VCcUfBwSyEAUOUe7Zc1hFc051tb5FBKwZs9f5B7aR7Xhv5PtgY/Ur8u21/ZmAiI4UQoRD/BuCuhv1LBgDC7s2/F8r9ppROyrCOCNXRFI6EUE5YLnSa/MY7AVAu5w/h2yHsFZRtbxdBa+uDAM6e+Z+//hpH0bnkOB+Qbupg4bjChGWYqAw2rHvX9SYm6j3B9BkfjnHvfwSO1xiL9yMhpFQuCccVplyCLheeDgtdt5tNG69f+t2zO4BKYAQAkEUQkCYCjr7i9ovcmsYrpZtsCItdERGpHU4oxsGhVSKtiutf+s8Hv/6R9mx7uwxaWwf0txzUAFmypLKwtNb3guhUUDyu1xcxCzYaQjinjGnOXLp84fh8JpNRudyiF6ZlPvI55SQWKpLK6Ph7E1I5bDR0WLio44E/vZLNZmW/q6u/uXDQ2qrheSI7dSoFra2PA/ji2BPP+ur+c987X7ip9wnpzichD3FS9dUTCYyOwDqKR60qHZjedySqdAkIQioSUgFEYGZEhU4TFkpPc2e4JCr1/P7lx3JL1ixamAfiwFi7ciUBWQ4C0giA2V+6/mi3dvTXnbrGE3SpgKjYo+Pg2NGnYQYJ4yRqVHH9S19delXrtzOep4LW1mhffon9GdQAyVUXTIvMUhOF2H4EAwCR0Fprx01Onjh60jnr4F/T3X2+BFrEipz/06lvP31DIlnzBYCaGdA6Ch8uFruvfvyf7X8CPBEEb/ra4zV+GwdeGzKep4AW5Pz5Pa/++YZFABYBGTXzkrOPjJzaZjiJY0jKAwWJg0ioUQAnAeEKx+nts5mwrBkoM1BEKb/BGPMM6+i5sJy/T5eLjz36vY8/CrzW1Ml4i1X3mqcIyJqc3xoBPmZ88ebJ6Zq6zwo3caFMpJ0w37XL2XZmNiQEpJuUhY1r2pZelfWz7SyDVhqU33Fw50GCwADAhheeu2/MlMNfUE5if2Mig+0ChYXRkRFu6vLmTPaO5bmFryCblQg8sfIf/h0A7jhs1knjS8o1q+7/w6vxPm+tWwv0HkQ+OAcYwMes65Y5AFD7chfn/PnRQ9/OLQOwDMBvAGD8rJPTI+a+u54iXQOKapWbHMlMRMSs8+EGltTDSvZsuv+XnWuWL9/uvvQZb7HqnlBHWL4cOX9+CADLFy7AtM9dc2DNyImfEjJxvlNTXx+V8tVaY6eDJszGCOUKIoHShpc/t/Sq1h9kvMWqEhxvyWRFjptLucKoQ6b8Vkj1GW0iQ9uMrhERGaNZOYlxCZ3+DYB/QxDoTCajmpqyFAS36SeW370mfkembGvrW6vmABC0kh5/8snp0ZNO2I+iqPzozy751/IFs8Pq69l2litXBhIAUms28YHvHGGC1tb8muWLtjvw+5NtZ/ncPQtFYfwIAoCpU7M6aKW+TR5x9KW3Heekaz4KoT6gkulGExYryYu7nnFncCTdlNJReXN50+pPLvvGWbdWgn7Am1V9DXaAxPfrQw7FQuFnSiU/VelsbzegRUQiCsvaSdaeeOTx/37j6hX3fzyXy3UDTJlMm+ruXkMAsJzadIA3fZ8jlu0gbmciIsy5tP0SVTdyAbMZIwTpY//rzmd1sedPpe5Nix65+hOPBK1UQp8m0fKFgMcsliyB6H5qORVefm673nJqwoFcO2UWt7TA+ES67/4dAIADkjM/e/lMt3HkCSKR/qCUzpHCTcKUi5UaYzdSUTies3dSdSrMb3k8v27VGQ9f/alHKjXHoAYHMAQCBPANPE886fsrZhz/0SCRqP1IFJb6rY6JIKOwZNxE6vRJ046dMq407dIV/6A7czls9UV6nid833+j1z0MeZnmZiIinnPZbdemxx7wyajYFQ/oAlDJmlluTcMslaq77Nj/uquDo9L9ulR8QHdteDi/8aV/PXHj1171iQx2Y66kknouDzvzK01O0+QDEqnGo2QiOUc67hwiebhMpeMcrXKJo2LeEPHu52hJKaWTkKWujTd0Prr0sx2BvzHjeSrnzx/04ACGRIAAcQYpkym2fjUSzqkkRKoyorL9DAeRiMJQK9edKVTDn2aecN4/OSov1jD/EpoKxeL6B3zfr86XDPY9CvepnO9HMz7/s/mJxtGfDPObI2YWVJnnMGGRdQhDQkjpuFNJ1E8F+DxdP8Ikx03efOxX//A8SL6qo8JajszLzLyJBUei0geBIWUEjRQkxstEcqxhbpJCTIZ0GlUiLUAARxFMVOao0GOIiEAk4pyvXSdGMBgqmZZhvmdTqWvjVx64MvsToHepoCERHMBQCRD4xvMgfD94csb/O+uriZqGb0ZRKSL0PxRIBGmi0ICIlJOcR25qXnWEUqVq8jNazvn5I0t+8x9Ab83ypg0SN93wb8JJsI5KIPS9vJWo2peLExRLXHlWCic5kpLOSJICLkYA4K1GeLd6BxCYDdhosI7ARiMq9ujK63Gaym7UFgB6m1PScSWEQJjv/H33i8//54qfXPCkxyx8gAManNGqHRn0VJMq3/c5m83KR/56w3dLpfyflEqoSrpE/yqD9Doqmygsax2FWkehBpBO1Yy4aGbm7GsAGM/z3ty3IBAYie3v0bPdVnGyYdy/Yx2xDgsmKuR1WOyKwkK3joo92z3CQrcOC106Kua1DouGddQbZJX32r3jh5kZHJF0yEnXSxOW/lXauO6j9176nlNX/OSCJzPeYuUTmX1y3fwbNGQCBAAHQTODYUpbNn88KhdXKenuPEgQN7n6JtkBxoTlghaJ1McOO+a0o3zfN/GQ75sTGf0UiGgP8hMpPvVXvjeQqh7wO370LtezRycbBhtm1sJxyUnVK9bRxtKW9W3FVc/PWHrVB3/jeSzgeWKo9Df6M0SaWFW+AXniCfhrjjj2A++h2pF3K5XYX0elECBn996DBMNEjkpyKlWXAfBgJgORyw3KraD3yRmxcnMeAEwo/jQI81sul26q1pSLIQC1pwfyXmaYmYkglJsSJBXCfNdLUaHn1+HLz1+37NoLXwTiGXd/kCb/9sQQPLP6BtmsfOzeO57YsnH98VG5+Ihykg4Aw7xnSWqG5W4G1d7HbOI8jZ1sQpURpLVr15LnXRFnKUOEcU5a/80NZmaS5RIAZDJtcul3z19V6ty4gHVUdtL1jnBcAjMzs46TFPcg9f11Ya7WFGBmoVzhpOskCUVhT9eD+bUvfmbj/X858t7L33vZsmsvfDHbzhJgGuicqtdriNUgFUGgKzlUzx566Lx3pCYc8m3lJBdIKaF12TCDiSD6SbADAAYIRkdkop4HgYG9B2AQNDMAdG5e/Xht47i8IJmoHKS95WSwIRIyisJ7q891dMQ3/zQmvM+h9Ds1oKtXAVb20VI6MiwVnng8euV5VJMwPRbLfbppxgVXd6THHvhJcpx3CSf5NuWmJOsIJizDsDZxshWBiCu3huv3u9sZBvPWiYsEEiSFdFwiqaDLRUSlwnPctfHuwub17Y/84BN/Q2XuJOMtVjksMYOVMvJ6DfEO7GvpIocfe/oJyXT6Uind+UIqGK0Rn7TwWnZq/KOx66ZVMb9l8cOLf32i53nsD/Tq4dmsRBDoGfPPvTaZqv9kWC70lpGIjVRJJyzn12zuXjdz1f1/WNt318NmnTQuNWLifY6b3l+HxTh5kxkkFRERij1b3r/ibzf9bqskzD6XoI5895n1k6e/61gnUXMSOcl3CMedIt1kPQkFAsMYDdYh2BggjlxTyVbc/lggcJ/RMCIhQVKBhIwTF3UEHRa2cBg+qaPy33RP5/8+/8877t3wz9939X4V7SyDVpjBWLJnbxjiAQIAIM/zqHqQTzum9Z0imTpdSnUCCZokpOPEA1rxAcjGQEfl/9vQueasfz3wp1cRf8aB7n8QwBg/a3ZqbP0Rv5AqebpUCtUuSRiWnih15z/acd/NS7e+vjo+IUyd+/7D3bqR10hSb2fAAdiAeVUYFi97NHfDLUAlC7ovzxPZqW20zRmapp7zrQMT48dPV4n0UdJJTmdj9hfKeRtJmWBGUroJCKkq8dH3GKY4oHQEXS6ChChC67zW4b8AesGU8iuisPhg19qXHnn6l19+rm9Rsu0s4zW3Wg32UT9soAyHAAEAxGfM23T1+x558Jz6CU37TSGZPNJxk2O0DuulUsWoXHjw0b/e/IfKbkNionDq209vcZLpd5AxSQ395JrHHrxj3bqO7v7L17fW/OBMhpjggLpWr3v+4Y3PLO3cdRImU3Wht+B0ofvpgqhDL/xmU0LWjYSjmlxVO0ElEiPgppPbbqhL+RJHpY1hfstLrJz15a5XNjyx8LJ1wNaZCyBC9lYj+yxEN+jf+VtWNpuV2Wz77kxMDYXgpx0uIL3T5f77fy2bze7pJcQEz+tdzNpj3iuDMtXbqGXb26u3UhsK3/U+MZw/GMHzKLNkiQBa0NQ0ldeuXUlNTR0cxGn0Q+Ysls1m5dq1zdTUNJWBALtZPoLnUbajgwKgemnA3vhM8ZxJWxtlO6bS2uaVBLTsZPMlaOqYykHzSkZbW3X9rSHz3VqWZVmWZVmWZVmWZVmWZVmWZVmWZVmWZVmWZVmWZVmWZVmWZVmWZVmWZVmWZVmWZVmWZVmWZVmWZVmWZVmWZVmWZVmWZVmWZVmWZVmWZVmWZVmWZVmWZVmWZVmWZVmWZVmWZVmWZVmWZVmWZVnWXvT/ARInEYRkIcO1AAAAAElFTkSuQmCC",
+      "use_cases": [
+        "Adversary & Campaign Insights",
+        "Detection & Response Enablement"
+      ],
+      "solution_categories": [
+        "Threat Intelligence Feed",
+        "Import, Export & Sharing"
+      ],
+      "license_type": "Commercial",
+      "contact": "intel@hellocyberlab.io",
+      "verified": false,
+      "last_verified_date": null,
+      "playbook_supported": false,
+      "max_confidence_level": 50,
+      "support_version": ">=6.8.12",
+      "subscription_link": "https://hellocyberlab.io/#plans",
+      "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/hc-intellab",
+      "manager_supported": true,
+      "error_observability": false,
+      "container_version": "rolling",
+      "container_image": "opencti/connector-hc-intellab",
+      "container_type": "EXTERNAL_IMPORT",
+      "config_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://www.filigran.io/connectors/hc-intellab_config.schema.json",
+        "type": "object",
+        "properties": {
+          "OPENCTI_URL": {
+            "description": "The base URL of the OpenCTI instance.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "OPENCTI_TOKEN": {
+            "description": "The API token to connect to OpenCTI.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "CONNECTOR_NAME": {
+            "default": "HC IntelLab",
+            "description": "The name of the connector.",
+            "type": "string"
+          },
+          "CONNECTOR_SCOPE": {
+            "default": [
+              "Threat-Actor",
+              "Intrusion-Set",
+              "Malware",
+              "Tool",
+              "Infrastructure",
+              "Identity",
+              "Attack-Pattern",
+              "Note",
+              "Stix-Cyber-Observable"
+            ],
+            "description": "The scope of the connector e.g., the type of entities the connector imports.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "CONNECTOR_LOG_LEVEL": {
+            "default": "error",
+            "description": "The minimum level of logs to display.",
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "warning",
+              "error"
+            ],
+            "type": "string"
+          },
+          "CONNECTOR_TYPE": {
+            "const": "EXTERNAL_IMPORT",
+            "default": "EXTERNAL_IMPORT",
+            "type": "string"
+          },
+          "CONNECTOR_DURATION_PERIOD": {
+            "default": "PT1H",
+            "description": "Time to wait between two runs of the connector, as an ISO 8601 duration (e.g. `PT1H` for one hour)",
+            "format": "duration",
+            "type": "string"
+          },
+          "HC_INTELLAB_API_URL": {
+            "description": "The Data API URL shown in HC IntelLab, e.g. `https://kong.hellocyberlab.io/v1/data-api/<api-id>`. The Data API's format must be STIX 2.1.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "HC_INTELLAB_EXPORT_KEY": {
+            "description": "The Data API's auth code (sent in the `X-Export-Key` header).",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "HC_INTELLAB_PAGE_SIZE": {
+            "default": 100,
+            "description": "Entities read per request (1 to 500).",
+            "maximum": 500,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "HC_INTELLAB_FULL_SYNC_PERIOD": {
+            "default": "P7D",
+            "description": "How often to read every entity again instead of only what changed, as an ISO 8601 duration. It catches anything an incremental sync could miss.",
+            "format": "duration",
+            "type": "string"
+          },
+          "HC_INTELLAB_DELETIONS": {
+            "default": "ignore",
+            "description": "What to do in OpenCTI when an entity is deleted in HC IntelLab: `ignore` (keep it), `revoke` (mark it revoked) or `delete` (delete it).",
+            "enum": [
+              "ignore",
+              "revoke",
+              "delete"
+            ],
+            "type": "string"
+          },
+          "HC_INTELLAB_AUTHOR_NAME": {
+            "default": "HC IntelLab",
+            "description": "Name of the organization set as author of the imported objects.",
+            "type": "string"
+          },
+          "HC_INTELLAB_TLP_LEVEL": {
+            "description": "TLP marking applied to the imported objects (not to MITRE ATT&CK objects).",
+            "enum": [
+              "clear",
+              "white",
+              "green",
+              "amber",
+              "amber+strict",
+              "red"
+            ],
+            "type": "string",
+            "default": "amber"
+          }
+        },
+        "required": [
+          "OPENCTI_URL",
+          "OPENCTI_TOKEN",
+          "HC_INTELLAB_API_URL",
+          "HC_INTELLAB_EXPORT_KEY"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
       "title": "OpenCSAM",
       "slug": "opencsam",
       "description": "The OpenCSAM connector imports asset and vulnerability data from the OpenCSAM Cyber Security Asset Management platform into OpenCTI. It creates Incidents and associated observables representing exposed assets and findings, enabling organizations to track their attack surface within their threat intelligence workflows.",
@@ -33874,6 +34030,154 @@
       }
     },
     {
+      "title": "Privara Unmask",
+      "slug": "privara-unmask",
+      "description": "Privara Unmask is the Android malware sandbox that recovers the C2. Pay only for results. It extracts the command-and-control (C2) servers of Android malware, including servers hidden behind packers, dead-drop resolvers and encrypted strings. Each C2 is checked by a verifier and probed for liveness.\n\nThis connector sends the Android package attached to an Artifact or File observable (APK, XAPK, APKM or .apks) to the Unmask API and imports the result:\n\n- an Indicator for each C2 (URL, IPv4, IPv6, domain or host:port pattern) with the MITRE ATT&CK command-and-control phase, its liveness check and whether abuse.ch already lists it\n- the Malware family when it is identified, with `indicates` relationships\n- optional URL / IP / domain observables linked to the indicators (`based-on`)\n- a Note with the outcome, the charge and the link to the job on tajapps.com\n\nCandidates rejected by the verifier are never imported as indicators. Unmask is billed per result (live C2 $25, dead C2 $9, nothing found is free) from a prepaid wallet on tajapps.com, so automatic enrichment is off by default. Sign up at https://tajapps.com/unmask/.",
+      "short_description": "Privara Unmask, the Android malware sandbox that recovers the C2: import the C2 servers of an APK as indicators. Pay only for results.",
+      "logo": "data:image/png;base64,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",
+      "use_cases": [
+        "Detection & Response Enablement",
+        "Adversary & Campaign Insights"
+      ],
+      "solution_categories": [
+        "Malware Analysis & Sandbox",
+        "Enrichment & Reputation"
+      ],
+      "license_type": "Commercial",
+      "contact": "support@tajapps.com",
+      "verified": false,
+      "last_verified_date": null,
+      "playbook_supported": true,
+      "max_confidence_level": 90,
+      "support_version": ">=6.8.12",
+      "subscription_link": "https://tajapps.com/unmask/",
+      "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/privara-unmask",
+      "manager_supported": true,
+      "error_observability": false,
+      "container_version": "rolling",
+      "container_image": "opencti/connector-privara-unmask",
+      "container_type": "INTERNAL_ENRICHMENT",
+      "config_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://www.filigran.io/connectors/privara-unmask_config.schema.json",
+        "type": "object",
+        "properties": {
+          "OPENCTI_URL": {
+            "description": "The base URL of the OpenCTI instance.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "OPENCTI_TOKEN": {
+            "description": "The API token to connect to OpenCTI.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "CONNECTOR_NAME": {
+            "default": "Privara Unmask",
+            "description": "The name of the connector.",
+            "type": "string"
+          },
+          "CONNECTOR_SCOPE": {
+            "default": [
+              "Artifact",
+              "StixFile"
+            ],
+            "description": "The OpenCTI entity types the connector enriches (files carrying an Android package).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "CONNECTOR_LOG_LEVEL": {
+            "default": "error",
+            "description": "The minimum level of logs to display.",
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "warning",
+              "error"
+            ],
+            "type": "string"
+          },
+          "CONNECTOR_TYPE": {
+            "const": "INTERNAL_ENRICHMENT",
+            "default": "INTERNAL_ENRICHMENT",
+            "type": "string"
+          },
+          "CONNECTOR_AUTO": {
+            "default": false,
+            "description": "Whether the connector should run automatically when an entity is created or updated.",
+            "type": "boolean"
+          },
+          "CONNECTOR_MAX_TLP": {
+            "description": "The highest TLP of the entities the connector is allowed to enrich. Entities marked with a higher TLP are skipped and never sent to the external source.",
+            "enum": [
+              "clear",
+              "white",
+              "green",
+              "amber",
+              "amber+strict",
+              "red"
+            ],
+            "type": "string",
+            "default": "amber"
+          },
+          "PRIVARA_UNMASK_API_BASE_URL": {
+            "default": "https://app.tajapps.com/api/unmask/v1",
+            "description": "Unmask API base URL.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "PRIVARA_UNMASK_API_KEY": {
+            "description": "Unmask API key (pvu_...) with the `submit` and `read` scopes. Create it at https://app.tajapps.com/dashboard/unmask/api (sign up at https://tajapps.com/unmask/).",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "PRIVARA_UNMASK_MAX_WAIT": {
+            "default": 3600,
+            "description": "Longest time in seconds to wait for one analysis before giving up (the analysis keeps running; enriching the file again within 24 hours picks up the same job at no extra cost).",
+            "exclusiveMinimum": 0,
+            "type": "integer"
+          },
+          "PRIVARA_UNMASK_POLL_INTERVAL": {
+            "default": 30,
+            "description": "First delay in seconds between two status checks when the API gives no Retry-After (it grows up to 120 s; never below 15 s).",
+            "exclusiveMinimum": 0,
+            "type": "integer"
+          },
+          "PRIVARA_UNMASK_MAX_FILE_SIZE_MB": {
+            "default": null,
+            "description": "Optional lower size cap in MB. By default the API's own limit is used (GET /balance, limits.max_file_mb).",
+            "exclusiveMinimum": 0,
+            "type": "integer"
+          },
+          "PRIVARA_UNMASK_CREATE_OBSERVABLES": {
+            "default": true,
+            "description": "Also create an observable (URL, IP, domain) for each C2 indicator.",
+            "type": "boolean"
+          },
+          "PRIVARA_UNMASK_NOTIFY_EMAIL": {
+            "default": null,
+            "description": "Send the Privara result e-mail for each analysis (unset: the account's own setting).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "OPENCTI_URL",
+          "OPENCTI_TOKEN",
+          "PRIVARA_UNMASK_API_KEY"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
       "title": "Sophoslabs Intelix",
       "slug": "sophoslabs-intelix",
       "description": "This is an OpenCTI Connector for Data Enrichment for IP, SHA256 and Domain Lookup, powered by SophosLabs Intelix.Before a pull request is submitted to the OpenCTI Project we're looking for public beta testers, any issues, or desired changes please log an issue.",
@@ -45590,7 +45894,7 @@
           },
           "LOGRHYTHM_SSL_VERIFY": {
             "default": false,
-            "description": "Intended to verify the SSL certificate of the LogRhythm API. Currently not applied: list lookup, list creation and item creation requests never verify the certificate, and item deletion requests always do.",
+            "description": "Whether to verify the SSL certificate of the LogRhythm API. Set to `true` to verify it, which is recommended. Defaults to `false`, as in earlier versions of the connector.",
             "type": "boolean"
           },
           "LOGRHYTHM_ENTITY": {
