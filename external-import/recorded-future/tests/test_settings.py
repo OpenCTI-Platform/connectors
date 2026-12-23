@@ -60,6 +60,9 @@ def test_settings_should_accept_valid_input(request, settings_dict):
     assert isinstance(settings.recorded_future, _ConfigLoaderRecordedFuture) is True
     assert isinstance(settings.alert, _ConfigLoaderAlert) is True
     assert isinstance(settings.playbook_alert, _ConfigLoaderPlaybookAlert) is True
+    assert (
+        settings.playbook_alert.severity_threshold_third_party_risk == "Informational"
+    )
 
 
 @pytest.mark.parametrize(
