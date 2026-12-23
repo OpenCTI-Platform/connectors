@@ -14,3 +14,4 @@ connector:
 whisper:
   api_url: "https://graph.whisper.security"
   api_key: "ChangeMe"
+  # indicator_min_level: "MEDIUM"  # LOW, MEDIUM, HIGH, CRITICAL or OFF

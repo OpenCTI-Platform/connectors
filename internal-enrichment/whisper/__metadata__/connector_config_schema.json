@@ -90,6 +90,23 @@
       "deprecated": true,
       "description": "Use CONNECTOR_MAX_TLP instead.",
       "type": "string"
+    },
+    "WHISPER_INDICATOR_MIN_LEVEL": {
+      "default": "MEDIUM",
+      "description": "Lowest Whisper verdict level that also creates an Indicator for an IP address or domain. Set 'OFF' to create none.",
+      "enum": [
+        "LOW",
+        "MEDIUM",
+        "HIGH",
+        "CRITICAL",
+        "OFF"
+      ],
+      "examples": [
+        "MEDIUM",
+        "HIGH",
+        "OFF"
+      ],
+      "type": "string"
     }
   },
   "required": [

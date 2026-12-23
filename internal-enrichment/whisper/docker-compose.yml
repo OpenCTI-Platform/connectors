@@ -12,4 +12,5 @@ services:
       #- CONNECTOR_MAX_TLP=TLP:AMBER+STRICT
       - WHISPER_API_URL=ChangeMe
       - WHISPER_API_KEY=ChangeMe
+      #- WHISPER_INDICATOR_MIN_LEVEL=MEDIUM # LOW, MEDIUM, HIGH, CRITICAL or OFF
     restart: always
