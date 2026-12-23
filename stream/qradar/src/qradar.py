@@ -54,7 +54,7 @@ class QRadarConnector:
         try:
             self._initialize_reference_sets()
         except Exception as ex:
-            self.helper.connector_logger.exception(
+            self.helper.connector_logger.error(
                 "Unable to initialize collection sets, shutting down",
                 meta={"error": str(ex)},
             )
