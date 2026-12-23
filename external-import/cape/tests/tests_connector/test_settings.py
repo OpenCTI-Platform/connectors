@@ -173,3 +173,52 @@ def test_settings_should_prefer_verify_ssl_over_deprecated_verify_ssl():
         settings = build_settings(settings_dict)
 
     assert settings.cape.verify_ssl is True
+
+
+@pytest.mark.parametrize("report_score", [0, 10])
+def test_settings_should_accept_report_score_bounds(report_score):
+    settings_dict = {
+        **MINIMAL_VALID_SETTINGS_DICT,
+        "cape": {**MINIMAL_VALID_SETTINGS_DICT["cape"], "report_score": report_score},
+    }
+
+    assert build_settings(settings_dict).cape.report_score == report_score
+
+
+@pytest.mark.parametrize(
+    "report_score, message",
+    [(-1, "greater than or equal to 0"), (11, "less than or equal to 10")],
+)
+def test_settings_should_reject_out_of_range_report_score(report_score, message):
+    settings_dict = {
+        **MINIMAL_VALID_SETTINGS_DICT,
+        "cape": {**MINIMAL_VALID_SETTINGS_DICT["cape"], "report_score": report_score},
+    }
+
+    with pytest.raises(ConfigValidationError) as err:
+        build_settings(settings_dict)
+    assert message in str(err.value.__cause__)
+
+
+@pytest.mark.parametrize("field", ["api_url", "base_url"])
+@pytest.mark.parametrize("url", ["http://cape.local", "https://cape.example.com/x/"])
+def test_settings_should_accept_http_urls(field, url):
+    settings_dict = {
+        **MINIMAL_VALID_SETTINGS_DICT,
+        "cape": {**MINIMAL_VALID_SETTINGS_DICT["cape"], field: url},
+    }
+
+    assert getattr(build_settings(settings_dict).cape, field) == url
+
+
+@pytest.mark.parametrize("field", ["api_url", "base_url"])
+@pytest.mark.parametrize("url", ["", "not-a-url", "ftp://cape.example.com", "https://"])
+def test_settings_should_reject_non_http_urls(field, url):
+    settings_dict = {
+        **MINIMAL_VALID_SETTINGS_DICT,
+        "cape": {**MINIMAL_VALID_SETTINGS_DICT["cape"], field: url},
+    }
+
+    with pytest.raises(ConfigValidationError) as err:
+        build_settings(settings_dict)
+    assert "must be an http(s) URL with a host" in str(err.value.__cause__)
