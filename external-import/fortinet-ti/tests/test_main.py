@@ -1,0 +1,78 @@
+from typing import Any
+from unittest.mock import MagicMock
+
+import pytest
+from fortinet import Fortinet
+from pycti import OpenCTIConnectorHelper
+from settings import ConnectorSettings
+
+
+@pytest.fixture
+def mock_opencti_connector_helper(monkeypatch):
+    module_import_path = "pycti.connector.opencti_connector_helper"
+    monkeypatch.setattr(f"{module_import_path}.killProgramHook", MagicMock())
+    monkeypatch.setattr(f"{module_import_path}.sched.scheduler", MagicMock())
+    monkeypatch.setattr(f"{module_import_path}.ConnectorInfo", MagicMock())
+    monkeypatch.setattr(f"{module_import_path}.OpenCTIApiClient", MagicMock())
+    monkeypatch.setattr(f"{module_import_path}.OpenCTIConnector", MagicMock())
+    monkeypatch.setattr(f"{module_import_path}.OpenCTIMetricHandler", MagicMock())
+    monkeypatch.setattr(f"{module_import_path}.PingAlive", MagicMock())
+
+
+class StubConnectorSettings(ConnectorSettings):
+    """Valid settings with the values of `docker-compose.yml`, no env or file read."""
+
+    @classmethod
+    def _load_config_dict(cls, _, handler) -> dict[str, Any]:
+        return handler(
+            {
+                "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+                "connector": {
+                    "id": "connector-id",
+                    "name": "FORTINET-TI",
+                    "scope": "Fortinet",
+                    "log_level": "error",
+                    "duration_period": "PT24H",
+                },
+                "fortinet": {
+                    "api_key": "test-api-key",
+                    "url": "https://example.com/feed",
+                    "ioc_score": 70,
+                    "marking": "TLP:GREEN",
+                },
+            }
+        )
+
+
+def test_connector_settings_is_instantiated():
+    settings = StubConnectorSettings()
+
+    assert isinstance(settings.to_helper_config(), dict)
+
+
+def test_opencti_connector_helper_is_instantiated(mock_opencti_connector_helper):
+    settings = StubConnectorSettings()
+
+    helper = OpenCTIConnectorHelper(config=settings.to_helper_config())
+
+    assert helper.opencti_url == "http://localhost:8080/"
+    assert helper.opencti_token == "test-token"
+    assert helper.connect_id == "connector-id"
+    assert helper.connect_name == "FORTINET-TI"
+    assert helper.connect_scope == "Fortinet"
+    assert helper.log_level == "ERROR"
+
+
+def test_connector_is_instantiated(mock_opencti_connector_helper, monkeypatch):
+    monkeypatch.setattr("fortinet.ConnectorSettings", StubConnectorSettings)
+
+    connector = Fortinet()
+
+    assert isinstance(connector.config, StubConnectorSettings)
+    assert isinstance(connector.helper, OpenCTIConnectorHelper)
+    assert connector.helper.connect_id == "connector-id"
+    # The secret is unwrapped before it reaches the request headers.
+    assert connector.fortinet_api_key == "test-api-key"
+    assert connector.fortinet_url == "https://example.com/feed"
+    assert connector.ioc_score == 70
+    assert connector.fortinet_marking == "TLP:GREEN"
