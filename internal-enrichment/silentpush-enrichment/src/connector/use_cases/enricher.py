@@ -1,5 +1,6 @@
-from datetime import datetime
+from datetime import datetime, timezone
 
+from connector.settings import SP_DATETIME_FORMAT
 from connectors_sdk.models import (
     URL,
     BaseIdentifiedEntity,
@@ -88,12 +89,29 @@ class Enricher:
         )
         return author
 
+    @staticmethod
+    def parse_sp_datetime(value: str | None) -> datetime | None:
+        """
+        Parse a Silent Push 'YYYY-MM-DD HH:MM:SS' timestamp as UTC.
+        Returns None when the value is missing or malformed.
+        """
+        if not value:
+            return None
+        try:
+            return datetime.strptime(value, SP_DATETIME_FORMAT).replace(
+                tzinfo=timezone.utc
+            )
+        except (TypeError, ValueError):
+            return None
+
     def create_relationship(
         self,
         relationship_type: str,
         target: BaseIdentifiedEntity,
         description: str,
         source: BaseObservableEntity | None = None,
+        start_time: datetime | None = None,
+        stop_time: datetime | None = None,
     ) -> Relationship:
         """
         Create Relationship object
@@ -110,6 +128,8 @@ class Enricher:
             source=source,
             target=target,
             description=description,
+            start_time=start_time,
+            stop_time=stop_time
         )
         return relationship
 
@@ -119,6 +139,8 @@ class Enricher:
         relationship_type: str,
         description: str,
         source: BaseObservableEntity | None = None,
+        start_time: datetime | None = None,
+        stop_time: datetime | None = None,
     ) -> None:
         """
         Add target object and relationship to the octi bundle
@@ -133,6 +155,8 @@ class Enricher:
             target=target,
             description=description,
             source=source,
+            start_time=self.parse_sp_datetime(start_time),
+            stop_time=self.parse_sp_datetime(stop_time)
         )
         self.octi_observables.append(relationship)
 

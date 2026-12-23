@@ -97,12 +97,16 @@ class DomainEnricher(Enricher):
                     continue
                 ipv4 = IPV4Address(value=ip)
                 self.add_target_and_relationship(
-                    ipv4, RelationshipType.RESOLVES_TO, "A Record"
+                    ipv4,
+                    RelationshipType.RESOLVES_TO,
+                    description="Domain infrastructure variance",
+                    start_time=asn_timeline.get("first_seen"),
+                    stop_time=asn_timeline.get("last_seen")
                 )
                 asn_number = asn_timeline.get("asn")
                 if not asn_number:
                     continue
-                asn_name = asn_timeline.get("asnname")
+                asn_name = asn_timeline.get("asname")
                 autonomous_system = AutonomousSystem(number=asn_number, name=asn_name)
                 self.helper.connector_logger.debug(f"domain ASN: {autonomous_system}")
                 self.add_target_and_relationship(

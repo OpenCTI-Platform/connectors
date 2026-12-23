@@ -39,6 +39,7 @@ class InternalEnrichmentConnectorConfig(BaseInternalEnrichmentConnectorConfig):
 
 LEGACY_API_BASE_URL = "https://app.silentpush.com/api/v2/"
 DEFAULT_API_BASE_URL = "https://api.silentpush.com/api/v1/"
+SP_DATETIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 
 class SilentpushConfig(BaseConfigModel):
