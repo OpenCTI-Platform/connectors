@@ -9,7 +9,7 @@ connector:
   # live_stream_no_dependencies: true
   # name: 'StreamExporterConnector'
   # scope: 'stream-exporter' # Reserved
-  # log_level: 'info'
+  # log_level: 'error'
 
 # queue:
 #   size: 1000

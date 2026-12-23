@@ -11,7 +11,7 @@ services:
       # - CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES=true
       # - CONNECTOR_NAME=StreamExporterConnector
       # - CONNECTOR_SCOPE=stream-exporter
-      # - CONNECTOR_LOG_LEVEL=info
+      # - CONNECTOR_LOG_LEVEL=error
       # - QUEUE_SIZE=1000
       - MINIO_ENDPOINT=minio
       - MINIO_PORT=9000
