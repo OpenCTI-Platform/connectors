@@ -84,7 +84,7 @@
     },
     "CAPE_REPORT_SCORE": {
       "default": 0,
-      "description": "The minimum malscore (0-10) required to create a report.",
+      "description": "The minimum CAPE malscore required to create a report. A report is created when the integer part of the task malscore is greater than or equal to this value. CAPE malscores usually range from 0 to 10. The default of 0 creates a report for every task.",
       "type": "integer"
     },
     "CAPE_VERIFY_SSL": {
@@ -97,6 +97,12 @@
       "deprecated": true,
       "type": "integer",
       "description": "Use CONNECTOR_DURATION_PERIOD instead."
+    },
+    "VERIFY_SSL": {
+      "default": null,
+      "deprecated": true,
+      "type": "boolean",
+      "description": "Use CAPE_VERIFY_SSL instead."
     }
   },
   "required": [

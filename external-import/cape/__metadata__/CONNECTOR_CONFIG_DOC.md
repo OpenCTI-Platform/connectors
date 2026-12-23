@@ -19,6 +19,7 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | CAPE_ENABLE_NETWORK_TRAFFIC | `boolean` |  | boolean |  | `false` | Create network traffic observables (very verbose). |
 | CAPE_ENABLE_REGISTRY_KEYS | `boolean` |  | boolean |  | `false` | Create registry key observables (very verbose). |
 | CAPE_START_TASK_ID | `integer` |  | integer |  | `0` | The first CAPE task ID to synchronize from. |
-| CAPE_REPORT_SCORE | `integer` |  | integer |  | `0` | The minimum malscore (0-10) required to create a report. |
+| CAPE_REPORT_SCORE | `integer` |  | integer |  | `0` | The minimum CAPE malscore required to create a report. A report is created when the integer part of the task malscore is greater than or equal to this value. CAPE malscores usually range from 0 to 10. The default of 0 creates a report for every task. |
 | CAPE_VERIFY_SSL | `boolean` |  | boolean |  | `true` | Require SSL/TLS verification for the CAPE API connections. |
 | CAPE_INTERVAL | `integer` |  | integer | ⛔️ | `null` | Use CONNECTOR_DURATION_PERIOD instead. |
+| VERIFY_SSL | `boolean` |  | boolean | ⛔️ | `null` | Use CAPE_VERIFY_SSL instead. |
