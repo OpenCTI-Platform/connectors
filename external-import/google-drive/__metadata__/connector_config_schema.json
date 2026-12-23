@@ -50,7 +50,7 @@
     },
     "CONNECTOR_DURATION_PERIOD": {
       "default": "PT5M",
-      "description": "Period of time to await between two runs of the connector, as an ISO-8601 duration (for example 'PT5M' for 5 minutes).",
+      "description": "Period of time to await between two runs of the connector, as an ISO-8601 duration of at least one second (for example 'PT5M' for 5 minutes).",
       "format": "duration",
       "type": "string"
     },
@@ -67,13 +67,15 @@
       "writeOnly": true
     },
     "GOOGLE_DRIVE_PRIVATE_KEY": {
-      "description": "Private key of the Google service account.",
+      "description": "Private key of the Google service account (the 'private_key' value of the JSON key). In the OpenCTI catalog, paste the JSON value without its surrounding quotes, with its escaped '\\n' sequences: they are converted back to line breaks.",
       "format": "password",
+      "minLength": 1,
       "type": "string",
       "writeOnly": true
     },
     "GOOGLE_DRIVE_CLIENT_EMAIL": {
       "description": "Client email of the Google service account.",
+      "minLength": 1,
       "type": "string"
     },
     "GOOGLE_DRIVE_CLIENT_ID": {
@@ -114,7 +116,14 @@
     },
     "GOOGLE_DRIVE_REPORT_MARKING": {
       "default": "TLP:AMBER",
-      "description": "TLP marking of the created reports: 'TLP:CLEAR', 'TLP:WHITE', 'TLP:GREEN', 'TLP:AMBER' or 'TLP:RED' ('TLP:CLEAR' is mapped to the white marking). An unrecognized value falls back to 'TLP:GREEN' with a warning.",
+      "description": "TLP marking of the created reports, case-insensitive ('TLP:CLEAR' is mapped to the white marking).",
+      "enum": [
+        "TLP:CLEAR",
+        "TLP:WHITE",
+        "TLP:GREEN",
+        "TLP:AMBER",
+        "TLP:RED"
+      ],
       "type": "string"
     },
     "GOOGLE_DRIVE_REPORT_LABELS": {
