@@ -81,6 +81,22 @@ def test_settings_should_apply_defaults():
     assert settings.harfanglab_incidents.import_start_date == "1970-01-01"
 
 
+@pytest.mark.parametrize(
+    "raw_score, expected",
+    [
+        pytest.param("", None, id="empty_string"),
+        pytest.param(0, 0, id="min"),
+        pytest.param(100, 100, id="max"),
+        pytest.param("80", 80, id="numeric_string"),
+    ],
+)
+def test_settings_should_parse_default_score(raw_score, expected):
+    settings_dict = copy.deepcopy(MINIMAL_VALID_SETTINGS_DICT)
+    settings_dict["harfanglab_incidents"]["default_score"] = raw_score
+
+    assert _settings(settings_dict).harfanglab_incidents.default_score == expected
+
+
 def test_settings_should_unwrap_token_secret():
     settings = _settings(MINIMAL_VALID_SETTINGS_DICT)
 
@@ -142,6 +158,7 @@ def test_settings_should_raise_when_invalid_input(settings_dict):
     [
         pytest.param({"default_score": -1}, id="score_below_min"),
         pytest.param({"default_score": 101}, id="score_above_max"),
+        pytest.param({"default_score": "abc"}, id="score_not_a_number"),
         pytest.param({"default_marking": "TLP:AMBER+STRICT"}, id="unknown_marking"),
     ],
 )

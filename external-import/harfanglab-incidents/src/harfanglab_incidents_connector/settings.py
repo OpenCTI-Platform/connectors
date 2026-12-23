@@ -1,6 +1,6 @@
 """OpenCTI Harfanglab Incidents connector settings module."""
 
-from typing import Literal
+from typing import Any, Literal
 
 from connectors_sdk import (
     BaseConfigModel,
@@ -82,6 +82,12 @@ class HarfanglabIncidentsConfig(BaseConfigModel):
     @classmethod
     def _strip_trailing_slash(cls, value: str) -> str:
         return value.rstrip("/")
+
+    @field_validator("default_score", mode="before")
+    @classmethod
+    def _empty_score_to_none(cls, value: Any) -> Any:
+        # Legacy get_config_variable returned the default (None) for an empty value.
+        return None if value == "" else value
 
 
 class ConnectorSettings(BaseConnectorSettings):
