@@ -7,6 +7,7 @@ import stix2
 from conftest import _v7_payload, neighbour
 from connector.connector import WhisperConnector
 from connector.exceptions import (
+    StixMappingError,
     WhisperAuthError,
     WhisperEntitlementError,
     WhisperQuotaError,
@@ -653,15 +654,18 @@ REPORT = {
 }
 
 
+PLAYBOOK_SEED = {
+    "type": "domain-name",
+    "id": stix2.DomainName(value=DOMAIN).id,
+    "value": DOMAIN,
+    "x_opencti_score": 80,
+    "object_marking_refs": ["marking-definition--1"],
+}
+
+
 def _playbook(connector, entity_type="Domain-Name", value=DOMAIN, **extra):
     """Run one playbook step whose bundle holds the seed and a report."""
-    seed = {
-        "type": "domain-name",
-        "id": stix2.DomainName(value=DOMAIN).id,
-        "value": DOMAIN,
-        "x_opencti_score": 80,
-        "object_marking_refs": ["marking-definition--1"],
-    }
+    seed = dict(PLAYBOOK_SEED)
     observable = {
         "id": "x",
         "entity_type": entity_type,
@@ -704,6 +708,59 @@ def test_playbook_goes_on_when_whisper_adds_nothing(
     seed, returned = _playbook(connector, **observable)
     assert status in returned
     assert _objects(helper) == [REPORT, seed]
+
+
+def _spend_quota(graph):
+    graph.quota = Quota(hourly_remaining=0, hourly_reset_at="2026-12-22T23:00:00Z")
+
+
+def _reject_key(graph):
+    graph.quota = WhisperAuthError("rejected the API key")
+
+
+def _break_graph(graph):
+    for lookup in ("seed", "outbound", "inbound"):
+        graph[lookup] = WhisperTransportError("HTTP 503")
+
+
+@pytest.mark.parametrize(
+    ("failure", "error"),
+    [
+        (_spend_quota, WhisperQuotaError),
+        (_reject_key, WhisperAuthError),
+        (_break_graph, WhisperTransportError),
+    ],
+)
+def test_playbook_goes_on_when_whisper_fails(connector, helper, graph, failure, error):
+    # The work still ends in error, but the next step gets its bundle once.
+    failure(graph)
+    with pytest.raises(error):
+        _playbook(connector)
+    assert _objects(helper) == [REPORT, PLAYBOOK_SEED]
+
+
+def test_playbook_goes_on_when_the_answer_cannot_be_mapped(
+    connector, helper, graph, monkeypatch
+):
+    graph["outbound"] = [neighbour("RESOLVES_TO", "IPV4", "192.0.2.1")]
+
+    def unmappable(*_args, **_kwargs):
+        raise StixMappingError("no STIX type")
+
+    monkeypatch.setattr("connector.connector.build_bundle", unmappable)
+    with pytest.raises(StixMappingError):
+        _playbook(connector)
+    assert _objects(helper) == [REPORT, PLAYBOOK_SEED]
+
+
+def test_playbook_bundle_that_failed_to_send_is_not_sent_again(
+    connector, helper, graph
+):
+    graph["outbound"] = [neighbour("RESOLVES_TO", "IPV4", "192.0.2.1")]
+    helper.send_stix2_bundle.side_effect = RuntimeError("queue closed")
+    with pytest.raises(RuntimeError):
+        _playbook(connector)
+    helper.send_stix2_bundle.assert_called_once()
 
 
 def test_full_lookups_are_reported_for_addresses(connector, helper, graph):
