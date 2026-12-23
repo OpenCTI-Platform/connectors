@@ -2,7 +2,7 @@ import json
 import os
 import re
 from json import JSONDecodeError
-from typing import Any, Dict, List, Optional, Pattern
+from typing import Any, Dict, List, Optional, Pattern, Tuple
 
 from pycti import OpenCTIConnectorHelper
 from pydantic.v1 import BaseModel, validator
@@ -103,7 +103,8 @@ class Entity(BaseModel):
     stix_class: str
     stix_id: str
     values: List[str]
-    regex: List[Pattern] = []
+    # Each name or alias to look for, and whether its case must match.
+    patterns: List[Tuple[str, bool]] = []
     omit_match_in: List[str] = []
 
 
@@ -152,33 +153,18 @@ class EntityConfig(BaseModel):
                         if relevant_field in self.exact_match_fields:
                             exact_match_values.add(elem)
 
-            indicators = []
+            patterns = []
             for value in item_values:
                 # Remove SDO names which are defined to be excluded in the entity config
                 if value.lower() in self.exclude_values:
-                    helper.log_debug(
-                        f"Entity: Discarding value '{value}' due to explicit exclusion as defined in {self.exclude_values}"
+                    helper.connector_logger.debug(
+                        "Entity value discarded: excluded by the entity config",
+                        {"value": value, "config": self.name},
                     )
                     continue
+                patterns.append((value, value in exact_match_values))
 
-                ignore_case_value = True
-                if value in exact_match_values:
-                    ignore_case_value = False
-
-                value = re.escape(value)
-                value = f"\\b{value}\\b"
-                try:
-                    if ignore_case_value:
-                        compiled_re = re.compile(value, re.IGNORECASE)
-                    else:
-                        compiled_re = re.compile(value)
-                    indicators.append(compiled_re)
-                except re.error as e:
-                    helper.log_error(
-                        f"Entity {self.name}: Unable to create regex from value '{value}' ({e})"
-                    )
-
-            if len(indicators) == 0:
+            if len(patterns) == 0:
                 continue
 
             entity = Entity(
@@ -186,7 +172,7 @@ class EntityConfig(BaseModel):
                 stix_class=self.stix_class,
                 stix_id=_id,
                 values=item_values,
-                regex=indicators,
+                patterns=patterns,
                 omit_match_in=self.omit_match_in,
             )
             entities.append(entity)
