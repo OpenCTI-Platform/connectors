@@ -4,27 +4,29 @@ opencti:
 
 connector:
   id: 'ChangeMe'
-  name: 'Chronicle'
-  scope: 'chronicle'
-  log_level: 'info'
   live_stream_id: 'ChangeMe' # ID of the live stream created in the OpenCTI UI
-  consumer_count: 10
+  # live_stream_listen_delete: true
+  # live_stream_no_dependencies: true
+  # name: 'Chronicle'
+  # scope: 'chronicle'
+  # log_level: 'error'
+  # consumer_count: 10 # number of consumer threads used to push data to Chronicle
 
 chronicle:
-  url: 'https://backstory.googleapis.com'
-  list_name: 'opencti_indicators'
+  url: 'ChangeMe' # e.g. https://backstory.googleapis.com
+  list_name: 'ChangeMe' # e.g. opencti_indicators
   project_id: 'ChangeMe'
   private_key_id: 'ChangeMe'
   private_key: 'ChangeMe'
   client_email: 'ChangeMe'
   client_id: 'ChangeMe'
-  auth_uri: 'https://accounts.google.com/o/oauth2/auth'
-  token_uri: 'https://oauth2.googleapis.com/token'
-  auth_provider_cert: 'https://www.googleapis.com/oauth2/v1/certs'
+  auth_uri: 'ChangeMe' # e.g. https://accounts.google.com/o/oauth2/auth
+  token_uri: 'ChangeMe' # e.g. https://oauth2.googleapis.com/token
+  auth_provider_cert: 'ChangeMe' # e.g. https://www.googleapis.com/oauth2/v1/certs
   client_cert_url: 'ChangeMe'
-  ignore_types: 'relationship,marking-definition'
+  ignore_types: 'ChangeMe' # e.g. relationship,marking-definition
 
-metrics:
-  enable: false
-  addr: '0.0.0.0'
-  port: 9113
+# metrics:
+#   enable: false # set to true to expose prometheus metrics
+#   port: 9113 # port on which metrics should be exposed
+#   addr: '0.0.0.0' # ip on which metrics should be exposed
