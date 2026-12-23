@@ -4,13 +4,12 @@
 
 import json
 import logging
-import os
 import sys
 import time
 
 import requests
-import yaml
-from pycti import OpenCTIConnectorHelper, get_config_variable
+from pycti import OpenCTIConnectorHelper
+from settings import ConnectorSettings
 from stix_shifter.stix_translation import stix_translation
 
 HASH_ATTRIBUTE_TYPES = {
@@ -36,30 +35,14 @@ def fix_loggers() -> None:
 class QRadarConnector:
     def __init__(self):
         # Instantiate the connector helper from config
-        config_file_path = os.path.dirname(os.path.abspath(__file__)) + "/config.yml"
-        config = (
-            yaml.load(open(config_file_path), Loader=yaml.FullLoader)
-            if os.path.isfile(config_file_path)
-            else {}
-        )
+        self.config = ConnectorSettings()
+        self.helper = OpenCTIConnectorHelper(config=self.config.to_helper_config())
 
         # Configuration
-        self.helper = OpenCTIConnectorHelper(config)
-        self.qradar_url = get_config_variable("QRADAR_URL", ["qradar", "url"], config)
-        if isinstance(self.qradar_url, str):
-            self.qradar_url = self.qradar_url.rstrip("/")
-        self.qradar_ssl_verify = get_config_variable(
-            "QRADAR_SSL_VERIFY", ["qradar", "ssl_verify"], config, default=True
-        )
-        self.qradar_token = get_config_variable(
-            "QRADAR_TOKEN", ["qradar", "token"], config
-        )
-        self.qradar_reference_name = get_config_variable(
-            "QRADAR_REFERENCE_NAME",
-            ["qradar", "reference_name"],
-            config,
-            default="OpenCTI",
-        )
+        self.qradar_url = self.config.qradar.url.rstrip("/")
+        self.qradar_ssl_verify = self.config.qradar.ssl_verify
+        self.qradar_token = self.config.qradar.token.get_secret_value()
+        self.qradar_reference_name = self.config.qradar.reference_name
 
         self.base_url_sets = self.qradar_url + "/api/reference_data_collections/sets"
         self.base_url_set_entries = (
