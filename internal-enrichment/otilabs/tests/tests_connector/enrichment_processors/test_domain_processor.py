@@ -127,6 +127,16 @@ def test_transform_names_the_parts_that_failed(processor):
     assert "**DMARC policy**: reject" in note.content
 
 
+def test_transform_keeps_a_zero_subdomain_count(processor):
+    answer = deepcopy(DOMAIN)
+    answer["subdomains"] = {"count": 0, "subdomains": []}
+    objects = processor.transform(
+        DomainAnswer(**answer), build_message("microsoft.com")
+    )
+    [note] = of_type(objects, Note)
+    assert "- **Subdomains found**: 0" in note.content.splitlines()
+
+
 def test_transform_nothing(processor):
     assert processor.transform(None, build_message("microsoft.com")) == []
 
@@ -135,6 +145,7 @@ def test_note_id_does_not_depend_on_the_order_of_records(processor):
     message = build_message("microsoft.com")
     shuffled = deepcopy(DOMAIN)
     shuffled["whois"]["nameservers"].reverse()
+    shuffled["whois"]["status"].reverse()
     shuffled["ssl"]["days_until_expiry"] = 1
     [first] = of_type(processor.transform(DomainAnswer(**DOMAIN), message), Note)
     [second] = of_type(processor.transform(DomainAnswer(**shuffled), message), Note)

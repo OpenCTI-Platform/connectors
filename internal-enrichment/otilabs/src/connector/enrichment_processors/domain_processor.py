@@ -172,7 +172,9 @@ class DomainProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         its content, so a number that changes every day would add a note a day.
         """
         lines = [
-            f"- **{title}**: {value}" for title, value in self._facts(data) if value
+            f"- **{title}**: {value}"
+            for title, value in self._facts(data)
+            if value not in (None, "")
         ]
         failed = [
             title
@@ -207,7 +209,7 @@ class DomainProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             ("Created", whois.created),
             ("Updated", whois.updated),
             ("Expires", whois.expires),
-            ("Status", ", ".join(whois.status)),
+            ("Status", ", ".join(sorted(whois.status))),
             ("Nameservers", ", ".join(sorted(n.lower() for n in whois.nameservers))),
             ("MX", ", ".join(sorted(data.dns.mx))),
             ("Certificate issuer", ssl.issuer),
