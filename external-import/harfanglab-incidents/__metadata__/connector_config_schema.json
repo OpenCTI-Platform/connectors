@@ -58,6 +58,7 @@
       "type": "string"
     },
     "HARFANGLAB_INCIDENTS_SSL_VERIFY": {
+      "default": true,
       "description": "Enable the SSL certificate check.",
       "type": "boolean"
     },
@@ -101,7 +102,6 @@
     "OPENCTI_TOKEN",
     "CONNECTOR_DURATION_PERIOD",
     "HARFANGLAB_INCIDENTS_URL",
-    "HARFANGLAB_INCIDENTS_SSL_VERIFY",
     "HARFANGLAB_INCIDENTS_TOKEN",
     "HARFANGLAB_INCIDENTS_ALERT_STATUSES",
     "HARFANGLAB_INCIDENTS_ALERT_TYPES"

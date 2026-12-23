@@ -19,8 +19,8 @@ connector:
   #send_to_directory_retention: 7
 
 harfanglab_incidents:
-  url: 'https://harfanglab.changeme.com' # The URL of the Harfang Lab Server
-  ssl_verify: true
+  url: 'ChangeMe' # The URL of the Harfang Lab Server, e.g. https://harfanglab.changeme.com
+  #ssl_verify: true
   token: 'ChangeMe' # Token for bearer auth
   #import_threats: false # If true then threats will be imported too (as Case Incidents), otherwise only alerts will be imported (as Incidents)
   alert_statuses: 'new,investigating' # Filters available : new, investigating, false_positive, closed

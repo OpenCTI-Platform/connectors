@@ -10,7 +10,6 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | OPENCTI_TOKEN | `string` | ✅ | Format: [`password`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) |  | The API token to connect to OpenCTI. |
 | CONNECTOR_DURATION_PERIOD | `string` | ✅ | Format: [`duration`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) |  | The period of time to await between two runs of the connector. |
 | HARFANGLAB_INCIDENTS_URL | `string` | ✅ | string |  | The URL of the HarfangLab instance. |
-| HARFANGLAB_INCIDENTS_SSL_VERIFY | `boolean` | ✅ | boolean |  | Enable the SSL certificate check. |
 | HARFANGLAB_INCIDENTS_TOKEN | `string` | ✅ | Format: [`password`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) |  | The token of the HarfangLab user. |
 | HARFANGLAB_INCIDENTS_ALERT_STATUSES | `string` | ✅ | string |  | Comma-separated alert statuses to import. Available: new, investigating, false_positive, closed. |
 | HARFANGLAB_INCIDENTS_ALERT_TYPES | `string` | ✅ | string |  | Comma-separated alert types to import. Available: yara, sigma, ioc. |
@@ -18,6 +17,7 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | CONNECTOR_SCOPE | `array` |  | string | `["harfanglab"]` | The scope of the connector. |
 | CONNECTOR_LOG_LEVEL | `string` |  | `debug` `info` `warn` `warning` `error` | `"error"` | The minimum level of logs to display. |
 | CONNECTOR_TYPE | `const` |  | `EXTERNAL_IMPORT` | `"EXTERNAL_IMPORT"` |  |
+| HARFANGLAB_INCIDENTS_SSL_VERIFY | `boolean` |  | boolean | `true` | Enable the SSL certificate check. |
 | HARFANGLAB_INCIDENTS_IMPORT_THREATS | `boolean` |  | boolean | `false` | If true, threats are imported too (as Case Incidents), otherwise only alerts are imported (as Incidents). |
 | HARFANGLAB_INCIDENTS_DEFAULT_MARKING | `string` |  | string | `"TLP:CLEAR"` | Marking applied to imported entities. Available: TLP:CLEAR, TLP:GREEN, TLP:AMBER, TLP:RED. |
 | HARFANGLAB_INCIDENTS_DEFAULT_SCORE | `integer` |  | integer | `null` | Default score (1 to 100) of the imported indicators and observables. |

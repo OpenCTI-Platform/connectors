@@ -30,7 +30,9 @@ class HarfanglabIncidentsConfig(BaseConfigModel):
     """Settings specific to the Harfanglab Incidents connector."""
 
     url: str = Field(description="The URL of the HarfangLab instance.")
-    ssl_verify: bool = Field(description="Enable the SSL certificate check.")
+    ssl_verify: bool = Field(
+        description="Enable the SSL certificate check.", default=True
+    )
     token: SecretStr = Field(description="The token of the HarfangLab user.")
     import_threats: bool = Field(
         description=(

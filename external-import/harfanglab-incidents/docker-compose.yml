@@ -22,8 +22,8 @@ services:
       # - CONNECTOR_SEND_TO_DIRECTORY_RETENTION=7 # Default 7, in days
 
       # Connector's custom execution parameters
-      - HARFANGLAB_INCIDENTS_URL=https://console.changeme.com
-      - HARFANGLAB_INCIDENTS_SSL_VERIFY=true
+      - HARFANGLAB_INCIDENTS_URL=ChangeMe # e.g. https://console.changeme.com
+      # - HARFANGLAB_INCIDENTS_SSL_VERIFY=true # Default true
       - HARFANGLAB_INCIDENTS_TOKEN=ChangeMe
       # - HARFANGLAB_INCIDENTS_IMPORT_THREATS=false # Default false. If true then threats will be imported too (as Case Incidents), otherwise only alerts will be imported (as Incidents)
       - HARFANGLAB_INCIDENTS_ALERT_STATUSES=ChangeMe # Filters available : new, investigating, false_positive, closed

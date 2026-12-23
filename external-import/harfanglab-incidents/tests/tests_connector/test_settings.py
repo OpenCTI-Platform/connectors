@@ -11,7 +11,6 @@ MINIMAL_VALID_SETTINGS_DICT = {
     "connector": {"duration_period": "PT5M"},
     "harfanglab_incidents": {
         "url": "https://harfanglab.example.com",
-        "ssl_verify": True,
         "token": "test-harfanglab-token",
         "alert_statuses": "new,investigating",
         "alert_types": "yara,sigma,ioc",
@@ -74,6 +73,7 @@ def test_settings_should_apply_defaults():
     assert settings.connector.name == "Harfanglab Incidents Connector"
     assert settings.connector.scope == ["harfanglab"]
     assert settings.connector.duration_period == timedelta(minutes=5)
+    assert settings.harfanglab_incidents.ssl_verify is True
     assert settings.harfanglab_incidents.import_threats is False
     assert settings.harfanglab_incidents.default_marking == "TLP:CLEAR"
     assert settings.harfanglab_incidents.default_score is None
@@ -119,9 +119,6 @@ def _without(section: str, field: str) -> dict[str, Any]:
             _without("connector", "duration_period"), id="missing_duration_period"
         ),
         pytest.param(_without("harfanglab_incidents", "url"), id="missing_url"),
-        pytest.param(
-            _without("harfanglab_incidents", "ssl_verify"), id="missing_ssl_verify"
-        ),
         pytest.param(_without("harfanglab_incidents", "token"), id="missing_token"),
         pytest.param(
             _without("harfanglab_incidents", "alert_statuses"),
