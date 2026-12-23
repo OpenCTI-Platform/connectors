@@ -9,6 +9,7 @@ import traceback
 
 import requests
 import stix2
+from connectors_sdk import ConfigValidationError
 from pycti import (
     Identity,
     Indicator,
@@ -16,6 +17,7 @@ from pycti import (
     OpenCTIConnectorHelper,
     StixCoreRelationship,
 )
+from pydantic import ValidationError
 from settings import ConnectorSettings
 
 
@@ -347,6 +349,17 @@ if __name__ == "__main__":
     try:
         fortinet_connector = Fortinet()
         fortinet_connector.run()
+    except ConfigValidationError as exc:
+        # Print only field paths and error types: the raw input holds secrets.
+        print("Error validating configuration.", file=sys.stderr)
+        if isinstance(exc.__cause__, ValidationError):
+            for error in exc.__cause__.errors(
+                include_input=False, include_context=False, include_url=False
+            ):
+                field = ".".join(str(part) for part in error["loc"])
+                print(field, error["type"], sep=": ", file=sys.stderr)
+        time.sleep(10)
+        sys.exit(1)
     except Exception:
         traceback.print_exc()
         time.sleep(10)

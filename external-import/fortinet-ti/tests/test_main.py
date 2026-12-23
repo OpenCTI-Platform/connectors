@@ -80,9 +80,7 @@ def test_connector_is_instantiated(mock_opencti_connector_helper, monkeypatch):
     assert connector.fortinet_marking == "TLP:GREEN"
 
 
-def test_main_prints_the_validation_cause_and_exits_1(monkeypatch, capsys, tmp_path):
-    monkeypatch.delenv("OPENCTI_URL", raising=False)
-    monkeypatch.delenv("OPENCTI_TOKEN", raising=False)
+def _run_main_with_isolated_config(monkeypatch, tmp_path):
     monkeypatch.setattr("time.sleep", MagicMock())
     # The SDK locates config.yml from `__main__.__file__`, which pytest does not set.
     # Point it under tmp_path so no local config.yml or .env can be found.
@@ -96,8 +94,29 @@ def test_main_prints_the_validation_cause_and_exits_1(monkeypatch, capsys, tmp_p
     with pytest.raises(SystemExit) as exc_info:
         runpy.run_module("fortinet", run_name="__main__")
 
-    assert exc_info.value.code == 1
-    # The pydantic detail lives in __cause__ and is only shown by the traceback.
-    stderr = capsys.readouterr().err
-    assert "Field required" in stderr
-    assert "token" in stderr
+    return exc_info.value.code
+
+
+def test_main_prints_only_field_paths_and_exits_1(monkeypatch, capsys, tmp_path):
+    monkeypatch.delenv("OPENCTI_URL", raising=False)
+    monkeypatch.setenv("OPENCTI_TOKEN", "super-secret-token-value")
+    monkeypatch.setenv("FORTINET_API_KEY", "super-secret-api-key-value")
+
+    assert _run_main_with_isolated_config(monkeypatch, tmp_path) == 1
+
+    captured = capsys.readouterr()
+    assert "opencti.url: missing" in captured.err
+    assert "super-secret" not in captured.out + captured.err
+
+
+def test_main_prints_traceback_on_other_startup_failure(monkeypatch, capsys, tmp_path):
+    monkeypatch.setenv("OPENCTI_URL", "http://localhost:8080")
+    monkeypatch.setenv("OPENCTI_TOKEN", "test-token")
+    monkeypatch.setenv("FORTINET_API_KEY", "test-api-key")
+    monkeypatch.setattr(
+        "pycti.OpenCTIConnectorHelper", MagicMock(side_effect=OSError("boom"))
+    )
+
+    assert _run_main_with_isolated_config(monkeypatch, tmp_path) == 1
+
+    assert "Traceback" in capsys.readouterr().err

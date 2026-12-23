@@ -119,6 +119,19 @@ def test_settings_should_raise_when_invalid_input(settings_dict):
     assert "Error validating configuration" in str(err.value)
 
 
+def test_settings_should_not_expose_raw_values_in_validation_error():
+    settings_dict = {
+        "opencti": {"token": "super-secret-token-value"},
+        "fortinet": {"api_key": "super-secret-api-key-value"},
+    }
+
+    with pytest.raises(ConfigValidationError) as err:
+        make_settings(settings_dict)
+
+    assert "opencti.url" in str(err.value.__cause__)
+    assert "super-secret" not in str(err.value.__cause__)
+
+
 def test_settings_should_migrate_deprecated_interval():
     settings_dict = {
         **MINIMAL_VALID_SETTINGS_DICT,

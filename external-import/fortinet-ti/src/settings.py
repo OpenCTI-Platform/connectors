@@ -9,7 +9,7 @@ from connectors_sdk import (
     DeprecatedField,
     ListFromString,
 )
-from pydantic import Field, SecretStr
+from pydantic import ConfigDict, Field, SecretStr
 
 
 class FortinetConnectorConfig(BaseExternalImportConnectorConfig):
@@ -76,6 +76,9 @@ class FortinetConfig(BaseConfigModel):
 
 class ConnectorSettings(BaseConnectorSettings):
     """Settings of the Fortinet TI connector."""
+
+    # Keep raw values (secrets included) out of the validation error messages.
+    model_config = ConfigDict(hide_input_in_errors=True)
 
     connector: FortinetConnectorConfig = Field(default_factory=FortinetConnectorConfig)
     fortinet: FortinetConfig = Field(default_factory=FortinetConfig)
