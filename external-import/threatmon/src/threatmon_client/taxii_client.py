@@ -23,7 +23,12 @@ from typing import Any
 from connectors_sdk import (
     BaseClientApi,
     ProviderApiAuthenticationError,
+    ProviderApiAuthorizationError,
     ProviderApiConnectionError,
+    ProviderApiInvalidResponseError,
+    ProviderApiRateLimitError,
+    ProviderApiServerError,
+    ProviderApiTimeoutError,
 )
 from connectors_sdk.client.exceptions import ApiClientError, ApiNotFoundError
 
@@ -46,11 +51,50 @@ COLLECTIONS: dict[str, str] = {
 
 
 class ThreatMonAuthError(ApiClientError, ProviderApiAuthenticationError):
-    """The IOC/Feed API Key was rejected."""
+    """The IOC/Feed API Key was rejected (401, or 403 for the subclass)."""
+
+
+class ThreatMonForbiddenError(ThreatMonAuthError, ProviderApiAuthorizationError):
+    """ThreatMon refused the IOC/Feed request (403)."""
+
+    code = ProviderApiAuthorizationError.code
 
 
 class ThreatMonConnectionError(ApiClientError, ProviderApiConnectionError):
     """ThreatMon could not be reached, or kept failing after the retries."""
+
+
+class ThreatMonTimeoutError(ApiClientError, ProviderApiTimeoutError):
+    """ThreatMon answered 408."""
+
+
+class ThreatMonRateLimitError(ApiClientError, ProviderApiRateLimitError):
+    """ThreatMon answered 429 (after the client retries)."""
+
+
+class ThreatMonServerError(ApiClientError, ProviderApiServerError):
+    """ThreatMon answered 5xx (after the client retries)."""
+
+
+class ThreatMonInvalidResponseError(ApiClientError, ProviderApiInvalidResponseError):
+    """ThreatMon answered with a body the connector cannot read, or a redirect."""
+
+
+def http_error(status: int, message: str, body: str) -> ApiClientError:
+    """The typed error of a failed answer (the OpenCTI error code shows the cause)."""
+    kwargs: dict[str, Any] = {"status_code": status, "response_body": body}
+    if 300 <= status < 400:
+        # Redirects are not followed: the key would go to the new host.
+        return ThreatMonInvalidResponseError(
+            f"{message}: unexpected redirect, check the URL setting", **kwargs
+        )
+    if status == 408:
+        return ThreatMonTimeoutError(message, **kwargs)
+    if status == 429:
+        return ThreatMonRateLimitError(message, **kwargs)
+    if 500 <= status < 600:
+        return ThreatMonServerError(message, **kwargs)
+    return ApiClientError(message, **kwargs)
 
 
 class ThreatMonClientMixin:
@@ -161,7 +205,7 @@ class ThreatMonTaxiiClient(ThreatMonClientMixin, BaseClientApi):
         try:
             envelope = response.json() or {}
         except ValueError as err:
-            raise ApiClientError(
+            raise ThreatMonInvalidResponseError(
                 "ThreatMon returned a non-JSON TAXII page",
                 status_code=response.status_code,
             ) from err
@@ -176,12 +220,13 @@ class ThreatMonTaxiiClient(ThreatMonClientMixin, BaseClientApi):
 
     def _check(self, response: Any, path: str) -> None:
         """Raise a typed error, with a hint that says what to fix."""
-        if response.ok:
-            return
         status = response.status_code
+        if 200 <= status < 300:
+            return
         body = (response.text or "")[:300]
         if status in (401, 403):
-            raise ThreatMonAuthError(
+            error = ThreatMonForbiddenError if status == 403 else ThreatMonAuthError
+            raise error(
                 f"ThreatMon rejected the IOC/Feed API Key ({status}). Check "
                 "THREATMON_IOC_API_KEY: it is the IOC/Feed API Key from the "
                 "ThreatMon dashboard (Settings > Integrations > Settings), not the "
@@ -193,10 +238,8 @@ class ThreatMonTaxiiClient(ThreatMonClientMixin, BaseClientApi):
             raise ApiNotFoundError(
                 f"ThreatMon TAXII path not found: {path}", response_body=body
             )
-        raise ApiClientError(
-            f"ThreatMon TAXII request failed ({status}) on {path}",
-            status_code=status,
-            response_body=body,
+        raise http_error(
+            status, f"ThreatMon TAXII request failed ({status}) on {path}", body
         )
 
 

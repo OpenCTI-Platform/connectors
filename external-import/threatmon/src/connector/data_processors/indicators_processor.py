@@ -14,19 +14,23 @@ Each run reads every selected collection from its own cursor:
    collection completed the longest ago. A backlog larger than the budget
    can delay the other collections for a few runs.
 4. The same IOC version read twice (another collection, the lookback) is
-   sent once, thanks to an in-memory fingerprint cache. After a restart it
-   may be sent again: pycti IDs make that a harmless update.
+   sent once, and an older version read after a newer one is not sent,
+   thanks to an in-memory cache of the last version sent per indicator.
+   After a restart a version may be sent again: pycti IDs make that a
+   harmless update.
 """
 
 from __future__ import annotations
 
 from collections import Counter, OrderedDict
 from collections.abc import Generator
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from connector.converters import (
     ConversionOptions,
+    ConversionResult,
     IndicatorConverter,
     UnsupportedIndicatorError,
 )
@@ -71,35 +75,64 @@ def threatmon_author() -> OrganizationAuthor:
     )
 
 
+@dataclass
+class SeenEntry:
+    """The last version of an indicator sent to OpenCTI."""
+
+    revision: datetime | None
+    fingerprint: str
+    expires_at: datetime
+
+
 class SeenCache:
-    """Fingerprints of the IOC versions already sent, kept for a limited time."""
+    """The last version sent of each indicator, kept for a limited time.
+
+    Keyed by the OpenCTI indicator ID, so that a version read again (another
+    collection, the lookback) is not re-sent, an older version read after a
+    newer one does not overwrite it, and an IOC that changes back to an earlier
+    state (A, B, then A again) is still sent.
+    """
 
     def __init__(self, max_entries: int = SEEN_CACHE_MAX_ENTRIES) -> None:
         """Build an empty cache."""
-        self._entries: OrderedDict[str, datetime] = OrderedDict()
+        self._entries: OrderedDict[str, SeenEntry] = OrderedDict()
         self._max_entries = max_entries
 
-    def __contains__(self, fingerprint: str) -> bool:
-        """True if the fingerprint was sent and has not expired."""
-        return fingerprint in self._entries
-
     def __len__(self) -> int:
-        """The number of cached fingerprints."""
+        """The number of cached indicators."""
         return len(self._entries)
 
-    def add(self, fingerprint: str, expires_at: datetime) -> None:
-        """Remember a fingerprint until `expires_at`."""
-        self._entries[fingerprint] = expires_at
-        self._entries.move_to_end(fingerprint)
+    def verdict(
+        self, key: str, revision: datetime | None, fingerprint: str
+    ) -> str | None:
+        """Why this version must not be sent (`duplicate`, `stale`), else None."""
+        entry = self._entries.get(key)
+        if entry is None:
+            return None
+        if entry.fingerprint == fingerprint:
+            return "duplicate"
+        if revision is not None and entry.revision is not None:
+            if revision < entry.revision:
+                return "stale"
+        return None
+
+    def add(
+        self,
+        key: str,
+        revision: datetime | None,
+        fingerprint: str,
+        expires_at: datetime,
+    ) -> None:
+        """Remember the version sent for `key` until `expires_at`."""
+        self._entries[key] = SeenEntry(revision, fingerprint, expires_at)
+        self._entries.move_to_end(key)
         while len(self._entries) > self._max_entries:
             self._entries.popitem(last=False)
 
     def prune(self, now: datetime) -> None:
-        """Forget the expired fingerprints."""
-        for fingerprint in [
-            key for key, expiry in self._entries.items() if expiry <= now
-        ]:
-            del self._entries[fingerprint]
+        """Forget the expired entries."""
+        for key in [k for k, e in self._entries.items() if e.expires_at <= now]:
+            del self._entries[key]
 
 
 class IndicatorsProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
@@ -271,8 +304,10 @@ class IndicatorsProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
             for title, page in pages:
                 now = datetime.now(timezone.utc)
                 expires_at = now + lookback + 2 * period + timedelta(hours=1)
-                objects: dict[str, BaseIdentifiedEntity] = {}
-                fingerprints: list[str] = []
+                # The version to send of each indicator of this page: the
+                # same indicator can appear twice (an IOC listed with two
+                # types or ports, a version read again in one page).
+                chosen: dict[str, ConversionResult] = {}
                 for stix_object in page.objects:
                     stats["read"] += 1
                     try:
@@ -298,19 +333,34 @@ class IndicatorsProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
                     if result.skipped:
                         stats[f"skipped: {result.skipped}"] += 1
                         continue
-                    if result.fingerprint in self.seen:
-                        stats["duplicates"] += 1
+                    key = result.key or result.fingerprint or ""
+                    verdict = self.seen.verdict(
+                        key, result.revision, result.fingerprint or ""
+                    )
+                    if verdict:
+                        stats[f"{verdict}s"] += 1
                         continue
+                    previous = chosen.get(key)
+                    if previous is not None:
+                        if _older(result, previous):
+                            stats["stales"] += 1
+                            continue
+                        stats["replaced in page"] += 1
+                    chosen[key] = result
+                objects: dict[str, BaseIdentifiedEntity] = {}
+                for result in chosen.values():
                     for obj in result.objects:
                         objects.setdefault(obj.id, obj)
-                    fingerprints.append(result.fingerprint)
-                    stats["sent"] += 1
+                stats["sent"] += len(chosen)
                 # An empty page is yielded too: the page must be consumed so
                 # that its cursor is committed (`send` skips empty lists).
                 yield [self.author, *objects.values()] if objects else []
-                # Reached only after the bundle was sent: remember what was sent.
-                for fingerprint in fingerprints:
-                    self.seen.add(fingerprint, expires_at)
+                # Reached only after the bundle was sent: remember what was
+                # sent (only the versions whose objects were in the bundle).
+                for key, result in chosen.items():
+                    self.seen.add(
+                        key, result.revision, result.fingerprint or "", expires_at
+                    )
         finally:
             self.logger.info(
                 "ThreatMon IOC feed run summary",
@@ -320,3 +370,10 @@ class IndicatorsProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
                     "cached_fingerprints": len(self.seen),
                 },
             )
+
+
+def _older(result: ConversionResult, other: ConversionResult) -> bool:
+    """True if `result` is a strictly older TAXII version than `other`."""
+    if result.revision is None or other.revision is None:
+        return False
+    return result.revision < other.revision

@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from connectors_sdk import ApiClientError
-from threatmon_client import ThreatMonAccessError, ThreatMonConnectionError
+from threatmon_client import ThreatMonRetryableError
 
 FIRST_RETRY_DELAY = 10.0
 MAX_RETRY_DELAY = 300.0
@@ -159,7 +159,7 @@ class WritebackQueue:
         job.tries += 1
         try:
             result = self._client.set_status(job.code, job.status, job.remarks)
-        except (ThreatMonConnectionError, ThreatMonAccessError) as err:
+        except ThreatMonRetryableError as err:
             self._retry_or_give_up(job, err, meta)
             return
         except ApiClientError as err:
@@ -218,15 +218,21 @@ class WritebackQueue:
         meta: dict[str, Any],
         level: str = "error",
     ) -> None:
-        getattr(self._logger, level)(message, meta={**meta, "error": str(err)})
+        detail = str(err) or "no details"
+        getattr(self._logger, level)(
+            message,
+            meta={**meta, "error": detail, "error_type": type(err).__name__},
+        )
         code = getattr(err, "code", None)
         criticity = getattr(err, "criticity", None)
         if not isinstance(code, str):
+            # Not a standardized error (e.g. a bug): name its type.
             code, criticity = "api.unknown", 40
+            detail = f"{type(err).__name__}: {detail}"
         try:
             self._report_error(
                 code,
-                f"Alarm {meta.get('alarm_code')}: {message}: {err}",
+                f"Alarm {meta.get('alarm_code')}: {message}: {detail}",
                 int(criticity),
             )
         except Exception:  # noqa: BLE001 (reporting must never break the worker)

@@ -235,7 +235,7 @@ def test_lasting_outage_gives_up_after_an_hour_and_reports_it(mock_status):
     assert 10 <= len(mock_status.requests) <= 20  # 10, 20, 40 … 300 s apart
     errors = connector.helper.connector_logger.levels("error")
     assert len(errors) == 1 and "given up" in errors[0]
-    assert connector.helper.connector_info.errors[-1]["code"] == "api.connection"
+    assert connector.helper.connector_info.errors[-1]["code"] == "api.server"
 
 
 def test_newer_change_replaces_a_pending_one(mock_status):
@@ -387,3 +387,78 @@ def test_change_arriving_during_a_call_is_kept(mock_status):
         connector.queue.run_due()
         assert mock_status.alarms[ALARM_CODE] == "In Progress", outcome
         assert connector.queue.pending() == []
+
+
+def test_reference_edited_to_another_alarm_is_not_written_back(mock_status):
+    # Any user with write access can edit the external reference: the code is
+    # only trusted when the import's STIX ID derived from it is on the entity.
+    moved = incident(code=ALARM_CODE)
+    moved["external_references"][0]["external_id"] = "23359999"
+    connector = make_connector(mock_status)
+    connector.process_message(message(moved))
+    assert mock_status.requests == []
+    assert connector.helper.connector_logger.levels("warning")
+
+
+def test_binding_uses_the_entity_id_or_the_stored_stix_ids(mock_status):
+    from connector.mapping import alarm_stix_id
+
+    connector = make_connector(mock_status)
+    no_ids = incident(stix_ids=[])
+    connector.process_message(message(no_ids))
+    assert mock_status.requests == []
+    by_id = incident(stix_ids=[], id=alarm_stix_id("incident", ALARM_CODE))
+    connector.process_message(message(by_id))
+    assert mock_status.alarms[ALARM_CODE] == "Resolved"
+
+
+def test_known_ids_from_the_lab_match():
+    # IDs seen in the lab (OpenCTI 7) on entities made by the import.
+    from connector.mapping import alarm_stix_id
+
+    assert (
+        alarm_stix_id("incident", 23359564)
+        == "incident--36001a29-fe1b-5fb4-95fc-7934f59efd23"
+    )
+    assert (
+        alarm_stix_id("case-incident", 23359566)
+        == "case-incident--5331fb53-cfa7-55f6-b4c0-0cdd0b903dbb"
+    )
+
+
+def test_case_incident_needs_the_case_id(mock_status):
+    from connector.mapping import alarm_stix_id
+
+    wrong = incident(
+        type="case-incident", stix_ids=[alarm_stix_id("incident", ALARM_CODE)]
+    )
+    connector = make_connector(mock_status)
+    connector.process_message(message(wrong))
+    assert mock_status.requests == []
+
+
+def test_scope_limits_the_entity_types(mock_status):
+    connector = make_connector(mock_status)
+    connector.entity_types = {"incident"}  # CONNECTOR_SCOPE=Incident
+    connector.process_message(message(incident(type="case-incident")))
+    assert mock_status.requests == []
+    connector.process_message(message())
+    assert mock_status.alarms[ALARM_CODE] == "Resolved"
+
+
+def test_connector_scope_setting_is_applied(mock_status):
+    from conftest import settings_dict
+    from connector import ConnectorSettings, ThreatMonWritebackConnector
+
+    assert make_connector(mock_status).entity_types == {"incident", "case-incident"}
+    data = settings_dict(api_url=mock_status.url)
+    data["connector"]["scope"] = "Incident"
+
+    class StubSettings(ConnectorSettings):
+        @classmethod
+        def _load_config_dict(cls, _, handler):
+            return handler(data)
+
+    helper = make_connector(mock_status).helper
+    connector = ThreatMonWritebackConnector(config=StubSettings(), helper=helper)
+    assert connector.entity_types == {"incident"}

@@ -22,9 +22,18 @@ from collections import deque
 from collections.abc import Callable
 from typing import Any
 
-from connectors_sdk import BaseClientApi, ProviderApiAuthorizationError
+from connectors_sdk import (
+    BaseClientApi,
+    ProviderApiAuthenticationError,
+    ProviderApiAuthorizationError,
+)
 from connectors_sdk.client.exceptions import ApiClientError
-from threatmon_client.taxii_client import USER_AGENT, ThreatMonClientMixin
+from threatmon_client.taxii_client import (
+    USER_AGENT,
+    ThreatMonClientMixin,
+    ThreatMonInvalidResponseError,
+    http_error,
+)
 
 AUTH_RETRY_DELAY = 5.0
 PAGE_SIZE = 10
@@ -65,7 +74,13 @@ class SlidingWindowThrottle:
 
 
 class ThreatMonAccessError(ApiClientError, ProviderApiAuthorizationError):
-    """ThreatMon refused the External API request (401/403)."""
+    """ThreatMon refused the External API request (403, or 401 for the subclass)."""
+
+
+class ThreatMonUnauthorizedError(ThreatMonAccessError, ProviderApiAuthenticationError):
+    """ThreatMon did not accept the External API Key (401)."""
+
+    code = ProviderApiAuthenticationError.code
 
 
 class ThreatMonExternalClient(ThreatMonClientMixin, BaseClientApi):
@@ -153,29 +168,33 @@ class ThreatMonExternalClient(ThreatMonClientMixin, BaseClientApi):
     def _get_json(self, path: str, params: dict[str, Any]) -> Any:
         if self._customer_name:
             params = {**params, "customerName": self._customer_name}
-        response = self._raw_request("GET", path, params=params)
+        # Redirects are not followed: requests keeps the X-COMPANY-API-KEY
+        # header (it only strips Authorization) on a redirect to another host.
+        response = self._raw_request("GET", path, params=params, allow_redirects=False)
         if response.status_code in (401, 403):
             # ThreatMon gateways sometimes reject one request with a valid key.
             time.sleep(self._auth_retry_delay)
-            response = self._raw_request("GET", path, params=params)
-        if response.ok:
+            response = self._raw_request(
+                "GET", path, params=params, allow_redirects=False
+            )
+        status = response.status_code
+        if 200 <= status < 300:  # not response.ok: a 3xx is no success
             try:
                 return response.json()
             except ValueError as err:
-                raise ApiClientError(
-                    "ThreatMon returned a non-JSON answer",
-                    status_code=response.status_code,
+                raise ThreatMonInvalidResponseError(
+                    "ThreatMon returned a non-JSON answer", status_code=status
                 ) from err
-        status = response.status_code
         body = (response.text or "")[:300]
         if status in (401, 403):
-            raise ThreatMonAccessError(
+            error = (
+                ThreatMonUnauthorizedError if status == 401 else ThreatMonAccessError
+            )
+            raise error(
                 self._access_hint(status, body), status_code=status, response_body=body
             )
-        raise ApiClientError(
-            f"ThreatMon External API request failed ({status}) on {path}",
-            status_code=status,
-            response_body=body,
+        raise http_error(
+            status, f"ThreatMon External API request failed ({status}) on {path}", body
         )
 
     def _access_hint(self, status: int, body: str) -> str:

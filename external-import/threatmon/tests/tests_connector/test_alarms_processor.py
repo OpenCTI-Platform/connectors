@@ -290,3 +290,41 @@ def test_throttle_never_allows_more_than_the_limit_in_any_window():
     for i, start in enumerate(calls):
         in_window = [t for t in calls[i:] if t - start < 10.0]
         assert len(in_window) <= 10
+
+
+def test_redirect_is_not_followed_and_the_key_is_not_sent_elsewhere(mock_external):
+    # requests keeps X-COMPANY-API-KEY on a redirect to another host (it only
+    # strips Authorization), so the client never follows one.
+    from mock.mock_external import MockExternalApi
+    from threatmon_client import ThreatMonInvalidResponseError
+
+    other = MockExternalApi().start()
+    try:
+        mock_external.redirect_to = other.url.replace("127.0.0.1", "localhost")
+        with pytest.raises(ThreatMonInvalidResponseError) as err:
+            client_for(mock_external).check_access()
+        assert err.value.status_code == 302
+        assert type(err.value).code == "api.invalid_response"
+        assert other.requests == []
+    finally:
+        other.stop()
+
+
+@pytest.mark.parametrize(
+    "status,code",
+    [
+        (401, "api.authentication"),
+        (403, "api.authorization"),
+        (408, "api.timeout"),
+        (429, "api.rate_limit"),
+        (503, "api.server"),
+    ],
+)
+def test_errors_have_cause_specific_codes(mock_external, status, code):
+    mock_external.fail_next = [status, status]  # 401/403 are retried once
+    with pytest.raises(Exception) as err:
+        client_for(mock_external).check_access()
+    assert type(err.value).code == code
+    assert err.value.status_code == status
+    if status in (401, 403):
+        assert isinstance(err.value, ThreatMonAccessError)  # callers catch this

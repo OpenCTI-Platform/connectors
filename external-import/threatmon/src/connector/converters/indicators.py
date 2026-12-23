@@ -141,6 +141,11 @@ class ConversionResult:
     # What makes this version of the IOC different from another one: the same
     # fingerprint read again (another collection, the lookback) is not re-sent.
     fingerprint: str | None = None
+    # The OpenCTI indicator ID (one per pattern) and the TAXII version time of
+    # this object (`modified`, else `created`): an older version read again
+    # must not overwrite a newer one.
+    key: str | None = None
+    revision: datetime | None = None
 
 
 @dataclass
@@ -443,10 +448,13 @@ class IndicatorConverter:
 
         details = threatmon_details(stix_object)
         score = score_of(details)
-        if score < self.options.min_score:
+        revoked = details["status"] == "inactive"
+        # A deactivation always goes through: the score can drop under the
+        # minimum when an IOC is deactivated, and the indicator imported while
+        # it was active must still be revoked.
+        if score < self.options.min_score and not revoked:
             return ConversionResult(skipped="below the minimum score")
 
-        revoked = details["status"] == "inactive"
         if revoked:
             # OpenCTI applies `revoked` and `valid_until` to an existing
             # indicator only when its score changes (checked on OpenCTI
@@ -544,7 +552,13 @@ class IndicatorConverter:
                 ",".join(sorted(labels)),
             ]
         )
-        return ConversionResult(objects=objects, fingerprint=fingerprint)
+        return ConversionResult(
+            objects=objects,
+            fingerprint=fingerprint,
+            key=indicator.id,
+            revision=parse_time(stix_object.get("modified"))
+            or parse_time(stix_object.get("created")),
+        )
 
     def _observable(
         self,

@@ -21,4 +21,8 @@ WORKDIR /opt/opencti-connector-threatmon
 RUN pip3 install --no-cache-dir -r requirements.txt && \
     apk del git build-base libffi-dev libxml2-dev libxslt-dev
 
+# Run as an unprivileged user (the connector writes nothing to disk)
+RUN adduser -D -H -u 10001 connector
+USER connector
+
 ENTRYPOINT ["python", "main.py"]

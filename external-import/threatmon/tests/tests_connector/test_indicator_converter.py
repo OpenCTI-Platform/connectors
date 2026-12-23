@@ -139,6 +139,24 @@ def test_min_score_skips_low_score_indicators():
     assert result.skipped == "below the minimum score" and not result.objects
 
 
+def test_inactive_indicator_below_min_score_is_still_revoked():
+    # The indicator imported while the IOC scored high must still be revoked
+    # when its score drops below the minimum as it is deactivated.
+    result = convert(
+        ip_indicator("1.2.3.4", CREATED, status="inactive", score=10), min_score=40
+    )
+    assert result.skipped is None
+    assert one(result, "indicator")["revoked"] is True
+
+
+def test_result_carries_the_indicator_id_and_the_taxii_revision():
+    raw = ip_indicator("1.2.3.4", CREATED)
+    raw["modified"] = "2026-12-20T10:00:00.000000Z"
+    result = convert(raw)
+    assert result.key == one(result, "indicator")["id"]
+    assert result.revision == datetime(2026, 12, 20, 10, tzinfo=timezone.utc)
+
+
 def test_inactive_indicator_is_revoked_and_expires_now():
     result = convert(ip_indicator("1.2.3.4", CREATED, status="inactive", score=48))
     ind = one(result, "indicator")

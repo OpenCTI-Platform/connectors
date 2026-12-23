@@ -59,7 +59,7 @@ The most used ones:
 | `THREATMON_IOC_API_KEY` | | IOC/Feed API Key. Enables the IOC feed. |
 | `THREATMON_COLLECTIONS` | all | TAXII collections to import, by title or ID, comma-separated. |
 | `THREATMON_IMPORT_FROM` | `P1D` | How far back the first run reads the IOC feed. |
-| `THREATMON_MIN_SCORE` | `0` | Skip indicators with a lower ThreatMon score. |
+| `THREATMON_MIN_SCORE` | `0` | Skip indicators with a lower ThreatMon score. Inactive IOCs are always imported, so that an indicator imported earlier is revoked. |
 | `THREATMON_TLP_LEVEL` | | Override the TLP that ThreatMon publishes with each indicator. |
 | `THREATMON_EXTERNAL_API_KEY` | | External API Key. Enables the alarm import. |
 | `THREATMON_CUSTOMER_NAME` | | MSSP accounts only: the sub company to import. |
@@ -166,7 +166,7 @@ graph LR
 
 **Reactivated IOCs.** STIX cannot carry `revoked: false` (the STIX libraries drop it), so an IOC that ThreatMon marks inactive and later active again stays revoked in OpenCTI. Un-revoke it by hand if needed.
 
-**Deduplication.** The indicator ID is computed from the normalized pattern, so the same IOC in several collections, or published again later, updates one indicator.
+**Deduplication.** The indicator ID is computed from the normalized pattern, so the same IOC in several collections, or published again later, updates one indicator. The connector remembers the last version it sent of each indicator (by its TAXII `modified` time): a version read again (another collection, the lookback) is not re-sent, and an older version read after a newer one does not overwrite it.
 
 ### Alarms
 
@@ -184,7 +184,7 @@ The connector reads the alarms changed since the last run (`/v1/vulnerabilities`
 | Alarm link | External reference `ThreatMon`, with the alarm code |
 | Domains, URLs, emails and public IP addresses in the findings | Observables, `related-to` the incident (or contained in the case), at most `THREATMON_ALARMS_MAX_OBSERVABLES`. The company's own assets (the `Domain`, `FQDN` and `Machine IP` columns) are only listed in the description of an Incident, because OpenCTI shows an Incident's related domains and IPs as adversary infrastructure; a Case contains them. |
 
-Passwords and other secrets in the findings are masked (only the first 2 characters are kept), card numbers keep only the last 4 digits, and personal data (phone, identity number, address) is replaced by `[redacted]`. Alarms are marked TLP:AMBER+STRICT by default.
+Passwords, API keys and other secrets in the findings are masked (only the first 2 characters are kept), card numbers keep only the last 4 digits, and personal data (phone, identity number, address) is replaced by `[redacted]`. Alarms are marked TLP:AMBER+STRICT by default.
 
 Use `THREATMON_ALARMS_MIN_SEVERITY`, `THREATMON_ALARMS_CATEGORIES` and `THREATMON_ALARMS_STATUSES` to import only part of the alarms.
 
@@ -192,7 +192,7 @@ The connector only reads from ThreatMon. It does not change alarm statuses and d
 
 ## Debugging
 
-Errors of a run (a rejected key, an unreachable server, a collection that could not be read) are reported to OpenCTI and shown on the connector page, with the SDK error code (`api.authentication`, `api.connection`, ...).
+Errors of a run (a rejected key, an unreachable server, a collection that could not be read) are reported to OpenCTI and shown on the connector page, with an SDK error code that names the cause (`api.authentication`, `api.authorization`, `api.rate_limit`, `api.server`, `api.connection`, `api.invalid_response`, ...). Redirects are not followed, so the API key is never sent to another host: a redirect is reported as `api.invalid_response` (check the URL settings).
 
 Set `CONNECTOR_LOG_LEVEL=info` to see a summary of each run per feed (pages read, objects sent, items skipped and why), or `debug` for details.
 

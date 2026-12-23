@@ -27,23 +27,66 @@ from typing import Any
 from connectors_sdk import (
     ApiClientError,
     BaseClientApi,
+    ProviderApiAuthenticationError,
     ProviderApiAuthorizationError,
     ProviderApiConnectionError,
+    ProviderApiInvalidResponseError,
+    ProviderApiRateLimitError,
+    ProviderApiServerError,
+    ProviderApiTimeoutError,
 )
 
 STATUS_PATH = "/v1/incident/status"
 USER_AGENT = "threatmon-opencti-writeback/1.0.0"
 RATE_LIMIT = 10
 RATE_PERIOD = 10.0  # seconds
-RETRY_STATUSES = {408, 429, 500, 502, 503, 504}  # worth trying again later
 
 
-class ThreatMonAccessError(ApiClientError, ProviderApiAuthorizationError):
-    """ThreatMon refused the request (401/403)."""
+class ThreatMonRetryableError(ApiClientError):
+    """A failure worth trying again later (the update is idempotent).
+
+    The subclasses carry the SDK error code shown on the connector page.
+    """
 
 
-class ThreatMonConnectionError(ApiClientError, ProviderApiConnectionError):
-    """ThreatMon could not be reached, or kept failing after the retries."""
+class ThreatMonAccessError(ThreatMonRetryableError, ProviderApiAuthorizationError):
+    """ThreatMon refused the request (403): key, IP whitelist or customerName.
+
+    Retried: a renewed key or a whitelisted IP fixes it without a restart.
+    """
+
+
+class ThreatMonAuthenticationError(
+    ThreatMonAccessError, ProviderApiAuthenticationError
+):
+    """ThreatMon did not accept the key (401)."""
+
+    code = ProviderApiAuthenticationError.code
+
+
+class ThreatMonConnectionError(ThreatMonRetryableError, ProviderApiConnectionError):
+    """ThreatMon could not be reached."""
+
+
+class ThreatMonTimeoutError(ThreatMonRetryableError, ProviderApiTimeoutError):
+    """ThreatMon answered 408."""
+
+
+class ThreatMonRateLimitError(ThreatMonRetryableError, ProviderApiRateLimitError):
+    """ThreatMon answered 429."""
+
+
+class ThreatMonServerError(ThreatMonRetryableError, ProviderApiServerError):
+    """ThreatMon answered with a 5xx error."""
+
+
+class ThreatMonInvalidResponseError(
+    ThreatMonRetryableError, ProviderApiInvalidResponseError
+):
+    """A success status without a readable acknowledgement."""
+
+
+RESULT_KEYS = ("updated", "skipped", "notFound")
 
 
 @dataclass
@@ -147,8 +190,9 @@ class ThreatMonStatusClient(BaseClientApi):
         the key cannot see) is in `not_found`, not raised.
 
         Raises:
-            ThreatMonAccessError: 401/403.
-            ThreatMonConnectionError: no answer, 429 or 5xx (retry later).
+            ThreatMonRetryableError: worth retrying later: 401/403
+                (`ThreatMonAccessError`), 408, 429, 5xx, no answer, or a
+                success status without a readable acknowledgement.
             ApiClientError: any other refusal (e.g. 400 for the status).
         """
         params = {"customerName": self._customer_name} if self._customer_name else {}
@@ -162,30 +206,14 @@ class ThreatMonStatusClient(BaseClientApi):
         status_code = response.status_code
         text = (response.text or "")[:300]
         if 200 <= status_code < 300:  # not response.ok: a 3xx is no success
-            answer = self._json(response)
-            if not isinstance(answer, dict):  # an empty 200 from an older server
-                return StatusResult(updated=[code])
-            return StatusResult(
-                updated=_codes(answer.get("updated")),
-                skipped=_codes(answer.get("skipped")),
-                not_found=_codes(answer.get("notFound")),
-            )
+            return self._result(response, code, status_code, text)
         if status_code == 404:
             answer = self._json(response)
             if isinstance(answer, dict) and "notFound" in answer:
                 return StatusResult(not_found=_codes(answer.get("notFound")) or [code])
-        if status_code in (401, 403):
-            raise ThreatMonAccessError(
-                self._access_hint(status_code, text),
-                status_code=status_code,
-                response_body=text,
-            )
-        if status_code in RETRY_STATUSES:
-            raise ThreatMonConnectionError(
-                f"ThreatMon answered {status_code} on {STATUS_PATH}",
-                status_code=status_code,
-                response_body=text,
-            )
+        error = self._retryable_error(status_code, text)
+        if error is not None:
+            raise error
         answer = self._json(response)
         message = answer.get("message") if isinstance(answer, dict) else None
         raise ApiClientError(
@@ -194,6 +222,47 @@ class ThreatMonStatusClient(BaseClientApi):
             status_code=status_code,
             response_body=text,
         )
+
+    def _result(
+        self, response: Any, code: int, status_code: int, text: str
+    ) -> StatusResult:
+        """Read the acknowledgement of a 2xx answer."""
+        if not (response.content or b"").strip():
+            # The empty 200 of older servers: the update was applied.
+            return StatusResult(updated=[code])
+        answer = self._json(response)
+        if not isinstance(answer, dict) or not any(k in answer for k in RESULT_KEYS):
+            raise ThreatMonInvalidResponseError(
+                f"ThreatMon answered {status_code} on {STATUS_PATH} without a "
+                "readable acknowledgement",
+                status_code=status_code,
+                response_body=text,
+            )
+        return StatusResult(
+            updated=_codes(answer.get("updated")),
+            skipped=_codes(answer.get("skipped")),
+            not_found=_codes(answer.get("notFound")),
+        )
+
+    def _retryable_error(
+        self, status_code: int, text: str
+    ) -> ThreatMonRetryableError | None:
+        """The typed error of a status worth retrying later, else None."""
+        kwargs: dict[str, Any] = {"status_code": status_code, "response_body": text}
+        if status_code == 401:
+            return ThreatMonAuthenticationError(
+                self._access_hint(status_code, text), **kwargs
+            )
+        if status_code == 403:
+            return ThreatMonAccessError(self._access_hint(status_code, text), **kwargs)
+        message = f"ThreatMon answered {status_code} on {STATUS_PATH}"
+        if status_code == 408:
+            return ThreatMonTimeoutError(message, **kwargs)
+        if status_code == 429:
+            return ThreatMonRateLimitError(message, **kwargs)
+        if 500 <= status_code < 600:
+            return ThreatMonServerError(message, **kwargs)
+        return None
 
     def _send(self, params: dict[str, str], body: dict[str, Any]) -> Any:
         """One PATCH. Redirects are not followed: requests would send the key

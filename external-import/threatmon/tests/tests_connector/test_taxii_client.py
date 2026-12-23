@@ -45,6 +45,29 @@ def test_wrong_key_raises_an_auth_error_with_a_hint(mock_taxii):
     assert "wrong" not in str(err.value)
 
 
+def test_403_and_server_errors_have_cause_specific_codes(mock_taxii):
+    from threatmon_client import ThreatMonForbiddenError, ThreatMonServerError
+
+    mock_taxii.fail_collections[ALL] = 403
+    with pytest.raises(ThreatMonForbiddenError) as err:
+        client_for(mock_taxii).get_objects_page(ALL, None)
+    assert isinstance(err.value, ThreatMonAuthError)  # callers catch this
+    assert type(err.value).code == "api.authorization"
+    mock_taxii.fail_collections[ALL] = 503
+    no_retry = ThreatMonTaxiiClient(
+        api_root=mock_taxii.url, api_key="test-ioc-key", max_retries=0
+    )
+    with pytest.raises(ThreatMonServerError) as err:
+        no_retry.get_objects_page(ALL, None)
+    assert type(err.value).code == "api.server"
+
+
+def test_wrong_key_is_an_authentication_error(mock_taxii):
+    with pytest.raises(ThreatMonAuthError) as err:
+        client_for(mock_taxii, key="wrong").get_collections()
+    assert type(err.value).code == "api.authentication"
+
+
 def test_unknown_collection_raises_not_found(mock_taxii):
     with pytest.raises(ApiNotFoundError):
         client_for(mock_taxii).get_objects_page(

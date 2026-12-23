@@ -141,6 +141,12 @@ def test_observables_are_capped():
     assert "Findings (80), first 20 shown" in incident["description"]
 
 
+def test_cap_holds_inside_a_field_with_many_ips():
+    ips = " ".join(f"8.8.{i // 250}.{i % 250 + 1}" for i in range(400))
+    result = convert(alarm(5, WHEN, details=[{"Attacker IP": ips}]), max_observables=50)
+    assert len(stix(result, "ipv4-addr")) == 50
+
+
 @pytest.mark.parametrize(
     "items, details",
     [
@@ -160,6 +166,12 @@ def test_items_and_details_in_odd_shapes_are_read(items, details):
     [
         ("Password", "Winter2026!", "Wi*********"),
         ("Cookie", "abc", "ab****"),
+        ("API Key", "sk_live_abcdef", "sk************"),
+        ("API-Key", "abcdef", "ab****"),
+        ("api_key", "abcdef", "ab****"),
+        ("Access Key", "AKIAXYZ", "AK*****"),
+        ("Private Key", "-----BEGIN", "--********"),
+        ("Monkey", "banana", "banana"),
         ("Card Number", "4111 1111 1111 1234", "************1234"),
         ("Identity", "12345678901", "[redacted]"),
         ("Phone Number", "+90 555 000 00 00", "[redacted]"),

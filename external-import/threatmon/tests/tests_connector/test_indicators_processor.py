@@ -116,6 +116,51 @@ def test_changed_details_are_sent_again(mock_taxii, fake_helper):
     assert sent[0]["id"] == sent[1]["id"]
 
 
+def test_ioc_changing_back_to_an_earlier_state_is_sent_again(mock_taxii, fake_helper):
+    # A, B, then A again: the last state must reach OpenCTI.
+    mock_taxii.add(ALL, ip_indicator("1.2.3.4", mock_taxii.now, score=31))
+    connector, _ = build_connector(mock_taxii, fake_helper)
+    run_once(connector)
+    mock_taxii.now += timedelta(minutes=30)
+    mock_taxii.add(ALL, ip_indicator("1.2.3.4", mock_taxii.now, status="inactive"))
+    run_once(connector)
+    mock_taxii.now += timedelta(minutes=30)
+    mock_taxii.add(ALL, ip_indicator("1.2.3.4", mock_taxii.now, score=31))
+    run_once(connector)
+    sent = fake_helper.sent_objects("indicator")
+    assert [bool(i.get("revoked")) for i in sent] == [False, True, False]
+
+
+def test_older_version_read_later_does_not_overwrite_a_newer_one(
+    mock_taxii, fake_helper
+):
+    newer = mock_taxii.now
+    mock_taxii.add(ALL, ip_indicator("1.2.3.4", newer, status="inactive"))
+    connector, _ = build_connector(mock_taxii, fake_helper)
+    run_once(connector)
+    # An older version shows up afterwards (another collection, the lookback).
+    mock_taxii.now += timedelta(minutes=10)
+    older = ip_indicator("1.2.3.4", newer - timedelta(hours=1), score=31)
+    mock_taxii.add(C2, older, added=mock_taxii.now)
+    run_once(connector)
+    sent = fake_helper.sent_objects("indicator")
+    assert len(sent) == 1 and sent[0]["revoked"] is True
+
+
+def test_newest_version_wins_when_one_page_holds_two(mock_taxii, fake_helper):
+    # The page is in `added` order: the older version comes first here.
+    now = mock_taxii.now
+    old = ip_indicator("1.2.3.4", now - timedelta(hours=1), score=31)
+    new = ip_indicator("1.2.3.4", now - timedelta(minutes=30), status="inactive")
+    mock_taxii.add(ALL, old, added=now)
+    mock_taxii.add(ALL, new, added=now - timedelta(minutes=5))
+    connector, _ = build_connector(mock_taxii, fake_helper)
+    run_once(connector)
+    run_once(connector)  # the lookback reads both again: nothing more is sent
+    sent = fake_helper.sent_objects("indicator")
+    assert len(sent) == 1 and sent[0]["revoked"] is True
+
+
 def test_page_budget_saves_the_server_cursor_and_the_next_run_resumes(
     mock_taxii, fake_helper
 ):
@@ -190,9 +235,9 @@ def test_network_or_server_error_on_one_collection_does_not_stop_the_others(
     requested = {r["path"].split("/")[-3] for r in mock_taxii.object_requests()}
     assert requested == set(COLLECTIONS)
     codes = {type(e).code for e in errors}
-    # A network error is reported with its own code, and the run as incomplete.
-    expected = {"api.connection", "api.unknown"} if failure == "network" else None
-    assert codes == (expected or {"api.unknown"})
+    # The cause is reported with its own code, and the run as incomplete.
+    cause = "api.connection" if failure == "network" else "api.server"
+    assert codes == {cause, "api.unknown"}
     assert (
         cursor(fake_helper, IP)["added_after"] < cursor(fake_helper, ALL)["added_after"]
     )

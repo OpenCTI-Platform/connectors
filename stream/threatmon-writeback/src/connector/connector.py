@@ -9,6 +9,7 @@ from typing import Any
 from connector.mapping import (
     ENTITY_TYPES,
     alarm_code,
+    bound_to_alarm,
     build_remarks,
     changed_workflow_name,
     creator_ids,
@@ -37,6 +38,8 @@ class ThreatMonWritebackConnector:
         cfg = config.threatmon_writeback
         self.import_user_ids = cfg.import_user_id_set
         self.status_map = cfg.status_map
+        scope = {str(s).strip().lower() for s in config.connector.scope or []}
+        self.entity_types = ENTITY_TYPES & scope
         self.client = ThreatMonStatusClient(
             base_url=str(cfg.api_url),
             api_key=cfg.api_key.get_secret_value(),
@@ -107,7 +110,7 @@ class ThreatMonWritebackConnector:
             return
         payload = self._payload(msg)
         entity = payload.get("data")
-        if not isinstance(entity, dict) or entity_type(entity) not in ENTITY_TYPES:
+        if not isinstance(entity, dict) or entity_type(entity) not in self.entity_types:
             return
         workflow_name = changed_workflow_name(payload)
         if workflow_name is None:
@@ -128,6 +131,13 @@ class ThreatMonWritebackConnector:
             log.debug("Skipping, no ThreatMon alarm code", meta=meta)
             return
         meta["alarm_code"] = code
+        if not bound_to_alarm(entity, code):
+            log.warning(
+                "Skipping, the ThreatMon reference does not match the alarm "
+                "this entity was imported for",
+                meta=meta,
+            )
+            return
         status = self.status_map.get(normalize_workflow_name(workflow_name))
         if status is None:
             log.info(

@@ -106,7 +106,9 @@ ASSET_KEYS = {"domain", "fqdn", "machine ip"}
 
 # Finding keys that are masked, or dropped from the description.
 SECRET_KEY_RE = re.compile(
-    r"pass(word|wd)?|pwd|secret|token|cookie|session|api_?key|cvv|credential", re.I
+    r"pass(word|wd)?|pwd|secret|token|cookie|session|cvv|credential"
+    r"|(api|access|private)[\s_-]?key",
+    re.I,
 )
 CARD_KEY_RE = re.compile(r"card\s*number|\bpan\b", re.I)
 PII_KEYS = {"identity", "phone number", "address", "tc no", "national id"}
@@ -407,6 +409,8 @@ class AlarmConverter:
                         )
                 elif lowered in IP_KEYS:
                     for candidate in IP_IN_TEXT_RE.findall(value) or [value]:
+                        if len(found) >= self.options.max_observables:
+                            break
                         address = _public_ip(candidate)
                         if isinstance(address, ipaddress.IPv4Address):
                             found.setdefault(

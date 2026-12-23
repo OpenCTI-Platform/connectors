@@ -52,6 +52,8 @@ class MockExternalApi:
         self.lag = timedelta(0)
         self.now_offset = timedelta(0)
         self.blanket_403 = False
+        self.fail_next: list[int] = []  # answer the next requests with these
+        self.redirect_to: str | None = None  # answer every request with a 302
         self.requests: list[dict[str, Any]] = []
         self._recent: deque[float] = deque()
         self._httpd: ThreadingHTTPServer | None = None
@@ -124,6 +126,15 @@ class MockExternalApi:
         self._recent.append(now)
         if len(self._recent) > 10:
             self._send(handler, 429, {"error": "Too Many Requests"})
+            return
+        if self.redirect_to:
+            handler.send_response(302)
+            handler.send_header("Location", self.redirect_to + parsed.path)
+            handler.send_header("Content-Length", "0")
+            handler.end_headers()
+            return
+        if self.fail_next:
+            self._send(handler, self.fail_next.pop(0))
             return
         if self.blanket_403:
             self._send(

@@ -17,6 +17,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from pycti import CaseIncident, Incident
+
 THREATMON_SOURCE = "ThreatMon"
 OCTI_EXTENSION = "extension-definition--ea279b3e-5c71-4632-ac08-831c66a786ba"
 ENTITY_TYPES = {"incident", "case-incident"}
@@ -60,6 +62,27 @@ def alarm_code(entity: dict[str, Any]) -> int | None:
         if re.fullmatch(r"[0-9]{1,18}", external_id):
             return int(external_id)
     return None
+
+
+def alarm_stix_id(kind: str, code: int) -> str:
+    """The STIX ID the import connector gives the entity of this alarm."""
+    name = f"ThreatMon alarm {code}"
+    if kind == "case-incident":
+        return CaseIncident.generate_id(name=name, created=None)
+    return Incident.generate_id(name=name, created=None)
+
+
+def bound_to_alarm(entity: dict[str, Any], code: int) -> bool:
+    """Whether the entity was created by the import for this alarm code.
+
+    External references can be edited by users, so the code they carry is only
+    trusted when the STIX ID the import derived from it is one of the entity's
+    IDs (OpenCTI keeps it in ``stix_ids`` of its extension).
+    """
+    expected = alarm_stix_id(entity_type(entity), code)
+    if entity.get("id") == expected:
+        return True
+    return expected in (_octi_extension(entity).get("stix_ids") or [])
 
 
 def changed_workflow_name(payload: dict[str, Any]) -> str | None:

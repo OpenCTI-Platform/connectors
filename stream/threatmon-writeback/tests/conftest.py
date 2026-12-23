@@ -15,6 +15,7 @@ sys.path.append(os.path.join(TESTS_DIR, "..", "src"))
 sys.path.append(TESTS_DIR)
 
 from connector import ConnectorSettings, ThreatMonWritebackConnector  # noqa: E402
+from connector.mapping import alarm_stix_id  # noqa: E402
 from mock.mock_status import MockStatusApi  # noqa: E402
 
 TEST_KEY = "test-external-key"
@@ -123,8 +124,14 @@ def retry(connector: ThreatMonWritebackConnector, seconds: float) -> None:
     connector.queue.run_due()
 
 
-def incident(code: Any = ALARM_CODE, **overrides: Any) -> dict[str, Any]:
-    """An Incident as the live stream sends it (OpenCTI 7, captured in the lab)."""
+def incident(
+    code: Any = ALARM_CODE, stix_ids: Any = None, **overrides: Any
+) -> dict[str, Any]:
+    """An Incident as the live stream sends it (OpenCTI 7, captured in the lab).
+
+    ``stix_ids`` defaults to the ID the import derives from the alarm code
+    (OpenCTI keeps the sent ID there, next to its own ``id``).
+    """
     entity = {
         "id": "incident--0f3c3b9e-6b2f-5a51-9b7f-1c2d3e4f5a6b",
         "type": "incident",
@@ -151,6 +158,12 @@ def incident(code: Any = ALARM_CODE, **overrides: Any) -> dict[str, Any]:
         },
     }
     entity.update(overrides)
+    octi = (entity.get("extensions") or {}).get(OCTI_EXT)
+    if isinstance(octi, dict):
+        if stix_ids is None:
+            kind = str(entity.get("type"))
+            stix_ids = [alarm_stix_id(kind, int(code))] if str(code).isdigit() else []
+        octi["stix_ids"] = stix_ids
     return entity
 
 

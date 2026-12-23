@@ -11,6 +11,8 @@ It reproduces the behaviour seen on the live API (December 2026):
     - `fail_next`: answer the next requests with these status codes (outages);
       `drop_next`: close the connection without answering.
     - `empty_ok`: answer a success with an empty 200, like older servers.
+    - `raw_ok`: answer the next request with a 200 carrying these bytes (a
+      malformed or unacknowledged success).
     - `delay`: answer every request this many seconds late (a hanging server).
 """
 
@@ -40,6 +42,7 @@ class MockStatusApi:
         self.fail_next: list[int] = []
         self.drop_next = 0
         self.empty_ok = False
+        self.raw_ok: bytes | None = None
         self.delay = 0.0
         self._recent: deque[float] = deque()
         self._lock = threading.Lock()
@@ -111,6 +114,13 @@ class MockStatusApi:
                 return
             if self.fail_next:
                 self._send(handler, self.fail_next.pop(0))
+                return
+            if self.raw_ok is not None:
+                payload, self.raw_ok = self.raw_ok, None
+                handler.send_response(200)
+                handler.send_header("Content-Length", str(len(payload)))
+                handler.end_headers()
+                handler.wfile.write(payload)
                 return
             now = time.monotonic()
             while self._recent and now - self._recent[0] > 10:

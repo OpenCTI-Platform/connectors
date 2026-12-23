@@ -7,8 +7,14 @@ from conftest import ALARM_CODE, TEST_KEY
 from connectors_sdk import ApiClientError
 from threatmon_client import (
     ThreatMonAccessError,
+    ThreatMonAuthenticationError,
     ThreatMonConnectionError,
+    ThreatMonInvalidResponseError,
+    ThreatMonRateLimitError,
+    ThreatMonRetryableError,
+    ThreatMonServerError,
     ThreatMonStatusClient,
+    ThreatMonTimeoutError,
 )
 from threatmon_client.status_client import SlidingWindowThrottle
 
@@ -58,12 +64,49 @@ def test_wrong_key_and_unknown_customer(mock_status):
     assert "THREATMON_WRITEBACK_CUSTOMER_NAME" in str(err.value)
 
 
-@pytest.mark.parametrize("status", [429, 500, 503])
-def test_busy_or_failing_server_is_a_connection_error(mock_status, status):
+@pytest.mark.parametrize(
+    "status,error,code",
+    [
+        (408, ThreatMonTimeoutError, "api.timeout"),
+        (429, ThreatMonRateLimitError, "api.rate_limit"),
+        (500, ThreatMonServerError, "api.server"),
+        (503, ThreatMonServerError, "api.server"),
+    ],
+)
+def test_busy_or_failing_server_has_a_cause_specific_error(
+    mock_status, status, error, code
+):
     mock_status.fail_next = [status]
-    with pytest.raises(ThreatMonConnectionError):
+    with pytest.raises(error) as err:
         client(mock_status).set_status(ALARM_CODE, "Resolved", "r")
+    assert isinstance(err.value, ThreatMonRetryableError)
+    assert err.value.code == code
     assert len(mock_status.requests) == 1  # one try: the queue retries later
+
+
+def test_401_and_403_have_their_own_codes(mock_status):
+    mock_status.fail_next = [401, 401]
+    with pytest.raises(ThreatMonAuthenticationError) as err:
+        client(mock_status).set_status(ALARM_CODE, "Resolved", "r")
+    assert err.value.code == "api.authentication"
+    mock_status.fail_next = [403, 403]
+    with pytest.raises(ThreatMonAccessError) as err:
+        client(mock_status).set_status(ALARM_CODE, "Resolved", "r")
+    assert not isinstance(err.value, ThreatMonAuthenticationError)
+    assert err.value.code == "api.authorization"
+
+
+@pytest.mark.parametrize(
+    "body", [b"<html>ok</html>", b"[1, 2]", b'{"message": "done"}']
+)
+def test_malformed_or_unacknowledged_200_is_retried(mock_status, body):
+    # A proxy page or an answer without the result counts must not be taken
+    # as a written status: the queue tries again later.
+    mock_status.raw_ok = body
+    with pytest.raises(ThreatMonInvalidResponseError) as err:
+        client(mock_status).set_status(ALARM_CODE, "Resolved", "r")
+    assert isinstance(err.value, ThreatMonRetryableError)
+    assert err.value.code == "api.invalid_response"
 
 
 def test_dropped_connection_is_a_connection_error(mock_status):
