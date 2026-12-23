@@ -1,4 +1,4 @@
-pycti==7.261215.0
+pycti==7.261223.0
 pydantic==2.14.4
 prometheus_client==0.26.0
 requests==2.34.2
