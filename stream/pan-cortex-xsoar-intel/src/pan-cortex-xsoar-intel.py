@@ -7,13 +7,12 @@ import logging
 import os
 import traceback
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 from queue import Queue
 
 import requests
-import yaml
 from prometheus_client import Counter, Gauge, start_http_server
-from pycti import OpenCTIConnectorHelper, get_config_variable
+from pycti import OpenCTIConnectorHelper
+from settings import ConnectorSettings
 from stix_shifter.stix_translation import stix_translation
 
 STIX_TYPES_TO_XSOAR = {
@@ -418,17 +417,6 @@ def fix_loggers() -> None:
     ).setLevel(logging.CRITICAL)
 
 
-def load_config_file() -> dict:
-    config_file = Path(__file__).parent / "config.yml"
-
-    if not config_file.is_file():
-        return {}
-
-    config_content = config_file.read_text()
-    config = yaml.safe_load(config_content)
-    return config
-
-
 def check_helper(helper: OpenCTIConnectorHelper) -> None:
     if (
         helper.connect_live_stream_id is None
@@ -444,47 +432,25 @@ if __name__ == "__main__":
         fix_loggers()
 
         # Load and check config
-        config = load_config_file()
+        config = ConnectorSettings()
 
         # Create OpenCTI helper
-        helper = OpenCTIConnectorHelper(config)
+        helper = OpenCTIConnectorHelper(config=config.to_helper_config())
         helper.log_info("connector helper initialized")
         check_helper(helper)
 
         # Read config
-        xsoar_url = get_config_variable("XSOAR_URL", ["xsoar", "url"], config)
-        xsoar_key_id = get_config_variable("XSOAR_KEY_ID", ["xsoar", "key_id"], config)
-        xsoar_key = get_config_variable("XSOAR_KEY", ["xsoar", "key"], config)
-        xsoar_ssl_verify = get_config_variable(
-            "XSOAR_SSL_VERIFY", ["xsoar", "ssl_verify"], config, False, True
-        )
-
-        # Additional connector conf
-        consumer_count: int = get_config_variable(
-            "CONNECTOR_CONSUMER_COUNT",
-            ["connector", "consumer_count"],
-            config,
-            isNumber=True,
-            default=10,
-        )
-
-        # Metrics conf
-        enable_prom_metrics: bool = get_config_variable(
-            "METRICS_ENABLE", ["metrics", "enable"], config, default=False
-        )
-        metrics_port: int = get_config_variable(
-            "METRICS_PORT", ["metrics", "port"], config, isNumber=True, default=9113
-        )
-        metrics_addr: str = get_config_variable(
-            "METRICS_ADDR", ["metrics", "addr"], config, default="0.0.0.0"
-        )
+        consumer_count = config.connector.consumer_count
+        enable_prom_metrics = config.metrics.enable
+        metrics_port = config.metrics.port
+        metrics_addr = config.metrics.addr
 
         # create XSoar API instance
         xsoar_api = XSoarAPI(
-            xsoar_url,
-            xsoar_key_id,
-            xsoar_key,
-            xsoar_ssl_verify,
+            config.xsoar.url,
+            config.xsoar.key_id.get_secret_value(),
+            config.xsoar.key.get_secret_value(),
+            config.xsoar.ssl_verify,
         )
 
         # Create queue
