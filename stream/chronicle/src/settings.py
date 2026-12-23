@@ -79,6 +79,7 @@ class ChronicleConfig(BaseConfigModel):
             "to ignore (e.g. `relationship`, `marking-definition`). "
             "Events whose `type` is in this list are skipped."
         ),
+        default=["relationship", "marking-definition"],
     )
 
 

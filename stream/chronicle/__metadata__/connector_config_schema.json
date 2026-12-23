@@ -132,6 +132,10 @@
       "type": "string"
     },
     "CHRONICLE_IGNORE_TYPES": {
+      "default": [
+        "relationship",
+        "marking-definition"
+      ],
       "description": "Comma-separated list of STIX `type` values of the stream payload to ignore (e.g. `relationship`, `marking-definition`). Events whose `type` is in this list are skipped.",
       "items": {
         "type": "string"
@@ -168,8 +172,7 @@
     "CHRONICLE_AUTH_URI",
     "CHRONICLE_TOKEN_URI",
     "CHRONICLE_AUTH_PROVIDER_CERT",
-    "CHRONICLE_CLIENT_CERT_URL",
-    "CHRONICLE_IGNORE_TYPES"
+    "CHRONICLE_CLIENT_CERT_URL"
   ],
   "additionalProperties": true
 }

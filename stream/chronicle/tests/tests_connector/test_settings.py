@@ -29,7 +29,6 @@ MINIMAL_VALID_SETTINGS_DICT = {
         "token_uri": "https://oauth2.googleapis.com/token",
         "auth_provider_cert": "https://www.googleapis.com/oauth2/v1/certs",
         "client_cert_url": "https://www.googleapis.com/robot/v1/metadata/x509/test",
-        "ignore_types": "relationship,marking-definition",
     },
 }
 
@@ -45,7 +44,10 @@ FULL_VALID_SETTINGS_DICT = {
         "live_stream_no_dependencies": False,
         "consumer_count": 3,
     },
-    "chronicle": MINIMAL_VALID_SETTINGS_DICT["chronicle"],
+    "chronicle": {
+        **MINIMAL_VALID_SETTINGS_DICT["chronicle"],
+        "ignore_types": "relationship,identity",
+    },
     "metrics": {
         "enable": True,
         "port": 9200,
@@ -103,7 +105,7 @@ def test_settings_should_read_every_field():
     assert settings.chronicle.project_id == "test-project"
     assert settings.chronicle.private_key_id.get_secret_value() == "test-private-key-id"
     assert settings.chronicle.private_key.get_secret_value() == "test-private-key"
-    assert settings.chronicle.ignore_types == ["relationship", "marking-definition"]
+    assert settings.chronicle.ignore_types == ["relationship", "identity"]
     assert settings.metrics.enable is True
     assert settings.metrics.port == 9200
     assert settings.metrics.addr == "127.0.0.1"
@@ -118,6 +120,7 @@ def test_settings_should_apply_defaults():
     assert settings.connector.live_stream_listen_delete is True
     assert settings.connector.live_stream_no_dependencies is True
     assert settings.connector.consumer_count == 10
+    assert settings.chronicle.ignore_types == ["relationship", "marking-definition"]
     assert settings.metrics.enable is False
     assert settings.metrics.port == 9113
     assert settings.metrics.addr == "0.0.0.0"

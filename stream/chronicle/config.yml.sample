@@ -24,7 +24,7 @@ chronicle:
   token_uri: 'ChangeMe' # e.g. https://oauth2.googleapis.com/token
   auth_provider_cert: 'ChangeMe' # e.g. https://www.googleapis.com/oauth2/v1/certs
   client_cert_url: 'ChangeMe'
-  ignore_types: 'ChangeMe' # e.g. relationship,marking-definition
+  # ignore_types: 'relationship,marking-definition'
 
 # metrics:
 #   enable: false # set to true to expose prometheus metrics
