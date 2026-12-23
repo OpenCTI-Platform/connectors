@@ -11,7 +11,6 @@ MINIMAL_VALID_SETTINGS_DICT = {
     "connector": {"live_stream_id": "live"},
     "tanium_intel": {
         "url": "https://tanium.example.com/api/v2",
-        "url_console": "https://tanium.example.com",
         "token": "tanium-token",
     },
 }
@@ -125,10 +124,6 @@ def test_settings_should_default_connector_id():
         pytest.param(
             _without(MINIMAL_VALID_SETTINGS_DICT, "tanium_intel", "url"),
             id="missing_tanium_url",
-        ),
-        pytest.param(
-            _without(MINIMAL_VALID_SETTINGS_DICT, "tanium_intel", "url_console"),
-            id="missing_tanium_url_console",
         ),
         pytest.param(
             _without(MINIMAL_VALID_SETTINGS_DICT, "tanium_intel", "token"),

@@ -30,7 +30,10 @@ class TaniumIntelConfig(BaseConfigModel):
     """Settings specific to the Tanium Intel connector."""
 
     url: str = Field(description="Tanium instance API URL.")
-    url_console: str = Field(description="Tanium instance console URL.")
+    url_console: str | None = Field(
+        description="Tanium instance console URL.",
+        default=None,
+    )
     ssl_verify: bool = Field(
         description="Enable SSL certificate verification.",
         default=True,
