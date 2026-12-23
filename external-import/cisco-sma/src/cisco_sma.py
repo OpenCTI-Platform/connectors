@@ -1,20 +1,18 @@
 import datetime
 import json
-import os
 import sys
 import time
 from datetime import date, timedelta
 
 import requests
 import stix2
-import yaml
 from pycti import (
     Indicator,
     MarkingDefinition,
     OpenCTIConnectorHelper,
     StixCoreRelationship,
-    get_config_variable,
 )
+from settings import ConnectorSettings
 
 
 class Cisco_SMA:
@@ -24,152 +22,31 @@ class Cisco_SMA:
         """Initializer"""
 
         # Instantiate the connector helper from config
-        config_file_path = os.path.dirname(os.path.abspath(__file__)) + "/config.yml"
-        config_file_path = config_file_path.replace("\\", "/")
-        config = (
-            yaml.load(open(config_file_path), Loader=yaml.FullLoader)
-            if os.path.isfile(config_file_path)
-            else {}
-        )
-        self.helper = OpenCTIConnectorHelper(config)
+        self.config = ConnectorSettings()
+        self.helper = OpenCTIConnectorHelper(config=self.config.to_helper_config())
         self.stix_domain = []
 
         # Extra config
-        self.ioc_score = get_config_variable(
-            "CISCO_SMA_IOC_SCORE",
-            ["cisco_sma", "ioc_score"],
-            config,
-            isNumber=True,
-            default=50,
-        )
-
-        self.cisco_sma_api_key = get_config_variable(
-            "CISCO_SMA_API_KEY",
-            ["cisco_sma", "api_key"],
-            config,
-        )
-        self.cisco_sma_interval = get_config_variable(
-            "CISCO_SMA_INTERVAL",
-            ["cisco_sma", "interval"],
-            config,
-            isNumber=True,
-            default=24,
-        )
-
-        self.update_existing_data = get_config_variable(
-            "CONNECTOR_UPDATE_EXISTING_DATA",
-            ["connector", "update_existing_data"],
-            config,
-            default=False,
-        )
-        self.cisco_sma_url = get_config_variable(
-            "CISCO_SMA_URL",
-            ["cisco_sma", "url"],
-            config,
-            default="https://panacea.threatgrid.eu/api/v3/feeds/",
-        )
-        self.cisco_sma_autorun_registry = get_config_variable(
-            "CISCO_SMA_AUTORUN_REGISTRY",
-            ["cisco_sma", "autorun-registry"],
-            config,
-            default=False,
-        )
-        self.cisco_sma_banking_dns = get_config_variable(
-            "CISCO_SMA_BANKING_DNS",
-            ["cisco_sma", "banking-dns"],
-            config,
-            default=False,
-        )
-        self.cisco_sma_dga_dns = get_config_variable(
-            "CISCO_SMA_DGA_DNS",
-            ["cisco_sma", "dga-dns"],
-            config,
-            default=False,
-        )
-        self.cisco_sma_dll_hijacking_dns = get_config_variable(
-            "CISCO_SMA_DLL_HIJACKING_DNS",
-            ["cisco_sma", "dll-hijacking-dns"],
-            config,
-            default=False,
-        )
-        self.cisco_sma_doc_net_com_dns = get_config_variable(
-            "CISCO_SMA_DOC_NET_COM_DNS",
-            ["cisco_sma", "doc-net-com-dns"],
-            config,
-            default=False,
-        )
-        self.cisco_sma_downloaded_pe_dns = get_config_variable(
-            "CISCO_SMA_DOWNLOADED_PE_DNS",
-            ["cisco_sma", "downloaded-pe-dns"],
-            config,
-            default=False,
-        )
-        self.cisco_sma_dynamic_dns = get_config_variable(
-            "CISCO_SMA_DYNAMIC_DNS",
-            ["cisco_sma", "dynamic-dns"],
-            config,
-            default=False,
-        )
-        self.cisco_sma_irc_dns = get_config_variable(
-            "CISCO_SMA_IRC_DNS",
-            ["cisco_sma", "irc-dns"],
-            config,
-            default=False,
-        )
-        self.cisco_sma_modified_hosts_dns = get_config_variable(
-            "CISCO_SMA_MODIFIED_HOSTS_DNS",
-            ["cisco_sma", "modified-hosts-dns"],
-            config,
-            default=False,
-        )
-        self.cisco_sma_parked_dns = get_config_variable(
-            "CISCO_SMA_PARKED_DNS",
-            ["cisco_sma", "parked-dns"],
-            config,
-            default=False,
-        )
-        self.cisco_sma_public_ip_check_dns = get_config_variable(
-            "CISCO_SMA_PUBLIC_IP_CHECK_DNS",
-            ["cisco_sma", "public-ip-check-dns"],
-            config,
-            default=False,
-        )
-        self.cisco_sma_ransomware_dns = get_config_variable(
-            "CISCO_SMA_RANSOMWARE_DNS",
-            ["cisco_sma", "ransomware-dns"],
-            config,
-            default=True,
-        )
-        self.cisco_sma_rat_dns = get_config_variable(
-            "CISCO_SMA_RAT_DNS",
-            ["cisco_sma", "rat-dns"],
-            config,
-            default=True,
-        )
-        self.cisco_sma_scheduled_tasks = get_config_variable(
-            "CISCO_SMA_SCHEDULED_TASKS",
-            ["cisco_sma", "scheduled-tasks"],
-            config,
-            default=False,
-        )
-        self.cisco_sma_sinkholed_ip_dns = get_config_variable(
-            "CISCO_SMA_SINKHOLED_IP_DNS",
-            ["cisco_sma", "sinkholed-ip-dns"],
-            config,
-            default=False,
-        )
-        self.cisco_sma_stolen_cert_dns = get_config_variable(
-            "CISCO_SMA_STOLEN_CERT_DNS",
-            ["cisco_sma", "stolen-cert-dns"],
-            config,
-            default=False,
-        )
-        self.cisco_sma_marking = get_config_variable(
-            "CISCO_SMA_MARKING",
-            ["cisco_sma", "marking_definition"],
-            config,
-            default="TLP:AMBER+STRICT",
-        )
+        self.ioc_score = self.config.cisco_sma.ioc_score
+        self.cisco_sma_api_key = self.config.cisco_sma.api_key.get_secret_value()
+        self.cisco_sma_url = self.config.cisco_sma.url
+        self.cisco_sma_autorun_registry = self.config.cisco_sma.autorun_registry
+        self.cisco_sma_banking_dns = self.config.cisco_sma.banking_dns
+        self.cisco_sma_dga_dns = self.config.cisco_sma.dga_dns
+        self.cisco_sma_dll_hijacking_dns = self.config.cisco_sma.dll_hijacking_dns
+        self.cisco_sma_doc_net_com_dns = self.config.cisco_sma.doc_net_com_dns
+        self.cisco_sma_downloaded_pe_dns = self.config.cisco_sma.downloaded_pe_dns
+        self.cisco_sma_dynamic_dns = self.config.cisco_sma.dynamic_dns
+        self.cisco_sma_irc_dns = self.config.cisco_sma.irc_dns
+        self.cisco_sma_modified_hosts_dns = self.config.cisco_sma.modified_hosts_dns
+        self.cisco_sma_parked_dns = self.config.cisco_sma.parked_dns
+        self.cisco_sma_public_ip_check_dns = self.config.cisco_sma.public_ip_check_dns
+        self.cisco_sma_ransomware_dns = self.config.cisco_sma.ransomware_dns
+        self.cisco_sma_rat_dns = self.config.cisco_sma.rat_dns
+        self.cisco_sma_scheduled_tasks = self.config.cisco_sma.scheduled_tasks
+        self.cisco_sma_sinkholed_ip_dns = self.config.cisco_sma.sinkholed_ip_dns
+        self.cisco_sma_stolen_cert_dns = self.config.cisco_sma.stolen_cert_dns
+        self.cisco_sma_marking = self.config.cisco_sma.marking
 
     def set_marking(self):
         if (
@@ -345,16 +222,13 @@ class Cisco_SMA:
         stix_bundle = self.create_stix_bundle(data, true_attributes)
         bundle_dict = json.loads(str(stix_bundle))
         bundle_dict = json.dumps(bundle_dict, indent=4)
-        self.helper.send_stix2_bundle(
-            bundle_dict, update=self.update_existing_data, work_id=work_id
-        )
+        self.helper.send_stix2_bundle(bundle_dict, work_id=work_id)
 
     def send_bundle(self, work_id, serialized_bundle: str):
         try:
             self.helper.send_stix2_bundle(
                 serialized_bundle,
                 entities_types=self.helper.connect_scope,
-                update=self.update_existing_data,
                 work_id=work_id,
             )
         except Exception as e:
@@ -399,7 +273,7 @@ class Cisco_SMA:
         else:
             while True:
                 self.process_data()
-                time.sleep(self.cisco_sma_interval * 60 * 60)
+                time.sleep(int(self.config.connector.duration_period.total_seconds()))
 
 
 if __name__ == "__main__":
