@@ -14,9 +14,6 @@ The CAPE Sandbox connector imports malware analysis reports and IOCs from CAPE/C
   - [Installation](#installation)
     - [Requirements](#requirements)
   - [Configuration variables](#configuration-variables)
-    - [OpenCTI environment variables](#opencti-environment-variables)
-    - [Base connector environment variables](#base-connector-environment-variables)
-    - [Connector extra parameters environment variables](#connector-extra-parameters-environment-variables)
   - [Deployment](#deployment)
     - [Docker Deployment](#docker-deployment)
     - [Manual Deployment](#manual-deployment)
@@ -40,36 +37,7 @@ This connector polls the CAPE Sandbox API for completed analysis tasks and impor
 
 ## Configuration variables
 
-There are a number of configuration options, which are set either in `docker-compose.yml` (for Docker) or in `config.yml` (for manual deployment).
-
-### OpenCTI environment variables
-
-| Parameter     | config.yml | Docker environment variable | Mandatory | Description                                          |
-|---------------|------------|-----------------------------|-----------|------------------------------------------------------|
-| OpenCTI URL   | url        | `OPENCTI_URL`               | Yes       | The URL of the OpenCTI platform.                     |
-| OpenCTI Token | token      | `OPENCTI_TOKEN`             | Yes       | The default admin token set in the OpenCTI platform. |
-
-### Base connector environment variables
-
-| Parameter        | config.yml | Docker environment variable | Default | Mandatory | Description                                                              |
-|------------------|------------|-----------------------------|---------|-----------|--------------------------------------------------------------------------|
-| Connector ID     | id         | `CONNECTOR_ID`              |         | Yes       | A unique `UUIDv4` identifier for this connector instance.                |
-| Connector Name   | name       | `CONNECTOR_NAME`            | CAPE    | Yes       | Name of the connector.                                                   |
-| Log Level        | log_level  | `CONNECTOR_LOG_LEVEL`       | error   | No        | Determines the verbosity of logs: `debug`, `info`, `warn`, or `error`.   |
-
-### Connector extra parameters environment variables
-
-| Parameter              | config.yml             | Docker environment variable   | Default | Mandatory | Description                                                    |
-|------------------------|------------------------|-------------------------------|---------|-----------|----------------------------------------------------------------|
-| API URL                | api_url                | `CAPE_API_URL`                |         | Yes       | The CAPE API server endpoint (e.g., `https://cape/apiv2/`).    |
-| Base URL               | base_url               | `CAPE_BASE_URL`               |         | Yes       | The CAPE Sandbox web interface URL.                            |
-| Interval               | interval               | `CAPE_INTERVAL`               | 30      | Yes       | Polling interval in minutes for new analysis jobs.             |
-| Create Indicators      | create_indicators      | `CAPE_CREATE_INDICATORS`      | true    | No        | Create Indicators for observables.                             |
-| Enable Registry Keys   | enable_registry_keys   | `CAPE_ENABLE_REGISTRY_KEYS`   | false   | No        | Create Registry Key observables (can be verbose).              |
-| Enable Network Traffic | enable_network_traffic | `CAPE_ENABLE_NETWORK_TRAFFIC` | false   | No        | Create Network Traffic observables (can be verbose).           |
-| Start Task ID          | start_task_id          | `CAPE_START_TASK_ID`          | 0       | No        | First CAPE Task ID to sync from.                               |
-| Report Score           | report_score           | `CAPE_REPORT_SCORE`           | 7       | No        | Minimum malscore to create a report (0-10 scale).              |
-| Verify SSL             | verify_ssl             | `VERIFY_SSL`                  | true    | No        | Require SSL/TLS verification for CAPE API connections.         |
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
 ## Deployment
 
@@ -94,13 +62,13 @@ Configure the connector in `docker-compose.yml`:
       - CONNECTOR_LOG_LEVEL=error
       - CAPE_API_URL=https://cape.example.com/apiv2/
       - CAPE_BASE_URL=https://cape.example.com/
-      - CAPE_INTERVAL=30
+      - CONNECTOR_DURATION_PERIOD=PT30M
       - CAPE_CREATE_INDICATORS=true
       - CAPE_ENABLE_NETWORK_TRAFFIC=false
       - CAPE_ENABLE_REGISTRY_KEYS=false
       - CAPE_START_TASK_ID=0
       - CAPE_REPORT_SCORE=7
-      - VERIFY_SSL=true
+      - CAPE_VERIFY_SSL=true
     restart: always
 ```
 
