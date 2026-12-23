@@ -66,9 +66,6 @@ Configure the connector in `docker-compose.yml`:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
       - CONNECTOR_ID=ChangeMe
-      - CONNECTOR_NAME=Webhook
-      - CONNECTOR_SCOPE=webhook
-      - CONNECTOR_LOG_LEVEL=info
       - CONNECTOR_CONSUMER_COUNT=10
       - WEBHOOK_TYPE=URL
       - WEBHOOK_URL=https://your-endpoint.com/webhook
