@@ -58,12 +58,14 @@
       "type": "string"
     },
     "BAMBENEK_USERNAME": {
-      "description": "Bambenek username.",
+      "description": "Username of the Bambenek feed account (must not be empty).",
+      "minLength": 1,
       "type": "string"
     },
     "BAMBENEK_PASSWORD": {
-      "description": "Bambenek password.",
+      "description": "Password of the Bambenek feed account (must not be empty).",
       "format": "password",
+      "minLength": 1,
       "type": "string",
       "writeOnly": true
     },
