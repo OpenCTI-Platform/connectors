@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://www.filigran.io/connectors/harfanglab-incidents_config.schema.json",
+  "type": "object",
+  "properties": {
+    "OPENCTI_URL": {
+      "description": "The base URL of the OpenCTI instance.",
+      "format": "uri",
+      "maxLength": 2083,
+      "minLength": 1,
+      "type": "string"
+    },
+    "OPENCTI_TOKEN": {
+      "description": "The API token to connect to OpenCTI.",
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
+    },
+    "CONNECTOR_NAME": {
+      "default": "Harfanglab Incidents Connector",
+      "description": "The name of the connector.",
+      "type": "string"
+    },
+    "CONNECTOR_SCOPE": {
+      "default": [
+        "harfanglab"
+      ],
+      "description": "The scope of the connector.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "CONNECTOR_LOG_LEVEL": {
+      "default": "error",
+      "description": "The minimum level of logs to display.",
+      "enum": [
+        "debug",
+        "info",
+        "warn",
+        "warning",
+        "error"
+      ],
+      "type": "string"
+    },
+    "CONNECTOR_TYPE": {
+      "const": "EXTERNAL_IMPORT",
+      "default": "EXTERNAL_IMPORT",
+      "type": "string"
+    },
+    "CONNECTOR_DURATION_PERIOD": {
+      "description": "The period of time to await between two runs of the connector.",
+      "format": "duration",
+      "type": "string"
+    },
+    "HARFANGLAB_INCIDENTS_URL": {
+      "description": "The URL of the HarfangLab instance.",
+      "type": "string"
+    },
+    "HARFANGLAB_INCIDENTS_SSL_VERIFY": {
+      "description": "Enable the SSL certificate check.",
+      "type": "boolean"
+    },
+    "HARFANGLAB_INCIDENTS_TOKEN": {
+      "description": "The token of the HarfangLab user.",
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
+    },
+    "HARFANGLAB_INCIDENTS_IMPORT_THREATS": {
+      "default": false,
+      "description": "If true, threats are imported too (as Case Incidents), otherwise only alerts are imported (as Incidents).",
+      "type": "boolean"
+    },
+    "HARFANGLAB_INCIDENTS_ALERT_STATUSES": {
+      "description": "Comma-separated alert statuses to import. Available: new, investigating, false_positive, closed.",
+      "type": "string"
+    },
+    "HARFANGLAB_INCIDENTS_ALERT_TYPES": {
+      "description": "Comma-separated alert types to import. Available: yara, sigma, ioc.",
+      "type": "string"
+    },
+    "HARFANGLAB_INCIDENTS_DEFAULT_MARKING": {
+      "default": "TLP:CLEAR",
+      "description": "Marking applied to imported entities. Available: TLP:CLEAR, TLP:GREEN, TLP:AMBER, TLP:RED.",
+      "type": "string"
+    },
+    "HARFANGLAB_INCIDENTS_DEFAULT_SCORE": {
+      "default": null,
+      "description": "Default score (1 to 100) of the imported indicators and observables.",
+      "type": "integer"
+    },
+    "HARFANGLAB_INCIDENTS_IMPORT_START_DATE": {
+      "default": "1970-01-01",
+      "description": "Date to start the import from (YYYY-MM-DD), used when the connector state has no last imported datetime.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "OPENCTI_URL",
+    "OPENCTI_TOKEN",
+    "CONNECTOR_DURATION_PERIOD",
+    "HARFANGLAB_INCIDENTS_URL",
+    "HARFANGLAB_INCIDENTS_SSL_VERIFY",
+    "HARFANGLAB_INCIDENTS_TOKEN",
+    "HARFANGLAB_INCIDENTS_ALERT_STATUSES",
+    "HARFANGLAB_INCIDENTS_ALERT_TYPES"
+  ],
+  "additionalProperties": true
+}
