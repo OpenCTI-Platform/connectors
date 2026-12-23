@@ -57,56 +57,94 @@ class TestExtractDescription:
         assert CVEProcessor._extract_description({"descriptions": []}) is None
 
 
-class TestExtractLabels:
-    def test_extracts_cwe_id_and_description(self):
-        cna = {
-            "problemTypes": [
-                {
-                    "descriptions": [
-                        {
-                            "cweId": "CWE-79",
-                            "description": "CWE-79 Cross-site Scripting (XSS)",
-                            "lang": "en",
-                        }
-                    ]
-                }
-            ]
-        }
-        labels = CVEProcessor._extract_labels(cna)
-        assert "CWE-79" in labels
-        assert "Cross-site Scripting (XSS)" in labels
+ORACLE_SENTENCE = (
+    "Easily exploitable vulnerability allows unauthenticated attacker with "
+    "network access via HTTP to compromise Oracle WebLogic Server."
+)
 
-    def test_extracts_cwe_from_description_when_no_cweId(self):
-        cna = {
-            "problemTypes": [
-                {
-                    "descriptions": [
-                        {"description": "CWE-89 SQL Injection", "lang": "en"}
-                    ]
-                }
-            ]
-        }
-        labels = CVEProcessor._extract_labels(cna)
-        assert "CWE-89" in labels
-        assert "SQL Injection" in labels
 
-    def test_deduplicates_labels(self):
-        cna = {
-            "problemTypes": [
-                {
-                    "descriptions": [
-                        {"cweId": "CWE-79", "description": "CWE-79 XSS"},
-                        {"cweId": "CWE-79", "description": "CWE-79 XSS"},
-                    ]
-                }
-            ]
-        }
-        labels = CVEProcessor._extract_labels(cna)
-        assert labels.count("CWE-79") == 1
+def _problem_types(*descriptions: dict) -> dict:
+    return {"problemTypes": [{"descriptions": [entry]} for entry in descriptions]}
+
+
+class TestExtractCweIds:
+    @pytest.mark.parametrize(
+        "descriptions, expected",
+        [
+            (
+                [{"cweId": "CWE-79", "description": "CWE-79 Cross-site Scripting"}],
+                ["CWE-79"],
+            ),
+            ([{"description": "CWE-89 SQL Injection", "lang": "en"}], ["CWE-89"]),
+            ([{"cweId": "CWE-20"}], ["CWE-20"]),
+            ([{"description": "CWE-79, CWE-352"}], ["CWE-79", "CWE-352"]),
+            ([{"description": ORACLE_SENTENCE, "lang": "en"}], []),
+            ([{"description": "n/a"}, {"description": None}], []),
+            (
+                [
+                    {"cweId": "CWE-79", "description": "CWE-79 XSS"},
+                    {"description": ORACLE_SENTENCE},
+                    {"description": "CWE-79: XSS"},
+                    {"cweId": "CWE-22", "description": "Path traversal"},
+                ],
+                ["CWE-79", "CWE-22"],
+            ),
+        ],
+    )
+    def test_returns_only_the_distinct_cwe_ids(self, descriptions, expected):
+        cna = _problem_types(*descriptions)
+        assert CVEProcessor._extract_cwe_ids(cna, []) == expected
+
+    @pytest.mark.parametrize(
+        "cna_description, expected",
+        [
+            ({"description": ORACLE_SENTENCE}, ["CWE-306"]),
+            ({"cweId": "CWE-79"}, ["CWE-79"]),
+        ],
+    )
+    def test_adp_is_used_only_when_the_cna_gives_no_cwe_id(
+        self, cna_description, expected
+    ):
+        adp_containers = [
+            {"title": "CVE Program Container"},
+            _problem_types({"description": "CWE-noinfo Not enough information"}),
+            _problem_types({"cweId": "CWE-306", "description": "CWE-306 Missing"}),
+        ]
+        cna = _problem_types(cna_description)
+        assert CVEProcessor._extract_cwe_ids(cna, adp_containers) == expected
 
     def test_empty_problem_types(self):
-        assert CVEProcessor._extract_labels({}) == []
-        assert CVEProcessor._extract_labels({"problemTypes": []}) == []
+        assert CVEProcessor._extract_cwe_ids({}, []) == []
+        assert CVEProcessor._extract_cwe_ids({"problemTypes": []}, []) == []
+
+
+class TestVulnerabilityWeaknesses:
+    @staticmethod
+    def _vulnerability(*descriptions: dict) -> dict:
+        record = {
+            "cveMetadata": {"cveId": "CVE-2026-0001"},
+            "containers": {
+                "cna": {
+                    "descriptions": [{"lang": "en", "value": "A vulnerability."}],
+                    **_problem_types(*descriptions),
+                }
+            },
+        }
+        objects = CVEProcessor(MagicMock())._cve_record_to_stix(record)
+        return next(o for o in objects if o["type"] == "vulnerability")
+
+    def test_cwe_ids_are_the_labels_and_the_cwe_property(self):
+        vulnerability = self._vulnerability(
+            {"cweId": "CWE-79", "description": "CWE-79 Cross-site Scripting"},
+            {"description": ORACLE_SENTENCE},
+        )
+        assert vulnerability["labels"] == ["CWE-79"]
+        assert vulnerability["x_opencti_cwe"] == ["CWE-79"]
+
+    def test_free_text_alone_adds_no_label_and_no_cwe_property(self):
+        vulnerability = self._vulnerability({"description": ORACLE_SENTENCE})
+        assert "labels" not in vulnerability
+        assert "x_opencti_cwe" not in vulnerability
 
 
 class TestExtractCpeVersion:
