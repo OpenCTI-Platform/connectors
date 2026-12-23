@@ -13,8 +13,8 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | CONNECTOR_LOG_LEVEL | `string` |  | `debug` `info` `warn` `warning` `error` | `"error"` | The minimum level of logs to display. |
 | CONNECTOR_TYPE | `const` |  | `EXTERNAL_IMPORT` | `"EXTERNAL_IMPORT"` |  |
 | CONNECTOR_RUN_AND_TERMINATE | `boolean` |  | boolean | `false` | If `true`, the connector runs a single import pass and then exits. If `false`, it keeps polling the configured sources. |
-| DIODE_IMPORT_GET_FROM_DIRECTORY | `boolean` |  | boolean | `true` | Enable consumption of bundle files from a local directory. When `true`, `get_from_directory_path` must be set. |
-| DIODE_IMPORT_GET_FROM_DIRECTORY_PATH | `string` |  | string | `null` | Absolute path of the directory containing the exported bundle files (JSON). Required when `get_from_directory` is `true`. |
+| DIODE_IMPORT_GET_FROM_DIRECTORY | `boolean` |  | boolean | `true` | Enable consumption of bundle files from a local directory. This is enabled by default, but without `get_from_directory_path` nothing is imported from the directory and a warning is logged. |
+| DIODE_IMPORT_GET_FROM_DIRECTORY_PATH | `string` |  | string | `null` | Absolute path of the directory containing the exported bundle files (JSON). Only used when `get_from_directory` is `true`. If it is not set, nothing is imported from the directory and a warning is logged. |
 | DIODE_IMPORT_GET_FROM_DIRECTORY_RETENTION | `integer` |  | `0 <= x ` | `7` | Number of days to keep files in the directory before they are deleted by the cleanup. `0` disables the retention cleanup. |
 | DIODE_IMPORT_GET_FROM_S3 | `boolean` |  | boolean | `false` | Enable consumption of bundle objects from an S3 bucket. The bucket and credentials default to the OpenCTI S3 configuration unless overridden. |
 | DIODE_IMPORT_GET_FROM_S3_BUCKET | `string` |  | string | `null` | Name of the S3 bucket to read bundles from. If not set, the bucket of the OpenCTI S3 configuration is used. |

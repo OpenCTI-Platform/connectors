@@ -195,6 +195,7 @@ graph LR
 
 1. **Directory Monitoring** (if enabled):
    - Scans configured directory for bundle files
+   - If `get_from_directory` is `true` but no `get_from_directory_path` is set, nothing is imported from the directory and a warning is logged
    - Processes files in order (typically by timestamp)
    - Validates file format before import
 

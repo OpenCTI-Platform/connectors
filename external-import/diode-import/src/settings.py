@@ -39,11 +39,11 @@ class DiodeImportConfig(BaseConfigModel):
     """Settings specific to the Diode Import connector."""
 
     get_from_directory: bool = Field(
-        description="Enable consumption of bundle files from a local directory. When `true`, `get_from_directory_path` must be set.",
+        description="Enable consumption of bundle files from a local directory. This is enabled by default, but without `get_from_directory_path` nothing is imported from the directory and a warning is logged.",
         default=True,
     )
     get_from_directory_path: str | None = Field(
-        description="Absolute path of the directory containing the exported bundle files (JSON). Required when `get_from_directory` is `true`.",
+        description="Absolute path of the directory containing the exported bundle files (JSON). Only used when `get_from_directory` is `true`. If it is not set, nothing is imported from the directory and a warning is logged.",
         default=None,
     )
     get_from_directory_retention: int = Field(
