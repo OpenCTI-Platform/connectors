@@ -37,6 +37,7 @@ RUN apt-get clean && rm -rf /var/lib/apt/lists/* && \
 
 # autoconsent, where `npm ci` in src puts it
 COPY --from=browser-deps /build/node_modules/@duckduckgo/autoconsent/dist/autoconsent.standalone.js ./node_modules/@duckduckgo/autoconsent/dist/
+COPY --from=browser-deps /build/node_modules/@duckduckgo/autoconsent/LICENSE ./node_modules/@duckduckgo/autoconsent/
 
 # Copy entrypoint
 COPY --chmod=0755 entrypoint.sh /entrypoint.sh
