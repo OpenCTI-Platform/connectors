@@ -64,16 +64,33 @@
     "CROWDSEC_ENRICHMENT_THRESHOLD_PER_IMPORT": {
       "default": 2000,
       "description": "Maximum number of IP addresses to enrich in one import.",
+      "minimum": 1,
       "type": "integer"
     },
     "CROWDSEC_MAX_TLP": {
       "default": "TLP:AMBER",
-      "description": "Do not send any data to CrowdSec if the TLP of the observable is greater than this.",
+      "description": "Do not send any data to CrowdSec if the TLP of the observable is greater than this. Allowed values: TLP:CLEAR, TLP:WHITE, TLP:GREEN, TLP:AMBER, TLP:AMBER+STRICT, TLP:RED.",
+      "enum": [
+        "TLP:CLEAR",
+        "TLP:WHITE",
+        "TLP:GREEN",
+        "TLP:AMBER",
+        "TLP:AMBER+STRICT",
+        "TLP:RED"
+      ],
       "type": "string"
     },
     "CROWDSEC_TLP_LEVEL": {
       "default": "amber",
-      "description": "TLP of the created STIX objects (clear, white, green, amber, amber+strict, red).",
+      "description": "TLP of the created STIX objects. Allowed values: clear, white, green, amber, amber+strict, red.",
+      "enum": [
+        "clear",
+        "white",
+        "green",
+        "amber",
+        "amber+strict",
+        "red"
+      ],
       "type": "string"
     },
     "CROWDSEC_CREATE_NOTE": {
@@ -94,6 +111,7 @@
     "CROWDSEC_MIN_DELAY_BETWEEN_ENRICHMENTS": {
       "default": 86400,
       "description": "Minimum delay (in seconds) between two CrowdSec enrichments.",
+      "minimum": 0,
       "type": "integer"
     },
     "CROWDSEC_LAST_ENRICHMENT_DATE_IN_DESCRIPTION": {
@@ -125,7 +143,8 @@
     },
     "CROWDSEC_IMPORT_QUERY_SINCE": {
       "default": 24,
-      "description": "Range in hours of the fetched CrowdSec data.",
+      "description": "Look-back window in hours: only the CrowdSec data of the last N hours is fetched.",
+      "minimum": 1,
       "type": "integer"
     },
     "CROWDSEC_IMPORT_QUERY": {
@@ -145,7 +164,7 @@
     },
     "CROWDSEC_LABELS_SCENARIO_COLOR": {
       "default": "#2E2A14",
-      "description": "Color of the scenario based labels.",
+      "description": "Hex color of the scenario based labels, e.g. #FF0000.",
       "type": "string"
     },
     "CROWDSEC_LABELS_CVE": {
@@ -155,7 +174,7 @@
     },
     "CROWDSEC_LABELS_CVE_COLOR": {
       "default": "#800080",
-      "description": "Color of the CVE based labels.",
+      "description": "Hex color of the CVE based labels, e.g. #FF0000.",
       "type": "string"
     },
     "CROWDSEC_LABELS_BEHAVIOR": {
@@ -165,7 +184,7 @@
     },
     "CROWDSEC_LABELS_BEHAVIOR_COLOR": {
       "default": "#808000",
-      "description": "Color of the behavior based labels.",
+      "description": "Hex color of the behavior based labels, e.g. #FF0000.",
       "type": "string"
     },
     "CROWDSEC_LABELS_MITRE": {
@@ -175,7 +194,7 @@
     },
     "CROWDSEC_LABELS_MITRE_COLOR": {
       "default": "#000080",
-      "description": "Color of the MITRE technique based labels.",
+      "description": "Hex color of the MITRE technique based labels, e.g. #FF0000.",
       "type": "string"
     },
     "CROWDSEC_LABELS_REPUTATION": {
@@ -185,22 +204,22 @@
     },
     "CROWDSEC_LABELS_REPUTATION_MALICIOUS_COLOR": {
       "default": "#FF0000",
-      "description": "Color of the malicious reputation label.",
+      "description": "Hex color of the malicious reputation label, e.g. #FF0000.",
       "type": "string"
     },
     "CROWDSEC_LABELS_REPUTATION_SUSPICIOUS_COLOR": {
       "default": "#FFA500",
-      "description": "Color of the suspicious reputation label.",
+      "description": "Hex color of the suspicious reputation label, e.g. #FF0000.",
       "type": "string"
     },
     "CROWDSEC_LABELS_REPUTATION_SAFE_COLOR": {
       "default": "#00BFFF",
-      "description": "Color of the safe reputation label.",
+      "description": "Hex color of the safe reputation label, e.g. #FF0000.",
       "type": "string"
     },
     "CROWDSEC_LABELS_REPUTATION_KNOWN_COLOR": {
       "default": "#808080",
-      "description": "Color of the known reputation label.",
+      "description": "Hex color of the known reputation label, e.g. #FF0000.",
       "type": "string"
     }
   },
