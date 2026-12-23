@@ -1,3 +1,4 @@
+import copy
 from datetime import timedelta
 from typing import Any
 from uuid import UUID
@@ -57,7 +58,7 @@ def _settings(settings_dict: dict[str, Any]) -> ConnectorSettings:
     class FakeConnectorSettings(ConnectorSettings):
         @classmethod
         def _load_config_dict(cls, _, handler) -> dict[str, Any]:
-            return handler(settings_dict)
+            return handler(copy.deepcopy(settings_dict))
 
     return FakeConnectorSettings()
 
@@ -153,6 +154,63 @@ def test_settings_should_default_connector_id():
     ],
 )
 def test_settings_should_raise_when_invalid_input(settings_dict):
-    with pytest.raises(ConfigValidationError) as err:
+    with pytest.raises(ConfigValidationError, match="Error validating configuration"):
         _settings(settings_dict)
-    assert "Error validating configuration" in str(err.value)
+
+
+def test_settings_should_strip_quotes_like_the_legacy_loader():
+    quoted = {
+        "key": "'quoted-key'",
+        "max_tlp": '"tlp:green"',
+        "tlp_level": "'AMBER+Strict'",
+        "indicator_create_from": "'malicious','safe'",
+        "labels_scenario_color": "'#000001'",
+        "labels_cve_color": '"#000002"',
+        "labels_behavior_color": "'#000003'",
+        "labels_mitre_color": '"#000004"',
+        "labels_reputation_malicious_color": "'#000005'",
+        "labels_reputation_suspicious_color": '"#000006"',
+        "labels_reputation_safe_color": "'#000007'",
+        "labels_reputation_known_color": '"#000008"',
+    }
+
+    crowdsec = _settings({**MINIMAL_VALID_SETTINGS_DICT, "crowdsec": quoted}).crowdsec
+
+    assert crowdsec.key.get_secret_value() == "quoted-key"
+    assert crowdsec.max_tlp == "TLP:GREEN"
+    assert crowdsec.tlp_level == "amber+strict"
+    assert crowdsec.indicator_create_from == ["malicious", "safe"]
+    assert crowdsec.labels_scenario_color == "#000001"
+    assert crowdsec.labels_cve_color == "#000002"
+    assert crowdsec.labels_behavior_color == "#000003"
+    assert crowdsec.labels_mitre_color == "#000004"
+    assert crowdsec.labels_reputation_malicious_color == "#000005"
+    assert crowdsec.labels_reputation_suspicious_color == "#000006"
+    assert crowdsec.labels_reputation_safe_color == "#000007"
+    assert crowdsec.labels_reputation_known_color == "#000008"
+
+
+def test_settings_should_keep_a_json_array_for_indicator_create_from():
+    settings = _settings(
+        {
+            **MINIMAL_VALID_SETTINGS_DICT,
+            "crowdsec": {"key": "k", "indicator_create_from": '["known", "safe"]'},
+        }
+    )
+
+    assert settings.crowdsec.indicator_create_from == ["known", "safe"]
+
+
+@pytest.mark.parametrize(
+    "crowdsec",
+    [
+        pytest.param({"max_tlp": "TLP:PURPLE"}, id="invalid_max_tlp"),
+        pytest.param({"tlp_level": "purple"}, id="invalid_tlp_level"),
+        pytest.param({"enrichment_threshold_per_import": 0}, id="zero_threshold"),
+        pytest.param({"import_query_since": 0}, id="zero_import_query_since"),
+        pytest.param({"min_delay_between_enrichments": -1}, id="negative_delay"),
+    ],
+)
+def test_settings_should_reject_out_of_range_values(crowdsec):
+    with pytest.raises(ConfigValidationError):
+        _settings({**MINIMAL_VALID_SETTINGS_DICT, "crowdsec": {"key": "k", **crowdsec}})
