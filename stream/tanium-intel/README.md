@@ -14,9 +14,6 @@ The Tanium Intel connector streams OpenCTI threat intelligence to Tanium Threat 
   - [Installation](#installation)
     - [Requirements](#requirements)
   - [Configuration variables](#configuration-variables)
-    - [OpenCTI environment variables](#opencti-environment-variables)
-    - [Base connector environment variables](#base-connector-environment-variables)
-    - [Connector extra parameters environment variables](#connector-extra-parameters-environment-variables)
   - [Deployment](#deployment)
     - [Docker Deployment](#docker-deployment)
     - [Manual Deployment](#manual-deployment)
@@ -46,41 +43,7 @@ Key features:
 
 ## Configuration variables
 
-There are a number of configuration options, which are set either in `docker-compose.yml` (for Docker) or in `config.yml` (for manual deployment).
-
-### OpenCTI environment variables
-
-| Parameter     | config.yml | Docker environment variable | Mandatory | Description                                          |
-|---------------|------------|-----------------------------|-----------|------------------------------------------------------|
-| OpenCTI URL   | url        | `OPENCTI_URL`               | Yes       | The URL of the OpenCTI platform.                     |
-| OpenCTI Token | token      | `OPENCTI_TOKEN`             | Yes       | The default admin token set in the OpenCTI platform. |
-
-### Base connector environment variables
-
-| Parameter                      | config.yml                | Docker environment variable             | Default | Mandatory | Description                                                                    |
-|--------------------------------|---------------------------|-----------------------------------------|---------|-----------|--------------------------------------------------------------------------------|
-| Connector ID                   | id                        | `CONNECTOR_ID`                          |         | Yes       | A unique `UUIDv4` identifier for this connector instance.                      |
-| Connector Type                 | type                      | `CONNECTOR_TYPE`                        | STREAM  | Yes       | Should always be set to `STREAM` for this connector.                           |
-| Connector Name                 | name                      | `CONNECTOR_NAME`                        |         | Yes       | Name of the connector.                                                         |
-| Connector Scope                | scope                     | `CONNECTOR_SCOPE`                       |         | Yes       | The scope of the connector.                                                    |
-| Live Stream ID                 | live_stream_id            | `CONNECTOR_LIVE_STREAM_ID`              |         | Yes       | The Live Stream ID of the stream created in the OpenCTI interface.             |
-| Live Stream Listen Delete      | live_stream_listen_delete | `CONNECTOR_LIVE_STREAM_LISTEN_DELETE`   | true    | Yes       | Listen to delete events.                                                       |
-| Live Stream No Dependencies    | live_stream_no_dependencies| `CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES`| true    | Yes       | Set to `true` unless synchronizing between OpenCTI platforms.                  |
-| Log Level                      | log_level                 | `CONNECTOR_LOG_LEVEL`                   | info    | No        | Determines the verbosity of the logs.                                          |
-
-### Connector extra parameters environment variables
-
-| Parameter              | config.yml                   | Docker environment variable          | Default | Mandatory | Description                                                     |
-|------------------------|------------------------------|--------------------------------------|---------|-----------|-----------------------------------------------------------------|
-| Tanium API URL         | tanium_intel.url             | `TANIUM_INTEL_URL`                   |         | Yes       | Tanium instance API URL.                                        |
-| Tanium Console URL     | tanium_intel.url_console     | `TANIUM_INTEL_URL_CONSOLE`           |         | Yes       | Tanium instance console URL.                                    |
-| SSL Verify             | tanium_intel.ssl_verify      | `TANIUM_INTEL_SSL_VERIFY`            | true    | No        | Enable SSL certificate verification.                            |
-| Tanium API Token       | tanium_intel.token           | `TANIUM_INTEL_TOKEN`                 |         | Yes       | Tanium API token.                                               |
-| Hashes in Reputation   | tanium_intel.hashes_in_reputation | `TANIUM_INTEL_HASHES_IN_REPUTATION` | true | No      | Put hashes in Reputation shared service.                        |
-| No Hashes in Intels    | tanium_intel.no_hashes_in_intels | `TANIUM_INTEL_NO_HASHES_IN_INTELS` | true  | No        | Do not insert hashes in intel documents.                        |
-| Auto On-Demand Scan    | tanium_intel.auto_ondemand_scan | `TANIUM_INTEL_AUTO_ONDEMAND_SCAN` | true   | No        | Trigger quickscan for each inserted intel.                      |
-| Computer Groups        | tanium_intel.computer_groups | `TANIUM_INTEL_COMPUTER_GROUPS`       | 1       | No        | Comma-separated list of computer group IDs for quickscan.       |
-| Deploy Intel           | tanium_intel.deploy_intel    | `TANIUM_INTEL_DEPLOY_INTEL`          | true    | No        | Deploy the intel in Tanium.                                     |
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
 ## Deployment
 
@@ -103,7 +66,6 @@ Configure the connector in `docker-compose.yml`:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
       - CONNECTOR_ID=ChangeMe
-      - CONNECTOR_TYPE=STREAM
       - CONNECTOR_NAME=Tanium Intel
       - CONNECTOR_SCOPE=tanium
       - CONNECTOR_LOG_LEVEL=info
