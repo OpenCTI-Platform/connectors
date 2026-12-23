@@ -41,6 +41,18 @@ This connector retrieves domain-based IOCs from various categories of malicious 
 
 Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
+### Deprecated `config.yml` keys
+
+Legacy `config.yml` files keep working, with a deprecation warning at startup:
+
+| Legacy key (`cisco_sma` section)                                                            | Use instead                                     |
+|---------------------------------------------------------------------------------------------|-------------------------------------------------|
+| Hyphenated feed flags (`autorun-registry`, `banking-dns`, ..., `stolen-cert-dns`, 16 in all) | Same name with underscores (`autorun_registry`) |
+| `marking_definition`                                                                        | `marking`                                       |
+| `interval` (hours)                                                                          | `duration_period` in the `connector` section    |
+
+Environment variables are unchanged.
+
 ## Deployment
 
 ### Docker Deployment
