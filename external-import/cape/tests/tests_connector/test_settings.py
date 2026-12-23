@@ -1,3 +1,4 @@
+import copy
 from datetime import timedelta
 from typing import Any
 from uuid import UUID
@@ -22,7 +23,7 @@ def build_settings(settings_dict: dict[str, Any]) -> ConnectorSettings:
     class FakeConnectorSettings(ConnectorSettings):
         @classmethod
         def _load_config_dict(cls, _, handler) -> dict[str, Any]:
-            return handler(settings_dict)
+            return handler(copy.deepcopy(settings_dict))
 
     return FakeConnectorSettings()
 
@@ -150,3 +151,25 @@ def test_settings_should_prefer_duration_period_over_deprecated_interval():
         settings = build_settings(settings_dict)
 
     assert settings.connector.duration_period == timedelta(hours=2)
+
+
+def test_settings_should_migrate_deprecated_verify_ssl():
+    settings_dict = {**MINIMAL_VALID_SETTINGS_DICT, "verify": {"ssl": False}}
+
+    with pytest.warns(UserWarning, match="verify.ssl"):
+        settings = build_settings(settings_dict)
+
+    assert settings.cape.verify_ssl is False
+
+
+def test_settings_should_prefer_verify_ssl_over_deprecated_verify_ssl():
+    settings_dict = {
+        **MINIMAL_VALID_SETTINGS_DICT,
+        "cape": {**MINIMAL_VALID_SETTINGS_DICT["cape"], "verify_ssl": True},
+        "verify": {"ssl": False},
+    }
+
+    with pytest.warns(UserWarning, match="Using only 'cape.verify_ssl'"):
+        settings = build_settings(settings_dict)
+
+    assert settings.cape.verify_ssl is True

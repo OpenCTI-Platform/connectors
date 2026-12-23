@@ -59,7 +59,12 @@ class CapeConfig(BaseConfigModel):
         default=0,
     )
     report_score: int = Field(
-        description="The minimum malscore (0-10) required to create a report.",
+        description=(
+            "The minimum CAPE malscore required to create a report. A report is "
+            "created when the integer part of the task malscore is greater than or "
+            "equal to this value. CAPE malscores usually range from 0 to 10. The "
+            "default of 0 creates a report for every task."
+        ),
         default=0,
     )
     verify_ssl: bool = Field(
@@ -74,8 +79,20 @@ class CapeConfig(BaseConfigModel):
     )
 
 
+class LegacyVerifyConfig(BaseConfigModel):
+    """Legacy unprefixed `VERIFY_SSL` variable, read as section `verify`, key `ssl`."""
+
+    ssl: bool | None = DeprecatedField(
+        default=None,
+        deprecated="Use 'CAPE_VERIFY_SSL' in the 'cape' section instead.",
+        new_namespace="cape",
+        new_namespaced_var="verify_ssl",
+    )
+
+
 class ConnectorSettings(BaseConnectorSettings):
     """Settings of the CAPE connector."""
 
     connector: CapeConnectorConfig = Field(default_factory=CapeConnectorConfig)
     cape: CapeConfig = Field(default_factory=CapeConfig)
+    verify: LegacyVerifyConfig = Field(default_factory=LegacyVerifyConfig)
