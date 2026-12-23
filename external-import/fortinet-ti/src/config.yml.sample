@@ -5,7 +5,7 @@ opencti:
 
 connector:
   id: 'ChangeMe'
-  log_level: 'info'
+  # log_level: 'error'
   # name: 'FORTINET-TI'
   # scope: 'Fortinet'
   # duration_period: 'PT24H'                # ISO-8601 duration, replaces fortinet.interval (in hours)
