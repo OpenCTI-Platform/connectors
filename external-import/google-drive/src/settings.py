@@ -1,6 +1,7 @@
 """OpenCTI Google Drive connector settings module."""
 
 from datetime import timedelta
+from typing import Any, Literal
 
 from connectors_sdk import (
     BaseConfigModel,
@@ -9,7 +10,7 @@ from connectors_sdk import (
     DeprecatedField,
     ListFromString,
 )
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 
 
 class GoogleDriveConnectorConfig(BaseExternalImportConnectorConfig):
@@ -33,10 +34,18 @@ class GoogleDriveConnectorConfig(BaseExternalImportConnectorConfig):
     duration_period: timedelta = Field(
         description=(
             "Period of time to await between two runs of the connector, as an "
-            "ISO-8601 duration (for example 'PT5M' for 5 minutes)."
+            "ISO-8601 duration of at least one second (for example 'PT5M' for 5 "
+            "minutes)."
         ),
         default=timedelta(minutes=5),
+        ge=timedelta(seconds=1),
     )
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def _lowercase_log_level(cls, value: Any) -> Any:
+        """Accept the log level in any case (for example 'INFO')."""
+        return value.lower() if isinstance(value, str) else value
 
 
 class GoogleDriveConfig(BaseConfigModel):
@@ -51,10 +60,17 @@ class GoogleDriveConfig(BaseConfigModel):
         default=None,
     )
     private_key: SecretStr = Field(
-        description="Private key of the Google service account.",
+        description=(
+            "Private key of the Google service account (the 'private_key' value "
+            "of the JSON key). In the OpenCTI catalog, paste the JSON value "
+            "without its surrounding quotes, with its escaped '\\n' sequences: "
+            "they are converted back to line breaks."
+        ),
+        min_length=1,
     )
     client_email: str = Field(
         description="Client email of the Google service account.",
+        min_length=1,
     )
     client_id: str | None = Field(
         description="Client ID of the Google service account (optional).",
@@ -92,12 +108,12 @@ class GoogleDriveConfig(BaseConfigModel):
         description="Report type of the created reports.",
         default="threat-report",
     )
-    report_marking: str = Field(
+    report_marking: Literal[
+        "TLP:CLEAR", "TLP:WHITE", "TLP:GREEN", "TLP:AMBER", "TLP:RED"
+    ] = Field(
         description=(
-            "TLP marking of the created reports: 'TLP:CLEAR', 'TLP:WHITE', "
-            "'TLP:GREEN', 'TLP:AMBER' or 'TLP:RED' ('TLP:CLEAR' is mapped to the "
-            "white marking). An unrecognized value falls back to 'TLP:GREEN' with "
-            "a warning."
+            "TLP marking of the created reports, case-insensitive ('TLP:CLEAR' is "
+            "mapped to the white marking)."
         ),
         default="TLP:AMBER",
     )
@@ -111,6 +127,18 @@ class GoogleDriveConfig(BaseConfigModel):
         new_namespaced_var="duration_period",
         new_value_factory=lambda minutes: timedelta(minutes=int(minutes)),
     )
+
+    @field_validator("client_id", mode="before")
+    @classmethod
+    def _client_id_to_str(cls, value: Any) -> Any:
+        """Accept an unquoted numeric client ID (YAML loads it as an int)."""
+        return str(value) if isinstance(value, int) else value
+
+    @field_validator("report_marking", mode="before")
+    @classmethod
+    def _uppercase_report_marking(cls, value: Any) -> Any:
+        """Accept the marking in any case (for example 'tlp:red')."""
+        return value.upper() if isinstance(value, str) else value
 
 
 class ConnectorSettings(BaseConnectorSettings):

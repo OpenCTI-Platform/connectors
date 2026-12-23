@@ -7,7 +7,7 @@ connector:
   # name: 'Google Drive'
   # scope: 'google-drive'
   # log_level: 'error'
-  # duration_period: 'PT5M' # ISO-8601 duration between two runs
+  # duration_period: 'PT5M' # ISO-8601 duration between two runs, at least 1 second
 
 google_drive:
   # project_id: 'ChangeMe'
@@ -20,6 +20,6 @@ google_drive:
   report_author: 'ChangeMe'
   # types: "application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" # Separate by commas
   # report_type: 'threat-report'
-  # report_marking: 'TLP:AMBER'
+  # report_marking: 'TLP:AMBER' # TLP:CLEAR, TLP:WHITE, TLP:GREEN, TLP:AMBER or TLP:RED
   # report_labels: '' # Separated by commas
   # interval: 5 # Deprecated, use connector.duration_period (in minutes)

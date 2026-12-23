@@ -20,7 +20,7 @@ services:
       - GOOGLE_DRIVE_REPORT_AUTHOR=ChangeMe
       # - GOOGLE_DRIVE_TYPES=application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document # Separate by commas
       # - GOOGLE_DRIVE_REPORT_TYPE=threat-report
-      # - GOOGLE_DRIVE_REPORT_MARKING=TLP:AMBER
+      # - GOOGLE_DRIVE_REPORT_MARKING=TLP:AMBER # TLP:CLEAR, TLP:WHITE, TLP:GREEN, TLP:AMBER or TLP:RED
       # - GOOGLE_DRIVE_REPORT_LABELS= # Separated by commas
       # - GOOGLE_DRIVE_INTERVAL=5 # Deprecated, use CONNECTOR_DURATION_PERIOD (in minutes)
     restart: always

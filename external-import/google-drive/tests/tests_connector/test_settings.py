@@ -185,3 +185,91 @@ def test_settings_should_prefer_duration_period_over_deprecated_interval():
         )
 
     assert settings.connector.duration_period.total_seconds() == 1800
+
+
+@pytest.mark.parametrize("log_level", ["INFO", "Error", "debug", "WARNING"])
+def test_settings_should_accept_log_level_in_any_case(log_level):
+    settings = _settings_from(
+        {**MINIMAL_VALID_SETTINGS_DICT, "connector": {"log_level": log_level}}
+    )
+
+    assert settings.connector.log_level == log_level.lower()
+
+
+def test_settings_should_reject_unknown_log_level():
+    with pytest.raises(ConfigValidationError):
+        _settings_from(
+            {**MINIMAL_VALID_SETTINGS_DICT, "connector": {"log_level": "LOUD"}}
+        )
+
+
+@pytest.mark.parametrize("duration", ["PT0S", "PT0.5S", "-PT5M"])
+def test_settings_should_reject_duration_period_below_one_second(duration):
+    with pytest.raises(ConfigValidationError):
+        _settings_from(
+            {**MINIMAL_VALID_SETTINGS_DICT, "connector": {"duration_period": duration}}
+        )
+
+
+def test_settings_should_accept_one_second_duration_period():
+    settings = _settings_from(
+        {**MINIMAL_VALID_SETTINGS_DICT, "connector": {"duration_period": "PT1S"}}
+    )
+
+    assert settings.connector.duration_period.total_seconds() == 1
+
+
+@pytest.mark.parametrize("empty", ["private_key", "client_email"])
+def test_settings_should_reject_empty_service_account_secrets(empty):
+    with pytest.raises(ConfigValidationError):
+        _settings_from(
+            {
+                **MINIMAL_VALID_SETTINGS_DICT,
+                "google_drive": {**REQUIRED_GOOGLE_DRIVE_SETTINGS, empty: ""},
+            }
+        )
+
+
+def test_settings_should_coerce_numeric_client_id_to_string():
+    settings = _settings_from(
+        {
+            **MINIMAL_VALID_SETTINGS_DICT,
+            "google_drive": {
+                **REQUIRED_GOOGLE_DRIVE_SETTINGS,
+                "client_id": 123456789012345678901,
+            },
+        }
+    )
+
+    assert settings.google_drive.client_id == "123456789012345678901"
+
+
+@pytest.mark.parametrize(
+    "marking, expected",
+    [("TLP:RED", "TLP:RED"), ("tlp:clear", "TLP:CLEAR"), ("Tlp:Amber", "TLP:AMBER")],
+)
+def test_settings_should_accept_report_marking_in_any_case(marking, expected):
+    settings = _settings_from(
+        {
+            **MINIMAL_VALID_SETTINGS_DICT,
+            "google_drive": {
+                **REQUIRED_GOOGLE_DRIVE_SETTINGS,
+                "report_marking": marking,
+            },
+        }
+    )
+
+    assert settings.google_drive.report_marking == expected
+
+
+def test_settings_should_reject_unknown_report_marking():
+    with pytest.raises(ConfigValidationError):
+        _settings_from(
+            {
+                **MINIMAL_VALID_SETTINGS_DICT,
+                "google_drive": {
+                    **REQUIRED_GOOGLE_DRIVE_SETTINGS,
+                    "report_marking": "TLP:AMBRE",
+                },
+            }
+        )

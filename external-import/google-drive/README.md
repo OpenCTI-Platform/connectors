@@ -163,6 +163,8 @@ CONNECTOR_LOG_LEVEL=debug
 
 - **Folder**: `GOOGLE_DRIVE_FOLDER_NAME` is the exact name of the folder, not its ID. If several folders share this name, the first one returned by Google Drive is used
 - **Service Account**: Provide the fields of the service account JSON key as separate variables (`GOOGLE_DRIVE_PRIVATE_KEY`, `GOOGLE_DRIVE_CLIENT_EMAIL`, ...). `PROJECT_ID`, `PRIVATE_KEY_ID`, `CLIENT_ID` and `CLIENT_X509_CERT_URL` are optional
+- **Private key**: In the OpenCTI catalog, paste the `private_key` value of the JSON key without its surrounding quotes, keeping its escaped `\n` sequences (the password field strips real line breaks); they are converted back to line breaks. With a real multi-line value (for example from a file), nothing is converted
+- **Marking**: `GOOGLE_DRIVE_REPORT_MARKING` accepts `TLP:CLEAR`, `TLP:WHITE`, `TLP:GREEN`, `TLP:AMBER` or `TLP:RED` (case-insensitive); any other value is rejected at startup
 - **Permissions**: Service account needs at least Viewer access to the folder
 - **Supported Formats**: PDF and DOCX by default; set `GOOGLE_DRIVE_TYPES` (comma-separated MIME types) to change it
 - **Reference**: [Google Drive API](https://developers.google.com/drive/api)

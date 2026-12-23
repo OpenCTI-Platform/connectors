@@ -8,11 +8,18 @@ from pathlib import Path
 
 import pytz
 import stix2
+from connectors_sdk import ConfigValidationError
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
 from pycti import OpenCTIConnectorHelper, Report
+from pydantic import ValidationError
 from settings import ConnectorSettings
+
+
+def escape_query_value(value: str) -> str:
+    """Escape a value inserted between single quotes in a Drive query."""
+    return value.replace("\\", "\\\\").replace("'", "\\'")
 
 
 class GoogleDrive:
@@ -34,12 +41,6 @@ class GoogleDrive:
             self.default_marking = stix2.TLP_AMBER
         elif google_drive_report_marking == "tlp:red":
             self.default_marking = stix2.TLP_RED
-        else:
-            self.helper.log_warning(
-                "Unrecognized marking definition {m}, defaulting to TLP:GREEN".format(
-                    m=google_drive_report_marking
-                )
-            )
 
         # Create the identity
         self.identity = self.helper.api.identity.create(
@@ -50,6 +51,11 @@ class GoogleDrive:
         return int(self.config.connector.duration_period.total_seconds())
 
     def build_credentials(self):
+        private_key = self.config.google_drive.private_key.get_secret_value()
+        # The catalog password field strips line breaks: users paste the escaped
+        # value of the JSON key, so restore the real line breaks.
+        if "\n" not in private_key:
+            private_key = private_key.replace("\\n", "\n")
         return {
             "type": "service_account",
             "project_id": self.config.google_drive.project_id,
@@ -58,7 +64,7 @@ class GoogleDrive:
                 if self.config.google_drive.private_key_id
                 else None
             ),
-            "private_key": self.config.google_drive.private_key.get_secret_value(),
+            "private_key": private_key,
             "client_email": self.config.google_drive.client_email,
             "client_id": self.config.google_drive.client_id,
             "auth_uri": "https://accounts.google.com/o/oauth2/auth",
@@ -124,7 +130,7 @@ class GoogleDrive:
             service.files()
             .list(
                 q="mimeType = 'application/vnd.google-apps.folder' and name = '"
-                + self.config.google_drive.folder_name
+                + escape_query_value(self.config.google_drive.folder_name)
                 + "'",
                 pageSize=10,
                 fields="nextPageToken, files(id, name)",
@@ -214,10 +220,26 @@ class GoogleDrive:
                 time.sleep(self.get_interval())
 
 
-if __name__ == "__main__":
+def main():
     try:
         connector = GoogleDrive()
         connector.run()
+    except ConfigValidationError as exc:
+        # The raw validation error embeds the input values, secrets included:
+        # print only the field paths and error types.
+        print("Error validating configuration.", file=sys.stderr)
+        if isinstance(exc.__cause__, ValidationError):
+            for error in exc.__cause__.errors(
+                include_input=False, include_context=False, include_url=False
+            ):
+                field = ".".join(str(part) for part in error["loc"])
+                print(field, error["type"], sep=": ", file=sys.stderr)
+        sys.exit(1)
     except Exception:
+        # Full traceback for unexpected failures.
         traceback.print_exc()
         sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

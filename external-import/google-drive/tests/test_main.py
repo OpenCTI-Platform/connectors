@@ -124,3 +124,104 @@ def test_build_credentials_unwraps_secrets(mock_opencti_connector_helper, monkey
     assert credentials["private_key_id"] == "test-private-key-id"
     assert credentials["private_key"] == "test-private-key"
     assert credentials["project_id"] == "test-project"
+
+
+def test_build_credentials_decodes_escaped_newlines(
+    mock_opencti_connector_helper, monkeypatch
+):
+    class EscapedKeySettings(StubConnectorSettings):
+        @classmethod
+        def _load_config_dict(cls, _, handler) -> dict[str, Any]:
+            config = {
+                "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+                "google_drive": {
+                    "private_key": "-----BEGIN-----\\nabc\\n-----END-----\\n",
+                    "client_email": "test@test-project.iam.gserviceaccount.com",
+                    "folder_name": "Reports",
+                    "report_author": "Test Author",
+                },
+            }
+            return handler(config)
+
+    monkeypatch.setattr(google_drive, "ConnectorSettings", EscapedKeySettings)
+
+    credentials = google_drive.GoogleDrive().build_credentials()
+
+    assert credentials["private_key"] == "-----BEGIN-----\nabc\n-----END-----\n"
+
+
+def test_build_credentials_keeps_real_newlines(
+    mock_opencti_connector_helper, monkeypatch
+):
+    class MultilineKeySettings(StubConnectorSettings):
+        @classmethod
+        def _load_config_dict(cls, _, handler) -> dict[str, Any]:
+            config = {
+                "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+                "google_drive": {
+                    "private_key": "-----BEGIN-----\nabc\n-----END-----\n",
+                    "client_email": "test@test-project.iam.gserviceaccount.com",
+                    "folder_name": "Reports",
+                    "report_author": "Test Author",
+                },
+            }
+            return handler(config)
+
+    monkeypatch.setattr(google_drive, "ConnectorSettings", MultilineKeySettings)
+
+    credentials = google_drive.GoogleDrive().build_credentials()
+
+    assert credentials["private_key"] == "-----BEGIN-----\nabc\n-----END-----\n"
+
+
+@pytest.mark.parametrize(
+    "folder_name, expected",
+    [
+        ("Reports", "Reports"),
+        ("Analyst's Reports", "Analyst\\'s Reports"),
+        ("back\\slash", "back\\\\slash"),
+        ("a\\'b", "a\\\\\\'b"),
+    ],
+)
+def test_escape_query_value(folder_name, expected):
+    assert google_drive.escape_query_value(folder_name) == expected
+
+
+def test_main_does_not_leak_secrets_on_invalid_settings(monkeypatch, capfd):
+    class MissingUrlSettings(StubConnectorSettings):
+        @classmethod
+        def _load_config_dict(cls, _, handler) -> dict[str, Any]:
+            return handler(
+                {
+                    "opencti": {"token": "super-secret-token-value"},
+                    "google_drive": {
+                        "private_key": "super-secret-private-key",
+                        "client_email": "test@test-project.iam.gserviceaccount.com",
+                        "folder_name": "Reports",
+                        "report_author": "Test Author",
+                    },
+                }
+            )
+
+    monkeypatch.setattr(google_drive, "ConnectorSettings", MissingUrlSettings)
+
+    with pytest.raises(SystemExit) as exit_info:
+        google_drive.main()
+
+    output = capfd.readouterr()
+    assert exit_info.value.code == 1
+    assert "opencti.url: missing" in output.err
+    assert "super-secret" not in output.out + output.err
+
+
+def test_main_prints_traceback_on_unexpected_failure(monkeypatch, capfd):
+    def fail():
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(google_drive, "GoogleDrive", fail)
+
+    with pytest.raises(SystemExit) as exit_info:
+        google_drive.main()
+
+    assert exit_info.value.code == 1
+    assert "RuntimeError: boom" in capfd.readouterr().err
