@@ -7,6 +7,9 @@ connector:
   live_stream_id: 'ChangeMe' # ID of the live stream created in the OpenCTI UI
   # live_stream_listen_delete: true
   # live_stream_no_dependencies: true
+  # live_stream_start_timestamp: # epoch milliseconds (13 digits), first run only (default: none)
+  # live_stream_recover: true # first run only
+  # live_stream_recover_iso_date: # ISO 8601 date, first run only (default: none)
   # name: 'Chronicle'
   # scope: 'chronicle'
   # log_level: 'error'

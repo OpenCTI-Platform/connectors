@@ -1,4 +1,3 @@
-version: '3'
 services:
   connector-chronicle:
     image: opencti/connector-chronicle:latest
@@ -11,6 +10,9 @@ services:
       - CONNECTOR_LIVE_STREAM_ID=ChangeMe # ID of the live stream created in the OpenCTI UI
       # - CONNECTOR_LIVE_STREAM_LISTEN_DELETE=true # optional (default: true)
       # - CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES=true # optional (default: true)
+      # - CONNECTOR_LIVE_STREAM_START_TIMESTAMP= # optional (default: none), epoch milliseconds (13 digits), first run only
+      # - CONNECTOR_LIVE_STREAM_RECOVER=true # optional (default: true), first run only
+      # - CONNECTOR_LIVE_STREAM_RECOVER_ISO_DATE= # optional (default: none), ISO 8601 date, first run only
       # - CONNECTOR_NAME=Chronicle # optional (default: 'Chronicle')
       # - CONNECTOR_SCOPE=chronicle # optional (default: 'chronicle')
       # - CONNECTOR_LOG_LEVEL=error # optional (default: 'error')

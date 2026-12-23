@@ -57,35 +57,7 @@ Build the Docker image:
 docker build -t opencti/connector-chronicle:latest .
 ```
 
-Configure the connector in `docker-compose.yml`:
-
-```yaml
-  connector-chronicle:
-    image: opencti/connector-chronicle:latest
-    environment:
-      - OPENCTI_URL=http://localhost
-      - OPENCTI_TOKEN=ChangeMe
-      - CONNECTOR_ID=ChangeMe
-      - CONNECTOR_NAME=Chronicle
-      - CONNECTOR_SCOPE=chronicle
-      - CONNECTOR_LOG_LEVEL=info
-      - CONNECTOR_LIVE_STREAM_ID=ChangeMe
-      - CONNECTOR_CONSUMER_COUNT=10
-      - CHRONICLE_URL=https://backstory.googleapis.com
-      - CHRONICLE_LIST_NAME=opencti_indicators
-      - CHRONICLE_PROJECT_ID=ChangeMe
-      - CHRONICLE_PRIVATE_KEY_ID=ChangeMe
-      - CHRONICLE_PRIVATE_KEY=ChangeMe
-      - CHRONICLE_CLIENT_EMAIL=ChangeMe
-      - CHRONICLE_CLIENT_ID=ChangeMe
-      - CHRONICLE_AUTH_URI=https://accounts.google.com/o/oauth2/auth
-      - CHRONICLE_TOKEN_URI=https://oauth2.googleapis.com/token
-      - CHRONICLE_AUTH_PROVIDER_CERT=https://www.googleapis.com/oauth2/v1/certs
-      - CHRONICLE_CLIENT_CERT_URL=ChangeMe
-      - CHRONICLE_IGNORE_TYPES=relationship,marking-definition
-      - METRICS_ENABLE=false
-    restart: always
-```
+Configure the connector in `docker-compose.yml` (the file lists every optional setting, commented out with its default), then adjust the `ChangeMe` values.
 
 Start the connector:
 
@@ -175,7 +147,7 @@ graph LR
 
 ### Filtering
 
-The connector supports filtering out specific entity types via `CHRONICLE_IGNORE_TYPES`. Common types to ignore include:
+The connector supports filtering out specific entity types via `CHRONICLE_IGNORE_TYPES`. It defaults to `relationship,marking-definition`; an empty value filters nothing. Common types to ignore include:
 
 - `relationship` - STIX relationships between entities
 - `marking-definition` - TLP and other marking definitions
