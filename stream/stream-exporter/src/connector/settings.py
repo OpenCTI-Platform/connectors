@@ -24,6 +24,10 @@ class StreamExporterConnectorConfig(BaseStreamConnectorConfig):
         description="The scope of the connector.",
         default=["stream-exporter"],
     )
+    live_stream_no_dependencies: bool = Field(
+        description="Whether to ignore dependencies when processing events from the live stream.",
+        default=False,
+    )
 
 
 class QueueConfig(BaseConfigModel):

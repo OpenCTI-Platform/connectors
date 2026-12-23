@@ -58,7 +58,7 @@
       "type": "boolean"
     },
     "CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES": {
-      "default": true,
+      "default": false,
       "description": "Whether to ignore dependencies when processing events from the live stream.",
       "type": "boolean"
     },

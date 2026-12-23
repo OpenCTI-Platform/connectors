@@ -1,3 +1,4 @@
+import copy
 from typing import Any
 from uuid import UUID
 
@@ -54,7 +55,7 @@ def _fake_settings(settings_dict: dict[str, Any]) -> ConnectorSettings:
     class FakeConnectorSettings(ConnectorSettings):
         @classmethod
         def _load_config_dict(cls, _, handler) -> dict[str, Any]:
-            return handler(settings_dict)
+            return handler(copy.deepcopy(settings_dict))
 
     return FakeConnectorSettings()
 
@@ -85,6 +86,7 @@ def test_settings_should_apply_defaults():
 
     assert settings.connector.name == "StreamExporterConnector"
     assert settings.connector.scope == ["stream-exporter"]
+    assert settings.connector.live_stream_no_dependencies is False
     assert settings.queue.size == 1_000
     assert settings.minio.secure is False
     assert settings.minio.cert_check is True
