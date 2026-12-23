@@ -6,150 +6,69 @@ import sys
 import time
 
 import boto3
-import yaml
 from botocore.config import Config as BotoConfig
-from pycti import OpenCTIConnector, OpenCTIConnectorHelper, get_config_variable
+from pycti import OpenCTIConnector, OpenCTIConnectorHelper
+from settings import ConnectorSettings
 
 
 class DiodeImport:
     def __init__(self):
-        # Instantiate the connector helper from config
-        config_file_path = os.path.dirname(os.path.abspath(__file__)) + "/config.yml"
-        config = (
-            yaml.load(open(config_file_path), Loader=yaml.FullLoader)
-            if os.path.isfile(config_file_path)
-            else {}
-        )
+        self.config = ConnectorSettings()
+        settings = self.config.diode_import
 
         # Build applicant mappings
-        opencti_applicant_mappings = get_config_variable(
-            "DIODE_IMPORT_APPLICANT_MAPPINGS",
-            ["diode_import", "applicant_mappings"],
-            config,
-            False,
-        )
         mappings_dict = {}  # mapping of source applicant ID to target applicant ID
         self._malformed_mappings = (
             []
         )  # Track malformed entries for logging after helper init
-        if opencti_applicant_mappings:
-            for mapping in opencti_applicant_mappings.split(","):
-                mapping = mapping.strip()
-                if not mapping:
-                    continue  # Skip empty entries (e.g., trailing comma)
-                mapping_def = mapping.split(":")
-                if len(mapping_def) == 2:
-                    source = mapping_def[0].strip()
-                    target = mapping_def[1].strip()
-                    if source and target:
-                        mappings_dict[source] = target
-                    else:
-                        self._malformed_mappings.append(mapping)
+        for mapping in settings.applicant_mappings:
+            mapping = mapping.strip()
+            if not mapping:
+                continue  # Skip empty entries (e.g., trailing comma)
+            mapping_def = mapping.split(":")
+            if len(mapping_def) == 2:
+                source = mapping_def[0].strip()
+                target = mapping_def[1].strip()
+                if source and target:
+                    mappings_dict[source] = target
                 else:
                     self._malformed_mappings.append(mapping)
+            else:
+                self._malformed_mappings.append(mapping)
         self.applicant_mappings = mappings_dict
 
         # Directory consumption configuration
-        self.get_from_directory = get_config_variable(
-            "DIODE_IMPORT_GET_FROM_DIRECTORY",
-            ["diode_import", "get_from_directory"],
-            config,
-            False,
-            True,
-        )
-        self.get_from_directory_path = get_config_variable(
-            "DIODE_IMPORT_GET_FROM_DIRECTORY_PATH",
-            ["diode_import", "get_from_directory_path"],
-            config,
-            False,
-        )
-        self.get_from_directory_retention = get_config_variable(
-            "DIODE_IMPORT_GET_FROM_DIRECTORY_RETENTION",
-            ["diode_import", "get_from_directory_retention"],
-            config,
-            True,
-            7,
-        )
+        self.get_from_directory = settings.get_from_directory
+        self.get_from_directory_path = settings.get_from_directory_path
+        self.get_from_directory_retention = settings.get_from_directory_retention
 
         # S3 consumption configuration
-        self.get_from_s3 = get_config_variable(
-            "DIODE_IMPORT_GET_FROM_S3",
-            ["diode_import", "get_from_s3"],
-            config,
-            False,
-            False,
-        )
-        self.get_from_s3_bucket = get_config_variable(
-            "DIODE_IMPORT_GET_FROM_S3_BUCKET",
-            ["diode_import", "get_from_s3_bucket"],
-            config,
-            False,
-        )
-        self.get_from_s3_folder = get_config_variable(
-            "DIODE_IMPORT_GET_FROM_S3_FOLDER",
-            ["diode_import", "get_from_s3_folder"],
-            config,
-            False,
-            "connectors",
-        )
-        self.get_from_s3_retention = get_config_variable(
-            "DIODE_IMPORT_GET_FROM_S3_RETENTION",
-            ["diode_import", "get_from_s3_retention"],
-            config,
-            True,
-            7,
-        )
+        self.get_from_s3 = settings.get_from_s3
+        self.get_from_s3_bucket = settings.get_from_s3_bucket
+        self.get_from_s3_folder = settings.get_from_s3_folder
+        self.get_from_s3_retention = settings.get_from_s3_retention
 
         # S3 credentials override (if empty, will use OpenCTI credentials from helper)
-        self.s3_endpoint = get_config_variable(
-            "DIODE_IMPORT_S3_ENDPOINT",
-            ["diode_import", "s3_endpoint"],
-            config,
-            False,
+        self.s3_endpoint = settings.s3_endpoint
+        self.s3_port = settings.s3_port
+        self.s3_access_key = (
+            settings.s3_access_key.get_secret_value()
+            if settings.s3_access_key
+            else None
         )
-        self.s3_port = get_config_variable(
-            "DIODE_IMPORT_S3_PORT",
-            ["diode_import", "s3_port"],
-            config,
-            True,
+        self.s3_secret_key = (
+            settings.s3_secret_key.get_secret_value()
+            if settings.s3_secret_key
+            else None
         )
-        self.s3_access_key = get_config_variable(
-            "DIODE_IMPORT_S3_ACCESS_KEY",
-            ["diode_import", "s3_access_key"],
-            config,
-            False,
-        )
-        self.s3_secret_key = get_config_variable(
-            "DIODE_IMPORT_S3_SECRET_KEY",
-            ["diode_import", "s3_secret_key"],
-            config,
-            False,
-        )
-        self.s3_use_ssl = get_config_variable(
-            "DIODE_IMPORT_S3_USE_SSL",
-            ["diode_import", "s3_use_ssl"],
-            config,
-            False,
-            None,  # Default to None to allow OpenCTI config to take precedence
-        )
-        self.s3_bucket_region = get_config_variable(
-            "DIODE_IMPORT_S3_BUCKET_REGION",
-            ["diode_import", "s3_bucket_region"],
-            config,
-            False,
-        )
+        self.s3_use_ssl = settings.s3_use_ssl  # None lets the OpenCTI config apply
+        self.s3_bucket_region = settings.s3_bucket_region
 
         # Common configuration
-        self.delete_after_import = get_config_variable(
-            "DIODE_IMPORT_DELETE_AFTER_IMPORT",
-            ["diode_import", "delete_after_import"],
-            config,
-            False,
-            True,
-        )
+        self.delete_after_import = settings.delete_after_import
 
         self.connectors_cache = {}
-        self.helper = OpenCTIConnectorHelper(config)
+        self.helper = OpenCTIConnectorHelper(config=self.config.to_helper_config())
 
         # Log any configuration warnings now that helper is available
         self._log_config_warnings()
