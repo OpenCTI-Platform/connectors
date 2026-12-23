@@ -31,7 +31,6 @@ Key features:
 - Real-time synchronization of STIX indicators to Google SecOps SIEM
 - Conversion to Unified Data Model (UDM) format
 - Support for multiple observable types (IP, Domain, URL, File)
-- Delete event handling for indicator lifecycle management
 - Includes dashboard template for visualization
 
 ## Installation
@@ -253,7 +252,7 @@ graph LR
 |------------|---------------------------------------------------------------|
 | create     | Creates UDM entity in Google SecOps SIEM                      |
 | update     | Updates UDM entity in Google SecOps SIEM                      |
-| delete     | Removes UDM entity from Google SecOps SIEM                    |
+| delete     | Ignored: the UDM entity stays in Google SecOps SIEM           |
 
 ### Entity Mapping
 
@@ -328,6 +327,8 @@ Log output includes:
 | Authentication errors      | Verify service account credentials                         |
 | Stream stopped on an API error | Authentication, configuration (HTTP 400, 401, 403, 404), rate limit after retries (429), server (5xx) and network errors stop the stream; after a restart it resumes no later than the failed message (the stream position is saved with the connector ping, so the messages of the last ~40 seconds may be sent again). Fix the cause shown in the logs, or in OpenCTI with a pycti version that reports stream errors |
 | Message skipped            | A message that cannot be parsed or converted, or whose entities SecOps rejects (HTTP 413, 422), is logged as a warning and skipped; the stream goes on |
+| Indicator ingested but no match | After 24 hours, check that the stored entity has `source_type`, `threat` and `interval.end_time` as in the UDM Field Mapping, then contact support |
+| Deleted indicator still matching | The connector does not remove entities: remove the entity in Google SecOps |
 
 ## Additional information
 

@@ -137,10 +137,11 @@ def test_ingest_skips_entities_rejected_by_the_api(
 # SecOpsSIEMConnector.process_message
 
 
-def test_process_message_raises_an_api_error(connector, session):
-    session.request.return_value = make_response(403)
+@pytest.mark.parametrize("status_code", [400, 403])
+def test_process_message_raises_an_api_error(connector, session, status_code):
+    session.request.return_value = make_response(status_code)
 
-    with pytest.raises(requests.HTTPError, match="403"):
+    with pytest.raises(requests.HTTPError, match=str(status_code)):
         connector.process_message(make_message(INDICATOR))
 
 
@@ -182,8 +183,11 @@ def test_process_message_skips_a_conversion_error(connector, session, helper):
     helper.connector_logger.warning.assert_called()
 
 
-def test_process_message_skips_entities_rejected_by_the_api(connector, session, helper):
-    session.request.return_value = make_response(422)
+@pytest.mark.parametrize("status_code", [413, 422])
+def test_process_message_skips_entities_rejected_by_the_api(
+    connector, session, helper, status_code
+):
+    session.request.return_value = make_response(status_code)
 
     connector.process_message(make_message(INDICATOR))
 
@@ -233,18 +237,19 @@ def stream_executor():
     return executor, collector
 
 
+@pytest.mark.parametrize("status_code", [400, 403])
 def test_pycti_reports_an_api_error_and_stops_the_stream(
-    connector, session, stream_executor
+    connector, session, stream_executor, status_code
 ):
     executor, collector = stream_executor
-    session.request.return_value = make_response(403)
+    session.request.return_value = make_response(status_code)
     message = make_message(INDICATOR)
 
-    with pytest.raises(requests.HTTPError, match="403"):
+    with pytest.raises(requests.HTTPError, match=str(status_code)):
         executor.execute(lambda: connector.process_message(message))
 
     reported = [
         error for call in collector.add_errors.call_args_list for error in call.args[0]
     ]
     assert len(reported) == 1
-    assert "403" in reported[0].message
+    assert str(status_code) in reported[0].message

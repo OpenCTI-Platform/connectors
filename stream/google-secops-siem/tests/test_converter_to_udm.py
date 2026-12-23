@@ -292,6 +292,7 @@ class TestCTIConverterChronicle(object):
         threat = self._generate_metadata(score=score)["threat"][0]
 
         assert threat.get("severity") == expected
+        assert threat["risk_score"] == score
 
     def test_rfc_xint_0002_tst_005_no_valid_until(self) -> None:
         metadata = self._generate_metadata(valid_until=None)
