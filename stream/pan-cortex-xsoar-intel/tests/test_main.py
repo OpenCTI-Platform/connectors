@@ -90,8 +90,8 @@ def test_connector_is_instantiated(monkeypatch):
     monkeypatch.setattr("pycti.OpenCTIConnectorHelper", helper_class)
     monkeypatch.setattr("prometheus_client.start_http_server", start_http_server)
     monkeypatch.setattr("concurrent.futures.ThreadPoolExecutor", MagicMock())
-    # Prometheus collectors are registered globally: do not leak them
-    monkeypatch.setattr("prometheus_client.REGISTRY", MagicMock())
+    monkeypatch.setattr("prometheus_client.Counter", MagicMock())
+    monkeypatch.setattr("prometheus_client.Gauge", MagicMock())
     monkeypatch.setattr(sys, "argv", [str(MAIN_PATH)])
 
     module_globals = runpy.run_path(str(MAIN_PATH), run_name="__main__")
