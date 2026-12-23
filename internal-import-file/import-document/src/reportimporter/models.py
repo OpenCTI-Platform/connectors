@@ -2,7 +2,7 @@ import json
 import os
 import re
 from json import JSONDecodeError
-from typing import Any, Dict, List, Optional, Pattern, Tuple
+from typing import Any, Dict, List, NamedTuple, Optional, Pattern
 
 from pycti import OpenCTIConnectorHelper
 from pydantic.v1 import BaseModel, validator
@@ -98,13 +98,19 @@ class Observable(BaseModel):
         return filter_patterns
 
 
+class EntityPattern(NamedTuple):
+    """A name or alias to look for, and whether its case must match."""
+
+    value: str
+    case_sensitive: bool
+
+
 class Entity(BaseModel):
     name: str
     stix_class: str
     stix_id: str
     values: List[str]
-    # Each name or alias to look for, and whether its case must match.
-    patterns: List[Tuple[str, bool]] = []
+    patterns: List[EntityPattern] = []
     omit_match_in: List[str] = []
 
 
@@ -157,12 +163,15 @@ class EntityConfig(BaseModel):
             for value in item_values:
                 # Remove SDO names which are defined to be excluded in the entity config
                 if value.lower() in self.exclude_values:
-                    helper.connector_logger.debug(
-                        "Entity value discarded: excluded by the entity config",
-                        {"value": value, "config": self.name},
+                    helper.log_debug(
+                        f"Entity: Discarding value '{value}' due to explicit exclusion as defined in {self.exclude_values}"
                     )
                     continue
-                patterns.append((value, value in exact_match_values))
+                patterns.append(
+                    EntityPattern(
+                        value=value, case_sensitive=value in exact_match_values
+                    )
+                )
 
             if len(patterns) == 0:
                 continue

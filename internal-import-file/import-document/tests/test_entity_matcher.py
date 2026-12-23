@@ -12,7 +12,7 @@ from reportimporter.constants import (
 )
 from reportimporter.core import ReportImporter
 from reportimporter.entity_matcher import EntityMatcher, fold_case
-from reportimporter.models import Entity, EntityConfig, Observable
+from reportimporter.models import Entity, EntityConfig, EntityPattern, Observable
 from reportimporter.report_parser import ReportParser
 
 
@@ -22,7 +22,7 @@ def _entity(stix_id, *patterns, name="malware", omit_match_in=()):
         stix_class=name,
         stix_id=stix_id,
         values=[value for value, _ in patterns],
-        patterns=list(patterns),
+        patterns=[EntityPattern(*pattern) for pattern in patterns],
         omit_match_in=list(omit_match_in),
     )
 
@@ -225,7 +225,7 @@ def test_config_turns_names_and_aliases_into_patterns():
     assert sorted(entities[0].patterns) == [("FR", True), ("France", False)]
 
 
-def _build_parser(entities):
+def _build_parser(entities, entity_matcher=None):
     config_path = (
         Path(__file__).resolve().parent.parent
         / "src"
@@ -235,7 +235,10 @@ def _build_parser(entities):
     )
     observables = ReportImporter._parse_config(str(config_path), Observable)
     return ReportParser(
-        helper=MagicMock(), entity_list=entities, observable_list=observables
+        helper=MagicMock(),
+        entity_list=entities,
+        observable_list=observables,
+        entity_matcher=entity_matcher,
     )
 
 
@@ -244,9 +247,23 @@ def test_parse_reports_a_named_entity():
 
     result = parser.parse("The Emotet loader was seen again.")
 
+    assert isinstance(parser.entity_matcher, EntityMatcher)
     assert result["Emotet"][RESULT_FORMAT_TYPE] == ENTITY_CLASS
     assert result["Emotet"][RESULT_FORMAT_MATCH] == "malware--1"
     assert result["Emotet"][RESULT_FORMAT_CATEGORY] == "malware"
+
+
+def test_parsers_can_share_one_matcher():
+    entities = [_entity("malware--1", ("Emotet", False))]
+    matcher = EntityMatcher(entities)
+
+    first = _build_parser(entities, entity_matcher=matcher)
+    second = _build_parser(entities, entity_matcher=matcher)
+
+    assert first.entity_matcher is matcher
+    assert second.entity_matcher is matcher
+    assert first.parse("Emotet again.")["Emotet"][RESULT_FORMAT_MATCH] == "malware--1"
+    assert second.parse("Still emotet.")["emotet"][RESULT_FORMAT_MATCH] == "malware--1"
 
 
 def test_parse_skips_a_name_inside_an_omitted_observable():

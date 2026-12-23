@@ -16,6 +16,8 @@ The matcher reproduces what the regexes reported:
   the entity's order, then by position.
 """
 
+import functools
+import logging
 import sys
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -28,18 +30,27 @@ try:
     from re._casefix import _EXTRA_CASES
 except ImportError:  # pragma: no cover - present in CPython 3.11 and later
     _EXTRA_CASES = {}
+    logging.getLogger(__name__).warning(
+        "re._casefix is not available: names will no longer match the few "
+        "characters re.IGNORECASE finds equal beyond their lower case "
+        "(such as 'ſ' and 's')"
+    )
 
 Span = Tuple[int, int]
 EntityMatches = List[Tuple[str, Span]]
 
 
-def _build_fold_table() -> Dict[int, int]:
+@functools.lru_cache(maxsize=None)
+def _fold_table() -> Dict[int, int]:
     """Map each character to one representative of its case group.
 
     ``re.IGNORECASE`` finds two characters equal when their simple lower cases
     are (``I`` and ``İ`` both give ``i``), or when ``_EXTRA_CASES`` lists them
     together. Each group is represented by its smallest character, so an ASCII
     letter stands for itself in lower case.
+
+    Built on the first non-ASCII text (it takes a fraction of a second), then
+    kept for the life of the process.
     """
     representative: Dict[int, int] = {}
 
@@ -64,9 +75,6 @@ def _build_fold_table() -> Dict[int, int]:
     return table
 
 
-_FOLD_TABLE = _build_fold_table()
-
-
 def fold_case(text: str) -> str:
     """Fold a text for case-insensitive matching, without changing its length.
 
@@ -76,7 +84,7 @@ def fold_case(text: str) -> str:
     """
     if text.isascii():
         return text.lower()
-    return text.translate(_FOLD_TABLE)
+    return text.translate(_fold_table())
 
 
 def _is_word_char(char: str) -> bool:
@@ -98,11 +106,16 @@ class EntityMatcher:
         # kept only for a case-sensitive pattern, to compare after the match.
         payloads: Dict[str, List[Tuple[int, int, Optional[str]]]] = {}
         for entity_index, entity in enumerate(entities):
-            for pattern_index, (value, case_sensitive) in enumerate(entity.patterns):
-                if not value:
+            for pattern_index, pattern in enumerate(entity.patterns):
+                # An empty name would match between any two characters.
+                if not pattern.value:
                     continue
-                payloads.setdefault(fold_case(value), []).append(
-                    (entity_index, pattern_index, value if case_sensitive else None)
+                payloads.setdefault(fold_case(pattern.value), []).append(
+                    (
+                        entity_index,
+                        pattern_index,
+                        pattern.value if pattern.case_sensitive else None,
+                    )
                 )
 
         self._automaton: Optional[ahocorasick.Automaton] = None
@@ -119,7 +132,8 @@ class EntityMatcher:
         Returns, by index of the entity in the list given to the constructor,
         the matched text and span of each occurrence, in the order the
         entity's regexes would have produced them. An entity that is not
-        named in the text has no key.
+        named in the text has no key. Keys come in increasing entity index,
+        so iterating the result follows the entity list.
         """
         if self._automaton is None or not text:
             return {}
