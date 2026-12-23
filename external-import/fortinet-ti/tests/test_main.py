@@ -3,7 +3,6 @@ import sys
 from typing import Any
 from unittest.mock import MagicMock
 
-import fortinet
 import pytest
 from fortinet import Fortinet
 from pycti import OpenCTIConnectorHelper
@@ -81,13 +80,17 @@ def test_connector_is_instantiated(mock_opencti_connector_helper, monkeypatch):
     assert connector.fortinet_marking == "TLP:GREEN"
 
 
-def test_main_prints_the_validation_cause_and_exits_1(monkeypatch, capsys):
+def test_main_prints_the_validation_cause_and_exits_1(monkeypatch, capsys, tmp_path):
     monkeypatch.delenv("OPENCTI_URL", raising=False)
     monkeypatch.delenv("OPENCTI_TOKEN", raising=False)
     monkeypatch.setattr("time.sleep", MagicMock())
     # The SDK locates config.yml from `__main__.__file__`, which pytest does not set.
+    # Point it under tmp_path so no local config.yml or .env can be found.
     monkeypatch.setattr(
-        sys.modules["__main__"], "__file__", fortinet.__file__, raising=False
+        sys.modules["__main__"],
+        "__file__",
+        str(tmp_path / "src" / "fortinet.py"),
+        raising=False,
     )
 
     with pytest.raises(SystemExit) as exc_info:
