@@ -18,14 +18,14 @@
     },
     "CONNECTOR_NAME": {
       "default": "QRadar",
-      "description": "The name of the connector.",
+      "description": "Display name of the connector in OpenCTI.",
       "type": "string"
     },
     "CONNECTOR_SCOPE": {
       "default": [
         "qradar"
       ],
-      "description": "The scope of the connector.",
+      "description": "Scope of the connector, as a comma-separated list in environment variables. It identifies the data the connector handles and is not used to filter stream events.",
       "items": {
         "type": "string"
       },
@@ -79,23 +79,23 @@
       "type": "string"
     },
     "QRADAR_URL": {
-      "description": "QRadar REST API URL.",
+      "description": "Base URL of the IBM QRadar REST API, for example https://qradar.example.com. A trailing slash is removed.",
       "type": "string"
     },
     "QRADAR_TOKEN": {
-      "description": "QRadar API token.",
+      "description": "QRadar authorized service token (SEC header) with permission to manage reference sets.",
       "format": "password",
       "type": "string",
       "writeOnly": true
     },
     "QRADAR_SSL_VERIFY": {
       "default": true,
-      "description": "Whether to verify the SSL certificate of the QRadar API.",
+      "description": "Whether to verify the TLS certificate of the QRadar API. Set to false only for testing with self-signed certificates.",
       "type": "boolean"
     },
     "QRADAR_REFERENCE_NAME": {
       "default": "OpenCTI",
-      "description": "Base name of the QRadar reference sets managed by the connector.",
+      "description": "Base name of the QRadar reference sets managed by the connector. One set is created per observable type, named after the base name and the type (for example OpenCTI_IPv4-Addr).",
       "type": "string"
     }
   },
