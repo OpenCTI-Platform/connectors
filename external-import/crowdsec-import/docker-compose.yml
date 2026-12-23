@@ -10,8 +10,7 @@ services:
       - CONNECTOR_ID=ChangeMe # Add CrowdSec connector ID (any valid UUID v4)
       # - CONNECTOR_NAME=CrowdSec Import
       # - CONNECTOR_SCOPE=IPv4-Addr,IPv6-Addr # MIME type or Stix Object
-      - CONNECTOR_CONFIDENCE_LEVEL=100 # From 0 (Unknown) to 100 (Fully trusted)
-      - CONNECTOR_LOG_LEVEL=error
+      # - CONNECTOR_LOG_LEVEL=error # Log level (debug, info, warn, error)
 
       # Connector's definition parameters OPTIONAL
       # - CONNECTOR_DURATION_PERIOD=PT24H # ISO8601 format in String, start with 'P...' for Period

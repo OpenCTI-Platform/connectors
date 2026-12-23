@@ -6,8 +6,7 @@ connector:
   id: 'ChangeMe' # Add connector ID (any valid UUID v4)
   # name: 'CrowdSec Import' # Connector name that will be displayed in OpenCTI
   # scope: 'IPv4-Addr,IPv6-Addr' # MIME type or SCO
-  confidence_level: 100 # From 0 (Unknown) to 100 (Fully trusted)
-  log_level: 'error' # Log level (debug, info, warn, error)
+  # log_level: 'error' # Log level (debug, info, warn, error)
   # duration_period: 'PT24H' # Interval given for scheduler process in ISO-8601 format
 
 crowdsec:

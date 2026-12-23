@@ -67,18 +67,16 @@ Configure the connector in `docker-compose.yml`:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
       - CONNECTOR_ID=ChangeMe
-      - CONNECTOR_NAME=CrowdSec Import
-      - CONNECTOR_SCOPE=crowdsec
-      - CONNECTOR_LOG_LEVEL=info
-      - CONNECTOR_UPDATE_EXISTING_DATA=false
+      # - CONNECTOR_NAME=CrowdSec Import
+      # - CONNECTOR_LOG_LEVEL=error
       - CROWDSEC_KEY=ChangeMe
-      - CROWDSEC_IMPORT_QUERY=behaviors.label:"SSH Bruteforce"
-      - CROWDSEC_IMPORT_QUERY_SINCE=24
-      - CROWDSEC_ENRICHMENT_THRESHOLD_PER_IMPORT=2000
-      - CROWDSEC_TLP_LEVEL=amber
-      - CROWDSEC_INDICATOR_CREATE_FROM=malicious,suspicious,known
-      - CROWDSEC_CREATE_NOTE=true
-      - CROWDSEC_CREATE_SIGHTING=true
+      # - CROWDSEC_IMPORT_QUERY=behaviors.label:"SSH Bruteforce"
+      # - CROWDSEC_IMPORT_QUERY_SINCE=24
+      # - CROWDSEC_ENRICHMENT_THRESHOLD_PER_IMPORT=2000
+      # - CROWDSEC_TLP_LEVEL=amber
+      # - CROWDSEC_INDICATOR_CREATE_FROM=malicious,suspicious,known
+      # - CROWDSEC_CREATE_NOTE=true
+      # - CROWDSEC_CREATE_SIGHTING=true
     restart: always
 ```
 
