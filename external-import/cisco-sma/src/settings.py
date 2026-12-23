@@ -1,6 +1,8 @@
 """OpenCTI Cisco SMA connector settings module."""
 
+import warnings
 from datetime import timedelta
+from typing import Any
 
 from connectors_sdk import (
     BaseConfigModel,
@@ -9,7 +11,7 @@ from connectors_sdk import (
     DeprecatedField,
     ListFromString,
 )
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 
 
 class CiscoSmaConnectorConfig(BaseExternalImportConnectorConfig):
@@ -49,8 +51,10 @@ class CiscoSmaConfig(BaseConfigModel):
         new_value_factory=lambda hours: timedelta(hours=int(hours)),
     )
     ioc_score: int = Field(
-        description="The score to be set on Indicators and Observables.",
+        description="The score to be set on Indicators and Observables (0 to 100).",
         default=50,
+        ge=0,
+        le=100,
     )
     marking: str = Field(
         description=(
@@ -59,6 +63,14 @@ class CiscoSmaConfig(BaseConfigModel):
             "`TLP:AMBER+STRICT`, `TLP:RED`."
         ),
         default="TLP:AMBER+STRICT",
+    )
+    # Former config.yml key of `marking` (the environment variable has always
+    # been CISCO_SMA_MARKING).
+    marking_definition: str | None = DeprecatedField(
+        description="TLP marking of the created entities.",
+        deprecated="Use 'marking' instead.",
+        new_namespaced_var="marking",
+        default=None,
     )
     autorun_registry: bool = Field(
         description="Registry entry data derived from querying registry changes known for persistence.",
@@ -124,6 +136,35 @@ class CiscoSmaConfig(BaseConfigModel):
         description="DNS Entries observed from samples signed with a stolen certificate.",
         default=False,
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _accept_hyphenated_keys(cls, data: Any) -> Any:
+        """Map the former hyphenated `config.yml` keys (`banking-dns`) to field names."""
+        if not isinstance(data, dict):
+            return data
+        # shortcut: DeprecatedField cannot express hyphenated keys, so they are
+        # mapped by hand; drop this once the hyphenated config.yml keys are removed.
+        data = dict(data)
+        for key in [k for k in data if isinstance(k, str) and "-" in k]:
+            new_key = key.replace("-", "_")
+            if new_key not in cls.model_fields:
+                continue
+            value = data.pop(key)
+            if new_key in data:
+                warnings.warn(
+                    f"Deprecated setting 'cisco_sma.{key}' found. "
+                    f"Using only 'cisco_sma.{new_key}'.",
+                    stacklevel=2,
+                )
+            else:
+                warnings.warn(
+                    f"Deprecated setting 'cisco_sma.{key}' found. "
+                    f"Migrating to 'cisco_sma.{new_key}'.",
+                    stacklevel=2,
+                )
+                data[new_key] = value
+        return data
 
 
 class ConnectorSettings(BaseConnectorSettings):

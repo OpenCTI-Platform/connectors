@@ -1,3 +1,5 @@
+import copy
+import warnings
 from datetime import timedelta
 from typing import Any
 from uuid import UUID
@@ -24,7 +26,7 @@ class FakeConnectorSettings(ConnectorSettings):
 
 
 def build_settings(settings_dict: dict[str, Any]) -> FakeConnectorSettings:
-    FakeConnectorSettings.settings_dict = settings_dict
+    FakeConnectorSettings.settings_dict = copy.deepcopy(settings_dict)
     return FakeConnectorSettings()
 
 
@@ -123,9 +125,14 @@ def test_settings_should_default_connector_id():
     ],
 )
 def test_settings_should_raise_when_invalid_input(settings_dict):
-    with pytest.raises(ConfigValidationError) as err:
+    with pytest.raises(ConfigValidationError, match="Error validating configuration"):
         build_settings(settings_dict)
-    assert "Error validating configuration" in str(err.value)
+
+
+@pytest.mark.parametrize("ioc_score", [-1, 101])
+def test_settings_should_reject_ioc_score_out_of_range(ioc_score):
+    with pytest.raises(ConfigValidationError):
+        build_settings(with_overrides(cisco_sma={"ioc_score": ioc_score}))
 
 
 def test_settings_should_migrate_deprecated_interval_to_duration_period():
@@ -144,3 +151,78 @@ def test_settings_should_prefer_duration_period_over_deprecated_interval():
         )
 
     assert settings.connector.duration_period == timedelta(hours=2)
+
+
+# `cisco_sma` section of the legacy `config.yml.sample`, with non-default values.
+LEGACY_CISCO_SMA_SECTION = {
+    "api_key": "test-api-key",
+    "ioc_score": 60,
+    "autorun-registry": True,
+    "banking-dns": True,
+    "dga-dns": True,
+    "dll-hijacking-dns": True,
+    "doc-net-com-dns": True,
+    "downloaded-pe-dns": True,
+    "dynamic-dns": True,
+    "irc-dns": True,
+    "modified-hosts-dns": True,
+    "parked-dns": True,
+    "public-ip-check-dns": True,
+    "ransomware-dns": False,
+    "rat-dns": False,
+    "scheduled-tasks": True,
+    "sinkholed-ip-dns": True,
+    "stolen-cert-dns": True,
+    "interval": 12,
+    "marking_definition": "TLP:RED",
+}
+
+
+def test_settings_should_accept_legacy_config_yml_keys():
+    with pytest.warns(UserWarning, match="cisco_sma.banking-dns"):
+        settings = build_settings(
+            with_overrides(cisco_sma=copy.deepcopy(LEGACY_CISCO_SMA_SECTION))
+        )
+
+    cisco_sma = settings.cisco_sma
+    hyphenated = [k for k in LEGACY_CISCO_SMA_SECTION if "-" in k]
+    assert len(hyphenated) == 16
+    for key in hyphenated:
+        # Every value differs from the default, so a silently ignored key fails here.
+        assert (
+            getattr(cisco_sma, key.replace("-", "_")) is LEGACY_CISCO_SMA_SECTION[key]
+        )
+    assert cisco_sma.marking == "TLP:RED"
+    assert cisco_sma.ioc_score == 60
+    assert settings.connector.duration_period == timedelta(hours=12)
+
+
+def test_settings_should_prefer_new_name_over_hyphenated_key():
+    with pytest.warns(UserWarning, match="Using only 'cisco_sma.banking_dns'"):
+        settings = build_settings(
+            with_overrides(cisco_sma={"banking-dns": True, "banking_dns": False})
+        )
+
+    assert settings.cisco_sma.banking_dns is False
+
+
+def test_settings_should_accept_new_names_without_warning():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        settings = build_settings(
+            with_overrides(cisco_sma={"banking_dns": True, "marking": "TLP:RED"})
+        )
+
+    assert settings.cisco_sma.banking_dns is True
+    assert settings.cisco_sma.marking == "TLP:RED"
+
+
+def test_settings_should_prefer_marking_over_deprecated_marking_definition():
+    with pytest.warns(UserWarning, match="Using only 'cisco_sma.marking'"):
+        settings = build_settings(
+            with_overrides(
+                cisco_sma={"marking": "TLP:GREEN", "marking_definition": "TLP:RED"}
+            )
+        )
+
+    assert settings.cisco_sma.marking == "TLP:GREEN"
