@@ -43,33 +43,7 @@ This connector allows organizations to feed OpenCTI sightings using **Tanium Thr
 
 There are a number of configuration options, which are set either in `docker-compose.yml` (for Docker) or in `config.yml` (for manual deployment).
 
-### OpenCTI environment variables
-
-| Parameter     | config.yml | Docker environment variable | Mandatory | Description                                          |
-|---------------|------------|-----------------------------|-----------|------------------------------------------------------|
-| OpenCTI URL   | url        | `OPENCTI_URL`               | Yes       | The URL of the OpenCTI platform.                     |
-| OpenCTI Token | token      | `OPENCTI_TOKEN`             | Yes       | The default admin token set in the OpenCTI platform. |
-
-### Base connector environment variables
-
-| Parameter                 | config.yml        | Docker environment variable   | Default | Mandatory | Description                                                              |
-|---------------------------|-------------------|-------------------------------|---------|-----------|--------------------------------------------------------------------------|
-| Connector ID              | id                | `CONNECTOR_ID`                |         | Yes       | A unique `UUIDv4` identifier for this connector instance.                |
-| Connector Name            | name              | `CONNECTOR_NAME`              | Tanium  | No        | Name of the connector.                                                   |
-| Connector Scope           | scope             | `CONNECTOR_SCOPE`             | tanium  | No        | The scope or type of data the connector is importing.                    |
-| Log Level                 | log_level         | `CONNECTOR_LOG_LEVEL`         | info    | No        | Determines the verbosity of logs: `debug`, `info`, `warn`, or `error`.   |
-| Connector Duration Period | duration_period   | `CONNECTOR_DURATION_PERIOD`   |         | Yes       | Interval between runs in ISO 8601 format (e.g., `PT1H`).                 |
-
-### Connector extra parameters environment variables
-
-| Parameter               | config.yml                         | Docker environment variable          | Default | Mandatory | Description                                                    |
-|-------------------------|------------------------------------|--------------------------------------|---------|-----------|----------------------------------------------------------------|
-| Tanium API Base URL     | tanium_incidents_url               | `TANIUM_INCIDENTS_URL`               |         | Yes       | The Tanium instance API URL.                                   |
-| Tanium Console Base URL | tanium_incidents_url_console       | `TANIUM_INCIDENTS_URL_CONSOLE`       |         | Yes       | The Tanium instance console URL.                               |
-| SSL Verification        | tanium_incidents_ssl_verify        | `TANIUM_INCIDENTS_SSL_VERIFY`        | True    | No        | Enable SSL certificate verification.                           |
-| Tanium API Token        | tanium_incidents_token             | `TANIUM_INCIDENTS_TOKEN`             |         | Yes       | The Tanium API token.                                          |
-| Import Alerts           | tanium_incidents_import_alerts     | `TANIUM_INCIDENTS_IMPORT_ALERTS`     | True    | No        | Enable alerts import.                                          |
-| Import Start Date       | tanium_incidents_import_start_date | `TANIUM_INCIDENTS_IMPORT_START_DATE` |         | No        | Starting date (YYYY-MM-DD), used only if state is not set.     |
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
 ## Deployment
 
