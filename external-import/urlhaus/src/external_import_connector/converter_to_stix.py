@@ -3,6 +3,21 @@ import datetime
 import stix2
 from dateutil.parser import parse
 from pycti import Identity, Indicator, StixCoreRelationship
+from stix2.exceptions import InvalidValueError
+
+
+def _url_pattern(url: str) -> str:
+    """Build the STIX pattern that matches a URL.
+
+    stix2 escapes the value, backslashes first and single quotes second. A raw
+    value placed between single quotes gives an invalid pattern, or a pattern
+    that matches another value, when it holds one of them.
+    """
+    comparison = stix2.EqualityComparisonExpression(
+        stix2.ObjectPath.make_object_path("url:value"),
+        stix2.StringConstant(url),
+    )
+    return f"[{comparison}]"
 
 
 class ConverterToStix:
@@ -55,40 +70,49 @@ class ConverterToStix:
 
     def create_indicator(
         self, row: list, external_reference: stix2.ExternalReference
-    ) -> stix2.Indicator:
+    ) -> stix2.Indicator | None:
         """
         Create indicator according to value given
         :param row: the value of the row of urlhaus
         :param external_reference: stix2.ExternalReference: the external reference
-        :return: Stix object Indicator
+        :return: Stix object Indicator, or None when stix2 rejects its pattern
         """
 
         entry_date = parse(row[1])
-        pattern = "[url:value = '" + row[2] + "']"
+        pattern = _url_pattern(row[2])
 
-        stix_indicator = stix2.Indicator(
-            id=Indicator.generate_id(pattern),
-            name=row[2],
-            description="Threat: "
-            + row[5]
-            + " - Reporter: "
-            + row[8]
-            + " - Status: "
-            + row[3],
-            created_by_ref=self.author,
-            pattern_type="stix",
-            valid_from=entry_date,
-            created=entry_date,
-            pattern=pattern,
-            external_references=[external_reference],
-            object_marking_refs=[stix2.TLP_WHITE],
-            custom_properties={
-                "x_opencti_score": self.config.urlhaus.default_x_opencti_score,
-                "x_opencti_main_observable_type": "Url",
-                "labels": [x for x in row[6].split(",") if x],
-            },
-        )
-        return stix_indicator
+        try:
+            return stix2.Indicator(
+                id=Indicator.generate_id(pattern),
+                name=row[2],
+                description="Threat: "
+                + row[5]
+                + " - Reporter: "
+                + row[8]
+                + " - Status: "
+                + row[3],
+                created_by_ref=self.author,
+                pattern_type="stix",
+                valid_from=entry_date,
+                created=entry_date,
+                pattern=pattern,
+                external_references=[external_reference],
+                object_marking_refs=[stix2.TLP_WHITE],
+                custom_properties={
+                    "x_opencti_score": self.config.urlhaus.default_x_opencti_score,
+                    "x_opencti_main_observable_type": "Url",
+                    "labels": [x for x in row[6].split(",") if x],
+                },
+            )
+        except InvalidValueError as err:
+            if err.prop_name != "pattern":
+                raise
+            # InvalidValueError is not a ValueError. Skip only the indicator.
+            self.helper.connector_logger.warning(
+                "[CONVERTER] Invalid STIX pattern, indicator skipped",
+                {"pattern": pattern, "error": str(err)},
+            )
+            return None
 
     def create_obs_url(
         self, row: list, external_reference: stix2.ExternalReference
@@ -178,12 +202,12 @@ class ConverterToStix:
         return threat
 
     def create_threat_relationship(
-        self, row: list, indicator_id: str, observable_id: str
+        self, row: list, indicator_id: str | None, observable_id: str
     ) -> stix2.Relationship:
         """
         Creates threat Relationship object
         :param row: the value of the row of urlhaus
-        :param indicator_id: ID of indicator
+        :param indicator_id: ID of indicator, or None when it was skipped
         :param observable_id: ID of observable
         :return: Relationship STIX2 object
         """
@@ -203,25 +227,27 @@ class ConverterToStix:
 
             entry_date = parse(row[1])
             # create threat => indicator relationship
-            stix_threat_relation_indicator = stix2.Relationship(
-                id=StixCoreRelationship.generate_id(
-                    "indicates",
-                    indicator_id,
-                    threat["standard_id"],
-                    entry_date,
-                    entry_date,
-                ),
-                source_ref=indicator_id,
-                target_ref=threat["standard_id"],
-                relationship_type="indicates",
-                start_time=entry_date,
-                stop_time=entry_date + datetime.timedelta(0, 3),
-                created_by_ref=self.author,
-                object_marking_refs=[stix2.TLP_WHITE],
-                created=entry_date,
-                modified=entry_date,
-                allow_custom=True,
-            )
+            if indicator_id is not None:
+                stix_threat_relation_indicator = stix2.Relationship(
+                    id=StixCoreRelationship.generate_id(
+                        "indicates",
+                        indicator_id,
+                        threat["standard_id"],
+                        entry_date,
+                        entry_date,
+                    ),
+                    source_ref=indicator_id,
+                    target_ref=threat["standard_id"],
+                    relationship_type="indicates",
+                    start_time=entry_date,
+                    stop_time=entry_date + datetime.timedelta(0, 3),
+                    created_by_ref=self.author,
+                    object_marking_refs=[stix2.TLP_WHITE],
+                    created=entry_date,
+                    modified=entry_date,
+                    allow_custom=True,
+                )
+                relations.append(stix_threat_relation_indicator)
             # create threat => observable relationship
             stix_threat_relation_observable = stix2.Relationship(
                 id=StixCoreRelationship.generate_id(
@@ -243,7 +269,6 @@ class ConverterToStix:
                 allow_custom=True,
             )
 
-            relations.append(stix_threat_relation_indicator)
             relations.append(stix_threat_relation_observable)
         # end for
         return relations
