@@ -67,7 +67,9 @@
     },
     "FORTINET_IOC_SCORE": {
       "default": 50,
-      "description": "The score to be set on Indicators and Observables.",
+      "description": "The score (0 to 100) set on the imported Indicators and Observables (`x_opencti_score`).",
+      "maximum": 100,
+      "minimum": 0,
       "type": "integer"
     },
     "FORTINET_MARKING": {

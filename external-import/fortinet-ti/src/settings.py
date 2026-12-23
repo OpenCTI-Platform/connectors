@@ -44,8 +44,13 @@ class FortinetConfig(BaseConfigModel):
         default="https://premiumapi.fortinet.com/v1/cti/feed/stix2?cc=all",
     )
     ioc_score: int = Field(
-        description="The score to be set on Indicators and Observables.",
+        description=(
+            "The score (0 to 100) set on the imported Indicators and Observables "
+            "(`x_opencti_score`)."
+        ),
         default=50,
+        ge=0,
+        le=100,
     )
     marking: str = Field(
         description=(

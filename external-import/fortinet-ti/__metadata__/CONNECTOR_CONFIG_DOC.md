@@ -15,7 +15,7 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | CONNECTOR_TYPE | `const` |  | `EXTERNAL_IMPORT` |  | `"EXTERNAL_IMPORT"` |  |
 | CONNECTOR_DURATION_PERIOD | `string` |  | Format: [`duration`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) |  | `"P1D"` | The period of time to await between two runs of the connector. |
 | FORTINET_URL | `string` |  | string |  | `"https://premiumapi.fortinet.com/v1/cti/feed/stix2?cc=all"` | The Fortinet FortiGuard threat feed URL. |
-| FORTINET_IOC_SCORE | `integer` |  | integer |  | `50` | The score to be set on Indicators and Observables. |
+| FORTINET_IOC_SCORE | `integer` |  | `0 <= x <= 100` |  | `50` | The score (0 to 100) set on the imported Indicators and Observables (`x_opencti_score`). |
 | FORTINET_MARKING | `string` |  | string |  | `"TLP:AMBER+STRICT"` | The TLP marking applied to imported data: `TLP:CLEAR`, `TLP:WHITE`, `TLP:GREEN`, `TLP:AMBER`, `TLP:AMBER+STRICT` or `TLP:RED`. |
 | FORTINET_MARKING_DEFINITION | `string` |  | string | ⛔️ | `null` | Use FORTINET_MARKING instead. |
 | FORTINET_INTERVAL | `integer` |  | integer | ⛔️ | `null` | Use CONNECTOR_DURATION_PERIOD instead. |

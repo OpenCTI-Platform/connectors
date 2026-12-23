@@ -1,3 +1,4 @@
+import copy
 from datetime import timedelta
 from typing import Any
 from uuid import UUID
@@ -35,7 +36,7 @@ def make_settings(settings_dict: dict[str, Any]) -> ConnectorSettings:
     class FakeConnectorSettings(ConnectorSettings):
         @classmethod
         def _load_config_dict(cls, _, handler) -> dict[str, Any]:
-            return handler(settings_dict)
+            return handler(copy.deepcopy(settings_dict))
 
     return FakeConnectorSettings()
 
@@ -95,6 +96,20 @@ def test_settings_should_default_connector_id():
             {"opencti": MINIMAL_VALID_SETTINGS_DICT["opencti"]},
             id="missing_fortinet_api_key",
         ),
+        pytest.param(
+            {
+                **MINIMAL_VALID_SETTINGS_DICT,
+                "fortinet": {"api_key": "test-api-key", "ioc_score": 101},
+            },
+            id="ioc_score_above_100",
+        ),
+        pytest.param(
+            {
+                **MINIMAL_VALID_SETTINGS_DICT,
+                "fortinet": {"api_key": "test-api-key", "ioc_score": -1},
+            },
+            id="ioc_score_below_0",
+        ),
     ],
 )
 def test_settings_should_raise_when_invalid_input(settings_dict):
@@ -139,3 +154,19 @@ def test_settings_should_migrate_deprecated_marking_definition():
         settings = make_settings(settings_dict)
 
     assert settings.fortinet.marking == "TLP:GREEN"
+
+
+def test_settings_should_prefer_marking_over_deprecated_marking_definition():
+    settings_dict = {
+        **MINIMAL_VALID_SETTINGS_DICT,
+        "fortinet": {
+            "api_key": "test-api-key",
+            "marking": "TLP:RED",
+            "marking_definition": "TLP:GREEN",
+        },
+    }
+
+    with pytest.warns(UserWarning, match="Using only 'fortinet.marking'"):
+        settings = make_settings(settings_dict)
+
+    assert settings.fortinet.marking == "TLP:RED"
