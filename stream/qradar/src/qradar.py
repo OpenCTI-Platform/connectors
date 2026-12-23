@@ -6,6 +6,7 @@ import json
 import logging
 import sys
 import time
+import traceback
 
 import requests
 from pycti import OpenCTIConnectorHelper
@@ -53,12 +54,11 @@ class QRadarConnector:
         try:
             self._initialize_reference_sets()
         except Exception as ex:
-            self.helper.connector_logger.error(
-                "Unable to initialize collection sets, shutting down { "
-                + str(ex)
-                + " }"
+            self.helper.connector_logger.exception(
+                "Unable to initialize collection sets, shutting down",
+                meta={"error": str(ex)},
             )
-            sys.exit(0)
+            sys.exit(1)
 
     def check_stream_id(self):
         """
@@ -368,7 +368,7 @@ if __name__ == "__main__":
     try:
         connector = QRadarConnector()
         connector.start()
-    except Exception as e:
-        print(e)
+    except Exception:
+        traceback.print_exc()
         time.sleep(10)
-        sys.exit(0)
+        sys.exit(1)

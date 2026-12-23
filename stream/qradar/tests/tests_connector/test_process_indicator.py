@@ -1,6 +1,7 @@
 from unittest.mock import MagicMock
 
 import pytest
+import qradar
 from qradar import QRadarConnector
 
 HASHES = {
@@ -61,3 +62,21 @@ def test_non_hash_indicator_is_still_processed(connector):
     )
 
     assert [(r["type"], r["value"]) for r in result] == [("ipv4-addr", "198.51.100.42")]
+
+
+def test_init_exits_with_error_code_when_reference_sets_fail(monkeypatch):
+    settings = MagicMock()
+    settings.qradar.token.get_secret_value.return_value = "token"
+    settings.qradar.url = "https://qradar.test/"
+    monkeypatch.setattr(qradar, "ConnectorSettings", lambda: settings)
+    monkeypatch.setattr(qradar, "OpenCTIConnectorHelper", MagicMock())
+    monkeypatch.setattr(
+        QRadarConnector,
+        "_initialize_reference_sets",
+        MagicMock(side_effect=RuntimeError("boom")),
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        QRadarConnector()
+
+    assert exc_info.value.code == 1
