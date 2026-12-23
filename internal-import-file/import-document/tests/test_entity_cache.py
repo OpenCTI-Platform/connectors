@@ -202,6 +202,26 @@ def test_entity_whose_names_are_now_all_excluded_is_dropped(helper, clock):
     assert entities == []
 
 
+def test_entity_without_standard_id_is_skipped(helper, clock):
+    helper.api.malware.list.return_value = [
+        _item(None, "Qakbot", "2026-12-03T10:00:00.000Z"),
+        _item("malware--1", "Emotet", "2026-12-01T10:00:00.000Z"),
+    ]
+    cache = EntityCache(
+        helper, [_config("malware", "malware")], ttl=timedelta(hours=1), clock=clock
+    )
+    clock.now += 60
+
+    entities, _ = cache.get()
+    cache.get()
+
+    assert _names(entities) == ["Emotet"]
+    helper.connector_logger.warning.assert_called()
+    # Its date is not used either: updates start from the newest entity kept.
+    update_filter = helper.api.malware.list.call_args.kwargs["filters"]
+    assert update_filter["filters"][0]["values"] == ["2026-12-01T09:59:00+00:00"]
+
+
 def test_without_a_readable_update_date_lists_every_entity_again(helper, clock):
     helper.api.malware.list.return_value = [
         _item("malware--1", "Emotet", "not a date"),

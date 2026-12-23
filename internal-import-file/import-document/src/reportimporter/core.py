@@ -4,7 +4,7 @@ import os
 import re
 import time
 from datetime import datetime
-from typing import Callable, Dict, List, Set
+from typing import Callable, Dict, List, Optional, Set
 
 import stix2
 from pycti import (
@@ -30,6 +30,10 @@ from reportimporter.models import EntityConfig, Observable
 from reportimporter.report_parser import ReportParser
 from reportimporter.settings import ConnectorSettings
 from reportimporter.util import MyConfigParser
+
+# Matched entities checked per query: keeps one filter, and one request, small
+# whatever the number of entities a document names.
+ENTITY_IDS_PER_QUERY = 500
 
 
 class ReportImporter:
@@ -160,38 +164,66 @@ class ReportImporter:
             ANALYSIS_TYPE,
         )
 
-    def _readable_entity_ids(self, entity_ids: Set[str]) -> Set[str]:
-        """Return the entities that can still be read, and forget the others.
-
-        The entity cache can hold an entity deleted since it was loaded. An
-        entity merged into another keeps its id in the other's stix ids.
-        """
-        if not entity_ids:
-            return set()
-        found = self.helper.api.stix_core_object.list(
-            filters={
-                "mode": "and",
-                "filters": [{"key": "ids", "values": sorted(entity_ids)}],
-                "filterGroups": [],
-            },
-            customAttributes="standard_id\nx_opencti_stix_ids",
-            getAll=True,
+    def _forget_unreadable_entity(self, entity_id: str, **context) -> None:
+        """Skip a matched entity deleted since the entity cache loaded it."""
+        self.helper.connector_logger.warning(
+            "Matched entity skipped: it can no longer be read",
+            {"id": entity_id, **context},
         )
-        known_ids = set()
-        for item in found or []:
-            known_ids.add(item.get("standard_id"))
-            known_ids.update(item.get("x_opencti_stix_ids") or [])
-        readable = entity_ids & known_ids
-        for entity_id in sorted(entity_ids - readable):
-            self.helper.connector_logger.warning(
-                "Matched entity skipped: it can no longer be read",
-                {"id": entity_id},
+        self.entity_cache.invalidate(entity_id)
+
+    def _forget_merged_entity(self, entity_id: str, merged_into: str) -> None:
+        """Report the entity a matched one was merged into, and forget the old.
+
+        The next update of the cache brings the names of the merged entity.
+        """
+        self.helper.connector_logger.info(
+            "Matched entity was merged into another: reporting that one",
+            {"id": entity_id, "merged_into": merged_into},
+        )
+        self.entity_cache.invalidate(entity_id)
+
+    def _current_entity_ids(self, entity_ids: Set[str]) -> Dict[str, str]:
+        """Map each matched entity to its id on the platform now.
+
+        The entity cache can hold an entity deleted or merged since it was
+        loaded. A deleted one has no id in the result; one merged into another
+        maps to the other, which keeps the merged id in its stix ids.
+        """
+        current: Dict[str, str] = {}
+        ordered_ids = sorted(entity_ids)
+        for start in range(0, len(ordered_ids), ENTITY_IDS_PER_QUERY):
+            batch = ordered_ids[start : start + ENTITY_IDS_PER_QUERY]
+            found = self.helper.api.stix_core_object.list(
+                filters={
+                    "mode": "and",
+                    "filters": [{"key": "ids", "values": batch}],
+                    "filterGroups": [],
+                },
+                customAttributes="standard_id\nx_opencti_stix_ids",
+                getAll=True,
             )
-            self.entity_cache.invalidate(entity_id)
-        return readable
+            batch_ids = set(batch)
+            merged: Dict[str, str] = {}
+            for item in found or []:
+                standard_id = item.get("standard_id")
+                if standard_id in batch_ids:
+                    current[standard_id] = standard_id
+                for stix_id in item.get("x_opencti_stix_ids") or []:
+                    if stix_id in batch_ids:
+                        merged[stix_id] = standard_id
+            for entity_id, merged_into in merged.items():
+                current.setdefault(entity_id, merged_into)
+
+        for entity_id in ordered_ids:
+            if entity_id not in current:
+                self._forget_unreadable_entity(entity_id)
+            elif current[entity_id] != entity_id:
+                self._forget_merged_entity(entity_id, current[entity_id])
+        return current
 
     def _extract_elements_id(self, parsed_elements: Dict):
-        readable_entity_ids = self._readable_entity_ids(
+        current_entity_ids = self._current_entity_ids(
             {
                 value[RESULT_FORMAT_MATCH]
                 for value in parsed_elements.values()
@@ -202,10 +234,11 @@ class ReportImporter:
         for parse_element_key in parsed_elements:
             parsed_element_value = parsed_elements[parse_element_key]
             if parsed_element_value[RESULT_FORMAT_TYPE] == ENTITY_CLASS:
-                if parsed_element_value[RESULT_FORMAT_MATCH] in readable_entity_ids:
-                    result[parse_element_key] = parsed_element_value[
-                        RESULT_FORMAT_MATCH
-                    ]
+                current_id = current_entity_ids.get(
+                    parsed_element_value[RESULT_FORMAT_MATCH]
+                )
+                if current_id is not None:
+                    result[parse_element_key] = current_id
             elif parsed_element_value[RESULT_FORMAT_TYPE] == OBSERVABLE_CLASS:
                 element_id = self._extract_element_id(parsed_element_value)
                 if element_id is not None:
@@ -264,11 +297,11 @@ class ReportImporter:
         if self.helper.get_only_contextual() and entity is None:
             return "Connector is only contextual and entity is not defined. Nothing was imported"
 
-        # Retrieve entity set from OpenCTI
+        # Bring the cached entity set up to date with OpenCTI
         collect_start = time.perf_counter()
         parser = self._new_parser()
         self.helper.log_info(
-            f"[timing] Collected {len(parser.entity_list)} entity indicators in "
+            f"[timing] Loaded {len(parser.entity_list)} entities to look for in "
             f"{time.perf_counter() - collect_start:.2f}s"
         )
 
@@ -377,37 +410,41 @@ class ReportImporter:
                     x[:1].upper() + x[1:]
                     for x in match[RESULT_FORMAT_CATEGORY].split("_")
                 )
-                entity_stix_bundle = (
-                    self.helper.api.stix2.get_stix_bundle_or_object_from_entity_id(
-                        entity_type=stix_type, entity_id=match[RESULT_FORMAT_MATCH]
-                    )
+                entity_stix = self._export_matched_entity(
+                    stix_type, match[RESULT_FORMAT_MATCH]
                 )
-                if len(entity_stix_bundle["objects"]) == 0:
-                    # Deleted or merged since the entity cache was loaded
-                    self.helper.connector_logger.warning(
-                        "Matched entity skipped: it can no longer be read",
-                        {"id": match[RESULT_FORMAT_MATCH], "type": stix_type},
-                    )
-                    self.entity_cache.invalidate(match[RESULT_FORMAT_MATCH])
-                    continue
-
-                entity_stix = [
-                    object
-                    for object in entity_stix_bundle["objects"]
-                    if object["id"] == match[RESULT_FORMAT_MATCH]
-                ]
-                if len(entity_stix) == 0:
-                    log_message = "Couldn't find entity {} bundle {}".format(
-                        match, entity_stix_bundle
-                    )
-                    self.helper.log_error(log_message)
-                    raise ValueError("Entity cannot be found in bundle")
-
-                entities.append(entity_stix[0])
+                if entity_stix is not None:
+                    entities.append(entity_stix)
             else:
                 self.helper.log_info("Odd data received: {}".format(match))
 
         return observables, entities
+
+    def _export_matched_entity(self, stix_type: str, entity_id: str) -> Optional[Dict]:
+        """Export a matched entity, or the one it was merged into.
+
+        Returns None when it cannot be exported: deleted since the entity cache
+        loaded it, or, while it still exists, refused by the export.
+        """
+        exported = self.helper.api.stix2.get_stix_bundle_or_object_from_entity_id(
+            entity_type=stix_type, entity_id=entity_id, only_entity=True
+        )
+        # The export returns the entity, or an empty bundle when it found none.
+        if exported.get("type") != "bundle":
+            # Read through its old id, a merged entity comes back with its new one.
+            if exported["id"] != entity_id:
+                self._forget_merged_entity(entity_id, exported["id"])
+            return exported
+
+        if self.helper.api.stix_core_object.read(id=entity_id) is None:
+            self._forget_unreadable_entity(entity_id, type=stix_type)
+        else:
+            # Not a stale cache entry: keep it, and say the export failed.
+            self.helper.connector_logger.error(
+                "Matched entity skipped: it exists but could not be exported",
+                {"id": entity_id, "type": stix_type},
+            )
+        return None
 
     def _process_observable(
         self,

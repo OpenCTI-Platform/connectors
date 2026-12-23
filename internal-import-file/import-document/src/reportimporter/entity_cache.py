@@ -5,9 +5,14 @@ happen for every file, and on a large platform it can take longer than parsing
 the file. The cache lists them all once, then for each file only fetches the
 entities updated since, and lists them all again when the TTL expires.
 
-An entity deleted or merged since the last full load stays in the cache until
-the next one. The connector calls `invalidate()` when an entity it found can no
-longer be read, so that it is not matched again.
+Between two full loads, the cache misses what the updates cannot show:
+
+- An entity deleted or merged stays in the cache. The connector calls
+  `invalidate()` when it finds one, so that it is not matched again.
+- An entity that stops matching the config filter, without being updated,
+  stays in the cache.
+- An entity whose ``updated_at`` is older than the newest one seen minus
+  `UPDATE_LOOKBACK` when it becomes visible is missed.
 """
 
 import time
@@ -24,7 +29,7 @@ from reportimporter.models import Entity, EntityConfig
 UPDATE_LOOKBACK = timedelta(minutes=1)
 
 
-def _parse_platform_date(value: str) -> Optional[datetime]:
+def _parse_platform_date(value: Optional[str]) -> Optional[datetime]:
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except (AttributeError, ValueError):
@@ -56,7 +61,11 @@ def _updated_since_filter(base_filter: Optional[Dict], since: datetime) -> Dict:
 
 
 class EntityCache:
-    """The entities to look for in documents, with their matcher."""
+    """The entities to look for in documents, with their matcher.
+
+    Not thread-safe: the connector handles one message at a time, and only
+    its message handler uses the cache.
+    """
 
     def __init__(
         self,
@@ -162,13 +171,20 @@ class EntityCache:
         entities = self._entities.setdefault(config.name, {})
         changed = 0
         for item in items:
+            standard_id = item.get("standard_id")
+            if not standard_id:
+                # Nothing to report a match with, nor to keep the entity under.
+                self.helper.connector_logger.warning(
+                    "Entity to look for skipped: it has no standard_id",
+                    {"config": config.name, "id": item.get("id")},
+                )
+                continue
             updated_at = _parse_platform_date(item.get("updated_at"))
             if updated_at and (
                 self._newest_update is None or updated_at > self._newest_update
             ):
                 self._newest_update = updated_at
             converted = config.convert_to_entity([item], self.helper)
-            standard_id = item.get("standard_id")
             if converted:
                 if not _same_entity(entities.get(standard_id), converted[0]):
                     entities[standard_id] = converted[0]
