@@ -3,7 +3,6 @@ opencti:
   token: 'ChangeMe'
 
 connector:
-  type: 'STREAM'
   id: 'ChangeMe'
   name: 'HarfangLab'
   scope: 'harfanglab'
@@ -12,7 +11,7 @@ connector:
   live_stream_listen_delete: true
   live_stream_no_dependencies: true
 
-harfanglab:
+harfanglab_intel:
   url: 'ChangeMe' # The URL of the Harfang Lab Server
   ssl_verify: true
   token: 'ChangeMe' # Token for bearer auth (if set, will ignore basic auth params)
