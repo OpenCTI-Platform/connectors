@@ -1,6 +1,9 @@
+import runpy
+import sys
 from typing import Any
 from unittest.mock import MagicMock
 
+import fortinet
 import pytest
 from fortinet import Fortinet
 from pycti import OpenCTIConnectorHelper
@@ -76,3 +79,22 @@ def test_connector_is_instantiated(mock_opencti_connector_helper, monkeypatch):
     assert connector.fortinet_url == "https://example.com/feed"
     assert connector.ioc_score == 70
     assert connector.fortinet_marking == "TLP:GREEN"
+
+
+def test_main_prints_the_validation_cause_and_exits_1(monkeypatch, capsys):
+    monkeypatch.delenv("OPENCTI_URL", raising=False)
+    monkeypatch.delenv("OPENCTI_TOKEN", raising=False)
+    monkeypatch.setattr("time.sleep", MagicMock())
+    # The SDK locates config.yml from `__main__.__file__`, which pytest does not set.
+    monkeypatch.setattr(
+        sys.modules["__main__"], "__file__", fortinet.__file__, raising=False
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        runpy.run_module("fortinet", run_name="__main__")
+
+    assert exc_info.value.code == 1
+    # The pydantic detail lives in __cause__ and is only shown by the traceback.
+    stderr = capsys.readouterr().err
+    assert "Field required" in stderr
+    assert "token" in stderr

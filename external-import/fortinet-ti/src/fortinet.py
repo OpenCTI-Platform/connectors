@@ -5,6 +5,7 @@ import os
 import re
 import sys
 import time
+import traceback
 
 import requests
 import stix2
@@ -346,7 +347,7 @@ if __name__ == "__main__":
     try:
         fortinet_connector = Fortinet()
         fortinet_connector.run()
-    except Exception as e:
-        print(e)
+    except Exception:
+        traceback.print_exc()
         time.sleep(10)
         sys.exit(1)
