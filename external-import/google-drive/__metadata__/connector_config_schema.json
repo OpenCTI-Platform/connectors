@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://www.filigran.io/connectors/google-drive_config.schema.json",
+  "type": "object",
+  "properties": {
+    "OPENCTI_URL": {
+      "description": "The base URL of the OpenCTI instance.",
+      "format": "uri",
+      "maxLength": 2083,
+      "minLength": 1,
+      "type": "string"
+    },
+    "OPENCTI_TOKEN": {
+      "description": "The API token to connect to OpenCTI.",
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
+    },
+    "CONNECTOR_NAME": {
+      "default": "Google Drive",
+      "description": "The name of the connector.",
+      "type": "string"
+    },
+    "CONNECTOR_SCOPE": {
+      "default": [
+        "google-drive"
+      ],
+      "description": "The scope of the connector.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "CONNECTOR_LOG_LEVEL": {
+      "default": "error",
+      "description": "The minimum level of logs to display.",
+      "enum": [
+        "debug",
+        "info",
+        "warn",
+        "warning",
+        "error"
+      ],
+      "type": "string"
+    },
+    "CONNECTOR_TYPE": {
+      "const": "EXTERNAL_IMPORT",
+      "default": "EXTERNAL_IMPORT",
+      "type": "string"
+    },
+    "CONNECTOR_DURATION_PERIOD": {
+      "default": "PT5M",
+      "description": "The period of time to await between two runs of the connector.",
+      "format": "duration",
+      "type": "string"
+    },
+    "GOOGLE_DRIVE_PROJECT_ID": {
+      "description": "Project ID of the Google service account.",
+      "type": "string"
+    },
+    "GOOGLE_DRIVE_PRIVATE_KEY_ID": {
+      "description": "Private key ID of the Google service account.",
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
+    },
+    "GOOGLE_DRIVE_PRIVATE_KEY": {
+      "description": "Private key of the Google service account.",
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
+    },
+    "GOOGLE_DRIVE_CLIENT_EMAIL": {
+      "description": "Client email of the Google service account.",
+      "type": "string"
+    },
+    "GOOGLE_DRIVE_CLIENT_ID": {
+      "description": "Client ID of the Google service account.",
+      "type": "string"
+    },
+    "GOOGLE_DRIVE_CLIENT_X509_CERT_URL": {
+      "description": "Client X509 certificate URL of the Google service account.",
+      "type": "string"
+    },
+    "GOOGLE_DRIVE_FOLDER_NAME": {
+      "description": "Name of the Google Drive folder to import files from.",
+      "type": "string"
+    },
+    "GOOGLE_DRIVE_TYPES": {
+      "default": [
+        "application/pdf",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      ],
+      "description": "MIME types of the files to import.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "GOOGLE_DRIVE_REPORT_AUTHOR": {
+      "description": "Name of the organization set as author of the reports.",
+      "type": "string"
+    },
+    "GOOGLE_DRIVE_REPORT_TYPE": {
+      "default": "threat-report",
+      "description": "Report type of the created reports.",
+      "type": "string"
+    },
+    "GOOGLE_DRIVE_REPORT_MARKING": {
+      "default": "TLP:AMBER",
+      "description": "TLP marking of the created reports: 'TLP:CLEAR', 'TLP:WHITE', 'TLP:GREEN', 'TLP:AMBER' or 'TLP:RED'.",
+      "type": "string"
+    },
+    "GOOGLE_DRIVE_REPORT_LABELS": {
+      "default": [
+        "google-drive",
+        "import"
+      ],
+      "description": "Labels added to the created reports.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "GOOGLE_DRIVE_INTERVAL": {
+      "default": null,
+      "deprecated": true,
+      "type": "integer",
+      "description": "Use CONNECTOR_DURATION_PERIOD instead."
+    }
+  },
+  "required": [
+    "OPENCTI_URL",
+    "OPENCTI_TOKEN",
+    "GOOGLE_DRIVE_PROJECT_ID",
+    "GOOGLE_DRIVE_PRIVATE_KEY_ID",
+    "GOOGLE_DRIVE_PRIVATE_KEY",
+    "GOOGLE_DRIVE_CLIENT_EMAIL",
+    "GOOGLE_DRIVE_CLIENT_ID",
+    "GOOGLE_DRIVE_CLIENT_X509_CERT_URL",
+    "GOOGLE_DRIVE_FOLDER_NAME",
+    "GOOGLE_DRIVE_REPORT_AUTHOR"
+  ],
+  "additionalProperties": true
+}

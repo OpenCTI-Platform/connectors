@@ -15,9 +15,6 @@ The Google Drive connector imports documents from a Google Drive folder and crea
     - [Requirements](#requirements)
     - [Google Service Account Setup](#google-service-account-setup)
   - [Configuration variables](#configuration-variables)
-    - [OpenCTI environment variables](#opencti-environment-variables)
-    - [Base connector environment variables](#base-connector-environment-variables)
-    - [Connector extra parameters environment variables](#connector-extra-parameters-environment-variables)
   - [Deployment](#deployment)
     - [Docker Deployment](#docker-deployment)
     - [Manual Deployment](#manual-deployment)
@@ -56,31 +53,9 @@ This connector monitors a Google Drive folder and imports documents as reports i
 
 ## Configuration variables
 
-There are a number of configuration options, which are set either in `docker-compose.yml` (for Docker) or in `config.yml` (for manual deployment).
+There are a number of configuration options, which are set either in `docker-compose.yml` (for Docker) or in `src/config.yml` (for manual deployment).
 
-### OpenCTI environment variables
-
-| Parameter     | config.yml | Docker environment variable | Mandatory | Description                                          |
-|---------------|------------|-----------------------------|-----------|------------------------------------------------------|
-| OpenCTI URL   | url        | `OPENCTI_URL`               | Yes       | The URL of the OpenCTI platform.                     |
-| OpenCTI Token | token      | `OPENCTI_TOKEN`             | Yes       | The default admin token set in the OpenCTI platform. |
-
-### Base connector environment variables
-
-| Parameter         | config.yml      | Docker environment variable   | Default        | Mandatory | Description                                                                 |
-|-------------------|-----------------|-------------------------------|----------------|-----------|-----------------------------------------------------------------------------|
-| Connector ID      | id              | `CONNECTOR_ID`                |                | Yes       | A unique `UUIDv4` identifier for this connector instance.                   |
-| Connector Name    | name            | `CONNECTOR_NAME`              | Google Drive   | No        | Name of the connector.                                                      |
-| Connector Scope   | scope           | `CONNECTOR_SCOPE`             | google-drive   | No        | The scope or type of data the connector is importing.                       |
-| Log Level         | log_level       | `CONNECTOR_LOG_LEVEL`         | info           | No        | Determines the verbosity of the logs: `debug`, `info`, `warn`, or `error`.  |
-
-### Connector extra parameters environment variables
-
-| Parameter          | config.yml                  | Docker environment variable     | Default | Mandatory | Description                                      |
-|--------------------|-----------------------------|---------------------------------|---------|-----------|--------------------------------------------------|
-| Folder ID          | google_drive.folder_id      | `GOOGLE_DRIVE_FOLDER_ID`        |         | Yes       | Google Drive folder ID to monitor.               |
-| Service Account    | google_drive.service_account| `GOOGLE_DRIVE_SERVICE_ACCOUNT`  |         | Yes       | Service account JSON (base64 encoded or path).   |
-| Interval           | google_drive.interval       | `GOOGLE_DRIVE_INTERVAL`         | 5       | Yes       | Interval in minutes between connector runs.      |
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
 ## Deployment
 
@@ -101,12 +76,14 @@ Configure the connector in `docker-compose.yml`:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
       - CONNECTOR_ID=ChangeMe
-      - CONNECTOR_NAME=Google Drive
-      - CONNECTOR_SCOPE=google-drive
-      - CONNECTOR_LOG_LEVEL=info
-      - GOOGLE_DRIVE_FOLDER_ID=ChangeMe
-      - GOOGLE_DRIVE_INTERVAL=5 # In minutes
-      - GOOGLE_DRIVE_SERVICE_ACCOUNT=<base64-encoded-json>
+      - GOOGLE_DRIVE_PROJECT_ID=ChangeMe
+      - GOOGLE_DRIVE_PRIVATE_KEY_ID=ChangeMe
+      - GOOGLE_DRIVE_PRIVATE_KEY=ChangeMe
+      - GOOGLE_DRIVE_CLIENT_EMAIL=ChangeMe
+      - GOOGLE_DRIVE_CLIENT_ID=ChangeMe
+      - GOOGLE_DRIVE_CLIENT_X509_CERT_URL=ChangeMe
+      - GOOGLE_DRIVE_FOLDER_NAME=ChangeMe
+      - GOOGLE_DRIVE_REPORT_AUTHOR=ChangeMe
     restart: always
 ```
 
@@ -134,7 +111,7 @@ python3 main.py
 
 ## Usage
 
-The connector runs automatically at the interval defined by `GOOGLE_DRIVE_INTERVAL`. To force an immediate run:
+The connector runs automatically at the interval defined by `CONNECTOR_DURATION_PERIOD`. To force an immediate run:
 
 **Data Management → Ingestion → Connectors**
 
