@@ -14,11 +14,6 @@ The Diode Import connector imports STIX bundles exported using OpenCTI's `send_t
   - [Installation](#installation)
     - [Requirements](#requirements)
   - [Configuration variables](#configuration-variables)
-    - [OpenCTI environment variables](#opencti-environment-variables)
-    - [Base connector environment variables](#base-connector-environment-variables)
-    - [Directory consumption parameters](#directory-consumption-parameters)
-    - [S3 consumption parameters](#s3-consumption-parameters)
-    - [Common parameters](#common-parameters)
   - [Deployment](#deployment)
     - [Docker Deployment](#docker-deployment)
     - [Manual Deployment](#manual-deployment)
@@ -52,55 +47,7 @@ The Diode Import connector acts as a data synchronization bridge between OpenCTI
 
 ## Configuration variables
 
-There are a number of configuration options, which are set either in `docker-compose.yml` (for Docker) or in `config.yml` (for manual deployment).
-
-### OpenCTI environment variables
-
-| Parameter     | config.yml | Docker environment variable | Mandatory | Description                                          |
-|---------------|------------|-----------------------------|-----------|------------------------------------------------------|
-| OpenCTI URL   | url        | `OPENCTI_URL`               | Yes       | The URL of the OpenCTI platform.                     |
-| OpenCTI Token | token      | `OPENCTI_TOKEN`             | Yes       | The default admin token set in the OpenCTI platform. |
-
-### Base connector environment variables
-
-| Parameter         | config.yml        | Docker environment variable   | Default      | Mandatory | Description                                                              |
-|-------------------|-------------------|-------------------------------|--------------|-----------|--------------------------------------------------------------------------|
-| Connector ID      | id                | `CONNECTOR_ID`                |              | Yes       | A unique `UUIDv4` identifier for this connector instance.                |
-| Connector Name    | name              | `CONNECTOR_NAME`              | Diode Import | No        | Name of the connector.                                                   |
-| Run and Terminate | run_and_terminate | `CONNECTOR_RUN_AND_TERMINATE` | false        | No        | Run once and exit if `true`.                                             |
-| Log Level         | log_level         | `CONNECTOR_LOG_LEVEL`         | info         | No        | Determines the verbosity of logs: `debug`, `info`, `warn`, or `error`.   |
-
-### Directory consumption parameters
-
-| Parameter           | config.yml                                | Docker environment variable                    | Default | Mandatory | Description                                                    |
-|---------------------|-------------------------------------------|------------------------------------------------|---------|-----------|----------------------------------------------------------------|
-| Get From Directory  | diode_import.get_from_directory           | `DIODE_IMPORT_GET_FROM_DIRECTORY`              | true    | No        | Enable directory consumption mode.                             |
-| Directory Path      | diode_import.get_from_directory_path      | `DIODE_IMPORT_GET_FROM_DIRECTORY_PATH`         |         | No*       | Path to directory containing exported bundles.                 |
-| Directory Retention | diode_import.get_from_directory_retention | `DIODE_IMPORT_GET_FROM_DIRECTORY_RETENTION`    | 7       | No        | Days to retain processed files before deletion (0 = disable).  |
-
-*Required if `get_from_directory` is enabled.
-
-### S3 consumption parameters
-
-| Parameter        | config.yml                          | Docker environment variable              | Default     | Mandatory | Description                                                    |
-|------------------|-------------------------------------|------------------------------------------|-------------|-----------|----------------------------------------------------------------|
-| Get From S3      | diode_import.get_from_s3            | `DIODE_IMPORT_GET_FROM_S3`               | false       | No        | Enable S3 consumption mode.                                    |
-| S3 Bucket        | diode_import.get_from_s3_bucket     | `DIODE_IMPORT_GET_FROM_S3_BUCKET`        |             | No        | S3 bucket name. If empty, uses OpenCTI bucket.                 |
-| S3 Folder        | diode_import.get_from_s3_folder     | `DIODE_IMPORT_GET_FROM_S3_FOLDER`        | connectors  | No        | Folder/prefix in bucket. Use "/" or "." for root.              |
-| S3 Retention     | diode_import.get_from_s3_retention  | `DIODE_IMPORT_GET_FROM_S3_RETENTION`     | 7           | No        | Days to retain processed objects before deletion (0 = disable).|
-| S3 Endpoint      | diode_import.s3_endpoint            | `DIODE_IMPORT_S3_ENDPOINT`               |             | No        | S3 endpoint. If empty, uses OpenCTI S3 credentials.            |
-| S3 Port          | diode_import.s3_port                | `DIODE_IMPORT_S3_PORT`                   |             | No        | S3 port. If empty, uses OpenCTI S3 credentials.                |
-| S3 Access Key    | diode_import.s3_access_key          | `DIODE_IMPORT_S3_ACCESS_KEY`             |             | No        | S3 access key. If empty, uses OpenCTI S3 credentials.          |
-| S3 Secret Key    | diode_import.s3_secret_key          | `DIODE_IMPORT_S3_SECRET_KEY`             |             | No        | S3 secret key. If empty, uses OpenCTI S3 credentials.          |
-| S3 Use SSL       | diode_import.s3_use_ssl             | `DIODE_IMPORT_S3_USE_SSL`                | true        | No        | Use SSL for S3 connection.                                     |
-| S3 Bucket Region | diode_import.s3_bucket_region       | `DIODE_IMPORT_S3_BUCKET_REGION`          |             | No        | S3 bucket region. If empty, uses OpenCTI S3 credentials.       |
-
-### Common parameters
-
-| Parameter           | config.yml                       | Docker environment variable           | Default | Mandatory | Description                                                    |
-|---------------------|----------------------------------|---------------------------------------|---------|-----------|----------------------------------------------------------------|
-| Delete After Import | diode_import.delete_after_import | `DIODE_IMPORT_DELETE_AFTER_IMPORT`    | true    | No        | Delete files/objects immediately after successful processing.  |
-| Applicant Mappings  | diode_import.applicant_mappings  | `DIODE_IMPORT_APPLICANT_MAPPINGS`     |         | No        | Mapping of source applicant IDs to target IDs (format: `id1:id2,id3:id4`). |
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
 ## Deployment
 
