@@ -315,6 +315,13 @@ def test_every_request_identifies_the_connector(client, monkeypatch):
 
 
 @responses.activate
+def test_every_query_declares_the_connector_read_only(client):
+    responses.add(responses.POST, URL, json=_ok(), status=200)
+    client.execute_cypher("MATCH (n) RETURN n LIMIT 1")
+    assert responses.calls[0].request.headers["X-Whisper-Read-Only"] == "true"
+
+
+@responses.activate
 def test_client_version_is_the_pycti_version_when_the_image_set_none(
     client, monkeypatch
 ):

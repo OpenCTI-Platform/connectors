@@ -18,7 +18,7 @@ Input shape (normalized; the Cypher → normalized translation lives in #7):
 """
 
 import logging
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -390,6 +390,12 @@ def build_note(
 # verdict starts at 40), so passing it through would read as "40 out of 100".
 LEVEL_SCORE: dict[str, int] = {"LOW": 30, "MEDIUM": 50, "HIGH": 75, "CRITICAL": 90}
 
+# The same for every level, because an import only ever adds labels: one per level
+# would leave the old level behind. The score carries the level. OpenCTI offers
+# ``opencti_upsert_operations`` to remove labels, but refuses the whole update to
+# an account without the bypass right, which a connector should not have.
+INDICATOR_LABEL = "whisper:malicious-evidenced"
+
 _PATTERN_OBJECT: dict[str, tuple[str, str]] = {
     "ipv4-addr": ("ipv4-addr", "IPv4-Addr"),
     "ipv6-addr": ("ipv6-addr", "IPv6-Addr"),
@@ -441,33 +447,14 @@ def build_indicator(node: dict) -> list[Any]:
         pattern_type="stix",
         valid_from=iso_time(verdict.get("threatLastSeen")) or datetime.now(tz=UTC),
         indicator_types=["malicious-activity" if score >= 75 else "anomalous-activity"],
-        labels=[f"whisper:{level.lower()}"],
+        labels=[INDICATOR_LABEL],
         created_by_ref=AUTHOR_ID,
         custom_properties={
             "x_opencti_score": score,
             "x_opencti_main_observable_type": observable_type,
-            **replace_label("whisper", level, LEVEL_SCORE),
         },
     )
     return [indicator, _relationship("based-on", indicator.id, map_node(node).id)]
-
-
-def replace_label(prefix: str, current: str, values: Iterable[str]) -> dict:
-    """Tell OpenCTI to drop the labels a changed value leaves behind.
-
-    An import only ever adds labels, so an Indicator that moved from medium to
-    high would carry both.
-    """
-    outdated = [
-        pycti.Label.generate_id(f"{prefix}:{value}".lower())
-        for value in values
-        if value.lower() != current.lower()
-    ]
-    return {
-        "opencti_upsert_operations": [
-            {"key": "objectLabel", "operation": "remove", "value": outdated}
-        ]
-    }
 
 
 def _relationship(

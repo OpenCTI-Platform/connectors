@@ -186,9 +186,9 @@ at least `WHISPER_INDICATOR_MIN_LEVEL`:
 | `CRITICAL`    | 90                |
 
 The Indicator has a STIX pattern, the score above, the label
-`whisper:<level>`, `valid_from` set to the last listing time, and a `based-on`
-relationship to the observable. Its ID comes from the pattern, so a
-re-enrichment updates it, and a changed level replaces the old label. A verdict
+`whisper:malicious-evidenced`, `valid_from` set to the last listing time, and a
+`based-on` relationship to the observable. Its ID comes from the pattern, so a
+re-enrichment updates it, and a changed level changes the score. A verdict
 with the coverage `known-clean` or `ambiguous` never creates an Indicator.
 
 Threat actors the graph names for the seed become `Intrusion Set` objects with

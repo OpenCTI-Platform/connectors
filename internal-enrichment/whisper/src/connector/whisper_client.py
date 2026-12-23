@@ -331,6 +331,8 @@ class WhisperClient:
     def _headers(self) -> dict[str, str]:
         return {
             **client_headers(self._api_key),
+            # Every query is a read. The API then refuses a procedure that writes.
+            "X-Whisper-Read-Only": "true",
             "Content-Type": "application/json",
             "Accept": "application/json",
         }

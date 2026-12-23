@@ -14,7 +14,6 @@ from connector.exceptions import (
     WhisperTransportError,
 )
 from connector.whisper_client import Quota
-from pycti import Label
 
 DOMAIN = "example.test"
 IP = "192.0.2.10"
@@ -353,15 +352,13 @@ def test_flagged_seed_becomes_an_indicator(connector, helper, graph):
     # OpenCTI sets the confidence itself, from the connector user.
     assert "confidence" not in indicator
     assert indicator["x_opencti_score"] == 90
-    assert indicator["labels"] == ["whisper:critical"]
+    # An import only adds labels, so a level in the label would never go away.
+    assert indicator["labels"] == ["whisper:malicious-evidenced"]
+    # OpenCTI refuses an update that carries these to a normal connector account.
+    assert "opencti_upsert_operations" not in indicator
     # OpenCTI counts the expiry from valid_from, so it is the last listing.
     assert indicator["valid_from"].startswith("2026-08-26")
     assert "First listed on 2026-03-04" in indicator["description"]
-    # An import only adds labels, so the levels it no longer has are removed.
-    [operation] = indicator["opencti_upsert_operations"]
-    assert operation["operation"] == "remove"
-    assert Label.generate_id("whisper:high") in operation["value"]
-    assert Label.generate_id("whisper:critical") not in operation["value"]
     [seed] = [o for o in objects if o["type"] == "ipv4-addr"]
     links = [
         (o["source_ref"], o["target_ref"])
