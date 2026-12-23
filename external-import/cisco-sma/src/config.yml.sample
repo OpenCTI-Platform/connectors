@@ -5,30 +5,30 @@ opencti:
 
 connector:
   id: 'ChangeMe'
-  name: 'Cisco sma'
-  scope: 'Cisco sma'
-  log_level: 'info'
+  # name: 'CISCO-SMA'
+  # scope: 'Cisco sma'
+  # log_level: 'error'
+  # duration_period: 'PT24H'   # ISO-8601 duration between two runs
 
 
 cisco_sma:
   api_key: 'ChangeMe'
-  url: 'https://panacea.threatgrid.eu/api/v3/feeds/'
-  ioc_score: 50               # The score to be set on Indicators and Observables
-  autorun-registry: false     # Contains registry entry data derived from querying registry changes known for persistence
-  banking-dns: true           # Banking Trojan Network Communications
-  dga-dns: true               # DGA Domains with pseudo-randomly generated names
-  dll-hijacking-dns: true     # Feed contains Domains communicated to by samples leveraging DLL Sideloading and/or hijacking techniques
-  doc-net-com-dns: true       # Document (PDF, Office) Network Communications
-  downloaded-pe-dns: true     # Samples Downloading Executables Network Communications
-  dynamic-dns: true           # Samples Leveraging Dynamic DNS Providers
-  irc-dns: true               # Internet Relay Chat (IRC) Network Communications
-  modified-hosts-dns: true    # Modified Windows Hosts File Network Communications
-  parked-dns: true            # Parked Domains resolving to RFC1918, Localhost and Broadcast Addresses
-  public-ip-check-dns: true   # Check For Public IP Address Network Communications
-  ransomware-dns: true        # Samples Communicating with Ransomware Servers
-  rat-dns: true               # Remote Access Trojan (RAT) Network Communications
-  scheduled-tasks: false      # Feed containing scheduled task data observed during sample execution
-  sinkholed-ip-dns: true      # DNS entries for samples communicating with a known dns sinkhole
-  stolen-cert-dns: true       # DNS Entries observed from samples signed with a stolen certificate
-  interval: 24                # In hours
-  marking_definition: 'TLP:AMBER+STRICT'
+  # url: 'https://panacea.threatgrid.eu/api/v3/feeds/'
+  # ioc_score: 50               # The score to be set on Indicators and Observables
+  # marking: 'TLP:AMBER+STRICT'
+  # autorun_registry: false  # Contains registry entry data derived from querying registry changes known for persistence
+  # banking_dns: false  # Banking Trojan Network Communications
+  # dga_dns: false  # DGA Domains with pseudo-randomly generated names
+  # dll_hijacking_dns: false  # Feed contains Domains communicated to by samples leveraging DLL Sideloading and/or hijacking techniques
+  # doc_net_com_dns: false  # Document (PDF, Office) Network Communications
+  # downloaded_pe_dns: false  # Samples Downloading Executables Network Communications
+  # dynamic_dns: false  # Samples Leveraging Dynamic DNS Providers
+  # irc_dns: false  # Internet Relay Chat (IRC) Network Communications
+  # modified_hosts_dns: false  # Modified Windows Hosts File Network Communications
+  # parked_dns: false  # Parked Domains resolving to RFC1918, Localhost and Broadcast Addresses
+  # public_ip_check_dns: false  # Check For Public IP Address Network Communications
+  # ransomware_dns: true  # Samples Communicating with Ransomware Servers
+  # rat_dns: true  # Remote Access Trojan (RAT) Network Communications
+  # scheduled_tasks: false  # Feed containing scheduled task data observed during sample execution
+  # sinkholed_ip_dns: false  # DNS entries for samples communicating with a known dns sinkhole
+  # stolen_cert_dns: false  # DNS Entries observed from samples signed with a stolen certificate
