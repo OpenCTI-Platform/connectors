@@ -21,6 +21,7 @@ from pycti import (
     Report,
     StixCoreRelationship,
 )
+from stix2.exceptions import InvalidValueError
 from virustotal.models.configs.virustotal_configs import IndicatorConfig
 
 
@@ -279,35 +280,46 @@ class VirusTotalBuilder:
                 minutes = 2880  # 48 hours
             valid_until = now_time + datetime.timedelta(minutes)
 
-            indicator = stix2.Indicator(
-                id=Indicator.generate_id(pattern),
-                created_by_ref=self.author,
-                name=self.opencti_entity["observable_value"],
-                description=(
-                    "Created by VirusTotal connector: GTI verdict is malicious"
-                    if self._gti_verdict_is_malicious()
-                    else (
-                        "Created by VirusTotal connector as the positive count "
-                        f"was >= {indicator_config.threshold}"
-                    )
-                ),
-                confidence=self.helper.connect_confidence_level,
-                pattern=pattern,
-                pattern_type="stix",
-                valid_until=self.helper.api.stix2.format_date(valid_until),
-                external_references=(
-                    [self.external_reference]
-                    if self.external_reference is not None
-                    else None
-                ),
-                custom_properties={
-                    "x_opencti_main_observable_type": self.opencti_entity[
-                        "entity_type"
-                    ],
-                    "x_opencti_detection": indicator_config.detect,
-                    "x_opencti_score": self.score,
-                },
-            )
+            try:
+                indicator = stix2.Indicator(
+                    id=Indicator.generate_id(pattern),
+                    created_by_ref=self.author,
+                    name=self.opencti_entity["observable_value"],
+                    description=(
+                        "Created by VirusTotal connector: GTI verdict is malicious"
+                        if self._gti_verdict_is_malicious()
+                        else (
+                            "Created by VirusTotal connector as the positive count "
+                            f"was >= {indicator_config.threshold}"
+                        )
+                    ),
+                    confidence=self.helper.connect_confidence_level,
+                    pattern=pattern,
+                    pattern_type="stix",
+                    valid_until=self.helper.api.stix2.format_date(valid_until),
+                    external_references=(
+                        [self.external_reference]
+                        if self.external_reference is not None
+                        else None
+                    ),
+                    custom_properties={
+                        "x_opencti_main_observable_type": self.opencti_entity[
+                            "entity_type"
+                        ],
+                        "x_opencti_detection": indicator_config.detect,
+                        "x_opencti_score": self.score,
+                    },
+                )
+            except InvalidValueError as err:
+                if err.prop_name != "pattern":
+                    raise
+                # InvalidValueError is not a ValueError. Skip only the
+                # Indicator so the rest of the enrichment is still sent.
+                self.helper.connector_logger.warning(
+                    "[VirusTotal] Invalid STIX pattern, indicator not created",
+                    meta={"pattern": pattern, "error": str(err)},
+                )
+                return
             relationship = stix2.Relationship(
                 id=StixCoreRelationship.generate_id(
                     "based-on",

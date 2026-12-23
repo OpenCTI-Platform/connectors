@@ -777,6 +777,40 @@ class VirusTotalBuilderTest(unittest.TestCase):
         builder.create_indicator_based_on(config, "[ipv4-addr:value = '1.2.3.4']")
         self.assertEqual(len(builder.bundle), initial_bundle_len)
 
+    def test_create_indicator_skips_invalid_pattern_with_warning(self):
+        """stix2 raises InvalidValueError, which is not a ValueError, on an
+        invalid pattern: only the Indicator is skipped, with a warning."""
+        data = self.load_file("vt_test_ipv4.json")["data"]
+        data["attributes"]["gti_assessment"] = {
+            "verdict": {"value": "VERDICT_MALICIOUS"}
+        }
+        stix_entity = {"id": "url--357c4d50-72a2-40f8-8b7e-3bb59d1fa5db"}
+        opencti_entity = {
+            "entity_type": "Url",
+            "observable_value": "https://example.com/a'b",
+        }
+        helper = MagicMock()
+        builder = VirusTotalBuilder(
+            helper,
+            self.author,
+            True,
+            [],
+            stix_entity,
+            opencti_entity,
+            data,
+            gti_enabled=True,
+        )
+        initial_bundle_len = len(builder.bundle)
+        config = IndicatorConfig(threshold=10, valid_minutes=2880, detect=True)
+        pattern = "[url:value = 'https://example.com/a'b']"
+        with patch.object(helper.api.stix2, "format_date", side_effect=lambda dt: dt):
+            builder.create_indicator_based_on(config, pattern)
+        self.assertEqual(len(builder.bundle), initial_bundle_len)
+        self.assertIsNone(builder.indicator)
+        helper.connector_logger.warning.assert_called_once()
+        meta = helper.connector_logger.warning.call_args.kwargs["meta"]
+        self.assertEqual(meta["pattern"], pattern)
+
     def test_update_labels_for_indicator(self):
         """When is_indicator=True, update_labels should set labels directly on stix_entity."""
         stix_entity = {"id": "indicator--aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"}

@@ -57,7 +57,7 @@ class IPProcessor(EntityProcessor):
         if not self.is_indicator:
             builder.create_indicator_based_on(
                 self.connector.ip_indicator_config,
-                f"""[ipv4-addr:value = '{self.opencti_entity["observable_value"]}']""",
+                self._observable_pattern("ipv4-addr:value"),
             )
 
         builder.create_notes()
