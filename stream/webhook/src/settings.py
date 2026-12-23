@@ -26,6 +26,19 @@ class WebhookConnectorConfig(BaseStreamConnectorConfig):
         description="Not used by this stream connector: the filters of the live stream decide which events are sent.",
         default=["webhook"],
     )
+    live_stream_recover: bool = Field(
+        description=(
+            "Where the connector starts reading the live stream on its first run "
+            "(no existing state). When `true`, it replays the historical events "
+            "of the stream (up to `live_stream_recover_iso_date` if set) before "
+            "switching to live events. When `false`, it does not recover history "
+            "by itself: without `live_stream_start_timestamp` it still starts "
+            "from the beginning of the stream and replays its whole history. "
+            "Set `live_stream_start_timestamp` (epoch in milliseconds) to start "
+            "from a point in time."
+        ),
+        default=True,
+    )
     consumer_count: int = Field(
         description="Number of consumer threads that push events to the webhook.",
         default=10,
