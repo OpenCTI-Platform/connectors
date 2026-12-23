@@ -69,7 +69,7 @@
     },
     "CONNECTOR_LIVE_STREAM_RECOVER": {
       "default": true,
-      "description": "Where the connector starts reading the live stream on its first run (no existing state). When `true`, it replays the historical events of the stream (up to `live_stream_recover_iso_date` if set) before switching to live events. When `false`, it does not recover history by itself: without `live_stream_start_timestamp` it still starts from the beginning of the stream and replays its whole history. Set `live_stream_start_timestamp` (epoch in milliseconds) to start from a point in time.",
+      "description": "Where the connector starts reading the live stream on its first run (no existing state). When `true`, it sends the current matching data from the OpenCTI database (up to `live_stream_recover_iso_date` if set) as an initial snapshot, then live events. When `false`, there is no database snapshot: without `live_stream_start_timestamp` it reads from the oldest event still kept in the platform stream (limited by the platform's `redis:trimming` setting, about one month by default), so older data that did not change since is never sent. Set `live_stream_start_timestamp` (epoch in milliseconds) to start from a point in time.",
       "type": "boolean"
     },
     "CONNECTOR_LIVE_STREAM_RECOVER_ISO_DATE": {
