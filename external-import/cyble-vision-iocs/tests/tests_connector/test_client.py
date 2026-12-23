@@ -5,7 +5,12 @@ import requests
 from conftest import load_fixture
 from connectors_sdk import ApiClientError
 from connectors_sdk.client.exceptions import ApiRateLimitError, ApiServerError
-from cyble_client import CybleIocClient, IocFilters, to_api_datetime
+from cyble_client import (
+    CybleIocClient,
+    InvalidResponseError,
+    IocFilters,
+    to_api_datetime,
+)
 
 SINCE = datetime(2026, 12, 2, 12, tzinfo=timezone.utc)
 UNTIL = SINCE + timedelta(hours=1)
@@ -109,12 +114,14 @@ def test_iter_iocs_stops_on_empty_page_even_if_next():
         pytest.param({"success": False, "data": {}}, id="success_false"),
         pytest.param({"success": True}, id="no_data"),
         pytest.param({"success": True, "data": {"iocs": "x"}}, id="iocs_not_list"),
+        pytest.param({"success": True, "data": {}}, id="iocs_missing"),
+        pytest.param({"success": True, "data": {"iocs": None}}, id="iocs_null"),
     ],
 )
 def test_iter_iocs_raises_on_bad_response(response):
     client, _ = _client([response])
     filters = IocFilters(ioc_types=["Domain"], min_risk_score=70, max_risk_score=100)
-    with pytest.raises(ApiClientError):
+    with pytest.raises(InvalidResponseError):
         list(client.iter_iocs(filters=filters, since=SINCE, until=UNTIL))
 
 

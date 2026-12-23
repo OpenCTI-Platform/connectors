@@ -2,7 +2,7 @@ from datetime import timedelta
 
 import pytest
 from conftest import load_fixture
-from connector.helpers import html_to_text
+from connector.helpers import country, html_to_text
 from connector.mapper import (
     MappingContext,
     UnsupportedIocType,
@@ -282,3 +282,13 @@ def test_unsupported_type_raises():
 def test_missing_value_raises():
     with pytest.raises(ValueError):
         map_ioc({"ioc": " ", "ioc_type": "Domain"}, _context())
+
+
+@pytest.mark.parametrize(
+    "code, name",
+    [("CD", "Congo, The Democratic Republic of the"), ("CG", "Congo")],
+)
+def test_congo_codes(code, name):
+    ctx = _context()
+    assert country(code, ctx).name == name
+    assert country(name, ctx).aliases == [code]

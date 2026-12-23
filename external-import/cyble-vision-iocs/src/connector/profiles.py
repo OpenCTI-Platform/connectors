@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from connector.errors import provider_error
 from connector.helpers import names
 from connectors_sdk import ApiClientError
 from connectors_sdk.client.exceptions import ApiForbiddenError, ApiUnauthorizedError
@@ -79,10 +80,12 @@ class Profiles:
         try:
             profile = fetch(key)
         except (ApiUnauthorizedError, ApiForbiddenError) as err:
-            self._logger.warning(
+            # Reported once: lookups stop for the rest of the run.
+            error = provider_error(err, "Cyble Vision profile API rejected the token")
+            self._logger.error(
                 "Cyble Vision profile API rejected the token, "
                 "importing threat names only for the rest of this run",
-                meta={"error": str(err)},
+                meta={"code": error.code, "error": str(err)},
             )
             self._client = None
         except ApiClientError as err:

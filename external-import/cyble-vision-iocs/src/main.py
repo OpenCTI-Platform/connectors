@@ -2,12 +2,16 @@
 
 import traceback
 
-from connector import ConnectorSettings, ConnectorState, IocsProcessor
-from connectors_sdk import ExternalImportConnector
+from connector import (
+    ConnectorSettings,
+    ConnectorState,
+    CybleVisionIocsConnector,
+    IocsProcessor,
+)
 
 if __name__ == "__main__":
     try:
-        connector = ExternalImportConnector(
+        connector = CybleVisionIocsConnector(
             settings=ConnectorSettings(),
             state=ConnectorState(),
             data_processors=[IocsProcessor()],

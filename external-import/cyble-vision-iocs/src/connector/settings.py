@@ -38,6 +38,16 @@ def _allowed(values) -> str:
     return ", ".join(get_args(values))
 
 
+def _empty_as_none(value):
+    # An empty environment variable arrives as "", which a duration rejects.
+    if isinstance(value, str) and not value.strip():
+        return None
+    return value
+
+
+OptionalDuration = Annotated[timedelta | None, BeforeValidator(_empty_as_none)]
+
+
 class ExternalImportConnectorConfig(BaseExternalImportConnectorConfig):
     """OpenCTI-level options for this connector."""
 
@@ -137,7 +147,7 @@ class CybleVisionIocsConfig(BaseConfigModel):
         default=timedelta(hours=1),
         gt=timedelta(0),
     )
-    indicator_validity: timedelta | None = Field(
+    indicator_validity: OptionalDuration = Field(
         description="Indicators expire this long after Cyble last saw the IOC, as an ISO-8601 duration. Leave empty for no expiry.",
         default=timedelta(days=30),
     )

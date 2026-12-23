@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 from typing import Any, Generator
 
 from connector.dedupe import SentObjects
+from connector.errors import provider_error
 from connector.mapper import MappingContext, UnsupportedIocType, map_ioc
 from connector.profiles import PageProfiles, Profiles
 from connector.settings import ConnectorSettings
 from connector.state import ConnectorState
-from connectors_sdk import ApiClientError, BaseDataProcessor
+from connectors_sdk import ApiClientError, BaseDataProcessor, DataConversionError
 from connectors_sdk.models import OrganizationAuthor, TLPMarking
 from cyble_client import CybleIocClient, CybleProfileClient, IocFilters
 
@@ -108,10 +110,17 @@ class IocsProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
                     pending = page
             except ApiClientError as err:
                 # Stop here: the checkpoint stays at the last complete slice,
-                # and the next run retries this one.
-                self.logger.warning(
+                # and the next run retries this one. The run is not raised out
+                # of, since the SDK saves state only when a run returns; the
+                # recorded error is what reports the failure to OpenCTI.
+                error = provider_error(err, "Cyble Vision IOC fetch failed")
+                self.logger.error(
                     "Cyble Vision IOC API error, stopping this run",
-                    meta={"since": since.isoformat(), "error": str(err)},
+                    meta={
+                        "code": error.code,
+                        "since": since.isoformat(),
+                        "error": str(err),
+                    },
                 )
                 return
             last = pending or []
@@ -120,27 +129,35 @@ class IocsProcessor(BaseDataProcessor[ConnectorSettings, ConnectorState]):
     def transform(
         self, pages: Generator[Page, None, None]
     ) -> Generator[list[Any], None, None]:
-        sent_iocs: set[str] = set()
+        # IOC -> its content as last converted in this run.
+        sent_iocs: dict[str, str] = {}
         sent_objects = SentObjects()
         for iocs, profiles, until, slice_done in pages:
             objects: list[Any] = []
             for ioc in iocs:
                 key = f"{ioc.get('ioc_type')}|{ioc.get('ioc')}"
-                # The same IOC can come back in a later slice of the same run.
-                if key in sent_iocs:
+                content = json.dumps(ioc, sort_keys=True, default=str)
+                # The same IOC can come back in a later slice of the same run:
+                # skip an identical copy, convert a changed one.
+                if sent_iocs.get(key) == content:
                     continue
                 try:
                     objects.extend(map_ioc(ioc, self.context, profiles))
-                    sent_iocs.add(key)
+                    sent_iocs[key] = content
                 except UnsupportedIocType as err:
                     self.logger.warning(
                         "Skipping IOC with unsupported type",
                         meta={"ioc_type": str(err)},
                     )
                 except Exception as err:
+                    error = DataConversionError(f"Failed to convert IOC: {err}")
                     self.logger.warning(
                         "Failed to convert IOC, skipping it",
-                        meta={"ioc_type": ioc.get("ioc_type"), "error": str(err)},
+                        meta={
+                            "code": error.code,
+                            "ioc_type": ioc.get("ioc_type"),
+                            "error": str(err),
+                        },
                     )
             new_objects = sent_objects.select_new(objects)
             if new_objects:

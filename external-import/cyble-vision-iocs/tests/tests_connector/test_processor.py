@@ -1,14 +1,24 @@
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock
 
+import pytest
 from conftest import load_fixture, make_settings
-from connector import ConnectorState, IocsProcessor
-from connectors_sdk import ApiClientError
+from connector import ConnectorState, CybleVisionIocsConnector, IocsProcessor
+from connectors_sdk import (
+    ApiClientError,
+    ExternalImportConnector,
+    ProviderApiServerError,
+)
+from connectors_sdk.client.exceptions import ApiUnauthorizedError
+from connectors_sdk.exceptions.error_store import ErrorStore
 
 NOW = datetime(2026, 12, 16, 12, tzinfo=timezone.utc)
 
 
 def _processor(state=None, **overrides):
+    # Tests never reach the profile API: a test that needs profiles turns
+    # lookups on and replaces the client's methods.
+    overrides.setdefault("fetch_profiles", False)
     processor = IocsProcessor()
     processor.inject_dependencies(
         settings=make_settings({"cyble_vision_iocs": overrides}),
@@ -65,7 +75,7 @@ def _page(slice_no, page_no):
     ]
 
 
-def _run(processor, pages_per_slice=2, fail_on_slice=None, pages=None):
+def _run(processor, pages_per_slice=2, fail_on_slice=None, pages=None, error=None):
     """Run collect+transform with a fake client.
 
     Returns the bundles sent and the checkpoint seen while each was sent.
@@ -75,7 +85,7 @@ def _run(processor, pages_per_slice=2, fail_on_slice=None, pages=None):
     def fake_iter(filters, since, until):
         calls["n"] += 1
         if calls["n"] == fail_on_slice:
-            raise ApiClientError("boom")
+            raise error or ApiClientError("boom")
         if pages is not None:
             yield from pages
             return
@@ -139,6 +149,41 @@ def test_repeated_ioc_in_the_same_run_is_sent_once():
     assert len(_indicators(bundles)) == 2
 
 
+def test_changed_ioc_in_a_later_slice_is_sent_again():
+    processor = _processor(state=_state(90))
+    ioc = _iocs("iocs_page_sample.json")[0]
+    slices = iter([[ioc], [{**ioc, "risk_score": 80}]])
+
+    def fake_iter(filters, since, until):
+        yield next(slices)
+
+    processor.client.iter_iocs = fake_iter
+    bundles = list(processor.transform(processor.collect()))
+
+    # The second slice has a new score: its Indicator is sent again.
+    indicators = _indicators(bundles)
+    assert len(indicators) == 2
+    assert indicators[0].id == indicators[1].id
+    assert indicators[0] != indicators[1]
+
+
+def test_api_error_is_recorded_and_completed_slices_keep_their_checkpoint():
+    state = _state(90)
+    start = datetime.fromisoformat(state.last_seen_until)
+    processor = _processor(state=state)
+    error_store = ErrorStore()
+    error_store.start_recording()
+    try:
+        _run(processor, fail_on_slice=2, error=ApiUnauthorizedError("401"))
+    finally:
+        errors = error_store.stop_recording()
+
+    assert [e.code for e in errors] == ["api.authentication"]
+    # The run returns normally, so the SDK saves the slice-1 checkpoint.
+    done = datetime.fromisoformat(processor.state.last_seen_until)
+    assert done == start + timedelta(hours=1)
+
+
 def test_unsupported_and_broken_iocs_are_skipped():
     processor = _processor(state=_state(30))
     page = _iocs("iocs_page_all_types.json") + [{"ioc": "", "ioc_type": "Domain"}]
@@ -183,7 +228,7 @@ def test_shared_threats_and_links_are_sent_once_per_run():
 
 
 def test_profiles_are_fetched_once_per_name_per_run():
-    processor = _processor(state=_state(30))
+    processor = _processor(state=_state(30), fetch_profiles=True)
     calls = []
 
     def get_malware(key):
@@ -201,3 +246,15 @@ def test_profiles_are_fetched_once_per_name_per_run():
 
 def test_profile_lookups_can_be_disabled():
     assert _processor(fetch_profiles=False).profile_client is None
+
+
+def test_errors_recorded_during_a_run_are_reported(monkeypatch):
+    def run(self):
+        ProviderApiServerError("Cyble Vision IOC fetch failed")
+
+    monkeypatch.setattr(ExternalImportConnector, "callback", run)
+    connector = CybleVisionIocsConnector.__new__(CybleVisionIocsConnector)
+
+    with pytest.raises(ExceptionGroup) as raised:
+        connector.callback()
+    assert [e.code for e in raised.value.exceptions] == ["api.server"]

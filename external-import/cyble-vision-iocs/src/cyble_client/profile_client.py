@@ -7,6 +7,7 @@ from typing import Any
 
 from connectors_sdk import ApiClientError, BaseClientApi
 from connectors_sdk.client.exceptions import ApiNotFoundError
+from cyble_client.errors import InvalidResponseError
 
 ACTOR_PATH = "/ti/engine/v1/actors/x/info"
 MALWARE_PATH = "/ti/engine/v1/malware/x/info"
@@ -57,7 +58,7 @@ class CybleProfileClient(BaseClientApi):
         except OSError as err:
             raise ApiClientError(f"Network error on GET {path}: {err}") from err
         if not isinstance(response, dict) or response.get("success") is False:
-            raise ApiClientError("Unexpected Cyble Vision profile response")
+            raise InvalidResponseError("Unexpected Cyble Vision profile response")
         data = response.get("data")
         # An unknown name comes back as {"data": null, "success": true}.
         return data if isinstance(data, dict) else None

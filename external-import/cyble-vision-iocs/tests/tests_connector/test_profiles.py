@@ -12,9 +12,13 @@ from cyble_client import CybleProfileClient, profile_key
 class _Logger:
     def __init__(self):
         self.warnings = []
+        self.errors = []
 
     def warning(self, message, meta=None):
         self.warnings.append(message)
+
+    def error(self, message, meta=None):
+        self.errors.append(meta)
 
     def debug(self, *args, **kwargs):
         return None
@@ -119,10 +123,13 @@ def test_failed_lookup_gives_none_and_is_not_retried_in_the_run():
 
 def test_rejected_token_stops_lookups_for_the_run():
     client = _FakeClient(error=ApiUnauthorizedError("401"))
-    profiles = Profiles(client, _Logger())
+    logger = _Logger()
+    profiles = Profiles(client, logger)
     assert profiles.actor("A") is None
     assert profiles.actor("B") is None
     assert client.calls == ["a"]
+    # Reported once, as a standard authentication error.
+    assert [e["code"] for e in logger.errors] == ["api.authentication"]
 
 
 def test_no_client_means_no_lookups():
@@ -165,6 +172,22 @@ def test_dedupe_sends_a_profiled_version_without_description():
     sent.select_new([Malware(name="M", is_family=True)])
     profiled = Malware(name="M", is_family=True, aliases=["Other name"])
     assert sent.select_new([profiled]) == [profiled]
+
+
+def test_dedupe_sends_a_changed_version_of_the_same_detail():
+    sent = SentObjects()
+    first = Malware(name="M", is_family=True, description="old")
+    assert sent.select_new([first]) == [first]
+    changed = Malware(name="M", is_family=True, description="new")
+    assert sent.select_new([changed]) == [changed]
+    assert sent.select_new([changed]) == []
+
+
+def test_dedupe_prefers_the_later_version_on_a_tie():
+    sent = SentObjects()
+    old = Malware(name="M", is_family=True, description="old")
+    new = Malware(name="M", is_family=True, description="new")
+    assert sent.select_new([old, new]) == [new]
 
 
 def test_prefetch_resolves_every_threat_on_a_page():

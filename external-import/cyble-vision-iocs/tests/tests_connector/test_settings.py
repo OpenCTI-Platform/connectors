@@ -79,6 +79,8 @@ def test_invalid_settings_are_rejected(overrides, field):
     assert field in str(err.value.__cause__)
 
 
-def test_empty_indicator_validity_means_no_expiry():
-    settings = make_settings({"cyble_vision_iocs": {"indicator_validity": None}})
+@pytest.mark.parametrize("value", [None, "", " "], ids=["null", "empty", "blank"])
+def test_empty_indicator_validity_means_no_expiry(value):
+    # An empty environment variable arrives as "".
+    settings = make_settings({"cyble_vision_iocs": {"indicator_validity": value}})
     assert settings.cyble_vision_iocs.indicator_validity is None

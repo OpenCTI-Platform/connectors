@@ -9,6 +9,7 @@ from typing import Any, Callable, Generator
 
 from connectors_sdk import ApiClientError, BaseClientApi
 from connectors_sdk.client.exceptions import ApiRateLimitError, ApiServerError
+from cyble_client.errors import InvalidResponseError
 
 IOCS_PATH = "/engine/api/v4/y/iocs"
 PAGE_SIZE = 100
@@ -158,14 +159,16 @@ class CybleIocClient(BaseClientApi):
         # An error must raise rather than read as an empty page: the slice
         # checkpoint only moves after a clean fetch.
         if not isinstance(response, dict):
-            raise ApiClientError("Unexpected Cyble Vision IOC response")
+            raise InvalidResponseError("Unexpected Cyble Vision IOC response")
         if response.get("success") is False:
-            raise ApiClientError("Cyble Vision IOC API returned success=false")
+            raise InvalidResponseError("Cyble Vision IOC API returned success=false")
         data = response.get("data")
         if not isinstance(data, dict):
-            raise ApiClientError("Cyble Vision IOC response has no data object")
-        iocs = data.get("iocs") or []
+            raise InvalidResponseError("Cyble Vision IOC response has no data object")
+        # An empty window comes back as an explicit []; a missing or null list
+        # is a broken response, not an empty page.
+        iocs = data.get("iocs")
         if not isinstance(iocs, list):
-            raise ApiClientError("Cyble Vision IOC data.iocs is not a list")
+            raise InvalidResponseError("Cyble Vision IOC data.iocs is not a list")
         pagination = data.get("pagination") or {}
         return [i for i in iocs if isinstance(i, dict)], bool(pagination.get("next"))

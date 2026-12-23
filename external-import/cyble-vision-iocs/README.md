@@ -127,8 +127,8 @@ On each run the connector:
    [Threat actor and malware profiles](#threat-actor-and-malware-profiles)).
 4. Converts each page to STIX and sends it to OpenCTI as one bundle, leaving out objects already sent earlier in the
    run (see [Updates and duplicates](#updates-and-duplicates)).
-5. Records the end of each completed slice. If the Cyble API fails, the run stops and the next run resumes at the
-   first unfinished slice.
+5. Records the end of each completed slice. If the Cyble API fails, the run stops, the error is reported on the
+   connector in OpenCTI, and the next run resumes at the first unfinished slice.
 
 ### IOC mapping
 
@@ -200,7 +200,9 @@ OpenCTI updates the existing Indicator (score, confidence, labels, validity) ins
 applies to IOCs already imported by the [Cyble Vision](../cyble-vision) alerts connector.
 
 Many IOCs name the same malware or threat actor. Within a run, the connector sends each threat, location, sector and
-relationship once; later bundles only carry the new links, together with the objects those links point to.
+relationship once; later bundles only carry the new links, together with the objects those links point to. An object
+is sent again in the same run only when its content changes, for example an IOC that comes back in a later slice
+with a new score.
 
 OpenCTI only lets the connector update an Indicator whose confidence is not higher than the connector user's maximum
 confidence level. If updates do not appear, check that user's confidence level in **Settings → Security → Users**.
@@ -209,6 +211,8 @@ confidence level. If updates do not appear, check that user's confidence level i
 
 Set `CONNECTOR_LOG_LEVEL=debug` for detailed logs. Each page fetched is logged with its time slice, page number and
 size. IOCs that cannot be converted are logged at `warning` level and skipped; the rest of the page is still imported.
+Failed Cyble API calls and skipped IOCs are also reported to OpenCTI with a standard error code (for example
+`api.authentication` for a rejected token, `data.conversion` for an IOC that could not be converted).
 
 ## Additional information
 
