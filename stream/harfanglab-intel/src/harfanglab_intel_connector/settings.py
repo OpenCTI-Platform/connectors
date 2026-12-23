@@ -29,6 +29,19 @@ class HarfanglabIntelConnectorConfig(BaseStreamConnectorConfig):
         ),
         default=["harfanglab"],
     )
+    live_stream_recover: bool = Field(
+        description=(
+            "Where the connector starts reading the live stream on its first run "
+            "(no existing state). When `true`, it replays the historical events "
+            "of the stream (up to `live_stream_recover_iso_date` if set) before "
+            "switching to live events. When `false`, it does not recover history "
+            "by itself: without `live_stream_start_timestamp` it still starts "
+            "from the beginning of the stream and replays its whole history. "
+            "Set `live_stream_start_timestamp` (epoch in milliseconds) to start "
+            "from a point in time."
+        ),
+        default=True,
+    )
 
 
 class HarfanglabIntelConfig(BaseConfigModel):
