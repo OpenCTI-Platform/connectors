@@ -30,6 +30,7 @@ class ChronicleConnectorConfig(BaseStreamConnectorConfig):
     consumer_count: int = Field(
         description="Number of consumer threads used to push data to Chronicle.",
         default=10,
+        ge=1,
     )
 
 
@@ -93,6 +94,8 @@ class MetricsConfig(BaseConfigModel):
     port: int = Field(
         description="Port on which metrics should be exposed.",
         default=9113,
+        ge=1,
+        le=65535,
     )
     addr: str = Field(
         description="IP address on which metrics should be exposed.",
