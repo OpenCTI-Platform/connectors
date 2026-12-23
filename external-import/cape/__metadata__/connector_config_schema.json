@@ -55,11 +55,11 @@
       "type": "string"
     },
     "CAPE_API_URL": {
-      "description": "The CAPE API endpoint (e.g. `https://cape.example.com/apiv2/`).",
+      "description": "The CAPE API endpoint, an http(s) URL (e.g. `https://cape.example.com/apiv2/`).",
       "type": "string"
     },
     "CAPE_BASE_URL": {
-      "description": "The CAPE web interface URL (e.g. `https://cape.example.com/`).",
+      "description": "The CAPE web interface URL, an http(s) URL (e.g. `https://cape.example.com/`).",
       "type": "string"
     },
     "CAPE_CREATE_INDICATORS": {
@@ -84,7 +84,9 @@
     },
     "CAPE_REPORT_SCORE": {
       "default": 0,
-      "description": "The minimum CAPE malscore required to create a report. A report is created when the integer part of the task malscore is greater than or equal to this value. CAPE malscores usually range from 0 to 10. The default of 0 creates a report for every task.",
+      "description": "The minimum CAPE malscore required to create a report. A report is created when the integer part of the task malscore is greater than or equal to this value. Accepted values range from 0 to 10, the CAPE malscore scale. The default of 0 creates a report for every task.",
+      "maximum": 10,
+      "minimum": 0,
       "type": "integer"
     },
     "CAPE_VERIFY_SSL": {
