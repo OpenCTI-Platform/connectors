@@ -2,12 +2,12 @@ from os.path import splitext
 
 from pycti import OpenCTIConnectorHelper
 
-from .config_loader import ConfigConnector
+from .settings import ConnectorSettings
 
 
 class ConnectorExportFileYARA:
 
-    def __init__(self, config: ConfigConnector, helper: OpenCTIConnectorHelper):
+    def __init__(self, config: ConnectorSettings, helper: OpenCTIConnectorHelper):
         """
         Initialize the Connector with necessary configurations
         """
