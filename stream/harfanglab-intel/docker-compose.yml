@@ -18,7 +18,7 @@ services:
       - HARFANGLAB_INTEL_URL=ChangeMe
       # - HARFANGLAB_INTEL_SSL_VERIFY=true
       - HARFANGLAB_INTEL_TOKEN=ChangeMe
-      - HARFANGLAB_INTEL_SOURCE_LIST_NAME=from_OpenCTI
+      - HARFANGLAB_INTEL_SOURCE_LIST_NAME=ChangeMe # Name of the HarfangLab source list the rules are stored in
       # - HARFANGLAB_INTEL_REMOVE_INDICATOR=false # Removed (true) or disabled (false) rule in HarfangLab
-      - HARFANGLAB_INTEL_RULE_MATURITY=stable # Available : stable or testing
+      - HARFANGLAB_INTEL_RULE_MATURITY=stable # Available: stable or testing
     restart: always

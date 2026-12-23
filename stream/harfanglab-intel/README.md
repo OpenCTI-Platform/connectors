@@ -67,21 +67,24 @@ Configure the connector in `docker-compose.yml`:
   connector-harfanglab-intel:
     image: opencti/connector-harfanglab-intel:latest
     environment:
+      # Connector's generic execution parameters
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
+      # Connector's definition parameters REQUIRED
       - CONNECTOR_ID=ChangeMe
-      - CONNECTOR_NAME=HarfangLab Intel
-      - CONNECTOR_SCOPE=harfanglab
-      - CONNECTOR_LOG_LEVEL=info
-      - CONNECTOR_LIVE_STREAM_ID=ChangeMe
-      - CONNECTOR_LIVE_STREAM_LISTEN_DELETE=true
-      - CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES=true
-      - HARFANGLAB_INTEL_URL=https://harfanglab.example.com
-      - HARFANGLAB_INTEL_SSL_VERIFY=true
+      # - CONNECTOR_NAME=HarfangLab Intel
+      # - CONNECTOR_SCOPE=harfanglab
+      # - CONNECTOR_LOG_LEVEL=error
+      - CONNECTOR_LIVE_STREAM_ID=ChangeMe # ID of the live stream created in the OpenCTI UI
+      # - CONNECTOR_LIVE_STREAM_LISTEN_DELETE=true
+      # - CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES=true
+      # Connector's custom execution parameters
+      - HARFANGLAB_INTEL_URL=ChangeMe
+      # - HARFANGLAB_INTEL_SSL_VERIFY=true
       - HARFANGLAB_INTEL_TOKEN=ChangeMe
-      - HARFANGLAB_INTEL_SOURCE_LIST_NAME=from_OpenCTI
-      - HARFANGLAB_INTEL_REMOVE_INDICATOR=false
-      - HARFANGLAB_INTEL_RULE_MATURITY=stable
+      - HARFANGLAB_INTEL_SOURCE_LIST_NAME=ChangeMe # Name of the HarfangLab source list the rules are stored in
+      # - HARFANGLAB_INTEL_REMOVE_INDICATOR=false # Removed (true) or disabled (false) rule in HarfangLab
+      - HARFANGLAB_INTEL_RULE_MATURITY=stable # Available: stable or testing
     restart: always
 ```
 

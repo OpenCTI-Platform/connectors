@@ -15,6 +15,6 @@ harfanglab_intel:
   url: 'ChangeMe' # The URL of the Harfang Lab Server
   # ssl_verify: true
   token: 'ChangeMe' # Token for bearer auth (if set, will ignore basic auth params)
-  source_list_name: 'from_OpenCTI'
+  source_list_name: 'ChangeMe' # Name of the HarfangLab source list the rules are stored in
   # remove_indicator: false
-  rule_maturity: 'stable' # Available : stable or testing
+  rule_maturity: 'stable' # Available: stable or testing
