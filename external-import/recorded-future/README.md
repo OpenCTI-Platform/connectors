@@ -96,6 +96,7 @@ There are a number of configuration options, which are set either in `docker-com
 | Domain Abuse Threshold                  | playbook_alert.domain_abuse_threshold          | `PLAYBOOK_ALERT_SEVERITY_THRESHOLD_DOMAIN_ABUSE`          | Informational       | No        | Severity threshold for domain abuse.                                        |
 | Identity Novel Exposures Threshold      | playbook_alert.identity_threshold              | `PLAYBOOK_ALERT_SEVERITY_THRESHOLD_IDENTITY_NOVEL_EXPOSURES` | Informational    | No        | Severity threshold for identity exposures.                                  |
 | Code Repo Leakage Threshold             | playbook_alert.code_repo_threshold             | `PLAYBOOK_ALERT_SEVERITY_THRESHOLD_CODE_REPO_LEAKAGE`     | Informational       | No        | Severity threshold for code repo leakage.                                   |
+| Third-Party Risk Threshold              | playbook_alert.severity_threshold_third_party_risk | `PLAYBOOK_ALERT_SEVERITY_THRESHOLD_THIRD_PARTY_RISK` | Informational | No        | Severity threshold for third-party risk.                                    |
 | Playbook Alert Debug                    | playbook_alert.debug                           | `PLAYBOOK_ALERT_DEBUG`                                    | false               | No        | Enable debug mode for playbook alerts.                                      |
 
 ## Deployment
@@ -520,6 +521,18 @@ The connector will import all Playbook Alerts from the following alerting rules 
 - Identity Exposure (identity_novel_exposures)
 - Data Leakage on Code Repository (code_repo_leakage)
 - Cyber Vulnerability (cyber_vulnerability)
+- Third-Party Risk (third_party_risk), opt-in: it requires the Third-Party Intelligence module, is not in the default categories and is not loaded when the categories option is blank
+
+#### Third-Party Risk
+
+Each Third-Party Risk alert becomes one Incident named `[Third-Party Risk] <supplier>` that targets the supplier Organization. The Organization gets no TLP marking, so a supplier already in OpenCTI keeps its own markings. It is kept up to date as Recorded Future updates the alert:
+
+- the Incident severity follows the alert priority (High, Moderate, Informational to high, medium, low) and its description lists the current evidence, the company risk score and the alert status;
+- one Note per history entry records the evidence added or removed and the priority changes. Recorded Future returns only the last 20 history entries, so the first import of an older alert does not get its earlier history;
+- a dismissed alert only updates an Incident that was already imported, and the description then shows the Dismissed status;
+- the supplier must be in the Third-Parties watch list of the Recorded Future account. Recorded Future only raises an alert when a risk rule triggers on a monitored supplier.
+
+To keep these Incidents out of your own incident dashboards, filter out `incident_type` = `third-party-risk`.
 
 #### Prerequisites
 
