@@ -29,6 +29,7 @@ class WebhookConnectorConfig(BaseStreamConnectorConfig):
     consumer_count: int = Field(
         description="Number of consumer threads that push events to the webhook.",
         default=10,
+        ge=1,
     )
 
 
@@ -42,7 +43,10 @@ class WebhookConfig(BaseConfigModel):
         description="The destination URL of the webhook POST requests.",
     )
     auth_type: Literal["NONE", "TOKEN"] = Field(
-        description="The authentication type.",
+        description=(
+            "The authentication type. `NONE` sends no authentication header; "
+            "`TOKEN` sends `<header>: <token>` with the configured `header` and `token`."
+        ),
         default="NONE",
     )
     header: str | None = Field(
@@ -69,6 +73,8 @@ class MetricsConfig(BaseConfigModel):
     port: int = Field(
         description="The port of the metrics endpoint.",
         default=9113,
+        ge=1,
+        le=65535,
     )
 
 

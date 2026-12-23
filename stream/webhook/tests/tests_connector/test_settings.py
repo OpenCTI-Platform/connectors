@@ -20,7 +20,7 @@ MINIMAL_VALID_SETTINGS_DICT = {
 def _settings_dict(section: str, **values: Any) -> dict[str, Any]:
     """Return the minimal valid dict with `values` set in `section`."""
     settings_dict = deepcopy(MINIMAL_VALID_SETTINGS_DICT)
-    settings_dict[section].update(values)
+    settings_dict.setdefault(section, {}).update(values)
     return settings_dict
 
 
@@ -119,9 +119,13 @@ def test_settings_should_default_connector_id():
         pytest.param(
             _settings_dict("webhook", auth_type="BASIC"), id="invalid_auth_type"
         ),
+        pytest.param(
+            _settings_dict("connector", consumer_count=0), id="invalid_consumer_count"
+        ),
+        pytest.param(_settings_dict("metrics", port=0), id="port_too_low"),
+        pytest.param(_settings_dict("metrics", port=65536), id="port_too_high"),
     ],
 )
 def test_settings_should_raise_when_invalid_input(settings_dict):
-    with pytest.raises(ConfigValidationError) as err:
+    with pytest.raises(ConfigValidationError, match="Error validating configuration"):
         _build_settings(settings_dict)
-    assert "Error validating configuration" in str(err)
