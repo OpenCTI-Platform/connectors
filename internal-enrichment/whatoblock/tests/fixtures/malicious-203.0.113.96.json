@@ -60,9 +60,9 @@
    "botnet_ids_total": 1,
    "samples": [
     {
-     "sha256": "4293c1d8574dc87c58360d6bac3daa182f64f7785c9d41da5e0741d2b1817fc7",
-     "md5": "59ce0baba11893f90527fc951ac69912",
-     "sha1": "5857a7dd621c4c3ebb0b5a3bec915d409f70d39f",
+     "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+     "md5": "0123456789abcdef0123456789abcdef",
+     "sha1": "0123456789abcdef0123456789abcdef01234567",
      "c2_ip": "203.0.113.96",
      "botnet_id": "02c3adbf-1c28-5909-8f6d-b5252ae52e82",
      "events": 33,

@@ -4,6 +4,7 @@ import hashlib
 import json
 import threading
 import time
+import uuid
 from collections.abc import Callable
 from typing import Any
 
@@ -91,6 +92,9 @@ class WhatoblockClient(BaseClientApi):
     def lookup(self, ip: str) -> IPAnswer:
         """Look up one address.
 
+        Every attempt carries the same `Idempotency-Key`, so a lookup the API
+        counted before a retry is not counted again.
+
         Args:
             ip: A single IPv4 or IPv6 address.
 
@@ -103,10 +107,11 @@ class WhatoblockClient(BaseClientApi):
         """
         self._check_hold()
         path = f"/v1/ip/{ip}"
+        headers = {"Idempotency-Key": uuid.uuid4().hex}
         for attempt in (1, 2):
             try:
                 response = self._raw_request(
-                    "GET", path, allow_redirects=False, stream=True
+                    "GET", path, headers=headers, allow_redirects=False, stream=True
                 )
                 body = _read_body(response)
             except requests.RequestException as err:
@@ -190,8 +195,11 @@ def _read_body(response: requests.Response) -> bytes:
 
 
 def _json(body: bytes) -> Any:
-    """The body as JSON. Raises `ValueError` when it is none."""
-    return json.loads(body.decode("utf-8"))
+    """The body as JSON. Raises `ValueError` when it is none, or nested too deep to read."""
+    try:
+        return json.loads(body.decode("utf-8"))
+    except RecursionError as err:
+        raise ValueError("JSON nested too deep") from err
 
 
 def _answer(raw: bytes) -> IPAnswer:

@@ -4,7 +4,7 @@ import json
 from unittest.mock import patch
 
 import pytest
-from conftest import build_message, settings_with
+from conftest import build_message, recorded, settings_with
 from connector import IPProcessor
 from connector.converter import build_author, without_stale_labels
 from connector.enrichment_processors.ip_processor import (
@@ -127,7 +127,7 @@ def test_malicious_creates_an_indicator_until_valid_until(make_processor, openct
     assert relationships["related-to"]["source_ref"] == ip["id"]
     assert by_type(objects, "autonomous-system")[0]["number"] == 64496
     assert by_type(objects, "location")[0]["country"] == "CN"
-    assert by_type(objects, "file")[0]["hashes"]["SHA-256"].startswith("4293c1d8")
+    assert by_type(objects, "file")[0]["hashes"]["SHA-256"].startswith("01234567")
     assert by_type(objects, "identity")[0]["name"] == "whatoblock"
     opencti_api.stix_domain_object.update_field.assert_not_called()
 
@@ -400,6 +400,79 @@ def test_failed_lookup_fails_and_changes_nothing(make_processor, opencti_api, an
     message = build_message("203.0.113.96", labels=("whatoblock:malicious",))
     with pytest.raises(DataRetrievalError, match="whatoblock API answered"):
         processor.process(message)
+    opencti_api.stix_cyber_observable.remove_label.assert_not_called()
+    opencti_api.stix_domain_object.update_field.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda body: body["c2"]["samples"][0].update(sha256=["x"]),
+        lambda body: body["c2"]["samples"][0].update(sha256="not-a-hash"),
+        lambda body: body.update(
+            last_seen="2099-01-01T00:00:00Z", valid_until="2098-01-01T00:00:00Z"
+        ),
+    ],
+    ids=["sha256 a list", "sha256 not hex", "last_seen after valid_until"],
+)
+@pytest.mark.parametrize(
+    "fixture", ["malicious-203.0.113.96.json", "suspicious-198.51.100.165.json"]
+)
+def test_answer_the_bundle_cannot_be_built_from_changes_nothing(
+    make_processor, opencti_api, change, fixture
+):
+    answer = recorded(fixture)
+    change(answer["body"])
+    ip = answer["body"]["ip"]
+    opencti_api.indicator.read.return_value = our_indicator(ip)
+    processor = make_processor(answer)
+    message = build_message(
+        ip, labels=("whatoblock:suspicious", "whatoblock:malicious")
+    )
+    with pytest.raises(DataRetrievalError, match="unexpected values in"):
+        processor.process(message)
+    opencti_api.stix_cyber_observable.remove_label.assert_not_called()
+    opencti_api.stix_domain_object.update_field.assert_not_called()
+    opencti_api.stix_domain_object.remove_label.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "step", ["build_observable", "context_objects", "indicator_objects"]
+)
+@pytest.mark.parametrize("revoked", [True, False])
+def test_conversion_failure_changes_nothing_in_opencti(
+    make_processor, opencti_api, step, revoked
+):
+    def refuse(*args, **kwargs):
+        raise ValueError("cannot convert")
+
+    indicator = our_indicator("203.0.113.96", revoked=revoked)
+    indicator["objectLabel"] = [
+        {"id": "label-whatoblock:suspicious", "value": "whatoblock:suspicious"}
+    ]
+    opencti_api.indicator.read.return_value = indicator
+    processor = make_processor("malicious-203.0.113.96.json")
+    message = build_message("203.0.113.96", labels=("whatoblock:suspicious",))
+    with patch(f"connector.enrichment_processors.ip_processor.{step}", refuse):
+        with pytest.raises(ValueError, match="cannot convert"):
+            processor.process(message)
+    opencti_api.stix_cyber_observable.remove_label.assert_not_called()
+    opencti_api.stix_domain_object.update_field.assert_not_called()
+    opencti_api.stix_domain_object.remove_label.assert_not_called()
+
+
+def test_conversion_failure_on_a_lower_verdict_keeps_our_indicator(
+    make_processor, opencti_api
+):
+    def refuse(*args, **kwargs):
+        raise ValueError("cannot convert")
+
+    opencti_api.indicator.read.return_value = our_indicator("198.51.100.165")
+    processor = make_processor("suspicious-198.51.100.165.json")
+    message = build_message("198.51.100.165", labels=("whatoblock:malicious",))
+    with patch("connector.enrichment_processors.ip_processor.context_objects", refuse):
+        with pytest.raises(ValueError):
+            processor.process(message)
     opencti_api.stix_cyber_observable.remove_label.assert_not_called()
     opencti_api.stix_domain_object.update_field.assert_not_called()
 

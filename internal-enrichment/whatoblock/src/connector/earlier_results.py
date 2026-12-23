@@ -13,6 +13,10 @@ indicator comes from the pattern. Whatever the setting, the connector reads the
 indicator with that id before it puts one in the bundle: when another author
 created it, the bundle leaves the indicator out, so that it stays as it is.
 
+The connector reads first, builds the whole bundle, and only then updates
+through the API: an answer the bundle cannot be built from leaves the earlier
+results as they are.
+
 Every read and update runs in the draft of the message, if any:
 `WhatoblockConnector` sets it on the client for each message. When the bundle
 of a message goes to validation (`CONNECTOR_VALIDATE_BEFORE_IMPORT`, or a
@@ -43,9 +47,12 @@ class EarlierState:
     Attributes:
         foreign_indicator: Whether an indicator with the connector's id exists
             and another author created it. The bundle then leaves it out.
+        our_indicator: The connector's own indicator for the address, when it
+            exists and earlier results are updated, else `None`.
     """
 
     foreign_indicator: bool = False
+    our_indicator: dict[str, Any] | None = None
 
 
 class EarlierResults:
@@ -88,26 +95,57 @@ class EarlierResults:
                     meta={"label": LABEL_PREFIX + verdict},
                 )
 
-    def check(
+    def read(
+        self,
+        message: EnrichmentMessage,
+        indicator_wanted: bool,
+    ) -> EarlierState:
+        """Read the indicator of the address. Changes nothing in OpenCTI.
+
+        Args:
+            message: The enrichment message.
+            indicator_wanted: Whether the new answer supports an indicator.
+
+        Returns:
+            What the conversion and `update_earlier()` need to know.
+        """
+        update = self.update and self.direct_updates
+        if not (update or indicator_wanted):
+            return EarlierState()
+        entity = message.enrichment_entity
+        pattern = pattern_for(entity.entity_type, message.stix_entity.value)
+        indicator = self.api.indicator.read(id=Indicator.generate_id(pattern))
+        ours = bool(indicator) and self._is_ours(indicator)
+        foreign = bool(indicator) and not ours
+        if foreign and indicator_wanted:
+            self.logger.info(
+                "Indicator of another author for the address, left out of the bundle",
+                meta=message.to_log_metadata(),
+            )
+        return EarlierState(
+            foreign_indicator=foreign,
+            our_indicator=indicator if ours and update else None,
+        )
+
+    def update_earlier(
         self,
         message: EnrichmentMessage,
         answer: IPAnswer,
         now: datetime,
         indicator_wanted: bool,
-    ) -> EarlierState:
-        """Read the indicator of the address and, when enabled, bring labels and indicator in line.
+        state: EarlierState,
+    ) -> None:
+        """When enabled, bring labels and indicator in line with the new answer.
+
+        Called once the bundle of the answer is built.
 
         Args:
             message: The enrichment message.
             answer: The new answer.
             now: The time of the lookup.
             indicator_wanted: Whether the new answer supports an indicator.
-
-        Returns:
-            What the conversion needs to know.
+            state: What `read()` found.
         """
-        entity = message.enrichment_entity
-        update = self.update and self.direct_updates
         if self.update and not self.direct_updates:
             self.logger.info(
                 (
@@ -118,25 +156,17 @@ class EarlierResults:
                 ),
                 meta=message.to_log_metadata(),
             )
-        removed: set[str] = set()
-        if update:
-            removed = self._remove_outdated_labels(entity, labels_for(answer))
-        if not (update or indicator_wanted):
-            return EarlierState()
-        pattern = pattern_for(entity.entity_type, message.stix_entity.value)
-        indicator = self.api.indicator.read(id=Indicator.generate_id(pattern))
-        ours = bool(indicator) and self._is_ours(indicator)
-        foreign = bool(indicator) and not ours
+        if not (self.update and self.direct_updates):
+            return
+        removed = self._remove_outdated_labels(
+            message.enrichment_entity, labels_for(answer)
+        )
+        indicator = state.our_indicator
         revoked = False
-        if update and ours and not indicator_wanted:
+        if indicator and not indicator_wanted:
             revoked = self._revoke(indicator, now)
-        elif update and ours:
+        elif indicator:
             self._refresh(indicator, answer)
-        if foreign and indicator_wanted:
-            self.logger.info(
-                "Indicator of another author for the address, left out of the bundle",
-                meta=message.to_log_metadata(),
-            )
         if removed or revoked:
             self.logger.info(
                 "Earlier whatoblock verdict taken off",
@@ -146,7 +176,6 @@ class EarlierResults:
                     "indicator_revoked": revoked,
                 },
             )
-        return EarlierState(foreign_indicator=foreign)
 
     def _remove_outdated_labels(self, entity: Any, labels: set[str]) -> set[str]:
         """A bundle only adds labels, so the labels the answer no longer gives come off by API."""

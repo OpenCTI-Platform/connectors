@@ -2,7 +2,8 @@
 
 The tests run offline against answers the IP Intelligence API gave on
 17 December 2026, in `tests/fixtures/`. Their addresses, AS numbers and host
-names are replaced with documentation values (RFC 5737, RFC 3849, RFC 5398).
+names are replaced with documentation values (RFC 5737, RFC 3849, RFC 5398),
+the sample hashes with made up digests.
 """
 
 import json

@@ -66,18 +66,18 @@
    "botnet_ids_total": 2,
    "samples": [
     {
-     "sha256": "2371a00ddd8b0a220b818aaed2cfa0a7453a35662579005113445e686ae23216",
-     "md5": "808c722e8a8c165b817196f050f70d39",
-     "sha1": "104c7633f2320b8d1385132a36e36a24536309e4",
+     "sha256": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+     "md5": "fedcba9876543210fedcba9876543210",
+     "sha1": "fedcba9876543210fedcba9876543210fedcba98",
      "c2_ip": "203.0.113.12",
      "botnet_id": "42b570cc-5782-5d01-aad5-f1056dc745a1",
      "events": 3,
      "last_seen": "2026-12-08T00:00:00Z"
     },
     {
-     "sha256": "2371a00ddd8b0a220b818aaed2cfa0a7453a35662579005113445e686ae23216",
-     "md5": "808c722e8a8c165b817196f050f70d39",
-     "sha1": "104c7633f2320b8d1385132a36e36a24536309e4",
+     "sha256": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+     "md5": "fedcba9876543210fedcba9876543210",
+     "sha1": "fedcba9876543210fedcba9876543210fedcba98",
      "c2_ip": "203.0.113.169",
      "botnet_id": "dcab32d8-0037-5094-9bbb-9dc0f47f2477",
      "events": 1,

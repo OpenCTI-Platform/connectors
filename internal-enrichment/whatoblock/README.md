@@ -200,11 +200,14 @@ keeps what it had. A failed lookup is never written as clean.
   when it is 60 seconds or less. A server error without `Retry-After` is not retried. A connection
   that cannot be opened (refused, timed out, name not resolved) is retried once. A connection that
   drops after the lookup was sent, or a lookup without an answer within 30 seconds, is not retried:
-  the API may have counted it.
+  the API may have counted it. Each lookup sends one `Idempotency-Key`, the same on its retry, so
+  the API counts a retried lookup once.
 - `429 quota_exhausted` is not retried: its `Retry-After` runs to the next reset, often hours away.
   The message names the reset time.
-- An answer the connector cannot read (no JSON, no verdict, a field of an unexpected type) fails
-  the work before anything is written.
+- An answer the connector cannot read (no JSON, no verdict, a field of an unexpected type, a sample
+  hash that is not a hex digest, a `valid_until` that is not after `last_seen`) fails the work
+  before anything is written. The whole bundle is built before a label comes off or an indicator
+  changes, so the observable keeps its labels and indicator when the answer cannot be converted.
 - A redirect is not followed, so the API key never goes to another address: the work fails with
   `whatoblock API answered 301, a redirect, not followed`. Check `WHATOBLOCK_API_BASE_URL`. An
   answer over 1 MiB is not read and fails the work.

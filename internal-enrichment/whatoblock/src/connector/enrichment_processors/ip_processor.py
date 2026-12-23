@@ -121,8 +121,30 @@ class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
     def now() -> datetime:
         return datetime.now(UTC).replace(microsecond=0)
 
+    def process(self, message: EnrichmentMessage) -> list[Any]:
+        """Look up, convert, then update earlier results through the API.
+
+        The whole bundle is built before anything changes in OpenCTI: an answer
+        it cannot be built from fails the work, and the observable keeps its
+        labels and the connector's indicator.
+        """
+        data = self.collect(message)
+        objects = list(self.transform(data=data, message=message))
+        self.earlier_results.update_earlier(
+            message,
+            data.answer,
+            data.checked_at,
+            indicator_wanted(
+                data.answer,
+                data.checked_at,
+                self.settings.whatoblock.suspicious_indicators,
+            ),
+            data.earlier,
+        )
+        return objects
+
     def collect(self, message: EnrichmentMessage) -> Lookup:
-        """Look the address up.
+        """Look the address up and read its indicator in OpenCTI.
 
         Raises:
             UnsupportedEntityError: When the value is not a single address, such
@@ -144,10 +166,8 @@ class IPProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
         except WhatoblockError as err:
             raise DataRetrievalError(str(err)) from err
         now = self.now()
-        earlier = self.earlier_results.check(
+        earlier = self.earlier_results.read(
             message,
-            answer,
-            now,
             indicator_wanted(
                 answer, now, self.settings.whatoblock.suspicious_indicators
             ),

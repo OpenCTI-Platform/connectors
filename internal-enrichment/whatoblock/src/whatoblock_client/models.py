@@ -7,7 +7,14 @@ Field names are the API's.
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import AwareDatetime, BaseModel, BeforeValidator, Field
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    BeforeValidator,
+    Field,
+    ValidationInfo,
+    field_validator,
+)
 
 
 def _empty_list(value: Any) -> Any:
@@ -36,9 +43,17 @@ class Window(BaseModel):
 
 
 class C2Sample(BaseModel):
-    sha256: str | None = Field(description="SHA-256 of the sample.", default=None)
-    sha1: str | None = Field(description="SHA-1 of the sample.", default=None)
-    md5: str | None = Field(description="MD5 of the sample.", default=None)
+    sha256: str | None = Field(
+        description="SHA-256 of the sample.",
+        default=None,
+        pattern=r"^[0-9a-fA-F]{64}$",
+    )
+    sha1: str | None = Field(
+        description="SHA-1 of the sample.", default=None, pattern=r"^[0-9a-fA-F]{40}$"
+    )
+    md5: str | None = Field(
+        description="MD5 of the sample.", default=None, pattern=r"^[0-9a-fA-F]{32}$"
+    )
 
 
 class C2(BaseModel):
@@ -81,3 +96,19 @@ class IPAnswer(BaseModel):
     evidence_url: str | None = Field(
         description="Page with the evidence behind the verdict.", default=None
     )
+
+    @field_validator("valid_until")
+    @classmethod
+    def _after_last_seen(
+        cls, value: datetime | None, info: ValidationInfo
+    ) -> datetime | None:
+        """The indicator runs from `last_seen` to `valid_until`: an answer ends after it."""
+        last_seen = info.data.get("last_seen")
+        if value is None or last_seen is None:
+            return value
+        try:
+            if value > last_seen:
+                return value
+        except OverflowError:
+            pass
+        raise ValueError("valid_until is not after last_seen")

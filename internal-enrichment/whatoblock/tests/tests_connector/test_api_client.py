@@ -1,13 +1,14 @@
 """Tests of `WhatoblockClient`, against recorded answers of the API."""
 
 import json
+import re
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 
 import pytest
 import requests
-from conftest import FakeApi
+from conftest import FakeApi, recorded
 from urllib3.exceptions import (
     MaxRetryError,
     NewConnectionError,
@@ -239,7 +240,100 @@ def test_redirect_is_not_followed(make_client):
         "check WHATOBLOCK_API_BASE_URL"
     )
     assert err.value.status == 301
-    assert api.kwargs == [{"allow_redirects": False, "stream": True}]
+    assert [
+        {k: v for k, v in kwargs.items() if k != "headers"} for kwargs in api.kwargs
+    ] == [{"allow_redirects": False, "stream": True}]
+
+
+def idempotency_keys(api):
+    return [kwargs["headers"]["Idempotency-Key"] for kwargs in api.kwargs]
+
+
+@pytest.mark.parametrize(
+    "first",
+    ["error-503-unavailable.json", "error-429-rate_limited.json", "refused"],
+)
+def test_retry_sends_the_same_idempotency_key(make_client, first):
+    client, api = make_client(
+        refused_connection() if first == "refused" else first,
+        "known_service-192.0.2.53.json",
+    )
+    client.lookup("192.0.2.53")
+    keys = idempotency_keys(api)
+    assert len(keys) == 2
+    assert keys[0] == keys[1]
+    assert re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", keys[0])
+
+
+def test_each_lookup_has_its_own_idempotency_key(make_client):
+    client, api = make_client(
+        "known_service-192.0.2.53.json", "known_service-192.0.2.53.json"
+    )
+    client.lookup("192.0.2.53")
+    client.lookup("192.0.2.53")
+    keys = idempotency_keys(api)
+    assert len(keys) == 2
+    assert keys[0] != keys[1]
+    assert "Idempotency-Key" not in client.session_headers
+
+
+@pytest.mark.parametrize("status", [200, 429, 503])
+def test_deeply_nested_json_is_a_client_error(make_client, sleeps, status):
+    nested = "[" * 100000 + "]" * 100000
+    client, api = make_client({"status": status, "headers": {}, "body": nested})
+    with pytest.raises(WhatoblockError) as err:
+        client.lookup("192.0.2.53")
+    expected = "200 without JSON" if status == 200 else f"{status}: no JSON body"
+    assert expected in str(err.value)
+    assert len(api.paths) == 1
+
+
+def malicious_with(change):
+    record = recorded("malicious-203.0.113.96.json")
+    change(record["body"])
+    return record
+
+
+@pytest.mark.parametrize(
+    ("change", "named"),
+    [
+        (lambda b: b["c2"]["samples"][0].update(sha256=["x"]), "c2.samples.0.sha256"),
+        (
+            lambda b: b["c2"]["samples"][0].update(sha256="not-a-hash"),
+            "c2.samples.0.sha256",
+        ),
+        (lambda b: b["c2"]["samples"][0].update(sha1="z" * 40), "c2.samples.0.sha1"),
+        (lambda b: b["c2"]["samples"][0].update(md5="a" * 31), "c2.samples.0.md5"),
+        (
+            lambda b: b.update(
+                last_seen="2099-01-01T00:00:00Z", valid_until="2098-01-01T00:00:00Z"
+            ),
+            "valid_until",
+        ),
+        (
+            lambda b: b.update(
+                last_seen="2027-01-01T00:00:00Z", valid_until="2027-01-01T00:00:00Z"
+            ),
+            "valid_until",
+        ),
+    ],
+)
+def test_answer_the_bundle_cannot_be_built_from_is_a_failure(
+    make_client, change, named
+):
+    client, _ = make_client(malicious_with(change))
+    with pytest.raises(WhatoblockError) as err:
+        client.lookup("203.0.113.96")
+    assert str(err.value) == (
+        f"whatoblock API answered 200 with unexpected values in: {named}"
+    )
+
+
+def test_sample_without_sha1_and_md5_is_read(make_client):
+    client, _ = make_client(
+        malicious_with(lambda b: b["c2"]["samples"][0].update(sha1=None, md5=None))
+    )
+    assert client.lookup("203.0.113.96").c2.samples[0].sha1 is None
 
 
 def test_body_over_the_limit_is_not_read(make_client):
