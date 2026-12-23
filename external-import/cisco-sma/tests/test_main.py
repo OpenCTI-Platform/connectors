@@ -1,4 +1,5 @@
 from datetime import timedelta
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -96,3 +97,23 @@ def test_connector_is_instantiated(mock_opencti_connector_helper, monkeypatch):
     assert connector.cisco_sma_banking_dns is True
     assert connector.cisco_sma_scheduled_tasks is False
     assert connector.config.connector.duration_period == timedelta(hours=24)
+
+
+def test_run_sleeps_for_the_fractional_duration_period(
+    mock_opencti_connector_helper, monkeypatch
+):
+    monkeypatch.setattr("cisco_sma.ConnectorSettings", StubConnectorSettings)
+    connector = Cisco_SMA()
+    connector.helper.get_run_and_terminate = MagicMock(return_value=False)
+    connector.set_marking = MagicMock()
+    connector.process_data = MagicMock()
+    connector.config = SimpleNamespace(
+        connector=SimpleNamespace(duration_period=timedelta(seconds=0.5))
+    )
+    sleep = MagicMock(side_effect=StopIteration)
+    monkeypatch.setattr("cisco_sma.time.sleep", sleep)
+
+    with pytest.raises(StopIteration):
+        connector.run()
+
+    sleep.assert_called_once_with(0.5)

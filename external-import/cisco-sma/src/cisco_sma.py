@@ -273,7 +273,7 @@ class Cisco_SMA:
         else:
             while True:
                 self.process_data()
-                time.sleep(int(self.config.connector.duration_period.total_seconds()))
+                time.sleep(self.config.connector.duration_period.total_seconds())
 
 
 if __name__ == "__main__":
