@@ -1,5 +1,4 @@
-import importlib.util
-from pathlib import Path
+import importlib
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -7,11 +6,7 @@ import pytest
 from pycti import OpenCTIConnectorHelper
 from settings import ConnectorSettings
 
-# The entry module is named `google-drive.py`, which a plain import cannot load.
-_MODULE_PATH = Path(__file__).parent.parent / "src" / "google-drive.py"
-_spec = importlib.util.spec_from_file_location("google_drive", _MODULE_PATH)
-google_drive = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(google_drive)
+google_drive = importlib.import_module("google-drive")
 
 
 @pytest.fixture
@@ -92,6 +87,33 @@ def test_connector_is_instantiated(mock_opencti_connector_helper, monkeypatch):
     connector.helper.api.identity.create.assert_called_once_with(
         type="Organization", name="Test Author"
     )
+
+
+def test_build_credentials_without_optional_fields(
+    mock_opencti_connector_helper, monkeypatch
+):
+    class NoOptionalSettings(StubConnectorSettings):
+        @classmethod
+        def _load_config_dict(cls, _, handler) -> dict[str, Any]:
+            return handler(
+                {
+                    "opencti": {"url": "http://localhost:8080", "token": "test-token"},
+                    "google_drive": {
+                        "private_key": "test-private-key",
+                        "client_email": "test@test-project.iam.gserviceaccount.com",
+                        "folder_name": "Reports",
+                        "report_author": "Test Author",
+                    },
+                }
+            )
+
+    monkeypatch.setattr(google_drive, "ConnectorSettings", NoOptionalSettings)
+
+    credentials = google_drive.GoogleDrive().build_credentials()
+
+    assert credentials["private_key_id"] is None
+    assert credentials["project_id"] is None
+    assert credentials["private_key"] == "test-private-key"
 
 
 def test_build_credentials_unwraps_secrets(mock_opencti_connector_helper, monkeypatch):

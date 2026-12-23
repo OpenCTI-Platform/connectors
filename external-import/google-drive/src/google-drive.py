@@ -53,7 +53,11 @@ class GoogleDrive:
         return {
             "type": "service_account",
             "project_id": self.config.google_drive.project_id,
-            "private_key_id": self.config.google_drive.private_key_id.get_secret_value(),
+            "private_key_id": (
+                self.config.google_drive.private_key_id.get_secret_value()
+                if self.config.google_drive.private_key_id
+                else None
+            ),
             "private_key": self.config.google_drive.private_key.get_secret_value(),
             "client_email": self.config.google_drive.client_email,
             "client_id": self.config.google_drive.client_id,

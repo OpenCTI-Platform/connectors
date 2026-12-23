@@ -1,3 +1,4 @@
+import copy
 from typing import Any
 from uuid import UUID
 
@@ -9,12 +10,8 @@ from connectors_sdk import (
 from settings import ConnectorSettings
 
 REQUIRED_GOOGLE_DRIVE_SETTINGS = {
-    "project_id": "test-project",
-    "private_key_id": "test-private-key-id",
     "private_key": "test-private-key",
     "client_email": "test@test-project.iam.gserviceaccount.com",
-    "client_id": "123456789",
-    "client_x509_cert_url": "https://www.googleapis.com/robot/v1/metadata/x509/test",
     "folder_name": "Reports",
     "report_author": "Test Author",
 }
@@ -29,7 +26,7 @@ def _settings_from(settings_dict: dict[str, Any]) -> ConnectorSettings:
     class FakeConnectorSettings(ConnectorSettings):
         @classmethod
         def _load_config_dict(cls, _, handler) -> dict[str, Any]:
-            return handler(settings_dict)
+            return handler(copy.deepcopy(settings_dict))
 
     return FakeConnectorSettings()
 
@@ -49,6 +46,10 @@ def _settings_from(settings_dict: dict[str, Any]) -> ConnectorSettings:
                 },
                 "google_drive": {
                     **REQUIRED_GOOGLE_DRIVE_SETTINGS,
+                    "project_id": "test-project",
+                    "private_key_id": "test-private-key-id",
+                    "client_id": "123456789",
+                    "client_x509_cert_url": "https://example.com/x509",
                     "types": "application/pdf",
                     "report_type": "internal-report",
                     "report_marking": "TLP:GREEN",
@@ -80,7 +81,11 @@ def test_settings_should_apply_defaults():
     ]
     assert settings.google_drive.report_type == "threat-report"
     assert settings.google_drive.report_marking == "TLP:AMBER"
-    assert settings.google_drive.report_labels == ["google-drive", "import"]
+    assert settings.google_drive.report_labels == []
+    assert settings.google_drive.project_id is None
+    assert settings.google_drive.private_key_id is None
+    assert settings.google_drive.client_id is None
+    assert settings.google_drive.client_x509_cert_url is None
 
 
 def test_settings_should_split_and_strip_lists():
@@ -124,6 +129,16 @@ def test_settings_should_default_connector_id():
             },
             id="invalid_connector_id",
         ),
+        *[
+            pytest.param(
+                {
+                    **MINIMAL_VALID_SETTINGS_DICT,
+                    "google_drive": {**REQUIRED_GOOGLE_DRIVE_SETTINGS, empty: ""},
+                },
+                id=f"empty_{empty}",
+            )
+            for empty in ("folder_name", "report_author")
+        ],
         *[
             pytest.param(
                 {
