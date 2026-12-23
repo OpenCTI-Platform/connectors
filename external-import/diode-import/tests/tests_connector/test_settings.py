@@ -124,6 +124,28 @@ def test_settings_should_parse_lists_and_secrets():
             },
             id="retention_not_an_int",
         ),
+        pytest.param(
+            {
+                **MINIMAL_VALID_SETTINGS_DICT,
+                "diode_import": {"get_from_directory_retention": -1},
+            },
+            id="directory_retention_negative",
+        ),
+        pytest.param(
+            {
+                **MINIMAL_VALID_SETTINGS_DICT,
+                "diode_import": {"get_from_s3_retention": -1},
+            },
+            id="s3_retention_negative",
+        ),
+        pytest.param(
+            {**MINIMAL_VALID_SETTINGS_DICT, "diode_import": {"s3_port": 0}},
+            id="s3_port_too_low",
+        ),
+        pytest.param(
+            {**MINIMAL_VALID_SETTINGS_DICT, "diode_import": {"s3_port": 65536}},
+            id="s3_port_too_high",
+        ),
     ],
 )
 def test_settings_should_raise_when_invalid_input(settings_dict):

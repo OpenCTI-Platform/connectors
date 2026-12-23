@@ -14,15 +14,15 @@ class DiodeImportConnectorConfig(BaseExternalImportConnectorConfig):
     """Defaults of the `connector` section for the Diode Import connector."""
 
     id: str = Field(
-        description="A UUID v4 to identify the connector in OpenCTI.",
+        description="A UUID v4 that uniquely identifies this connector instance in OpenCTI. Must be unique across all connectors.",
         default="0f111f08-9337-4424-a978-5d72b1db6ccc",
     )
     name: str = Field(
-        description="The name of the connector.",
+        description="Name of the connector, as displayed in the OpenCTI connectors list.",
         default="Diode Import",
     )
     scope: ListFromString = Field(
-        description="The scope of the connector.",
+        description="Comma-separated list of scopes under which the connector is registered in OpenCTI.",
         default=["diode-import"],
     )
     duration_period: SkipJsonSchema[None] = Field(
@@ -30,7 +30,7 @@ class DiodeImportConnectorConfig(BaseExternalImportConnectorConfig):
         default=None,
     )
     run_and_terminate: bool = Field(
-        description="Run once and exit if `true`.",
+        description="If `true`, the connector runs a single import pass and then exits. If `false`, it keeps polling the configured sources.",
         default=False,
     )
 
@@ -39,65 +39,70 @@ class DiodeImportConfig(BaseConfigModel):
     """Settings specific to the Diode Import connector."""
 
     get_from_directory: bool = Field(
-        description="Enable directory consumption mode.",
+        description="Enable consumption of bundle files from a local directory. When `true`, `get_from_directory_path` must be set.",
         default=True,
     )
     get_from_directory_path: str | None = Field(
-        description="Path to the directory containing the exported bundles. Required when directory consumption is enabled.",
+        description="Absolute path of the directory containing the exported bundle files (JSON). Required when `get_from_directory` is `true`.",
         default=None,
     )
     get_from_directory_retention: int = Field(
-        description="Days to retain files before deletion (0 = disable).",
+        ge=0,
+        description="Number of days to keep files in the directory before they are deleted by the cleanup. `0` disables the retention cleanup.",
         default=7,
     )
     get_from_s3: bool = Field(
-        description="Enable S3 consumption mode.",
+        description="Enable consumption of bundle objects from an S3 bucket. The bucket and credentials default to the OpenCTI S3 configuration unless overridden.",
         default=False,
     )
     get_from_s3_bucket: str | None = Field(
-        description="S3 bucket name. If empty, uses the OpenCTI bucket.",
+        description="Name of the S3 bucket to read bundles from. If not set, the bucket of the OpenCTI S3 configuration is used.",
         default=None,
     )
     get_from_s3_folder: str = Field(
-        description="Folder/prefix in the bucket. Use '/' or '.' for the root.",
+        description="Folder (key prefix) of the bucket containing the bundles. Use `/` or `.` to read from the bucket root.",
         default="connectors",
     )
     get_from_s3_retention: int = Field(
-        description="Days to retain objects before deletion (0 = disable).",
+        ge=0,
+        description="Number of days to keep objects in the S3 folder before they are deleted by the cleanup. `0` disables the retention cleanup.",
         default=7,
     )
     s3_endpoint: str | None = Field(
-        description="S3 endpoint. If empty, uses the OpenCTI S3 configuration.",
+        description="Hostname of the S3 endpoint, without scheme or port. If not set, the endpoint of the OpenCTI S3 configuration is used.",
         default=None,
     )
     s3_port: int | None = Field(
-        description="S3 port. If empty, uses the OpenCTI S3 configuration.",
+        ge=1,
+        le=65535,
+        description="TCP port of the S3 endpoint (1-65535). If not set, the port of the OpenCTI S3 configuration is used.",
         default=None,
     )
     s3_access_key: SecretStr | None = Field(
-        description="S3 access key. If empty, uses the OpenCTI S3 configuration.",
+        description="Access key used to authenticate against S3. If not set, the access key of the OpenCTI S3 configuration is used.",
         default=None,
     )
     s3_secret_key: SecretStr | None = Field(
-        description="S3 secret key. If empty, uses the OpenCTI S3 configuration.",
+        description="Secret key used to authenticate against S3. If not set, the secret key of the OpenCTI S3 configuration is used.",
         default=None,
     )
     s3_use_ssl: bool | None = Field(
-        description="Use SSL for the S3 connection. If not set, uses the OpenCTI S3 setting.",
+        description="Use HTTPS for the S3 connection if `true`, HTTP if `false`. If not set, the SSL setting of the OpenCTI S3 configuration is used.",
         default=None,
     )
     s3_bucket_region: str | None = Field(
-        description="S3 bucket region. If empty, uses the OpenCTI S3 configuration.",
+        description="AWS region of the S3 bucket (for example `us-east-1`). If not set, the region of the OpenCTI S3 configuration is used.",
         default=None,
     )
     delete_after_import: bool = Field(
-        description="Delete files/objects immediately after successful processing.",
+        description="Delete each file or S3 object right after it has been imported successfully. If `false`, processed items are kept until the retention cleanup removes them.",
         default=True,
     )
     applicant_mappings: ListFromString = Field(
         description=(
-            "Mapping of source applicant IDs to target applicant IDs, "
-            "as `source_id:target_id` pairs separated by commas."
+            "Comma-separated `source_id:target_id` pairs mapping the applicant ID "
+            "found in the bundles to the OpenCTI user ID used as applicant for the "
+            "import. Malformed entries are ignored with a warning."
         ),
         default=[],
     )
