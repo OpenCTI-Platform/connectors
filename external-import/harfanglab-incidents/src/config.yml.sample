@@ -26,5 +26,5 @@ harfanglab_incidents:
   alert_statuses: 'new,investigating' # Filters available : new, investigating, false_positive, closed
   alert_types: 'yara,sigma,ioc' # Filters available : yara, sigma, ioc
   #default_marking: 'TLP:CLEAR' # Markings available : TLP:CLEAR - TLP:GREEN - TLP:AMBER - TLP:RED (default TLP:CLEAR)
-  #default_score: 50 # Optional, no default. Former confidence_level deprecated in OpenCTI version >= 6.0
+  #default_score: 50 # Optional, no default (0 to 100). Former confidence_level deprecated in OpenCTI version >= 6.0
   #import_start_date: '1970-01-01' # Import start date in 'YYYY-MM-DD' format

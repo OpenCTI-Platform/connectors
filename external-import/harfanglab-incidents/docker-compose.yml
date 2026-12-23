@@ -11,7 +11,7 @@ services:
       # - CONNECTOR_NAME=Harfanglab Incidents Connector # Default 'Harfanglab Incidents Connector'
       # - CONNECTOR_SCOPE=harfanglab # Default harfanglab
       # - CONNECTOR_LOG_LEVEL=error # Default error
-      - CONNECTOR_DURATION_PERIOD=ChangeMe # ISO8601 format in String, start with 'P...' for Period
+      - CONNECTOR_DURATION_PERIOD=PT5M # ISO8601 format in String, start with 'P...' for Period
 
       # Connector's definition parameters OPTIONAL
       # - CONNECTOR_QUEUE_THRESHOLD=500 # Default 500Mo, Float accepted
@@ -26,9 +26,9 @@ services:
       # - HARFANGLAB_INCIDENTS_SSL_VERIFY=true # Default true
       - HARFANGLAB_INCIDENTS_TOKEN=ChangeMe
       # - HARFANGLAB_INCIDENTS_IMPORT_THREATS=false # Default false. If true then threats will be imported too (as Case Incidents), otherwise only alerts will be imported (as Incidents)
-      - HARFANGLAB_INCIDENTS_ALERT_STATUSES=ChangeMe # Filters available : new, investigating, false_positive, closed
-      - HARFANGLAB_INCIDENTS_ALERT_TYPES=ChangeMe # Filters available : yara, sigma, ioc
+      - HARFANGLAB_INCIDENTS_ALERT_STATUSES=new,investigating # Filters available : new, investigating, false_positive, closed
+      - HARFANGLAB_INCIDENTS_ALERT_TYPES=yara,sigma,ioc # Filters available : yara, sigma, ioc
       # - HARFANGLAB_INCIDENTS_DEFAULT_MARKING=TLP:CLEAR # Markings available : TLP:CLEAR - TLP:GREEN - TLP:AMBER - TLP:RED (default: TLP:CLEAR)
-      # - HARFANGLAB_INCIDENTS_DEFAULT_SCORE=50 # Optional, no default. Former confidence_level deprecated in OpenCTI version >= 6.0
+      # - HARFANGLAB_INCIDENTS_DEFAULT_SCORE=50 # Optional, no default (0 to 100). Former confidence_level deprecated in OpenCTI version >= 6.0
       # - HARFANGLAB_INCIDENTS_IMPORT_START_DATE=1970-01-01 # Default 1970-01-01
     restart: always
