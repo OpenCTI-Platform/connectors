@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import time
+import traceback
 
 import boto3
 from botocore.config import Config as BotoConfig
@@ -495,7 +496,7 @@ if __name__ == "__main__":
     try:
         connector = DiodeImport()
         connector.run()
-    except Exception as e:
-        print(e)
+    except Exception:
+        traceback.print_exc()
         time.sleep(10)
         sys.exit(1)
