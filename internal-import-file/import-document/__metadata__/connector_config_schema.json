@@ -85,6 +85,12 @@
         "analysis"
       ],
       "type": "string"
+    },
+    "IMPORT_DOCUMENT_ENTITY_CACHE_TTL": {
+      "default": "PT1H",
+      "description": "How long the connector keeps the entities it looks for in documents (names and aliases of campaigns, identities, countries, malware...) before listing them all again, as an ISO 8601 duration. Between two full loads, only the entities updated since are fetched for each file. `PT0S` lists them all for every file.",
+      "format": "duration",
+      "type": "string"
     }
   },
   "required": [
