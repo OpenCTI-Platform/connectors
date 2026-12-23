@@ -21,12 +21,16 @@ class XSoarStreamConnectorConfig(BaseStreamConnectorConfig):
         default="PAN Cortex XSOAR Intel",
     )
     scope: ListFromString = Field(
-        description="The scope of the connector (reserved).",
+        description=(
+            "The scope of the connector. Not used by this stream connector, "
+            "kept for compatibility."
+        ),
         default=["xsoar"],
     )
     consumer_count: int = Field(
         description="Number of consumer threads used to push data to PAN Cortex XSOAR.",
         default=10,
+        ge=1,
     )
 
 
@@ -54,6 +58,8 @@ class MetricsConfig(BaseConfigModel):
     port: int = Field(
         description="Port on which the metrics are exposed.",
         default=9113,
+        ge=1,
+        le=65535,
     )
     addr: str = Field(
         description="IP address on which the metrics are exposed.",
