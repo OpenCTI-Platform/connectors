@@ -1,3 +1,10 @@
+# Browser-side dependencies (package.json): only their built files reach the
+# image, not Node.
+FROM node:24-bookworm-slim AS browser-deps
+WORKDIR /build
+COPY src/package.json src/package-lock.json ./
+RUN npm ci --ignore-scripts --omit=dev
+
 FROM python:3.12-bookworm
 
 # Set environment variable
@@ -27,6 +34,11 @@ RUN apt-get clean && rm -rf /var/lib/apt/lists/* && \
     rm -rf /root/.cache && \
     find . -type d -name __pycache__ -exec rm -rf {} + && \
     find . -type f -name '*.pyc' -delete
+
+# autoconsent, where `npm ci` in src puts it
+COPY --from=browser-deps \
+    /build/node_modules/@duckduckgo/autoconsent/dist/autoconsent.standalone.js \
+    /opt/opencti-connector-import-external-reference/node_modules/@duckduckgo/autoconsent/dist/autoconsent.standalone.js
 
 # Copy entrypoint
 COPY --chmod=0755 entrypoint.sh /entrypoint.sh

@@ -1,5 +1,4 @@
 import asyncio
-import os
 from unittest.mock import MagicMock
 
 from connector_fixtures import main_module
@@ -46,13 +45,8 @@ def _requested_paths(local_server):
     return [path for _, path in local_server.requests]
 
 
-def test_autoconsent_script_is_shipped():
-    """The vendored autoconsent build MUST be where the worker loads it from."""
-    assert os.path.isfile(main_module.AUTOCONSENT_SCRIPT)
-
-
 def test_page_without_consent_popup_is_not_clicked(
-    chromium, local_server, fake_internet, connector
+    chromium, autoconsent, local_server, fake_internet, connector
 ):
     """
     Test #6327:
@@ -78,7 +72,7 @@ def test_page_without_consent_popup_is_not_clicked(
 
 
 def test_onetrust_banner_is_answered_with_reject_all(
-    chromium, local_server, fake_internet, connector
+    chromium, autoconsent, local_server, fake_internet, connector
 ):
     """
     Test that autoconsent runs in the worker's pages:
@@ -107,3 +101,32 @@ def test_onetrust_banner_is_answered_with_reject_all(
     assert "/accepted" not in _requested_paths(local_server)
     assert "Article text" in html
     assert "onetrust-banner-sdk" not in html
+
+
+def test_missing_autoconsent_is_logged_and_pages_still_load(
+    chromium, local_server, fake_internet, connector, monkeypatch
+):
+    """
+    Test that a connector run without `npm ci`:
+        - MUST log a WARNING naming the missing script
+        - MUST still import the page, its consent popup left as is
+    """
+    missing = "/nonexistent/autoconsent.standalone.js"
+    monkeypatch.setattr(main_module, "AUTOCONSENT_SCRIPT", missing)
+    _serve(
+        local_server,
+        "/article",
+        '<title>article</title><div id="onetrust-banner-sdk">We use cookies.</div>'
+        "<p>Article text</p>",
+    )
+
+    html = _fetch_through_worker(connector, "http://allowed.test/article")
+
+    assert "Article text" in html
+    assert "onetrust-banner-sdk" in html
+    warnings = connector.helper.connector_logger.warning.call_args_list
+    assert any(
+        call.kwargs.get("meta") == {"path": missing}
+        and call.args[0].startswith("autoconsent is not installed")
+        for call in warnings
+    )

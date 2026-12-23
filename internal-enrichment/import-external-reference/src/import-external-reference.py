@@ -33,13 +33,16 @@ _URL_RE = re.compile(r"^https?://", re.IGNORECASE)
 # 180 s fetch deadline, so the more specific fetch timeout errors come first.
 IMPORT_TIMEOUT = 300
 
-# DuckDuckGo autoconsent, vendored (see vendor/autoconsent/README.md): detects
-# cookie and consent popups and answers them with rules for each consent
-# platform, in place of matching buttons by their label.
+# DuckDuckGo autoconsent, an npm dependency (package.json): detects cookie and
+# consent popups and answers them with rules for each consent platform, in
+# place of matching buttons by their label. `npm ci` in `src` installs it, as
+# both Docker images do.
 AUTOCONSENT_SCRIPT = os.path.join(
     os.path.dirname(os.path.abspath(__file__)),
-    "vendor",
+    "node_modules",
+    "@duckduckgo",
     "autoconsent",
+    "dist",
     "autoconsent.standalone.js",
 )
 # How long to wait for autoconsent to finish with a popup it found.
@@ -145,6 +148,8 @@ class ImportExternalReferenceConnector:
         # Will be set in start()
         self.browser: BrowserContext = None  # type: ignore
         self.playwright = None
+        # Set by `_init_async`
+        self.autoconsent_installed = False
         self._fetch_proxy: LocalFetchProxy = None  # type: ignore
         self.task_queue: Queue = None  # type: ignore
         self.workers = []
@@ -260,7 +265,8 @@ class ImportExternalReferenceConnector:
                         window.chrome = { runtime: {}, loadTimes: () =>  { return null; }, csi: () => { return {}; } };
                         """)
                     # Answers cookie and consent popups (opt-out when it can).
-                    await ctx.add_init_script(path=AUTOCONSENT_SCRIPT)
+                    if self.autoconsent_installed:
+                        await ctx.add_init_script(path=AUTOCONSENT_SCRIPT)
                     page = await ctx.new_page()
 
                     status_code = None
@@ -788,6 +794,13 @@ class ImportExternalReferenceConnector:
         proxy_url = await self._fetch_proxy.start()
         pw = await async_playwright().start()
         self.playwright = pw
+        self.autoconsent_installed = os.path.isfile(AUTOCONSENT_SCRIPT)
+        if not self.autoconsent_installed:
+            self.helper.connector_logger.warning(
+                "autoconsent is not installed: consent popups stay in the pages. "
+                "Run `npm ci` in the connector's src folder",
+                meta={"path": AUTOCONSENT_SCRIPT},
+            )
         self.helper.connector_logger.info("▶ launching browser…")
         self.browser = await pw.chromium.launch(
             headless=True,

@@ -1,5 +1,6 @@
 import contextlib
 import json
+import os
 import subprocess
 import sys
 
@@ -43,6 +44,35 @@ def chromium():
             "Cannot install the Playwright Chromium headless shell, which the "
             "browser tests need: run `python -m playwright install chromium "
             "--only-shell` and check its output"
+        ) from err
+
+
+_SRC = os.path.join(os.path.dirname(__file__), "..", "src")
+
+
+@pytest.fixture(scope="session")
+def autoconsent():
+    """Make sure autoconsent is installed in `src/node_modules`, with `npm ci`
+    from the lockfile when it is missing.
+
+    Fails, never skips, when it cannot be installed.
+    """
+    script = os.path.join(
+        _SRC,
+        "node_modules",
+        "@duckduckgo",
+        "autoconsent",
+        "dist",
+        "autoconsent.standalone.js",
+    )
+    if os.path.isfile(script):
+        return
+    try:
+        subprocess.run(["npm", "ci", "--ignore-scripts"], cwd=_SRC, check=True)
+    except (subprocess.CalledProcessError, OSError) as err:
+        raise RuntimeError(
+            "Cannot install autoconsent, which the browser tests need: run "
+            "`npm ci` in the connector's src folder and check its output"
         ) from err
 
 
