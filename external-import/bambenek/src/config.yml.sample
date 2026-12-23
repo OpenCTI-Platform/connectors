@@ -4,10 +4,10 @@ opencti:
 
 connector:
   id: 'ChangeMe'
-  name: 'Bambenek CTI'
-  scope: 'ipv4-addr,ipv6-addr,domain,url,indicator'
-  log_level: 'info'
-  duration_period: 'PT1H' # Interval given for scheduler process in ISO-8601 format
+  # name: 'Bambenek'
+  # scope: 'ipv4-addr,ipv6-addr,domain,indicator'
+  # log_level: 'error'
+  # duration_period: 'PT1H' # Interval given for scheduler process in ISO-8601 format
   #============================================#
   # Optional connector's definition parameters #
   #============================================#
@@ -21,6 +21,6 @@ connector:
 bambenek:
   username: 'ChangeMe'
   password: 'ChangeMe'
-  collections: 'c2_dga,c2_dga_high_conf,c2_domain,c2_domain_highconf,c2_ip,c2_ip_highconf'
+  # collections: 'c2_dga,c2_dga_high_conf,c2_domain,c2_domain_highconf,c2_ip,c2_ip_highconf'
   # possible collections values are: c2_dga, c2_dga_high_conf, c2_domain, c2_domain_highconf,
   # c2_ip, c2_ip_highconf, c2_masterlist, sinkhole
