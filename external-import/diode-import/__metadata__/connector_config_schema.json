@@ -18,14 +18,14 @@
     },
     "CONNECTOR_NAME": {
       "default": "Diode Import",
-      "description": "The name of the connector.",
+      "description": "Name of the connector, as displayed in the OpenCTI connectors list.",
       "type": "string"
     },
     "CONNECTOR_SCOPE": {
       "default": [
         "diode-import"
       ],
-      "description": "The scope of the connector.",
+      "description": "Comma-separated list of scopes under which the connector is registered in OpenCTI.",
       "items": {
         "type": "string"
       },
@@ -50,86 +50,90 @@
     },
     "CONNECTOR_RUN_AND_TERMINATE": {
       "default": false,
-      "description": "Run once and exit if `true`.",
+      "description": "If `true`, the connector runs a single import pass and then exits. If `false`, it keeps polling the configured sources.",
       "type": "boolean"
     },
     "DIODE_IMPORT_GET_FROM_DIRECTORY": {
       "default": true,
-      "description": "Enable directory consumption mode.",
+      "description": "Enable consumption of bundle files from a local directory. When `true`, `get_from_directory_path` must be set.",
       "type": "boolean"
     },
     "DIODE_IMPORT_GET_FROM_DIRECTORY_PATH": {
       "default": null,
-      "description": "Path to the directory containing the exported bundles. Required when directory consumption is enabled.",
+      "description": "Absolute path of the directory containing the exported bundle files (JSON). Required when `get_from_directory` is `true`.",
       "type": "string"
     },
     "DIODE_IMPORT_GET_FROM_DIRECTORY_RETENTION": {
       "default": 7,
-      "description": "Days to retain files before deletion (0 = disable).",
+      "description": "Number of days to keep files in the directory before they are deleted by the cleanup. `0` disables the retention cleanup.",
+      "minimum": 0,
       "type": "integer"
     },
     "DIODE_IMPORT_GET_FROM_S3": {
       "default": false,
-      "description": "Enable S3 consumption mode.",
+      "description": "Enable consumption of bundle objects from an S3 bucket. The bucket and credentials default to the OpenCTI S3 configuration unless overridden.",
       "type": "boolean"
     },
     "DIODE_IMPORT_GET_FROM_S3_BUCKET": {
       "default": null,
-      "description": "S3 bucket name. If empty, uses the OpenCTI bucket.",
+      "description": "Name of the S3 bucket to read bundles from. If not set, the bucket of the OpenCTI S3 configuration is used.",
       "type": "string"
     },
     "DIODE_IMPORT_GET_FROM_S3_FOLDER": {
       "default": "connectors",
-      "description": "Folder/prefix in the bucket. Use '/' or '.' for the root.",
+      "description": "Folder (key prefix) of the bucket containing the bundles. Use `/` or `.` to read from the bucket root.",
       "type": "string"
     },
     "DIODE_IMPORT_GET_FROM_S3_RETENTION": {
       "default": 7,
-      "description": "Days to retain objects before deletion (0 = disable).",
+      "description": "Number of days to keep objects in the S3 folder before they are deleted by the cleanup. `0` disables the retention cleanup.",
+      "minimum": 0,
       "type": "integer"
     },
     "DIODE_IMPORT_S3_ENDPOINT": {
       "default": null,
-      "description": "S3 endpoint. If empty, uses the OpenCTI S3 configuration.",
+      "description": "Hostname of the S3 endpoint, without scheme or port. If not set, the endpoint of the OpenCTI S3 configuration is used.",
       "type": "string"
     },
     "DIODE_IMPORT_S3_PORT": {
       "default": null,
-      "description": "S3 port. If empty, uses the OpenCTI S3 configuration.",
+      "description": "TCP port of the S3 endpoint (1-65535). If not set, the port of the OpenCTI S3 configuration is used.",
+      "maximum": 65535,
+      "minimum": 1,
       "type": "integer"
     },
     "DIODE_IMPORT_S3_ACCESS_KEY": {
       "default": null,
-      "description": "S3 access key. If empty, uses the OpenCTI S3 configuration.",
+      "description": "Access key used to authenticate against S3. If not set, the access key of the OpenCTI S3 configuration is used.",
       "format": "password",
       "type": "string",
       "writeOnly": true
     },
     "DIODE_IMPORT_S3_SECRET_KEY": {
       "default": null,
-      "description": "S3 secret key. If empty, uses the OpenCTI S3 configuration.",
+      "description": "Secret key used to authenticate against S3. If not set, the secret key of the OpenCTI S3 configuration is used.",
       "format": "password",
       "type": "string",
       "writeOnly": true
     },
     "DIODE_IMPORT_S3_USE_SSL": {
       "default": null,
-      "description": "Use SSL for the S3 connection. If not set, uses the OpenCTI S3 setting.",
+      "description": "Use HTTPS for the S3 connection if `true`, HTTP if `false`. If not set, the SSL setting of the OpenCTI S3 configuration is used.",
       "type": "boolean"
     },
     "DIODE_IMPORT_S3_BUCKET_REGION": {
       "default": null,
-      "description": "S3 bucket region. If empty, uses the OpenCTI S3 configuration.",
+      "description": "AWS region of the S3 bucket (for example `us-east-1`). If not set, the region of the OpenCTI S3 configuration is used.",
       "type": "string"
     },
     "DIODE_IMPORT_DELETE_AFTER_IMPORT": {
       "default": true,
-      "description": "Delete files/objects immediately after successful processing.",
+      "description": "Delete each file or S3 object right after it has been imported successfully. If `false`, processed items are kept until the retention cleanup removes them.",
       "type": "boolean"
     },
     "DIODE_IMPORT_APPLICANT_MAPPINGS": {
       "default": [],
-      "description": "Mapping of source applicant IDs to target applicant IDs, as `source_id:target_id` pairs separated by commas.",
+      "description": "Comma-separated `source_id:target_id` pairs mapping the applicant ID found in the bundles to the OpenCTI user ID used as applicant for the import. Malformed entries are ignored with a warning.",
       "items": {
         "type": "string"
       },
