@@ -92,3 +92,41 @@ def test_connector_is_instantiated(mock_opencti_connector_helper, monkeypatch):
     assert connector.headers == {"SEC": "test-qradar-token"}
     assert connector.collection_sets["ipv4-addr"]["name"] == "Test - IPv4 Addresses"
     assert mock_get.call_args.kwargs["verify"] is False
+
+
+def test_main_does_not_print_secrets_on_invalid_config(monkeypatch, capsys):
+    class InvalidConnectorSettings(StubConnectorSettings):
+        @classmethod
+        def _load_config_dict(cls, _, handler) -> dict[str, Any]:
+            return handler(
+                {
+                    "opencti": {"token": "super-secret-token-value"},
+                    "connector": {"live_stream_id": "live"},
+                    "qradar": {
+                        "url": "https://qradar.test",
+                        "token": "super-secret-qradar-value",
+                    },
+                }
+            )
+
+    monkeypatch.setattr(qradar, "ConnectorSettings", InvalidConnectorSettings)
+    monkeypatch.setattr(qradar.time, "sleep", MagicMock())
+
+    with pytest.raises(SystemExit) as exc_info:
+        qradar.main()
+
+    output = capsys.readouterr()
+    assert exc_info.value.code == 1
+    assert "opencti.url: missing" in output.err
+    assert "super-secret" not in output.out + output.err
+
+
+def test_main_prints_traceback_on_other_startup_failure(monkeypatch, capsys):
+    monkeypatch.setattr(qradar, "QRadarConnector", MagicMock(side_effect=OSError("x")))
+    monkeypatch.setattr(qradar.time, "sleep", MagicMock())
+
+    with pytest.raises(SystemExit) as exc_info:
+        qradar.main()
+
+    assert exc_info.value.code == 1
+    assert "Traceback" in capsys.readouterr().err
