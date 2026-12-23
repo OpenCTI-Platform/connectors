@@ -83,6 +83,7 @@
       "type": "string"
     },
     "TANIUM_INTEL_URL_CONSOLE": {
+      "default": null,
       "description": "Tanium instance console URL.",
       "type": "string"
     },
@@ -133,7 +134,6 @@
     "OPENCTI_TOKEN",
     "CONNECTOR_LIVE_STREAM_ID",
     "TANIUM_INTEL_URL",
-    "TANIUM_INTEL_URL_CONSOLE",
     "TANIUM_INTEL_TOKEN"
   ],
   "additionalProperties": true
