@@ -1,0 +1,36 @@
+services:
+  connector-threatmon:
+    image: opencti/connector-threatmon:latest
+    environment:
+      # Generic parameters (connection with OpenCTI)
+      - OPENCTI_URL=http://localhost
+      - OPENCTI_TOKEN=ChangeMe
+      # Common parameters for connectors of type EXTERNAL_IMPORT
+      - CONNECTOR_ID=ChangeMe # a new UUIDv4
+      # - CONNECTOR_NAME=ThreatMon
+      # - CONNECTOR_LOG_LEVEL=error
+      # - CONNECTOR_DURATION_PERIOD=PT1H
+      # ThreatMon IOC feed (TAXII 2.1). Set the key to import indicators.
+      - THREATMON_IOC_API_KEY=ChangeMe
+      # - THREATMON_TAXII_URL=https://ioc.threatmonit.io/taxii/
+      # - THREATMON_COLLECTIONS= # empty = all collections; titles or IDs, comma-separated
+      # - THREATMON_IMPORT_FROM=P1D
+      # - THREATMON_LOOKBACK=PT3H
+      # - THREATMON_MAX_PAGES_PER_RUN=200
+      # - THREATMON_MIN_SCORE=0
+      # - THREATMON_CREATE_OBSERVABLES=true
+      # - THREATMON_CREATE_LOCATIONS=true
+      # - THREATMON_TLP_LEVEL= # empty = keep the TLP set by ThreatMon
+      # ThreatMon alarms (External API). Set the key to import alarms.
+      - THREATMON_EXTERNAL_API_KEY=ChangeMe
+      # - THREATMON_CUSTOMER_NAME= # MSSP accounts only
+      # - THREATMON_ALARMS_IMPORT_FROM=P7D
+      # - THREATMON_ALARMS_LOOKBACK=PT30M
+      # - THREATMON_ALARMS_MAX_PAGES_PER_RUN=100
+      # - THREATMON_ALARMS_MIN_SEVERITY=information
+      # - THREATMON_ALARMS_CATEGORIES=
+      # - THREATMON_ALARMS_STATUSES=
+      # - THREATMON_ALARMS_AS=incident # or 'case'
+      # - THREATMON_ALARMS_TLP_LEVEL=amber+strict
+      # - THREATMON_ALARMS_MAX_OBSERVABLES=50
+    restart: always

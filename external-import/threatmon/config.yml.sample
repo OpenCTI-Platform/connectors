@@ -1,0 +1,35 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  id: 'ChangeMe' # a new UUIDv4
+  name: 'ThreatMon' # optional
+  log_level: 'error' # optional
+  duration_period: 'PT1H' # optional, ISO 8601 duration between two runs
+
+threatmon:
+  # IOC feed (TAXII 2.1): set the IOC/Feed API Key to import indicators.
+  ioc_api_key: 'ChangeMe'
+  # taxii_url: 'https://ioc.threatmonit.io/taxii/'
+  # collections: '' # empty = all collections; titles or IDs, comma-separated
+  # import_from: 'P1D'
+  # lookback: 'PT3H'
+  # max_pages_per_run: 200
+  # min_score: 0
+  # create_observables: true
+  # create_locations: true
+  # tlp_level: '' # empty = keep the TLP set by ThreatMon
+
+  # Alarms (External API): set the External API Key to import alarms.
+  external_api_key: 'ChangeMe'
+  # customer_name: '' # MSSP accounts only
+  # alarms_import_from: 'P7D'
+  # alarms_lookback: 'PT30M'
+  # alarms_max_pages_per_run: 100
+  # alarms_min_severity: 'information'
+  # alarms_categories: ''
+  # alarms_statuses: ''
+  # alarms_as: 'incident' # or 'case'
+  # alarms_tlp_level: 'amber+strict'
+  # alarms_max_observables: 50
