@@ -19,6 +19,6 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | CONNECTOR_TYPE | `const` |  | `EXTERNAL_IMPORT` | `"EXTERNAL_IMPORT"` |  |
 | HARFANGLAB_INCIDENTS_SSL_VERIFY | `boolean` |  | boolean | `true` | Enable the SSL certificate check. |
 | HARFANGLAB_INCIDENTS_IMPORT_THREATS | `boolean` |  | boolean | `false` | If true, threats are imported too (as Case Incidents), otherwise only alerts are imported (as Incidents). |
-| HARFANGLAB_INCIDENTS_DEFAULT_MARKING | `string` |  | string | `"TLP:CLEAR"` | Marking applied to imported entities. Available: TLP:CLEAR, TLP:GREEN, TLP:AMBER, TLP:RED. |
-| HARFANGLAB_INCIDENTS_DEFAULT_SCORE | `integer` |  | integer | `null` | Default score (1 to 100) of the imported indicators and observables. |
+| HARFANGLAB_INCIDENTS_DEFAULT_MARKING | `string` |  | `TLP:CLEAR` `TLP:GREEN` `TLP:AMBER` `TLP:RED` | `"TLP:CLEAR"` | TLP marking applied to all imported entities. Accepted values: TLP:CLEAR, TLP:GREEN, TLP:AMBER, TLP:RED. |
+| HARFANGLAB_INCIDENTS_DEFAULT_SCORE | `integer` |  | `0 <= x <= 100` | `null` | Default score (0 to 100) of the imported indicators and observables. No score is set when left empty. |
 | HARFANGLAB_INCIDENTS_IMPORT_START_DATE | `string` |  | string | `"1970-01-01"` | Date to start the import from (YYYY-MM-DD), used when the connector state has no last imported datetime. |

@@ -83,12 +83,20 @@
     },
     "HARFANGLAB_INCIDENTS_DEFAULT_MARKING": {
       "default": "TLP:CLEAR",
-      "description": "Marking applied to imported entities. Available: TLP:CLEAR, TLP:GREEN, TLP:AMBER, TLP:RED.",
+      "description": "TLP marking applied to all imported entities. Accepted values: TLP:CLEAR, TLP:GREEN, TLP:AMBER, TLP:RED.",
+      "enum": [
+        "TLP:CLEAR",
+        "TLP:GREEN",
+        "TLP:AMBER",
+        "TLP:RED"
+      ],
       "type": "string"
     },
     "HARFANGLAB_INCIDENTS_DEFAULT_SCORE": {
       "default": null,
-      "description": "Default score (1 to 100) of the imported indicators and observables.",
+      "description": "Default score (0 to 100) of the imported indicators and observables. No score is set when left empty.",
+      "maximum": 100,
+      "minimum": 0,
       "type": "integer"
     },
     "HARFANGLAB_INCIDENTS_IMPORT_START_DATE": {

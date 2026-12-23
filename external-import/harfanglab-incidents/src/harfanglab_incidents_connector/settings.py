@@ -1,5 +1,7 @@
 """OpenCTI Harfanglab Incidents connector settings module."""
 
+from typing import Literal
+
 from connectors_sdk import (
     BaseConfigModel,
     BaseConnectorSettings,
@@ -52,16 +54,21 @@ class HarfanglabIncidentsConfig(BaseConfigModel):
             "Comma-separated alert types to import. Available: yara, sigma, ioc."
         ),
     )
-    default_marking: str = Field(
+    default_marking: Literal["TLP:CLEAR", "TLP:GREEN", "TLP:AMBER", "TLP:RED"] = Field(
         description=(
-            "Marking applied to imported entities. "
-            "Available: TLP:CLEAR, TLP:GREEN, TLP:AMBER, TLP:RED."
+            "TLP marking applied to all imported entities. "
+            "Accepted values: TLP:CLEAR, TLP:GREEN, TLP:AMBER, TLP:RED."
         ),
         default="TLP:CLEAR",
     )
     default_score: int | None = Field(
-        description="Default score (1 to 100) of the imported indicators and observables.",
+        description=(
+            "Default score (0 to 100) of the imported indicators and observables. "
+            "No score is set when left empty."
+        ),
         default=None,
+        ge=0,
+        le=100,
     )
     import_start_date: str = Field(
         description=(

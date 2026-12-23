@@ -1,3 +1,4 @@
+import copy
 from datetime import timedelta
 from typing import Any
 from uuid import UUID
@@ -22,7 +23,7 @@ def _settings(settings_dict: dict[str, Any]) -> ConnectorSettings:
     class FakeConnectorSettings(ConnectorSettings):
         @classmethod
         def _load_config_dict(cls, _, handler) -> dict[str, Any]:
-            return handler(settings_dict)
+            return handler(copy.deepcopy(settings_dict))
 
     return FakeConnectorSettings()
 
@@ -134,3 +135,19 @@ def test_settings_should_raise_when_invalid_input(settings_dict):
         _settings(settings_dict)
 
     assert "Error validating configuration" in str(err.value)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        pytest.param({"default_score": -1}, id="score_below_min"),
+        pytest.param({"default_score": 101}, id="score_above_max"),
+        pytest.param({"default_marking": "TLP:AMBER+STRICT"}, id="unknown_marking"),
+    ],
+)
+def test_settings_should_reject_out_of_range_values(overrides):
+    settings_dict = {k: dict(v) for k, v in MINIMAL_VALID_SETTINGS_DICT.items()}
+    settings_dict["harfanglab_incidents"].update(overrides)
+
+    with pytest.raises(ConfigValidationError, match="Error validating configuration"):
+        _settings(settings_dict)
