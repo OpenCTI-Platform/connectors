@@ -29,6 +29,23 @@ _TLP_MARKINGS = {
 _MAX_BUNDLE_OBJECTS = 10_000
 
 
+def _domain_pattern(domain: str) -> str:
+    """Build the STIX pattern that matches a domain name.
+
+    stix2 escapes the value, backslashes first and single quotes second.
+    Escaping the quotes alone leaves a backslash of the value in the string
+    literal, where it starts an escape sequence: the pattern is then invalid,
+    or it matches another value. CR and LF are replaced with a space so the
+    pattern stays on a single line.
+    """
+    value = domain.replace("\r", " ").replace("\n", " ")
+    comparison = stix2.EqualityComparisonExpression(
+        stix2.ObjectPath("domain-name", ["value"]),
+        stix2.StringConstant(value),
+    )
+    return f"[{comparison}]"
+
+
 class ThreatFeedProcessor(BaseDataProcessor):
     """Import one WhoisFreaks threat feed with offset-resumable pagination."""
 
@@ -280,7 +297,7 @@ class ThreatFeedProcessor(BaseDataProcessor):
     ) -> list[Any]:
         domain = record.domain.lower().rstrip(".")
 
-        pattern = "[domain-name:value = '" + domain.replace("'", "\\'") + "']"
+        pattern = _domain_pattern(domain)
 
         confidence = round(record.confidence_score * 100)
         first_seen = record.first_seen.isoformat()
