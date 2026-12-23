@@ -14,9 +14,6 @@ The Cisco SMA connector imports threat intelligence data from the Cisco Secure M
   - [Installation](#installation)
     - [Requirements](#requirements)
   - [Configuration variables](#configuration-variables)
-    - [OpenCTI environment variables](#opencti-environment-variables)
-    - [Base connector environment variables](#base-connector-environment-variables)
-    - [Connector extra parameters environment variables](#connector-extra-parameters-environment-variables)
   - [Deployment](#deployment)
     - [Docker Deployment](#docker-deployment)
     - [Manual Deployment](#manual-deployment)
@@ -42,56 +39,7 @@ This connector retrieves domain-based IOCs from various categories of malicious 
 
 ## Configuration variables
 
-There are a number of configuration options, which are set either in `docker-compose.yml` (for Docker) or in `config.yml` (for manual deployment).
-
-### OpenCTI environment variables
-
-| Parameter     | config.yml | Docker environment variable | Mandatory | Description                                          |
-|---------------|------------|-----------------------------|-----------|------------------------------------------------------|
-| OpenCTI URL   | url        | `OPENCTI_URL`               | Yes       | The URL of the OpenCTI platform.                     |
-| OpenCTI Token | token      | `OPENCTI_TOKEN`             | Yes       | The default admin token set in the OpenCTI platform. |
-
-### Base connector environment variables
-
-| Parameter        | config.yml | Docker environment variable | Default   | Mandatory | Description                                                              |
-|------------------|------------|-----------------------------|-----------|-----------|--------------------------------------------------------------------------|
-| Connector ID     | id         | `CONNECTOR_ID`              |           | Yes       | A unique `UUIDv4` identifier for this connector instance.                |
-| Connector Name   | name       | `CONNECTOR_NAME`            | CISCO_SMA | Yes       | Name of the connector.                                                   |
-| Connector Scope  | scope      | `CONNECTOR_SCOPE`           |           | Yes       | The scope or type of data the connector is importing.                    |
-| Log Level        | log_level  | `CONNECTOR_LOG_LEVEL`       | info      | No        | Determines the verbosity of logs: `debug`, `info`, `warn`, or `error`.   |
-
-### Connector extra parameters environment variables
-
-| Parameter               | config.yml               | Docker environment variable     | Default                                      | Mandatory | Description                                                                                                 |
-|-------------------------|--------------------------|---------------------------------|----------------------------------------------|-----------|-------------------------------------------------------------------------------------------------------------|
-| API Key                 | cisco_sma.api_key        | `CISCO_SMA_API_KEY`             |                                              | Yes       | Your Cisco SMA API key.                                                                                     |
-| URL                     | cisco_sma.url            | `CISCO_SMA_URL`                 | https://panacea.threatgrid.eu/api/v3/feeds/  | No        | Base URL for the Cisco SMA feeds.                                                                           |
-| Interval                | cisco_sma.interval       | `CISCO_SMA_INTERVAL`            | 24                                           | No        | Run interval in hours. Recommended: `24` (see note below).                                                  |
-| IOC Score               | cisco_sma.ioc_score      | `CISCO_SMA_IOC_SCORE`           | 50                                           | No        | Score to assign to imported IOCs.                                                                           |
-| TLP Marking             | cisco_sma.marking_definition | `CISCO_SMA_MARKING`         | TLP:AMBER+STRICT                             | No        | TLP marking for created entities (`TLP:WHITE`, `TLP:GREEN`, `TLP:AMBER`, `TLP:AMBER+STRICT`, `TLP:RED`).    |
-
-#### Feed Category Filters
-
-Enable or disable specific feed categories:
-
-| Parameter             | Docker environment variable       | Default | Description                                                                        |
-|-----------------------|-----------------------------------|---------|------------------------------------------------------------------------------------|
-| Autorun Registry      | `CISCO_SMA_AUTORUN_REGISTRY`      | false   | Registry entry data from persistence-related queries.                              |
-| Banking DNS           | `CISCO_SMA_BANKING_DNS`           | false   | Banking Trojan network communications.                                             |
-| DGA DNS               | `CISCO_SMA_DGA_DNS`               | false   | DGA domains with pseudo-randomly generated names.                                  |
-| DLL Hijacking DNS     | `CISCO_SMA_DLL_HIJACKING_DNS`     | false   | Domains from samples using DLL sideloading/hijacking.                              |
-| Doc Net Com DNS       | `CISCO_SMA_DOC_NET_COM_DNS`       | false   | Document (PDF, Office) network communications.                                     |
-| Downloaded PE DNS     | `CISCO_SMA_DOWNLOADED_PE_DNS`     | false   | Samples downloading executables network communications.                            |
-| Dynamic DNS           | `CISCO_SMA_DYNAMIC_DNS`           | false   | Samples leveraging dynamic DNS providers.                                          |
-| IRC DNS               | `CISCO_SMA_IRC_DNS`               | false   | Internet Relay Chat (IRC) network communications.                                  |
-| Modified Hosts DNS    | `CISCO_SMA_MODIFIED_HOSTS_DNS`    | false   | Modified Windows hosts file network communications.                                |
-| Parked DNS            | `CISCO_SMA_PARKED_DNS`            | false   | Parked domains resolving to RFC1918/localhost/broadcast addresses.                 |
-| Public IP Check DNS   | `CISCO_SMA_PUBLIC_IP_CHECK_DNS`   | false   | Public IP address check network communications.                                    |
-| Ransomware DNS        | `CISCO_SMA_RANSOMWARE_DNS`        | true    | Samples communicating with ransomware servers.                                     |
-| RAT DNS               | `CISCO_SMA_RAT_DNS`               | true    | Remote Access Trojan (RAT) network communications.                                 |
-| Scheduled Tasks       | `CISCO_SMA_SCHEDULED_TASKS`       | false   | Scheduled task data observed during sample execution.                              |
-| Sinkholed IP DNS      | `CISCO_SMA_SINKHOLED_IP_DNS`      | false   | DNS entries for samples communicating with known sinkholes.                        |
-| Stolen Cert DNS       | `CISCO_SMA_STOLEN_CERT_DNS`       | false   | DNS entries from samples signed with stolen certificates.                          |
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
 ## Deployment
 
@@ -117,7 +65,7 @@ Configure the connector in `docker-compose.yml`:
       - CONNECTOR_LOG_LEVEL=info
       - CISCO_SMA_API_KEY=ChangeMe
       - CISCO_SMA_URL=https://panacea.threatgrid.eu/api/v3/feeds/
-      - CISCO_SMA_INTERVAL=24
+      - CONNECTOR_DURATION_PERIOD=PT24H
       - CISCO_SMA_IOC_SCORE=50
       - CISCO_SMA_MARKING=TLP:AMBER+STRICT
       # Enable desired feed categories:
@@ -152,7 +100,7 @@ python3 cisco_sma.py
 
 ## Usage
 
-The connector runs automatically at the interval defined by `CISCO_SMA_INTERVAL`. To force an immediate run:
+The connector runs automatically at the interval defined by `CONNECTOR_DURATION_PERIOD`. To force an immediate run:
 
 **Data Management → Ingestion → Connectors**
 
@@ -249,7 +197,7 @@ Log output includes:
 ## Additional information
 
 - **Daily Feeds Only**: Cisco SMA provides feeds for the previous day only. No historical data is available.
-- **Recommended Interval**: Set `CISCO_SMA_INTERVAL` to `24` hours. Shorter intervals will reimport the same data; longer intervals may miss days.
+- **Recommended Interval**: Set `CONNECTOR_DURATION_PERIOD` to `PT24H`. Shorter intervals will reimport the same data; longer intervals may miss days.
 - **Domain Focus**: Currently, only domain indicators are imported. IPs and hashes are available in the feeds but not yet implemented.
 - **TLP Default**: Data is marked as TLP:AMBER+STRICT by default due to commercial nature of the feed.
 
