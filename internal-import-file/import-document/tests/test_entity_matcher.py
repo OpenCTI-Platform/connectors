@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+from reportimporter import entity_matcher
 from reportimporter.constants import (
     ENTITY_CLASS,
     RESULT_FORMAT_CATEGORY,
@@ -123,6 +124,16 @@ def test_case_insensitive_matching_equates_what_re_ignorecase_did(name, text):
 
     assert EntityMatcher(entities).find(text) == {0: [(text, (0, len(text)))]}
     assert _find_with_regexes(entities, text) == {0: [(text, (0, len(text)))]}
+
+
+def test_case_folding_still_reads_the_private_re_casefix_table():
+    # re._casefix is private: a Python upgrade may move or drop it. The
+    # matcher then only logs a warning, so this test is what reports it.
+    assert entity_matcher._EXTRA_CASES, (
+        "re._casefix._EXTRA_CASES could not be imported: find where this "
+        "Python keeps the characters re.IGNORECASE finds equal beyond lower case"
+    )
+    assert fold_case("ſ") == fold_case("s")
 
 
 def test_every_case_group_is_equal_under_re_ignorecase():
@@ -264,6 +275,20 @@ def test_parsers_can_share_one_matcher():
     assert second.entity_matcher is matcher
     assert first.parse("Emotet again.")["Emotet"][RESULT_FORMAT_MATCH] == "malware--1"
     assert second.parse("Still emotet.")["emotet"][RESULT_FORMAT_MATCH] == "malware--1"
+
+
+def test_parse_uses_the_matcher_it_is_given():
+    # The matcher looks for "Geodo" while the parser's own entity is named
+    # "Emotet": what the parse finds shows which of the two it used.
+    matcher = EntityMatcher([_entity("malware--1", ("Geodo", False))])
+    parser = _build_parser(
+        [_entity("malware--1", ("Emotet", False))], entity_matcher=matcher
+    )
+
+    result = parser.parse("Geodo, also called Emotet, was seen again.")
+
+    assert result["Geodo"][RESULT_FORMAT_MATCH] == "malware--1"
+    assert "Emotet" not in result
 
 
 def test_parse_skips_a_name_inside_an_omitted_observable():
