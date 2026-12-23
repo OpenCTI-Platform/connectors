@@ -13,7 +13,7 @@ connector:
 
 tanium_intel:
   url: 'ChangeMe'
-  url_console: 'ChangeMe'
+  # url_console: 'ChangeMe'
   # ssl_verify: true
   token: 'ChangeMe'
   # hashes_in_reputation: true

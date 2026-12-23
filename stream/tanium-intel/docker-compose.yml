@@ -13,7 +13,7 @@ services:
       # - CONNECTOR_SCOPE=tanium
       # - CONNECTOR_LOG_LEVEL=error
       - TANIUM_INTEL_URL=ChangeMe
-      - TANIUM_INTEL_URL_CONSOLE=ChangeMe
+      # - TANIUM_INTEL_URL_CONSOLE=ChangeMe
       # - TANIUM_INTEL_SSL_VERIFY=true
       - TANIUM_INTEL_TOKEN=ChangeMe
       # - TANIUM_INTEL_HASHES_IN_REPUTATION=true
