@@ -15,4 +15,4 @@ tanium_incidents:
   token: 'ChangeMe'
   # ssl_verify: true
   # import_alerts: true
-  # import_start_date: 'P30D' # ISO-8601 date (YYYY-MM-DD) or duration, unset means one year ago
+  # import_start_date: # ISO-8601 date (YYYY-MM-DD) or duration, default unset: one year before the first run

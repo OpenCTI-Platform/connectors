@@ -15,5 +15,5 @@ services:
       # - TANIUM_INCIDENTS_SSL_VERIFY=true
       - TANIUM_INCIDENTS_TOKEN=ChangeMe
       # - TANIUM_INCIDENTS_IMPORT_ALERTS=true
-      # - TANIUM_INCIDENTS_IMPORT_START_DATE=P30D
+      # - TANIUM_INCIDENTS_IMPORT_START_DATE= # ISO-8601 date or duration, default unset: one year before the first run
     restart: always

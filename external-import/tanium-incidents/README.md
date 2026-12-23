@@ -58,21 +58,22 @@ docker build -t opencti/connector-tanium-incidents:latest .
 Configure the connector in `docker-compose.yml`:
 
 ```yaml
-  connector-tanium-incidents:
+  connector-tanium:
     image: opencti/connector-tanium-incidents:latest
     environment:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
       - CONNECTOR_ID=ChangeMe
-      - CONNECTOR_NAME=Tanium Incidents
-      - CONNECTOR_SCOPE=tanium
-      - CONNECTOR_LOG_LEVEL=info
-      - CONNECTOR_DURATION_PERIOD=PT1H
-      - TANIUM_INCIDENTS_URL=https://tanium.example.com/api
-      - TANIUM_INCIDENTS_URL_CONSOLE=https://tanium.example.com
-      - TANIUM_INCIDENTS_SSL_VERIFY=true
+      # - "CONNECTOR_NAME=Tanium Threat Response Incidents"
+      # - CONNECTOR_SCOPE=tanium
+      # - CONNECTOR_LOG_LEVEL=error
+      # - CONNECTOR_DURATION_PERIOD=PT12H
+      - TANIUM_INCIDENTS_URL=https://console.changeme.com
+      - TANIUM_INCIDENTS_URL_CONSOLE=https://console.changeme.com
+      # - TANIUM_INCIDENTS_SSL_VERIFY=true
       - TANIUM_INCIDENTS_TOKEN=ChangeMe
-      - TANIUM_INCIDENTS_IMPORT_ALERTS=true
+      # - TANIUM_INCIDENTS_IMPORT_ALERTS=true
+      # - TANIUM_INCIDENTS_IMPORT_START_DATE= # ISO-8601 date or duration, default unset: one year before the first run
     restart: always
 ```
 
