@@ -443,8 +443,7 @@ class CVEProcessor:
                 for entry in problem_type.get("descriptions") or []:
                     if entry.get("cweId"):
                         cwe_ids.append(entry["cweId"])
-                    else:
-                        cwe_ids += CWE_PATTERN.findall(entry.get("description") or "")
+                    cwe_ids += CWE_PATTERN.findall(entry.get("description") or "")
             if cwe_ids:
                 return list(dict.fromkeys(cwe_ids))
         return []

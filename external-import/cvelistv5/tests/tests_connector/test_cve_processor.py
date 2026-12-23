@@ -78,6 +78,10 @@ class TestExtractCweIds:
             ([{"description": "CWE-89 SQL Injection", "lang": "en"}], ["CWE-89"]),
             ([{"cweId": "CWE-20"}], ["CWE-20"]),
             ([{"description": "CWE-79, CWE-352"}], ["CWE-79", "CWE-352"]),
+            (
+                [{"cweId": "CWE-79", "description": "CWE-79, CWE-352"}],
+                ["CWE-79", "CWE-352"],
+            ),
             ([{"description": ORACLE_SENTENCE, "lang": "en"}], []),
             ([{"description": "n/a"}, {"description": None}], []),
             (
