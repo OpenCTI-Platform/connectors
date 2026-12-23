@@ -4,16 +4,17 @@ opencti:
 
 connector:
   id: 'ChangeMe'
-  name: 'cuckoo_Import' # Required
-  log_level: 'info'
+  # name: 'CAPE'
+  # scope: 'cape'
+  # log_level: 'error'
+  # duration_period: 'PT30M' # interval in ISO-8601 format between two runs
 
 cape:
-  base_url: 'ChangeMe' # Required
-  api_url: ChangeMe
-  enable_network_traffic: true
-  enable_registry_keys: true
-  create_indicators: true
-  interval: 10
-  start_task_id: 0
-  report_score: 7 # Required, in hours
-  verify_ssl: true
+  api_url: 'https://<ChangeMe>/apiv2/' # Required
+  base_url: 'https://<ChangeMe>/' # Required
+  # create_indicators: false
+  # enable_network_traffic: false
+  # enable_registry_keys: false
+  # start_task_id: 0
+  # report_score: 0
+  # verify_ssl: true

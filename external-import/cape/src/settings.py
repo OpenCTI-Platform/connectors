@@ -1,0 +1,81 @@
+"""OpenCTI CAPE connector settings module."""
+
+from datetime import timedelta
+
+from connectors_sdk import (
+    BaseConfigModel,
+    BaseConnectorSettings,
+    BaseExternalImportConnectorConfig,
+    DeprecatedField,
+    ListFromString,
+)
+from pydantic import Field
+
+
+class CapeConnectorConfig(BaseExternalImportConnectorConfig):
+    """Defaults of the `connector` section for the CAPE connector."""
+
+    id: str = Field(
+        description="A UUID v4 to identify the connector in OpenCTI.",
+        default="24c56b1f-481a-4b3e-9847-7000771a906c",
+    )
+    name: str = Field(
+        description="The name of the connector.",
+        default="CAPE",
+    )
+    scope: ListFromString = Field(
+        description="The scope of the connector.",
+        default=["cape"],
+    )
+    duration_period: timedelta = Field(
+        description="The period of time to await between two runs of the connector.",
+        default=timedelta(minutes=30),
+    )
+
+
+class CapeConfig(BaseConfigModel):
+    """Settings specific to the CAPE connector."""
+
+    api_url: str = Field(
+        description="The CAPE API endpoint (e.g. `https://cape.example.com/apiv2/`).",
+    )
+    base_url: str = Field(
+        description="The CAPE web interface URL (e.g. `https://cape.example.com/`).",
+    )
+    create_indicators: bool = Field(
+        description="Create indicators from the observables.",
+        default=False,
+    )
+    enable_network_traffic: bool = Field(
+        description="Create network traffic observables (very verbose).",
+        default=False,
+    )
+    enable_registry_keys: bool = Field(
+        description="Create registry key observables (very verbose).",
+        default=False,
+    )
+    start_task_id: int = Field(
+        description="The first CAPE task ID to synchronize from.",
+        default=0,
+    )
+    report_score: int = Field(
+        description="The minimum malscore (0-10) required to create a report.",
+        default=0,
+    )
+    verify_ssl: bool = Field(
+        description="Require SSL/TLS verification for the CAPE API connections.",
+        default=True,
+    )
+    interval: int | None = DeprecatedField(
+        deprecated="Use 'CONNECTOR_DURATION_PERIOD' in the 'connector' section instead.",
+        new_namespace="connector",
+        new_namespaced_var="duration_period",
+        new_value_factory=lambda minutes: timedelta(minutes=int(minutes)),
+    )
+
+
+class ConnectorSettings(BaseConnectorSettings):
+    """Settings of the CAPE connector."""
+
+    connector: CapeConnectorConfig = Field(default_factory=CapeConnectorConfig)
+    cape: CapeConfig = Field(default_factory=CapeConfig)
