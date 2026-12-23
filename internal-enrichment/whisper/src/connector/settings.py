@@ -11,6 +11,8 @@ The SDK loads values from environment variables and an optional ``config.yml``
 by ``OpenCTIConnectorHelper``.
 """
 
+from typing import Annotated, Literal
+
 from connectors_sdk import (
     BaseConfigModel,
     BaseConnectorSettings,
@@ -19,11 +21,22 @@ from connectors_sdk import (
     ListFromString,
 )
 from connectors_sdk.models.enums import TLPLevel
-from pydantic import Field, SecretStr
+from pydantic import BeforeValidator, ConfigDict, Field, SecretStr
 
 __all__ = ["ConnectorSettings", "WhisperConfig"]
 
 _DEFAULT_SCOPE = ["IPv4-Addr", "IPv6-Addr", "Domain-Name", "Autonomous-System"]
+
+
+# A validation error quotes the rejected input by default. For a missing field
+# that is the whole block, API key and OpenCTI token included.
+_HIDE_INPUT = ConfigDict(hide_input_in_errors=True)
+
+# Keys from mounted secret files often end with a newline.
+_ApiKey = Annotated[
+    SecretStr,
+    BeforeValidator(lambda v: v.strip() if isinstance(v, str) else v),
+]
 
 
 class _WhisperConnectorConfig(BaseInternalEnrichmentConnectorConfig):
@@ -54,7 +67,7 @@ class WhisperConfig(BaseConfigModel):
         ),
         examples=["https://graph.whisper.security"],
     )
-    api_key: SecretStr = Field(
+    api_key: _ApiKey = Field(
         description="Whisper API key, sent in the X-API-Key header. Never logged.",
         examples=["whisper-0123456789abcdef0123456789abcdef"],
     )
@@ -67,10 +80,20 @@ class WhisperConfig(BaseConfigModel):
             "above this level are skipped. Set 'TLP:RED' to disable the gate."
         ),
     )
+    indicator_min_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL", "OFF"] = Field(
+        default="MEDIUM",
+        description=(
+            "Lowest Whisper verdict level that also creates an Indicator for "
+            "an IP address or domain. Set 'OFF' to create none."
+        ),
+        examples=["MEDIUM", "HIGH", "OFF"],
+    )
 
 
 class ConnectorSettings(BaseConnectorSettings):
     """Top-level settings: OpenCTI + connector blocks (from the SDK) + whisper."""
+
+    model_config = _HIDE_INPUT
 
     connector: _WhisperConnectorConfig = Field(default_factory=_WhisperConnectorConfig)
     whisper: WhisperConfig = Field(default_factory=WhisperConfig)

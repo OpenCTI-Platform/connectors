@@ -1,11 +1,16 @@
+import importlib.metadata
 import logging
+import traceback
 
 import pytest
 import requests
 import responses
+from connector import whisper_client
 from connector.exceptions import (
     WhisperAuthError,
+    WhisperEntitlementError,
     WhisperQueryError,
+    WhisperQuotaError,
     WhisperTransportError,
 )
 from connector.whisper_client import CypherResult, WhisperClient
@@ -296,3 +301,195 @@ def test_execute_cypher_429_emits_info_log_per_retry(caplog):
     # Retry-After value must surface in the log so admins can see how long
     # Whisper asked us to back off for.
     assert all("Retry-After=0" in r.getMessage() for r in rate_limit_lines)
+
+
+@responses.activate
+def test_every_request_identifies_the_connector(client, monkeypatch):
+    monkeypatch.setenv("CONNECTOR_VERSION", "1.2.3")
+    responses.add(responses.POST, URL, json=_ok(), status=200)
+    client.execute_cypher("MATCH (n) RETURN n LIMIT 1")
+    headers = responses.calls[0].request.headers
+    assert headers["User-Agent"] == "whisper-opencti/1.2.3"
+    assert headers["X-Whisper-Client"] == "whisper-opencti"
+    assert headers["X-Whisper-Client-Version"] == "1.2.3"
+
+
+@responses.activate
+def test_client_version_is_the_pycti_version_when_the_image_set_none(
+    client, monkeypatch
+):
+    # The OpenCTI connectors image sets no CONNECTOR_VERSION; its release pins
+    # pycti to the OpenCTI version, so that is what the headers report.
+    monkeypatch.delenv("CONNECTOR_VERSION", raising=False)
+    responses.add(responses.POST, URL, json=_ok(), status=200)
+    client.execute_cypher("MATCH (n) RETURN n LIMIT 1")
+    headers = responses.calls[0].request.headers
+    pycti_version = importlib.metadata.version("pycti")
+    assert headers["User-Agent"] == f"whisper-opencti/{pycti_version}"
+    assert headers["X-Whisper-Client-Version"] == pycti_version
+
+
+@responses.activate
+def test_client_version_is_dev_without_a_version_or_pycti(client, monkeypatch):
+    monkeypatch.delenv("CONNECTOR_VERSION", raising=False)
+    monkeypatch.setattr(whisper_client, "_PYCTI_VERSION", None)
+    responses.add(responses.POST, URL, json=_ok(), status=200)
+    client.execute_cypher("MATCH (n) RETURN n LIMIT 1")
+    headers = responses.calls[0].request.headers
+    assert headers["User-Agent"] == "whisper-opencti/dev"
+    assert headers["X-Whisper-Client-Version"] == "dev"
+
+
+def test_installed_version_of_a_missing_package_is_none():
+    assert whisper_client._installed_version("not-an-installed-package") is None
+
+
+# --- Entitlement, quota and rejected keys (issue #115) ------------------------
+
+
+@responses.activate
+@pytest.mark.parametrize("reason", ["not-entitled", "pl_not_entitled"])
+def test_403_not_entitled_is_not_a_rejected_key(client, reason):
+    responses.add(
+        responses.POST,
+        URL,
+        json={"title": "Not Entitled", "reason": reason, "detail": "No contact data."},
+        status=403,
+    )
+    with pytest.raises(WhisperEntitlementError, match="not entitled.*No contact data"):
+        client.execute_cypher("MATCH (n) RETURN n.name")
+
+
+@responses.activate
+def test_empty_answer_with_entitlement_advisory_raises(client):
+    # The API answers 200 with no rows, which would read as "no data exists".
+    body = _ok() | {"advisories": [{"kind": "contact-data-not-entitled"}]}
+    responses.add(responses.POST, URL, json=body, status=200)
+    with pytest.raises(WhisperEntitlementError, match="not entitled to contact data"):
+        client.execute_cypher("MATCH (n) RETURN n.name")
+
+
+@responses.activate
+def test_other_advisories_and_partial_answers_pass(client):
+    body = _ok(rows=[{"a": 1}]) | {
+        "advisories": [{"kind": "contact-data-not-entitled"}, "junk"]
+    }
+    responses.add(responses.POST, URL, json=body, status=200)
+    assert client.execute_cypher("Q").rows == [{"a": 1}]
+    empty = _ok() | {"advisories": [{"kind": "context-truncated"}, None]}
+    responses.replace(responses.POST, URL, json=empty, status=200)
+    assert client.execute_cypher("Q").rows == []
+
+
+@responses.activate
+def test_401_says_the_key_was_rejected(client):
+    responses.add(
+        responses.POST,
+        URL,
+        json={"reason": "key_unknown", "detail": "Unknown key."},
+        status=401,
+    )
+    with pytest.raises(WhisperAuthError, match="rejected the API key.*Unknown key"):
+        client.execute_cypher("Q")
+
+
+@responses.activate
+def test_long_retry_after_is_not_waited_for(client):
+    # A spent hourly quota asks for up to an hour. One request, no retries.
+    responses.add(
+        responses.POST,
+        URL,
+        status=429,
+        headers={
+            "Retry-After": "3000",
+            "X-RateLimit-Remaining": "0",
+            "X-RateLimit-Reset": "1797980400",
+        },
+    )
+    with pytest.raises(WhisperQuotaError) as exc:
+        client.execute_cypher("Q")
+    assert "hourly request quota" in str(exc.value)
+    assert "resets at 2026-12-22T23:00:00Z" in str(exc.value)
+    assert len(responses.calls) == 1
+
+
+@responses.activate
+def test_daily_quota_and_unknown_limits_are_named(client):
+    responses.add(
+        responses.POST,
+        URL,
+        status=429,
+        headers={"Retry-After": "3000", "X-DailyLimit-Remaining": "0"},
+    )
+    with pytest.raises(WhisperQuotaError, match="daily request quota"):
+        client.execute_cypher("Q")
+    responses.replace(responses.POST, URL, status=429, headers={"Retry-After": "90"})
+    with pytest.raises(WhisperQuotaError, match="retry after 90s"):
+        client.execute_cypher("Q")
+
+
+@responses.activate
+def test_get_quota_reads_limits(client):
+    rows = [
+        {"key": "plan", "value": "FREE"},
+        {"key": "hourlyRemaining", "value": 74},
+        {"key": "hourlyResetAt", "value": "2026-12-22T23:00:00Z"},
+        {"key": "dailyRemaining", "value": 12},
+        {"key": "dailyResetAt", "value": "2026-12-23T00:00:00Z"},
+        {"key": "contactData", "value": False},
+    ]
+    responses.add(responses.POST, URL, json=_ok(rows=rows), status=200)
+    quota = client.get_quota()
+    assert quota.remaining == 12
+    assert quota.contact_data is False
+
+
+@responses.activate
+def test_get_quota_unlimited_plan(client):
+    rows = [
+        {"key": "hourlyRemaining", "value": "unlimited"},
+        {"key": "dailyRemaining", "value": "unlimited"},
+        {"key": "contactData", "value": True},
+    ]
+    responses.add(responses.POST, URL, json=_ok(rows=rows), status=200)
+    assert client.get_quota().remaining is None
+
+
+@responses.activate
+@pytest.mark.parametrize(
+    "advisory",
+    [
+        {"kind": "dns-history-coverage", "coverage": "plane-not-ready"},
+        {"kind": "dns-history-coverage", "coverage": "plane-unattached"},
+        {"kind": "history-unavailable", "resolved": "timeout"},
+        {"kind": "vdp-plane-not-ready", "coverage": "no-coverage"},
+    ],
+)
+def test_empty_answer_of_a_server_that_could_not_look_is_an_error(client, advisory):
+    responses.add(responses.POST, URL, json=_ok() | {"advisories": [advisory]})
+    with pytest.raises(WhisperQueryError, match="could not answer"):
+        client.execute_cypher("Q")
+
+
+@responses.activate
+@pytest.mark.parametrize("coverage", ["anchor-absent", "no-findings"])
+def test_empty_answer_of_a_server_that_did_look_is_no_error(client, coverage):
+    advisory = {"kind": "dns-history-coverage", "coverage": coverage}
+    responses.add(responses.POST, URL, json=_ok() | {"advisories": [advisory]})
+    assert client.execute_cypher("Q").rows == []
+
+
+@responses.activate
+def test_long_wait_on_an_outage_is_not_sat_out(client):
+    responses.add(responses.POST, URL, status=503, headers={"Retry-After": "3600"})
+    with pytest.raises(WhisperTransportError, match="503"):
+        client.execute_cypher("Q")
+    assert len(responses.calls) == 1
+
+
+def test_unsendable_key_is_not_quoted_in_the_error():
+    client = WhisperClient(api_url="https://api.whisper.test", api_key="se\ncret")
+    with pytest.raises(WhisperAuthError) as exc:
+        client.execute_cypher("Q")
+    printed = "".join(traceback.format_exception(exc.value))
+    assert "cret" not in printed

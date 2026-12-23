@@ -16,4 +16,5 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | CONNECTOR_TYPE | `const` |  | `INTERNAL_ENRICHMENT` |  | `"INTERNAL_ENRICHMENT"` |  |  |
 | CONNECTOR_AUTO | `boolean` |  | boolean |  | `false` | Whether the connector should run automatically when an entity is created or updated. |  |
 | CONNECTOR_MAX_TLP | `string` |  | `clear` `white` `green` `amber` `amber+strict` `red` |  | `"amber+strict"` | The highest TLP of the entities the connector is allowed to enrich. Entities marked with a higher TLP are skipped and never sent to the external source. |  |
+| WHISPER_INDICATOR_MIN_LEVEL | `string` |  | `LOW` `MEDIUM` `HIGH` `CRITICAL` `OFF` |  | `"MEDIUM"` | Lowest Whisper verdict level that also creates an Indicator for an IP address or domain. Set 'OFF' to create none. | ```MEDIUM```, ```HIGH```, ```OFF``` |
 | WHISPER_MAX_TLP | `string` |  | string | ⛔️ | `null` | Use CONNECTOR_MAX_TLP instead. |  |

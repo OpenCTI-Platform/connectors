@@ -3,11 +3,24 @@ class WhisperClientError(Exception):
 
 
 class WhisperAuthError(WhisperClientError):
-    """Whisper API rejected the API key (HTTP 401/403)."""
+    """Whisper API rejected the API key."""
+
+
+class WhisperEntitlementError(WhisperClientError):
+    """The key is valid, but its plan does not include the data asked for.
+
+    Whisper answers this in two ways: HTTP 403 with a ``not-entitled`` reason,
+    or HTTP 200 with no rows and an advisory. Both raise this error, so an
+    empty answer is never mistaken for "no data exists".
+    """
 
 
 class WhisperTransportError(WhisperClientError):
     """Request failed after retries (timeout, 5xx, connection error)."""
+
+
+class WhisperQuotaError(WhisperTransportError):
+    """The key's request quota is spent, or the API asks for a long wait."""
 
 
 class WhisperQueryError(WhisperClientError):

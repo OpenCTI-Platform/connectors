@@ -11,8 +11,9 @@ Fixtures:
 - ``helper`` — a v7 ``OpenCTIConnectorHelper`` mock with an identity-ish
   ``stix2_create_bundle`` side_effect, so tests can ``json.loads`` the
   serialized bundle out of ``send_stix2_bundle.call_args``.
-- ``client`` — a ``WhisperClient`` mock spec'd against the real class.
-- ``make_config`` — factory returning real ``ConnectorSettings`` (connectors-sdk
+- ``graph`` - a ``FakeGraph`` that answers each graph lookup separately.
+- ``client`` - the ``WhisperClient`` mock behind ``graph``.
+- ``make_config`` - factory returning real ``ConnectorSettings`` (connectors-sdk
   ``BaseConnectorSettings``) instances with sane test defaults. Override
   ``whisper:`` fields via keyword arguments. The SDK loads config from env /
   ``config.yml`` and ignores constructor kwargs, so the factory injects test
@@ -41,7 +42,7 @@ sys.path.append(os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from connector.connector import WhisperConnector  # noqa: E402
 from connector.settings import ConnectorSettings  # noqa: E402
-from connector.whisper_client import WhisperClient  # noqa: E402
+from connector.whisper_client import CypherResult, Quota, WhisperClient  # noqa: E402
 
 
 def _test_config(connector_overrides: dict | None = None, **whisper_overrides) -> dict:
@@ -140,9 +141,73 @@ def helper():
     return h
 
 
+# Text that identifies each lookup's query. Checked in order.
+_LOOKUP_MARKERS: tuple[tuple[str, str], ...] = (
+    ("seed", "CALL whisper.context("),
+    ("identify", "CALL whisper.identify("),
+    ("assess", "CALL whisper.assess("),
+    ("explain", "CALL whisper.explain("),
+    ("history", "CALL whisper.history."),
+    ("variants", "CALL whisper.variants("),
+    ("count", "count(m)"),
+    ("outbound", "HAS_REGISTRAR"),
+    ("contacts", "HAS_EMAIL"),
+    ("inbound", "NAMESERVER_FOR|MAIL_FOR|CHILD_OF"),
+    ("links_out", "-[r:LINKS_TO]->"),
+    ("links_in", "<-[r:LINKS_TO]-"),
+    ("ptr", "HAS_PTR"),
+    ("location", "LOCATED_IN"),
+    ("network", "ROUTES"),
+    ("static", "BELONGS_TO"),
+    ("asn_neighbours", "BGP_NEIGHBOR"),
+    ("asn_seed", "MATCH (n:ASN"),
+)
+
+
+class FakeGraph:
+    """A ``WhisperClient`` stand-in that answers per lookup.
+
+    ``graph["outbound"] = [...]`` sets the rows of one lookup, an exception
+    instance makes it raise, and an unset lookup returns no rows. ``asked``
+    lists the lookups that ran, in order.
+    """
+
+    def __init__(self) -> None:
+        self.answers: dict[str, list | Exception] = {}
+        self.asked: list[str] = []
+        self.queries: dict[str, str] = {}
+        self.quota: Quota | Exception = Quota()
+        self.client = MagicMock(spec=WhisperClient)
+        self.client.execute_cypher.side_effect = self._execute
+        self.client.get_quota.side_effect = self._get_quota
+
+    def __setitem__(self, lookup: str, answer: list | Exception) -> None:
+        assert lookup in dict(_LOOKUP_MARKERS), lookup
+        self.answers[lookup] = answer
+
+    def _get_quota(self) -> Quota:
+        if isinstance(self.quota, Exception):
+            raise self.quota
+        return self.quota
+
+    def _execute(self, query: str) -> CypherResult:
+        lookup = next(name for name, marker in _LOOKUP_MARKERS if marker in query)
+        self.asked.append(lookup)
+        self.queries[lookup] = query
+        answer = self.answers.get(lookup, [])
+        if isinstance(answer, Exception):
+            raise answer
+        return CypherResult(columns=[], rows=answer, statistics={"executionTimeMs": 1})
+
+
 @pytest.fixture
-def client():
-    return MagicMock(spec=WhisperClient)
+def graph():
+    return FakeGraph()
+
+
+@pytest.fixture
+def client(graph):
+    return graph.client
 
 
 @pytest.fixture
@@ -170,6 +235,11 @@ def config(make_config):
 @pytest.fixture
 def connector(helper, config, client):
     return WhisperConnector(helper=helper, config=config, client=client)
+
+
+def neighbour(rel: str, label: str, name: str, **properties) -> dict:
+    """One row of a neighbour lookup."""
+    return {"rel": rel, "label": label, "name": name, **properties}
 
 
 def _v7_payload(

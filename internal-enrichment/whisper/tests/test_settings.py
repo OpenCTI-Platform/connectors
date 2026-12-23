@@ -1,4 +1,4 @@
-"""Tests for ``connector.settings``.
+"""Tests for ``src.connector.settings``.
 
 The connector's config is built on the connectors-sdk
 ``BaseConnectorSettings`` (per the upstream PR review,
@@ -15,11 +15,13 @@ OpenCTI-Platform/connectors#6708). These tests pin down the guarantees the
    helper-config dict (``opencti`` / ``connector`` keys) for pycti.
 """
 
+import traceback
 from typing import Any
 
 import pytest
 from conftest import StubConnectorSettings
 from connector.settings import ConnectorSettings, WhisperConfig
+from connectors_sdk import ConfigValidationError
 from connectors_sdk.models.enums import TLPLevel
 from pydantic import SecretStr, ValidationError
 
@@ -69,6 +71,13 @@ def test_connector_max_tlp_accepts_every_canonical_tlp(make_config, tlp):
     assert settings.connector.max_tlp == TLPLevel(tlp)
 
 
+def test_whisper_config_indicator_level_defaults_and_validates():
+    w = WhisperConfig(api_url="https://x", api_key="k")
+    assert w.indicator_min_level == "MEDIUM"
+    with pytest.raises(ValidationError):
+        WhisperConfig(api_url="https://x", api_key="k", indicator_min_level="SOME")
+
+
 # --- ConnectorSettings (top-level, via the make_config stub) ----------------
 
 
@@ -115,6 +124,25 @@ def test_to_helper_config_carries_opencti_and_connector_blocks(make_config):
     assert "connector" in helper_config
     # The SDK normalises the URL (it may append a trailing slash).
     assert helper_config["opencti"]["url"].rstrip("/") == "http://localhost:8080"
+
+
+def test_api_key_from_a_file_with_a_newline():
+    assert WhisperConfig(api_url="x", api_key=" k\n").api_key.get_secret_value() == "k"
+
+
+def test_invalid_configuration_does_not_print_secrets(monkeypatch):
+    """The container log shows this error with its causes on a bad start."""
+    # A missing field makes the error quote the block it belongs to.
+    monkeypatch.delenv("OPENCTI_URL", raising=False)
+    monkeypatch.setenv("OPENCTI_TOKEN", "token-value")
+    monkeypatch.setenv("CONNECTOR_TYPE", "STREAM")
+    monkeypatch.setenv("WHISPER_API_KEY", "whisper-key-value")
+    with pytest.raises(ConfigValidationError) as exc:
+        ConnectorSettings()
+    printed = "".join(traceback.format_exception(exc.value))
+    assert "opencti.url" in printed
+    assert "key-value" not in printed
+    assert "token-value" not in printed
 
 
 def _settings_from(config: dict[str, Any]) -> ConnectorSettings:

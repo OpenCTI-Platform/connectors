@@ -18,12 +18,14 @@ Input shape (normalized; the Cypher → normalized translation lives in #7):
 """
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from datetime import UTC, datetime
 from typing import Any
 
 import pycti
 import stix2
 from connector.exceptions import StixMappingError
+from connector.notes import iso_time
 
 # Module-level logger (same idiom as result_parser.py): this module is pure
 # functions with no connector context, so the pycti connector_logger is not
@@ -45,9 +47,9 @@ logger = logging.getLogger(__name__)
 # a Whisper ORGANIZATION graph node literally named "Whisper" would generate
 # this same Identity ID; that dedup is acceptable and arguably correct.
 # The author Identity itself carries no created_by_ref.
-_AUTHOR_ID = pycti.Identity.generate_id(name="Whisper", identity_class="organization")
+AUTHOR_ID = pycti.Identity.generate_id(name="Whisper", identity_class="organization")
 WHISPER_AUTHOR = stix2.Identity(
-    id=_AUTHOR_ID,
+    id=AUTHOR_ID,
     name="Whisper",
     identity_class="organization",
     description=(
@@ -77,7 +79,7 @@ def _require_props(node: dict, *keys: str) -> None:
 # excluded from stix2's ID hash, so the built-in deterministic SCO IDs are
 # unchanged.
 
-_SCO_AUTHOR = {"x_opencti_created_by_ref": _AUTHOR_ID}
+_SCO_AUTHOR = {"x_opencti_created_by_ref": AUTHOR_ID}
 
 
 def _map_ipv4(node: dict) -> stix2.IPv4Address:
@@ -148,7 +150,7 @@ def _map_file(node: dict) -> stix2.File:
 # SDOs get deterministic IDs from pycti's ``generate_id`` helpers, keyed off
 # the same properties OpenCTI uses server-side — so re-enrichment and
 # cross-connector dedup both line up. Every SDO carries
-# ``created_by_ref=_AUTHOR_ID`` so OpenCTI attributes it to the Whisper
+# ``created_by_ref=AUTHOR_ID`` so OpenCTI attributes it to the Whisper
 # author Identity (created_by_ref is not an ID-contributing property, so
 # the pycti-generated IDs are unchanged).
 
@@ -164,7 +166,7 @@ def _map_threat_actor(node: dict) -> stix2.ThreatActor:
     if props.get("description"):
         extras["description"] = props["description"]
     return stix2.ThreatActor(
-        id=stix_id, name=props["name"], created_by_ref=_AUTHOR_ID, **extras
+        id=stix_id, name=props["name"], created_by_ref=AUTHOR_ID, **extras
     )
 
 
@@ -175,7 +177,7 @@ def _map_malware(node: dict) -> stix2.Malware:
         id=pycti.Malware.generate_id(name=props["name"]),
         name=props["name"],
         is_family=bool(props.get("is_family", False)),
-        created_by_ref=_AUTHOR_ID,
+        created_by_ref=AUTHOR_ID,
     )
 
 
@@ -209,7 +211,7 @@ def _map_location(node: dict) -> stix2.Location:
     for stix_field in ("country", "city", "name", "region"):
         if props.get(stix_field):
             extras[stix_field] = props[stix_field]
-    return stix2.Location(id=stix_id, created_by_ref=_AUTHOR_ID, **extras)
+    return stix2.Location(id=stix_id, created_by_ref=AUTHOR_ID, **extras)
 
 
 def _map_identity(node: dict) -> stix2.Identity:
@@ -229,7 +231,7 @@ def _map_identity(node: dict) -> stix2.Identity:
         ),
         name=props["name"],
         identity_class=identity_class,
-        created_by_ref=_AUTHOR_ID,
+        created_by_ref=AUTHOR_ID,
     )
 
 
@@ -280,26 +282,8 @@ def map_edge(edge: dict, source_stix: Any, target_stix: Any) -> stix2.Relationsh
     if rel_type not in ALLOWED_RELATIONSHIPS:
         raise StixMappingError(f"unsupported relationship type: {rel_type!r}")
 
-    # pycti keys the relationship id off (type, source, target) — the same
-    # tuple OpenCTI uses server-side — so re-enrichment is idempotent and the
-    # SRO dedups against identical relationships from other connectors. id
-    # passed at the literal kwarg position so the vendored STIX-ID pylint
-    # plugin can see it (it doesn't follow **kwargs spreads).
-    stix_id = pycti.StixCoreRelationship.generate_id(
-        rel_type, source_stix.id, target_stix.id
-    )
-    extras: dict[str, Any] = {}
     description = (edge.get("properties") or {}).get("description")
-    if description:
-        extras["description"] = description
-    return stix2.Relationship(
-        id=stix_id,
-        relationship_type=rel_type,
-        source_ref=source_stix.id,
-        target_ref=target_stix.id,
-        created_by_ref=_AUTHOR_ID,
-        **extras,
-    )
+    return _relationship(rel_type, source_stix.id, target_stix.id, description)
 
 
 def build_bundle(
@@ -359,7 +343,14 @@ def build_bundle(
     if extra_objects:
         objects.extend(extra_objects)
 
-    # Prepend the author Identity whenever the bundle carries anything —
+    # Names that differ only in case map to one id (a registrar spelled two
+    # ways). The first object wins, as facts come before weaker relations.
+    unique: dict[str, Any] = {}
+    for stix_object in objects:
+        unique.setdefault(stix_object.id, stix_object)
+    objects = list(unique.values())
+
+    # Prepend the author Identity whenever the bundle carries anything -
     # every object above references it via (x_opencti_)created_by_ref, and
     # OpenCTI needs the referenced Identity present in the same bundle.
     if objects:
@@ -378,27 +369,140 @@ def build_note(
 ) -> stix2.Note:
     """Build a STIX 2.1 Note SDO attached to a seed observable's STIX ID.
 
-    The Note's ID comes from ``pycti.Note.generate_id`` keyed off
-    (content, abstract) — the same deterministic helper OpenCTI uses
-    server-side — so re-enrichment with the same content produces the same
-    Note ID and dedup stays clean. ``created`` is left unset so the ID is
-    stable across runs (a wall-clock ``created`` would re-key it each time).
-
-    Used by the connector for:
-    - `LINKS_TO` cap-overflow summaries ("Whisper found N inbound links,
-      showing first 25")
-    - threat feed evidence (which feeds the seed appears in — see #51's
-      pattern for invalid hostnames)
-    - node-level threat property summaries
+    The id is built from the seed and the abstract, not from the content. A
+    re-enrichment whose numbers moved therefore updates the Note in OpenCTI
+    instead of adding a second one next to it.
     """
     if not seed_stix_id or not content:
         raise StixMappingError("build_note requires both seed_stix_id and content")
-    # created_by_ref does not re-key the Note: pycti.Note.generate_id only
-    # hashes (created, content, abstract).
     return stix2.Note(
-        id=pycti.Note.generate_id(None, content, abstract),
+        id=pycti.Note.generate_id(None, seed_stix_id, abstract),
         abstract=abstract,
         content=content,
         object_refs=[seed_stix_id],
-        created_by_ref=_AUTHOR_ID,
+        created_by_ref=AUTHOR_ID,
     )
+
+
+# --- Threat objects --------------------------------------------------------
+
+# Threat level → OpenCTI score. The engine's own score is open-ended (a HIGH
+# verdict starts at 40), so passing it through would read as "40 out of 100".
+LEVEL_SCORE: dict[str, int] = {"LOW": 30, "MEDIUM": 50, "HIGH": 75, "CRITICAL": 90}
+
+_PATTERN_OBJECT: dict[str, tuple[str, str]] = {
+    "ipv4-addr": ("ipv4-addr", "IPv4-Addr"),
+    "ipv6-addr": ("ipv6-addr", "IPv6-Addr"),
+    "domain-name": ("domain-name", "Domain-Name"),
+}
+
+
+def is_flagged(node: dict, min_level: str) -> bool:
+    """Whether the node's verdict is strong enough to create an Indicator.
+
+    The coverage must be ``malicious-evidenced``. Known-clean infrastructure
+    such as a public resolver sits on many threat lists because of the names
+    that resolve to it, and ambiguous evidence needs a person to decide.
+    """
+    verdict = node.get("verdict") or {}
+    level = str(verdict.get("verdictLevel") or "").upper()
+    if node["type"] not in _PATTERN_OBJECT or min_level not in LEVEL_SCORE:
+        return False
+    if verdict.get("verdictCoverage") != "malicious-evidenced":
+        return False
+    return LEVEL_SCORE.get(level, 0) >= LEVEL_SCORE[min_level]
+
+
+def build_indicator(node: dict) -> list[Any]:
+    """An Indicator for a flagged node, and its link to the observable.
+
+    pycti builds the id from the pattern, so a re-enrichment updates the same
+    Indicator, and it merges with one another connector made for the value.
+    OpenCTI expires an Indicator a fixed time after ``valid_from``, so that is
+    the last listing: counted from the first one, a value that has been listed
+    for months would arrive expired.
+    """
+    path, observable_type = _PATTERN_OBJECT[node["type"]]
+    value = node["properties"]["value"]
+    verdict = node["verdict"]
+    level = str(verdict["verdictLevel"]).upper()
+    pattern = f"[{path}:value = '{value}']"
+    score = LEVEL_SCORE[level]
+    listed = iso_time(verdict.get("threatFirstSeen"), date_only=True)
+    since = f" First listed on {listed}." if listed else ""
+    indicator = stix2.Indicator(
+        id=pycti.Indicator.generate_id(pattern),
+        name=value,
+        description=(
+            f"Whisper verdict {level}. Whisper found this value on threat feeds; "
+            f"see the notes on the observable for the evidence.{since}"
+        ),
+        pattern=pattern,
+        pattern_type="stix",
+        valid_from=iso_time(verdict.get("threatLastSeen")) or datetime.now(tz=UTC),
+        indicator_types=["malicious-activity" if score >= 75 else "anomalous-activity"],
+        labels=[f"whisper:{level.lower()}"],
+        created_by_ref=AUTHOR_ID,
+        custom_properties={
+            "x_opencti_score": score,
+            "x_opencti_main_observable_type": observable_type,
+            **replace_label("whisper", level, LEVEL_SCORE),
+        },
+    )
+    return [indicator, _relationship("based-on", indicator.id, map_node(node).id)]
+
+
+def replace_label(prefix: str, current: str, values: Iterable[str]) -> dict:
+    """Tell OpenCTI to drop the labels a changed value leaves behind.
+
+    An import only ever adds labels, so an Indicator that moved from medium to
+    high would carry both.
+    """
+    outdated = [
+        pycti.Label.generate_id(f"{prefix}:{value}".lower())
+        for value in values
+        if value.lower() != current.lower()
+    ]
+    return {
+        "opencti_upsert_operations": [
+            {"key": "objectLabel", "operation": "remove", "value": outdated}
+        ]
+    }
+
+
+def _relationship(
+    rel_type: str, source_id: str, target_id: str, description: str | None = None
+) -> stix2.Relationship:
+    # pycti builds the id from (type, source, target), as OpenCTI does, so a
+    # re-enrichment updates the same relationship.
+    extras = {"description": description} if description else {}
+    return stix2.Relationship(
+        id=pycti.StixCoreRelationship.generate_id(rel_type, source_id, target_id),
+        relationship_type=rel_type,
+        source_ref=source_id,
+        target_ref=target_id,
+        created_by_ref=AUTHOR_ID,
+        **extras,
+    )
+
+
+def build_attribution(seed_stix_id: str, actors: list[dict]) -> list[Any]:
+    """The threat actors the graph ties to the seed.
+
+    The id matches the one the MITRE ATT&CK connector creates for the same
+    name, so the link joins the existing actor. The Intrusion Set carries no
+    author for the same reason: Whisper contributes the link, not the actor.
+    """
+    objects: list[Any] = []
+    names = [a.get("name") for a in actors]
+    for name in dict.fromkeys(n for n in names if isinstance(n, str) and n):
+        intrusion_set = stix2.IntrusionSet(
+            id=pycti.IntrusionSet.generate_id(name=name), name=name
+        )
+        objects.append(intrusion_set)
+        objects.append(
+            _relationship(
+                "related-to", seed_stix_id, intrusion_set.id, "threat-actor-attribution"
+            )
+        )
+    return objects

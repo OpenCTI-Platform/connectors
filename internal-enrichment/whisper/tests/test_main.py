@@ -1,4 +1,4 @@
-"""Tests for the connector entrypoint's OpenCTI startup retry (main.py).
+"""Tests for the connector entrypoint's OpenCTI startup retry (src/main.py).
 
 The connector boots before OpenCTI's GraphQL API is ready on a fresh stack;
 ``_build_helper`` must retry the (health-checking) helper construction quietly
