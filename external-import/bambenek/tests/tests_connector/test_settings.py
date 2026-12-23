@@ -126,3 +126,20 @@ def test_settings_should_raise_when_invalid_input(settings_dict):
         make_settings(settings_dict)
 
     assert "Error validating configuration" in str(err.value)
+
+
+@pytest.mark.parametrize(
+    "bambenek_dict",
+    [
+        pytest.param({"username": "", "password": "pass"}, id="username"),
+        pytest.param({"username": "user", "password": ""}, id="password"),
+    ],
+)
+def test_settings_should_raise_when_credential_is_empty(bambenek_dict):
+    with pytest.raises(ConfigValidationError, match="Error validating configuration"):
+        make_settings(
+            {
+                "opencti": MINIMAL_VALID_SETTINGS_DICT["opencti"],
+                "bambenek": bambenek_dict,
+            }
+        )

@@ -35,8 +35,14 @@ class BambenekConnectorConfig(BaseExternalImportConnectorConfig):
 class BambenekConfig(BaseConfigModel):
     """Settings specific to the Bambenek connector."""
 
-    username: str = Field(description="Bambenek username.")
-    password: SecretStr = Field(description="Bambenek password.")
+    username: str = Field(
+        description="Username of the Bambenek feed account (must not be empty).",
+        min_length=1,
+    )
+    password: SecretStr = Field(
+        description="Password of the Bambenek feed account (must not be empty).",
+        min_length=1,
+    )
     collections: ListFromString = Field(
         description="Collections to fetch. Supported values: c2_dga, "
         "c2_dga_high_conf, c2_domain, c2_domain_highconf, c2_ip, c2_ip_highconf.",
