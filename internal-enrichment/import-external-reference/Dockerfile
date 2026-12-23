@@ -36,9 +36,7 @@ RUN apt-get clean && rm -rf /var/lib/apt/lists/* && \
     find . -type f -name '*.pyc' -delete
 
 # autoconsent, where `npm ci` in src puts it
-COPY --from=browser-deps \
-    /build/node_modules/@duckduckgo/autoconsent/dist/autoconsent.standalone.js \
-    /opt/opencti-connector-import-external-reference/node_modules/@duckduckgo/autoconsent/dist/autoconsent.standalone.js
+COPY --from=browser-deps /build/node_modules/@duckduckgo/autoconsent/dist/autoconsent.standalone.js ./node_modules/@duckduckgo/autoconsent/dist/
 
 # Copy entrypoint
 COPY --chmod=0755 entrypoint.sh /entrypoint.sh
