@@ -114,6 +114,5 @@ def test_settings_should_default_connector_id():
     ],
 )
 def test_settings_should_raise_when_invalid_input(settings_dict):
-    with pytest.raises(ConfigValidationError) as err:
+    with pytest.raises(ConfigValidationError, match="Error validating configuration"):
         _fake_settings(settings_dict)
-    assert "Error validating configuration" in str(err)
