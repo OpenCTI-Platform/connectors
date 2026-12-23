@@ -1,6 +1,7 @@
 """OpenCTI Tanium Incidents connector settings module."""
 
 from datetime import timedelta
+from typing import Any
 
 from connectors_sdk import (
     BaseConfigModel,
@@ -9,7 +10,7 @@ from connectors_sdk import (
     DatetimeFromIsoString,
     ListFromString,
 )
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 
 
 class TaniumIncidentsConnectorConfig(BaseExternalImportConnectorConfig):
@@ -51,10 +52,16 @@ class TaniumIncidentsConfig(BaseConfigModel):
         description=(
             "Date to start the import from (ISO-8601 date or duration, e.g. "
             "'2024-01-01' or 'P30D'), used only if the connector state is not set. "
-            "Defaults to one year ago."
+            "When unset (default), the import starts one year before the first run."
         ),
         default=None,
     )
+
+    @field_validator("import_start_date", mode="before")
+    @classmethod
+    def _empty_import_start_date_to_none(cls, value: Any) -> Any:
+        """Treat an empty string as unset (legacy samples shipped `''`)."""
+        return None if value == "" else value
 
 
 class ConnectorSettings(BaseConnectorSettings):

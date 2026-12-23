@@ -1,3 +1,4 @@
+import copy
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
@@ -20,7 +21,7 @@ def build_settings(settings_dict: dict[str, Any]) -> ConnectorSettings:
     class FakeConnectorSettings(ConnectorSettings):
         @classmethod
         def _load_config_dict(cls, _, handler) -> dict[str, Any]:
-            return handler(settings_dict)
+            return handler(copy.deepcopy(settings_dict))
 
     return FakeConnectorSettings()
 
@@ -94,6 +95,21 @@ def test_settings_should_parse_import_start_date():
     assert settings.tanium_incidents.import_start_date == datetime(
         2024, 1, 1, tzinfo=timezone.utc
     )
+
+
+@pytest.mark.parametrize("empty_value", ["", None])
+def test_settings_should_treat_empty_import_start_date_as_unset(empty_value):
+    settings = build_settings(
+        {
+            **MINIMAL_VALID_SETTINGS_DICT,
+            "tanium_incidents": {
+                **MINIMAL_VALID_SETTINGS_DICT["tanium_incidents"],
+                "import_start_date": empty_value,
+            },
+        }
+    )
+
+    assert settings.tanium_incidents.import_start_date is None
 
 
 @pytest.mark.parametrize(
