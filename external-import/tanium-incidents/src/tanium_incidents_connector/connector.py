@@ -7,8 +7,8 @@ from dateutil.relativedelta import relativedelta
 from pycti import OpenCTIConnectorHelper
 
 from .client_api import ConnectorAPI
-from .config_variables import ConfigConnector
 from .converter_to_stix import ConverterToStix
+from .settings import ConnectorSettings
 from .utils import (
     format_alert,
     has_file_details,
@@ -33,7 +33,7 @@ class TaniumIncidentsConnector:
     ---
 
     Attributes
-        - `config (ConfigConnector())`:
+        - `config (ConnectorSettings())`:
             Initialize the connector with necessary configuration environment variables
 
         - `helper (OpenCTIConnectorHelper(config))`:
@@ -60,8 +60,8 @@ class TaniumIncidentsConnector:
         """
         Initialize the Connector with necessary configurations
         """
-        self.config = ConfigConnector()
-        self.helper = OpenCTIConnectorHelper(self.config.load)
+        self.config = ConnectorSettings()
+        self.helper = OpenCTIConnectorHelper(config=self.config.to_helper_config())
         self.api = ConnectorAPI(self.helper, self.config)
         self.converter_to_stix = ConverterToStix(self.helper, self.config)
 
@@ -79,8 +79,8 @@ class TaniumIncidentsConnector:
         state = self.helper.get_state()
         if state and "last_alert_date" in state:
             last_alert_date = parse(state["last_alert_date"])
-        elif self.config.tanium_import_start_date:
-            last_alert_date = self.config.tanium_import_start_date
+        elif self.config.tanium_incidents.import_start_date:
+            last_alert_date = self.config.tanium_incidents.import_start_date
         else:
             last_alert_date = datetime.now().astimezone(pytz.UTC) - relativedelta(
                 years=1
@@ -164,7 +164,7 @@ class TaniumIncidentsConnector:
             )
             stix_objects.append(stix_sighting)
 
-        if self.config.tanium_import_alerts:
+        if self.config.tanium_incidents.import_alerts:
             intel = self.api.get_intel(alert["intelDocId"])
             alert["name"] = intel["name"] + " on " + alert["computerName"]
 
