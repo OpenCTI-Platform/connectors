@@ -39,6 +39,15 @@ This connector polls the CAPE Sandbox API for completed analysis tasks and impor
 
 Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
+### Deprecated variables
+
+These variables are still read for backward compatibility, but log a deprecation warning. If both the old and the new variable are set, the new one wins.
+
+| Deprecated variable | Replacement |
+|---------------------|-------------|
+| `VERIFY_SSL` | `CAPE_VERIFY_SSL` |
+| `CAPE_INTERVAL` (`cape.interval` in `config.yml`, in minutes) | `CONNECTOR_DURATION_PERIOD` (ISO-8601 duration, e.g. `PT30M`) |
+
 ## Deployment
 
 ### Docker Deployment
@@ -164,7 +173,7 @@ graph LR
 
 ### Processing Details
 
-1. **Score Threshold**: Only creates full reports if `malscore >= CAPE_REPORT_SCORE`
+1. **Score Threshold**: Only creates full reports if the integer part of the malscore is `>= CAPE_REPORT_SCORE` (default `0`: every task)
 2. **Indicator Creation**: Optionally creates STIX indicators with patterns
 3. **TLP Marking**: Respects TLP settings from CAPE analysis (WHITE, GREEN, AMBER, RED)
 4. **Confidence Score**: Derived from CAPE malscore (multiplied by 100, max 100)
@@ -195,5 +204,5 @@ Log output includes:
 
 - **Performance Warning**: Enabling `CAPE_ENABLE_NETWORK_TRAFFIC` and `CAPE_ENABLE_REGISTRY_KEYS` can generate very large amounts of data
 - **Start Task ID**: Use `CAPE_START_TASK_ID` to skip already-processed analyses
-- **Score Threshold**: Default score of 7 filters out benign samples; adjust based on your needs
+- **Score Threshold**: The default of `0` imports every task; set for example `CAPE_REPORT_SCORE=7` to filter out benign samples
 - **SSL Verification**: Disable only for testing with self-signed certificates
