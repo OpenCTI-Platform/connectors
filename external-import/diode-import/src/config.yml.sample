@@ -3,7 +3,6 @@ opencti:
   token: 'ChangeMe'
 
 connector:
-  type: 'EXTERNAL_IMPORT'
   id: 'ChangeMe'
   name: 'Diode Import'
   run_and_terminate: false
@@ -22,12 +21,12 @@ diode_import:
   get_from_s3_retention: 7 # Days to keep files before cleanup (0 = disable)
 
   # S3 credentials override (if empty, uses OpenCTI S3 credentials from helper)
-  # s3_endpoint: 'localhost'
-  # s3_port: 9000
-  # s3_access_key: 'ChangeMe'
-  # s3_secret_key: 'ChangeMe'
-  # s3_use_ssl: true  # If not set, uses OpenCTI's S3 SSL setting
-  # s3_bucket_region: 'us-east-1'
+  s3_endpoint: 'localhost'
+  s3_port: 9000
+  s3_access_key: 'ChangeMe'
+  s3_secret_key: 'ChangeMe'
+  s3_use_ssl: true  # If not set, uses OpenCTI's S3 SSL setting
+  s3_bucket_region: 'us-east-1'
 
   # Common settings
   delete_after_import: true # Delete files/objects immediately after successful processing
