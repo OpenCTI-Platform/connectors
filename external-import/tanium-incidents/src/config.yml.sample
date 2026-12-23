@@ -4,15 +4,15 @@ opencti:
 
 connector:
   id: 'ChangeMe'
-  name: 'Tanium Threat Response Incidents'
-  scope: 'tanium' # Reserved
-  log_level: 'info'
-  duration_period: 'PT12H'
+  # name: 'Tanium Threat Response Incidents'
+  # scope: 'tanium'
+  # log_level: 'error'
+  # duration_period: 'PT12H'
 
 tanium_incidents:
   url: 'https://console.changeme.com'
   url_console: 'https://console.changeme.com'
-  ssl_verify: true
   token: 'ChangeMe'
-  import_alerts: true
-  import_start_date: '' # Date in format YYYY-DD-MM
+  # ssl_verify: true
+  # import_alerts: true
+  # import_start_date: 'P30D' # ISO-8601 date (YYYY-MM-DD) or duration, unset means one year ago
