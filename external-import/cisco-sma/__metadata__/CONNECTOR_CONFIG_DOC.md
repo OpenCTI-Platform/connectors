@@ -15,7 +15,7 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | CONNECTOR_TYPE | `const` |  | `EXTERNAL_IMPORT` |  | `"EXTERNAL_IMPORT"` |  |
 | CONNECTOR_DURATION_PERIOD | `string` |  | Format: [`duration`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) |  | `"P1D"` | The period of time to await between two runs of the connector. |
 | CISCO_SMA_URL | `string` |  | string |  | `"https://panacea.threatgrid.eu/api/v3/feeds/"` | Base URL for the Cisco SMA feeds. |
-| CISCO_SMA_IOC_SCORE | `integer` |  | integer |  | `50` | The score to be set on Indicators and Observables. |
+| CISCO_SMA_IOC_SCORE | `integer` |  | `0 <= x <= 100` |  | `50` | The score to be set on Indicators and Observables (0 to 100). |
 | CISCO_SMA_MARKING | `string` |  | string |  | `"TLP:AMBER+STRICT"` | TLP marking of the created entities. Available values: `TLP:WHITE`, `TLP:CLEAR`, `TLP:GREEN`, `TLP:AMBER`, `TLP:AMBER+STRICT`, `TLP:RED`. |
 | CISCO_SMA_AUTORUN_REGISTRY | `boolean` |  | boolean |  | `false` | Registry entry data derived from querying registry changes known for persistence. |
 | CISCO_SMA_BANKING_DNS | `boolean` |  | boolean |  | `false` | Banking Trojan Network Communications. |
@@ -34,3 +34,4 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | CISCO_SMA_SINKHOLED_IP_DNS | `boolean` |  | boolean |  | `false` | DNS entries for samples communicating with a known dns sinkhole. |
 | CISCO_SMA_STOLEN_CERT_DNS | `boolean` |  | boolean |  | `false` | DNS Entries observed from samples signed with a stolen certificate. |
 | CISCO_SMA_INTERVAL | `integer` |  | integer | ⛔️ | `null` | Use CONNECTOR_DURATION_PERIOD instead. |
+| CISCO_SMA_MARKING_DEFINITION | `string` |  | string | ⛔️ | `null` | Use CISCO_SMA_MARKING instead. |

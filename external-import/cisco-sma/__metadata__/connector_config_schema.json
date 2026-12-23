@@ -73,12 +73,20 @@
     },
     "CISCO_SMA_IOC_SCORE": {
       "default": 50,
-      "description": "The score to be set on Indicators and Observables.",
+      "description": "The score to be set on Indicators and Observables (0 to 100).",
+      "maximum": 100,
+      "minimum": 0,
       "type": "integer"
     },
     "CISCO_SMA_MARKING": {
       "default": "TLP:AMBER+STRICT",
       "description": "TLP marking of the created entities. Available values: `TLP:WHITE`, `TLP:CLEAR`, `TLP:GREEN`, `TLP:AMBER`, `TLP:AMBER+STRICT`, `TLP:RED`.",
+      "type": "string"
+    },
+    "CISCO_SMA_MARKING_DEFINITION": {
+      "default": null,
+      "deprecated": true,
+      "description": "Use CISCO_SMA_MARKING instead.",
       "type": "string"
     },
     "CISCO_SMA_AUTORUN_REGISTRY": {
