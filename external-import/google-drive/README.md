@@ -25,7 +25,7 @@ The Google Drive connector imports documents from a Google Drive folder and crea
 
 ## Introduction
 
-This connector monitors a Google Drive folder and imports documents as reports into OpenCTI. It uses a Google Service Account for authentication and can process various document types including PDFs and text files.
+This connector monitors a Google Drive folder and imports documents as reports into OpenCTI. It uses a Google Service Account for authentication and can process PDF and DOCX files by default.
 
 ## Installation
 
@@ -76,12 +76,8 @@ Configure the connector in `docker-compose.yml`:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
       - CONNECTOR_ID=ChangeMe
-      - GOOGLE_DRIVE_PROJECT_ID=ChangeMe
-      - GOOGLE_DRIVE_PRIVATE_KEY_ID=ChangeMe
       - GOOGLE_DRIVE_PRIVATE_KEY=ChangeMe
       - GOOGLE_DRIVE_CLIENT_EMAIL=ChangeMe
-      - GOOGLE_DRIVE_CLIENT_ID=ChangeMe
-      - GOOGLE_DRIVE_CLIENT_X509_CERT_URL=ChangeMe
       - GOOGLE_DRIVE_FOLDER_NAME=ChangeMe
       - GOOGLE_DRIVE_REPORT_AUTHOR=ChangeMe
     restart: always
@@ -103,10 +99,10 @@ docker compose up -d
 pip3 install -r requirements.txt
 ```
 
-3. Start the connector:
+3. Start the connector from the `src` directory:
 
 ```bash
-python3 main.py
+python3 google-drive.py
 ```
 
 ## Usage
@@ -165,8 +161,8 @@ CONNECTOR_LOG_LEVEL=debug
 
 ## Additional information
 
-- **Folder ID**: Find the folder ID in the Google Drive URL after `/folders/`
-- **Service Account**: Can be provided as base64-encoded JSON or file path
+- **Folder**: `GOOGLE_DRIVE_FOLDER_NAME` is the exact name of the folder, not its ID. If several folders share this name, the first one returned by Google Drive is used
+- **Service Account**: Provide the fields of the service account JSON key as separate variables (`GOOGLE_DRIVE_PRIVATE_KEY`, `GOOGLE_DRIVE_CLIENT_EMAIL`, ...). `PROJECT_ID`, `PRIVATE_KEY_ID`, `CLIENT_ID` and `CLIENT_X509_CERT_URL` are optional
 - **Permissions**: Service account needs at least Viewer access to the folder
-- **Supported Formats**: PDF, text documents, and other standard file types
+- **Supported Formats**: PDF and DOCX by default; set `GOOGLE_DRIVE_TYPES` (comma-separated MIME types) to change it
 - **Reference**: [Google Drive API](https://developers.google.com/drive/api)
