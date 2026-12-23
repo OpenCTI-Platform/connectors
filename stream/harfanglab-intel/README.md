@@ -49,7 +49,7 @@ There are a number of configuration options, which are set either in `docker-com
 
 Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-> **Stream start point.** With `CONNECTOR_LIVE_STREAM_RECOVER=true` (default), the connector replays the historical events of the stream on its first run. With `false`, it does not replay by itself, but without `CONNECTOR_LIVE_STREAM_START_TIMESTAMP` it still starts from the beginning of the stream and processes its whole history. To start from a point in time, set `CONNECTOR_LIVE_STREAM_START_TIMESTAMP` to an epoch in milliseconds (13 digits). These settings only apply on the first run, when the connector has no state yet.
+> **Stream start point.** With `CONNECTOR_LIVE_STREAM_RECOVER=true` (default), the connector first receives the current matching data from the OpenCTI database (up to `CONNECTOR_LIVE_STREAM_RECOVER_ISO_DATE` if set) as an initial snapshot, then live events. With `false`, there is no database snapshot: without `CONNECTOR_LIVE_STREAM_START_TIMESTAMP` it reads from the oldest event still kept in the platform stream (limited by the platform's `redis:trimming` setting, about one month by default), so older data that did not change since is never sent. To start from a point in time, set `CONNECTOR_LIVE_STREAM_START_TIMESTAMP` to an epoch in milliseconds (13 digits). These settings only apply on the first run, when the connector has no state yet.
 
 ## Deployment
 
