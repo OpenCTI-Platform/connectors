@@ -424,20 +424,50 @@ class ElasticApiClient:
                     kibana_url = kibana_url.replace(".es.", ".kb.")
                     kibana_url = kibana_url.replace(":9243", "")
 
-            url = f"{kibana_url}/api/cases/{case_id}/comments"
+            url = f"{kibana_url}/api/cases/{case_id}/comments/_find"
 
-            response = requests.get(
-                url, headers=self.headers, verify=self._get_verify_config(), timeout=30
-            )
+            all_comments = []
+            page = 1
+            per_page = 100
 
-            if response.status_code == 200:
-                return response.json()
-            else:
-                self.helper.connector_logger.warning(
-                    "Failed to get case comments: {}".format(response.status_code),
-                    {"case_id": case_id},
+            while True:
+                response = requests.get(
+                    url,
+                    headers=self.headers,
+                    params={"page": page, "perPage": per_page},
+                    verify=self._get_verify_config(),
+                    timeout=30,
                 )
-                return []
+
+                if response.status_code != 200:
+                    if page == 1:
+                        self.helper.connector_logger.warning(
+                            "Failed to get case comments: {}".format(
+                                response.status_code
+                            ),
+                            {"case_id": case_id},
+                        )
+                        return []
+                    self.helper.connector_logger.warning(
+                        "Failed to get case comments page, returning partial list",
+                        {
+                            "case_id": case_id,
+                            "page": page,
+                            "status": response.status_code,
+                        },
+                    )
+                    break
+
+                result = response.json()
+                page_comments = result.get("comments", [])
+                all_comments.extend(page_comments)
+
+                total = result.get("total", 0)
+                if len(all_comments) >= total or len(page_comments) < per_page:
+                    break
+                page += 1
+
+            return all_comments
 
         except requests.exceptions.RequestException as e:
             self.helper.connector_logger.error(
