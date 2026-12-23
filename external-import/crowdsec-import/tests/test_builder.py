@@ -6,12 +6,12 @@ import json
 import os
 import unittest
 from datetime import timezone
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import stix2
 import yaml
-from crowdsec.config_loader import CrowdSecConfig
 from crowdsec.converter_to_stix import FAKE_INDICATOR_ID, CrowdSecBuilder
+from crowdsec.settings import ConnectorSettings
 from dateutil.parser import parse
 
 
@@ -27,14 +27,21 @@ class CrowdSecBuilderTest(unittest.TestCase):
     def setup_class(cls):
         cls.helper = MagicMock()
 
-        # Mock the config file path to use test config
+        # Build the settings from the test config file, without reading any env var
         test_config_path = os.path.join(
             os.path.dirname(__file__), "resources", "config-test.yml"
         )
-        with patch.object(CrowdSecConfig, "_load_config") as mock_load_config:
-            with open(test_config_path) as f:
-                mock_load_config.return_value = yaml.load(f, Loader=yaml.FullLoader)
-            cls.config = CrowdSecConfig()
+        with open(test_config_path) as f:
+            test_config = yaml.load(f, Loader=yaml.FullLoader)
+        test_config["opencti"] = {"url": "http://localhost:8080", "token": "test-token"}
+        test_config["crowdsec"]["key"] = "test-key"
+
+        class FakeConnectorSettings(ConnectorSettings):
+            @classmethod
+            def _load_config_dict(cls, _, handler):
+                return handler(test_config)
+
+        cls.config = FakeConnectorSettings()
         cls.helper.api.indicator.generate_id.return_value = (
             "indicator--94c598e8-9174-58e0-9731-316e18f26916"
         )
@@ -84,20 +91,28 @@ class CrowdSecBuilderTest(unittest.TestCase):
             ),
         )
         self.assertEqual(len(builder.bundle_objects), 0)
-        self.assertEqual(builder.config.labels_scenario_name, True)
-        self.assertEqual(builder.config.labels_scenario_label, False)
-        self.assertEqual(builder.config.labels_scenario_color, "#2E2A14")
-        self.assertEqual(builder.config.labels_cve, True)
-        self.assertEqual(builder.config.labels_cve_color, "#800080")
-        self.assertEqual(builder.config.labels_mitre, True)
-        self.assertEqual(builder.config.labels_mitre_color, "#000080")
-        self.assertEqual(builder.config.labels_behavior, False)
-        self.assertEqual(builder.config.labels_behavior_color, "#808000")
-        self.assertEqual(builder.config.labels_reputation, True)
-        self.assertEqual(builder.config.labels_reputation_malicious_color, "#FF0000")
-        self.assertEqual(builder.config.labels_reputation_suspicious_color, "#FFA500")
-        self.assertEqual(builder.config.labels_reputation_known_color, "#808080")
-        self.assertEqual(builder.config.labels_reputation_safe_color, "#00BFFF")
+        self.assertEqual(builder.config.crowdsec.labels_scenario_name, True)
+        self.assertEqual(builder.config.crowdsec.labels_scenario_label, False)
+        self.assertEqual(builder.config.crowdsec.labels_scenario_color, "#2E2A14")
+        self.assertEqual(builder.config.crowdsec.labels_cve, True)
+        self.assertEqual(builder.config.crowdsec.labels_cve_color, "#800080")
+        self.assertEqual(builder.config.crowdsec.labels_mitre, True)
+        self.assertEqual(builder.config.crowdsec.labels_mitre_color, "#000080")
+        self.assertEqual(builder.config.crowdsec.labels_behavior, False)
+        self.assertEqual(builder.config.crowdsec.labels_behavior_color, "#808000")
+        self.assertEqual(builder.config.crowdsec.labels_reputation, True)
+        self.assertEqual(
+            builder.config.crowdsec.labels_reputation_malicious_color, "#FF0000"
+        )
+        self.assertEqual(
+            builder.config.crowdsec.labels_reputation_suspicious_color, "#FFA500"
+        )
+        self.assertEqual(
+            builder.config.crowdsec.labels_reputation_known_color, "#808080"
+        )
+        self.assertEqual(
+            builder.config.crowdsec.labels_reputation_safe_color, "#00BFFF"
+        )
         # CTI data
         self.assertEqual(builder.reputation, "malicious")
         self.assertEqual(builder.confidence, "high")
