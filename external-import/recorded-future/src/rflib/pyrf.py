@@ -421,7 +421,11 @@ class RecordedFutureApiClient:
                         "accept": "application/json",
                     },
                     json={
-                        "panels": ["status", "action", "summary", "dns", "whois", "log"]
+                        "panels": (
+                            ["status", "summary", "log"]
+                            if playbook_alert_summary.category == "third_party_risk"
+                            else ["status", "action", "summary", "dns", "whois", "log"]
+                        )
                     },
                 )
 
