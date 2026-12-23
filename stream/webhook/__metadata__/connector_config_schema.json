@@ -81,6 +81,7 @@
     "CONNECTOR_CONSUMER_COUNT": {
       "default": 10,
       "description": "Number of consumer threads that push events to the webhook.",
+      "minimum": 1,
       "type": "integer"
     },
     "WEBHOOK_TYPE": {
@@ -97,7 +98,7 @@
     },
     "WEBHOOK_AUTH_TYPE": {
       "default": "NONE",
-      "description": "The authentication type.",
+      "description": "The authentication type. `NONE` sends no authentication header; `TOKEN` sends `<header>: <token>` with the configured `header` and `token`.",
       "enum": [
         "NONE",
         "TOKEN"
@@ -129,6 +130,8 @@
     "METRICS_PORT": {
       "default": 9113,
       "description": "The port of the metrics endpoint.",
+      "maximum": 65535,
+      "minimum": 1,
       "type": "integer"
     }
   },
