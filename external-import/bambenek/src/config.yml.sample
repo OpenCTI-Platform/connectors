@@ -22,5 +22,3 @@ bambenek:
   username: 'ChangeMe'
   password: 'ChangeMe'
   # collections: 'c2_dga,c2_dga_high_conf,c2_domain,c2_domain_highconf,c2_ip,c2_ip_highconf'
-  # possible collections values are: c2_dga, c2_dga_high_conf, c2_domain, c2_domain_highconf,
-  # c2_ip, c2_ip_highconf, c2_masterlist, sinkhole
