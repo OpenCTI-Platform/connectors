@@ -76,9 +76,8 @@ class DomainEnricher(Enricher):
     def build_asns(self) -> None:
         """
         Build relationships:
-                               [DOMAIN]->[IPv4]->[ASN]
-                                  \
-                               [HOSTNAME]
+            [HOSTNAME]<--[DOMAIN]-->[IPv4]-->[ASN]
+
         and add it to the octi bundle
         """
         diversity_json = self.client.get_diversity_data(self.domain.value)

@@ -85,7 +85,7 @@ class Enricher:
                 activity and search across our proprietary DNS database.\n
                 "We know first"
                 """,
-            contact_information="help@silentpush.com",
+            contact_information="integrations@silentpush.com",
         )
         return author
 
