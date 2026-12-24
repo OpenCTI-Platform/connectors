@@ -1,0 +1,17 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  id: 'ChangeMe'
+  name: 'IPWho.org' # optional (default: 'IPWho.org')
+  scope: 'IPv4-Addr,IPv6-Addr' # optional (default: 'IPv4-Addr,IPv6-Addr')
+  log_level: 'error' # optional (default: 'error')
+  auto: false # optional (default: false), every lookup counts against the IPWho.org plan quota
+  max_tlp: 'green' # optional, highest TLP of the IP addresses sent to IPWho.org, available values: 'clear', 'white', 'green', 'amber', 'amber+strict', 'red' (default: 'green')
+
+ipwho:
+  api_key: 'ChangeMe'
+  api_base_url: 'https://api.ipwho.org' # optional (default: 'https://api.ipwho.org')
+  tlp_level: 'clear' # optional, marking of the relationships and the note the connector creates, available values: 'clear', 'white', 'green', 'amber', 'amber+strict', 'red' (default: 'clear')
+  create_note: true # optional (default: true), note with region, postal code, coordinates, accuracy radius, ISP and organization
