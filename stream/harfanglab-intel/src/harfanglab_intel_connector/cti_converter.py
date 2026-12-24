@@ -50,7 +50,7 @@ class CTIConverter:
                 "indicator_score": indicator.x_opencti_score,
                 "indicator_platforms": indicator.x_mitre_platforms,
             },
-            hl_status=self.config.harfanglab_rule_maturity,
+            hl_status=self.config.harfanglab_intel.rule_maturity,
             enabled=True,
         )
         return ioc_rule
@@ -64,7 +64,7 @@ class CTIConverter:
         sigma = harfanglab.SigmaRule(
             content=indicator.pattern,
             name=indicator.name,
-            hl_status=self.config.harfanglab_rule_maturity,
+            hl_status=self.config.harfanglab_intel.rule_maturity,
             enabled=True,
         )
         return sigma
@@ -78,7 +78,7 @@ class CTIConverter:
         yara = harfanglab.YaraFile(
             content=indicator.pattern,
             name=indicator.name,
-            hl_status=self.config.harfanglab_rule_maturity,
+            hl_status=self.config.harfanglab_intel.rule_maturity,
             enabled=True,
         )
         return yara
