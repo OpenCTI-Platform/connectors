@@ -5,18 +5,20 @@ import os
 import re
 import sys
 import time
+import traceback
 
 import requests
 import stix2
-import yaml
+from connectors_sdk import ConfigValidationError
 from pycti import (
     Identity,
     Indicator,
     MarkingDefinition,
     OpenCTIConnectorHelper,
     StixCoreRelationship,
-    get_config_variable,
 )
+from pydantic import ValidationError
+from settings import ConnectorSettings
 
 
 def load_stix(file_path):
@@ -78,51 +80,14 @@ class Fortinet:
         """Initializer"""
 
         # Instantiate the connector helper from config
-        config_file_path = os.path.dirname(os.path.abspath(__file__)) + "/config.yml"
-        config_file_path = config_file_path.replace("\\", "/")
-        config = (
-            yaml.load(open(config_file_path), Loader=yaml.FullLoader)
-            if os.path.isfile(config_file_path)
-            else {}
-        )
-        self.helper = OpenCTIConnectorHelper(config)
+        self.config = ConnectorSettings()
+        self.helper = OpenCTIConnectorHelper(config=self.config.to_helper_config())
 
         # Extra config
-        self.fortinet_api_key = get_config_variable(
-            "FORTINET_API_KEY",
-            ["fortinet", "api_key"],
-            config,
-        )
-
-        self.fortinet_interval = get_config_variable(
-            "FORTINET_INTERVAL",
-            ["fortinet", "interval"],
-            config,
-            isNumber=True,
-            default=24,
-        )
-
-        self.ioc_score = get_config_variable(
-            "FORTINET_IOC_SCORE",
-            ["fortinet", "ioc_score"],
-            config,
-            isNumber=True,
-            default=50,
-        )
-
-        self.fortinet_url = get_config_variable(
-            "FORTINET_URL",
-            ["fortinet", "url"],
-            config,
-            default="https://premiumapi.fortinet.com/v1/cti/feed/stix2?cc=all",
-        )
-
-        self.fortinet_marking = get_config_variable(
-            "FORTINET_MARKING",
-            ["fortinet", "marking_definition"],
-            config,
-            default="TLP:AMBER+STRICT",
-        )
+        self.fortinet_api_key = self.config.fortinet.api_key.get_secret_value()
+        self.ioc_score = self.config.fortinet.ioc_score
+        self.fortinet_url = self.config.fortinet.url
+        self.fortinet_marking = self.config.fortinet.marking
 
         self.identity_id = Identity.generate_id("Fortinet", "organization")
 
@@ -377,14 +342,25 @@ class Fortinet:
         else:
             while True:
                 self.process_data()
-                time.sleep(self.fortinet_interval * 60 * 60)
+                time.sleep(int(self.config.connector.duration_period.total_seconds()))
 
 
 if __name__ == "__main__":
     try:
         fortinet_connector = Fortinet()
         fortinet_connector.run()
-    except Exception as e:
-        print(e)
+    except ConfigValidationError as exc:
+        # Print only field paths and error types: the raw input holds secrets.
+        print("Error validating configuration.", file=sys.stderr)
+        if isinstance(exc.__cause__, ValidationError):
+            for error in exc.__cause__.errors(
+                include_input=False, include_context=False, include_url=False
+            ):
+                field = ".".join(str(part) for part in error["loc"])
+                print(field, error["type"], sep=": ", file=sys.stderr)
+        time.sleep(10)
+        sys.exit(1)
+    except Exception:
+        traceback.print_exc()
         time.sleep(10)
         sys.exit(1)
