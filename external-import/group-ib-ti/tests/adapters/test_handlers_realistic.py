@@ -456,9 +456,9 @@ class TestMalwareConfigHandler:
 class TestCompromisedAccountGroupHandler:
     def test_emits_incident_and_user_account(self):
         a = _adapter("compromised/account_group", tlp_color="red")
-        # ``_ag_derive_created_time`` uses ``datetime.fromisoformat``, which
-        # on Python 3.10 rejects the trailing ``Z`` shorthand for UTC. Pass
-        # the explicit ``+00:00`` form so the dates actually parse.
+        # ``_ag_derive_created_time`` uses ``datetime.fromisoformat``. Pass
+        # the explicit ``+00:00`` form, which it always parses, instead of
+        # the ``Z`` shorthand for UTC.
         out = a.generate_compromised_account_group(
             event={
                 "account_group": {
