@@ -97,9 +97,6 @@ class BaseRFConnector:
             )
 
         self.rf_pull_analyst_notes = self.config.recorded_future.pull_analyst_notes
-        self.last_published_notes_interval = (
-            self.config.recorded_future.last_published_notes
-        )
         self.duration_period = self.config.connector.duration_period
         self.rf_interval = self.config.recorded_future.interval
         self.priority_alerts_only = self.config.alert.priority_alerts_only
@@ -128,6 +125,9 @@ class BaseRFConnector:
         )
         self.severity_threshold_cyber_vulnerability = (
             self.config.playbook_alert.severity_threshold_cyber_vulnerability
+        )
+        self.severity_threshold_third_party_risk = (
+            self.config.playbook_alert.severity_threshold_third_party_risk
         )
         self.debug_var = self.config.playbook_alert.debug
 
@@ -171,6 +171,7 @@ class RFConnector:
                     self.RF.severity_threshold_identity_novel_exposures,
                     self.RF.severity_threshold_code_repo_leakage,
                     self.RF.severity_threshold_cyber_vulnerability,
+                    self.RF.severity_threshold_third_party_risk,
                     self.RF.debug_var,
                     self.RF.tlp,
                 )
@@ -220,7 +221,6 @@ class RFConnector:
                 self.analyst_notes = AnalystNote(
                     self.RF.helper,
                     self.RF.rfapi,
-                    self.RF.last_published_notes_interval,
                     self.RF.rf_initial_lookback,
                     self.RF.rf_pull_signatures,
                     self.RF.rf_insikt_only,

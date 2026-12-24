@@ -42,6 +42,7 @@ class RiskList(threading.Thread):
         return threshold
 
     def run(self):
+        work_id = None
         try:
             # Get the current state
             now = datetime.now()
@@ -135,6 +136,7 @@ class RiskList(threading.Thread):
                 message = f"{self.helper.connect_name} connector successfully run for Risk List {key}."
 
                 self.helper.api.work.to_processed(work_id, message)
+                work_id = None
 
             last_run_datetime = datetime.fromtimestamp(
                 current_timestamp, tz=timezone.utc
@@ -147,6 +149,16 @@ class RiskList(threading.Thread):
 
         except Exception as err:
             self.helper.connector_logger.error(str(err))
+            # The state is not saved on failure, so the checkpoint is kept
+            if work_id is not None:
+                try:
+                    self.helper.api.work.to_processed(work_id, str(err), in_error=True)
+                except Exception as close_err:
+                    # Keep the original error as the reported one
+                    self.helper.connector_logger.warning(
+                        "[RISK LISTS] Work could not be closed in error",
+                        meta={"work_id": work_id, "error": str(close_err)},
+                    )
 
     def _row_to_bundle(self, row, key, risk_list_type, last_risk_run_dt):
         """Convert one risk list row into a STIX bundle.

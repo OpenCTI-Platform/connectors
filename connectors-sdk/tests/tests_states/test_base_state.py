@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 import pytest
 from connectors_sdk.states._base_state import BaseConnectorState
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 
 class DummyConnectorState(BaseConnectorState):
@@ -124,6 +124,189 @@ def test_base_connector_state_load_warns_on_potential_unsaved_changes(
     mock_opencti_connector_helper.get_state.assert_not_called()
     assert dummy_state.last_run == datetime(2024, 1, 2, tzinfo=timezone.utc)
     assert dummy_state.test_field == "test2"
+
+
+def test_base_connector_state_load_resets_declared_fields_absent_from_stored_state(
+    dummy_state: DummyConnectorState,
+    mock_opencti_connector_helper,
+) -> None:
+    """Test that a state reset on OpenCTI also resets the in-memory fields."""
+    mock_opencti_connector_helper.get_state.return_value = {
+        "last_run": "2024-01-01T00:00:00+00:00",
+        "test_field": "test",
+    }
+    dummy_state.load()
+
+    mock_opencti_connector_helper.get_state.return_value = {}
+    dummy_state.load(force=True)
+
+    assert dummy_state.last_run is None
+    assert dummy_state.test_field is None
+    assert dummy_state.model_fields_set == set()
+
+
+def test_base_connector_state_load_keeps_declared_fields_present_in_stored_state(
+    dummy_state: DummyConnectorState,
+    mock_opencti_connector_helper,
+) -> None:
+    """Test that only the fields missing from the stored state are reset."""
+    mock_opencti_connector_helper.get_state.return_value = {
+        "last_run": "2024-01-01T00:00:00+00:00",
+        "test_field": "test",
+    }
+    dummy_state.load()
+
+    mock_opencti_connector_helper.get_state.return_value = {"test_field": "new"}
+    dummy_state.load(force=True)
+
+    assert dummy_state.last_run is None
+    assert dummy_state.test_field == "new"
+
+
+def test_base_connector_state_load_resets_default_factory_fields(
+    mock_opencti_connector_helper,
+) -> None:
+    """Test that fields built by a default factory get a fresh default."""
+
+    class FactoryState(BaseConnectorState):
+        seen_ids: list[str] = Field(default_factory=list)
+
+    state = FactoryState()
+    state.inject_dependencies(mock_opencti_connector_helper)
+    mock_opencti_connector_helper.get_state.return_value = {"seen_ids": ["a"]}
+    state.load()
+
+    mock_opencti_connector_helper.get_state.return_value = {}
+    state.load(force=True)
+
+    assert state.seen_ids == []
+
+
+def test_base_connector_state_load_resets_fields_whose_default_factory_takes_data(
+    mock_opencti_connector_helper,
+) -> None:
+    """Test that a default factory using the validated data does not break the reset."""
+
+    class DataFactoryState(BaseConnectorState):
+        first: int = 1
+        second: int = Field(default_factory=lambda data: data["first"] + 1)
+
+    state = DataFactoryState()
+    state.inject_dependencies(mock_opencti_connector_helper)
+    mock_opencti_connector_helper.get_state.return_value = {"first": 5, "second": 9}
+    state.load()
+
+    mock_opencti_connector_helper.get_state.return_value = {"first": 5}
+    state.load(force=True)
+
+    assert state.first == 5
+    assert state.second == 6
+
+
+def test_base_connector_state_load_resets_factory_depending_on_a_required_field(
+    mock_opencti_connector_helper,
+) -> None:
+    """Test that a factory using a required field gets the value that is kept."""
+
+    class RequiredFactoryState(BaseConnectorState):
+        first: int
+        second: int = Field(default_factory=lambda data: data["first"] + 1)
+
+    state = RequiredFactoryState(first=1)
+    state.inject_dependencies(mock_opencti_connector_helper)
+    mock_opencti_connector_helper.get_state.return_value = {"first": 5, "second": 9}
+    state.load()
+
+    mock_opencti_connector_helper.get_state.return_value = {"first": 7}
+    state.load(force=True)
+
+    assert state.first == 7
+    assert state.second == 8
+
+
+def test_base_connector_state_load_resets_to_a_default_that_fails_its_constraints(
+    mock_opencti_connector_helper,
+) -> None:
+    """Test that the reset does not validate defaults, like the constructor."""
+
+    class ConstrainedState(BaseConnectorState):
+        count: int = Field(default=0, gt=0)
+
+    state = ConstrainedState()
+    state.inject_dependencies(mock_opencti_connector_helper)
+    mock_opencti_connector_helper.get_state.return_value = {"count": 3}
+    state.load()
+
+    mock_opencti_connector_helper.get_state.return_value = {}
+    state.load(force=True)
+
+    assert state.count == 0
+
+
+def test_base_connector_state_load_keeps_fields_untouched_when_a_stored_value_is_invalid(
+    dummy_state: DummyConnectorState,
+    mock_opencti_connector_helper,
+) -> None:
+    """Test that a failed load does not leave the state half reset."""
+    mock_opencti_connector_helper.get_state.return_value = {
+        "last_run": "2024-01-01T00:00:00+00:00",
+        "test_field": "test",
+    }
+    dummy_state.load()
+
+    mock_opencti_connector_helper.get_state.return_value = {"last_run": "invalid"}
+    with pytest.raises(ValidationError):
+        dummy_state.load(force=True)
+
+    assert dummy_state.test_field == "test"
+
+
+def test_base_connector_state_load_rejects_required_fields_absent_from_stored_state(
+    mock_opencti_connector_helper,
+) -> None:
+    """Test that a required field missing from the stored state fails the load."""
+
+    class RequiredState(BaseConnectorState):
+        cursor: str
+
+    state = RequiredState(cursor="2024-01-01")
+    state.inject_dependencies(mock_opencti_connector_helper)
+    mock_opencti_connector_helper.get_state.return_value = {}
+
+    with pytest.raises(ValidationError):
+        state.load(force=True)
+
+    assert state.cursor == "2024-01-01"
+
+
+def test_base_connector_state_load_drops_extra_fields_absent_from_stored_state(
+    dummy_state: DummyConnectorState,
+    mock_opencti_connector_helper,
+) -> None:
+    """Test that extra fields no longer stored on OpenCTI are not saved back."""
+    mock_opencti_connector_helper.get_state.return_value = {"legacy": "value"}
+    dummy_state.load()
+    assert dummy_state.to_json()["legacy"] == "value"
+
+    mock_opencti_connector_helper.get_state.return_value = {}
+    dummy_state.load(force=True)
+
+    assert "legacy" not in dummy_state.to_json()
+
+
+def test_base_connector_state_load_without_reload_keeps_unsaved_changes(
+    dummy_state: DummyConnectorState,
+    mock_opencti_connector_helper,
+) -> None:
+    """Test that nothing is reset when the unsaved changes protection skips the load."""
+    mock_opencti_connector_helper.get_state.return_value = {}
+    dummy_state.load()
+    dummy_state.test_field = "unsaved"
+
+    with pytest.warns(UserWarning):
+        dummy_state.load()
+
+    assert dummy_state.test_field == "unsaved"
 
 
 def test_base_connector_state_load_ignores_private_client_key(

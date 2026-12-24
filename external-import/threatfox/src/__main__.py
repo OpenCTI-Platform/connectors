@@ -427,7 +427,7 @@ class ThreatFox:
         # instead of `from err`: chaining would print the original message,
         # and so the key, in the logged traceback (see "Use `from None`
         # intentionally, to remove sensitive values" in
-        # connectors-sdk/docs/HOW-TO-Handle-errors-in-connectors.md).
+        # connectors-sdk/docs/HOW_TO_Handle_errors_in_connectors.md).
         try:
             with urllib.request.urlopen(
                 self.threatfox_csv_url,
@@ -551,7 +551,6 @@ class ThreatFox:
             indicator_type = "md5"
             observable_type = "StixFile"
             stix_observable = stix2.File(
-                name=ioc.value,
                 hashes={"MD5": ioc.value},
                 object_marking_refs=[stix2.TLP_WHITE],
                 custom_properties={
@@ -568,7 +567,6 @@ class ThreatFox:
             indicator_type = "sha1"
             observable_type = "StixFile"
             stix_observable = stix2.File(
-                name=ioc.value,
                 hashes={"SHA-1": ioc.value},
                 object_marking_refs=[stix2.TLP_WHITE],
                 custom_properties={
@@ -585,7 +583,6 @@ class ThreatFox:
             indicator_type = "sha256"
             observable_type = "StixFile"
             stix_observable = stix2.File(
-                name=ioc.value,
                 hashes={"SHA-256": ioc.value},
                 object_marking_refs=[stix2.TLP_WHITE],
                 custom_properties={

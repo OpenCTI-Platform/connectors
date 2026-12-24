@@ -1,0 +1,37 @@
+services:
+  connector-chronicle:
+    image: opencti/connector-chronicle:latest
+    environment:
+      # Generic parameters (connection with OpenCTI)
+      - OPENCTI_URL=http://localhost
+      - OPENCTI_TOKEN=ChangeMe
+      # Common parameters for connectors of type STREAM
+      - CONNECTOR_ID=ChangeMe
+      - CONNECTOR_LIVE_STREAM_ID=ChangeMe # ID of the live stream created in the OpenCTI UI
+      # - CONNECTOR_LIVE_STREAM_LISTEN_DELETE=true # optional (default: true)
+      # - CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES=true # optional (default: true)
+      # - CONNECTOR_LIVE_STREAM_START_TIMESTAMP= # optional (default: none), epoch milliseconds (13 digits), first run only
+      # - CONNECTOR_LIVE_STREAM_RECOVER=true # optional (default: true), first run only
+      # - CONNECTOR_LIVE_STREAM_RECOVER_ISO_DATE= # optional (default: none), ISO 8601 date, first run only
+      # - CONNECTOR_NAME=Chronicle # optional (default: 'Chronicle')
+      # - CONNECTOR_SCOPE=chronicle # optional (default: 'chronicle')
+      # - CONNECTOR_LOG_LEVEL=error # optional (default: 'error')
+      # - CONNECTOR_CONSUMER_COUNT=10 # optional (default: 10)
+      # Chronicle parameters
+      - CHRONICLE_URL=ChangeMe # e.g. https://backstory.googleapis.com
+      - CHRONICLE_LIST_NAME=ChangeMe # e.g. opencti_indicators
+      - CHRONICLE_PROJECT_ID=ChangeMe
+      - CHRONICLE_PRIVATE_KEY_ID=ChangeMe
+      - CHRONICLE_PRIVATE_KEY=ChangeMe
+      - CHRONICLE_CLIENT_EMAIL=ChangeMe
+      - CHRONICLE_CLIENT_ID=ChangeMe
+      - CHRONICLE_AUTH_URI=ChangeMe # e.g. https://accounts.google.com/o/oauth2/auth
+      - CHRONICLE_TOKEN_URI=ChangeMe # e.g. https://oauth2.googleapis.com/token
+      - CHRONICLE_AUTH_PROVIDER_CERT=ChangeMe # e.g. https://www.googleapis.com/oauth2/v1/certs
+      - CHRONICLE_CLIENT_CERT_URL=ChangeMe
+      # - CHRONICLE_IGNORE_TYPES=relationship,marking-definition # optional (default: 'relationship,marking-definition')
+      # Prometheus metrics parameters
+      # - METRICS_ENABLE=false # optional (default: false)
+      # - METRICS_PORT=9113 # optional (default: 9113)
+      # - METRICS_ADDR=0.0.0.0 # optional (default: '0.0.0.0')
+    restart: always

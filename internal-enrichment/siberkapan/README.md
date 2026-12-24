@@ -39,7 +39,7 @@ The API needs no API key and no registration.
 
 The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other
 connector. For more information, please refer to
-[OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/).
+[OpenCTI's documentation on connectors](https://filigran.io/docs/deploy/integrations/how-they-run/).
 
 The connector sets these defaults for the common `connector` options:
 

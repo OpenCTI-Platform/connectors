@@ -22,7 +22,10 @@ class _ConfigLoaderRecordedFuture(ConfigBaseSettings):
     )
     initial_lookback: PositiveInt = Field(
         default=240,
-        description="Initial lookback period in hours when first running the connector.",
+        description=(
+            "Initial lookback period in hours when first running the connector "
+            "(alerts and analyst notes)."
+        ),
     )
     tlp: Literal["clear", "white", "green", "amber", "amber+strict", "red"] = Field(
         default="amber+strict",
@@ -47,7 +50,11 @@ class _ConfigLoaderRecordedFuture(ConfigBaseSettings):
     )
     last_published_notes: PositiveInt = Field(
         default=24,
-        description="Time window in hours for fetching recently published analyst notes.",
+        deprecated=True,
+        description=(
+            "Deprecated, ignored: analyst notes are now fetched from the most recent "
+            "published date already imported."
+        ),
     )
     topic: Optional[ListFromString] = Field(
         default=[
@@ -245,8 +252,9 @@ class _ConfigLoaderPlaybookAlert(ConfigBaseSettings):
     categories: Optional[ListFromString] = Field(
         default=["domain_abuse", "identity_novel_exposures", "code_repo_leakage"],
         description=(
-            "Comma-separated list of Playbook Alert categories to import. Leave blank to fetch all categories available to your licence."
-            "Supported values: 'domain_abuse', 'identity_novel_exposures', 'code_repo_leakage'."
+            "Comma-separated list of Playbook Alert categories to import. Leave blank to fetch all categories available to your licence, except 'third_party_risk'. "
+            "Supported values: 'domain_abuse', 'identity_novel_exposures', 'code_repo_leakage', 'cyber_vulnerability', "
+            "'third_party_risk' (requires the Third-Party Intelligence module)."
         ),
     )
     severity_threshold_domain_abuse: Literal["Informational", "Moderate", "High"] = (
@@ -272,6 +280,12 @@ class _ConfigLoaderPlaybookAlert(ConfigBaseSettings):
     ] = Field(
         default="Informational",
         description="Minimum severity threshold for cyber vulnerabilities playbook alerts.",
+    )
+    severity_threshold_third_party_risk: Literal[
+        "Informational", "Moderate", "High"
+    ] = Field(
+        default="Informational",
+        description="Minimum severity threshold for third-party risk playbook alerts.",
     )
     debug: bool = Field(
         default=False,

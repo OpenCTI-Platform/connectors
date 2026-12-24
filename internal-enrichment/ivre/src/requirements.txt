@@ -1,3 +1,4 @@
 git+https://github.com/ivre/ivre
-pycti==7.261207.0
-PyYAML
+pycti==7.261223.0
+pydantic==2.14.4
+connectors-sdk @ git+https://github.com/OpenCTI-Platform/connectors.git@master#subdirectory=connectors-sdk

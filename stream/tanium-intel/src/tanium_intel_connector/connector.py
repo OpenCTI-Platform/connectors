@@ -3,9 +3,9 @@ import json
 from pycti import OpenCTIConnectorHelper
 
 from .api_handler import TaniumApiHandler
-from .config_variables import ConfigConnector
 from .intel_cache import IntelCache
 from .intel_manager import IntelManager
+from .settings import ConnectorSettings
 from .utils import is_file, is_indicator, is_observable
 
 
@@ -21,10 +21,10 @@ class TaniumIntelConnector:
     ---
 
     Attributes
-        - `config (ConfigConnector())`:
-            Initialize the connector with necessary configuration environment variables
+        - `config (ConnectorSettings())`:
+            Pydantic settings built from the environment variables or config.yml
 
-        - `helper (OpenCTIConnectorHelper(config))`:
+        - `helper (OpenCTIConnectorHelper(config.to_helper_config()))`:
             This is the helper to use.
             ALL connectors have to instantiate the connector helper with configurations.
             Doing this will do a lot of operations behind the scene.
@@ -40,8 +40,8 @@ class TaniumIntelConnector:
         """
         Initialize the Connector with necessary configurations
         """
-        self.config = ConfigConnector()
-        self.helper = OpenCTIConnectorHelper(self.config.load)
+        self.config = ConnectorSettings()
+        self.helper = OpenCTIConnectorHelper(config=self.config.to_helper_config())
 
         self._check_stream_id()
 
@@ -73,9 +73,9 @@ class TaniumIntelConnector:
         if is_observable(data):
             self.intel_manager.create_intel_from_observable(data)
         if is_file(data):
-            if self.config.tanium_hashes_in_reputation:
+            if self.config.tanium_intel.hashes_in_reputation:
                 self.intel_manager.create_reputation_from_file(data)
-            if not self.config.tanium_no_hashes_in_intels:
+            if not self.config.tanium_intel.no_hashes_in_intels:
                 self.intel_manager.create_intel_from_observable(data)
 
     def _handle_update_event(self, data):
@@ -101,7 +101,7 @@ class TaniumIntelConnector:
         """
         Main process if connector successfully works
         The data passed in the data parameter is a dictionary with the following structure as shown in
-        https://docs.opencti.io/latest/development/connectors/#additional-implementations
+        https://filigran.io/docs/develop/build/connector/
         :param msg: Message event from stream
         """
         try:

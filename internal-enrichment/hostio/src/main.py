@@ -1,64 +1,36 @@
-from os import environ
+import traceback
 
 import pycti
+from connector import ConnectorSettings
 from hostio import HostIODomain, HostIOIPtoDomain, IPInfo
 from hostio.hostio_utils import (
-    can_be_int,
     create_author,
     format_labels,
     get_tlp_marking,
     is_ipv4,
     is_ipv6,
-    is_valid_token,
-    validate_labels,
-    validate_tlp_marking,
 )
-from lib.internal_enrichment import InternalEnrichmentConnector
+from pycti import OpenCTIConnectorHelper
 from stix2 import Note
 
 DEFAULT_TLP = "TLP:WHITE"
 
 
-class HostIOConnector(InternalEnrichmentConnector):
-    def __init__(self):
+class HostIOConnector:
+    def __init__(self, config: ConnectorSettings, helper: OpenCTIConnectorHelper):
         """Initialization of the connector"""
-        super().__init__()
+        self.config = config
+        self.helper = helper
         self._get_config_variables()
         self.author = create_author()
 
     def _get_config_variables(self):
-        """Get config variables from the environment"""
-        # Get HOSTIO_TOKEN environment variable and validate it is valid.
-        self.hostio_token = environ.get("HOSTIO_TOKEN", None)
-        if not is_valid_token(self.hostio_token):
-            msg = "Error when grabbing HOSTIO_TOKEN environment variable. It SHOULD be a valid hostio token."
-            self.helper.log_error(msg)
-            raise ValueError(msg)
-        # Get HOSTIO_LIMIT environment variable and validate it is valid. Defaults to 5 if not set.
-        self.hostio_limit = environ.get("HOSTIO_LIMIT", 5)
-        if isinstance(self.hostio_limit, str) and can_be_int(self.hostio_limit):
-            self.hostio_limit = int(self.hostio_limit)
-        if not isinstance(self.hostio_limit, int):
-            msg = f"Error when grabbing HOSTIO_LIMIT environment variable: '{self.hostio_limit}'. It SHOULD be an integer. "
-            self.helper.log_error(msg)
-            raise ValueError(msg)
-        # Get HOSTIO_LABELS environment variable and validate it is valid. Defaults to TLP:WHITE if not set.
-        self.hostio_labels = environ.get("HOSTIO_LABELS", None)
-        if not validate_labels(self.hostio_labels):
-            msg = "Error when grabbing HOSTIO_LABELS environment variable."
-            self.helper.log_error(msg)
-            raise ValueError(msg)
-        # Get HOSTIO_MARKING_REFS environment variable and validate it is valid. Defaults to TLP:WHITE if not set.
-        self.hostio_marking_refs = environ.get("HOSTIO_MARKING_REFS", "TLP:WHITE")
-        if not validate_tlp_marking(self.hostio_marking_refs):
-            msg = "Error when grabbing HOSTIO_MARKING_REFS environment variable. It SHOULD be a valid TLP marking."
-            self.helper.log_error(msg)
-            raise ValueError(msg)
-        self.hostio_tlp_max = environ.get("HOSTIO_TLP_MAX", "TLP:WHITE")
-        if not validate_tlp_marking(self.hostio_tlp_max):
-            msg = "Error when grabbing HOSTIO_TLP_MAX environment variable. It SHOULD be a valid TLP marking."
-            self.helper.log_error(msg)
-            raise ValueError(msg)
+        """Get config variables from the validated connector settings"""
+        self.hostio_token = self.config.hostio.token.get_secret_value()
+        self.hostio_limit = self.config.hostio.limit
+        self.hostio_labels = self.config.hostio.labels
+        self.hostio_marking_refs = self.config.hostio.marking_refs
+        self.hostio_tlp_max = f"TLP:{self.config.connector.max_tlp.value.upper()}"
 
     def _add_external_reference(self, source_name, url, entity_id):
         self.helper.log_info(
@@ -315,7 +287,17 @@ class HostIOConnector(InternalEnrichmentConnector):
         # === Add your code above ===
         # ===========================
 
+    # Start the main loop
+    def start(self):
+        self.helper.listen(message_callback=self._process_message)
+
 
 if __name__ == "__main__":
-    connector = HostIOConnector()
-    connector.start()
+    try:
+        settings = ConnectorSettings()
+        helper = OpenCTIConnectorHelper(config=settings.to_helper_config())
+        connector = HostIOConnector(config=settings, helper=helper)
+        connector.start()
+    except Exception:
+        traceback.print_exc()
+        exit(1)

@@ -40,7 +40,7 @@ The OpenCTI Kaspersky connector imports threat intelligence from the Kaspersky T
 Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
 _The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
-For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
+For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://filigran.io/docs/deploy/integrations/how-they-run/)._
 
 **Note**: It is not recommended to use the default value `0` for `publication_start_timestamp` due to large data volumes.
 
@@ -261,7 +261,7 @@ Enable detailed logging by setting `CONNECTOR_LOG_LEVEL=debug`.
 ### Resources
 
 - [Kaspersky Threat Intelligence Portal](https://tip.kaspersky.com/)
-- [OpenCTI Documentation](https://docs.opencti.io/)
+- [OpenCTI Documentation](https://filigran.io/docs/opencti/)
 
 ### License
 
