@@ -9,7 +9,7 @@ from connectors_sdk import (
     BaseExternalImportConnectorConfig,
     ListFromString,
 )
-from pydantic import Field, SecretStr, field_validator
+from pydantic import ConfigDict, Field, SecretStr, field_validator
 
 
 class HarfanglabIncidentsConnectorConfig(BaseExternalImportConnectorConfig):
@@ -100,6 +100,9 @@ class HarfanglabIncidentsConfig(BaseConfigModel):
 
 class ConnectorSettings(BaseConnectorSettings):
     """Settings of the Harfanglab Incidents connector."""
+
+    # Errors raised on a section include its raw input (token included): hide it.
+    model_config = ConfigDict(hide_input_in_errors=True)
 
     connector: HarfanglabIncidentsConnectorConfig = Field(
         default_factory=HarfanglabIncidentsConnectorConfig

@@ -29,7 +29,7 @@ def _settings(settings_dict: dict[str, Any]) -> ConnectorSettings:
 
 
 @pytest.mark.parametrize(
-    "settings_dict",
+    "settings_dict, expected_duration",
     [
         pytest.param(
             {
@@ -53,19 +53,21 @@ def _settings(settings_dict: dict[str, Any]) -> ConnectorSettings:
                     "import_start_date": "2024-01-01",
                 },
             },
+            timedelta(minutes=10),
             id="full_valid_settings_dict",
         ),
-        pytest.param(MINIMAL_VALID_SETTINGS_DICT, id="minimal_valid_settings_dict"),
+        pytest.param(
+            MINIMAL_VALID_SETTINGS_DICT,
+            timedelta(minutes=5),
+            id="minimal_valid_settings_dict",
+        ),
     ],
 )
-def test_settings_should_accept_valid_input(settings_dict):
+def test_settings_should_accept_valid_input(settings_dict, expected_duration):
     settings = _settings(settings_dict)
 
     assert settings.harfanglab_incidents.url == "https://harfanglab.example.com"
-    assert settings.connector.duration_period in (
-        timedelta(minutes=5),
-        timedelta(minutes=10),
-    )
+    assert settings.connector.duration_period == expected_duration
 
 
 def test_settings_should_apply_defaults():
@@ -165,3 +167,16 @@ def test_settings_should_reject_out_of_range_values(overrides):
 
     with pytest.raises(ConfigValidationError, match="Error validating configuration"):
         _settings(settings_dict)
+
+
+def test_settings_should_not_leak_token_in_validation_error():
+    secret = "super-secret-token-value"
+    settings_dict = _without("harfanglab_incidents", "url")
+    settings_dict["harfanglab_incidents"]["token"] = secret
+
+    with pytest.raises(ConfigValidationError) as err:
+        _settings(settings_dict)
+
+    # pydantic truncates input values in errors, so check a prefix of the secret
+    for text in (str(err.value), repr(err.value), str(err.value.__cause__)):
+        assert secret[:12] not in text
