@@ -1,0 +1,538 @@
+schema_version: 4
+connector:
+  name: orange-cyberdefense-v3
+  path: external-import/orange-cyberdefense-v3
+  data_source: Orange Cyberdefense Datalake (Managed Threat Intelligence) and World Watch API
+  provider_class: OrangeCyberdefenseV3StixDataProvider
+  summary: >-
+    Imports three independent flows: Datalake indicators (STIX bulk-search exports
+    of saved query hashes, with notes, sightings and related threat entities), the
+    500 most recently updated Datalake Threat Library entities, and World Watch
+    advisories as reports enriched with their Datalake IOCs and threat entities.
+
+manifest:
+  title: Orange Cyberdefense
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: Orange Cyberdefense Datalake indicators
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, flat_file, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/main.py:612-623"
+  refresh: |
+    Threat Library (endpoint 5): every CONNECTOR_DURATION_PERIOD (default 30 min,
+    src/settings.py:39-46) the 500 most recently updated entities are re-downloaded
+    in full (limit=500, ordering=-updated_at, src/main.py:1078-1080); no "since"
+    filter, no ETag or version checked: each run re-sends the same 500 objects unless
+    they changed. Size: 500 STIX objects at most.
+  rationale: |
+    The declared main data (Datalake indicators) comes from asynchronous bulk-search
+    exports (endpoints 3-4, src/main.py:950-980) whose query body is extended with a
+    server-side "system_last_updated" filter of (interval + 15 min) seconds
+    (src/main.py:1042-1053, 929): a server-side date-filtered listing returning full
+    STIX records, hence incremental_listing. World Watch advisories are listed with
+    updated_after=<state> (src/main.py:833-844), also incremental_listing, and the
+    content of each advisory is fetched by id (GET /api/content_block/{id}/html,
+    src/main.py:612-623): lookup_by_id. The Threat Library import is a rolling
+    window of the 500 latest entities without server-side since filter
+    (src/main.py:1077-1081): flat_file. The permission check, the query-hash lookup
+    and the tag lookup of threat entities for reports are auxiliary.
+
+client:
+  library: "datalake-scripts (Orange Cyberdefense Datalake SDK) + requests (World Watch)"
+  library_version: "datalake-scripts==3.1.1 (src/requirements.txt:2); requests version unknown (transitive)"
+  wrapper: null
+  retries: |
+    None in the connector. Each import type is wrapped in try/except and retried at
+    the next run (src/main.py:1162-1192); individual Datalake failures are logged and
+    the query skipped (src/main.py:921-926, 956-990). Retries inside datalake-scripts:
+    unknown.
+  timeouts: |
+    World Watch: timeout=30 s (src/main.py:622, 843). Datalake bulk-search download:
+    timeout=3600 s (src/main.py:530, 978). Other SDK calls: SDK default, unknown.
+  rate_limiting: |
+    None explicit; a 2 s sleep between the submission of Datalake queries to the
+    thread pool (src/main.py:1065). Datalake queries run in parallel threads
+    (src/main.py:1055-1067).
+  proxy: none (requests defaults, i.e. HTTP(S)_PROXY environment variables; SDK unknown)
+  ssl_verification: "default (verified), not configurable"
+  references:
+    - "src/main.py:234-238"
+    - "src/main.py:612-623"
+    - "src/main.py:833-844"
+    - "src/main.py:911-913"
+
+authentication:
+  mechanism: other
+  details: |
+    Two mechanisms. World Watch: API key sent raw in the `Authorization` header
+    (no prefix), with Content-Type application/json (src/main.py:618-621, 839-842);
+    the OpenAPI spec names it APIKeyAuthentication (apiKey in header). Datalake: a
+    "long term token" given to the Datalake SDK (src/main.py:235-238, 911-913), which
+    exchanges it for access tokens internally (not visible in the code). The Datalake
+    account must have the `bulk_search` administration permission, checked at
+    startup (src/main.py:240-246, 63-67).
+  secret_settings: [OCD_DATALAKE_TOKEN, OCD_WORLDWATCH_API_KEY]
+  references:
+    - "src/settings.py:71-79"
+    - "src/settings.py:203-208"
+    - "src/main.py:618-621"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "Orange Cyberdefense Managed Threat Intelligence (Datalake) subscription; World Watch service"
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"; description: "Datalake is a subscription based CTI platform"'
+      reference: "__metadata__/connector_manifest.json:4"
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "A subscription to Orange Cyberdefense Datalake is mandatory; an active Managed Threat Intelligence (Datalake) subscription is required."
+      reference: "README.md:45-53"
+    - source: settings
+      statement: "OCD_DATALAKE_TOKEN (long term token, bulk_search permission) and OCD_WORLDWATCH_API_KEY are required."
+      reference: "src/settings.py:71-79"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest (Commercial, "subscription based") and the README (subscription
+    mandatory, contact sales to try it) agree: data is available to paying
+    customers only. No public pricing or data terms page is linked.
+
+settings:
+  - name: OCD_IMPORT_DATALAKE
+    default: "true"
+    purpose: Enable the Datalake query import (endpoints 2-4)
+    reference: "src/settings.py:52-55"
+  - name: OCD_IMPORT_THREAT_LIBRARY
+    default: "true"
+    purpose: Enable the Threat Library import (endpoint 5)
+    reference: "src/settings.py:56-62"
+  - name: OCD_IMPORT_WORLDWATCH
+    default: "true"
+    purpose: Enable the World Watch import (endpoints 7-8, plus 2-4 and 6)
+    reference: "src/settings.py:63-66"
+  - name: OCD_DATALAKE_ENV
+    default: prod
+    purpose: Datalake environment (prod or preprod), selects the SDK base URL
+    reference: "src/settings.py:67-70"
+  - name: OCD_DATALAKE_TOKEN
+    default: none (required)
+    purpose: Datalake long term token
+    reference: "src/settings.py:71-79"
+  - name: OCD_DATALAKE_QUERIES
+    default: "null (required when OCD_IMPORT_DATALAKE)"
+    purpose: 'JSON array of {"query_hash", "label"} saved Datalake searches to export'
+    reference: "src/settings.py:80-87"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT30M
+    purpose: Run period; also sets the Datalake time filter (interval + 15 min) in seconds
+    reference: "src/settings.py:39-46"
+  - name: OCD_DATALAKE_ADD_RELATED
+    default: "true"
+    purpose: Bulk-search export of indicators and threat entities instead of indicators only; forward the related entities
+    reference: "src/settings.py:156-162"
+  - name: OCD_DATALAKE_ADD_SIGHTINGS
+    default: "true"
+    purpose: Export without type restriction (sightings included) and forward sightings
+    reference: "src/settings.py:163-166"
+  - name: OCD_DATALAKE_ADD_SUMMARY
+    default: "true"
+    purpose: Build a note per indicator from its scores and sources
+    reference: "src/settings.py:150-155"
+  - name: OCD_DATALAKE_ADD_CREATEDBY
+    default: "true"
+    purpose: Keep created_by_ref and forward the Orange Cyberdefense identity
+    reference: "src/settings.py:167-173"
+  - name: OCD_DATALAKE_IGNORE_UNSCORED_INDICATORS / OCD_DATALAKE_IGNORE_WHITELISTED_INDICATORS
+    default: "true / true"
+    purpose: Client-side filters on the exported objects
+    reference: "src/settings.py:96-111"
+  - name: OCD_DATALAKE_THREAT_ACTOR_AS_INTRUSION_SET
+    default: "true"
+    purpose: Rewrite threat-actor objects (and relationship refs) as intrusion-set
+    reference: "src/settings.py:192-198"
+  - name: OCD_DATALAKE_ZIP_FILE_PATH / OCD_DATALAKE_ZIP_FILE_DELETE
+    default: "/opt/opencti-connector-orange-cyberdefense/data / true"
+    purpose: Local directory for downloaded STIX ZIP exports and their cleanup
+    reference: "src/settings.py:174-183"
+  - name: OCD_WORLDWATCH_API_KEY
+    default: none (required)
+    purpose: World Watch API key
+    reference: "src/settings.py:203-208"
+  - name: OCD_WORLDWATCH_START_DATE
+    default: "2026-01-01"
+    purpose: Initial updated_after of the World Watch listing
+    reference: "src/settings.py:233-236"
+  - name: OCD_WORLDWATCH_IMPORT_INDICATORS
+    default: "true"
+    purpose: Export the Datalake IOCs of the query hash referenced by each advisory
+    reference: "src/settings.py:213-218"
+  - name: OCD_WORLDWATCH_IMPORT_INDICATORS_LOOKBACK
+    default: "2592000"
+    purpose: system_last_updated window (seconds) of the advisory IOC export
+    reference: "src/settings.py:219-225"
+  - name: OCD_WORLDWATCH_IMPORT_THREAT_ENTITIES
+    default: "true"
+    purpose: Fetch Threat Library entities by the advisory tags (endpoint 6)
+    reference: "src/settings.py:226-232"
+  - name: OCD_RESET_STATE
+    default: "false"
+    purpose: Reset the state to the start date at startup
+    reference: "src/settings.py:247-253"
+
+endpoints:
+  count: 8
+  list:
+    - id: 1
+      method: GET
+      url: "Datalake SDK MyAccount.me() (route unknown, Datalake API selected by OCD_DATALAKE_ENV)"
+      parameters: []
+      pagination: none
+      purpose: Startup check that the token has the bulk_search permission
+      access_pattern: auxiliary
+      called_from: ["src/main.py:241"]
+      response:
+        format: json
+        description: |
+          User account; the connector reads role.administration_permissions[].name
+          (src/main.py:242-245).
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "Datalake SDK AdvancedSearch.advanced_search_from_query_hash(query_hash, limit=0) (route unknown)"
+      parameters: ["query_hash", "limit=0"]
+      pagination: none
+      purpose: Retrieve the query body of a saved search (OCD_DATALAKE_QUERIES or the hash in an advisory datalake_url) to add a time filter to it
+      access_pattern: auxiliary
+      called_from: ["src/main.py:452-457", "src/main.py:915-920"]
+      response:
+        format: json
+        description: |
+          Advanced search result; only `query_body` is read (a tree whose first key
+          is expected to be "AND", src/main.py:465, 928).
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 3
+      method: POST
+      url: "Datalake SDK BulkSearch.create_task(for_stix_export=True, ...) (route unknown)"
+      parameters:
+        - "query_body (saved body + {field: system_last_updated, type: filter, value: <seconds>})"
+        - "indicators_only / indicators_and_threat_entities_only (from OCD_DATALAKE_ADD_SIGHTINGS / ADD_RELATED, or OCD_WORLDWATCH_IMPORT_THREAT_ENTITIES)"
+        - "for_stix_export=True"
+      pagination: date_window
+      purpose: Create an asynchronous bulk-search export of the objects updated in the last window
+      access_pattern: incremental_listing
+      called_from: ["src/main.py:496-501", "src/main.py:950-955"]
+      response:
+        format: json
+        description: |
+          A task handle (task.uuid) used to download the result (endpoint 4).
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 4
+      method: GET
+      url: "Datalake SDK task.download_sync_stream_to_file(output=STIX_ZIP) (route unknown; waits for the task, timeout 3600 s)"
+      parameters: ["output=STIX_ZIP"]
+      pagination: none
+      purpose: Download the result of the bulk-search task (endpoint 3) as a ZIP of STIX bundles
+      access_pattern: incremental_listing
+      called_from: ["src/main.py:528-532", "src/main.py:976-980"]
+      response:
+        format: compressed
+        description: |
+          ZIP file written to OCD_DATALAKE_ZIP_FILE_PATH, holding several STIX 2.1
+          bundle JSON files; all `objects` are iterated (src/main.py:33-42). Fields
+          read: type, id, labels, object_marking_refs, created_by_ref, created,
+          modified, pattern, external_references, x_datalake_score,
+          x_datalake_sources, x_datalake_whitelist_sources, x_datalake_atom_type,
+          identity_class, name, source_ref, target_ref (src/main.py:248-442).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: indicator
+          condition: null
+          built_at: ["src/main.py:998-1005", "src/main.py:552"]
+        - type: note
+          condition: "OCD_DATALAKE_ADD_SUMMARY (Datalake import); always for advisory IOCs"
+          built_at: ["src/main.py:322-330", "src/main.py:1003", "src/main.py:553"]
+        - type: sighting
+          condition: OCD_DATALAKE_ADD_SIGHTINGS and OCD_DATALAKE_ADD_RELATED (forwarded as is)
+          built_at: ["src/main.py:403", "src/main.py:1013-1014"]
+        - type: identity
+          condition: OCD_DATALAKE_ADD_CREATEDBY (the Orange Cyberdefense organization from the export)
+          built_at: ["src/main.py:1006-1012"]
+        - type: intrusion-set
+          condition: OCD_DATALAKE_ADD_RELATED (threat-actor rewritten when OCD_DATALAKE_THREAT_ACTOR_AS_INTRUSION_SET)
+          built_at: ["src/main.py:377-382", "src/main.py:1013-1014"]
+        - type: threat-actor
+          condition: OCD_DATALAKE_ADD_RELATED and not OCD_DATALAKE_THREAT_ACTOR_AS_INTRUSION_SET
+          built_at: ["src/main.py:1013-1014"]
+        - type: relationship
+          condition: OCD_DATALAKE_ADD_RELATED (forwarded as is, refs rewritten)
+          built_at: ["src/main.py:383-390", "src/main.py:1013-1014"]
+        - type: unknown
+          condition: "other related threat entities forwarded as is when OCD_DATALAKE_ADD_RELATED (README.md:193-200 lists attack-pattern, campaign, infrastructure, malware, tool); the code does not check their type"
+          built_at: ["src/main.py:1013-1014"]
+    - id: 5
+      method: GET
+      url: "Datalake SDK FilteredThreatEntity.get_filtered_and_sorted_list(limit=500, offset=0, ordering=-updated_at, output=STIX) (route unknown)"
+      parameters: ["limit=500", "offset=0", "ordering=-updated_at", "output=STIX"]
+      pagination: none
+      purpose: Threat Library import, the 500 most recently updated threat entities
+      access_pattern: flat_file
+      called_from: ["src/main.py:1077-1081"]
+      response:
+        format: stix_bundle
+        description: |
+          STIX bundle; every object of `objects` goes through _process_object and is
+          forwarded (src/main.py:1082-1092).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: unknown
+          condition: "Threat Library entities forwarded as is (settings description: Malware, Intrusion Set, Tools, Attack Patterns, Vulnerabilities..., src/settings.py:56-62); threat-actor rewritten as intrusion-set by default"
+          built_at: ["src/main.py:1084-1092"]
+    - id: 6
+      method: GET
+      url: "Datalake SDK FilteredThreatEntity.get_filtered_and_sorted_list(limit=5000, offset=0, tag=<tag>, output=STIX) (route unknown)"
+      parameters: ["limit=5000", "offset=0", "tag", "output=STIX"]
+      pagination: none
+      purpose: Fetch the threat entities matching each tag/advisory_tag of a World Watch advisory
+      access_pattern: auxiliary
+      called_from: ["src/main.py:578-582"]
+      response:
+        format: stix_bundle
+        description: |
+          STIX bundle; objects whose labels contain the tag (case-insensitive) are kept,
+          plus the Orange Cyberdefense identity (src/main.py:591-607).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: unknown
+          condition: "OCD_WORLDWATCH_IMPORT_THREAT_ENTITIES; threat entities forwarded as is (types used downstream: threat-actor, intrusion-set, malware, campaign, identity, location, tool, attack-pattern, src/main.py:632-645)"
+          built_at: ["src/main.py:599-606"]
+        - type: relationship
+          condition: "OCD_WORLDWATCH_IMPORT_THREAT_ENTITIES; targets/uses built between the fetched entities"
+          built_at: ["src/main.py:649-667", "src/main.py:670-690"]
+    - id: 7
+      method: GET
+      url: "https://api-ww.cert.orangecyberdefense.com/api/content_block/"
+      parameters:
+        - "sort_by=timestamp_updated"
+        - "sort_order=asc"
+        - "limit=5000"
+        - "updated_after=<state.worldwatch, %Y-%m-%dT%H:%M:%S>"
+      pagination: none
+      purpose: List the World Watch advisories (content blocks) updated since the last run
+      access_pattern: incremental_listing
+      called_from: ["src/main.py:833-844", "src/main.py:850-852"]
+      response:
+        format: json
+        description: |
+          {"count", "items": [...]} (OpenAPI); only `items` is read. Fields read per
+          item: id, advisory, title, timestamp_created, timestamp_updated, severity,
+          tags, advisory_tags, sources[{title, url, description}],
+          datalake_url{title, url, description} (src/main.py:694-830, 877-888).
+          The list returns minimized blocks without HTML content.
+        schema: |
+          {"count": 12, "items": [{"id": 123, "advisory": 45, "title": "...",
+            "severity": 3, "timestamp_created": "...", "timestamp_updated": "...",
+            "tags": [], "advisory_tags": [], "sources": [{"title", "url", "description"}],
+            "datalake_url": {"title", "url", "description"}}]}
+        existing_model: null
+      data_types:
+        - type: report
+          condition: null
+          built_at: ["src/main.py:808-829"]
+    - id: 8
+      method: GET
+      url: "https://api-ww.cert.orangecyberdefense.com/api/content_block/{content_block_id}/html"
+      parameters: []
+      pagination: none
+      purpose: Fetch the HTML content of one advisory, converted to Markdown as the report description
+      access_pattern: lookup_by_id
+      called_from: ["src/main.py:612-623", "src/main.py:791"]
+      response:
+        format: json
+        description: |
+          {"html": "...", "id": <int>}; only `html` is read (src/main.py:623).
+        schema: |
+          {"html": "<p>...</p>", "id": 123}
+        existing_model: null
+      data_types:
+        - type: report
+          condition: "description field of the report built from endpoint 7"
+          built_at: ["src/main.py:791-795", "src/main.py:814"]
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [4]
+  - type: note
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: sighting
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [4, 6]
+  - type: intrusion-set
+    declared: false
+    produced: true
+    endpoints: [4, 5, 6]
+  - type: threat-actor
+    declared: false
+    produced: true
+    endpoints: [4, 5, 6]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [4, 6]
+  - type: report
+    declared: false
+    produced: true
+    endpoints: [7, 8]
+  - type: unknown
+    declared: false
+    produced: true
+    endpoints: [4, 5, 6]
+data_types_notes: |
+  The manifest only declares Datalake indicators (__metadata__/connector_manifest.json:4-5).
+  The code also produces notes (built), World Watch reports (built), targets/uses
+  relationships between report entities (built), and forwards from the Datalake STIX
+  exports sightings, relationships, the Orange Cyberdefense identity and Threat
+  Library entities whose types the code does not check (README.md:15-21 and 193-200
+  name attack-pattern, campaign, infrastructure, intrusion-set, malware,
+  threat-actor, tool, location, vulnerability). None of these are declared.
+  Observables are not in the bundle: x_opencti_create_observables=true asks the
+  platform to create them from the indicators (src/main.py:433-434). TLP markings
+  are taken from Datalake labels (src/main.py:333-338) and reports are TLP:GREEN
+  (src/main.py:774). The Orange Cyberdefense organization used as author is created
+  through the OpenCTI API (src/main.py:226-229), not from an endpoint.
+
+state:
+  stored: |
+    {"worldwatch": "<ISO datetime UTC of the last advisory timestamp_updated>",
+     "datalake": "<ISO datetime of the last Datalake run>",
+     "threat_library": "<ISO datetime of the last Threat Library run>"}
+    Only `worldwatch` is read back (src/main.py:850-852); `datalake` and
+    `threat_library` are written but never used to filter.
+  references:
+    - "src/main.py:1118-1131"
+    - "src/main.py:905-907"
+    - "src/main.py:1070-1073"
+    - "src/main.py:1094-1097"
+
+stix_data_provider:
+  cursor:
+    type: "dict of datetimes per flow: {worldwatch: datetime, datalake: datetime, threat_library: datetime}"
+    rationale: |
+      The three flows are independent. World Watch already has a datetime cursor
+      (timestamp_updated). For Datalake, a stored datetime of the last run would
+      replace the window relative to now ((interval + 15 min) seconds,
+      src/main.py:1042) by now - cursor, so that no data is lost when a run is late.
+      For the Threat Library, the max updated_at seen would allow filtering
+      client-side.
+  poll_new_ids:
+    endpoints: [2, 3, 4, 5, 7]
+    id_field: "World Watch: content block `id`; Datalake: STIX object `id` of each indicator / entity in the exports"
+    next_cursor: |
+      World Watch: max timestamp_updated of the listed advisories not in the future.
+      Datalake: the time the bulk-search tasks were created. Threat Library: max
+      updated/modified of the returned entities.
+  extract:
+    endpoints: [8, 6, 2, 3, 4]
+    description: |
+      World Watch: GET /api/content_block/{id}/html (or the full detail
+      GET /api/content_block/{id}, present in the OpenAPI but not used), then the
+      IOC export of the advisory query hash (endpoints 2-4) and the threat
+      entities by tag (endpoint 6). Datalake and Threat Library: no per-object
+      lookup is used; extract returns the object kept from the export downloaded
+      during the poll.
+  native_data_model: |
+    WorldWatchAdvisory(id: int, advisory: int, title: str, severity: int,
+      timestamp_created: datetime, timestamp_updated: datetime, tags: list[str],
+      advisory_tags: list[str], sources: list[Source], datalake_url: Source | None,
+      html: str, iocs: list[dict], threat_entities: list[dict]);
+    DatalakeStixObject(query_label: str, stix: dict) for the bulk-search exports
+    and the Threat Library entities.
+  contract_gaps:
+    - "Datalake data comes as asynchronous bulk-search exports (create task, wait up to 1 h, download a ZIP of STIX bundles): one poll yields many objects at once and there is no per-object fetch in the code."
+    - "The Datalake time filter is relative to now in seconds (system_last_updated), not an absolute date: the cursor must be converted to a window at poll time."
+    - "Threat Library import is a rolling window of the latest 500 entities, re-downloaded every run (flat_file); no since filter."
+    - "A World Watch advisory pulls in dependent data from another API (Datalake IOCs and entities, with their own token), so extract spans two sources."
+    - "Payloads are STIX already (Datalake): the transform is mostly a pass-through with label, score, TLP and type rewrites."
+
+documentation:
+  urls:
+    - url: https://api-ww.cert.orangecyberdefense.com/api/docs
+      found_in: "README.md:59"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://datalake.cert.orangecyberdefense.com/
+      found_in: "README.md:45"
+      reachable: not_checked
+      access: login
+      is_api_documentation: false
+    - url: https://datalake.cert.orangecyberdefense.com/gui/my-account
+      found_in: "README.md:55"
+      reachable: not_checked
+      access: login
+      is_api_documentation: false
+    - url: https://datalake.cert.orangecyberdefense.com/gui/threats-library
+      found_in: "README.md:100"
+      reachable: not_checked
+      access: login
+      is_api_documentation: false
+    - url: https://www.orangecyberdefense.com
+      found_in: "README.md:9"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://www.orangecyberdefense.com/global/offering/managed-services/threat-intelligence/world-watch
+      found_in: "README.md:244"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    The World Watch API docs page (World Watch API 1.11.2) links an OpenAPI schema
+    (/api/openapi.json) which documents GET /api/content_block/ (filters
+    updated_after, sort_by, sort_order, limit default 30, offset; response {count,
+    items}), /api/content_block/complete, /api/content_block/{id},
+    /api/content_block/{id}/minimized and /api/content_block/{id}/html, with an
+    apiKey `Authorization` header. No Datalake API documentation URL is given; the
+    Datalake routes are hidden behind the datalake-scripts SDK.
+
+open_questions:
+  - "Datalake API routes, base URLs per OCD_DATALAKE_ENV, token exchange and retry behaviour of datalake-scripts 3.1.1 are not visible in the connector code."
+  - "Bug: _process_object can return None (sighting, whitelisted or unscored object) and the Threat Library import puts the result in the bundle without filtering (src/main.py:1084-1086), as does _get_report_entities (src/main.py:599, 605): stix2.Bundle would fail on None."
+  - "Bug: _get_report_entities only processes results with more than one object (`len(data[\"objects\"]) > 1`, src/main.py:591): a tag matching a single entity is ignored."
+  - "World Watch listing uses limit=5000 with no offset pagination (src/main.py:836) and does not check the HTTP status before reading `items` (src/main.py:843-844); same for the html call (src/main.py:622-623)."
+  - "The World Watch cursor advances past an advisory that failed (exception logged and loop continued, src/main.py:889-894), so a failed advisory is never retried; and with updated_after plus `>=` the last advisory is likely re-imported each run."
+  - "The Datalake window is (interval + 15 min) relative to now (src/main.py:1042) and the stored `datalake` date is never read: data is lost after a downtime longer than the window. Queries whose body does not start with AND are exported without any time filter (src/main.py:928-934)."
+  - "Is the World Watch list sorted ascending reliably bounded (5000) for the first run from OCD_WORLDWATCH_START_DATE?"

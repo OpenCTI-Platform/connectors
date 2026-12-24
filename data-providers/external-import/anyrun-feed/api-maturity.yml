@@ -1,0 +1,109 @@
+schema_version: 1
+connector:
+  name: anyrun-feed
+  path: external-import/anyrun-feed
+  data_source: ANY.RUN Threat Intelligence Feeds (TAXII 2.1 server at api.any.run)
+datasource_hint: data-providers/external-import/anyrun-feed/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: indicator
+    main_artefact: indicator
+    stream_signal: "Single feed: TAXII 'full' collection objects with match_type=indicator, src/connector/connector.py:158-166"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "https://api.any.run/v1/feeds/taxii2/api1/collections/3dce855a-c044-5d49-9334-533c24678c5a/objects/ (match[type]=indicator, match[version]=all, modified_after, limit=5000, next)"
+        role: listing
+        ref: "src/connector/connector.py:158-166"
+    enrich_endpoints:
+      - method: GET
+        url: "https://api.any.run/v1/feeds/taxii2/api1/collections/3dce855a-c044-5d49-9334-533c24678c5a/objects/ (default parameters)"
+        purpose: Authorization check before each run (SDK check_authorization, full objects request, response discarded)
+        ref: "src/connector/connector.py:75"
+    record_mutability: mutable
+    mutability_evidence:
+      - "TAXII indicators carry a modified field and the connector requests match[version]=all (datasource.yml native model, src/connector/connector.py:158-166)"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/connector/connector.py:158-166, 211-218"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        The listing filters server side on modified_after (update date), returning
+        full indicator objects (src/connector/connector.py:158-166). The lower bound
+        is now minus ANYRUN_FEED_FETCH_DEPTH days (default 90), a setting the user can
+        move. match[id] exists in the SDK but is never passed: no lookup by id.
+        Caveat: the stored last_run is not used as filter; the SDK keeps its delta
+        timestamp in memory only, so the window is re-read each run (qualifier, not
+        a level change).
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "anyrun-sdk FeedsConnector.get_taxii_stix(match_id=...), TAXII 2.1 match[id] (https://docs.oasis-open.org/cti/taxii/v2.1/os/taxii-v2.1-os.html)"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "TAXII 2.1 modified_after, as used in src/connector/connector.py:158-166"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: "TAXII manifest lists ids but filters on added_after (creation into the collection), not on modification"
+      filter_complete: true
+      confidence: low
+      rationale: |
+        Vendor API documentation was not read (not fetched). Grading from the SDK and
+        the TAXII 2.1 standard: lookup by id exists via match[id]; the manifest
+        endpoint lists ids but with added_after only, so no ids-only listing on the
+        update date is known. Level 2.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "limit=5000 per page, paged with the TAXII next token (src/connector/connector.py:158-166)"
+      max_lookback: "unknown; the connector reaches back ANYRUN_FEED_FETCH_DEPTH days (default 90)"
+
+documentation:
+  - url: https://any.run/threat-intelligence-feeds/
+    found_in: "README.md:40"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: https://intelligence.any.run/plans/
+    found_in: "README.md:57"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: https://any.run/api-documentation/
+    found_in: "linked from https://any.run/threat-intelligence-feeds/ (not in the connector)"
+    reachable: not_checked
+    access: unknown
+    is_api_documentation: true
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: []
+
+open_questions:
+  - "Does the vendor API documentation confirm modified_after semantics, a lookup by id, and any maximum lookback or result cap?"
+  - "In delta mode the SDK replaces modified_after with an in-memory timestamp and the stored last_run is never used: does a run really fetch only what changed since the previous run?"
+  - "modified_after uses naive local time in %Y-%m-%d %H:%M:%S format: is it read as UTC by the server?"

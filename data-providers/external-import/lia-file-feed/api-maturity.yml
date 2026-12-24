@@ -1,0 +1,82 @@
+schema_version: 1
+connector:
+  name: lia-file-feed
+  path: external-import/lia-file-feed
+  data_source: Loader Insight Agency (LIA) File Feed
+datasource_hint: data-providers/external-import/lia-file-feed/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: file-feed
+    main_artefact: file
+    stream_signal: "single feed, one GET on the configured LIA_BASE_API_URL, src/main.py:61-62"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{LIA_BASE_API_URL}"
+        role: file_download
+        ref: "src/main.py:62"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence:
+      - "Entries carry first_seen only, no updated/version field (src/main.py:90-98); the docs say nothing about revisions."
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The rolling JSON feed is downloaded in full each run with no query
+        parameter (src/main.py:61-62) and the "results" list is processed whole
+        (src/main.py:89). The stored last_run is never sent to the source
+        (src/main.py:280). No id lookup, no date filter.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public API documentation found for the File Feed
+        (https://loaderinsight.agency/?p=threatfeed is a vendor page only);
+        available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: unknown
+      max_lookback: "unknown (rolling feed; the free Basic tier mentions a 30-day lookback, https://loaderinsight.agency/?p=threatfeed)"
+
+documentation:
+  - url: https://loaderinsight.agency/
+    found_in: "README.md:30"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: https://loaderinsight.agency/?p=threatfeed
+    found_in: "vendor site navigation"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Does the File Feed accept a since/date filter, pagination or an id lookup (no API documentation found)?
+  - Is sha256 unique per entry, and can entries change after first_seen?
+  - Does the server send an ETag or Last-Modified header on the feed?

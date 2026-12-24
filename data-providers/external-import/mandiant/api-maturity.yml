@@ -1,0 +1,294 @@
+schema_version: 1
+connector:
+  name: mandiant
+  path: external-import/mandiant
+  data_source: Mandiant Advantage Threat Intelligence API v4 (Google Threat Intelligence)
+datasource_hint: data-providers/external-import/mandiant/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: reports
+    main_artefact: report
+    stream_signal: "MANDIANT_IMPORT_REPORTS, own interval and own state entry (src/connector/base.py:283-294, src/connector/api.py:199)"
+    enabled_by: MANDIANT_IMPORT_REPORTS
+    extract_endpoints:
+      - {method: GET, url: "https://api.intelligence.mandiant.com/v4/reports", role: listing, ref: "src/connector/api.py:199-215"}
+      - {method: GET, url: "https://api.intelligence.mandiant.com/v4/report/{report_id}", role: lookup_by_id, ref: "src/connector/api.py:258-259"}
+    enrich_endpoints:
+      - {method: GET, url: "https://api.intelligence.mandiant.com/v4/report/{report_id} (Accept application/pdf)", purpose: PDF attached to the report, ref: "src/connector/reports.py:37"}
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id: {present: true, ref: "src/connector/reports.py:35-36"}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The listing uses start_epoch/end_epoch (src/connector/api.py:199-215) but the date it filters
+        on is not documented and mutability is unknown: treated as created, not complete. The listing
+        only brings ids plus a few fields and each report is fetched by id (src/connector/reports.py:35-36): level 1.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id: {present: true, ref: "src/connector/reports.py:35-36"}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation could be read (candidate doc URLs answered 404). Available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "limit=1000 per page, next token followed (src/connector/api.py:203)"
+      max_lookback: unknown
+
+  - name: indicators
+    main_artefact: indicator
+    stream_signal: "MANDIANT_IMPORT_INDICATORS, own interval, own start date and state entry (src/connector/api.py:174)"
+    enabled_by: MANDIANT_IMPORT_INDICATORS
+    extract_endpoints:
+      - {method: GET, url: "https://api.intelligence.mandiant.com/v4/indicator", role: listing, ref: "src/connector/api.py:174-197"}
+    enrich_endpoints:
+      - {method: GET, url: "https://api.intelligence.mandiant.com/v4/campaign/{id}", purpose: full campaign when MANDIANT_IMPORT_INDICATORS_WITH_FULL_CAMPAIGNS, ref: "src/connector/indicators.py:176"}
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload carries last_updated and mscore (src/connector/indicators.py:50-197, datasource.yml endpoint 13)"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: unknown, ref: "src/connector/api.py:187"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Full records are listed with start_epoch/end_epoch (src/connector/api.py:187-188), but the date
+        filtered on is unknown (treated as created) and records are mutable (last_updated): not complete.
+        No lookup by id is called.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: unknown, ref: "src/connector/api.py:187"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation could be read. Available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "limit=1000 per page, next token followed (src/connector/api.py:178)"
+      max_lookback: unknown
+
+  - name: vulnerabilities
+    main_artefact: vulnerability
+    stream_signal: "MANDIANT_IMPORT_VULNERABILITIES, own interval and state entry (src/connector/api.py:217)"
+    enabled_by: MANDIANT_IMPORT_VULNERABILITIES
+    extract_endpoints:
+      - {method: GET, url: "https://api.intelligence.mandiant.com/v4/vulnerability", role: listing, ref: "src/connector/api.py:217-235"}
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "listing sorted by sort_by=last_update (src/connector/api.py:222), vulnerability records carry updates"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: unknown, ref: "src/connector/api.py:227-228"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Full records listed with start_epoch/end_epoch, sorted by last_update, but what the window
+        filters on is not documented (treated as created) and records are mutable. No lookup by id called.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: unknown, ref: "src/connector/api.py:227-228"}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation could be read. Available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "limit=1000 per page, next token followed (src/connector/api.py:221)"
+      max_lookback: unknown
+
+  - name: actors
+    main_artefact: threat-actor
+    stream_signal: "MANDIANT_IMPORT_ACTORS, own interval and offset in state (src/connector/api.py:237)"
+    enabled_by: MANDIANT_IMPORT_ACTORS
+    extract_endpoints:
+      - {method: GET, url: "https://api.intelligence.mandiant.com/v4/actor", role: listing, ref: "src/connector/api.py:237-242"}
+      - {method: GET, url: "https://api.intelligence.mandiant.com/v4/actor/{id}", role: lookup_by_id, ref: "src/connector/actors.py:18"}
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "actor payload carries last_updated (src/connector/actors.py, datasource.yml endpoint 7)"
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id: {present: true, ref: "src/connector/actors.py:18"}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The listing is resumed by a stored item offset (src/connector/api.py:240), not by a date: updated
+        actors already passed are never re-read. Each actor is fetched by id: level 1.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id: {present: true, ref: "src/connector/actors.py:18"}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation could be read. Available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: offset
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "limit=100 per page (src/connector/api.py:237)"
+      max_lookback: unknown
+
+  - name: malwares
+    main_artefact: malware
+    stream_signal: "MANDIANT_IMPORT_MALWARES, own interval and offset in state (src/connector/api.py:251)"
+    enabled_by: MANDIANT_IMPORT_MALWARES
+    extract_endpoints:
+      - {method: GET, url: "https://api.intelligence.mandiant.com/v4/malware", role: listing, ref: "src/connector/api.py:251-256"}
+      - {method: GET, url: "https://api.intelligence.mandiant.com/v4/malware/{id}", role: lookup_by_id, ref: "src/connector/malwares.py:71"}
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "list item carries last_updated (src/connector/malwares.py:7-21)"
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id: {present: true, ref: "src/connector/malwares.py:71"}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Listing resumed by a stored offset (src/connector/api.py:254), no date filter; details fetched by id: level 1.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id: {present: true, ref: "src/connector/malwares.py:71"}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation could be read. Available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: offset
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "limit=100 per page (src/connector/api.py:251)"
+      max_lookback: unknown
+
+  - name: campaigns
+    main_artefact: campaign
+    stream_signal: "MANDIANT_IMPORT_CAMPAIGNS, own interval and offset in state (src/connector/api.py:244)"
+    enabled_by: MANDIANT_IMPORT_CAMPAIGNS
+    extract_endpoints:
+      - {method: GET, url: "https://api.intelligence.mandiant.com/v4/campaign", role: listing, ref: "src/connector/api.py:244-249"}
+      - {method: GET, url: "https://api.intelligence.mandiant.com/v4/campaign/{id}", role: lookup_by_id, ref: "src/connector/campaigns.py:23"}
+    enrich_endpoints:
+      - {method: GET, url: "https://api.intelligence.mandiant.com/v4/campaign/{id}/attack-pattern", purpose: ATT&CK techniques of the campaign, ref: "src/connector/campaigns.py:24"}
+    record_mutability: mutable
+    mutability_evidence:
+      - "campaign payload carries last_activity_time (src/connector/campaigns.py)"
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id: {present: true, ref: "src/connector/campaigns.py:23"}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Listing resumed by a stored offset (src/connector/api.py:247), no date filter; each campaign fetched by id: level 1.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id: {present: true, ref: "src/connector/campaigns.py:23"}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation could be read. Available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: offset
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "limit=100 per page (src/connector/api.py:244)"
+      max_lookback: unknown
+
+documentation:
+  - url: https://www.mandiant.com/advantage
+    found_in: "__metadata__/connector_manifest.json:21, README.md:291"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: https://api.intelligence.mandiant.com
+    found_in: "src/connector/api.py:13"
+    reachable: not_checked
+    access: login
+    is_api_documentation: false
+  - url: https://cloud.google.com/threat-intelligence/docs/api-overview
+    found_in: "guessed, not referenced by the connector"
+    reachable: false
+    access: unknown
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 1
+  streams_with_gap: []
+
+open_questions:
+  - Where is the Mandiant API v4 documentation, and which date do start_epoch/end_epoch filter on for reports, indicators and vulnerabilities (publication or last update)?
+  - Do v4/actor, v4/malware and v4/campaign support a date filter, and do v4/indicator/{id} and v4/vulnerability/{id} exist?
+  - Are reports immutable once published (mutability unknown)?

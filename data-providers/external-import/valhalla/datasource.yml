@@ -1,0 +1,307 @@
+schema_version: 4
+connector:
+  name: valhalla
+  path: external-import/valhalla
+  data_source: Nextron Systems Valhalla YARA rule API
+  provider_class: ValhallaStixDataProvider
+  summary: >-
+    Downloads the whole Valhalla YARA rule set (subscribed rules, or the public
+    demo set without API key) when the upstream database version increases, and
+    imports each rule as a YARA indicator linked to MITRE ATT&CK attack patterns
+    and intrusion sets resolved from the MITRE enterprise-attack bundle.
+
+manifest:
+  title: Valhalla
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: ["Detection & Response Enablement"]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: STIX 2.1 indicators with YARA pattern type
+    - type: relationship
+      as_stated: "enabling correlation with malware and threat actor entities in OpenCTI"
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: defined_not_used
+  lookup_by_id_reference: "valhallaAPI==0.6.0 ValhallaAPI.get_rule_info(rulename), POST /api/v1/ruleinfo (library method, never called by the connector)"
+  refresh: |
+    Pulled every CONNECTOR_DURATION_PERIOD (default P1D,
+    src/valhalla/settings.py:31-34). Each run first calls the status endpoint
+    (src/valhalla/connector.py:66) and downloads the full rule set only when
+    the integer `version` of the upstream database is greater than the one
+    stored in state (src/valhalla/connector.py:71-74, :128-131). So the source
+    tells when it changed through a version field; no hash is needed. Payload
+    size unknown (thousands of rules with full YARA source for a subscriber,
+    a smaller demo set without key). The MITRE enterprise-attack.json bundle
+    (tens of MB) is downloaded again on every import.
+  rationale: |
+    get_rules_json (src/valhalla/knowledge.py:73) returns the whole rule set in
+    one JSON payload; there is no server-side "since" filter in the library
+    (the score/tags/search filters it supports are applied client-side and
+    not used here). New or changed rules are only detectable by re-reading
+    everything. The status call (endpoint 1) and the MITRE bundle (endpoint 3)
+    are auxiliary.
+
+client:
+  library: "valhallaAPI (vendor SDK, over requests) + requests"
+  library_version: "valhallaAPI==0.6.0 (src/requirements.txt:3); requests unpinned (transitive)"
+  wrapper: null
+  retries: none
+  timeouts: "none: the vendor SDK passes no timeout, and requests.get of the MITRE bundle has none (src/valhalla/knowledge.py:164)"
+  rate_limiting: none
+  proxy: "none configured; the SDK supports set_proxy() but the connector does not call it (src/valhalla/connector.py:37)"
+  ssl_verification: "default (verified), not configurable"
+  references:
+    - "src/valhalla/connector.py:37"
+    - "src/valhalla/connector.py:66"
+    - "src/valhalla/knowledge.py:73"
+    - "src/valhalla/knowledge.py:164"
+
+authentication:
+  mechanism: other
+  details: |
+    The API key is sent as the `apikey` form field of POST requests by the
+    valhallaAPI SDK. When VALHALLA_API_KEY is unset the connector passes ""
+    (src/valhalla/connector.py:26-30, :37) and the SDK falls back to its
+    built-in public DEMO key, which returns only the public demo rules. The
+    default marking is TLP:WHITE without key and TLP:AMBER with a key
+    (src/valhalla/connector.py:32-35). The MITRE GitHub download is
+    unauthenticated.
+  secret_settings: [VALHALLA_API_KEY]
+  references:
+    - "src/valhalla/settings.py:42-45"
+    - "src/valhalla/connector.py:26-37"
+
+licensing:
+  model: freemium
+  requires_account: false
+  requires_api_key: false
+  free_tier: |
+    Without API key the SDK demo key returns the public demo rule set
+    (equivalent to the public signature-base of THOR Lite). The connector
+    works with it (VALHALLA_API_KEY is optional, src/valhalla/settings.py:42-45)
+    and marks the data TLP:WHITE.
+  paid_offer: "Valhalla YARA feed subscription per category (APT, Hack Tools, Malware, Web Shells, Exploits) or the whole curated set, 12 months of updates; no trial."
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link https://www.nextron-systems.com/valhalla/'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Valhalla API key (optional - demo data available without key); Demo Mode: without API key, only public demo rules; Full access requires Valhalla subscription"
+      reference: "README.md:36"
+    - source: readme
+      statement: "Subscription: Full access requires Valhalla subscription from Nextron Systems"
+      reference: "README.md:167-168"
+    - source: settings
+      statement: "api_key optional, 'Empty key fetches only public/demo rules.'"
+      reference: "src/valhalla/settings.py:42-45"
+    - source: code
+      statement: "TLP:WHITE marking without key, TLP:AMBER with a key"
+      reference: "src/valhalla/connector.py:32-35"
+    - source: vendor_page
+      statement: "Subscriptions per YARA category with 12 months of updates; demo API key retrieves all public rules; no trial; no prices or license terms stated"
+      reference: https://www.nextron-systems.com/valhalla/
+  pricing_url: https://www.nextron-systems.com/valhalla/
+  terms_url: null
+  rationale: |
+    The manifest says Commercial, but the README, the settings and the vendor
+    page agree that a public demo set is served without key and that a
+    subscription unlocks the full rule set. Freemium fits both: the free part
+    is a reduced public subset, the main value (subscribed categories) is paid.
+    Confidence medium because the manifest says Commercial and no license of
+    the demo rules is stated.
+
+settings:
+  - name: VALHALLA_API_KEY
+    default: null
+    purpose: Valhalla API key; empty selects the SDK demo key and TLP:WHITE
+    reference: "src/valhalla/settings.py:42-45"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: P1D
+    purpose: Interval between status checks
+    reference: "src/valhalla/settings.py:31-34"
+  - name: VALHALLA_INTERVAL_SEC
+    default: null
+    purpose: Deprecated alias of CONNECTOR_DURATION_PERIOD, in seconds (still shown in README.md:68)
+    reference: "src/valhalla/settings.py:58-79"
+
+endpoints:
+  count: 3
+  list:
+    - id: 1
+      method: POST
+      url: "https://valhalla.nextron-systems.com/api/v1/status"
+      parameters: ["apikey (form field)"]
+      pagination: none
+      purpose: Read the current rule database version to decide whether to import
+      access_pattern: auxiliary
+      called_from: ["src/valhalla/connector.py:66"]
+      response:
+        format: json
+        description: |
+          Status object; the connector reads `version` (int) and logs the rest
+          (src/valhalla/connector.py:67-74).
+        schema: |
+          {"error": "", "num_rules": 0, "status": "...", "version": 0}
+        existing_model: "src/valhalla/models.py:13"
+      data_types: []
+    - id: 2
+      method: POST
+      url: "https://valhalla.nextron-systems.com/api/v1/get"
+      parameters: ["apikey (form field)", "format=json (form field)"]
+      pagination: none
+      purpose: Download the whole YARA rule set the key is entitled to
+      access_pattern: flat_file
+      called_from: ["src/valhalla/knowledge.py:73"]
+      response:
+        format: json
+        description: |
+          Envelope with api_version, copyright, customer, date, legal_note,
+          title and rules[]. Per rule the connector reads name, content,
+          required_modules (prepended as `import` statements,
+          src/valhalla/models.py:51-74), description, minimum_yara, date
+          ("YYYY-mm-dd HH:MM:SS", naive), reference (external reference),
+          score (x_opencti_score) and tags (labels; T#### and G#### tags give
+          relationships) (src/valhalla/knowledge.py:80-160). author and
+          rule_hash are parsed but unused.
+        schema: |
+          {"api_version": "...", "copyright": "...", "customer": "...",
+           "date": "2020-04-27 13:28:41", "legal_note": "...", "title": "...",
+           "rules": [{"author": "...", "content": "rule X { ... }",
+                      "date": "2020-04-27 13:28:41", "description": "...",
+                      "minimum_yara": "3.5.0", "name": "X",
+                      "reference": "https://...", "required_modules": ["pe"],
+                      "rule_hash": "...", "score": 75, "tags": ["APT", "G0007", "T1059"]}]}
+        existing_model: "src/valhalla/models.py:77"
+      data_types:
+        - type: indicator
+          condition: null
+          built_at: ["src/valhalla/knowledge.py:98"]
+        - type: relationship
+          condition: "rule tag T#### or G#### found in the MITRE mapping (endpoint 3)"
+          built_at: ["src/valhalla/knowledge.py:128", "src/valhalla/knowledge.py:149"]
+    - id: 3
+      method: GET
+      url: "https://raw.githubusercontent.com/mitre/cti/master/enterprise-attack/enterprise-attack.json"
+      parameters: []
+      pagination: none
+      purpose: Reference data mapping ATT&CK external ids (T####, G####) to STIX ids, following revoked-by chains
+      access_pattern: auxiliary
+      called_from: ["src/valhalla/knowledge.py:24", "src/valhalla/knowledge.py:164"]
+      response:
+        format: stix_bundle
+        description: |
+          MITRE ATT&CK enterprise bundle; the connector reads objects[].type,
+          id, revoked, external_references[0].external_id and, for
+          relationships, relationship_type/source_ref/target_ref
+          (src/valhalla/knowledge.py:174-201). No object of it is imported.
+        schema: null
+        existing_model: "src/valhalla/models.py:109"
+      data_types: []
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: relationship
+    declared: true
+    produced: true
+    endpoints: [2, 3]
+data_types_notes: |
+  The manifest only declares indicators and speaks of "correlation with
+  malware and threat actor entities"; the README shows `indicates` to Malware
+  (README.md:121, :132, :144). The code builds no malware or threat actor
+  objects and no relationship to them: it builds `indicates` relationships
+  from the indicator to MITRE attack-pattern and intrusion-set ids
+  (src/valhalla/knowledge.py:119-160), whose targets are not in the bundle and
+  must already exist in OpenCTI (MITRE connector). The "Nextron Systems GmbH"
+  author identity (src/valhalla/knowledge.py:40-45) is left out.
+
+state:
+  stored: |
+    {"valhalla_last_version": <int upstream db version>,
+     "last_run": <int unix timestamp>,
+     "knowledge_importer_state": <int unix timestamp>}
+    Only valhalla_last_version drives the logic.
+  references:
+    - "src/valhalla/connector.py:19-20"
+    - "src/valhalla/connector.py:71-74"
+    - "src/valhalla/connector.py:88-93"
+    - "src/valhalla/knowledge.py:63-69"
+
+stix_data_provider:
+  cursor:
+    type: "int (Valhalla database version) + dict[str, str] of rule name -> rule_hash"
+    rationale: |
+      The status `version` is a cheap, server-side change signal: poll only
+      downloads the rule set when it increases. The rule set has no per-rule
+      date filter, so emitting only new or changed rules requires keeping the
+      rule_hash of each rule seen; without it every rule is emitted again on
+      each version bump (as today).
+  poll_new_ids:
+    endpoints: [1, 2]
+    id_field: name (rule name; rule_hash to detect changes)
+    next_cursor: |
+      If status.version <= cursor.version, return no ids and the same cursor.
+      Otherwise download the rule set, return the names of rules whose
+      rule_hash is new or changed, and the cursor {version, hashes}.
+  extract:
+    endpoints: [3]
+    description: |
+      The rule set already holds full rules, so extract returns the rule
+      cached by poll_new_ids (get_rule_info, POST /api/v1/ruleinfo, exists in
+      the SDK but returns rule metadata, and was not checked to return the
+      content). The ATT&CK id mapping (endpoint 3) is reference data needed
+      by the transform; it should be loaded once per poll and attached to the
+      native model (resolved attack-pattern / intrusion-set ids) so that the
+      transform stays pure.
+  native_data_model: |
+    ValhallaYaraRule (existing pydantic v1 YaraRule, src/valhalla/models.py:22)
+    plus resolved_attack_refs: dict[str, str] (tag -> STIX id) taken from the
+    MITRE mapping.
+  contract_gaps:
+    - Bulk rule set re-downloaded in full on every version change; no per-rule since filter.
+    - No per-id extract used; records must be cached from the poll.
+    - MITRE enterprise-attack bundle is a second bulk download used as a lookup table, not per-id.
+    - Relationships point at MITRE objects outside the bundle, depending on another connector.
+
+documentation:
+  urls:
+    - url: https://valhalla.nextron-systems.com/
+      found_in: "README.md:171"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://www.nextron-systems.com/valhalla/
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://docs.opencti.io/latest/deployment/connectors/
+      found_in: "README.md:43"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No API documentation link in the connector. The API contract was checked
+    in the source of the valhallaAPI SDK
+    (https://raw.githubusercontent.com/NextronSystems/valhallaAPI/master/valhallaAPI/valhalla.py):
+    base URL https://valhalla.nextron-systems.com/api/v1, POST with an
+    `apikey` form field, demo key used when the key is "". The vendor page
+    says no trial is offered and states no license terms.
+
+open_questions:
+  - "Bug: when the rule download fails, process_yara_rules only logs (src/valhalla/knowledge.py:75-78); run() still sends a bundle with the author alone and process_data stores the new version (src/valhalla/connector.py:86-93), so that version's rules are never imported until the next version."
+  - "Bug: any exception in process_data calls sys.exit(0) (src/valhalla/connector.py:103-106), stopping the connector with a success code."
+  - "_ATTACK_MAPPING is a class attribute (src/valhalla/knowledge.py:25) mutated across runs; if the MITRE download fails, the previous mapping (or none on first run) is silently used."
+  - "valid_from is a naive datetime (src/valhalla/models.py:38-40); is the Valhalla date in UTC?"
+  - What license applies to the demo/public rules and to subscribed rules (e.g. Detection Rule License for the public signature-base), and may they be redistributed through OpenCTI? The `legal_note` field of the response is parsed but not stored.
+  - Does /api/v1/ruleinfo return the full rule content, so that it could serve extract?
+  - Size of the rule set for a full subscription, to size a single bundle (all rules are sent in one bundle, src/valhalla/knowledge.py:55-61).

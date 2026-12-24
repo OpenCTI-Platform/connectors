@@ -1,0 +1,95 @@
+schema_version: 1
+connector:
+  name: valhalla
+  path: external-import/valhalla
+  data_source: Nextron Systems Valhalla YARA rule API
+datasource_hint: data-providers/external-import/valhalla/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: yara-rules
+    main_artefact: indicator
+    stream_signal: "single feed: the whole Valhalla YARA rule set, src/valhalla/knowledge.py:73"
+    enabled_by: null
+    extract_endpoints:
+      - method: POST
+        url: "https://valhalla.nextron-systems.com/api/v1/get"
+        role: file_download
+        ref: "src/valhalla/knowledge.py:73"
+    enrich_endpoints:
+      - method: POST
+        url: "https://valhalla.nextron-systems.com/api/v1/status"
+        purpose: upstream database version, used to decide whether to download
+        ref: "src/valhalla/connector.py:66"
+      - method: GET
+        url: "https://raw.githubusercontent.com/mitre/cti/master/enterprise-attack/enterprise-attack.json"
+        purpose: ATT&CK id mapping for relationships
+        ref: "src/valhalla/knowledge.py:164"
+    record_mutability: mutable
+    mutability_evidence:
+      - "rule database has an integer version bumped on change (src/valhalla/connector.py:71-74) and rules carry rule_hash and date (datasource.yml endpoint 2)"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The whole rule set is downloaded when the status version increases
+        (src/valhalla/connector.py:71-74, src/valhalla/knowledge.py:73). No
+        lookup by id is called and there is no date filter.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://github.com/NextronSystems/valhallaAPI (get_rule_info(rulename), customers only, rate limited)"
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        The SDK page documents get_rule_info by rule name (customers only,
+        single lookups, rate limited) but no date, since or version listing
+        filter and no ids-only listing. Whether ruleinfo returns the full rule
+        content is unverified.
+    gap: |
+      Call get_rule_info per rule name (level 1), though it is rate limited and
+      its content is unverified. The status version only says that something
+      changed, not what.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: offset
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection:
+        available: version
+        used: version
+      result_cap: unknown
+      max_lookback: none
+
+documentation:
+  - url: https://github.com/NextronSystems/valhallaAPI
+    found_in: "datasource.yml documentation notes (SDK source)"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://valhalla.nextron-systems.com/
+    found_in: "README.md:171"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: [yara-rules]
+
+open_questions:
+  - Does /api/v1/ruleinfo return the full rule content, and is the rate limit compatible with per-rule lookups?
+  - Does any Valhalla endpoint offer a since/modified filter or ids-only listing (no official API documentation found)?
+  - Is the integer status version bumped on rule updates as well as additions?

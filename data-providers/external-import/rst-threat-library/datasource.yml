@@ -1,0 +1,343 @@
+schema_version: 4
+connector:
+  name: rst-threat-library
+  path: external-import/rst-threat-library
+  data_source: RST Cloud Threat Library (api.rstcloud.net)
+  provider_class: RstThreatLibraryStixDataProvider
+  summary: >-
+    Pulls intrusion sets, malware, tools and campaigns from the RST Cloud Threat
+    Library REST API (/threat-objects/<type>), paginated and sorted by modified,
+    and rebuilds STIX 2.1 SDOs preserving the upstream standard_id. Optional
+    alias merge/split reconcile against OpenCTI.
+
+manifest:
+  title: RST Threat Library
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: intrusion-set
+      as_stated: intrusion sets
+    - type: malware
+      as_stated: malware
+    - type: tool
+      as_stated: tools
+    - type: campaign
+      as_stated: campaigns
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    The only data endpoint is GET {baseurl}/threat-objects/<type> with
+    limit/offset/orderBy/orderMode (src/rst_threat_library_client/api_client.py:85-94),
+    returning full records. There is no server-side "since" filter: the client
+    sorts by modified (desc by default) and stops client-side once it reaches the
+    cursor (api_client.py:56-79). Cost is thus bounded by the delta for desc order;
+    for asc order the whole catalogue is paged and filtered client side
+    (api_client.py:74-78). A second use of the same endpoint is the full
+    catalogue scan for merge/split (api_client.py:81-82, connector.py:723).
+    No by-id route is called or defined.
+
+client:
+  library: requests
+  library_version: "~=2.33.0 (src/requirements.txt:4)"
+  wrapper: "src/rst_threat_library_client/api_client.py:13"
+  retries: "per-request retry on 429/5xx/network errors, RETRY setting (default 2), linear backoff (attempt+1)*2 s; 4xx other than 429 raise (api_client.py:108-151)"
+  timeouts: "connect/read tuple, defaults 30 s / 120 s (api_client.py:116)"
+  rate_limiting: "none besides retry on 429"
+  proxy: "optional, RST_THREAT_LIBRARY_PROXY applied to http and https (api_client.py:53-54)"
+  ssl_verification: "configurable, RST_THREAT_LIBRARY_SSL_VERIFY (api_client.py:117; settings.py:85)"
+  references: ["src/rst_threat_library_client/api_client.py:45-54", "src/connector/connector.py:116-131"]
+
+authentication:
+  mechanism: api_key_header
+  details: "API key sent in header named by RST_THREAT_LIBRARY_AUTH_HEADER (default x-api-key); apikey is mandatory (validator)."
+  secret_settings: [RST_THREAT_LIBRARY_APIKEY]
+  references: ["src/rst_threat_library_client/api_client.py:46-52", "src/connector/settings.py:54-65", "src/connector/settings.py:265-271"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "RST Threat Library product from RST Cloud (commercial; trial/demo via contact)"
+  data_terms: "unknown (vendor Terms of Service and EULA apply; not read)"
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link https://www.rstcloud.com/rst-threat-library/, contact trial@rstcloud.net'
+      reference: "__metadata__/connector_manifest.json:13-20"
+    - source: readme
+      statement: "Requires an RST Cloud Threat Library API key"
+      reference: "README.md:23"
+    - source: settings
+      statement: "apikey mandatory, no default"
+      reference: "src/connector/settings.py:265-271"
+    - source: vendor_page
+      statement: "Product page lists no pricing or free tier; offers Free Trial and demo request; API delivered with an SLA"
+      reference: "https://www.rstcloud.com/rst-threat-library/"
+  pricing_url: null
+  terms_url: https://www.rstcloud.com/terms-of-service-agreement/
+  rationale: |
+    Manifest says Commercial and points to a product page with trial/demo and no
+    public pricing. No free tier is stated anywhere. Medium confidence because
+    pricing is not public.
+
+settings:
+  - name: RST_THREAT_LIBRARY_BASEURL
+    default: https://api.rstcloud.net/v1
+    purpose: API root
+    reference: "src/connector/settings.py:49-53"
+  - name: RST_THREAT_LIBRARY_APIKEY
+    default: null
+    purpose: API key (required)
+    reference: "src/connector/settings.py:54-61"
+  - name: RST_THREAT_LIBRARY_AUTH_HEADER
+    default: x-api-key
+    purpose: Header name carrying the key
+    reference: "src/connector/settings.py:62-66"
+  - name: RST_THREAT_LIBRARY_CONTIMEOUT
+    default: 30
+    purpose: Connect timeout (s)
+    reference: "src/connector/settings.py:67-72"
+  - name: RST_THREAT_LIBRARY_READTIMEOUT
+    default: 120
+    purpose: Read timeout (s)
+    reference: "src/connector/settings.py:73-78"
+  - name: RST_THREAT_LIBRARY_RETRY
+    default: 2
+    purpose: Per-request HTTP retries
+    reference: "src/connector/settings.py:79-84"
+  - name: RST_THREAT_LIBRARY_SSL_VERIFY
+    default: true
+    purpose: TLS verification
+    reference: "src/connector/settings.py:85-89"
+  - name: RST_THREAT_LIBRARY_PAGE_SIZE
+    default: 100
+    purpose: limit query parameter
+    reference: "src/connector/settings.py:90-95"
+  - name: RST_THREAT_LIBRARY_ORDER_BY
+    default: modified
+    purpose: orderBy (only "modified" allowed)
+    reference: "src/connector/settings.py:96-103"
+  - name: RST_THREAT_LIBRARY_ORDER_MODE
+    default: desc
+    purpose: orderMode (asc or desc)
+    reference: "src/connector/settings.py:104-108"
+  - name: RST_THREAT_LIBRARY_PROXY
+    default: ""
+    purpose: Forward proxy
+    reference: "src/connector/settings.py:109-113"
+  - name: RST_THREAT_LIBRARY_OBJECT_TYPES
+    default: intrusion-sets,malware,tools,campaigns
+    purpose: Path segments under /threat-objects/
+    reference: "src/connector/settings.py:135-139"
+  - name: RST_THREAT_LIBRARY_IMPORT_FROM_DATE
+    default: ""
+    purpose: Initial backfill cutoff YYYY-MM-DD, seeds the cursor
+    reference: "src/connector/settings.py:140-144"
+  - name: RST_THREAT_LIBRARY_OPENCTI_BATCH_SIZE
+    default: 200
+    purpose: Max STIX objects per push to OpenCTI
+    reference: "src/connector/settings.py:145-153"
+  - name: RST_THREAT_LIBRARY_SYNC_LABELS
+    default: RST Threat Library
+    purpose: Labels added on import
+    reference: "src/connector/settings.py:154-158"
+  - name: RST_THREAT_LIBRARY_MERGE_SPLIT
+    default: false
+    purpose: Enable alias merge/split (triggers full catalogue scan)
+    reference: "src/connector/settings.py:169-177"
+  - name: RST_THREAT_LIBRARY_RESPECT_USER_EDITS
+    default: false
+    purpose: Skip items when OpenCTI confidence is higher
+    reference: "src/connector/settings.py:178-182"
+  - name: RST_THREAT_LIBRARY_INTRUSION_SET_DEFAULT_CONFIDENCE
+    default: null
+    purpose: Override confidence on intrusion sets
+    reference: "src/connector/settings.py:183-192"
+  - name: RST_THREAT_LIBRARY_RECONCILE_EXCLUDE_LABELS
+    default: ""
+    purpose: Merge/split exclusion labels
+    reference: "src/connector/settings.py:159-163"
+  - name: RST_THREAT_LIBRARY_RECONCILE_ALLOW_CREATED_BY
+    default: ""
+    purpose: Merge/split createdBy allowlist
+    reference: "src/connector/settings.py:164-168"
+  - name: RST_THREAT_LIBRARY_MAX_RETRIES
+    default: 3
+    purpose: OpenCTI push retries (not source related)
+    reference: "src/connector/settings.py:114-119"
+  - name: RST_THREAT_LIBRARY_RETRY_DELAY
+    default: 10
+    purpose: OpenCTI push retry delay (not source related)
+    reference: "src/connector/settings.py:120-128"
+  - name: RST_THREAT_LIBRARY_RETRY_BACKOFF_MULTIPLIER
+    default: 2.0
+    purpose: OpenCTI push backoff (not source related)
+    reference: "src/connector/settings.py:129-134"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Interval between runs
+    reference: "src/connector/settings.py:31-35"
+  - name: CONNECTOR_TLP_LEVEL
+    default: clear
+    purpose: TLP marking on imported objects
+    reference: "src/connector/settings.py:36-43"
+  - name: CONNECTOR_SCOPE
+    default: "intrusion-set,malware,tool,campaign"
+    purpose: Scope
+    reference: "src/connector/settings.py:23-30"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{RST_THREAT_LIBRARY_BASEURL}/threat-objects/{type}"
+      parameters:
+        - "limit={RST_THREAT_LIBRARY_PAGE_SIZE}"
+        - "offset (0, page_size, ...)"
+        - "orderBy={RST_THREAT_LIBRARY_ORDER_BY} (modified)"
+        - "orderMode={RST_THREAT_LIBRARY_ORDER_MODE}"
+        - "path segment type in RST_THREAT_LIBRARY_OBJECT_TYPES: intrusion-sets, malware, tools, campaigns"
+      pagination: offset_limit
+      purpose: List threat objects of one type, newest modified first; stops client side at the cursor. Also used for full catalogue scan when merge/split is enabled.
+      access_pattern: incremental_listing
+      called_from:
+        - "src/rst_threat_library_client/api_client.py:84-106"
+        - "src/connector/connector.py:1266"
+        - "src/connector/connector.py:723"
+      response:
+        format: json
+        description: |
+          JSON object with "data" (array of records) and optional "total". Records
+          already carry STIX-like fields: standard_id, entity_type, name, created,
+          modified, description, revoked, confidence, objectLabel, externalReferences,
+          createdBy {standard_id, name, identity_class}, aliases, first_seen, last_seen,
+          and per-type fields (primary_motivation, resource_level, goals,
+          secondary_motivations; malware_types, capabilities, architecture_execution_envs,
+          implementation_languages, is_family; tool_types, tool_version; objective).
+          Paging ends when a page is empty or shorter than limit.
+        schema: |
+          {"data": [{"standard_id": "intrusion-set--...", "entity_type": "Intrusion-Set",
+                     "name": "...", "modified": "2024-01-01T00:00:00.000Z", "...": "..."}],
+           "total": 1234}
+        existing_model: null
+      data_types:
+        - type: intrusion-set
+          condition: "'intrusion-sets' in RST_THREAT_LIBRARY_OBJECT_TYPES"
+          built_at: ["src/connector/converter_to_stix.py:190-202"]
+        - type: malware
+          condition: "'malware' in RST_THREAT_LIBRARY_OBJECT_TYPES"
+          built_at: ["src/connector/converter_to_stix.py:204-219"]
+        - type: tool
+          condition: "'tools' in RST_THREAT_LIBRARY_OBJECT_TYPES"
+          built_at: ["src/connector/converter_to_stix.py:221-229"]
+        - type: campaign
+          condition: "'campaigns' in RST_THREAT_LIBRARY_OBJECT_TYPES"
+          built_at: ["src/connector/converter_to_stix.py:231-238"]
+        - type: identity
+          condition: "when item.createdBy.standard_id is present (author of the upstream object, not the connector author)"
+          built_at: ["src/connector/converter_to_stix.py:154-188"]
+
+data_types:
+  - type: intrusion-set
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: malware
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: tool
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: campaign
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  Declared types all produced. Identity is built from each record's createdBy
+  (converter_to_stix.py:154) and is not declared in the manifest; it is the
+  upstream creator, not the connector author identity. No relationships are
+  built. Objects are built with stix2 (not connectors_sdk models) to keep the
+  upstream standard_id. The TLP marking is added to each bundle
+  (connector.py:1546).
+
+state:
+  stored: |
+    SDK ExternalImportConnectorState (last_run) plus extra keys: cursor_<type>
+    (modified ISO string, e.g. cursor_intrusion-sets), cursor_ids_<type> (list of
+    standard_ids sharing the cursor modified value), fingerprints (per type/id sync
+    record, when respect_user_edits), managed_ids (per type list of standard_ids),
+    split_failures.
+  references:
+    - "src/connector/connector.py:1209-1212"
+    - "src/connector/connector.py:1353-1364"
+    - "src/connector/state.py:17-22"
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, {modified: str, ids: list[str]}] keyed by object type"
+    rationale: |
+      Upstream lacks a "since" filter, so the connector already keeps, per type,
+      the last modified timestamp plus the ids seen at exactly that timestamp
+      (inclusive boundary dedupe). A datetime alone would lose or replay items
+      with equal modified. Seeded from RST_THREAT_LIBRARY_IMPORT_FROM_DATE.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: standard_id
+    next_cursor: |
+      Per type, max modified over processed items and the set of standard_ids at
+      that value (advance_checkpoint, connector.py:1232-1240). Not advanced on
+      conversion failures or retryable skips.
+  extract:
+    endpoints: []
+    description: |
+      The listing returns full records, so no per-id call exists. In the provider,
+      poll_new_ids would have to return the ids and keep the records in memory
+      (or extract would re-page), or the id could be the record itself.
+  native_data_model: |
+    ThreatObject dict (or Pydantic model) with standard_id, entity_type, name,
+    created, modified, description, revoked, confidence, objectLabel,
+    externalReferences, createdBy, aliases, first_seen, last_seen and per-type
+    fields listed in endpoint 1.
+  contract_gaps:
+    - No by-id endpoint in code, the listing returns full records, so extract has nothing to fetch.
+    - Default order is desc and the cursor check is client side (stops at first modified < cursor); asc order scans the whole catalogue each run.
+    - Cursor is per object type and composite (modified + ids), not a single datetime.
+    - Optional merge/split and respect_user_edits read and mutate OpenCTI (helper.api), outside a pure poll/extract/transform split; merge/split also pages the full catalogue every run.
+    - Items skipped by an analyst-confidence lock depend on OpenCTI reads in the collect step.
+
+documentation:
+  urls:
+    - url: https://www.rstcloud.com/rst-threat-library/
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://www.rstcloud.com/api-docs/
+      found_in: "vendor product page (https://www.rstcloud.com/rst-threat-library/), Resources menu"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: true
+  notes: |
+    The base URL https://api.rstcloud.net/v1 (README.md:3) was not fetched.
+
+open_questions:
+  - Does the RST API support a server-side modified filter (e.g. modified_since) or a by-id route (/threat-objects/<type>/<id>)? None is used in code.
+  - Is there a free tier or trial usable with this connector, and what are the data terms (see the RST Terms of Service and EULA)?
+  - Is the orderBy=modified ordering stable across pages while objects change during paging (offset pagination)?
+  - Rate limits of the API are not documented in the code.

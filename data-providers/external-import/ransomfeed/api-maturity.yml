@@ -1,0 +1,98 @@
+schema_version: 1
+connector:
+  name: ransomfeed
+  path: external-import/ransomfeed
+  data_source: RansomFeed API (ransomfeed.it)
+datasource_hint: data-providers/external-import/ransomfeed/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: claims
+    main_artefact: report
+    stream_signal: "single feed: one GET on RANSOMFEED_API_URL per run, src/ransomfeed/connector.py:312, one report per claim built at src/ransomfeed/connector.py:240"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{RANSOMFEED_API_URL}"
+        role: file_download
+        ref: "src/ransomfeed/api_client.py:61"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence:
+      - "Claim payload fields read are id, victim, gang, date, country, website, hash (src/ransomfeed/connector.py:59-65); no updated / version field is read."
+      - "The vendor docs (https://ransomfeed.it/docs/) do not say whether a claim is edited after publication."
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Each run re-downloads the API root, a rolling window of recent claims
+        (src/ransomfeed/api_client.py:61). A `since` query parameter is sent
+        (src/ransomfeed/api_client.py:54-55) but the code itself says it is
+        undocumented and probably ignored (src/ransomfeed/api_client.py:36-42,
+        src/ransomfeed/connector.py:100-103); new claims are selected
+        client-side by comparing the claim date with the last run start
+        (src/ransomfeed/connector.py:104). A client-side filter is not a source
+        capability. No claim-by-id call exists. Level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: medium
+      rationale: |
+        The vendor docs list path filters (country, gang, date by year,
+        search, offset/limit with default 100 and max 1000) and statistics
+        endpoints, but no `since`/updated filter and no claim-by-id endpoint
+        (https://ransomfeed.it/docs/). The `/date/{year}` filter is a coarse
+        partition by attack year, not a listing of what changed after a date.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: "default 100 rows, max 1000 (https://ransomfeed.it/docs/); the connector sends no limit, and the code comments say the root returns the last ~24 h (src/ransomfeed/connector.py:50-53)"
+      max_lookback: "rolling window of the API root (~24 h or 100 rows); /date/{year} allows a per-year backfill (https://ransomfeed.it/docs/)"
+
+documentation:
+  - url: https://ransomfeed.it/docs/
+    found_in: "linked from https://ransomfeed.it (datasource hint, re-checked by fetching the docs page)"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://ransomfeed.it
+    found_in: "__metadata__/connector_manifest.json"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://github.com/ransomfeed/Ransomfeed_OpenCTI_connector
+    found_in: "README.md"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - "Does the API root return the last ~24 h of claims or the last 100 rows (vendor default limit)? Claims are lost when the connector is stopped longer than that window."
+  - "Is the undocumented `since` query parameter honoured at all?"
+  - "Are claims edited after publication (victim, country, website, hash), and does the API expose an updated date or a claim-by-id endpoint not listed in the docs?"
+  - "Does the API send ETag / Last-Modified headers on the root response?"

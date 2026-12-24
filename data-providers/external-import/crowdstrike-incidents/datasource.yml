@@ -1,0 +1,439 @@
+schema_version: 4
+connector:
+  name: crowdstrike-incidents
+  path: external-import/crowdstrike-incidents
+  data_source: CrowdStrike Falcon Next-Gen SIEM (Alerts API, LogScale search API)
+  provider_class: CrowdstrikeIncidentsStixDataProvider
+  summary: >-
+    Imports CrowdStrike Falcon Next-Gen SIEM alerts (Alerts API, incremental on
+    updated_timestamp) as Incidents with their victim observables (hostname,
+    IP, user account) and MITRE ATT&CK attack patterns; optionally enriches
+    each alert with its LogScale source event (executed file, hashes,
+    execution context note).
+
+manifest:
+  title: CrowdStrike Incidents
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Detection & Response Enablement]
+  solution_categories: [SIEM & Security Analytics]
+  declared_data_types:
+    - type: incident
+      as_stated: imports each of them as an Incident
+    - type: hostname
+      as_stated: affected hosts ... as observables
+    - type: ipv4-addr
+      as_stated: IP addresses ... as observables
+    - type: ipv6-addr
+      as_stated: IP addresses ... as observables
+    - type: user-account
+      as_stated: user accounts as observables
+    - type: attack-pattern
+      as_stated: MITRE ATT&CK techniques declared by the correlation rule as Attack Patterns
+    - type: file
+      as_stated: "Optionally ... the threat observables of the alert's source event: the executed file and its hashes"
+    - type: note
+      as_stated: "and its execution context (optional enrichment)"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    Alerts come from POST /alerts/combined/alerts/v1 (falconpy
+    Alerts.get_alerts_combined, src/crowdstrike_incidents/client_api.py:206),
+    filtered on the server by FQL `product` + `updated_timestamp` >= cursor
+    (+ `show_in_ui:true`), sorted `updated_timestamp|asc`, limit 1000
+    (client_api.py:131-149, 192-210), and returning full alert records. It is
+    an incremental listing; pagination re-queries from the last timestamp
+    seen rather than using the `after` token (client_api.py:10-19).
+    The LogScale search calls (client_api.py:281-317) only enrich alerts
+    already polled: auxiliary. No per-alert detail endpoint (e.g.
+    alerts/entities/alerts) is defined or called; the LogScale search by
+    Ngsiem.indicator.id is a batched search, not a lookup by id.
+
+client:
+  library: crowdstrike-falconpy (Alerts and NGSIEM service classes)
+  library_version: "1.6.7 (requirements.txt:2)"
+  wrapper: "src/crowdstrike_incidents/client_api.py:91 (CrowdstrikeAlertsClient), src/crowdstrike_incidents/client_api.py:227 (CrowdstrikeEventsClient)"
+  retries: "none in the connector code; README.md:87 says token request, refresh and retries are handled by falconpy. A non-200 alerts response raises CrowdstrikeApiError (client_api.py:213-224) and the next scheduled run resumes from the saved cursor."
+  timeouts: "none set on HTTP calls (falconpy defaults); LogScale search polled every 2 s up to 300 s then stopped (client_api.py:46,50,297-317)"
+  rate_limiting: none in code
+  proxy: none (falconpy proxy option not set, client_api.py:103-108, 244-249)
+  ssl_verification: "falconpy default (verify on), not configurable"
+  references:
+    - "src/crowdstrike_incidents/client_api.py:103-108"
+    - "src/crowdstrike_incidents/client_api.py:206"
+    - "src/crowdstrike_incidents/client_api.py:244-249"
+    - "src/crowdstrike_incidents/client_api.py:282-311"
+    - "src/crowdstrike_incidents/processors/alert_processor.py:155-169"
+
+authentication:
+  mechanism: oauth2_client_credentials
+  details: |
+    falconpy performs the OAuth2 client-credentials flow (POST {api_base_url}/oauth2/token)
+    and token refresh from client_id / client_secret. Required API scopes:
+    "Alerts: Read" always; "NGSIEM: Write" (read + write) only with
+    enrich_from_events, to start LogScale searches (settings.py:95,127; README.md:52-57).
+    User-Agent "OpenCTI-CrowdStrike-Incidents-Connector" (client_api.py:32).
+  secret_settings: [CROWDSTRIKE_INCIDENTS_CLIENT_ID, CROWDSTRIKE_INCIDENTS_CLIENT_SECRET]
+  references:
+    - "src/crowdstrike_incidents/settings.py:94-99"
+    - "src/crowdstrike_incidents/client_api.py:103-108"
+    - "src/crowdstrike_incidents/client_api.py:244-249"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: CrowdStrike Falcon Next-Gen SIEM (Falcon platform subscription), with an API client having the Alerts Read scope.
+  data_terms: unknown (the data is the customer's own alert data in its Falcon tenant)
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link https://www.crowdstrike.com/platform/next-gen-siem/'
+      reference: "__metadata__/connector_manifest.json:13,20"
+    - source: readme
+      statement: Requires a CrowdStrike Falcon API client (tenant console, API clients and keys) and the tenant cloud region base URL; data is Next-Gen SIEM alerts.
+      reference: "README.md:23-24,52-59"
+    - source: settings
+      statement: client_id and client_secret are mandatory (no default); api_base_url per cloud region.
+      reference: "src/crowdstrike_incidents/settings.py:87-99"
+    - source: code
+      statement: Only the ngsiem product is supported; alerts exist only for tenants running Next-Gen SIEM correlation rules.
+      reference: "src/crowdstrike_incidents/settings.py:17-24"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest declares Commercial and links the Next-Gen SIEM product page
+    as the subscription link; the data is the customer's own alerts in a paid
+    CrowdStrike Falcon tenant, reachable only with tenant API credentials. All
+    sources agree: subscription.
+
+settings:
+  - name: CROWDSTRIKE_INCIDENTS_API_BASE_URL
+    default: https://api.crowdstrike.com
+    purpose: Base URL of the tenant cloud region (Alerts, OAuth2 and LogScale calls)
+    reference: "src/crowdstrike_incidents/settings.py:87-93"
+  - name: CROWDSTRIKE_INCIDENTS_CLIENT_ID
+    default: null
+    purpose: OAuth2 client id (secret-like)
+    reference: "src/crowdstrike_incidents/settings.py:94-96"
+  - name: CROWDSTRIKE_INCIDENTS_CLIENT_SECRET
+    default: null
+    purpose: OAuth2 client secret (secret)
+    reference: "src/crowdstrike_incidents/settings.py:97-99"
+  - name: CROWDSTRIKE_INCIDENTS_IMPORT_START_DATE
+    default: P7D
+    purpose: Look-back of the first run (initial cursor = now - value)
+    reference: "src/crowdstrike_incidents/settings.py:100-103"
+  - name: CROWDSTRIKE_INCIDENTS_PRODUCTS
+    default: ngsiem
+    purpose: FQL product filter (only ngsiem allowed)
+    reference: "src/crowdstrike_incidents/settings.py:104-111"
+  - name: CROWDSTRIKE_INCIDENTS_SEVERITY_MIN
+    default: null
+    purpose: Minimum severity, filtered on the client side after the listing
+    reference: "src/crowdstrike_incidents/settings.py:112-118"
+  - name: CROWDSTRIKE_INCIDENTS_INCLUDE_HIDDEN
+    default: "false"
+    purpose: Drops the `+show_in_ui:true` FQL filter when true
+    reference: "src/crowdstrike_incidents/settings.py:119-122"
+  - name: CROWDSTRIKE_INCIDENTS_ENRICH_FROM_EVENTS
+    default: "false"
+    purpose: Enables the LogScale source-event searches (endpoints 3-5)
+    reference: "src/crowdstrike_incidents/settings.py:123-130"
+  - name: CROWDSTRIKE_INCIDENTS_TLP_LEVEL
+    default: amber+strict
+    purpose: Marking of created objects
+    reference: "src/crowdstrike_incidents/settings.py:131-134"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT5M
+    purpose: Scheduler interval
+    reference: "src/crowdstrike_incidents/settings.py:78-81"
+
+endpoints:
+  count: 5
+  list:
+    - id: 1
+      method: POST
+      url: "{CROWDSTRIKE_INCIDENTS_API_BASE_URL}/oauth2/token"
+      parameters: ["client_id", "client_secret"]
+      pagination: none
+      purpose: OAuth2 token request, performed implicitly by falconpy
+      access_pattern: auxiliary
+      called_from:
+        - "src/crowdstrike_incidents/client_api.py:103-108"
+        - "src/crowdstrike_incidents/client_api.py:244-249"
+      response:
+        format: json
+        description: |
+          Access token, handled inside falconpy; not read by the connector.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: POST
+      url: "{CROWDSTRIKE_INCIDENTS_API_BASE_URL}/alerts/combined/alerts/v1"
+      parameters:
+        - "filter: FQL product:['ngsiem']+updated_timestamp:>='<cursor>' (or (updated_timestamp:>'<cursor>',(updated_timestamp:'<cursor>'+composite_id:![<boundary ids>])))[+show_in_ui:true]"
+        - "sort: updated_timestamp|asc"
+        - "limit: 1000"
+      pagination: other
+      purpose: List the alerts updated since the cursor, with their full payload
+      access_pattern: incremental_listing
+      called_from:
+        - "src/crowdstrike_incidents/client_api.py:144-149"
+        - "src/crowdstrike_incidents/client_api.py:203-210"
+        - "src/crowdstrike_incidents/processors/alert_processor.py:184-189"
+      response:
+        format: json
+        description: |
+          falconpy dict {status_code, body: {resources: [alert], meta:
+          {pagination: {after}}, errors}}. The presence of `after` only tells
+          that more results exist; the next page is a new query from the last
+          updated_timestamp (keyset pagination). Alert fields read:
+          composite_id, name, display_name, description, product, type,
+          severity_name, status, created_timestamp, updated_timestamp (raw
+          string, nanoseconds), start_time, end_time, falcon_host_link,
+          detection_id, event_ids, priority_value, priority_explanation,
+          host_names, source_ips, user_names, users[{user_name, sid}],
+          mitre_attack[{tactic_id, tactic, technique_id, technique}].
+        schema: |
+          {"body": {"resources": [{"composite_id": "cid:ngsiem:...:<indicator id>",
+            "updated_timestamp": "2025-01-01T00:00:00.123456789Z",
+            "created_timestamp": "...", "product": "ngsiem", "severity_name": "High",
+            "host_names": ["..."], "source_ips": ["..."],
+            "users": [{"user_name": "...", "sid": "..."}],
+            "mitre_attack": [{"technique_id": "T1059", "technique": "...", "tactic": "Execution"}]}],
+            "meta": {"pagination": {"after": "..."}}}}
+        existing_model: "src/crowdstrike_incidents/models.py:60"
+      data_types:
+        - type: incident
+          condition: null
+          built_at: ["src/crowdstrike_incidents/processors/alert_processor.py:364-387"]
+        - type: hostname
+          condition: host_names not empty
+          built_at: ["src/crowdstrike_incidents/processors/alert_processor.py:437-438"]
+        - type: ipv4-addr
+          condition: source_ips (or Vendor.aip of the source event) is IPv4
+          built_at: ["src/crowdstrike_incidents/processors/alert_processor.py:440-453"]
+        - type: ipv6-addr
+          condition: source_ips (or Vendor.aip of the source event) is IPv6
+          built_at: ["src/crowdstrike_incidents/processors/alert_processor.py:440-453"]
+        - type: user-account
+          condition: users / user_names not empty
+          built_at: ["src/crowdstrike_incidents/processors/alert_processor.py:458-468"]
+        - type: attack-pattern
+          condition: mitre_attack[].technique_id matches a MITRE ID
+          built_at: ["src/crowdstrike_incidents/processors/alert_processor.py:520-535"]
+        - type: relationship
+          condition: "related-to (incident->observables), uses (incident->attack-pattern)"
+          built_at:
+            - "src/crowdstrike_incidents/processors/alert_processor.py:304-316"
+            - "src/crowdstrike_incidents/processors/alert_processor.py:537-546"
+    - id: 3
+      method: POST
+      url: "{CROWDSTRIKE_INCIDENTS_API_BASE_URL}/humio/api/v1/repositories/search-all/queryjobs"
+      parameters:
+        - "queryString: Ngsiem.event.type=\"ngsiem-rule-match-event\" | in(field=\"Ngsiem.indicator.id\", values=[<up to 1000 ids>]) | head(limit=3*n)"
+        - "start: epoch ms of min(start_time or created_timestamp) of the page minus 1 h"
+        - "end: now"
+        - "isLive: false"
+      pagination: none
+      purpose: Start a LogScale search for the source events of a page of alerts (enrich_from_events)
+      access_pattern: auxiliary
+      called_from:
+        - "src/crowdstrike_incidents/client_api.py:282-292"
+        - "src/crowdstrike_incidents/processors/alert_processor.py:268-270"
+      response:
+        format: json
+        description: |
+          Search job; only `id` is read.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 4
+      method: GET
+      url: "{CROWDSTRIKE_INCIDENTS_API_BASE_URL}/humio/api/v1/repositories/search-all/queryjobs/{search_id}"
+      parameters: []
+      pagination: none
+      purpose: Poll the search until done (every 2 s, 300 s max) and read its events
+      access_pattern: auxiliary
+      called_from: ["src/crowdstrike_incidents/client_api.py:298-308"]
+      response:
+        format: json
+        description: |
+          {done, cancelled, events[]}; events are flattened LogScale fields:
+          Ngsiem.indicator.id, Vendor.FileName, Vendor.FilePath,
+          process.executable, process.command_line, process.hash.sha256 / md5
+          / sha1, process.parent.name, Vendor.GrandParentBaseFileName,
+          Vendor.aip. The payload may be a stringified dict, parsed with
+          ast.literal_eval (client_api.py:326-331).
+        schema: null
+        existing_model: "src/crowdstrike_incidents/models.py:124"
+      data_types:
+        - type: file
+          condition: CROWDSTRIKE_INCIDENTS_ENRICH_FROM_EVENTS and source event has a file name or valid hash
+          built_at: ["src/crowdstrike_incidents/processors/alert_processor.py:472-518"]
+        - type: note
+          condition: CROWDSTRIKE_INCIDENTS_ENRICH_FROM_EVENTS and source event has command line / executable / process chain
+          built_at: ["src/crowdstrike_incidents/processors/alert_processor.py:323-362"]
+        - type: ipv4-addr
+          condition: CROWDSTRIKE_INCIDENTS_ENRICH_FROM_EVENTS and Vendor.aip is IPv4
+          built_at: ["src/crowdstrike_incidents/processors/alert_processor.py:441-453"]
+        - type: ipv6-addr
+          condition: CROWDSTRIKE_INCIDENTS_ENRICH_FROM_EVENTS and Vendor.aip is IPv6
+          built_at: ["src/crowdstrike_incidents/processors/alert_processor.py:441-453"]
+        - type: relationship
+          condition: related-to (incident->file / IP)
+          built_at: ["src/crowdstrike_incidents/processors/alert_processor.py:304-310"]
+    - id: 5
+      method: DELETE
+      url: "{CROWDSTRIKE_INCIDENTS_API_BASE_URL}/humio/api/v1/repositories/search-all/queryjobs/{search_id}"
+      parameters: []
+      pagination: none
+      purpose: Stop a search that did not complete within 300 s
+      access_pattern: auxiliary
+      called_from: ["src/crowdstrike_incidents/client_api.py:310-313"]
+      response:
+        format: other
+        description: |
+          Ignored (errors swallowed).
+        schema: null
+        existing_model: null
+      data_types: []
+
+data_types:
+  - type: incident
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: hostname
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [2, 4]
+  - type: ipv6-addr
+    declared: true
+    produced: true
+    endpoints: [2, 4]
+  - type: user-account
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: attack-pattern
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: file
+    declared: true
+    produced: true
+    endpoints: [4]
+  - type: note
+    declared: true
+    produced: true
+    endpoints: [4]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2, 4]
+data_types_notes: |
+  The manifest and the code agree. `hostname` is the OpenCTI custom
+  observable (pycti CustomObservableHostname, via connectors_sdk Hostname).
+  The note is declared only as "execution context"; it is a Note attached to
+  the Incident (alert_processor.py:354-362). Relationships (related-to, uses)
+  are not declared. Attack patterns carry no author nor marking so that they
+  merge with the MITRE ATT&CK dataset (alert_processor.py:528-533). Severity
+  filtering (severity_min) and product filtering are done on the client side
+  (alert_processor.py:552-563). The fixed CrowdStrike author and the TLP
+  marking are added to every alert's objects (alert_processor.py:54-57, 321).
+
+state:
+  stored: |
+    CrowdstrikeIncidentsState (connectors_sdk ExternalImportConnectorState):
+    last_updated_timestamp (raw API string, e.g. "2025-01-01T00:00:00.123456789Z"),
+    last_boundary_ids (composite ids already sent at that exact timestamp),
+    plus the SDK last_run. Saved after every page (alert_processor.py:240-249).
+  references:
+    - "src/crowdstrike_incidents/processors/alert_processor.py:83-105"
+    - "src/crowdstrike_incidents/processors/alert_processor.py:177"
+    - "src/crowdstrike_incidents/processors/alert_processor.py:240-249"
+
+stix_data_provider:
+  cursor:
+    type: "object {updated_timestamp: str (raw, nanosecond precision), boundary_ids: list[str]}"
+    rationale: |
+      The listing is keyset-paginated on updated_timestamp; because several
+      alerts can share the exact timestamp, the composite ids already seen at
+      that timestamp must travel with it (client_api.py:133-201). A datetime
+      would lose the nanoseconds the FQL filter needs (models.py:72-74).
+  poll_new_ids:
+    endpoints: [2]
+    id_field: composite_id
+    next_cursor: |
+      The updated_timestamp of the last alert of the last page (sorted asc,
+      compared with timestamp_sort_key), with the composite ids at that
+      timestamp as boundary_ids (client_api.py:172-187). Version the id with
+      updated_timestamp if the framework deduplicates by id, since updated
+      alerts must be re-imported.
+  extract:
+    endpoints: [4]
+    description: |
+      The alert payload comes complete from the listing: extract returns the
+      record cached by poll_new_ids. The source event enrichment (endpoints
+      3-5) is a batched LogScale search over up to 1000 indicator ids of a
+      page; done per id, it would cost one asynchronous search per alert.
+      Alternatively, a per-alert detail call (POST /alerts/entities/alerts/v2
+      with composite_ids) exists in the CrowdStrike API but is not in the code.
+  native_data_model: |
+    CrowdstrikeAlert (models.py:60) plus an optional SourceEvent
+    (models.py:124): e.g. CrowdstrikeAlertRecord(alert: CrowdstrikeAlert,
+    source_event: SourceEvent | None).
+  contract_gaps:
+    - extract has no per-id call in the code; records must be cached from the listing (or a detail endpoint added).
+    - The source-event enrichment is a batch, asynchronous LogScale search (start, poll, stop) keyed by many ids at once; doing it per id multiplies searches and wait time.
+    - The cursor is a compound (raw timestamp string + boundary ids), not a datetime, and is checkpointed after every page (alert_processor.py:9-12, 240-249); the generic framework must allow per-page checkpoints.
+    - The same alert id is re-polled whenever the alert is updated; the framework must not dedupe on composite_id alone.
+    - More than 5000 alerts at the same updated_timestamp make polling fail (client_api.py:138-143).
+
+documentation:
+  urls:
+    - url: https://www.crowdstrike.com/platform/next-gen-siem/
+      found_in: "README.md:23"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://github.com/CrowdStrike/psfalcon/blob/master/public/alerts.ps1
+      found_in: "README.md:56"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://github.com/CrowdStrike/falcon-mcp/blob/main/falcon_mcp/resources/detections.py
+      found_in: "README.md:151"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://github.com/CrowdStrike/falconpy
+      found_in: "README.md:87"
+      reachable: not_checked
+      access: public
+      is_api_documentation: true
+  notes: |
+    The official CrowdStrike API documentation (Swagger, developer portal) is
+    behind the Falcon console login and is not linked; the README relies on
+    falconpy, PSFalcon and falcon-mcp sources as references.
+
+open_questions:
+  - Is there a rate limit on alerts/combined and on LogScale search jobs that the connector should honour (falconpy does not throttle)?
+  - Does falconpy retry on 429 / 5xx with the default settings used here (README.md:87 says so, the code does not configure it)?
+  - Would POST /alerts/entities/alerts/v2 (by composite_id) be acceptable for a per-id extract, and does it need another scope?
+  - The hidden-alert filter (show_in_ui:true) was not verified live (README.md:295-297).
+  - Alert retention (~90 days observed, README.md:299-300) limits how far back import_start_date can go.

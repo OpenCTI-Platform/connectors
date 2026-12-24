@@ -1,0 +1,377 @@
+schema_version: 1
+connector:
+  name: intel471_v2
+  path: external-import/intel471_v2
+  data_source: Intel 471 (Titan API and Verity471 API, through the vendor SDKs)
+datasource_hint: data-providers/external-import/intel471_v2/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: indicators
+    main_artefact: indicator
+    stream_signal: "INTEL471_INTERVAL_INDICATORS > 0, own cursor indicators_cursor, src/intel471/streams/titan/indicators.py:6-27 and src/intel471/streams/verity471/indicators.py:4-10"
+    enabled_by: INTEL471_INTERVAL_INDICATORS
+    extract_endpoints:
+      - method: GET
+        url: "{Titan}/indicators/stream (IndicatorsApi.indicators_stream_get, last_updated_from, cursor)"
+        role: listing
+        ref: "src/intel471/streams/titan/indicators.py:14-21"
+      - method: GET
+        url: "{Verity471}/integrations/indicators/v1/indicators/stream (var_from, cursor)"
+        role: listing
+        ref: "src/intel471/streams/verity471/base.py:35-39"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "Titan filter is named last_updated_from (src/intel471/streams/titan/indicators.py:14); Verity471 filters on activity.first_seen_ts / last_seen_ts, which move as an indicator is seen again (https://github.com/intel471/verity471-python/blob/main/docs/IndicatorsApi.md)"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/intel471/streams/titan/indicators.py:14-21"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      rationale: |
+        Default backend titan lists full indicators with last_updated_from and a cursor
+        (titan/indicators.py:14-21). No by-id call in the code. With the verity471 backend the
+        filter is on activity first/last seen timestamps (docs), counted as updated with medium
+        confidence.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://github.com/intel471/verity471-python/blob/main/docs/IndicatorsApi.md (get_indicator_by_id, GET /integrations/indicators/v1/indicators/{id})"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "https://github.com/intel471/verity471-python/blob/main/docs/IndicatorsApi.md (get_indicators_stream)"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        Stream endpoint with var_from on activity timestamps and a by-id lookup; no ids-only
+        option is listed, so level 2.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: opaque_token
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "size max 1000 per page (docs); connector uses 100"
+      max_lookback: unknown
+
+  - name: yara
+    main_artefact: indicator
+    stream_signal: "INTEL471_INTERVAL_YARA > 0 (Titan only), src/intel471/streams/titan/yara.py:6-22"
+    enabled_by: INTEL471_INTERVAL_YARA
+    extract_endpoints:
+      - method: GET
+        url: "{Titan}/yara (YARAApi.yara_get, _from, offset)"
+        role: listing
+        ref: "src/intel471/streams/titan/yara.py:13-22"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence:
+      - "next _from is the last item's activity.last + 1 (src/intel471/streams/core/base.py:278-281); no statement about rule revisions"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/intel471/streams/titan/yara.py:13-22"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      rationale: |
+        The cursor moves on activity.last (last activity), so the filter follows updates
+        (code evidence only, medium confidence). Offset paging capped at 1100 results per window.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/intel471/streams/titan/yara.py:13-22"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      confidence: low
+      rationale: |
+        Titan docs were not read; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: unknown
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "offsets 0..1000 step 100 then the date is moved (src/intel471/streams/core/base.py:171-175)"
+      max_lookback: unknown
+
+  - name: cves
+    main_artefact: vulnerability
+    stream_signal: "INTEL471_INTERVAL_CVES > 0, src/intel471/streams/titan/cves.py:6-17 and src/intel471/streams/verity471/cves.py:4-10"
+    enabled_by: INTEL471_INTERVAL_CVES
+    extract_endpoints:
+      - method: GET
+        url: "{Titan}/cve/reports (_from, offset)"
+        role: listing
+        ref: "src/intel471/streams/titan/cves.py:13-17"
+      - method: GET
+        url: "{Verity471}/integrations/intel-report/v1/reports/vulnerability/stream (var_from, cursor)"
+        role: listing
+        ref: "src/intel471/streams/verity471/cves.py:4-10"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "CVE reports are rescored and revised; the cursor follows activity.last (src/intel471/streams/core/base.py:278-281)"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/intel471/streams/titan/cves.py:13-17"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      rationale: |
+        Titan listing with _from, cursor advanced on activity.last (updated, medium confidence).
+        The Verity471 var_from semantics (created or updated) are not stated in the docs.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://github.com/intel471/verity471-python/blob/main/docs/ReportsApi.md (get_reports_vulnerability_id, per datasource.yml)"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/intel471/streams/titan/cves.py:13-17"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      confidence: low
+      rationale: |
+        The vulnerability stream parameters were truncated in the fetched docs; no ids-only
+        option seen on the report streams.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "Titan offsets 0..1000 step 100 per window"
+      max_lookback: unknown
+
+  - name: reports
+    main_artefact: report
+    stream_signal: "INTEL471_INTERVAL_REPORTS > 0 covers info, fintel, spot, malware, breach alert, geopol report streams, src/intel471/streams/titan/reports.py:6-29, src/intel471/streams/verity471/*.py"
+    enabled_by: INTEL471_INTERVAL_REPORTS
+    extract_endpoints:
+      - method: GET
+        url: "{Titan}/reports, /breachAlerts, /malwareReports, /spotReports (last_updated_from, offset)"
+        role: listing
+        ref: "src/intel471/streams/titan/reports.py:13-29"
+      - method: GET
+        url: "{Verity471}/integrations/intel-report/v1/reports/{info|fintel|spot|malware|breach-alert|geopol}/stream (var_from, cursor)"
+        role: listing
+        ref: "src/intel471/streams/verity471/base.py:35-39"
+    enrich_endpoints:
+      - method: GET
+        url: "unknown (SDK mapper calls with api_client, report full content)"
+        purpose: full report content and inline images
+        ref: "src/intel471/streams/core/base.py:142,158-163"
+    record_mutability: mutable
+    mutability_evidence:
+      - "Titan payload field last_updated, read at src/intel471/streams/titan/reports.py:23-26"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/intel471/streams/titan/reports.py:13-29"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      rationale: |
+        Titan listings filter on last_updated_from. Verity471 var_from semantics are not
+        documented (created or updated): unknown, treated as created for that backend.
+        Titan malware reports send no start date on first run (titan/malware_reports.py:13-21).
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://github.com/intel471/verity471-python/blob/main/docs/ReportsApi.md (get_reports_<type>_id)"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/intel471/streams/titan/reports.py:13-29"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        Docs show var_from/until only, an id lookup, and no ids-only option.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "Titan offset 0..1090 step 10 per window; Verity size 1..1000 (1..100 geopol)"
+      max_lookback: unknown
+
+  - name: credentials
+    main_artefact: user-account
+    stream_signal: "INTEL471_INTERVAL_CREDENTIALS > 0 (Verity471 only), src/intel471/streams/verity471/credentials.py:4-37"
+    enabled_by: INTEL471_INTERVAL_CREDENTIALS
+    extract_endpoints:
+      - method: GET
+        url: "{Verity471}/credentials/stream (var_from, cursor, affiliation_group)"
+        role: listing
+        ref: "src/intel471/streams/verity471/base.py:123-126"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "each item carries last_updated_ts, read as high-water mark (src/intel471/streams/verity471/base.py:159-169)"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: false
+          filter_on: unknown
+          ref: "src/intel471/streams/verity471/base.py:123-126"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        var_from on a stream with a record last_updated_ts, but docs do not state which date
+        var_from filters on: unknown, treated as created on mutable records, so not complete.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: unknown, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        CredentialsApi docs were not read; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: opaque_token
+      natural_id: unknown
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: unknown
+      max_lookback: unknown
+
+  - name: alerts
+    main_artefact: incident
+    stream_signal: "INTEL471_INTERVAL_ALERTS > 0 (Verity471 only), src/intel471/streams/verity471/alerts.py:9-55"
+    enabled_by: INTEL471_INTERVAL_ALERTS
+    extract_endpoints:
+      - method: GET
+        url: "{Verity471}/watchers/v1/alerts/stream (var_from, cursor, watcher_group_ids, watcher_ids, statuses, is_trashed_included)"
+        role: listing
+        ref: "src/intel471/streams/verity471/alerts.py:9-55"
+    enrich_endpoints:
+      - method: GET
+        url: "unknown (SDK mapper resolves each alert target with api_client)"
+        purpose: alert target (report, credential, indicator, malware...)
+        ref: "src/intel471/streams/core/base.py:158-163"
+    record_mutability: mutable
+    mutability_evidence:
+      - "alerts have statuses and can be trashed (settings INTEL471_STATUSES, INTEL471_IS_TRASHED_INCLUDED, src/intel471/settings.py:178-184)"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: false
+          filter_on: created
+          ref: "src/intel471/streams/verity471/alerts.py:9-55"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The connector tracks creation_ts as high-water mark (verity471/base.py:159-169), so the
+        filter is on creation while alerts change status: not complete.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: created, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        AlertsApi docs were not read; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: opaque_token
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: unknown
+      max_lookback: unknown
+
+documentation:
+  - url: https://github.com/intel471/verity471-python
+    found_in: "AGENTS.md:27, changelog.md:3"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://github.com/intel471/verity471-python/blob/main/docs/ReportsApi.md
+    found_in: "derived from the SDK repository"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://github.com/intel471/verity471-python/blob/main/docs/IndicatorsApi.md
+    found_in: "derived from the SDK repository"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://github.com/intel471/titan-client-python
+    found_in: "changelog.md:37"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://developer.intel471.com/
+    found_in: "README.md:51"
+    reachable: false
+    access: unknown
+    is_api_documentation: true
+
+summary:
+  min_used_level: 0
+  max_used_level: 2
+  streams_with_gap: []
+
+open_questions:
+  - Does Verity471 var_from filter on creation or last update (reports, credentials, alerts, cves)? The docs only say a millisecond timestamp.
+  - Do the Verity471 credentials and alerts APIs offer by-id lookups or an update-date filter (docs not read)?
+  - Titan is being discontinued (titan-client README); should maturity be graded on Verity471 only?

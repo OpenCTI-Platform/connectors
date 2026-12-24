@@ -1,0 +1,373 @@
+schema_version: 4
+connector:
+  name: eset
+  path: external-import/eset
+  data_source: ESET Threat Intelligence (ETI), TAXII 1.1 service and ETI reports API (eti.eset.com)
+  provider_class: EsetStixDataProvider
+  summary: >-
+    Polls the configured ESET TAXII 1.1 collections in one-hour windows and
+    forwards the STIX 2 bundles they contain (after id remapping and cleanup),
+    and imports ESET APT reports as STIX reports carrying their PDF.
+
+manifest:
+  title: ESET
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: threat-actor
+      as_stated: threat actors
+    - type: malware
+      as_stated: malware families
+    - type: campaign
+      as_stated: campaigns
+    - type: indicator
+      as_stated: indicators of compromise (IOCs)
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: defined_not_used
+  lookup_by_id_reference: "src/eti_api.py:316"
+  refresh: null
+  rationale: |
+    TAXII 1.1 poll of each collection with begin/end timestamps, walked in
+    one-hour windows from the state up to now (src/eset.py:130,141-146,239-243):
+    a server-side date filter returning full STIX content, so an incremental
+    listing. APT reports are listed with `datetimefrom` on the ETI reports API
+    (src/eset.py:74-76, src/eti_api.py:257-265), then each report's PDF, XML
+    and adds archive are downloaded by report id (src/eset.py:60-64,
+    src/eti_api.py:316-351). `Connection.get_report(report, "detail")`
+    (`/reports/{id}/detail/api`, src/eti_api.py:346-349) returns one report's
+    metadata by id but is not called by the connector; the PDF/XML/adds
+    downloads are per-id but are attachments of a listed report (auxiliary).
+
+client:
+  library: "cabby (TAXII 1.1) and urllib3"
+  library_version: "cabby unpinned (src/requirements.txt:2); urllib3 transitive, unpinned"
+  wrapper: "src/eti_api.py:69"
+  retries: |
+    TAXII: none; any exception of a window is logged and the window is skipped
+    (src/eset.py:237-238). ETI API: up to 3 attempts, only on an invalid token,
+    re-authenticating between attempts (src/eti_api.py:200-218); no retry on
+    network errors.
+  timeouts: none
+  rate_limiting: none
+  proxy: "none; eti_api.Connection supports proxy_server (src/eti_api.py:83-85) but the connector does not pass it (src/eset.py:67-71)"
+  ssl_verification: "default; ETI uses an optional bundled ca_cert.crt when present (src/eti_api.py:34-36,87-89); cabby uses use_https=True (src/eset.py:125-127)"
+  references:
+    - "src/eset.py:125"
+    - "src/eset.py:144"
+    - "src/eset.py:67"
+    - "src/eset.py:74"
+    - "src/eset.py:64"
+
+authentication:
+  mechanism: other
+  details: |
+    TAXII: HTTP basic authentication with username/password set on the cabby
+    client (src/eset.py:128). ETI reports API: POST /auth/ with form fields
+    `name` and `pass` returns an XML <token> (src/eti_api.py:182-190); the
+    token is then sent as POST field `auth` for routes ending in `api/`, or
+    appended to the path as `auth/<token>` otherwise (src/eti_api.py:208-215).
+  secret_settings: [ESET_USERNAME, ESET_PASSWORD]
+  references: ["src/settings.py:49-50", "src/eset.py:128", "src/eti_api.py:182"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: ESET Threat Intelligence subscription (feeds and APT reports)
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Requirements: ESET Threat Intelligence subscription, ESET API credentials; 'ESET Threat Intelligence access requires a paid subscription'."
+      reference: "README.md:34-35,148"
+    - source: settings
+      statement: "Mandatory ESET_USERNAME / ESET_PASSWORD, no default."
+      reference: "src/settings.py:49-50"
+    - source: vendor_page
+      statement: "Product page offers a trial request and mentions STIX 2.1/JSON feeds and MISP access; no pricing, free tier or data terms stated."
+      reference: https://www.eset.com/int/business/services/threat-intelligence/
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    Manifest (Commercial) and README (paid subscription required) agree; the
+    vendor page shows a commercial product with trial only. No free tier.
+
+settings:
+  - name: ESET_API_URL
+    default: eti.eset.com
+    purpose: Host of the TAXII 1.1 service (used for TAXII only; the reports API host is hardcoded)
+    reference: "src/settings.py:45"
+  - name: ESET_USERNAME
+    default: null
+    purpose: Username for TAXII basic auth and ETI token
+    reference: "src/settings.py:49"
+  - name: ESET_PASSWORD
+    default: null
+    purpose: Password for TAXII basic auth and ETI token
+    reference: "src/settings.py:50"
+  - name: ESET_COLLECTIONS
+    default: null
+    purpose: TAXII collections to poll (each polled as "<name> (stix2)"), e.g. ei.misp,ei.cc,ei.urls
+    reference: "src/settings.py:51"
+  - name: ESET_IMPORT_APT_REPORTS
+    default: "true"
+    purpose: Import APT reports from the ETI reports API
+    reference: "src/settings.py:58"
+  - name: ESET_IMPORT_START_DATE
+    default: P30D
+    purpose: Start of the first run (state last_run when empty)
+    reference: "src/settings.py:62"
+  - name: ESET_CREATE_OBSERVABLES
+    default: "false"
+    purpose: Sets x_opencti_create_observables on indicators (transform only)
+    reference: "src/settings.py:69"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT1H
+    purpose: Sleep between runs (ESET_INTERVAL in minutes is deprecated)
+    reference: "src/settings.py:33,73"
+
+endpoints:
+  count: 7
+  list:
+    - id: 1
+      method: POST
+      url: "https://{ESET_API_URL}/taxiiservice/discovery"
+      parameters: ["TAXII 1.1 Discovery_Request"]
+      pagination: none
+      purpose: TAXII 1.1 discovery, done by cabby to find the poll service
+      access_pattern: auxiliary
+      called_from: ["src/eset.py:125-127", "src/eset.py:144"]
+      response:
+        format: xml
+        description: TAXII 1.1 Discovery_Response listing the services; handled inside cabby.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: POST
+      url: "{TAXII poll service from discovery} (collection '<ESET_COLLECTIONS item> (stix2)')"
+      parameters:
+        - "collection_name=<collection> (stix2)"
+        - "exclusive_begin_timestamp=<start_epoch>"
+        - "inclusive_end_timestamp=<start_epoch + 3600>"
+      pagination: date_window
+      purpose: Poll one collection for one-hour windows from last_run to now
+      access_pattern: incremental_listing
+      called_from: ["src/eset.py:144-146"]
+      response:
+        format: taxii_envelope
+        description: |
+          TAXII 1.1 Poll_Response; each content block's `content` is a JSON STIX
+          2 bundle (src/eset.py:147-149). The connector reads `objects`, and per
+          object: type, id, name, created_by_ref, source_ref, target_ref,
+          pattern. It drops identities named "customer" and observed-data,
+          recomputes malware ids from their name and indicator ids from their
+          pattern, rewrites SHA1/SHA256 in patterns, and forwards the bundle.
+        schema: |
+          {"type": "bundle", "objects": [{"type": "indicator", "id": "indicator--...",
+            "pattern": "[file:hashes.SHA1 = '...']"}, {"type": "malware", "name": "..."},
+            {"type": "relationship", "source_ref": "...", "target_ref": "..."}]}
+        existing_model: null
+      data_types:
+        - type: indicator
+          condition: null
+          built_at: ["src/eset.py:199-230"]
+        - type: malware
+          condition: null
+          built_at: ["src/eset.py:173-179"]
+        - type: relationship
+          condition: "skipped when one end was removed"
+          built_at: ["src/eset.py:183-197"]
+        - type: identity
+          condition: "only identities not named 'customer'"
+          built_at: ["src/eset.py:163-169"]
+        - type: unknown
+          condition: "any other type in the bundle is forwarded as is"
+          built_at: ["src/eset.py:231-236"]
+    - id: 3
+      method: POST
+      url: "https://eti.eset.com/auth/"
+      parameters: ["name=ESET_USERNAME", "pass=ESET_PASSWORD"]
+      pagination: none
+      purpose: Obtain the ETI token
+      access_pattern: auxiliary
+      called_from: ["src/eti_api.py:94", "src/eti_api.py:184-186", "src/eti_api.py:206"]
+      response:
+        format: xml
+        description: "<token>...</token>; an <error> or <info> root is handled (src/eti_api.py:169-178)."
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 4
+      method: POST
+      url: "https://eti.eset.com/reports/all/api/"
+      parameters: ["auth=<token>", "datetimefrom=<ISO datetime of last_run>", "type=all (sent as an extra form field, see open questions)"]
+      pagination: none
+      purpose: List APT reports since the last run
+      access_pattern: incremental_listing
+      called_from: ["src/eset.py:74-76", "src/eti_api.py:263"]
+      response:
+        format: xml
+        description: |
+          XML with <report> elements whose children carry a `name` attribute;
+          parsed into dicts (src/eti_api.py:221-237). Fields read: id, status
+          (only "finished" kept), filename, date. Also <filters>.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: report
+          condition: "ESET_IMPORT_APT_REPORTS, status == finished and PDF downloaded"
+          built_at: ["src/eset.py:95-107"]
+    - id: 5
+      method: POST
+      url: "https://eti.eset.com/reports/{report_id}/pdf/api/"
+      parameters: ["auth=<token>"]
+      pagination: none
+      purpose: Download the report PDF, attached to the STIX report as x_opencti_files
+      access_pattern: auxiliary
+      called_from: ["src/eset.py:62-64", "src/eti_api.py:346-351"]
+      response:
+        format: binary
+        description: PDF file written to TMP/all_NN.pdf, base64-encoded into the report (src/eset.py:84-94).
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 6
+      method: POST
+      url: "https://eti.eset.com/reports/{report_id}/xml/api/"
+      parameters: ["auth=<token>"]
+      pagination: none
+      purpose: Download the report XML; written to disk then deleted, never used
+      access_pattern: auxiliary
+      called_from: ["src/eset.py:62-64"]
+      response:
+        format: xml
+        description: Not read by the connector (deleted at src/eset.py:119-120).
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 7
+      method: POST
+      url: "https://eti.eset.com/reports/{report_id}/adds/api/"
+      parameters: ["auth=<token>"]
+      pagination: none
+      purpose: Download the report additional files (zip); written to disk then deleted, never used
+      access_pattern: auxiliary
+      called_from: ["src/eset.py:62-64"]
+      response:
+        format: compressed
+        description: Zip archive, not read (deleted at src/eset.py:121-122).
+        schema: null
+        existing_model: null
+      data_types: []
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: malware
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: threat-actor
+    declared: true
+    produced: unknown
+    endpoints: []
+  - type: campaign
+    declared: true
+    produced: unknown
+    endpoints: []
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: report
+    declared: false
+    produced: true
+    endpoints: [4]
+data_types_notes: |
+  threat-actor and campaign are declared but the code never looks for them:
+  they reach OpenCTI only if the TAXII bundles contain them (forwarded as is,
+  src/eset.py:231-236). report is built from the APT report listing but not
+  declared in the manifest (it is in README.md:133). relationship and
+  non-"customer" identities from the bundles are forwarded but not declared.
+  The STIX report's object_refs only holds the ESET identity
+  (src/eset.py:103): no link to the TAXII content. Observables are not built by
+  the connector; OpenCTI creates them from indicators when
+  ESET_CREATE_OBSERVABLES is set (src/eset.py:224-227). The ESET identity is
+  created through helper.api at startup (src/eset.py:41-45) and left out.
+
+state:
+  stored: |
+    {"last_run": <int epoch seconds>}: start time of the last run, set at the
+    end of each run whatever the errors (src/eset.py:268); initialised to
+    ESET_IMPORT_START_DATE on the first run (src/eset.py:46,256-257). Shared by
+    all collections and the reports.
+  references: ["src/eset.py:255-268"]
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      Both sources are filtered by date (TAXII begin/end timestamps, reports
+      datetimefrom), and the connector already stores a single epoch timestamp.
+      A per-source datetime (one per collection plus one for reports) would be
+      safer than the current shared value.
+  poll_new_ids:
+    endpoints: [1, 2, 3, 4]
+    id_field: "TAXII: none (content blocks have no stable id; the STIX object ids inside the bundle could serve); reports: id"
+    next_cursor: |
+      The end of the last polled window (min(now, last end_epoch)) for TAXII,
+      and the time of the reports listing call (or max report `date`) for
+      reports.
+  extract:
+    endpoints: [3, 5]
+    description: |
+      Reports: download `/reports/{id}/pdf/api/` (and, if wanted, the unused
+      `/reports/{id}/detail/api` for metadata, src/eti_api.py:316-349). TAXII
+      content: no per-id fetch exists; extract must return the content block /
+      bundle cached during poll_new_ids.
+  native_data_model: |
+    EsetReport (id, status, filename, date, pdf bytes) and EsetTaxiiPackage
+    (collection, window, raw STIX 2 bundle dict). No existing model in the code.
+  contract_gaps:
+    - "TAXII 1.1 content blocks have no id and no per-id fetch: poll_new_ids must cache the bundles."
+    - "One shared cursor for all collections and reports; a per-source cursor is needed."
+    - "The STIX bundle is forwarded with in-place rewrites (id remapping, dropped identities/observed-data) rather than built from a native model."
+    - "Report PDFs are written to a TMP directory on disk (src/eset.py:82-83)."
+
+documentation:
+  urls:
+    - url: https://www.eset.com/int/business/services/threat-intelligence/
+      found_in: "README.md:149"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: "No API or TAXII documentation link in the connector."
+
+open_questions:
+  - "Bug: an error polling a TAXII window is only logged (src/eset.py:237-238) and the window is skipped, yet last_run moves on (src/eset.py:268): data is silently lost."
+  - "Bug: ESET_API_URL is ignored for reports, whose host is hardcoded to eti.eset.com (src/eset.py:70)."
+  - "Bug: `list_reports(type=\"all\", ...)` passes `type` instead of `type_` (src/eset.py:74-76 vs src/eti_api.py:257), so `type=all` is sent as an extra form field; harmless only if the server ignores it."
+  - "Bug: eti_api.Connection builds ETIServerError without raising it on connection failure (src/eti_api.py:91)."
+  - "The XML and adds archive of every report are downloaded and thrown away (src/eset.py:62-64,119-122): useful or not?"
+  - "The log message 'Finished' is emitted for reports that are NOT finished (src/eset.py:78-80)."
+  - "README docker-compose uses ESET_API_KEY (README.md:67), which is not a setting; the code uses ESET_USERNAME / ESET_PASSWORD."
+  - "Which STIX types do the ESET collections (ei.misp, ei.cc, ei.urls...) actually contain? Are threat-actor and campaign among them?"
+  - "Does the reports listing paginate or cap the number of reports returned?"
+  - "Where is the ETI / TAXII API documentation, and what are the terms of use of the data?"

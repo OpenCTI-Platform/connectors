@@ -1,0 +1,784 @@
+schema_version: 4
+connector:
+  name: intel471_v2
+  path: external-import/intel471_v2
+  data_source: Intel 471 (Verity471 platform, and the legacy Titan platform)
+  provider_class: Intel471V2StixDataProvider
+  summary: >-
+    Polls Intel 471 intelligence streams (malware and bulletproof hosting indicators, YARA rules on Titan,
+    CVE reports, several report types, leaked credentials and watcher alerts on Verity471) through the
+    vendor SDKs titan-client or verity471, and ships the STIX bundles those SDKs build from each page.
+
+manifest:
+  title: Intel 471 v2
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases:
+    - Adversary & Campaign Insights
+    - Vulnerability & Exploit Awareness
+    - Brand, Digital Risk & Underground Exposure
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: malware and bulletproof hosting indicators
+    - type: report
+      as_stated: threat reports
+    - type: vulnerability
+      as_stated: CVE vulnerabilities
+    - type: user-account
+      as_stated: Leaked credentials arrive as UserAccounts
+    - type: email-addr
+      as_stated: with the associated email address
+    - type: domain-name
+      as_stated: affected domains
+    - type: malware
+      as_stated: the harvesting infostealer malware; the other streams produce indicators, malware, ...
+    - type: incident
+      as_stated: Watcher alerts arrive as Incidents
+    - type: relationship
+      as_stated: along with their related observables and relationships
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    Every stream calls a server-side filtered, paged listing of full records through the vendor SDK
+    (streams/core/base.py:106-121): Titan endpoints take a `_from` / `last_updated_from` epoch-ms filter
+    plus offset paging (titan/yara.py:13-22, titan/cves.py:13-17, titan/reports.py:13-29) or a
+    `cursor` token (titan/indicators.py:14-21); Verity471 endpoints are all "stream" endpoints taking
+    `var_from` + opaque `cursor` (verity471/base.py:15-42). Each page's records are converted to STIX
+    as is (streams/core/base.py:158), so there is no separate per-id fetch. The connector code calls no
+    by-id endpoint. The SDKs do offer them (Titan `reports_uid_get` GET /reports/{uid}; Verity471
+    `get_reports_<type>_id` GET /integrations/intel-report/v1/reports/<type>/{id}, per the SDK docs on
+    GitHub), but they are not used by the connector code, so `none_in_code`. The verity471 STIX mapper
+    receives the `api_client` (streams/core/base.py:158-163) and, according to README.md:100 and
+    changelog.md:3-4, resolves each watcher alert's target with further API calls (endpoint 18,
+    auxiliary).
+
+client:
+  library: "vendor SDKs: titan-client (titan_client) and verity471 (OpenAPI-generated, urllib3-based)"
+  library_version: "Titan-Client==1.20.0.15, verity471[stix]==1.3.1 (src/requirements.txt:4-5)"
+  wrapper: "src/intel471/backend.py:31 (ClientWrapper dataclass, built by get_client at backend.py:43)"
+  retries: none in the connector code; SDK defaults only (not visible in the code)
+  timeouts: none set in the connector code; SDK defaults only (not visible in the code)
+  rate_limiting: none in the connector code
+  proxy: "configurable with INTEL471_PROXY, basic proxy auth extracted from the URL into proxy_headers (src/intel471/backend.py:50-60, backend.py:85)"
+  ssl_verification: not configured by the connector (SDK Configuration default, not visible in the code)
+  references:
+    - "src/intel471/backend.py:43-105"
+    - "src/intel471/streams/core/base.py:100-121"
+    - "src/intel471/streams/core/base.py:158-164"
+
+authentication:
+  mechanism: basic
+  details: |
+    INTEL471_API_USERNAME / INTEL471_API_KEY are passed as `username` / `password` to the SDK
+    Configuration (src/intel471/backend.py:49, 58, 85). Both SDKs document HTTP basic authentication
+    (titan-client-python and verity471-python READMEs). For Titan they are the API username and key;
+    for Verity471 they are the Client ID and Client Secret of an application created in the Intel 471
+    Developer Portal (README.md:86, settings.py:74-79). The User-Agent is suffixed with
+    "OpenCTI-Connector/<version>" (streams/core/base.py:103-105).
+  secret_settings: [INTEL471_API_KEY]
+  references:
+    - "src/intel471/backend.py:49"
+    - "src/intel471/settings.py:74-79"
+    - "README.md:86"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: |
+    Intel 471 paid subscriptions (README.md:82, contact sales). Per-API entitlements are granted per
+    application (Indicators, Malware, Reports, Credentials, Watchers, Sources, Marketplaces; README.md:86-114),
+    and per report type (access claims; AGENTS.md:73-91).
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:15"
+    - source: readme
+      statement: Intel 471 account with API credentials. Available as part of Intel 471's paid subscriptions; contact sales@intel471.com.
+      reference: "README.md:80-82"
+    - source: settings
+      statement: INTEL471_API_USERNAME and INTEL471_API_KEY are mandatory (no default)
+      reference: "src/intel471/settings.py:74-79"
+    - source: code
+      statement: Per-report-type entitlement errors ("not in users access claims") are expected and softened, showing access depends on the purchased claims
+      reference: "src/intel471/streams/core/base.py:45-53"
+    - source: vendor_page
+      statement: Verity471 product page shows no pricing, plans or free tier; calls to action are Contact Sales / Schedule a Demo; footer links Terms of Service and Legal Agreements
+      reference: "https://www.intel471.com/verity471"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest (Commercial) and the README (paid subscriptions, contact sales) agree, and the code
+    requires credentials and handles per-type entitlement gaps. No free tier is mentioned anywhere.
+
+settings:
+  - name: INTEL471_API_USERNAME
+    default: null
+    purpose: Titan API username or Verity471 Client ID (basic auth username)
+    reference: "src/intel471/settings.py:74"
+  - name: INTEL471_API_KEY
+    default: null
+    purpose: Titan API key or Verity471 Client Secret (basic auth password, secret)
+    reference: "src/intel471/settings.py:77"
+  - name: INTEL471_BACKEND
+    default: titan
+    purpose: Selects the SDK and the set of streams, titan or verity471
+    reference: "src/intel471/settings.py:80"
+  - name: INTEL471_INTERVAL_INDICATORS
+    default: 60
+    purpose: Minutes between runs of the indicators stream; 0 disables it
+    reference: "src/intel471/settings.py:84"
+  - name: INTEL471_INITIAL_HISTORY_INDICATORS
+    default: 0
+    purpose: First-run start date (epoch ms, seconds converted) of the indicators stream; 0 means connector start time
+    reference: "src/intel471/settings.py:88"
+  - name: INTEL471_INTERVAL_CVES
+    default: 120
+    purpose: Minutes between runs of the CVE stream; 0 disables it
+    reference: "src/intel471/settings.py:95"
+  - name: INTEL471_INITIAL_HISTORY_CVES
+    default: 0
+    purpose: First-run start date of the CVE stream
+    reference: "src/intel471/settings.py:99"
+  - name: INTEL471_INTERVAL_CREDENTIALS
+    default: 0
+    purpose: Minutes between runs of the leaked credentials stream (Verity471 only); 0 disables it
+    reference: "src/intel471/settings.py:106"
+  - name: INTEL471_INITIAL_HISTORY_CREDENTIALS
+    default: 0
+    purpose: First-run start date of the credentials stream
+    reference: "src/intel471/settings.py:111"
+  - name: INTEL471_ENABLE_CREDENTIALS_PLAIN_PASSWORD
+    default: false
+    purpose: Passed to the verity471 STIX mapper to keep the cleartext password in user-account.credential (credentials and alerts streams)
+    reference: "src/intel471/settings.py:118"
+  - name: INTEL471_AFFILIATION_GROUP
+    default: []
+    purpose: Server-side filter `affiliation_group` of the credentials stream
+    reference: "src/intel471/settings.py:124"
+  - name: INTEL471_INTERVAL_REPORTS
+    default: 120
+    purpose: Minutes between runs of every report stream (shared group label "reports"); 0 disables them
+    reference: "src/intel471/settings.py:134"
+  - name: INTEL471_INITIAL_HISTORY_REPORTS
+    default: 0
+    purpose: First-run start date of every report stream
+    reference: "src/intel471/settings.py:138"
+  - name: INTEL471_INTERVAL_YARA
+    default: 60
+    purpose: Minutes between runs of the YARA stream (Titan only); 0 disables it
+    reference: "src/intel471/settings.py:145"
+  - name: INTEL471_INITIAL_HISTORY_YARA
+    default: 0
+    purpose: First-run start date of the YARA stream
+    reference: "src/intel471/settings.py:149"
+  - name: INTEL471_INTERVAL_ALERTS
+    default: 0
+    purpose: Minutes between runs of the watcher alerts stream (Verity471 only); 0 disables it
+    reference: "src/intel471/settings.py:156"
+  - name: INTEL471_INITIAL_HISTORY_ALERTS
+    default: 0
+    purpose: First-run start date of the alerts stream
+    reference: "src/intel471/settings.py:161"
+  - name: INTEL471_WATCHER_GROUP_IDS
+    default: []
+    purpose: Server-side filter `watcher_group_ids` of the alerts stream
+    reference: "src/intel471/settings.py:168"
+  - name: INTEL471_WATCHER_IDS
+    default: []
+    purpose: Server-side filter `watcher_ids` of the alerts stream
+    reference: "src/intel471/settings.py:173"
+  - name: INTEL471_STATUSES
+    default: []
+    purpose: Server-side filter `statuses` of the alerts stream
+    reference: "src/intel471/settings.py:178"
+  - name: INTEL471_IS_TRASHED_INCLUDED
+    default: false
+    purpose: Server-side filter `is_trashed_included` of the alerts stream
+    reference: "src/intel471/settings.py:184"
+  - name: INTEL471_PROXY
+    default: null
+    purpose: HTTP proxy URL, with optional basic proxy auth
+    reference: "src/intel471/settings.py:189"
+  - name: INTEL471_IOC_SCORE
+    default: 70
+    purpose: Passed to the STIX mapper as ioc_opencti_score (indicator score), no effect on the calls
+    reference: "src/intel471/settings.py:193"
+
+endpoints:
+  count: 18
+  list:
+    - id: 1
+      method: GET
+      url: "titan_client IndicatorsApi.indicators_stream_get (Titan default host https://api.intel471.com/v1, GET /indicators/stream per SDK docs)"
+      parameters: ["last_updated_from (epoch ms, pinned in state)", count=100, cursor]
+      pagination: cursor_token
+      purpose: Titan malware indicators stream (INTEL471_BACKEND=titan)
+      access_pattern: incremental_listing
+      called_from: ["src/intel471/streams/titan/indicators.py:6-27", "src/intel471/streams/core/base.py:119"]
+      response:
+        format: json
+        description: |
+          SDK response object; the connector reads `indicators` (list) to detect the end and
+          `cursor_next` for the next call (titan/indicators.py:20-21); the whole response is converted
+          with `to_stix` (core/base.py:158).
+        schema: null
+        existing_model: "titan_client SDK response model (not in the connector)"
+      data_types:
+        - type: indicator
+          condition: INTEL471_BACKEND=titan and INTEL471_INTERVAL_INDICATORS > 0
+          built_at: ["src/intel471/streams/core/base.py:158"]
+        - type: malware
+          condition: INTEL471_BACKEND=titan and INTEL471_INTERVAL_INDICATORS > 0
+          built_at: ["src/intel471/streams/core/base.py:158"]
+        - type: infrastructure
+          condition: per README.md:22
+          built_at: ["src/intel471/streams/core/base.py:158"]
+        - type: ipv4-addr
+          condition: per README.md:22
+          built_at: ["src/intel471/streams/core/base.py:158"]
+        - type: file
+          condition: per README.md:22
+          built_at: ["src/intel471/streams/core/base.py:158"]
+        - type: url
+          condition: per README.md:22
+          built_at: ["src/intel471/streams/core/base.py:158"]
+        - type: relationship
+          condition: built by the SDK mapper (not visible in the code)
+          built_at: ["src/intel471/streams/core/base.py:158"]
+    - id: 2
+      method: GET
+      url: "titan_client YARAApi.yara_get (GET /yara per SDK)"
+      parameters: [_from (epoch ms), yara="*", sort=earliest, count=100, offset (0..1000 step 100)]
+      pagination: offset_limit
+      purpose: Titan YARA rules (Titan only)
+      access_pattern: incremental_listing
+      called_from: ["src/intel471/streams/titan/yara.py:6-22", "src/intel471/streams/core/base.py:111-121"]
+      response:
+        format: json
+        description: |
+          Reads `yaras`; next `_from` = last item's `activity.last` + 1 (core/base.py:278-281). Offsets
+          0..1000 are walked, then `_from` is moved forward (core/base.py:171-175).
+        schema: null
+        existing_model: "titan_client SDK response model"
+      data_types:
+        - type: indicator
+          condition: INTEL471_BACKEND=titan and INTEL471_INTERVAL_YARA > 0
+          built_at: ["src/intel471/streams/core/base.py:158"]
+        - type: malware
+          condition: INTEL471_BACKEND=titan and INTEL471_INTERVAL_YARA > 0
+          built_at: ["src/intel471/streams/core/base.py:158"]
+    - id: 3
+      method: GET
+      url: "titan_client VulnerabilitiesApi.cve_reports_get (GET /cve/reports, core/base.py:27)"
+      parameters: [_from (epoch ms), sort=earliest, count=100, offset (0..1000 step 100)]
+      pagination: offset_limit
+      purpose: Titan CVE reports
+      access_pattern: incremental_listing
+      called_from: ["src/intel471/streams/titan/cves.py:6-17", "src/intel471/streams/core/base.py:119"]
+      response:
+        format: json
+        description: Reads `cve_reports`; next `_from` = last item's `activity.last` + 1 (core/base.py:278-281).
+        schema: null
+        existing_model: "titan_client SDK response model"
+      data_types:
+        - type: vulnerability
+          condition: INTEL471_BACKEND=titan and INTEL471_INTERVAL_CVES > 0
+          built_at: ["src/intel471/streams/core/base.py:158"]
+    - id: 4
+      method: GET
+      url: "titan_client ReportsApi.reports_get (GET /reports per SDK)"
+      parameters: [last_updated_from (epoch ms), sort=earliest, count=10, offset (0..1090 step 10)]
+      pagination: offset_limit
+      purpose: Titan reports (info / fintel reports, README.md:24)
+      access_pattern: incremental_listing
+      called_from: ["src/intel471/streams/titan/reports.py:6-29", "src/intel471/streams/core/base.py:119"]
+      response:
+        format: json
+        description: Reads `reports`; next `last_updated_from` = last item's `last_updated` + 1 (titan/reports.py:23-26). Mapped with report_full_content=True (core/base.py:140-143).
+        schema: null
+        existing_model: "titan_client SDK response model"
+      data_types:
+        - type: report
+          condition: INTEL471_BACKEND=titan and INTEL471_INTERVAL_REPORTS > 0
+          built_at: ["src/intel471/streams/core/base.py:158"]
+        - type: malware
+          condition: per README.md:24
+          built_at: ["src/intel471/streams/core/base.py:158"]
+        - type: unknown
+          condition: '"Observables" per README.md:24, types not listed'
+          built_at: ["src/intel471/streams/core/base.py:158"]
+    - id: 5
+      method: GET
+      url: "titan_client ReportsApi.breach_alerts_get (GET /breachAlerts per SDK)"
+      parameters: [breach_alert="*", last_updated_from (epoch ms), sort=earliest, count=100, offset (0..1000 step 100)]
+      pagination: offset_limit
+      purpose: Titan breach alerts
+      access_pattern: incremental_listing
+      called_from: ["src/intel471/streams/titan/breach_alerts.py:6-27", "src/intel471/streams/core/base.py:119"]
+      response:
+        format: json
+        description: Reads `breach_alerts`; next `last_updated_from` = last `last_updated` + 1.
+        schema: null
+        existing_model: "titan_client SDK response model"
+      data_types:
+        - type: report
+          condition: INTEL471_BACKEND=titan and INTEL471_INTERVAL_REPORTS > 0
+          built_at: ["src/intel471/streams/core/base.py:158"]
+    - id: 6
+      method: GET
+      url: "titan_client ReportsApi.malware_reports_get (GET /malwareReports per SDK)"
+      parameters: [malware_report="*", sort=earliest, count=100, last_updated_from (only when a cursor exists), offset (0..1000 step 100)]
+      pagination: offset_limit
+      purpose: Titan malware reports
+      access_pattern: incremental_listing
+      called_from: ["src/intel471/streams/titan/malware_reports.py:6-26", "src/intel471/streams/core/base.py:119"]
+      response:
+        format: json
+        description: |
+          Reads `malware_reports`; next `last_updated_from` = last `last_updated` + 1. Unlike the other
+          Titan streams, no start date is sent on the first run (malware_reports.py:13-21).
+        schema: null
+        existing_model: "titan_client SDK response model"
+      data_types:
+        - type: report
+          condition: INTEL471_BACKEND=titan and INTEL471_INTERVAL_REPORTS > 0
+          built_at: ["src/intel471/streams/core/base.py:158"]
+        - type: malware
+          condition: per README.md:24
+          built_at: ["src/intel471/streams/core/base.py:158"]
+    - id: 7
+      method: GET
+      url: "titan_client ReportsApi.spot_reports_get (GET /spotReports per SDK)"
+      parameters: [spot_report="*", last_updated_from (epoch ms), sort=earliest, count=100, offset (0..1000 step 100)]
+      pagination: offset_limit
+      purpose: Titan spot reports
+      access_pattern: incremental_listing
+      called_from: ["src/intel471/streams/titan/spot_reports.py:6-27", "src/intel471/streams/core/base.py:119"]
+      response:
+        format: json
+        description: Reads `spot_reports`; next `last_updated_from` = last `last_updated` + 1.
+        schema: null
+        existing_model: "titan_client SDK response model"
+      data_types:
+        - type: report
+          condition: INTEL471_BACKEND=titan and INTEL471_INTERVAL_REPORTS > 0
+          built_at: ["src/intel471/streams/core/base.py:158"]
+    - id: 8
+      method: GET
+      url: "verity471 IndicatorsApi.get_indicators_stream (default host https://api.intel471.cloud, path in SDK)"
+      parameters: ["var_from (epoch ms, pinned in state)", size=100, cursor]
+      pagination: cursor_token
+      purpose: Verity471 indicators stream (malware and bulletproof hosting indicators, YARA included)
+      access_pattern: incremental_listing
+      called_from: ["src/intel471/streams/verity471/indicators.py:4-10", "src/intel471/streams/verity471/base.py:35-39"]
+      response:
+        format: json
+        description: Reads `indicators` and `cursor_next` (verity471/base.py:26-27); whole response converted with to_stix.
+        schema: null
+        existing_model: "verity471 SDK response model"
+      data_types:
+        - type: indicator
+          condition: INTEL471_BACKEND=verity471 and INTEL471_INTERVAL_INDICATORS > 0
+          built_at: ["src/intel471/streams/core/base.py:158"]
+        - type: malware
+          condition: same
+          built_at: ["src/intel471/streams/core/base.py:158"]
+        - type: infrastructure
+          condition: per README.md:22
+          built_at: ["src/intel471/streams/core/base.py:158"]
+        - type: ipv4-addr
+          condition: per README.md:22
+          built_at: ["src/intel471/streams/core/base.py:158"]
+        - type: file
+          condition: per README.md:22
+          built_at: ["src/intel471/streams/core/base.py:158"]
+        - type: url
+          condition: per README.md:22
+          built_at: ["src/intel471/streams/core/base.py:158"]
+        - type: domain-name
+          condition: per README.md:22 (Verity adds Domain)
+          built_at: ["src/intel471/streams/core/base.py:158"]
+        - type: email-addr
+          condition: per README.md:22 (Verity adds Email)
+          built_at: ["src/intel471/streams/core/base.py:158"]
+        - type: relationship
+          condition: built by the SDK mapper (not visible in the code)
+          built_at: ["src/intel471/streams/core/base.py:158"]
+    - id: 9
+      method: GET
+      url: "verity471 ReportsApi.get_reports_vulnerability_stream (GET /integrations/intel-report/v1/reports/vulnerability/stream per SDK docs)"
+      parameters: [var_from, size=100, cursor]
+      pagination: cursor_token
+      purpose: Verity471 CVE / vulnerability reports
+      access_pattern: incremental_listing
+      called_from: ["src/intel471/streams/verity471/cves.py:4-10", "src/intel471/streams/verity471/base.py:35-39"]
+      response:
+        format: json
+        description: Reads `reports` and `cursor_next`.
+        schema: null
+        existing_model: "verity471 SDK response model"
+      data_types:
+        - type: vulnerability
+          condition: INTEL471_BACKEND=verity471 and INTEL471_INTERVAL_CVES > 0
+          built_at: ["src/intel471/streams/core/base.py:158"]
+    - id: 10
+      method: GET
+      url: "verity471 CredentialsApi.get_credentials_stream (/credentials/stream, verity471/credentials.py:6)"
+      parameters: [var_from, size=100, cursor, affiliation_group]
+      pagination: cursor_token
+      purpose: Verity471 leaked credentials
+      access_pattern: incremental_listing
+      called_from: ["src/intel471/streams/verity471/credentials.py:4-37", "src/intel471/streams/verity471/base.py:123-126"]
+      response:
+        format: json
+        description: |
+          Reads `credentials`, `cursor_next`, and each item's `last_updated_ts` to keep a high-water mark
+          used to re-anchor after a filter change (verity471/base.py:159-169).
+        schema: null
+        existing_model: "verity471 SDK response model"
+      data_types:
+        - type: user-account
+          condition: INTEL471_BACKEND=verity471 and INTEL471_INTERVAL_CREDENTIALS > 0
+          built_at: ["src/intel471/streams/core/base.py:158"]
+        - type: email-addr
+          condition: email logins (verity471/credentials.py:8-10)
+          built_at: ["src/intel471/streams/core/base.py:158"]
+        - type: domain-name
+          condition: affected domains (verity471/credentials.py:8-10)
+          built_at: ["src/intel471/streams/core/base.py:158"]
+        - type: malware
+          condition: harvesting infostealer (verity471/credentials.py:8-10)
+          built_at: ["src/intel471/streams/core/base.py:158"]
+        - type: relationship
+          condition: related-to links (verity471/credentials.py:10)
+          built_at: ["src/intel471/streams/core/base.py:158"]
+    - id: 11
+      method: GET
+      url: "verity471 ReportsApi.get_reports_fintel_stream (GET /integrations/intel-report/v1/reports/fintel/stream)"
+      parameters: [var_from, size=10, cursor]
+      pagination: cursor_token
+      purpose: Verity471 fintel reports
+      access_pattern: incremental_listing
+      called_from: ["src/intel471/streams/verity471/fintel.py:4-10"]
+      response:
+        format: json
+        description: Reads `reports` and `cursor_next`.
+        schema: null
+        existing_model: "verity471 SDK response model"
+      data_types:
+        - type: report
+          condition: INTEL471_BACKEND=verity471 and INTEL471_INTERVAL_REPORTS > 0
+          built_at: ["src/intel471/streams/core/base.py:158"]
+        - type: unknown
+          condition: '"Malware, Observables" per README.md:24'
+          built_at: ["src/intel471/streams/core/base.py:158"]
+    - id: 12
+      method: GET
+      url: "verity471 ReportsApi.get_reports_breach_alert_stream (GET /integrations/intel-report/v1/reports/breach-alert/stream)"
+      parameters: [var_from, size=100, cursor]
+      pagination: cursor_token
+      purpose: Verity471 breach alert reports
+      access_pattern: incremental_listing
+      called_from: ["src/intel471/streams/verity471/breach_alerts.py:4-10"]
+      response:
+        format: json
+        description: Reads `reports` and `cursor_next`.
+        schema: null
+        existing_model: "verity471 SDK response model"
+      data_types:
+        - type: report
+          condition: INTEL471_BACKEND=verity471 and INTEL471_INTERVAL_REPORTS > 0
+          built_at: ["src/intel471/streams/core/base.py:158"]
+    - id: 13
+      method: GET
+      url: "verity471 ReportsApi.get_reports_geopol_stream (GET /integrations/intel-report/v1/reports/geopol/stream)"
+      parameters: [var_from, size=100, cursor]
+      pagination: cursor_token
+      purpose: Verity471 geopolitical reports
+      access_pattern: incremental_listing
+      called_from: ["src/intel471/streams/verity471/geopol_reports.py:4-10"]
+      response:
+        format: json
+        description: Reads `reports` and `cursor_next`.
+        schema: null
+        existing_model: "verity471 SDK response model"
+      data_types:
+        - type: report
+          condition: INTEL471_BACKEND=verity471 and INTEL471_INTERVAL_REPORTS > 0
+          built_at: ["src/intel471/streams/core/base.py:158"]
+    - id: 14
+      method: GET
+      url: "verity471 ReportsApi.get_reports_info_stream (GET /integrations/intel-report/v1/reports/info/stream)"
+      parameters: [var_from, size=10, cursor]
+      pagination: cursor_token
+      purpose: Verity471 information reports
+      access_pattern: incremental_listing
+      called_from: ["src/intel471/streams/verity471/info_reports.py:4-10"]
+      response:
+        format: json
+        description: Reads `reports` and `cursor_next`.
+        schema: null
+        existing_model: "verity471 SDK response model"
+      data_types:
+        - type: report
+          condition: INTEL471_BACKEND=verity471 and INTEL471_INTERVAL_REPORTS > 0
+          built_at: ["src/intel471/streams/core/base.py:158"]
+        - type: unknown
+          condition: '"Malware, Observables" per README.md:24'
+          built_at: ["src/intel471/streams/core/base.py:158"]
+    - id: 15
+      method: GET
+      url: "verity471 ReportsApi.get_reports_malware_stream (GET /integrations/intel-report/v1/reports/malware/stream)"
+      parameters: [var_from, size=100, cursor]
+      pagination: cursor_token
+      purpose: Verity471 malware reports
+      access_pattern: incremental_listing
+      called_from: ["src/intel471/streams/verity471/malware_reports.py:4-10"]
+      response:
+        format: json
+        description: Reads `reports` and `cursor_next`.
+        schema: null
+        existing_model: "verity471 SDK response model"
+      data_types:
+        - type: report
+          condition: INTEL471_BACKEND=verity471 and INTEL471_INTERVAL_REPORTS > 0
+          built_at: ["src/intel471/streams/core/base.py:158"]
+        - type: malware
+          condition: per README.md:24
+          built_at: ["src/intel471/streams/core/base.py:158"]
+    - id: 16
+      method: GET
+      url: "verity471 ReportsApi.get_reports_spot_stream (GET /integrations/intel-report/v1/reports/spot/stream)"
+      parameters: [var_from, size=100, cursor]
+      pagination: cursor_token
+      purpose: Verity471 spot reports
+      access_pattern: incremental_listing
+      called_from: ["src/intel471/streams/verity471/spot_reports.py:4-10"]
+      response:
+        format: json
+        description: Reads `reports` and `cursor_next`.
+        schema: null
+        existing_model: "verity471 SDK response model"
+      data_types:
+        - type: report
+          condition: INTEL471_BACKEND=verity471 and INTEL471_INTERVAL_REPORTS > 0
+          built_at: ["src/intel471/streams/core/base.py:158"]
+    - id: 17
+      method: GET
+      url: "verity471 AlertsApi.get_alerts_stream (/watchers/v1/alerts/stream, verity471/alerts.py:11)"
+      parameters: [var_from, size=100, cursor, watcher_group_ids, watcher_ids, statuses, is_trashed_included]
+      pagination: cursor_token
+      purpose: Verity471 watcher alerts
+      access_pattern: incremental_listing
+      called_from: ["src/intel471/streams/verity471/alerts.py:9-55", "src/intel471/streams/verity471/base.py:123-126"]
+      response:
+        format: json
+        description: |
+          Reads `alerts`, `cursor_next`, and each item's `creation_ts` (high-water mark,
+          verity471/base.py:159-169). Each alert only references its target (README.md:100).
+        schema: null
+        existing_model: "verity471 SDK response model"
+      data_types:
+        - type: incident
+          condition: INTEL471_BACKEND=verity471 and INTEL471_INTERVAL_ALERTS > 0
+          built_at: ["src/intel471/streams/core/base.py:158"]
+        - type: unknown
+          condition: objects of the alert target (report, forum post, credential, indicator, malware event...), README.md:27, built from endpoint 18
+          built_at: ["src/intel471/streams/core/base.py:158"]
+    - id: 18
+      method: GET
+      url: "unknown (calls made inside the verity471 / titan STIX mappers with the api_client passed at core/base.py:158-163)"
+      parameters: []
+      pagination: none
+      purpose: |
+        Resolve each watcher alert's target (Indicators, Reports, Sources, Credentials, Malware,
+        Marketplaces APIs; README.md:100-114, changelog.md:3-4), and possibly full report content /
+        inline images (report_full_content=True, core/base.py:142). Not visible in the connector code.
+      access_pattern: auxiliary
+      called_from: ["src/intel471/streams/core/base.py:158"]
+      response:
+        format: json
+        description: Handled entirely by the SDK mapper.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: unknown
+          condition: target type of each alert
+          built_at: ["src/intel471/streams/core/base.py:158"]
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1, 2, 8]
+  - type: malware
+    declared: true
+    produced: true
+    endpoints: [1, 2, 4, 6, 8, 10, 15]
+  - type: infrastructure
+    declared: false
+    produced: true
+    endpoints: [1, 8]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [1, 8]
+  - type: file
+    declared: false
+    produced: true
+    endpoints: [1, 8]
+  - type: url
+    declared: false
+    produced: true
+    endpoints: [1, 8]
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [8, 10]
+  - type: email-addr
+    declared: true
+    produced: true
+    endpoints: [8, 10]
+  - type: report
+    declared: true
+    produced: true
+    endpoints: [4, 5, 6, 7, 11, 12, 13, 14, 15, 16]
+  - type: vulnerability
+    declared: true
+    produced: true
+    endpoints: [3, 9]
+  - type: user-account
+    declared: true
+    produced: true
+    endpoints: [10]
+  - type: incident
+    declared: true
+    produced: true
+    endpoints: [17]
+  - type: relationship
+    declared: true
+    produced: true
+    endpoints: [1, 8, 10, 17]
+data_types_notes: |
+  All STIX objects are built by the vendor SDKs (`api_response.to_stix(...)`, src/intel471/streams/core/base.py:158;
+  AGENTS.md:36-47 forbids mapping logic in the connector), so the produced types come from README.md:20-27 and
+  the stream docstrings (verity471/credentials.py:8-10, alerts.py:11-18), not from constructors in the code.
+  Built but not declared by name: infrastructure, ipv4-addr, file, url (the manifest only says "related
+  observables"). The observables of the report streams and the objects of alert targets are not listed
+  anywhere (typed `unknown`). YARA rules (Titan only) are produced as indicator + malware but the YARA stream
+  is not mentioned in the manifest. The manifest only names Verity471 streams; it does not mention that Titan
+  is the default backend (settings.py:80-83). Threat actors / identities may be built by the report mappers
+  (changelog.md:50, 60) but this is not stated: see open questions.
+
+state:
+  stored: |
+    One flat dict shared by all streams, written through a queue (connector.py:62-85):
+    - Titan: `<label>_cursor` (labels indicators, yara, cves, reports, breach_alerts, malware_reports,
+      spot_reports): opaque `cursor_next` token for indicators, epoch-ms string (last activity/last_updated + 1)
+      for the others; `indicators_initdate` (epoch ms) pins the indicators start date.
+    - Verity471: `<label>_cursor_v471` (opaque `cursor_next`), `<label>_initdate_v471` (epoch ms);
+      plus for credentials and alerts `<label>_lastseen_v471` (max event epoch ms) and
+      `<label>_filters_v471` (filter fingerprint string).
+  references:
+    - "src/intel471/streams/core/base.py:89-91"
+    - "src/intel471/streams/core/base.py:204-231"
+    - "src/intel471/streams/core/base.py:245-249"
+    - "src/intel471/streams/titan/indicators.py:12"
+    - "src/intel471/streams/verity471/base.py:22-33"
+    - "src/intel471/streams/verity471/base.py:75-85"
+    - "src/intel471/streams/verity471/base.py:128-174"
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, StreamCursor] keyed by stream label, StreamCursor = {cursor: str | None, from_ms: int, lastseen_ms: int | None, filters: str | None}"
+    rationale: |
+      Up to 10 independent streams per backend, each with its own server cursor (opaque token on Verity471 and
+      Titan indicators, epoch-ms on the other Titan streams), its own pinned start date, and for filtered
+      streams a filter fingerprint and high-water mark used to re-anchor when the cursor is invalidated
+      (verity471/base.py:128-157). A single datetime cannot carry the opaque tokens. Alternatively one
+      provider instance per stream, each with its own StreamCursor.
+  poll_new_ids:
+    endpoints: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
+    id_field: "unknown: item uid/id of each record (indicators, reports, credentials, alerts); the connector never reads it"
+    next_cursor: |
+      Verity471 and Titan indicators: the `cursor_next` of the last non-empty page (verity471/base.py:26-27,
+      titan/indicators.py:20-21). Titan yara/cves: last item's `activity.last` + 1; Titan report streams:
+      last item's `last_updated` + 1 (core/base.py:278-281, titan/reports.py:23-26). Paging stops on an empty
+      page (core/base.py:137-138). Filtered streams also keep max(last_updated_ts | creation_ts).
+  extract:
+    endpoints: [18]
+    description: |
+      The listings already return full records, so extract would return the record cached during
+      poll_new_ids. Alert targets must still be resolved by id (endpoint 18, done today inside the SDK
+      mapper). By-id endpoints exist in the SDKs for reports (Titan reports_uid_get, Verity471
+      get_reports_<type>_id) but none for Titan indicators, and the connector uses none.
+  native_data_model: |
+    The SDK models: one item of `indicators` / `yaras` / `cve_reports` / `reports` / `breach_alerts` /
+    `malware_reports` / `spot_reports` / `credentials` / `alerts` (titan_client or verity471 models), tagged
+    with its stream label and backend, plus for alerts the resolved target object.
+  contract_gaps:
+    - "The transform is not pure: the STIX is built by the SDK `to_stix` on a whole page response, with the live `api_client` passed to the mapper (core/base.py:158-164), which makes API calls for alert targets and possibly report content."
+    - "`to_stix` works on a page response, not on one item: a per-id NativeDataModel must be rewrapped into an SDK response object or the mapper called per item."
+    - Many independent streams with their own intervals (connector.py:34-54), cursors and initial-history settings; two mutually exclusive backends with different stream sets.
+    - Opaque Verity471 cursors are tied to the filter set; a filter change discards the cursor and re-anchors to lastseen minus 1 hour (verity471/base.py:12, 128-157), producing an overlap.
+    - Titan offset paging is capped at 1100 items per window before moving the date (core/base.py:171-175, 283-284).
+    - Titan malware reports send no start date on the first run (titan/malware_reports.py:13-21), i.e. the whole history.
+    - Per-report-type entitlement errors end the stream run silently (core/base.py:122-129).
+
+documentation:
+  urls:
+    - url: https://www.intel471.com
+      found_in: "README.md:9"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://www.intel471.com/verity471
+      found_in: "changelog.md:33"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://developer.intel471.com/
+      found_in: "README.md:51"
+      reachable: false
+      access: unknown
+      is_api_documentation: true
+    - url: https://github.com/intel471/verity471-python
+      found_in: "AGENTS.md:27, changelog.md:3"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://github.com/intel471/titan-client-python
+      found_in: "changelog.md:37"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://hunter.cyborgsecurity.io/
+      found_in: "README.md:35"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+  notes: |
+    developer.intel471.com returned HTTP 404 to WebFetch (probably a client-side app or a login portal).
+    The SDK repositories document the endpoints (docs/*Api.md): verity471 default host https://api.intel471.cloud,
+    Titan default host https://api.intel471.com/v1, both HTTP basic auth. The titan-client README warns that
+    Titan access (UI and API) is being discontinued.
+
+open_questions:
+  - Which STIX types do the SDK mappers actually emit for each report type and for each alert target type (threat-actor, identity, location, note...)? The connector code does not show it.
+  - Which API calls do the SDK mappers make with the api_client (alert target resolution, report full content, inline images), and can they be moved into extract to keep the transform pure?
+  - Is the Titan malware reports stream meant to fetch the whole history on first run (no last_updated_from, titan/malware_reports.py:13-21)?
+  - What is the id field of each record type, and is there a by-id endpoint for Verity471 indicators, credentials and alerts?
+  - Retries, timeouts and rate limits of the APIs are not handled by the connector; what are the SDK defaults and the API quotas?
+  - Terms of use of the data (redistribution, sharing within OpenCTI) are not stated in the connector; the Intel 471 Terms of Service / Legal Agreements were not reviewed.
+  - Titan is being discontinued according to the titan-client README; should the provider support only Verity471?

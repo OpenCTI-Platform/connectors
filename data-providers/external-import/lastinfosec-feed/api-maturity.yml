@@ -1,0 +1,173 @@
+schema_version: 1
+connector:
+  name: lastinfosec-feed
+  path: external-import/lastinfosec-feed
+  data_source: Gatewatcher LastInfoSec (api.client.lastinfosec.com)
+datasource_hint: data-providers/external-import/lastinfosec-feed/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: cti
+    main_artefact: bundle
+    stream_signal: "CONFIG_LIS_CTI_ENABLED selects the IOC feed, exactly one feed per instance, src/lastinfosec.py:60-71, 86-95"
+    enabled_by: CONFIG_LIS_CTI_ENABLED
+    extract_endpoints:
+      - method: GET
+        url: "https://api.client.lastinfosec.com/v2/stix21/getbyminutes/{CONFIG_LIS_CTI_INTERVAL}"
+        role: listing
+        ref: "src/lastinfosec.py:138"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The endpoint returns the bundles of the last N minutes relative to the
+        request time (src/lastinfosec.py:91-95, 138). This is a relative window,
+        not a "changed after D" filter: what is returned depends on when the
+        call is made, and any downtime or drift loses data. last_run is stored
+        but never read (src/lastinfosec.py:154, 168). No lookup by id.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No public API documentation could be found (vendor pages return 404 per
+        the datasource hint). Available is set equal to used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: unknown
+      max_lookback: "unknown; window set by CONFIG_LIS_CTI_INTERVAL, src/lastinfosec.py:94"
+
+  - name: cve
+    main_artefact: bundle
+    stream_signal: "CONFIG_LIS_CVE_ENABLED selects the vulnerability feed, src/lastinfosec.py:96-103"
+    enabled_by: CONFIG_LIS_CVE_ENABLED
+    extract_endpoints:
+      - method: GET
+        url: "https://api.client.lastinfosec.com/v2/stix21/vulnerabilities/getlasthour"
+        role: listing
+        ref: "src/lastinfosec.py:138"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Fixed "last hour" window relative to request time (src/lastinfosec.py:101-103,
+        138); no absolute date, no lookup by id.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation found; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: unknown
+      max_lookback: "1 hour, fixed by the endpoint name, src/lastinfosec.py:101-102"
+
+  - name: tactic
+    main_artefact: bundle
+    stream_signal: "CONFIG_LIS_TACTIC_ENABLED selects the tactical feed, src/lastinfosec.py:104-111"
+    enabled_by: CONFIG_LIS_TACTIC_ENABLED
+    extract_endpoints:
+      - method: GET
+        url: "https://api.client.lastinfosec.com/v2/stix21/tactic/getlast24hour"
+        role: listing
+        ref: "src/lastinfosec.py:138"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Fixed "last 24 hours" window relative to request time
+        (src/lastinfosec.py:109-111, 138); no absolute date, no lookup by id.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation found; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: unknown
+      max_lookback: "24 hours, fixed by the endpoint name, src/lastinfosec.py:109-110"
+
+documentation:
+  - url: https://www.gatewatcher.com/en/our-solutions/lastinfosec/
+    found_in: "README.md:22"
+    reachable: false
+    access: public
+    is_api_documentation: false
+  - url: https://info.gatewatcher.com/en/lp/opencti
+    found_in: "README.md:23"
+    reachable: false
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Does the API accept an absolute since date or a larger window (especially for the CVE and tactic feeds), and is there a lookup by bundle or object id?
+  - Are the bundles or their objects mutable (modified fields), and are bundle ids stable across polls?
+  - Is there public API documentation, and what is the result cap and maximum window of getbyminutes?

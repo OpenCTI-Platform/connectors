@@ -1,0 +1,602 @@
+schema_version: 1
+connector:
+  name: crowdstrike
+  path: external-import/crowdstrike
+  data_source: CrowdStrike Falcon Intelligence (Falcon Intel API, api.crowdstrike.com, through FalconPy)
+datasource_hint: data-providers/external-import/crowdstrike/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: actor
+    main_artefact: intrusion-set
+    stream_signal: "CROWDSTRIKE_SCOPES contains actor, src/crowdstrike_feeds_connector/connector.py:155 (ActorImporter, own state key latest_actor_timestamp, actor/importer.py:32)"
+    enabled_by: CROWDSTRIKE_SCOPES
+    extract_endpoints:
+      - method: GET
+        url: "{CROWDSTRIKE_BASE_URL}/intel/combined/actors/v1 (QueryIntelActorEntities)"
+        role: listing
+        ref: "src/crowdstrike_feeds_services/client/actors.py:45"
+    enrich_endpoints:
+      - method: GET
+        url: "{CROWDSTRIKE_BASE_URL}/intel/queries/mitre/v1 (QueryMitreAttacks)"
+        purpose: ATT&CK techniques of one actor
+        ref: "src/crowdstrike_feeds_services/client/actors.py:72"
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload field last_modified_date, read as the cursor at src/crowdstrike_feeds_connector/actor/importer.py:133"
+      - "listing filtered and sorted on last_modified_date, src/crowdstrike_feeds_connector/actor/importer.py:86-87"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/crowdstrike_feeds_connector/actor/importer.py:87"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        Actors are listed with full records (fields=__full__) through
+        QueryIntelActorEntities filtered on last_modified_date:>ts and sorted
+        ascending on it (actor/importer.py:85-88, client actors.py:45). The
+        filter is on the update date of mutable records, so it is complete:
+        level 2. No actor is ever fetched by id (the related-actor resolution
+        queries the same listing by name, related_actors/importer.py:52).
+    available:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://raw.githubusercontent.com/CrowdStrike/falconpy/main/src/falconpy/_endpoint/_intel.py (GetIntelActorEntities, GET /intel/entities/actors/v1, ids)"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "https://developer.crowdstrike.com/api-reference/collections/intel/ (QueryIntelActorEntities)"
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "https://raw.githubusercontent.com/CrowdStrike/falconpy/main/src/falconpy/_endpoint/_intel.py (QueryIntelActorIds, GET /intel/queries/actors/v1, FQL fields include last_modified_date)"
+      filter_complete: true
+      confidence: high
+      rationale: |
+        QueryIntelActorIds returns actor ids with an FQL filter whose documented
+        fields include last_modified_date (limit 1-5000), and
+        GetIntelActorEntities fetches actors by a list of ids.
+    gap: |
+      List actor ids with QueryIntelActorIds filtered on last_modified_date,
+      then fetch them (in batches) with GetIntelActorEntities (level 3).
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: true
+      change_detection: null
+      result_cap: "unknown; offset paging (limit 50, src/crowdstrike_feeds_connector/actor/importer.py:85) sorted on last_modified_date over a moving result set, no maximum offset documented"
+      max_lookback: "none documented"
+
+  - name: report
+    main_artefact: report
+    stream_signal: "CROWDSTRIKE_SCOPES contains report, src/crowdstrike_feeds_connector/connector.py:166 (ReportImporter, own state key latest_report_timestamp)"
+    enabled_by: CROWDSTRIKE_SCOPES
+    extract_endpoints:
+      - method: GET
+        url: "{CROWDSTRIKE_BASE_URL}/intel/combined/reports/v1 (QueryIntelReportEntities)"
+        role: listing
+        ref: "src/crowdstrike_feeds_services/client/reports.py:39"
+      - method: GET
+        url: "{CROWDSTRIKE_BASE_URL}/intel/entities/reports/v1 (GetIntelReportEntities)"
+        role: lookup_by_id
+        ref: "src/crowdstrike_feeds_services/client/reports.py:62"
+    enrich_endpoints:
+      - method: GET
+        url: "{CROWDSTRIKE_BASE_URL}/intel/entities/report-files/v1 (GetIntelReportPDF)"
+        purpose: PDF attached to the report
+        ref: "src/crowdstrike_feeds_services/client/reports.py:76"
+      - method: GET
+        url: "{CROWDSTRIKE_BASE_URL}/intel/combined/indicators/v1 (QueryIntelIndicatorEntities, filter reports:['<name>'])"
+        purpose: IOCs linked to the report
+        ref: "src/crowdstrike_feeds_connector/report/importer.py:312"
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload field last_modified_date, read as the cursor at src/crowdstrike_feeds_connector/report/importer.py:207"
+      - "comment on reports recently modified by CrowdStrike (tag updates), src/crowdstrike_feeds_connector/report/importer.py:140-141"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/crowdstrike_feeds_services/utils/report_fetcher.py:110"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/crowdstrike_feeds_connector/report/importer.py:138"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        Reports are listed with full records through QueryIntelReportEntities
+        filtered on last_modified_date:>ts, sorted ascending
+        (report/importer.py:134-138): an update-date filter on mutable records,
+        level 2. The connector adds created_date:>CROWDSTRIKE_REPORT_START_TIMESTAMP
+        (report/importer.py:142); that bound is a setting the user can move back
+        to 0, "0 means ALL reports" (settings.py:130-133), so it is a scope
+        choice and the filter stays complete. Reports are also fetched by id
+        with GetIntelReportEntities, but only from the rule streams
+        (report_fetcher.py:110); no ids-only listing is used, so not 3.
+    available:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://developer.crowdstrike.com/api-reference/collections/intel/ (GetIntelReportEntities, GET /intel/entities/reports/v1)"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "https://developer.crowdstrike.com/api-reference/collections/intel/ (QueryIntelReportEntities)"
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "https://raw.githubusercontent.com/CrowdStrike/falconpy/main/src/falconpy/_endpoint/_intel.py (QueryIntelReportIds, GET /intel/queries/reports/v1, FQL fields include last_modified_date)"
+      filter_complete: true
+      confidence: high
+      rationale: |
+        QueryIntelReportIds returns report ids with an FQL filter whose
+        documented fields include last_modified_date (limit 1-5000), and
+        GetIntelReportEntities fetches reports by a list of ids (already called).
+    gap: |
+      List report ids with QueryIntelReportIds filtered on last_modified_date,
+      then fetch them with GetIntelReportEntities, already called in
+      report_fetcher.py:110 (level 3).
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: true
+      change_detection: null
+      result_cap: "unknown; offset paging (limit 30, src/crowdstrike_feeds_connector/report/importer.py:134) sorted on last_modified_date over a moving result set, no maximum offset documented"
+      max_lookback: "none documented by the API; the connector's created_date bound defaults to now - 30 days, recomputed at each start when CROWDSTRIKE_REPORT_START_TIMESTAMP is unset (settings.py:130-133)"
+
+  - name: indicator
+    main_artefact: indicator
+    stream_signal: "CROWDSTRIKE_SCOPES contains indicator, src/crowdstrike_feeds_connector/connector.py:201 (IndicatorImporter, own state keys latest_indicator_timestamp / latest_indicator_marker, indicator/importer.py:65-77)"
+    enabled_by: CROWDSTRIKE_SCOPES
+    extract_endpoints:
+      - method: GET
+        url: "{CROWDSTRIKE_BASE_URL}/intel/combined/indicators/v1 (QueryIntelIndicatorEntities, filter _marker:>='<marker>')"
+        role: listing
+        ref: "src/crowdstrike_feeds_services/client/indicators.py:41"
+    enrich_endpoints:
+      - method: GET
+        url: "{CROWDSTRIKE_BASE_URL}/intel/combined/actors/v1 (QueryIntelActorEntities, filter name:'<name>')"
+        purpose: Resolve actor names carried by indicators into actor records
+        ref: "src/crowdstrike_feeds_connector/related_actors/importer.py:52"
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload field last_updated, read at src/crowdstrike_feeds_connector/indicator/importer.py:521 and kept as the cursor latest_indicator_timestamp (indicator/importer.py:162-184)"
+      - "the API documents deleted and labels.last_valid_on among the FQL fields (indicators get unpublished, labels change), https://raw.githubusercontent.com/CrowdStrike/falconpy/main/src/falconpy/_endpoint/_intel.py (QueryIntelIndicatorEntities)"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/crowdstrike_feeds_connector/indicator/importer.py:255"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        Indicators are listed with full records, filtered on
+        _marker:>='<marker>' and sorted _marker.asc (indicator/importer.py:255,
+        302, 325). The connector relies on the marker to re-read updated
+        indicators: the fetch is documented as "all indicators updated since
+        fetch_timestamp" (indicator/importer.py:215), and the first marker is
+        the state's last_updated timestamp, assumed to be the 10-character
+        prefix of every _marker (indicator/importer.py:66-70, 244-247, 308).
+        The marker is therefore counted as an update position: level 2. Only
+        the code shows it; the CrowdStrike docs describe _marker as "a
+        timestamp to indicate your position within the resultset" and speak of
+        indicators "created per minute", without saying it moves on update (see
+        open questions). If _marker follows creation, the listing does not
+        count and the stream is level 0. No lookup by id is called.
+    available:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://developer.crowdstrike.com/api-reference/collections/intel/ (GetIntelIndicatorEntities, POST /intel/entities/indicators/GET/v1)"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "https://raw.githubusercontent.com/CrowdStrike/falconpy/main/src/falconpy/_endpoint/_intel.py (QueryIntelIndicatorEntities, FQL fields include last_updated)"
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "https://raw.githubusercontent.com/CrowdStrike/falconpy/main/src/falconpy/_endpoint/_intel.py (QueryIntelIndicatorIds, GET /intel/queries/indicators/v1, FQL fields include last_updated)"
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        Both QueryIntelIndicatorEntities and QueryIntelIndicatorIds accept FQL
+        on last_updated (an explicit update date) as well as _marker, with a
+        limit up to 10000; GetIntelIndicatorEntities fetches indicators by a
+        list of ids. Deep paging on a last_updated filter is not documented
+        (only the _marker scheme is), hence medium.
+    gap: |
+      List indicator ids with QueryIntelIndicatorIds filtered on last_updated
+      and fetch them in batches with GetIntelIndicatorEntities (level 3).
+      Filtering explicitly on last_updated instead of _marker also removes the
+      doubt on the meaning of _marker. Paging over ~1.5M indicators per 30 days
+      needs a deep-paging scheme compatible with that filter.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: marker
+      natural_id: vendor_id
+      batch_lookup: true
+      change_detection: null
+      result_cap: "page limit 1-10000 (falconpy _intel.py) or 5000 (https://developer.crowdstrike.com/sdks/python/responses/, report/importer.py:286); connector cap CROWDSTRIKE_INDICATOR_MAX_RECORDS_PER_RUN, src/crowdstrike_feeds_connector/settings.py:269"
+      max_lookback: "none documented"
+
+  - name: malware
+    main_artefact: malware
+    stream_signal: "CROWDSTRIKE_SCOPES contains malware, src/crowdstrike_feeds_connector/connector.py:270 (MalwareImporter, own state key latest_malware_timestamp)"
+    enabled_by: CROWDSTRIKE_SCOPES
+    extract_endpoints:
+      - method: GET
+        url: "{CROWDSTRIKE_BASE_URL}/intel/combined/malware/v1 (QueryMalwareEntities)"
+        role: listing
+        ref: "src/crowdstrike_feeds_services/client/malware.py:31"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload field last_updated, read as the cursor at src/crowdstrike_feeds_connector/malware/importer.py:125"
+      - "listing filtered and sorted on last_updated, src/crowdstrike_feeds_connector/malware/importer.py:84-85"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/crowdstrike_feeds_connector/malware/importer.py:85"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        Malware families are listed with full records through
+        QueryMalwareEntities filtered on last_updated:>'iso' and sorted on it
+        (malware/importer.py:83-85, client malware.py:31): update-date filter on
+        mutable records, complete, level 2. No lookup by id is called.
+    available:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://raw.githubusercontent.com/CrowdStrike/falconpy/main/src/falconpy/_endpoint/_intel.py (GetMalwareEntities, GET /intel/entities/malware/v1)"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "https://developer.crowdstrike.com/api-reference/collections/intel/ (QueryMalwareEntities)"
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "https://raw.githubusercontent.com/CrowdStrike/falconpy/main/src/falconpy/_endpoint/_intel.py (QueryMalware, GET /intel/queries/malware/v1)"
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        QueryMalware lists malware ids with an FQL filter (limit 1-5000; the
+        endpoint definition does not list its fields) and GetMalwareEntities
+        fetches families by ids (slugified family names). last_updated is
+        assumed to be accepted by the ids query as it is by the combined query.
+    gap: |
+      List malware ids with QueryMalware filtered on last_updated, then fetch
+      them with GetMalwareEntities (level 3).
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: true
+      change_detection: null
+      result_cap: "unknown; offset paging (limit 50, src/crowdstrike_feeds_connector/malware/importer.py:83) over a moving result set, no maximum offset documented"
+      max_lookback: "none documented"
+
+  - name: vulnerability
+    main_artefact: vulnerability
+    stream_signal: "CROWDSTRIKE_SCOPES contains vulnerability, src/crowdstrike_feeds_connector/connector.py:259 (VulnerabilityImporter, own state key latest_vulnerability_timestamp)"
+    enabled_by: CROWDSTRIKE_SCOPES
+    extract_endpoints:
+      - method: GET
+        url: "{CROWDSTRIKE_BASE_URL}/intel/queries/vulnerabilities/v1 (QueryVulnerabilities, ids only)"
+        role: listing
+        ref: "src/crowdstrike_feeds_services/client/vulnerabilities.py:31"
+      - method: POST
+        url: "{CROWDSTRIKE_BASE_URL}/intel/entities/vulnerabilities/GET/v1 (GetVulnerabilities)"
+        role: lookup_by_id
+        ref: "src/crowdstrike_feeds_services/client/vulnerabilities.py:47"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload field updated_timestamp, read as the cursor at src/crowdstrike_feeds_connector/vulnerability/importer.py:184"
+      - "listing filtered and sorted on updated_timestamp, src/crowdstrike_feeds_connector/vulnerability/importer.py:89-90"
+    used:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/crowdstrike_feeds_connector/vulnerability/importer.py:145"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "src/crowdstrike_feeds_connector/vulnerability/importer.py:90"
+      filter_complete: true
+      rationale: |
+        Vulnerability ids are listed with QueryVulnerabilities filtered on
+        updated_timestamp:>ts (vulnerability/importer.py:88-90, 123), then
+        fetched by batches of ids with GetVulnerabilities
+        (vulnerability/importer.py:145): ids changed after a date plus lookup by
+        id, level 3.
+    available:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://raw.githubusercontent.com/CrowdStrike/falconpy/main/src/falconpy/_endpoint/_intel.py (GetVulnerabilities, POST /intel/entities/vulnerabilities/GET/v1)"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "https://raw.githubusercontent.com/CrowdStrike/falconpy/main/src/falconpy/_endpoint/_intel.py (QueryVulnerabilities, FQL fields include updated_timestamp)"
+      filter_complete: true
+      confidence: high
+      rationale: |
+        The endpoint definition documents updated_timestamp among the FQL
+        fields of QueryVulnerabilities, and GetVulnerabilities as a lookup by
+        ids, as used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: true
+      change_detection: null
+      result_cap: "unknown; offset paging (limit 50, src/crowdstrike_feeds_connector/vulnerability/importer.py:88) over a moving result set, no maximum offset documented"
+      max_lookback: "none documented"
+
+  - name: yara_master
+    main_artefact: indicator
+    stream_signal: "CROWDSTRIKE_SCOPES contains yara_master, src/crowdstrike_feeds_connector/connector.py:231 (YaraMasterImporter, own state keys yara_master_e_tag / yara_master_last_modified, rule/yara_master_importer.py:46)"
+    enabled_by: CROWDSTRIKE_SCOPES
+    extract_endpoints:
+      - method: GET
+        url: "{CROWDSTRIKE_BASE_URL}/intel/entities/rules-latest-files/v1?type=yara-master (GetLatestIntelRuleFile)"
+        role: file_download
+        ref: "src/crowdstrike_feeds_connector/rule/yara_master_importer.py:201"
+    enrich_endpoints:
+      - method: GET
+        url: "{CROWDSTRIKE_BASE_URL}/intel/entities/reports/v1 (GetIntelReportEntities)"
+        purpose: Reports referenced by a rule, when report is in CROWDSTRIKE_SCOPES
+        ref: "src/crowdstrike_feeds_services/utils/report_fetcher.py:110"
+      - method: GET
+        url: "{CROWDSTRIKE_BASE_URL}/intel/entities/report-files/v1 (GetIntelReportPDF)"
+        purpose: PDF of the referenced reports
+        ref: "src/crowdstrike_feeds_services/utils/report_fetcher.py:137"
+      - method: GET
+        url: "{CROWDSTRIKE_BASE_URL}/intel/combined/actors/v1 (QueryIntelActorEntities, filter name:'<name>')"
+        purpose: Resolve actor names of a rule into actor records
+        ref: "src/crowdstrike_feeds_connector/related_actors/importer.py:52"
+    record_mutability: mutable
+    mutability_evidence:
+      - "each parsed rule carries last_modified, and existing rules are updated in OpenCTI when it is newer, src/crowdstrike_feeds_connector/rule/yara_master_importer.py:374"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The whole latest YARA master archive is downloaded on every run
+        (yara_master_importer.py:90, 201); ETag / If-Modified-Since are disabled
+        ("Using Etag and Last-Modified results in HTTP 500",
+        yara_master_importer.py:88) and e_tag / last_modified are forced to None
+        (yara_master_importer.py:184-185), so the "not modified" check
+        (yara_master_importer.py:98-104) never fires. New and changed rules are
+        found by comparing each rule with OpenCTI. No id lookup, no date filter.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: medium
+      rationale: |
+        Individual rules have no id or lookup in the API. GetLatestIntelRuleFile
+        documents If-None-Match / If-Modified-Since (change detection of the
+        whole file, not a level). Rule sets can be listed (QueryIntelRuleIds
+        with min_created_date) and downloaded by rule-set id (GetIntelRuleFile),
+        and a yara-update type exists, but these address rule-set files, not
+        the rule that is the main artefact.
+    gap: |
+      No level gap. Change detection is available but not used: the rules
+      client can send If-None-Match / If-Modified-Since
+      (src/crowdstrike_feeds_services/client/rules.py:30-34), but the importer
+      calls it without them (src/crowdstrike_feeds_connector/rule/yara_master_importer.py:81-90) because
+      of an HTTP 500 noted in 2021, and drops the response ETag / Last-Modified
+      (YaraMaster/SnortMaster built with e_tag=None, last_modified=None), so
+      the "not modified, skipping" check never fires. Retesting the conditional
+      request would avoid re-downloading an unchanged archive.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection:
+        available: etag
+        used: none
+      result_cap: none
+      max_lookback: none
+
+  - name: snort_suricata_master
+    main_artefact: indicator
+    stream_signal: "CROWDSTRIKE_SCOPES contains snort_suricata_master, src/crowdstrike_feeds_connector/connector.py:245 (SnortMasterImporter, own state keys snort_master_e_tag / snort_master_last_modified, rule/snort_suricata_master_importer.py:55)"
+    enabled_by: CROWDSTRIKE_SCOPES
+    extract_endpoints:
+      - method: GET
+        url: "{CROWDSTRIKE_BASE_URL}/intel/entities/rules-latest-files/v1?type=snort-suricata-master (GetLatestIntelRuleFile)"
+        role: file_download
+        ref: "src/crowdstrike_feeds_connector/rule/snort_suricata_master_importer.py:207"
+    enrich_endpoints:
+      - method: GET
+        url: "{CROWDSTRIKE_BASE_URL}/intel/entities/reports/v1 (GetIntelReportEntities)"
+        purpose: Reports referenced by a rule, when report is in CROWDSTRIKE_SCOPES
+        ref: "src/crowdstrike_feeds_services/utils/report_fetcher.py:110"
+      - method: GET
+        url: "{CROWDSTRIKE_BASE_URL}/intel/entities/report-files/v1 (GetIntelReportPDF)"
+        purpose: PDF of the referenced reports
+        ref: "src/crowdstrike_feeds_services/utils/report_fetcher.py:137"
+    record_mutability: mutable
+    mutability_evidence:
+      - "each parsed rule carries last_modified, and existing rules are updated in OpenCTI when it is newer, src/crowdstrike_feeds_connector/rule/snort_suricata_master_importer.py:385"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The whole latest Snort/Suricata master archive is downloaded on every
+        run (snort_suricata_master_importer.py:96, 207); ETag /
+        If-Modified-Since are disabled (snort_suricata_master_importer.py:94)
+        and forced to None (snort_suricata_master_importer.py:190-191). No id
+        lookup, no date filter.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: medium
+      rationale: |
+        Same as yara_master: GetLatestIntelRuleFile offers conditional download
+        (If-None-Match / If-Modified-Since); a snort-suricata-update rule-set
+        type and QueryIntelRuleIds (min_created_date) + GetIntelRuleFile address
+        rule-set files, not individual rules, which have no id or lookup.
+    gap: |
+      No level gap. Change detection is available but not used: the rules
+      client can send If-None-Match / If-Modified-Since
+      (src/crowdstrike_feeds_services/client/rules.py:30-34), but the importer
+      calls it without them (src/crowdstrike_feeds_connector/rule/snort_suricata_master_importer.py:87-96) because
+      of an HTTP 500 noted in 2021, and drops the response ETag / Last-Modified
+      (YaraMaster/SnortMaster built with e_tag=None, last_modified=None), so
+      the "not modified, skipping" check never fires. Retesting the conditional
+      request would avoid re-downloading an unchanged archive.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection:
+        available: etag
+        used: none
+      result_cap: none
+      max_lookback: none
+
+documentation:
+  - url: https://developer.crowdstrike.com/api-reference/collections/intel/
+    found_in: "redirect target of https://www.falconpy.io/Service-Collections/Intel.html, cited at src/crowdstrike_feeds_connector/report/importer.py:287"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://developer.crowdstrike.com/sdks/python/responses/
+    found_in: "redirect target of https://www.falconpy.io/Usage/Response-Handling.html, cited at src/crowdstrike_feeds_connector/indicator/importer.py:242"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://raw.githubusercontent.com/CrowdStrike/falconpy/main/src/falconpy/_endpoint/_intel.py
+    found_in: "FalconPy SDK used by the connector (crowdstrike-falconpy, src/requirements.txt); endpoint definitions with parameter descriptions"
+    reachable: true
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 0
+  max_used_level: 3
+  streams_with_gap: [actor, report, indicator, malware]
+
+open_questions:
+  - "Does the indicator _marker move when an indicator is updated (follow last_updated), or does it follow creation? The code assumes the former (indicator/importer.py:215, 244-247); the docs only call it a position timestamp and mention indicators created per minute. If it follows creation, the used indicator stream drops to level 0."
+  - "With CROWDSTRIKE_REPORT_START_TIMESTAMP unset, the created_date bound of the report listing (report/importer.py:142) is now - 30 days recomputed at each start: is dropping updates of older reports intended?"
+  - Does QueryMalware (ids only) accept last_updated in its FQL filter as QueryMalwareEntities does? Its endpoint definition does not list fields.
+  - Do If-None-Match / If-Modified-Since on /intel/entities/rules-latest-files/v1 still return HTTP 500 (yara_master_importer.py:88)? Could the yara-update / snort-suricata-update rule sets replace the full master download?
+  - What is the maximum offset of the offset-paged Intel queries, given that the listings are paged by offset over result sets sorted on a moving date?

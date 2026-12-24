@@ -1,0 +1,272 @@
+schema_version: 4
+connector:
+  name: fortinet-ti
+  path: external-import/fortinet-ti
+  data_source: Fortinet FortiGuard Threat Intelligence premium CTI feed (premiumapi.fortinet.com)
+  provider_class: FortinetTiStixDataProvider
+  summary: >-
+    Downloads the full FortiGuard STIX 2 IOC feed (gzipped) every
+    FORTINET_INTERVAL hours, diffs its indicator patterns against the previous
+    download kept on local disk, and imports the new URL / IPv4 / domain values
+    as observables, indicators and based-on relationships.
+
+manifest:
+  title: Fortinet Ti
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Infrastructure & Attack Surface Visibility]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: "Indicators (URL, Domain Name, IPv4)"
+    - type: url
+      as_stated: their corresponding Observables (URL)
+    - type: domain-name
+      as_stated: their corresponding Observables (Domain Name)
+    - type: ipv4-addr
+      as_stated: their corresponding Observables (IPv4)
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    The whole feed is downloaded again on every run, every FORTINET_INTERVAL
+    hours (default 24, src/fortinet.py:97-103, 378-380), through a first call
+    that returns the download link of the current file
+    (src/fortinet.py:162-170). The code checks no ETag, Last-Modified or
+    version: what is new is found by diffing the indicator patterns against the
+    previous download saved as fortinet_ioc_old.json on local disk
+    (src/fortinet.py:283-287, 312-313). The README states the feed holds
+    "hundreds of thousands of indicators" (README.md:30, 238); it is gzipped
+    STIX 2 JSON decompressed fully in memory (src/fortinet.py:179-181).
+  rationale: |
+    The data endpoint (endpoint 2) is one large gzipped STIX bundle holding the
+    whole feed, with no server-side "since" filter; the connector diffs it on
+    the client side (src/fortinet.py:276-299). Endpoint 1 only returns the
+    download link of that file (src/fortinet.py:170) and is auxiliary. The
+    vendor documentation mentions "daily threat feeds", so the link may point
+    to a daily file (partitioned_files), but the code does not compute names
+    or dates and always takes the first entry of the list.
+
+client:
+  library: requests
+  library_version: "requests==2.33.0 (src/requirements.txt:2)"
+  wrapper: null
+  retries: none
+  timeouts: "(600, 600) connect/read seconds on both calls (src/fortinet.py:167, 176)"
+  rate_limiting: none
+  proxy: "none in the code (requests environment proxies only)"
+  ssl_verification: "disabled (verify=False) on the feed-link call to premiumapi.fortinet.com (src/fortinet.py:166), enabled on the file download (src/fortinet.py:175); not configurable"
+  references: ["src/fortinet.py:162", "src/fortinet.py:171"]
+
+authentication:
+  mechanism: api_key_header
+  details: "Header `Token: <FORTINET_API_KEY>` sent on both calls, including the download of the file at the URL returned by the API (src/fortinet.py:160, 164, 173)."
+  secret_settings: [FORTINET_API_KEY]
+  references: ["src/fortinet.py:91-95", "src/fortinet.py:160"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: Fortinet FortiGuard premium subscription (premium CTI feed API)
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", no subscription_link'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Fortinet FortiGuard API key (premium subscription required)"
+      reference: "README.md:41"
+    - source: readme
+      statement: "A Fortinet FortiGuard premium subscription is required for API access; TLP:AMBER+STRICT by default due to the commercial nature of the feed"
+      reference: "README.md:237-240"
+    - source: settings
+      statement: "FORTINET_API_KEY with no default; default URL on premiumapi.fortinet.com"
+      reference: "src/fortinet.py:91-118"
+    - source: vendor_page
+      statement: "FortiSOAR connector documentation; mentions daily threat feeds, says nothing about licensing"
+      reference: https://docs.fortinet.com/document/fortisoar/3.1.3/fortinet-fortiguard-threat-intelligence/785/fortinet-fortiguard-threat-intelligence-v3-1-3
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest (Commercial), the README (premium subscription required) and
+    the settings (mandatory API key on premiumapi.fortinet.com) all agree on a
+    paid subscription. No public pricing page was found.
+
+settings:
+  - name: FORTINET_API_KEY
+    default: null
+    purpose: Value of the `Token` header (required)
+    reference: "src/fortinet.py:91"
+  - name: FORTINET_URL
+    default: "https://premiumapi.fortinet.com/v1/cti/feed/stix2?cc=all"
+    purpose: API URL returning the download link of the STIX 2 feed
+    reference: "src/fortinet.py:113"
+  - name: FORTINET_INTERVAL
+    default: 24
+    purpose: Hours between two runs (time.sleep loop)
+    reference: "src/fortinet.py:97"
+  - name: FORTINET_IOC_SCORE
+    default: 50
+    purpose: x_opencti_score of observables and indicators
+    reference: "src/fortinet.py:105"
+  - name: FORTINET_MARKING
+    default: TLP:AMBER+STRICT
+    purpose: TLP marking of created objects
+    reference: "src/fortinet.py:120"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: GET
+      url: "{FORTINET_URL}"
+      parameters: ["cc=all (in the default URL)"]
+      pagination: none
+      purpose: Get the download URL of the current STIX 2 feed file
+      access_pattern: auxiliary
+      called_from: ["src/fortinet.py:162"]
+      response:
+        format: json
+        description: |
+          A JSON list; the connector reads response.json()[0]["data"], the URL
+          of the gzipped feed file (src/fortinet.py:170). Other fields are
+          ignored.
+        schema: |
+          [{"data": "https://.../feed.json.gz", ...}]
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{response of endpoint 1, [0].data}"
+      parameters: []
+      pagination: none
+      purpose: Download the whole FortiGuard IOC feed (gzipped STIX 2 bundle)
+      access_pattern: flat_file
+      called_from: ["src/fortinet.py:171"]
+      response:
+        format: compressed
+        description: |
+          Gzip of a STIX 2 bundle, written to fortinet_ioc.json.backup
+          (src/fortinet.py:179-181). The code reads `objects[]`, drops
+          `infrastructure` and `identity` objects and the objects whose
+          `pattern` was in the previous file (src/fortinet.py:37-45), then, for
+          each object with a `pattern` matching `url:value = '...'` or
+          `ipv4-addr:value = '...'`, takes the value, `name` and
+          `indicator_types[0]` (watchlist) (src/fortinet.py:48-71). The feed
+          objects themselves are not forwarded; new objects are built from the
+          extracted values.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: url
+          condition: "value of a url:value pattern starting with http(s)://"
+          built_at: ["src/fortinet.py:204"]
+        - type: ipv4-addr
+          condition: "value matching a dotted IPv4 (from an ipv4-addr:value or url:value pattern)"
+          built_at: ["src/fortinet.py:216"]
+        - type: domain-name
+          condition: "value of a url:value pattern that is neither http(s) nor IPv4"
+          built_at: ["src/fortinet.py:192"]
+        - type: indicator
+          condition: null
+          built_at: ["src/fortinet.py:231"]
+        - type: relationship
+          condition: "based-on indicator -> observable"
+          built_at: ["src/fortinet.py:247"]
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: url
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2]
+data_types_notes: |
+  All declared types are built. The based-on relationships are built but not
+  declared in the manifest (they are in the README, README.md:179).
+  domain-name is only produced from `url:value` patterns whose value has no
+  http(s) scheme: the regex (src/fortinet.py:50-52) never matches
+  `domain-name:value` patterns, so domain indicators of the feed, if any, are
+  ignored. The Fortinet identity (src/fortinet.py:265-274) is the author and
+  is left out.
+
+state:
+  stored: |
+    OpenCTI state: {"last_run": "<ISO datetime>"} (src/fortinet.py:351-360),
+    only logged, never used to filter. The real checkpoint is a local file,
+    fortinet_ioc_old.json, the previous full feed, kept in the container
+    working directory (src/fortinet.py:283-284, 304, 312-313, 318); it is lost
+    on container restart without a persistent volume.
+  references: ["src/fortinet.py:360", "src/fortinet.py:313", "src/fortinet.py:318"]
+
+stix_data_provider:
+  cursor:
+    type: "set[str] (patterns or IOC values already seen), or the hash / download URL of the last file"
+    rationale: |
+      The feed has no date or version the code reads, and indicators carry no
+      validity period (README.md:34). The current logic diffs against the
+      previous file: the serializable equivalent is the set of patterns of the
+      previous feed (hundreds of thousands of entries, so large) or a
+      content hash to skip unchanged files. If the feed objects carry a
+      reliable `created`/`modified`, a datetime cursor could replace it (open
+      question).
+  poll_new_ids:
+    endpoints: [1, 2]
+    id_field: "pattern (or the extracted IOC value); the STIX id of the feed object is not used"
+    next_cursor: |
+      The set of patterns of the file just downloaded (replacing the previous
+      one, as today where yesterday's file is replaced by today's).
+  extract:
+    endpoints: []
+    description: |
+      No per-id endpoint: extract must return the object kept from the file
+      downloaded by poll_new_ids (value, type, name, watchlist).
+  native_data_model: |
+    FortinetIoc (to create): value: str, ioc_type: url | ipv4-addr |
+    domain-name, name: str, watchlist: str (indicator_types[0]), pattern: str.
+  contract_gaps:
+    - "Bulk gzipped STIX file re-downloaded in full every run; no per-id fetch, so extract can only read a cache filled by poll_new_ids."
+    - "The diff needs the whole previous feed (local file today), which makes the cursor very large unless a hash or dates are used."
+    - "First run imports nothing: there is no previous file to diff against (src/fortinet.py:316-329)."
+
+documentation:
+  urls:
+    - url: https://docs.fortinet.com/document/fortisoar/3.1.3/fortinet-fortiguard-threat-intelligence/785/fortinet-fortiguard-threat-intelligence-v3-1-3
+      found_in: "README.md:243"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    The linked page documents the FortiSOAR connector for FortiGuard Threat
+    Intelligence ("ingestion of daily threat feeds"), not the
+    premiumapi.fortinet.com CTI feed API. No API documentation found.
+
+open_questions:
+  - "Where is the documentation of premiumapi.fortinet.com/v1/cti/feed/stix2 (meaning of cc, shape of the response list, publication frequency of the file, whether it is a daily delta or the full feed)?"
+  - "Do the feed objects carry `created`/`modified` or a file date usable as a datetime cursor instead of a full-feed diff?"
+  - "The `Token` header is also sent to the download URL returned by the API (src/fortinet.py:171-174): which host serves it, and should the key be sent there?"
+  - "SSL verification is disabled on the first call (src/fortinet.py:166): is there a reason (certificate issue on premiumapi.fortinet.com)?"
+  - "Does the feed contain domain-name patterns? They are silently ignored by the regex (src/fortinet.py:50-52)."
+  - "`match.group(3)` (src/fortinet.py:57) refers to a group that does not exist; it is never evaluated today because one of the two groups always matches, but it would raise IndexError if the regex changed."
+  - Terms of use / redistribution of the FortiGuard data are not stated.

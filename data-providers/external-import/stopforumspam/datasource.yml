@@ -1,0 +1,209 @@
+schema_version: 4
+connector:
+  name: stopforumspam
+  path: external-import/stopforumspam
+  data_source: StopForumSpam (stopforumspam.com) toxic domains list
+  provider_class: StopforumspamStixDataProvider
+  summary: >-
+    Downloads the StopForumSpam "toxic domains" text list (about 46,000 domain
+    names of suspected forum/blog/wiki spammers) and imports every line as a
+    domain-name observable, asking the platform to create indicators from them.
+
+manifest:
+  title: Stop Forum Spam
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Infrastructure & Attack Surface Visibility]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: domain-name
+      as_stated: domain observables
+    - type: indicator
+      as_stated: indicators
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    The whole text file is re-downloaded every STOPFORUMSPAM_INTERVAL days
+    (the loop wakes every 60 s, src/stopforumspam.py:177, and runs when
+    now - last_run > (interval - 1) days, src/stopforumspam.py:74-77; note the
+    "- 1" makes the effective period interval - 1 days). The code does not use
+    ETag / Last-Modified and keeps no hash: every run re-sends all ~46,000
+    domains (README.md:8). No version field in the payload.
+  rationale: |
+    A single GET on a static text file holding the whole list
+    (src/stopforumspam.py:87-91), with no server-side "since" filter; the
+    file is parsed line by line (src/stopforumspam.py:102-130). This is a
+    flat file re-downloaded in full.
+
+client:
+  library: urllib
+  library_version: "unknown (Python standard library; urllib3==2.8.0 is listed in src/requirements.txt:2 but not used)"
+  wrapper: null
+  retries: "none; any exception is logged and the run is still marked done (src/stopforumspam.py:145-152)"
+  timeouts: "none (urlopen without timeout, src/stopforumspam.py:87)"
+  rate_limiting: none
+  proxy: "none explicit (urllib honours the standard *_proxy environment variables)"
+  ssl_verification: "always on, ssl.create_default_context(), src/stopforumspam.py:89"
+  references: ["src/stopforumspam.py:87"]
+
+authentication:
+  mechanism: none
+  details: null
+  secret_settings: []
+  references: []
+
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: Retrieves domain names from stopforumspam.com; no mention of a subscription or key.
+      reference: "README.md:7"
+    - source: settings
+      statement: Only a URL, an interval and an indicator flag; no API key setting.
+      reference: "src/stopforumspam.py:25-37"
+    - source: vendor_page
+      statement: Downloads page could not be read (HTTP 403 to automated client); terms not verified.
+      reference: https://www.stopforumspam.com/downloads
+    - source: vendor_page
+      statement: Legal page could not be read (HTTP 403 to automated client).
+      reference: https://www.stopforumspam.com/legal
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest says Free and the code downloads a public file without any
+    credential. The vendor's terms of use could not be retrieved, so the
+    terms on the data (commercial use, redistribution) remain unknown; hence
+    medium confidence.
+
+settings:
+  - name: STOPFORUMSPAM_URL
+    default: "none in code; https://www.stopforumspam.com/downloads/toxic_domains_whole_filtered_50000.txt in docker-compose.yml:12"
+    purpose: URL of the toxic domains text file
+    reference: "src/stopforumspam.py:25"
+  - name: STOPFORUMSPAM_INTERVAL
+    default: "none in code (required int); 3 in docker-compose.yml:14"
+    purpose: Run period in days (effective period is interval - 1 days)
+    reference: "src/stopforumspam.py:28"
+  - name: STOPFORUMSPAM_CREATE_INDICATORS
+    default: "true"
+    purpose: Sets x_opencti_create_indicator on each domain observable
+    reference: "src/stopforumspam.py:31"
+  - name: CONNECTOR_UPDATE_EXISTING_DATA
+    default: none
+    purpose: Passed to send_stix2_bundle (platform side, not the source)
+    reference: "src/stopforumspam.py:38"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{STOPFORUMSPAM_URL}"
+      parameters: []
+      pagination: none
+      purpose: Download the whole toxic domains list
+      access_pattern: flat_file
+      called_from: ["src/stopforumspam.py:87"]
+      response:
+        format: text
+        description: |
+          Plain text, one domain name per line. The connector writes it to a
+          temporary data.txt (src/stopforumspam.py:92-96), skips the first 3
+          lines (src/stopforumspam.py:104), lines that start with an HTML tag
+          (src/stopforumspam.py:107) and blank lines
+          (src/stopforumspam.py:110); every other stripped line is a domain.
+        schema: null
+        existing_model: null
+      data_types:
+        - type: domain-name
+          condition: null
+          built_at: ["src/stopforumspam.py:118"]
+
+data_types:
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: indicator
+    declared: true
+    produced: false
+    endpoints: []
+data_types_notes: |
+  indicator is declared by the manifest but never built by the connector: it
+  only sets the custom property x_opencti_create_indicator on each
+  DomainName (src/stopforumspam.py:126, driven by
+  STOPFORUMSPAM_CREATE_INDICATORS) so that the OpenCTI platform creates the
+  indicators. The author identity "Stopforumspam" is created through the
+  platform API (src/stopforumspam.py:43) and is left out. Every observable
+  carries a fixed external reference to the default file URL, even when
+  STOPFORUMSPAM_URL points elsewhere (src/stopforumspam.py:113-117), plus
+  the label "spam" and x_opencti_score 60.
+
+state:
+  stored: '{"last_run": <unix timestamp int>}, e.g. {"last_run": 1764720000}'
+  references: ["src/stopforumspam.py:61-63", "src/stopforumspam.py:152"]
+
+stix_data_provider:
+  cursor:
+    type: "set[str] (domains already imported) or a content hash of the file"
+    rationale: |
+      The file has no dates or ids other than the domain itself, and the
+      server has no "since" filter. A datetime cursor can only throttle
+      downloads; to emit only new domains the cursor must remember the
+      domains seen (about 46,000 strings) or at least a hash of the last file
+      to skip unchanged downloads.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: the domain name (one line of the file)
+    next_cursor: |
+      Download the file, parse it as today, return the domains not in the
+      cursor set; the next cursor is the set of domains of this download (or
+      its hash).
+  extract:
+    endpoints: []
+    description: |
+      No per-domain endpoint: extract returns the domain from the file
+      downloaded by poll_new_ids (cached in memory), the id itself being the
+      whole data.
+  native_data_model: |
+    StopForumSpamDomain(domain: str) - optionally with the source URL for the
+    external reference.
+  contract_gaps:
+    - Bulk file re-downloaded in full every run; no per-id endpoint, extract must read from a cache filled by poll_new_ids.
+    - No change detection on the server side (no ETag/Last-Modified used); new domains are found only by diffing on the client side.
+    - Domains removed from the list are not reported (no deletion signal).
+
+documentation:
+  urls:
+    - url: https://www.stopforumspam.com/downloads/toxic_domains_whole_filtered_50000.txt
+      found_in: "src/stopforumspam.py:115"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No API documentation link in the connector. The vendor pages
+    https://www.stopforumspam.com/downloads and
+    https://www.stopforumspam.com/legal (not cited in the connector) answered
+    HTTP 403 to WebFetch.
+
+open_questions:
+  - What are the terms of use of the StopForumSpam downloads (commercial use, redistribution, attribution, download frequency limits)?
+  - Bug - src/config.yml.sample:15 puts the settings under "phishunt:" instead of "stopforumspam:", so a config.yml copied from the sample leaves STOPFORUMSPAM_URL and STOPFORUMSPAM_INTERVAL unset.
+  - Bug - state last_run is stored even when the download or parsing failed (exception swallowed at src/stopforumspam.py:145-146, then set_state at :152), so a failed run waits a full interval.
+  - Bug - the run condition uses (interval - 1) days (src/stopforumspam.py:76) while the log announces interval days (src/stopforumspam.py:156); is this intentional?
+  - Are the first 3 lines of the file always a header (src/stopforumspam.py:104), or can real domains be skipped?
+  - Does the server send ETag / Last-Modified on this file, allowing a conditional download?

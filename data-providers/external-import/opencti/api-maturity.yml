@@ -1,0 +1,106 @@
+schema_version: 1
+connector:
+  name: opencti
+  path: external-import/opencti
+  data_source: OpenCTI Datasets (GitHub repository OpenCTI-Platform/datasets, raw files)
+datasource_hint: data-providers/external-import/opencti/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: datasets
+    main_artefact: bundle
+    stream_signal: |
+      Single pipeline: up to three dataset URLs (sectors, geography, companies;
+      src/connector/settings.py:114-125) are collected in one list
+      (src/connector/connector.py:26-39) and processed in the same loop
+      (src/connector/connector.py:100-109) with one shared cursor last_run
+      (src/connector/connector.py:80-82, src/connector/connector.py:112). The
+      URL settings only enable or disable files of the same kind, so they are
+      treated as one stream.
+    enabled_by: "CONFIG_SECTORS_FILE_URL, CONFIG_GEOGRAPHY_FILE_URL, CONFIG_COMPANIES_FILE_URL"
+    extract_endpoints:
+      - method: GET
+        url: "{CONFIG_SECTORS_FILE_URL}"
+        role: file_download
+        ref: "src/connector/connector.py:58"
+      - method: GET
+        url: "{CONFIG_GEOGRAPHY_FILE_URL}"
+        role: file_download
+        ref: "src/connector/connector.py:58"
+      - method: GET
+        url: "{CONFIG_COMPANIES_FILE_URL}"
+        role: file_download
+        ref: "src/connector/connector.py:58"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "The files live on the master branch of a git repository (default URLs .../datasets/master/data/*.json, src/connector/settings.py:116-124) and are rewritten in place by commits (https://github.com/OpenCTI-Platform/datasets)"
+      - "The connector re-sends every bundle each interval with update=True to refresh existing objects on purpose, src/connector/connector.py:137-141"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Each enabled URL is a fixed flat file holding a whole STIX bundle,
+        downloaded in full with no parameter (src/connector/connector.py:56-61)
+        every CONFIG_INTERVAL days, compared with state.last_run
+        (src/connector/connector.py:92). Each file is the whole dataset of its
+        kind, configured as a URL, not an element fetched by an id; nothing
+        lists what changed after a date: level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: medium
+      rationale: |
+        The source is a public GitHub repository of static STIX bundles, with
+        no API of its own and no releases or tags
+        (https://github.com/OpenCTI-Platform/datasets). The generic GitHub REST
+        API can list commits touching a file since a date
+        (https://docs.github.com/en/rest/commits/commits#list-commits, path and
+        since parameters), which only tells whether a whole dataset file
+        changed: the unit stays the full dataset, with no listing or lookup of
+        individual objects. It is a change-detection aid for a flat file, not
+        a higher level.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: none
+      max_lookback: none
+
+documentation:
+  - url: https://github.com/OpenCTI-Platform/datasets
+    found_in: "README.md:208"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://docs.github.com/en/rest/commits/commits#list-commits
+    found_in: "not in the connector; GitHub REST API reference for the hosting platform"
+    reachable: not_checked
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - "change_detection: does raw.githubusercontent.com send a stable ETag for the dataset files so that a conditional GET (If-None-Match) could skip unchanged bundles? The connector sends no conditional header and keeps no ETag (src/connector/connector.py:56-61, src/connector/connector.py:112); not checked, the files are data endpoints."
+  - "Should the GitHub commits API (path + since) be used to detect that a dataset file changed since the last run, instead of re-downloading the three bundles every interval?"
+  - "Should sectors, geography and companies be graded as three separate streams (separate enabling settings) rather than one stream with a shared last_run cursor?"

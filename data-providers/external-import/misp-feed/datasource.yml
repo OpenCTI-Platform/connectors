@@ -1,0 +1,497 @@
+schema_version: 4
+connector:
+  name: misp-feed
+  path: external-import/misp-feed
+  data_source: MISP feed of the user's choice (HTTP feed with manifest.json, e.g. CIRCL OSINT, Botvrij, ThreatFox; or MISP event files in an S3 bucket)
+  provider_class: MispFeedStixDataProvider
+  summary: >-
+    Reads a MISP feed (manifest.json index plus one JSON file per event) over HTTP, or MISP event
+    files dropped in an S3 bucket, and converts each MISP event into a STIX report with its
+    indicators, observables, threats, sightings and notes.
+
+manifest:
+  title: MISP Feed
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: unknown
+      as_stated: "Import data from a MISP source (feed or MISP files stored in S3). (no data type named)"
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file, lookup_by_id, queue]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/connector/connector.py:1895-1897"
+  refresh: |
+    URL mode: manifest.json is re-downloaded in full every run (CONNECTOR_DURATION_PERIOD, default
+    PT5M, src/connector/settings.py:31-34, connector.py:1873-1875). No ETag / Last-Modified is
+    used; change detection is client side, on the per-event `timestamp` field of the manifest
+    compared with the stored last_event_timestamp (connector.py:1886-1889). Only the event files
+    whose timestamp is newer are then downloaded. Payload size depends on the feed (the manifest
+    of large public feeds lists thousands of events); unknown.
+  rationale: |
+    URL mode: the whole index manifest.json ({event_uuid: {info, date, timestamp, ...}}) is
+    downloaded each run with no server-side filter (connector.py:1873-1884): flat_file. Each new
+    or updated event is then fetched by its uuid at {url}/{uuid}.json (connector.py:1895-1897):
+    lookup_by_id. S3 mode: every object of the bucket (optionally under a prefix) is listed,
+    downloaded, processed and then deleted from the bucket (connector.py:1806-1830): queue, the
+    bucket keeps the read position.
+
+client:
+  library: requests (URL mode), boto3 (S3 mode)
+  library_version: unknown (requests transitive via pycti==7.261127.0; boto3 unpinned in src/requirements.txt)
+  wrapper: null
+  retries: none
+  timeouts: none (requests.get without timeout, connector.py:103-107)
+  rate_limiting: none
+  proxy: none (requests / boto3 environment variables only)
+  ssl_verification: "configurable for URL mode, MISP_FEED_SSL_VERIFY, settings.py:57 / connector.py:105"
+  references:
+    - "src/connector/connector.py:103"
+    - "src/connector/connector.py:83"
+    - "src/connector/connector.py:1808-1818"
+    - "src/connector/connector.py:1828"
+
+authentication:
+  mechanism: other
+  details: |
+    URL mode: none by default; optional static `Authorization` header value taken as is from
+    MISP_FEED_HTTP_AUTHORIZATION_HEADER (e.g. Basic or Bearer), connector.py:99-101.
+    S3 mode: boto3 default credential chain (connector.py:83). The AWS_* settings exist
+    (settings.py:151-167) but are never passed to boto3 explicitly: they only work because boto3
+    itself reads the AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_ENDPOINT_URL environment
+    variables; values set in config.yml are ignored.
+  secret_settings:
+    - MISP_FEED_HTTP_AUTHORIZATION_HEADER
+    - AWS_ACCESS_KEY_ID
+    - AWS_SECRET_ACCESS_KEY
+  references:
+    - "src/connector/connector.py:99-101"
+    - "src/connector/connector.py:83"
+    - "src/connector/settings.py:61-67"
+    - "src/connector/settings.py:151-167"
+
+licensing:
+  model: self_hosted
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: unknown (depends on the feed configured; not stated in the connector)
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Consumes MISP feeds from HTTP/HTTPS URLs or AWS S3 buckets; many public MISP feeds are available (CIRCL, Botvrij, etc.)."
+      reference: "README.md:30, README.md:210"
+    - source: settings
+      statement: The feed URL or bucket is chosen by the user; an Authorization header is optional.
+      reference: "src/connector/settings.py:46-75"
+    - source: other
+      statement: Sample configurations point at public feeds (CIRCL OSINT, Botvrij OSINT, ThreatFox MISP export).
+      reference: "src/config.circl.yml.sample:13, src/config.botvrij.yml.sample:13, src/config.threatfox.yml.sample:13"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The connector is a generic MISP-feed reader: the source is any MISP feed or S3 bucket the user
+    points it at (their own MISP export, a bucket they own, or a public feed), like a "TAXII server
+    of the user's choice". The connector needs no license from a data vendor; the manifest says
+    Free and the sample feeds (CIRCL, Botvrij, ThreatFox) are public and free. The data terms
+    depend on the feed chosen and are not stated.
+
+settings:
+  - name: MISP_FEED_SOURCE_TYPE
+    default: url
+    purpose: url (HTTP feed) or s3 (bucket of MISP event files)
+    reference: "src/connector/settings.py:46"
+  - name: MISP_FEED_URL
+    default: null (required when source_type is url; trailing / stripped)
+    purpose: Base URL of the feed (manifest.json and <uuid>.json under it)
+    reference: "src/connector/settings.py:50"
+  - name: MISP_FEED_SSL_VERIFY
+    default: "true"
+    purpose: TLS certificate verification for URL mode
+    reference: "src/connector/settings.py:57"
+  - name: MISP_FEED_HTTP_AUTHORIZATION_HEADER
+    default: null
+    purpose: Optional Authorization header value (secret)
+    reference: "src/connector/settings.py:61"
+  - name: MISP_FEED_BUCKET_NAME
+    default: null (required when source_type is s3)
+    purpose: S3 bucket holding MISP event files
+    reference: "src/connector/settings.py:68"
+  - name: MISP_FEED_BUCKET_PREFIX
+    default: null
+    purpose: Key prefix filter for the S3 listing
+    reference: "src/connector/settings.py:72"
+  - name: MISP_FEED_IMPORT_FROM_DATE
+    default: null
+    purpose: Lower bound of the manifest event timestamp on the first run (URL mode); when unset, "now" is used
+    reference: "src/connector/settings.py:76"
+  - name: AWS_ENDPOINT_URL
+    default: null
+    purpose: S3-compatible endpoint (MinIO); only effective through boto3's own environment lookup
+    reference: "src/connector/settings.py:156"
+  - name: AWS_ACCESS_KEY_ID
+    default: null
+    purpose: S3 access key (secret); only effective through boto3's own environment lookup
+    reference: "src/connector/settings.py:160"
+  - name: AWS_SECRET_ACCESS_KEY
+    default: null
+    purpose: S3 secret key (secret); only effective through boto3's own environment lookup
+    reference: "src/connector/settings.py:164"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT5M
+    purpose: Interval between runs (MISP_FEED_INTERVAL in minutes is a deprecated alias)
+    reference: "src/connector/settings.py:31, src/connector/settings.py:181-199"
+  - name: MISP_FEED_CREATE_REPORTS / REPORT_TYPE / CREATE_INDICATORS / CREATE_OBSERVABLES / CREATE_OBJECT_OBSERVABLES / CREATE_TAGS_AS_LABELS / GUESS_THREATS_FROM_TAGS / MARKINGS_FROM_TAGS / AUTHOR_FROM_TAGS / IMPORT_TO_IDS_NO_SCORE / IMPORT_UNSUPPORTED_OBSERVABLES_AS_TEXT / IMPORT_UNSUPPORTED_OBSERVABLES_AS_TEXT_TRANSPARENT / IMPORT_WITH_ATTACHMENTS
+    default: "true / misp-event / false / false / false / true / false / false / false / null / false / true / false"
+    purpose: Transform options only (no effect on the calls)
+    reference: "src/connector/settings.py:80-135"
+
+endpoints:
+  count: 5
+  list:
+    - id: 1
+      method: GET
+      url: "{MISP_FEED_URL}/manifest.json"
+      parameters: []
+      pagination: none
+      purpose: Download the feed index (every event uuid with its timestamp)
+      access_pattern: flat_file
+      called_from: ["src/connector/connector.py:1873-1875"]
+      response:
+        format: json
+        description: |
+          Object keyed by event uuid; each value carries at least `timestamp` (epoch seconds as a
+          string), `info` and `date`, which are read (connector.py:1882-1892). Items are sorted by
+          timestamp and those newer than the state are fetched with endpoint 2.
+        schema: |
+          {"<event uuid>": {"info": "str", "date": "YYYY-MM-DD", "timestamp": "1700000000",
+                            "Orgc": {...}, "Tag": [...], "analysis": "0", "threat_level_id": "4"}}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{MISP_FEED_URL}/{event_uuid}.json"
+      parameters: []
+      pagination: none
+      purpose: Download one MISP event by its uuid
+      access_pattern: lookup_by_id
+      called_from: ["src/connector/connector.py:1895-1897"]
+      response:
+        format: json
+        description: |
+          MISP event `{"Event": {...}}` (a one-element list is also accepted, connector.py:1441-1445).
+          Fields read: Event.info, date, timestamp, threat_level_id, Orgc.name, Tag[].name,
+          Galaxy[] (namespace, name, GalaxyCluster[] value/description/meta.synonyms/
+          meta.external_id/meta.ISO), Attribute[] (type, category, value, uuid, comment, to_ids,
+          timestamp, Tag, Galaxy, Sighting[].Organisation.name/date_sighting, data for PDF
+          attachments), Object[] (name, description, meta-category, Attribute[],
+          ObjectReference[] source_uuid/referenced_uuid/relationship_type/comment),
+          EventReport[] (name, content, timestamp).
+        schema: |
+          {"Event": {"uuid": "str", "info": "str", "date": "YYYY-MM-DD", "timestamp": "str",
+                     "threat_level_id": "1-4", "Orgc": {"name": "str"}, "Tag": [{"name": "str"}],
+                     "Galaxy": [...], "Attribute": [...], "Object": [...], "EventReport": [...]}}
+        existing_model: null
+      data_types: &misp_event_types
+        - type: report
+          condition: MISP_FEED_CREATE_REPORTS
+          built_at: ["src/connector/connector.py:1755"]
+        - type: note
+          condition: MISP_FEED_CREATE_REPORTS and Event.EventReport
+          built_at: ["src/connector/connector.py:1782"]
+        - type: identity
+          condition: "always (event author from Orgc or creator tag, connector.py:1461,1467); sector galaxies / tags (class, connector.py:331,580); sighting organisations (connector.py:1120); full-name attributes (individual, connector.py:1094)"
+          built_at: ["src/connector/connector.py:1467", "src/connector/connector.py:331", "src/connector/connector.py:580", "src/connector/connector.py:1120", "src/connector/connector.py:1094"]
+        - type: intrusion-set
+          condition: threat-actor galaxies / tags, or GUESS_THREATS_FROM_TAGS
+          built_at: ["src/connector/connector.py:222", "src/connector/connector.py:395", "src/connector/connector.py:474"]
+        - type: malware
+          condition: malware galaxies / tags, or GUESS_THREATS_FROM_TAGS
+          built_at: ["src/connector/connector.py:278", "src/connector/connector.py:406", "src/connector/connector.py:534"]
+        - type: tool
+          condition: tool galaxies / tags, or GUESS_THREATS_FROM_TAGS
+          built_at: ["src/connector/connector.py:245", "src/connector/connector.py:418", "src/connector/connector.py:503"]
+        - type: attack-pattern
+          condition: attack-pattern galaxies / tags, or GUESS_THREATS_FROM_TAGS
+          built_at: ["src/connector/connector.py:310", "src/connector/connector.py:429", "src/connector/connector.py:565"]
+        - type: location
+          condition: misp Country galaxy
+          built_at: ["src/connector/connector.py:348"]
+        - type: marking-definition
+          condition: "MISP_FEED_MARKINGS_FROM_TAGS (custom marking:type=name tags) or tlp:amber+strict tag"
+          built_at: ["src/connector/connector.py:149", "src/connector/connector.py:169"]
+        - type: indicator
+          condition: MISP_FEED_CREATE_INDICATORS (stix, yara or sigma patterns)
+          built_at: ["src/connector/connector.py:920"]
+        - type: file
+          condition: MISP_FEED_CREATE_OBSERVABLES (md5, sha1, sha256, filename, pdb, filename|hash)
+          built_at: ["src/connector/connector.py:1031", "src/connector/connector.py:1041"]
+        - type: ipv4-addr
+          condition: MISP_FEED_CREATE_OBSERVABLES (ip-src, ip-dst, ...|port, domain|ip)
+          built_at: ["src/connector/connector.py:977"]
+        - type: ipv6-addr
+          condition: MISP_FEED_CREATE_OBSERVABLES
+          built_at: ["src/connector/connector.py:983"]
+        - type: domain-name
+          condition: MISP_FEED_CREATE_OBSERVABLES (domain, domain|ip)
+          built_at: ["src/connector/connector.py:971"]
+        - type: hostname
+          condition: MISP_FEED_CREATE_OBSERVABLES (pycti CustomObservableHostname)
+          built_at: ["src/connector/connector.py:965"]
+        - type: url
+          condition: MISP_FEED_CREATE_OBSERVABLES
+          built_at: ["src/connector/connector.py:989"]
+        - type: email-addr
+          condition: MISP_FEED_CREATE_OBSERVABLES (email, email-src, email-dst, whois-registrant-email)
+          built_at: ["src/connector/connector.py:995"]
+        - type: email-message
+          condition: MISP_FEED_CREATE_OBSERVABLES (email-subject)
+          built_at: ["src/connector/connector.py:1001"]
+        - type: windows-registry-key
+          condition: MISP_FEED_CREATE_OBSERVABLES (regkey)
+          built_at: ["src/connector/connector.py:1054"]
+        - type: user-account
+          condition: MISP_FEED_CREATE_OBSERVABLES (github-username)
+          built_at: ["src/connector/connector.py:1015"]
+        - type: phone-number
+          condition: MISP_FEED_CREATE_OBSERVABLES (pycti CustomObservablePhoneNumber)
+          built_at: ["src/connector/connector.py:1082"]
+        - type: text
+          condition: "MISP_FEED_CREATE_OBSERVABLES (text, ...|port, unsupported types with IMPORT_UNSUPPORTED_OBSERVABLES_AS_TEXT), or MISP_FEED_CREATE_OBJECT_OBSERVABLES for MISP objects (pycti CustomObservableText)"
+          built_at: ["src/connector/connector.py:1088", "src/connector/connector.py:1545", "src/connector/connector.py:1564"]
+        - type: sighting
+          condition: attribute Sighting from another organisation, and an indicator built
+          built_at: ["src/connector/connector.py:1139"]
+        - type: relationship
+          condition: "based-on, indicates, related-to, uses between the objects above; related-to from ObjectReference"
+          built_at: ["src/connector/connector.py:1168", "src/connector/connector.py:1211", "src/connector/connector.py:1294", "src/connector/connector.py:1703"]
+    - id: 3
+      method: ListObjects
+      url: "s3://{MISP_FEED_BUCKET_NAME}/{MISP_FEED_BUCKET_PREFIX}*"
+      parameters: [Prefix]
+      pagination: other
+      purpose: List the MISP event files present in the bucket (boto3 collection, paginated by boto3)
+      access_pattern: queue
+      called_from: ["src/connector/connector.py:1807-1812"]
+      response:
+        format: other
+        description: |
+          boto3 ObjectSummary iterator; only `key` is read (connector.py:1817).
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 4
+      method: GetObject
+      url: "s3://{MISP_FEED_BUCKET_NAME}/{key}"
+      parameters: []
+      pagination: none
+      purpose: Download one MISP event file to the working directory (Bucket.download_file)
+      access_pattern: lookup_by_id
+      called_from: ["src/connector/connector.py:1818"]
+      response:
+        format: json
+        description: |
+          Same MISP event JSON as endpoint 2, written to a local file named after the key's last
+          segment, then json.load-ed (connector.py:1817-1819).
+        schema: null
+        existing_model: null
+      data_types: *misp_event_types
+    - id: 5
+      method: DeleteObject
+      url: "s3://{MISP_FEED_BUCKET_NAME}/{key}"
+      parameters: []
+      pagination: none
+      purpose: Remove the file from the bucket once its bundle was sent (acknowledges it)
+      access_pattern: queue
+      called_from: ["src/connector/connector.py:1828"]
+      response:
+        format: other
+        description: |
+          No content read.
+        schema: null
+        existing_model: null
+      data_types: []
+
+data_types:
+  - type: report
+    declared: false
+    produced: true
+    endpoints: [2, 4]
+  - type: note
+    declared: false
+    produced: true
+    endpoints: [2, 4]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [2, 4]
+  - type: intrusion-set
+    declared: false
+    produced: true
+    endpoints: [2, 4]
+  - type: malware
+    declared: false
+    produced: true
+    endpoints: [2, 4]
+  - type: tool
+    declared: false
+    produced: true
+    endpoints: [2, 4]
+  - type: attack-pattern
+    declared: false
+    produced: true
+    endpoints: [2, 4]
+  - type: location
+    declared: false
+    produced: true
+    endpoints: [2, 4]
+  - type: marking-definition
+    declared: false
+    produced: true
+    endpoints: [2, 4]
+  - type: indicator
+    declared: false
+    produced: true
+    endpoints: [2, 4]
+  - type: file
+    declared: false
+    produced: true
+    endpoints: [2, 4]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [2, 4]
+  - type: ipv6-addr
+    declared: false
+    produced: true
+    endpoints: [2, 4]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [2, 4]
+  - type: hostname
+    declared: false
+    produced: true
+    endpoints: [2, 4]
+  - type: url
+    declared: false
+    produced: true
+    endpoints: [2, 4]
+  - type: email-addr
+    declared: false
+    produced: true
+    endpoints: [2, 4]
+  - type: email-message
+    declared: false
+    produced: true
+    endpoints: [2, 4]
+  - type: windows-registry-key
+    declared: false
+    produced: true
+    endpoints: [2, 4]
+  - type: user-account
+    declared: false
+    produced: true
+    endpoints: [2, 4]
+  - type: phone-number
+    declared: false
+    produced: true
+    endpoints: [2, 4]
+  - type: text
+    declared: false
+    produced: true
+    endpoints: [2, 4]
+  - type: sighting
+    declared: false
+    produced: true
+    endpoints: [2, 4]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2, 4]
+data_types_notes: |
+  The manifest names no data type ("Import data from a MISP source"); the README maps events to
+  reports and attributes to IP, domain, file and URL observables (README.md:181-190). Every type is
+  therefore "produced but not declared". The event author identity is built per event from the
+  MISP data (Orgc or creator tag), not a fixed connector identity, so it is kept. TLP markings
+  come from event / attribute tags (TLP:WHITE by default, connector.py:180-181).
+  Dead code: OPENCTISTIX2 handles autonomous-system, mac-addr, mutex, directory,
+  windows-registry-value-type and x509-certificate (connector.py:952-1080), but _resolve_type
+  (connector.py:658-717) never maps any MISP attribute type to them, so they are never built;
+  user-agent and windows-scheduled-task are resolved but have no constructor / pattern and are
+  dropped. A report with no object_refs gets a hard-coded intrusion-set id
+  (connector.py:1743-1746) that is not in the bundle.
+
+state:
+  stored: |
+    URL mode: {"last_run": ISO datetime, "last_event": ISO datetime, "last_event_timestamp": int
+    epoch seconds}, written after each event sent (connector.py:1919-1929).
+    Example: {"last_run": "2026-01-01T00:00:00+00:00", "last_event": "2025-12-31T10:00:00+00:00",
+    "last_event_timestamp": 1767175200}.
+    S3 mode: {"last_file": "<file name>"} after each file (connector.py:1830); never read back,
+    the deletion of the object is what records progress.
+  references:
+    - "src/connector/connector.py:1805"
+    - "src/connector/connector.py:1842-1869"
+    - "src/connector/connector.py:1919-1929"
+    - "src/connector/connector.py:1830"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      URL mode: the manifest gives each event a modification timestamp and the current state is
+      the largest one processed; a datetime (or int epoch) cursor maps onto it directly. S3 mode
+      needs no cursor (the bucket is a queue) or the list of keys already processed if deletion
+      is moved out of the provider.
+  poll_new_ids:
+    endpoints: [1, 3]
+    id_field: "event uuid (manifest key) in URL mode; object key in S3 mode"
+    next_cursor: |
+      URL mode: maximum manifest `timestamp` among the events returned (events strictly newer than
+      the cursor, sorted ascending). S3 mode: unchanged / None.
+  extract:
+    endpoints: [2, 4]
+    description: |
+      URL mode: GET {MISP_FEED_URL}/{uuid}.json. S3 mode: GetObject of the key (in memory rather
+      than to the working directory). Returns the MISP event JSON.
+  native_data_model: |
+    MispEvent {Event: {uuid, info, date, timestamp, threat_level_id, Orgc{name}, Tag[{name}],
+    Galaxy[...], Attribute[MispAttribute], Object[MispObject], EventReport[...]}}; a feed manifest
+    entry ManifestItem {uuid (key), info, date, timestamp}. No model exists in the code.
+  contract_gaps:
+    - The manifest index is re-downloaded in full every run (no conditional request).
+    - "S3 mode is a queue: the object is deleted after sending (connector.py:1828); acknowledgement has no place in poll_new_ids / extract and would need a post-send hook."
+    - The transform calls OpenCTI (GUESS_THREATS_FROM_TAGS looks threats up with helper.api.stix_domain_object.list, connector.py:372-389), so it is not pure.
+    - Two source types in one connector (HTTP feed and S3 bucket) with different id spaces and progress semantics; probably two providers.
+    - "PDF attachments are embedded in the report as x_opencti_files from attribute data (connector.py:785-814, 1773)."
+
+documentation:
+  urls:
+    - url: https://www.misp-project.org/feeds/
+      found_in: "README.md:212"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    The README links the MISP feeds list page; the MISP feed format itself (manifest.json,
+    <uuid>.json, hashes.csv) is not linked. The feed URLs in the sample configurations are
+    endpoints and were not fetched.
+
+open_questions:
+  - "Bug: _process_attribute returns from inside the `for resolved_attribute` loop (connector.py:1156, 1400), so for composite types (filename|md5, ip-dst|port, domain|ip...) only the first part is processed; the hash or IP part is never turned into an indicator / observable."
+  - "Bug: without MISP_FEED_IMPORT_FROM_DATE and without state, the lower bound is `now` (connector.py:1868) and the state is only written when an event is processed, so each run resets to its own `now`: the connector never imports anything unless an event timestamp is in the future."
+  - "Bug: last_event_timestamp is advanced before the event file is downloaded (connector.py:1888-1889); a failed download (`continue`, connector.py:1898-1902) is skipped for good as soon as a later event succeeds and the state is written."
+  - "Bug: in S3 mode _send_bundle swallows send errors (connector.py:119-123), then the object is deleted (connector.py:1828): a file whose bundle failed to send is lost."
+  - "Bug (dead code today): X509-Certificate observables are built with stix2.File(issuer=...) / stix2.File(serial_number=...) and path[1] on a one-element path (connector.py:1065-1080)."
+  - "The AWS_* settings are never passed to boto3 (connector.py:83): is relying on boto3's environment lookup intended? Values from config.yml are ignored."
+  - "No timeout on HTTP requests (connector.py:103-107)."
+  - "Which data terms apply depends on the feed: should the provider expose them per feed (e.g. CIRCL OSINT feed terms)?"

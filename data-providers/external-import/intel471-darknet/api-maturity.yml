@@ -1,0 +1,107 @@
+schema_version: 1
+connector:
+  name: intel471-darknet
+  path: external-import/intel471-darknet
+  data_source: Intel 471 Titan REST API (watcher alerts)
+datasource_hint: data-providers/external-import/intel471-darknet/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: alert
+    main_artefact: incident
+    stream_signal: "single pipeline: GET /alerts listing, each alert becomes an Incident, src/main.py:1798-1860"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{INTEL471_API_URL}/alerts?count=100&sort=earliest&from={epoch ms}&offset={uid}"
+        role: listing
+        ref: "src/main.py:1807"
+    enrich_endpoints:
+      - method: GET
+        url: "{INTEL471_API_URL}/reports/{uid}"
+        purpose: full report of a report alert
+        ref: "src/main.py:1698"
+      - method: GET
+        url: "{INTEL471_API_URL}/actors/{uid}"
+        purpose: full actor linked to an entity alert
+        ref: "src/main.py:1575"
+      - method: GET
+        url: "{INTEL471_API_URL}/watcherGroups and /watcherGroups/{uid}/watchers"
+        purpose: reference table naming the watchers
+        ref: "src/main.py:145"
+      - method: GET
+        url: "{links.images[].imageOriginal}"
+        purpose: images of posts and messages
+        ref: "src/main.py:434"
+    record_mutability: unknown
+    mutability_evidence:
+      - "Alerts carry foundTime (src/main.py:1855); nothing in code or docs says whether an alert is rewritten after being found."
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "src/main.py:1807"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        Alerts are listed with `from` (epoch ms), assumed to be foundTime
+        (src/main.py:1855), i.e. a creation-like date; mutability is unknown so
+        the filter is graded as not complete. No alert is fetched by its id
+        (the /reports/{uid} and /actors/{uid} lookups are enrichment of referenced
+        elements, not of the main artefact). Level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "src/main.py:1807"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No Titan API documentation is linked by the connector and the docs could
+        not be read (the API host answered 401). Available is set equal to used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "count=100 per page; connector shifts `from` every 1100 alerts, src/main.py:1854"
+      max_lookback: unknown
+
+documentation:
+  - url: https://intel471.com/
+    found_in: "README.md:7"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Does `from` on /alerts filter on foundTime or on an update date, and can an alert change after it is found?
+  - Is there a Titan endpoint returning one alert by uid or listing alert ids only (GET /alerts/{uid})?
+  - "Is `offset` an integer in Titan /alerts? The connector passes the last alert uid (src/main.py:1852)."

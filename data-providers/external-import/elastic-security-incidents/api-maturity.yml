@@ -1,0 +1,189 @@
+schema_version: 1
+connector:
+  name: elastic-security-incidents
+  path: external-import/elastic-security-incidents
+  data_source: Elastic Security (Elasticsearch alerts index and Kibana Cases API of the user's own deployment)
+datasource_hint: data-providers/external-import/elastic-security-incidents/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: alerts
+    main_artefact: incident
+    stream_signal: "ELASTIC_SECURITY_IMPORT_ALERTS enables the alerts search, separate listing endpoint (.alerts-security.alerts-*/_search), src/connector/connector.py:335-338"
+    enabled_by: ELASTIC_SECURITY_IMPORT_ALERTS
+    extract_endpoints:
+      - method: POST
+        url: "{ELASTIC_SECURITY_URL}/.alerts-security.alerts-*/_search"
+        role: listing
+        ref: "src/connector/client_api.py:137-145"
+      - method: GET
+        url: "{ELASTIC_SECURITY_URL}/{alert_index}/_doc/{alert_id}"
+        role: lookup_by_id
+        ref: "src/connector/client_api.py:487"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "Alerts carry kibana.alert.last_detected, kibana.alert.workflow_status (status changes), read at src/connector/converter_to_stix.py:101-233; the connector filters on last_detected (src/connector/client_api.py:85)"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/connector/client_api.py:487"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/connector/client_api.py:85-88"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        The search filters server-side on a range of kibana.alert.last_detected
+        (gte last_run, lte now) and returns full _source records
+        (src/connector/client_api.py:78-96, 149-150): level 2. The _doc lookup
+        is only called for alerts attached to cases, not to resolve search
+        hits, and the search does not return ids only, so not level 3.
+        Qualifier: size 10000 with no search_after, and the state advances
+        even when a call fails.
+    available:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/connector/client_api.py:487 (Elasticsearch GET /{index}/_doc/{id})"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/connector/client_api.py:85-88"
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "Elasticsearch _search with a range query and _source: false returns only _id/_index (standard Search API, not fetched)"
+      filter_complete: true
+      confidence: low
+      rationale: |
+        Elasticsearch _search can restrict hits to ids (_source false) with the
+        same range filter, and GET _doc fetches one document by id. Elasticsearch
+        documentation was not fetched (page budget used on the Kibana Cases
+        API), so confidence is low.
+    gap: |
+      Run the same last_detected range search with _source: false to list
+      only _id/_index, then fetch each alert with GET /{index}/_doc/{id}
+      (already called for case alerts) or _mget. Add search_after paging.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: true
+      change_detection: null
+      result_cap: "10000 hits per search, no pagination used (src/connector/client_api.py:79)"
+      max_lookback: none
+
+  - name: cases
+    main_artefact: case-incident
+    stream_signal: "ELASTIC_SECURITY_IMPORT_CASES enables the cases import, separate Kibana listing endpoint /api/cases/_find, src/connector/connector.py:349-352"
+    enabled_by: ELASTIC_SECURITY_IMPORT_CASES
+    extract_endpoints:
+      - method: GET
+        url: "{ELASTIC_SECURITY_KIBANA_URL}/api/cases/_find"
+        role: listing
+        ref: "src/connector/client_api.py:220-226"
+      - method: GET
+        url: "{ELASTIC_SECURITY_KIBANA_URL}/api/cases/{case_id}"
+        role: lookup_by_id
+        ref: "src/connector/client_api.py:358-362"
+    enrich_endpoints:
+      - method: GET
+        url: "{ELASTIC_SECURITY_KIBANA_URL}/api/cases/{case_id}/comments"
+        purpose: comments of the case
+        ref: "src/connector/client_api.py:429-431"
+      - method: GET
+        url: "{ELASTIC_SECURITY_KIBANA_URL}/api/cases/{case_id}/alerts"
+        purpose: references of alerts attached to the case
+        ref: "src/connector/client_api.py:466-468"
+    record_mutability: mutable
+    mutability_evidence:
+      - "Cases carry updatedAt and a status, read at src/connector/client_api.py:268-319; the connector selects cases updated in the window"
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/connector/client_api.py:358-362"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        Every run pages through all cases with /api/cases/_find (perPage 100,
+        sort createdAt asc, only a status filter sent to the server,
+        src/connector/client_api.py:200-241) and applies the createdAt/updatedAt
+        window on the client (268-319). The source offers no server-side
+        date filter in this call, so it is a full re-listing, not a date
+        listing. Each selected case is fetched by id (line 317, 358): level 1.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://www.elastic.co/docs/api/doc/kibana/operation/operation-findcasesdefaultspace (and GET case by id, used at src/connector/client_api.py:358)"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: "https://www.elastic.co/docs/api/doc/kibana/operation/operation-findcasesdefaultspace"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: medium
+      rationale: |
+        The find cases docs list from/to (creation date only), status, search,
+        tags, owner and other filters, sortField including updatedAt, perPage
+        max 100, and no filter on updatedAt and no ids-only option. A created
+        filter on mutable cases is not complete. Sorting by updatedAt desc
+        would let the client stop paging early, but that is a client-side
+        workaround, not a filter.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: "perPage max 100, offset paging over a moving result set (https://www.elastic.co/docs/api/doc/kibana/operation/operation-findcasesdefaultspace)"
+      max_lookback: none
+
+documentation:
+  - url: https://docs.opencti.io/latest/deployment/connectors/
+    found_in: "README.md:61"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://www.elastic.co/docs/api/doc/kibana/operation/operation-findcasesdefaultspace
+    found_in: "not in the connector; vendor public developer page"
+    reachable: true
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 1
+  max_used_level: 2
+  streams_with_gap: [alerts]
+
+open_questions:
+  - "Elasticsearch Search API documentation was not fetched: confirm that _source false with a range query returns only ids on .alerts-security.alerts-* (alerts available level 3)."
+  - "Does the Kibana cases API offer any server-side filter or search on updatedAt (for example via the search/KQL parameters)?"
+  - "last_run advances even when a call failed and alerts beyond 10000 hits per window are dropped (src/connector/connector.py:387, src/connector/client_api.py:79): are updates lost in practice?"

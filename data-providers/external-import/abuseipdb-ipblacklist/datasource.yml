@@ -1,0 +1,357 @@
+schema_version: 4
+connector:
+  name: abuseipdb-ipblacklist
+  path: external-import/abuseipdb-ipblacklist
+  data_source: AbuseIPDB (abuseipdb.com) - Blacklist API v2
+  provider_class: AbuseipdbIpblacklistStixDataProvider
+  summary: >-
+    Downloads the AbuseIPDB blacklist (most reported malicious IP addresses,
+    filtered by minimum confidence score, IP version and countries) in one JSON
+    call and imports each entry as an ipv4-addr or ipv6-addr observable carrying
+    the AbuseIPDB score, with optional indicator creation delegated to OpenCTI.
+
+manifest:
+  title: AbuseIPDB IP BlackList
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Infrastructure & Attack Surface Visibility]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: ipv4-addr
+      as_stated: IPv4/IPv6 observables
+    - type: ipv6-addr
+      as_stated: IPv4/IPv6 observables
+    - type: indicator
+      as_stated: optional STIX Indicator creation / optional STIX indicators
+    - type: relationship
+      as_stated: Relationship creation between indicators and other STIX objects is also supported
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    The whole blacklist is re-downloaded on every run, every
+    CONNECTOR_DURATION_PERIOD (default 12 hours, src/external_import_connector/settings.py:28;
+    scheduler at src/external_import_connector/connector.py:178). No conditional
+    request is made (no ETag / If-Modified-Since, src/external_import_connector/client_api.py:39).
+    According to the vendor documentation (https://docs.abuseipdb.com/), the JSON
+    response carries `meta.generatedAt` (the connector does not read it) and the
+    plaintext variant an `X-Generated-At` header: this can tell whether the list
+    changed since the last run without hashing. Size: up to ABUSEIPDB_LIMIT
+    entries (default 500000, settings.py:49), capped by the plan (10,000 free,
+    100,000 Basic, 500,000 Premium per the vendor pricing page). The blacklist
+    endpoint itself has a daily quota (5 requests/day on the free plan), so the
+    poll frequency must stay low.
+  rationale: |
+    A single GET to the blacklist endpoint (src/external_import_connector/client_api.py:39,
+    called from client_api.py:65 and connector.py:77) returns the complete current
+    list in one payload, without pagination and without any server-side
+    "since" filter: the parameters are only content filters (confidenceMinimum,
+    limit, ipVersion, onlyCountries, exceptCountries, connector.py:62-76). The
+    list is a rolling snapshot of the most reported IPs, so it is a flat_file.
+    AbuseIPDB also offers a per-IP CHECK endpoint (/api/v2/check, vendor
+    documentation) but the connector neither defines nor calls it.
+
+client:
+  library: requests
+  library_version: "2.33.0 (src/requirements.txt:1)"
+  wrapper: "src/external_import_connector/client_api.py:11"
+  retries: "none; any requests.RequestException is logged and None returned (client_api.py:50-55), so the run sends nothing"
+  timeouts: "none; session.get has no timeout argument (client_api.py:39)"
+  rate_limiting: "none; HTTP 429 from the daily quota is only logged through raise_for_status (client_api.py:45, 50-55)"
+  proxy: "none explicit; requests honours the HTTP(S)_PROXY environment variables by default"
+  ssl_verification: "default requests verification (verify=True), not configurable (client_api.py:39)"
+  references:
+    - "src/external_import_connector/client_api.py:25"
+    - "src/external_import_connector/client_api.py:39"
+    - "src/external_import_connector/client_api.py:65"
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    The API key is sent in the `key` HTTP header set on the requests session
+    (client_api.py:23-26). The session also sets a non-standard
+    "Content: application/json" header (client_api.py:19-21), not an Accept header.
+  secret_settings: [ABUSEIPDB_API_KEY]
+  references:
+    - "src/external_import_connector/client_api.py:23"
+    - "src/external_import_connector/settings.py:43"
+
+licensing:
+  model: freemium
+  requires_account: true
+  requires_api_key: true
+  free_tier: |
+    Free "Individual" plan: blacklist endpoint limited to 5 requests/day and
+    10,000 IPs, preset parameters only. confidenceMinimum, onlyCountries and
+    exceptCountries are subscriber-only; on a free key they are silently ignored
+    (simple blacklist at confidence 100) and `limit` above the plan cap is
+    truncated without error (vendor documentation). The connector works with a
+    free key with the default 12 h period, but ABUSEIPDB_SCORE and the country
+    filters have no effect. Free plans may not be used for commercial purposes
+    (terms of use, section 7).
+  paid_offer: |
+    Basic ($25/month: 100 blacklist requests/day, up to 100,000 IPs, customizable
+    blacklist), Premium ($99/month: 500 requests/day, up to 500,000 IPs),
+    Enterprise (custom, direct data access). Prices from the vendor pricing page.
+  data_terms: |
+    AbuseIPDB Terms of Use: Free plans not for commercial use (sec. 7); no
+    reproduction, copy, sale or resale of any portion of the website "including
+    the API and associated data" without express permission (sec. 9); no
+    republishing or trading of the content (sec. 3). No attribution requirement
+    stated. Redistribution of imported data outside the organization is
+    therefore constrained.
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; subscription_link "https://www.abuseipdb.com"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "AbuseIPDB API key (subscription required for higher limits)"
+      reference: "README.md:39"
+    - source: readme
+      statement: "Rate limits based on subscription tier; free tier has limited requests; paid tiers allow up to 500,000 IPs"
+      reference: "README.md:184"
+    - source: settings
+      statement: "ABUSEIPDB_API_KEY is mandatory (no default); ABUSEIPDB_LIMIT defaults to 500000, the Premium cap"
+      reference: "src/external_import_connector/settings.py:43"
+    - source: vendor_page
+      statement: "Individual plan $0 (blacklist 5 req/day, 10,000 IPs), Basic $25/mo (100 req/day, 100,000 IPs), Premium $99/mo (500 req/day, 500,000 IPs), Enterprise custom"
+      reference: "https://www.abuseipdb.com/pricing"
+    - source: vendor_page
+      statement: "confidenceMinimum, onlyCountries, exceptCountries are subscriber-only; lapsed or free keys fall back to the simple blacklist without error"
+      reference: "https://docs.abuseipdb.com/"
+    - source: vendor_page
+      statement: "Free plans may not be used for commercial purposes; no reproduction/resale of the API and associated data without permission"
+      reference: "https://www.abuseipdb.com/legal"
+  pricing_url: https://www.abuseipdb.com/pricing
+  terms_url: https://www.abuseipdb.com/legal
+  rationale: |
+    The manifest says "Free", which matches the existence of a $0 plan, but the
+    README (README.md:39, 184-186) and the vendor pricing page show a tiered
+    offer where paid plans unlock more requests, more IPs and the filters the
+    connector exposes (score, countries). That is freemium. The manifest label is
+    kept as evidence; the discrepancy (and the non-commercial clause of the free
+    plan) is raised in open_questions.
+
+settings:
+  - name: ABUSEIPDB_API_URL
+    default: https://api.abuseipdb.com/api/v2/blacklist
+    purpose: Blacklist endpoint URL
+    reference: "src/external_import_connector/settings.py:39"
+  - name: ABUSEIPDB_API_KEY
+    default: null
+    purpose: API key sent in the `key` header (required, secret)
+    reference: "src/external_import_connector/settings.py:43"
+  - name: ABUSEIPDB_SCORE
+    default: null
+    purpose: Minimum confidence score, sent as confidenceMinimum (required, no default; subscriber-only on the API side)
+    reference: "src/external_import_connector/settings.py:46"
+  - name: ABUSEIPDB_LIMIT
+    default: "500000"
+    purpose: Maximum number of IPs, sent as limit (truncated to the plan cap by the API)
+    reference: "src/external_import_connector/settings.py:49"
+  - name: ABUSEIPDB_IPVERSION
+    default: mixed
+    purpose: "IP version filter (4, 6 or mixed); sent as ipVersion only for 4 or 6 (connector.py:66-72)"
+    reference: "src/external_import_connector/settings.py:57"
+  - name: ABUSEIPDB_EXCEPT_COUNTRY
+    default: "[]"
+    purpose: Country codes to exclude, sent as exceptCountries when non-empty
+    reference: "src/external_import_connector/settings.py:60"
+  - name: ABUSEIPDB_ONLY_COUNTRY
+    default: "[]"
+    purpose: Country codes to include only, sent as onlyCountries when non-empty
+    reference: "src/external_import_connector/settings.py:64"
+  - name: ABUSEIPDB_CREATE_INDICATOR
+    default: "false"
+    purpose: Sets x_opencti_create_indicator on the observables (transform only, no API effect)
+    reference: "src/external_import_connector/settings.py:50"
+  - name: ABUSEIPDB_TLP_LEVEL
+    default: clear
+    purpose: TLP marking applied to observables (transform only)
+    reference: "src/external_import_connector/settings.py:53"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT12H
+    purpose: Interval between two downloads of the blacklist
+    reference: "src/external_import_connector/settings.py:28"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{ABUSEIPDB_API_URL}"
+      parameters:
+        - "confidenceMinimum = ABUSEIPDB_SCORE (always, connector.py:63)"
+        - "limit = ABUSEIPDB_LIMIT (always, connector.py:64)"
+        - "ipVersion = ABUSEIPDB_IPVERSION when 4 or 6 (connector.py:66-72)"
+        - "exceptCountries = ABUSEIPDB_EXCEPT_COUNTRY when non-empty (connector.py:73-74)"
+        - "onlyCountries = ABUSEIPDB_ONLY_COUNTRY when non-empty (connector.py:75-76)"
+      pagination: none
+      purpose: Download the whole current blacklist in one call
+      access_pattern: flat_file
+      called_from:
+        - "src/external_import_connector/connector.py:77"
+        - "src/external_import_connector/client_api.py:65"
+        - "src/external_import_connector/client_api.py:39"
+      response:
+        format: json
+        description: |
+          JSON object `{ "meta": {"generatedAt": ...}, "data": [ ... ] }`. The
+          connector reads only `data[]` and, per entry, `ipAddress`,
+          `countryCode`, `abuseConfidenceScore` and `lastReportedAt`, all cast
+          to str (client_api.py:67-80). `meta.generatedAt` is ignored. A missing
+          key in any entry raises, is caught (client_api.py:82-84) and the whole
+          run imports nothing.
+        schema: |
+          {
+            "meta": {"generatedAt": "2026-12-03T10:00:00+00:00"},
+            "data": [
+              {
+                "ipAddress": "203.0.113.5",
+                "countryCode": "US",
+                "abuseConfidenceScore": 100,
+                "lastReportedAt": "2026-12-03T09:55:12+00:00"
+              }
+            ]
+          }
+        existing_model: null
+      data_types:
+        - type: ipv4-addr
+          condition: entry ipAddress is a valid IPv4 address
+          built_at: ["src/external_import_connector/converter_to_stix.py:140"]
+        - type: ipv6-addr
+          condition: entry ipAddress is a valid IPv6 address
+          built_at: ["src/external_import_connector/converter_to_stix.py:135"]
+
+data_types:
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: ipv6-addr
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: indicator
+    declared: true
+    produced: false
+    endpoints: []
+  - type: relationship
+    declared: true
+    produced: false
+    endpoints: []
+data_types_notes: |
+  - indicator: declared as optional, but the connector never builds one. It
+    only sets the custom property x_opencti_create_indicator =
+    ABUSEIPDB_CREATE_INDICATOR on the observables
+    (src/external_import_connector/converter_to_stix.py:132); the OpenCTI
+    platform creates the indicator (and its based-on relationship) at ingestion.
+  - relationship: declared ("Relationship creation between indicators and other
+    STIX objects is also supported", __metadata__/connector_manifest.json:4) but
+    no relationship is built anywhere in the code; at most the platform-side
+    indicator creation adds a based-on relationship.
+  - Not from an endpoint: the AbuseIPDB author identity
+    (converter_to_stix.py:51) and the TLP marking (converter_to_stix.py:63),
+    left out as they are added by the generic connector. A fixed external
+    reference to https://www.abuseipdb.com/ is attached to every observable
+    (converter_to_stix.py:38, 126). countryCode and lastReportedAt only go into
+    x_opencti_description; abuseConfidenceScore becomes x_opencti_score
+    (converter_to_stix.py:127-131).
+
+state:
+  stored: |
+    {"last_run": "YYYY-MM-DD HH:MM:SS"} (local time string of the run start,
+    connector.py:142-150). It is only logged (connector.py:108-112) and never
+    used to filter the request or the results.
+  references:
+    - "src/external_import_connector/connector.py:107"
+    - "src/external_import_connector/connector.py:150"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The API has no "since" filter, but every entry carries lastReportedAt and
+      the payload carries meta.generatedAt. A datetime cursor (the max
+      lastReportedAt already emitted, or the generatedAt of the last processed
+      list) lets poll_new_ids skip an unchanged list and return only IPs
+      reported since the previous poll, instead of re-sending the full list
+      every run as today.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: ipAddress
+    next_cursor: |
+      Download the list once; if meta.generatedAt <= cursor, return no ids.
+      Otherwise return the ipAddress of entries whose lastReportedAt > cursor
+      (all entries when cursor is None), and the next cursor is
+      max(lastReportedAt) over the list (or meta.generatedAt).
+  extract:
+    endpoints: []
+    description: |
+      No per-IP call: the listing already holds the full record. extract(ip)
+      returns the entry kept in memory from the list downloaded by the same
+      poll_new_ids call. The vendor /api/v2/check endpoint returns one IP, but
+      it is not in the code and its daily quota (1,000 checks on the free plan)
+      cannot sustain 10,000 to 500,000 IPs.
+  native_data_model: |
+    AbuseipdbBlacklistEntry(BaseModel):
+      ip_address: str             # ipAddress (IPv4 or IPv6)
+      abuse_confidence_score: int # abuseConfidenceScore
+      last_reported_at: datetime  # lastReportedAt
+      country_code: str | None    # countryCode
+    plus the list-level generated_at: datetime (meta.generatedAt) for the cursor.
+  contract_gaps:
+    - "Bulk file: the whole blacklist (up to 500,000 entries) is downloaded on each poll; extract cannot fetch one IP on its own and must read from a per-poll in-memory cache."
+    - "Filtering by lastReportedAt misses score changes of IPs that got no new report (score decay), and the list never says which IPs dropped out; whether to re-emit unchanged IPs is a product choice."
+    - "Very tight daily quota on the blacklist endpoint (5 requests/day on the free plan): poll_new_ids must not be called more than a few times a day, and retries must respect Retry-After / X-RateLimit-Reset."
+
+documentation:
+  urls:
+    - url: https://www.abuseipdb.com/
+      found_in: "src/external_import_connector/converter_to_stix.py:40"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://www.abuseipdb.com
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://docs.abuseipdb.com/
+      found_in: "not in the connector; vendor API documentation site"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://www.abuseipdb.com/pricing
+      found_in: "not in the connector; vendor pricing page"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://www.abuseipdb.com/legal
+      found_in: "not in the connector; vendor terms of use"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://docs.opencti.io/latest/deployment/connectors/
+      found_in: "README.md:46"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    The connector contains no link to the API documentation; the blacklist
+    endpoint is documented at https://docs.abuseipdb.com/ (BLACKLIST section).
+    The api_url (https://api.abuseipdb.com/api/v2/blacklist) is an endpoint and
+    was not fetched.
+
+open_questions:
+  - "Manifest license_type is Free, while the README and the vendor show a freemium offer whose filters (confidenceMinimum, onlyCountries, exceptCountries) and limits above 10,000 IPs need a paid plan, and whose free plan forbids commercial use. Should the manifest say Freemium / Paid?"
+  - "ABUSEIPDB_EXCEPT_COUNTRY / ABUSEIPDB_ONLY_COUNTRY are lists (ListFromString, settings.py:60-66) passed to urllib.parse.urlencode without doseq (client_api.py:34): the query value becomes the Python repr \"['RU', 'CN']\" instead of RU,CN. Is the country filtering actually working?"
+  - "The vendor documentation says countryCode appears when country filtering is used; the connector reads d['countryCode'] unconditionally (client_api.py:70), and a KeyError would drop the whole import (client_api.py:82-84). Does the blacklist response always contain countryCode?"
+  - "How often is the blacklist regenerated server-side (meta.generatedAt cadence)? This sets the useful poll period and the cursor semantics."
+  - "Should the provider re-emit IPs already imported whose score changed without a new report, or only IPs with lastReportedAt newer than the cursor?"
+  - "Does the AbuseIPDB terms-of-use clause against reproduction/redistribution of API data constrain sharing the imported observables beyond the OpenCTI instance's organization?"

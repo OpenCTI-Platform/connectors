@@ -1,0 +1,157 @@
+schema_version: 1
+connector:
+  name: eset
+  path: external-import/eset
+  data_source: ESET Threat Intelligence (ETI) TAXII 1.1 service and ETI reports API
+datasource_hint: data-providers/external-import/eset/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: taxii-bundles
+    main_artefact: bundle
+    stream_signal: "ESET_COLLECTIONS lists TAXII collections polled each as a bundle source, src/eset.py:124-146"
+    enabled_by: ESET_COLLECTIONS
+    extract_endpoints:
+      - method: POST
+        url: "https://{ESET_API_URL}/taxiiservice/discovery then TAXII 1.1 poll of '<collection> (stix2)' with begin/end timestamps"
+        role: listing
+        ref: "src/eset.py:144"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "src/eset.py:144-146"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Collections are polled in one-hour windows with begin_date/end_date
+        (src/eset.py:130,141-146). The meaning of the TAXII timestamp (added
+        date of the content block) and the mutability of the bundles are not
+        documented, so the filter is treated as created on possibly mutable
+        records: not complete. TAXII 1.1 content blocks have no lookup by id.
+        Level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "src/eset.py:144-146"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No ESET TAXII documentation found or read; available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: unknown
+      batch_lookup: false
+      change_detection: null
+      result_cap: unknown
+      max_lookback: unknown
+
+  - name: report
+    main_artefact: report
+    stream_signal: "ESET_IMPORT_APT_REPORTS enables the ETI reports listing, src/eset.py:74-76"
+    enabled_by: ESET_IMPORT_APT_REPORTS
+    extract_endpoints:
+      - method: POST
+        url: "https://eti.eset.com/reports/all/api/ (datetimefrom)"
+        role: listing
+        ref: "src/eset.py:74-76"
+      - method: POST
+        url: "https://eti.eset.com/reports/{id}/detail/api"
+        role: lookup_by_id
+        ref: "src/eti_api.py:346-349"
+    enrich_endpoints:
+      - method: POST
+        url: "https://eti.eset.com/reports/{id}/pdf/api/"
+        purpose: PDF attached to the STIX report
+        ref: "src/eset.py:62-64"
+      - method: POST
+        url: "https://eti.eset.com/reports/{id}/xml/api/"
+        purpose: XML downloaded and discarded
+        ref: "src/eset.py:62-64"
+      - method: POST
+        url: "https://eti.eset.com/reports/{id}/adds/api/"
+        purpose: additional files archive downloaded and discarded
+        ref: "src/eset.py:62-64"
+    record_mutability: unknown
+    mutability_evidence:
+      - "Report fields read: id, status, filename, date (src/eset.py:78-100); nothing tells whether a report is revised after publication."
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "src/eset.py:74-76"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Reports are listed with datetimefrom (src/eset.py:74-76) but which date
+        it filters on is unknown, so it is treated as created on unknown
+        mutability: not complete. The by-id detail call (src/eti_api.py:346) is
+        never called; PDF/XML/adds downloads are attachments of a listed report
+        (enrich). Level 0.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/eti_api.py:346-349"
+        incremental_full:
+          present: true
+          filter_on: unknown
+          ref: "src/eti_api.py:257-265"
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No ETI API documentation found. The code defines a detail-by-id route,
+        giving level 1. The datetimefrom filter is of unknown meaning so it
+        does not count.
+    gap: |
+      Call the detail route by id (already defined in the client). A higher
+      level needs confirmation that datetimefrom filters on the update date
+      and an ids-only listing.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection: null
+      result_cap: unknown
+      max_lookback: unknown
+
+documentation:
+  - url: https://www.eset.com/int/business/services/threat-intelligence/
+    found_in: "README.md:149"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: [report]
+
+open_questions:
+  - "Where is the ETI TAXII and reports API documentation? What does the TAXII timestamp and the reports datetimefrom filter on (added or updated date)?"
+  - "Are TAXII bundles and APT reports ever revised after publication?"
+  - "Does the reports listing paginate or cap results?"

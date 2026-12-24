@@ -1,0 +1,293 @@
+schema_version: 4
+connector:
+  name: anyrun-feed
+  path: external-import/anyrun-feed
+  data_source: ANY.RUN Threat Intelligence Feeds (TAXII 2.1 server at api.any.run)
+  provider_class: AnyrunFeedStixDataProvider
+  summary: >-
+    Reads the ANY.RUN TI Feeds "full" TAXII 2.1 collection (indicator objects for
+    IPv4 addresses, domains and URLs) through the anyrun-sdk, and rebuilds each one
+    as a STIX 2.1 indicator authored by ANY.RUN.
+
+manifest:
+  title: ANY.RUN Threat Intelligence Feeds
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Infrastructure & Attack Surface Visibility]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: "a constant stream of malicious indicators (IPs, domains, and URLs)"
+    - type: ipv4-addr
+      as_stated: "high-quality network IOCs (IPs, domains, URLs)"
+    - type: domain-name
+      as_stated: "high-quality network IOCs (IPs, domains, URLs)"
+    - type: url
+      as_stated: "high-quality network IOCs (IPs, domains, URLs)"
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: defined_not_used
+  lookup_by_id_reference: "anyrun-sdk FeedsConnector.get_taxii_stix(match_id=...) (match[id] query parameter); not passed by src/connector/connector.py:158-166"
+  refresh: null
+  rationale: |
+    The data comes from the TAXII 2.1 objects endpoint of the "full" collection,
+    called through FeedsIterator.taxii_stix (src/connector/connector.py:158-166)
+    with match_type=indicator, match_version=all, modified_after (now minus
+    ANYRUN_FEED_FETCH_DEPTH days, src/connector/connector.py:211-218), limit 5000,
+    and the TAXII "next" token for paging (anyrun-sdk TaxiiStixFeedsIterator).
+    A server-side date filter with cursor-token paging returning full STIX
+    records: incremental_listing. The SDK exposes a match[id] filter (TAXII lookup
+    of one object), but the connector never uses it.
+
+client:
+  library: "anyrun-sdk (FeedsConnector / FeedsIterator), using requests underneath (enable_requests=True)"
+  library_version: "anyrun-sdk==1.16.0 (src/requirements.txt:3), requests==2.33.0 (src/requirements.txt:2)"
+  wrapper: null
+  retries: "none in the connector or in the SDK; a failure ends the run and closes the work in error (src/connector/connector.py:134-140)"
+  timeouts: "none effective: with enable_requests=True the SDK passes request_timeout=None to requests.request (SDK default 300 s applies only to its aiohttp session); not configurable from the connector (src/connector/connector.py:52-56)"
+  rate_limiting: none
+  proxy: "not configured by the connector; the SDK supports proxy arguments but they are not passed (src/connector/connector.py:52-56); requests honours HTTP(S)_PROXY"
+  ssl_verification: "SDK default (verify_ssl=None, i.e. requests default verification), not configurable"
+  references:
+    - "src/connector/connector.py:52-56"
+    - "src/connector/connector.py:75"
+    - "src/connector/connector.py:158-166"
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    The API key is passed to FeedsConnector (src/connector/connector.py:52-53);
+    the SDK sends it as "Authorization: API-KEY <key>" (it adds the "API-KEY "
+    prefix when the key has none; prefixed keys and Basic auth are deprecated, README.md:73),
+    plus x-anyrun-connector "OpenCTI:7.260422.0" (src/connector/connector.py:17) and x-anyrun-sdk headers.
+  secret_settings: [ANYRUN_API_KEY]
+  references:
+    - "src/connector/connector.py:52-56"
+    - "src/connector/settings.py:42-44"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "ANY.RUN TI Feeds subscription / plans with API access (a trial gives access, README.md:69)"
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"; subscription_link null'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: '"ensure you have an active ANY.RUN TI Feeds subscription" (link to intelligence.any.run/plans)'
+      reference: "README.md:57"
+    - source: readme
+      statement: '"Available on ANY.RUN plans with API access, including trial"'
+      reference: "README.md:69"
+    - source: settings
+      statement: "ANYRUN_API_KEY is mandatory (no default)"
+      reference: "src/connector/settings.py:42-44"
+    - source: vendor_page
+      statement: 'TI Feeds landing page points to paid plans ("choose the plan", "TI pricing", "Contact sales") and a trial/demo link; no free tier mentioned; STIX/TAXII support stated'
+      reference: "https://any.run/threat-intelligence-feeds/"
+    - source: vendor_page
+      statement: "Plans page returned only its title, nothing conclusive"
+      reference: "https://intelligence.any.run/plans/"
+  pricing_url: https://intelligence.any.run/plans/
+  terms_url: null
+  rationale: |
+    Manifest (Commercial), README (active subscription required, plans with API
+    access) and vendor page (plans, pricing, contact sales) agree. A trial exists,
+    but it is a time-limited evaluation of the paid product, not a free tier, so
+    the model is subscription. No data terms are stated.
+
+settings:
+  - name: ANYRUN_API_KEY
+    default: null
+    purpose: ANY.RUN API key (secret), sent in the Authorization header
+    reference: "src/connector/settings.py:42-44"
+  - name: ANYRUN_FEED_FETCH_DEPTH
+    default: "90"
+    purpose: Look-back in days used as modified_after on every run (now minus depth)
+    reference: "src/connector/settings.py:52-55"
+  - name: ANYRUN_FEED_FETCH_INTERVAL
+    default: null
+    purpose: Deprecated interval in minutes, migrated to CONNECTOR_DURATION_PERIOD
+    reference: "src/connector/settings.py:45-51"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT2H
+    purpose: Period between two runs
+    reference: "src/connector/settings.py:31-34"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: GET
+      url: "https://api.any.run/v1/feeds/taxii2/api1/collections/3dce855a-c044-5d49-9334-533c24678c5a/objects/ (SDK defaults)"
+      parameters:
+        - "match[type]=indicator"
+        - "match[version]=all"
+        - "match[spec_version]=2.1"
+        - "match[revoked]=false"
+        - "limit=10000"
+      pagination: none
+      purpose: "Authorization check (FeedsConnector.check_authorization) before each run; the SDK implements it as a full objects request with default parameters"
+      access_pattern: auxiliary
+      called_from: ["src/connector/connector.py:75"]
+      response:
+        format: taxii_envelope
+        description: |
+          TAXII envelope; the connector discards it. The SDK records the
+          X-TAXII-Date-Modified-Last response header as its in-memory delta
+          timestamp, which then feeds modified_after of endpoint 2 in delta mode.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "https://api.any.run/v1/feeds/taxii2/api1/collections/3dce855a-c044-5d49-9334-533c24678c5a/objects/"
+      parameters:
+        - "match[type]=indicator"
+        - "match[version]=all"
+        - "match[spec_version]=2.1"
+        - "match[revoked]=false"
+        - "modified_after: now - ANYRUN_FEED_FETCH_DEPTH days (%Y-%m-%d %H:%M:%S), replaced by the SDK delta timestamp when get_delta is true"
+        - "limit=5000"
+        - "next: TAXII page token"
+      pagination: cursor_token
+      purpose: List the indicators of the full collection modified after a date
+      access_pattern: incremental_listing
+      called_from: ["src/connector/connector.py:158-166"]
+      response:
+        format: taxii_envelope
+        description: |
+          TAXII 2.1 envelope {"more", "next", "objects": [...]}; the SDK iterator
+          follows "next" and yields "objects" in chunks of 5000. Per object the
+          connector reads pattern (parsed with string splits into type and value,
+          src/connector/connector.py:228-230), valid_from, labels, confidence (used
+          as x_opencti_score) and external_references (source_name, url; first 15
+          kept) (src/connector/connector.py:168-190). The source indicator id,
+          created/modified dates and other fields are dropped.
+        schema: |
+          {"more": true, "next": "<token>", "objects": [
+            {"type": "indicator", "id": "indicator--...", "pattern": "[url:value = 'http://...']",
+             "valid_from": "...", "labels": [...], "confidence": 90,
+             "external_references": [{"source_name": "...", "url": "https://app.any.run/tasks/..."}]}]}
+        existing_model: null
+      data_types:
+        - type: indicator
+          condition: null
+          built_at: ["src/connector/connector.py:172-190"]
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: ipv4-addr
+    declared: true
+    produced: false
+    endpoints: []
+  - type: domain-name
+    declared: true
+    produced: false
+    endpoints: []
+  - type: url
+    declared: true
+    produced: false
+    endpoints: []
+data_types_notes: |
+  The connector only builds indicators, with a regenerated id
+  (Indicator.generate_id(pattern)) and x_opencti_main_observable_type set to
+  Domain-Name, Url or IPv4-Addr (src/connector/connector.py:37-41, 186-188). It
+  never builds ipv4-addr, domain-name or url observables and does not set
+  x_opencti_create_observables: the "IPs, domains, URLs" of the manifest are only
+  the indicator patterns. The README (README.md:172, 201) says the STIX objects are
+  imported "directly", but the code rebuilds them. The ANY.RUN author identity
+  (src/connector/connector.py:25-35) is left out, as added by the generic connector.
+  No marking is set on the indicators.
+
+state:
+  stored: |
+    {"last_run": "<%Y-%m-%d %H:%M:%S, naive local time>"}, e.g. {"last_run": "2026-12-03 10:00:00"}.
+    Only its presence is used, as the is_delta flag (src/connector/connector.py:49-50); the date itself is never read.
+  references:
+    - "src/connector/connector.py:49-50"
+    - "src/connector/connector.py:124-126"
+
+stix_data_provider:
+  cursor:
+    type: "datetime (the X-TAXII-Date-Modified-Last of the last page read, or the newest indicator modified date)"
+    rationale: |
+      The TAXII endpoint filters on modified_after, so a datetime of the last
+      modified object seen gives a correct server-side delta. Today the connector
+      stores last_run but never uses it as a filter (see contract gaps).
+  poll_new_ids:
+    endpoints: [2]
+    id_field: "id of the TAXII indicator object (indicator--...); the rebuilt indicator id is derived from its pattern"
+    next_cursor: |
+      Page through objects with modified_after = cursor (or now minus
+      ANYRUN_FEED_FETCH_DEPTH on the first run) following "next"; the next cursor
+      is the max of the X-TAXII-Date-Modified-Last headers (or of the objects'
+      modified dates) seen.
+  extract:
+    endpoints: []
+    description: |
+      The listing already returns full indicator objects, so extract serves them
+      from what poll_new_ids read. A per-id fetch would be possible with the TAXII
+      match[id] filter (SDK get_taxii_stix(match_id=...)) but is not used today and
+      would cost one request per indicator.
+  native_data_model: |
+    AnyrunTaxiiIndicator(BaseModel): id: str, pattern: str, valid_from: datetime,
+    modified: datetime | None, labels: list[str] | None, confidence: int | None,
+    external_references: list[{source_name: str, url: str}] | None.
+  contract_gaps:
+    - "Volume: tens of thousands of indicators per window; one request per id would be too costly, so extract must read from the poll cache."
+    - "Delta logic is held in memory by the SDK (FeedsConnector._taxii_delta_timestamp, reset each run because a new FeedsConnector is created at src/connector/connector.py:52) and the stored last_run is never used as a filter."
+    - The authorization check downloads a full page of objects (up to 10000) just to validate the key.
+    - Pattern parsing by string splits (src/connector/connector.py:228-230) assumes the simple [type:value = '...'] form.
+
+documentation:
+  urls:
+    - url: https://any.run/threat-intelligence-feeds/
+      found_in: "README.md:40"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://intelligence.any.run/plans/
+      found_in: "README.md:57"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://any.run/enterprise/
+      found_in: "README.md:74"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://app.any.run/contact-us/
+      found_in: "README.md:226"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+    - url: https://any.run/api-documentation/
+      found_in: "linked from https://any.run/threat-intelligence-feeds/ (not in the connector)"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: true
+  notes: |
+    The URLs in the connector carry utm_* tracking parameters, removed here. The
+    endpoint URL and collection id come from the anyrun-sdk Config (checked in
+    a cached anyrun-sdk 1.14.12, while the connector pins 1.16.0). The TAXII API
+    itself was not fetched, per the rules.
+
+open_questions:
+  - "Possible bug: in delta mode (state has last_run), the SDK replaces modified_after with its in-memory delta timestamp, which is set by the authorization-check request (default parameters, first page) and by each page read; the stored last_run is never used. Does the run really fetch only what changed since the previous run, and does modified_after move while paging (anyrun-sdk 1.16.0 to check)?"
+  - "On a non-delta run the 90-day window is re-imported entirely; on every delta run, what window does the server actually return?"
+  - Does the authorization-check request (limit 10000, no filter) count against the license or quota? The SDK docstring says it does not.
+  - Should the rewrite keep the source indicator ids instead of regenerating them from the pattern?
+  - Should observables be created (x_opencti_create_observables) since the manifest advertises IPs, domains and URLs?
+  - "modified_after and last_run use naive local time (datetime.now(), src/connector/connector.py:125, 216) and the format %Y-%m-%d %H:%M:%S instead of TAXII RFC 3339; is it accepted as UTC by the server?"
+  - Terms of use and redistribution limits of the feed data are not stated.

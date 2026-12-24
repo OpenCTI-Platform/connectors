@@ -1,0 +1,547 @@
+schema_version: 4
+connector:
+  name: servicenow
+  path: external-import/servicenow
+  data_source: ServiceNow Security Incident Response (customer instance, Table API)
+  provider_class: ServicenowStixDataProvider
+  summary: >-
+    Imports Security Incident Response records (sn_si_incident) updated since the last run from the
+    user's ServiceNow instance, with their Security Incident Tasks (sn_si_task) and the observables
+    linked to each (sn_ti_m2m_task_observable), as OpenCTI Case Incidents, Tasks, observables and
+    MITRE-derived entities.
+
+manifest:
+  title: ServiceNow
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Detection & Response Enablement]
+  solution_categories: [Incident Response & Case Management]
+  declared_data_types:
+    - type: case-incident
+      as_stated: Security Incident Response (SIR) records ... as Case Incidents
+    - type: task
+      as_stated: Security Incident Tasks (SIT) ... as Tasks
+    - type: incident
+      as_stated: For each SIR, the connector creates an Incident with all pivotal information
+    - type: unknown
+      as_stated: linked observables (observable types not listed)
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: defined_not_used
+  lookup_by_id_reference: "src/connector/services/converter_to_stix.py:101"
+  refresh: null
+  rationale: |
+    The main data comes from a Table API listing of sn_si_incident filtered on the server by
+    sys_updated_on > last run (src/connector/services/client_api.py:237-240), returning full records
+    with the requested sysparm_fields (client_api.py:208-232). Tasks and observables are then listed
+    per incident sys_id (connector.py:219-230, 271-279): these are child listings of an element
+    already polled, recorded as auxiliary. The sys_choice calls (client_api.py:119-182) are reference
+    data used to translate exclusion labels into internal values (auxiliary).
+    No call fetches one record by id. The Table API record URL
+    /api/now/{version}/table/{table}/{sys_id} is only built as an external reference URL
+    (converter_to_stix.py:101), never requested; a per-id fetch is also possible through the
+    listing with sysparm_query=sys_id=<id>.
+
+client:
+  library: aiohttp
+  library_version: "aiohttp~=3.14.1 (src/requirements.txt:6), tenacity~=9.2.1, limiter==0.5.0"
+  wrapper: "src/connector/services/client_api.py:6"
+  retries: "tenacity, stop_after_attempt(SERVICENOW_API_RETRY), wait_exponential_jitter(initial=1, max=SERVICENOW_API_BACKOFF, exp_base=2, jitter=1), client_api.py:362-367; raise_for_status=True makes every HTTP error retried, client_api.py:371"
+  timeouts: "none set explicitly; aiohttp default ClientTimeout (300 s total), client_api.py:369"
+  rate_limiting: "leaky bucket Limiter(rate=SERVICENOW_API_LEAKY_BUCKET_RATE, capacity=SERVICENOW_API_LEAKY_BUCKET_CAPACITY), client_api.py:32-36, applied around every request client_api.py:377"
+  proxy: "environment proxy variables honoured through ClientSession(trust_env=True), client_api.py:372"
+  ssl_verification: "default (verified), not configurable"
+  references:
+    - "src/connector/services/client_api.py:350-378"
+    - "src/connector/services/client_api.py:54"
+
+authentication:
+  mechanism: api_key_header
+  details: |
+    Header "x-sn-apikey: <SERVICENOW_API_KEY>" set on every request (client_api.py:39-42).
+    Requires the "API Key and HMAC Authentication" plugin, a REST API key, an inbound API-key
+    authentication profile and a REST API access policy on the instance (README.md:316-410).
+  secret_settings: [SERVICENOW_API_KEY]
+  references:
+    - "src/connector/services/client_api.py:39-42"
+    - "src/connector/settings.py:67-69"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "ServiceNow platform with the Security Incident Response application (README.md:320); contact sales via the manifest subscription_link"
+  data_terms: "The data is the customer's own incident data held in their ServiceNow instance; no vendor data license stated."
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link "https://www.servicenow.com/contact-us.html"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Requires a ServiceNow instance with the Security Incident Response application and the API Key and HMAC Authentication plugin; Administrator role."
+      reference: "README.md:309-322"
+    - source: settings
+      statement: "SERVICENOW_INSTANCE_NAME and SERVICENOW_API_KEY are mandatory (the instance is <name>.service-now.com)."
+      reference: "src/connector/settings.py:64-69"
+    - source: code
+      statement: "Base URL is fixed to https://{instance}.service-now.com (vendor-hosted SaaS instance)."
+      reference: "src/connector/services/client_api.py:54"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    ServiceNow is a paid SaaS platform and Security Incident Response is a paid application; the
+    manifest says Commercial and points to a sales contact page. The data itself belongs to the
+    customer (their own incidents), which is close to self_hosted, but the instance is hosted by
+    the vendor on service-now.com and requires a paid ServiceNow licence, so subscription is
+    retained (consistent with other SaaS incident sources such as datadog). Medium confidence
+    because of this ambiguity.
+
+settings:
+  - name: SERVICENOW_INSTANCE_NAME
+    default: null
+    purpose: "Instance name, used to build https://{instance}.service-now.com/api/now/..."
+    reference: "src/connector/settings.py:64"
+  - name: SERVICENOW_API_KEY
+    default: null
+    purpose: API key sent in the x-sn-apikey header
+    reference: "src/connector/settings.py:67"
+  - name: SERVICENOW_API_VERSION
+    default: v2
+    purpose: Table API version in the URL path (v1 or v2)
+    reference: "src/connector/settings.py:70"
+  - name: SERVICENOW_API_LEAKY_BUCKET_RATE
+    default: "10"
+    purpose: Rate limiter refill rate (calls per second)
+    reference: "src/connector/settings.py:74"
+  - name: SERVICENOW_API_LEAKY_BUCKET_CAPACITY
+    default: "10"
+    purpose: Rate limiter burst capacity
+    reference: "src/connector/settings.py:79"
+  - name: SERVICENOW_API_RETRY
+    default: "5"
+    purpose: Max retry attempts per request
+    reference: "src/connector/settings.py:84"
+  - name: SERVICENOW_API_BACKOFF
+    default: PT30S
+    purpose: Max exponential backoff between retries
+    reference: "src/connector/settings.py:88"
+  - name: SERVICENOW_IMPORT_START_DATE
+    default: P30D
+    purpose: sys_updated_on lower bound on the first run
+    reference: "src/connector/settings.py:92"
+  - name: SERVICENOW_STATE_TO_EXCLUDE
+    default: null
+    purpose: Incident state labels to exclude (stateNOT IN filter after sys_choice lookup)
+    reference: "src/connector/settings.py:96"
+  - name: SERVICENOW_SEVERITY_TO_EXCLUDE
+    default: null
+    purpose: Incident severity labels to exclude (severityNOT IN filter)
+    reference: "src/connector/settings.py:100"
+  - name: SERVICENOW_PRIORITY_TO_EXCLUDE
+    default: null
+    purpose: Incident priority labels to exclude (priorityNOT IN filter)
+    reference: "src/connector/settings.py:104"
+  - name: SERVICENOW_COMMENT_TO_EXCLUDE
+    default: null
+    purpose: Comment types (private, public, auto) dropped from descriptions (transform only)
+    reference: "src/connector/settings.py:108"
+  - name: SERVICENOW_SYSPARM_DISPLAY_VALUE
+    default: "true"
+    purpose: Value of sysparm_display_value sent on every Table API call
+    reference: "src/connector/settings.py:125"
+  - name: SERVICENOW_TLP_LEVEL
+    default: red
+    purpose: TLP marking applied to imported objects (transform only)
+    reference: "src/connector/settings.py:112"
+  - name: SERVICENOW_OBSERVABLES_DEFAULT_SCORE
+    default: "50"
+    purpose: x_opencti_score of observables (transform only)
+    reference: "src/connector/settings.py:116"
+  - name: SERVICENOW_PROMOTE_OBSERVABLES_AS_INDICATORS
+    default: "true"
+    purpose: Sets x_opencti_create_indicator on observables (transform only)
+    reference: "src/connector/settings.py:121"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT24H
+    purpose: Interval between runs
+    reference: "src/connector/settings.py:47"
+
+endpoints:
+  count: 6
+  list:
+    - id: 1
+      method: GET
+      url: "https://{SERVICENOW_INSTANCE_NAME}.service-now.com/api/now/{SERVICENOW_API_VERSION}/table/sys_choice"
+      parameters:
+        - "sysparm_query=name=sn_si_incident^element=state"
+        - "sysparm_fields=label,value"
+      pagination: none
+      purpose: Map SERVICENOW_STATE_TO_EXCLUDE labels to internal state values (only when the setting is set)
+      access_pattern: auxiliary
+      called_from: ["src/connector/services/client_api.py:119-139", "src/connector/connector.py:331"]
+      response:
+        format: json
+        description: |
+          {"result": [{"label": ..., "value": ...}]}; labels matched by substring against the
+          configured list, values joined with commas (client_api.py:80-117).
+        schema: |
+          {"result": [{"label": "string", "value": "string"}]}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "https://{SERVICENOW_INSTANCE_NAME}.service-now.com/api/now/{SERVICENOW_API_VERSION}/table/sys_choice"
+      parameters:
+        - "sysparm_query=name=sn_si_incident^element=severity"
+        - "sysparm_fields=label,value"
+      pagination: none
+      purpose: Map SERVICENOW_SEVERITY_TO_EXCLUDE labels to internal severity values
+      access_pattern: auxiliary
+      called_from: ["src/connector/services/client_api.py:141-161", "src/connector/connector.py:332"]
+      response:
+        format: json
+        description: Same structure as endpoint 1.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 3
+      method: GET
+      url: "https://{SERVICENOW_INSTANCE_NAME}.service-now.com/api/now/{SERVICENOW_API_VERSION}/table/sys_choice"
+      parameters:
+        - "sysparm_query=name=task^element=priority"
+        - "sysparm_fields=label,value"
+      pagination: none
+      purpose: Map SERVICENOW_PRIORITY_TO_EXCLUDE labels to internal priority values
+      access_pattern: auxiliary
+      called_from: ["src/connector/services/client_api.py:163-182", "src/connector/connector.py:333"]
+      response:
+        format: json
+        description: Same structure as endpoint 1.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 4
+      method: GET
+      url: "https://{SERVICENOW_INSTANCE_NAME}.service-now.com/api/now/{SERVICENOW_API_VERSION}/table/sn_si_incident"
+      parameters:
+        - "sysparm_query=sys_updated_on>{last_run_start_datetime or SERVICENOW_IMPORT_START_DATE}^stateNOT IN{..}^severityNOT IN{..}^priorityNOT IN{..}"
+        - "sysparm_display_value={SERVICENOW_SYSPARM_DISPLAY_VALUE}"
+        - "sysparm_exclude_reference_link=true"
+        - "sysparm_fields=sys_id,number,description,short_description,state,severity,priority,category,subcategory,mitre_malware,mitre_tactic,mitre_technique,mitre_group,mitre_tool,sys_created_on,sys_updated_on,estimated_end,comments_and_work_notes,security_tags,sys_tags,contact_type,alert_sensor"
+      pagination: none
+      purpose: List security incidents updated since the last run (main data)
+      access_pattern: incremental_listing
+      called_from: ["src/connector/services/client_api.py:184-269", "src/connector/connector.py:351-364"]
+      response:
+        format: json
+        description: |
+          {"result": [ {incident fields listed in sysparm_fields} ]}. All requested fields are read
+          into SecurityIncidentResponse; comma-separated strings are split into lists
+          (intelligence.py:279-295). MITRE fields are "ID (name)" strings split on the first space
+          (connector.py:783-785).
+        schema: |
+          {"result": [{"sys_id": "str", "number": "SIR0010001", "short_description": "str",
+            "description": "str", "state": "str", "severity": "str", "priority": "str",
+            "category": "str", "subcategory": "str", "mitre_technique": "T1110 (Brute Force), ...",
+            "mitre_group": "G0102 (Wizard Spider)", "sys_created_on": "datetime",
+            "sys_updated_on": "datetime", "comments_and_work_notes": "str", ...}]}
+        existing_model: "src/connector/models/intelligence.py:253"
+      data_types:
+        - type: case-incident
+          condition: null
+          built_at: ["src/connector/connector.py:949", "src/connector/models/converter.py:389"]
+        - type: attack-pattern
+          condition: mitre_technique or mitre_tactic set on the incident
+          built_at: ["src/connector/connector.py:753-758", "src/connector/models/converter.py:184"]
+        - type: intrusion-set
+          condition: mitre_group set
+          built_at: ["src/connector/connector.py:761-763", "src/connector/models/converter.py:229"]
+        - type: malware
+          condition: mitre_malware set
+          built_at: ["src/connector/connector.py:764-766", "src/connector/models/converter.py:275"]
+        - type: tool
+          condition: mitre_tool set
+          built_at: ["src/connector/connector.py:767", "src/connector/models/converter.py:318"]
+    - id: 5
+      method: GET
+      url: "https://{SERVICENOW_INSTANCE_NAME}.service-now.com/api/now/{SERVICENOW_API_VERSION}/table/sn_si_task"
+      parameters:
+        - "sysparm_query=parent={incident sys_id}"
+        - "sysparm_display_value={SERVICENOW_SYSPARM_DISPLAY_VALUE}"
+        - "sysparm_exclude_reference_link=true"
+        - "sysparm_fields=sys_id,number,due_date,sys_tags,security_tags,short_description,description,comments_and_work_notes,sys_created_on,sys_updated_on"
+      pagination: none
+      purpose: List the tasks of one security incident
+      access_pattern: auxiliary
+      called_from: ["src/connector/services/client_api.py:309-348", "src/connector/connector.py:222-224"]
+      response:
+        format: json
+        description: '{"result": [ {task fields} ]}, validated into TaskResponse.'
+        schema: null
+        existing_model: "src/connector/models/intelligence.py:227"
+      data_types:
+        - type: task
+          condition: null
+          built_at: ["src/connector/connector.py:927", "src/connector/models/converter.py:448"]
+    - id: 6
+      method: GET
+      url: "https://{SERVICENOW_INSTANCE_NAME}.service-now.com/api/now/{SERVICENOW_API_VERSION}/table/sn_ti_m2m_task_observable"
+      parameters:
+        - "sysparm_query=task={incident or task sys_id}"
+        - "sysparm_display_value={SERVICENOW_SYSPARM_DISPLAY_VALUE}"
+        - "sysparm_exclude_reference_link=true"
+        - "sysparm_fields=observable.sys_id,observable.security_tags,observable.sys_tags,observable.value,observable.type,observable.finding,observable.sys_created_on,observable.sys_updated_on,observable.notes"
+      pagination: none
+      purpose: List the observables linked to one incident or one task (called once per incident and once per task)
+      access_pattern: auxiliary
+      called_from:
+        - "src/connector/services/client_api.py:271-307"
+        - "src/connector/connector.py:225-227"
+        - "src/connector/connector.py:274-276"
+      response:
+        format: json
+        description: |
+          {"result": [{"observable.value": ..., "observable.type": ..., ...}]}; the "observable."
+          prefix is stripped and the ServiceNow type name mapped through TYPE_MAPPING
+          (intelligence.py:136-165, 179-197); values are validated per type (intelligence.py:108-133).
+        schema: null
+        existing_model: "src/connector/models/intelligence.py:168"
+      data_types:
+        - type: domain-name
+          condition: 'observable type "Domain name" / "Top-level domain name"'
+          built_at: ["src/connector/models/converter.py:532"]
+        - type: ipv4-addr
+          condition: 'type "IP address (V4)" / "IPV4 Network"'
+          built_at: ["src/connector/models/converter.py:580"]
+        - type: ipv6-addr
+          condition: 'type "IP address (V6)" / "IPV6 Network"'
+          built_at: ["src/connector/models/converter.py:628"]
+        - type: url
+          condition: 'type "URL" / "URI"'
+          built_at: ["src/connector/models/converter.py:676"]
+        - type: email-addr
+          condition: 'type "Email address"'
+          built_at: ["src/connector/models/converter.py:724"]
+        - type: email-message
+          condition: 'type "Email body" / "Email Message ID" / "Email subject"'
+          built_at: ["src/connector/models/converter.py:778"]
+        - type: file
+          condition: 'type "MD5/SHA1/SHA256/SHA512 hash", "File", "File Name"'
+          built_at: ["src/connector/models/converter.py:830"]
+        - type: directory
+          condition: 'type "File path"'
+          built_at: ["src/connector/models/converter.py:879"]
+        - type: hostname
+          condition: 'type "Host name" (pycti CustomObservableHostname)'
+          built_at: ["src/connector/models/converter.py:927"]
+        - type: mutex
+          condition: 'type "MUTEX name"'
+          built_at: ["src/connector/models/converter.py:975"]
+        - type: autonomous-system
+          condition: 'type "Autonomous System Number"'
+          built_at: ["src/connector/models/converter.py:1024"]
+        - type: phone-number
+          condition: 'type "Phone number" (pycti CustomObservablePhoneNumber)'
+          built_at: ["src/connector/models/converter.py:1073"]
+        - type: windows-registry-key
+          condition: 'type "Registry key"'
+          built_at: ["src/connector/models/converter.py:1121"]
+        - type: user-account
+          condition: 'type "Username"'
+          built_at: ["src/connector/models/converter.py:1170"]
+        - type: identity
+          condition: 'type "Organization name" (stix2.Identity without identity_class; id generated with identity_class "unknown")'
+          built_at: ["src/connector/models/converter.py:1213"]
+        - type: vulnerability
+          condition: 'type "CVE number"'
+          built_at: ["src/connector/models/converter.py:1255"]
+
+data_types:
+  - type: case-incident
+    declared: true
+    produced: true
+    endpoints: [4]
+  - type: task
+    declared: true
+    produced: true
+    endpoints: [5]
+  - type: incident
+    declared: true
+    produced: false
+    endpoints: []
+  - type: attack-pattern
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: intrusion-set
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: malware
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: tool
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [6]
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: [6]
+  - type: ipv6-addr
+    declared: true
+    produced: true
+    endpoints: [6]
+  - type: url
+    declared: true
+    produced: true
+    endpoints: [6]
+  - type: email-addr
+    declared: true
+    produced: true
+    endpoints: [6]
+  - type: email-message
+    declared: true
+    produced: true
+    endpoints: [6]
+  - type: file
+    declared: true
+    produced: true
+    endpoints: [6]
+  - type: directory
+    declared: true
+    produced: true
+    endpoints: [6]
+  - type: hostname
+    declared: true
+    produced: true
+    endpoints: [6]
+  - type: mutex
+    declared: true
+    produced: true
+    endpoints: [6]
+  - type: autonomous-system
+    declared: true
+    produced: true
+    endpoints: [6]
+  - type: phone-number
+    declared: true
+    produced: true
+    endpoints: [6]
+  - type: windows-registry-key
+    declared: true
+    produced: true
+    endpoints: [6]
+  - type: user-account
+    declared: true
+    produced: true
+    endpoints: [6]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [6]
+  - type: vulnerability
+    declared: false
+    produced: true
+    endpoints: [6]
+  - type: relationship
+    declared: false
+    produced: false
+    endpoints: []
+data_types_notes: |
+  The manifest declares Case Incidents, Tasks and "linked observables" without listing observable
+  types; the observable types above are counted as declared under that generic wording.
+  - "Incident" in the description ("creates an Incident") is not built: only case-incident
+    (pycti.CustomObjectCaseIncident, converter.py:389) is produced; no stix2 Incident SDO.
+  - Built but not declared: attack-pattern, intrusion-set, malware, tool (from the incident MITRE
+    fields, connector.py:750-795), identity (from "Organization name" observables, without
+    identity_class, converter.py:1213) and vulnerability (from "CVE number" observables).
+  - indicator is never built by the connector; observables carry x_opencti_create_indicator
+    (converter.py:546 and equivalents) so the platform creates indicators when
+    SERVICENOW_PROMOTE_OBSERVABLES_AS_INDICATORS is true.
+  - "MAC address" observables are mapped and validated (intelligence.py:118,150) but have no
+    builder in connector.py:594-627, so they are silently dropped.
+  - make_relationship (converter_to_stix.py:258) is defined but never called; links are expressed
+    through object_refs of the case incident and tasks.
+  - Task-level observables are also added to the parent case incident object_refs (connector.py:916).
+  - The case incident is built twice (connector.py:845 and 949) with the same deterministic id; only
+    the second is sent.
+
+state:
+  stored: |
+    {"last_run_start_datetime": "2025-01-01T00:00:00+00:00" (ISO string, start time of the last
+    successful run, used as sys_updated_on lower bound),
+     "last_run_end_datetime_with_ingested_data": ISO string (informational only)}
+  references:
+    - "src/connector/connector.py:1037-1045"
+    - "src/connector/connector.py:1094-1104"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The source supports a server-side filter on sys_updated_on (client_api.py:237-240). A datetime
+      cursor on sys_updated_on matches the current state key last_run_start_datetime. It should be
+      the max sys_updated_on of the polled records (or the run start time, as today) and be
+      formatted the way ServiceNow encoded queries expect.
+  poll_new_ids:
+    endpoints: [1, 2, 3, 4]
+    id_field: sys_id
+    next_cursor: |
+      Max sys_updated_on among the returned incidents (today: the run start time,
+      connector.py:1034,1095). Endpoints 1-3 only translate exclusion labels into values and could be
+      cached once per run. The listing could request only sys_id,sys_updated_on and add
+      ORDERBYsys_updated_on with sysparm_limit/sysparm_offset paging.
+  extract:
+    endpoints: [4, 5, 6]
+    description: |
+      For one incident sys_id: fetch the incident (endpoint 4 with sysparm_query=sys_id=<id>, or the
+      Table API record route /table/sn_si_incident/<sys_id> which the code only uses as an external
+      reference URL), then its tasks (endpoint 5, parent=<sys_id>), the observables of the incident
+      (endpoint 6, task=<sys_id>) and the observables of each task (endpoint 6, task=<task sys_id>).
+      Alternatively keep the full record from the listing and only fetch children in extract.
+  native_data_model: |
+    SecurityIncidentResponse (intelligence.py:253) with nested get_tasks: list[TaskResponse]
+    (intelligence.py:227, each with get_observables) and get_observables: list[ObservableResponse]
+    (intelligence.py:168). These Pydantic models already exist.
+  contract_gaps:
+    - "No pagination: the listings send no sysparm_limit/sysparm_offset (client_api.py:251-267), so the Table API default row limit silently truncates large result sets."
+    - "Cursor is the run start time, not the max sys_updated_on of the records; with no ordering or paging, truncated records are skipped forever."
+    - "API failures are swallowed: a RetryError on the incident listing is turned into an empty result (connector.py:168-209, 366-370) and the state is still advanced (connector.py:1094-1104), losing incidents."
+    - "Incidents are re-emitted on every update (sys_updated_on filter), so the same id is polled several times; the provider must treat ids as upserts."
+    - "Children (tasks, observables) need 1 + 2N extra calls per incident; failures on them are logged and the incident is imported partially."
+    - "Exclusion filters need the sys_choice lookups (endpoints 1-3) before polling."
+
+documentation:
+  urls:
+    - url: https://www.servicenow.com/what-is-servicenow.html
+      found_in: "README.md:36"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://www.servicenow.com/contact-us.html
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No link to the ServiceNow Table API documentation in the connector; the code comments refer to
+    the instance's REST API Explorer (client_api.py:207, 273-274, 323). Compatibility stated for
+    the Xanadu and Yokohama releases, API v2 (README.md:286-290).
+
+open_questions:
+  - "Which date format does the sys_updated_on> encoded query accept? The state value is an ISO string with T and +00:00 (utils.py:55) and the first-run value is a datetime interpolated with str() (client_api.py:239); the query string is not URL-encoded, so '+' may be decoded as a space by the server."
+  - "What is the effective default row limit of the Table API on the target instances, and should the rewrite page with sysparm_limit/sysparm_offset?"
+  - "MITRE group/malware/tool strings ('G0102 (Wizard Spider)') are split so that the MITRE ID becomes the name and the real name the alias (connector.py:783-791); is this intended?"
+  - "security_incident_object.severity.lower() (connector.py:829) raises when severity is null; can the API return an empty severity?"
+  - "Should the licensing be treated as subscription (paid ServiceNow SaaS + SIR app) or self_hosted (the user's own incident data)?"
+  - "Should MAC address observables be supported (mapped but never built)?"

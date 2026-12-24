@@ -1,0 +1,116 @@
+schema_version: 1
+connector:
+  name: email-intel-imap
+  path: external-import/email-intel-imap
+  data_source: "User's own IMAP mailbox (any IMAP server, including Google Workspace via XOAUTH2)"
+datasource_hint: data-providers/external-import/email-intel-imap/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: report
+    main_artefact: report
+    stream_signal: "Single pipeline: one email becomes one report, src/email_intel_imap/connector.py:29-47; one cursor last_email_ingestion, connector.py:16-26"
+    enabled_by: null
+    extract_endpoints:
+      - method: "IMAP UID SEARCH SINCE <date>"
+        url: "imaps://{EMAIL_INTEL_IMAP_HOST}:{EMAIL_INTEL_IMAP_PORT}/{EMAIL_INTEL_IMAP_MAILBOX}"
+        role: listing
+        ref: "src/email_intel_imap/client.py:65"
+      - method: "IMAP UID FETCH (RFC822)"
+        url: "imaps://{EMAIL_INTEL_IMAP_HOST}:{EMAIL_INTEL_IMAP_PORT}/{EMAIL_INTEL_IMAP_MAILBOX}"
+        role: lookup_by_id
+        ref: "src/email_intel_imap/client.py:65"
+    enrich_endpoints: []
+    record_mutability: immutable
+    mutability_evidence:
+      - "An email in a mailbox does not change once delivered; the connector reads only subject, from, Date header, body and attachments (src/email_intel_imap/converter.py:41-106), no update or version field."
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/email_intel_imap/client.py:65"
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "src/email_intel_imap/client.py:65"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        The connector calls mailbox.fetch(criteria=AND(date_gte=since_date))
+        (client.py:65, :101), a server-side SEARCH SINCE on the received
+        (internal) date, returning full messages. Emails are immutable, so a
+        created-date filter is complete. The connector does not itself list
+        ids then fetch them: the UID SEARCH and UID FETCH both happen inside
+        imap_tools fetch(), so used is level 2. Qualifiers: SINCE has day
+        granularity, and a client-side filter on the Date header is applied
+        afterwards (connector.py:38-45), which can drop an email whose Date
+        header is older than the cursor but delivered later.
+    available:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "RFC 3501 UID FETCH, https://datatracker.ietf.org/doc/html/rfc3501#section-6.4.8"
+        incremental_full:
+          present: true
+          filter_on: created
+          ref: "RFC 3501 SEARCH SINCE, https://datatracker.ietf.org/doc/html/rfc3501#section-6.4.4"
+        incremental_ids:
+          present: true
+          filter_on: created
+          ref: "RFC 3501 UID SEARCH (returns UIDs only; also UID n+1:*), https://datatracker.ietf.org/doc/html/rfc3501#section-6.4.8"
+      filter_complete: true
+      confidence: medium
+      rationale: |
+        IMAP (RFC 3501, from knowledge, pages not fetched) offers UID SEARCH
+        returning ids only, with SINCE on the internal date or a UID range
+        (UIDs are monotonic within a UIDVALIDITY), and UID FETCH by id.
+        Messages are immutable, so the filter is complete.
+    gap: |
+      List the UIDs with UID SEARCH (SINCE or a UID range n+1:* with
+      UIDVALIDITY) then UID FETCH each message explicitly, e.g. imap_tools
+      mailbox.uids(criteria) then mailbox.fetch(AND(uid=...)), instead of
+      one fetch() that does both inside the library; this gives per-message
+      error handling and a UID cursor.
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: true
+      change_detection: null
+      result_cap: none
+      max_lookback: none
+
+documentation:
+  - url: https://pypi.org/project/imap-tools/#search-criteria
+    found_in: "src/email_intel_imap/client.py:51"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://developers.google.com/identity/protocols/oauth2
+    found_in: "docs/gmail.md:4"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://datatracker.ietf.org/doc/html/rfc3501
+    found_in: "not in the connector; standard IMAP protocol specification"
+    reachable: not_checked
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: [report]
+
+open_questions:
+  - "The source is a generic IMAP server: UID SEARCH and UIDVALIDITY behaviour is from RFC 3501 and was not checked against the docs pages here (available confidence medium)."
+  - "SINCE is day granular on the internal date while the code filters on the Date header (connector.py:40-45) and the cursor is the run start time (connector.py:50, :56): an email delivered late with an older Date header is dropped; is this acceptable?"
+  - "README.md:197 says emails are not marked as read, but fetch() is called without mark_seen=False (client.py:65, :101): confirm whether \\Seen flags are modified."

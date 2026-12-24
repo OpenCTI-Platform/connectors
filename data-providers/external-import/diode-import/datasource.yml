@@ -1,0 +1,351 @@
+schema_version: 4
+connector:
+  name: diode-import
+  path: external-import/diode-import
+  data_source: "OpenCTI connector exports (send_to_directory / send_to_s3) read from a shared directory or an S3-compatible bucket"
+  provider_class: DiodeImportStixDataProvider
+  summary: >-
+    Reads the JSON envelopes that other OpenCTI connectors wrote with
+    send_to_directory or send_to_s3 (a STIX bundle plus the source connector and
+    applicant), and re-sends each bundle to the target platform while
+    impersonating the source connector registration and the mapped user.
+
+manifest:
+  title: Diode Import
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Other]
+  solution_categories: ["Import, Export & Sharing"]
+  declared_data_types: []
+  # The description only says "Import bundles exported by the send_to_directory
+  # or send_to_s3 modes": no STIX type is named.
+
+access_category:
+  primary: queue
+  patterns: [queue, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/diode_import.py:484"
+  refresh: null
+  rationale: |
+    Both sources work as a drop box. The connector lists every *.json file of
+    the directory (src/diode_import.py:371-373) or every *.json key of the
+    bucket prefix (ListObjectsV2, src/diode_import.py:450-470), keeps those
+    whose modification time is newer than the stored one (client-side filter,
+    no server-side "since"), reads each one (open() / GetObject by key,
+    src/diode_import.py:384-385, 484-490), and with
+    DIODE_IMPORT_DELETE_AFTER_IMPORT=true (default) deletes it after import
+    (src/diode_import.py:393-394, 507-510): the read position is kept by the
+    source, hence queue. GetObject by key is a lookup_by_id. With
+    DIODE_IMPORT_DELETE_AFTER_IMPORT=false the files stay and only the
+    mtime cursor in the state avoids re-imports (until retention cleanup).
+    The local directory is not a network source but follows the same pattern.
+
+client:
+  library: boto3
+  library_version: "unpinned (src/requirements.txt:2); directory mode uses the Python standard library (glob, open, os.remove)"
+  wrapper: null
+  retries: "botocore defaults, not configured; a failed GetObject is logged and the object skipped (src/diode_import.py:491-495)"
+  timeouts: botocore defaults, not configured
+  rate_limiting: none
+  proxy: "none configured (botocore honours the standard proxy environment variables)"
+  ssl_verification: >-
+    The scheme of endpoint_url is https or http depending on
+    DIODE_IMPORT_S3_USE_SSL, falling back to the platform S3 setting
+    (src/diode_import.py:187-189, 211-216); certificate verification itself is
+    not configurable.
+  references: ["src/diode_import.py:209-225", "src/diode_import.py:450", "src/diode_import.py:484", "src/diode_import.py:510", "src/diode_import.py:547"]
+
+authentication:
+  mechanism: aws_keys
+  details: >-
+    boto3 S3 client with aws_access_key_id / aws_secret_access_key and
+    signature v4. Each S3 setting left empty is taken from the helper, i.e. the
+    S3 configuration the OpenCTI platform returns at connector registration
+    (s3_endpoint, s3_port, s3_access_key, s3_secret_key, s3_use_ssl,
+    s3_bucket_region, bundle_send_to_s3_bucket) (src/diode_import.py:179-196).
+    Directory mode needs no authentication, only file-system permissions.
+  secret_settings: [DIODE_IMPORT_S3_ACCESS_KEY, DIODE_IMPORT_S3_SECRET_KEY]
+  references: ["src/diode_import.py:116-127", "src/diode_import.py:172-196", "src/diode_import.py:218-225"]
+
+licensing:
+  model: self_hosted
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; "Import bundles exported by the send_to_directory or send_to_s3 modes"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Synchronizes data between the user's own OpenCTI instances through a shared directory or an S3-compatible storage (AWS S3, MinIO...)."
+      reference: "README.md:32"
+    - source: settings
+      statement: Only optional S3 credentials of the user's own bucket (DIODE_IMPORT_S3_*); no vendor key.
+      reference: "src/diode_import.py:104-140"
+    - source: code
+      statement: Reads files and S3 objects written by the user's own connectors; no third-party data vendor is called.
+      reference: "src/diode_import.py:336-554"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The source is the user's own storage (a directory or an S3 bucket, possibly
+    the OpenCTI platform bucket) filled by the user's own connectors. No data
+    vendor license is involved; the terms of the data are those of the
+    connectors that produced the bundles, which the code does not know.
+
+settings:
+  - name: DIODE_IMPORT_GET_FROM_DIRECTORY
+    default: true
+    purpose: Enable directory consumption
+    reference: "src/diode_import.py:53"
+  - name: DIODE_IMPORT_GET_FROM_DIRECTORY_PATH
+    default: null
+    purpose: Directory scanned for *.json files (required in directory mode)
+    reference: "src/diode_import.py:60"
+  - name: DIODE_IMPORT_GET_FROM_DIRECTORY_RETENTION
+    default: 7
+    purpose: Days after which files are deleted (0 disables)
+    reference: "src/diode_import.py:66"
+  - name: DIODE_IMPORT_GET_FROM_S3
+    default: false
+    purpose: Enable S3 consumption
+    reference: "src/diode_import.py:75"
+  - name: DIODE_IMPORT_GET_FROM_S3_BUCKET
+    default: null (platform bucket bundle_send_to_s3_bucket)
+    purpose: Bucket listed
+    reference: "src/diode_import.py:82"
+  - name: DIODE_IMPORT_GET_FROM_S3_FOLDER
+    default: connectors
+    purpose: Key prefix; "/" or "." means the bucket root
+    reference: "src/diode_import.py:88"
+  - name: DIODE_IMPORT_GET_FROM_S3_RETENTION
+    default: 7
+    purpose: Days after which *.json objects of the prefix are deleted (0 disables)
+    reference: "src/diode_import.py:95"
+  - name: DIODE_IMPORT_S3_ENDPOINT
+    default: null (platform S3 endpoint)
+    purpose: S3 host
+    reference: "src/diode_import.py:104"
+  - name: DIODE_IMPORT_S3_PORT
+    default: null (platform S3 port)
+    purpose: S3 port, omitted from the URL when empty
+    reference: "src/diode_import.py:110"
+  - name: DIODE_IMPORT_S3_ACCESS_KEY
+    default: null (platform S3 access key)
+    purpose: S3 access key (secret)
+    reference: "src/diode_import.py:116"
+  - name: DIODE_IMPORT_S3_SECRET_KEY
+    default: null (platform S3 secret key)
+    purpose: S3 secret key (secret)
+    reference: "src/diode_import.py:122"
+  - name: DIODE_IMPORT_S3_USE_SSL
+    default: null (platform setting, else true)
+    purpose: https or http scheme for the endpoint URL
+    reference: "src/diode_import.py:128"
+  - name: DIODE_IMPORT_S3_BUCKET_REGION
+    default: null (platform region)
+    purpose: S3 region
+    reference: "src/diode_import.py:135"
+  - name: DIODE_IMPORT_DELETE_AFTER_IMPORT
+    default: true
+    purpose: Delete each file / object after a successful import (turns the source into a queue)
+    reference: "src/diode_import.py:143"
+  - name: DIODE_IMPORT_APPLICANT_MAPPINGS
+    default: null
+    purpose: "source_user_id:target_user_id pairs, comma separated; used to impersonate the user (transform / send side)"
+    reference: "src/diode_import.py:25"
+  - name: CONNECTOR_RUN_AND_TERMINATE
+    default: false
+    purpose: Run one pass and exit; otherwise loop every 60 s (hard-coded)
+    reference: "src/diode_import.py:565-572"
+
+endpoints:
+  count: 6
+  list:
+    - id: 1
+      method: "LIST (glob)"
+      url: "{DIODE_IMPORT_GET_FROM_DIRECTORY_PATH}/*.json"
+      parameters: ["files sorted by mtime ascending"]
+      pagination: none
+      purpose: List the bundle files of the directory with their modification time
+      access_pattern: queue
+      called_from: ["src/diode_import.py:371-373"]
+      response:
+        format: other
+        description: |
+          List of file paths; os.path.getmtime gives the modification time
+          compared with state last_run_directory (src/diode_import.py:376-381).
+          recursive=True has no effect with a "*.json" pattern.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: "READ (open)"
+      url: "{DIODE_IMPORT_GET_FROM_DIRECTORY_PATH}/<file>.json"
+      parameters: []
+      pagination: none
+      purpose: Read one exported envelope from the directory
+      access_pattern: lookup_by_id
+      called_from: ["src/diode_import.py:384-385"]
+      response:
+        format: json
+        description: |
+          Envelope written by pycti send_to_directory: `connector` (id, name,
+          type, scope, auto, validate_before_import), `applicant_id`, `bundle`
+          (STIX 2.1 bundle forwarded as is), `update` (bool). Only these keys
+          are read (src/diode_import.py:268-319); the bundle content is never
+          inspected.
+        schema: |
+          {
+            "bundle": {"type": "bundle", "id": "bundle--...", "objects": []},
+            "applicant_id": "string",
+            "connector": {"id": "uuid", "name": "string", "type": "EXTERNAL_IMPORT",
+                          "scope": "string", "auto": false,
+                          "validate_before_import": false},
+            "update": false
+          }
+        existing_model: null
+      data_types:
+        - type: unknown
+          condition: null
+          built_at: ["src/diode_import.py:315-319"]
+    - id: 3
+      method: "DELETE (os.remove)"
+      url: "{DIODE_IMPORT_GET_FROM_DIRECTORY_PATH}/<file>.json"
+      parameters: []
+      pagination: none
+      purpose: "Acknowledge: delete the file after import (DIODE_IMPORT_DELETE_AFTER_IMPORT) or when invalid, and retention cleanup"
+      access_pattern: auxiliary
+      called_from: ["src/diode_import.py:394", "src/diode_import.py:415"]
+      response:
+        format: other
+        description: No payload.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 4
+      method: "S3 ListObjectsV2"
+      url: "{DIODE_IMPORT_S3_ENDPOINT}:{DIODE_IMPORT_S3_PORT}/{DIODE_IMPORT_GET_FROM_S3_BUCKET}?prefix={DIODE_IMPORT_GET_FROM_S3_FOLDER}/"
+      parameters: ["Bucket", "Prefix (normalized folder, omitted for root)"]
+      pagination: cursor_token
+      purpose: List the *.json objects of the prefix with their LastModified (also used by retention cleanup)
+      access_pattern: queue
+      called_from: ["src/diode_import.py:450-470", "src/diode_import.py:535-546"]
+      response:
+        format: xml
+        description: |
+          boto3 paginator over ListObjectsV2 (continuation token handled by
+          boto3). Reads Contents[].Key (kept when it ends with .json) and
+          Contents[].LastModified, compared client-side with state last_run_s3.
+        schema: null
+        existing_model: null
+      data_types: []
+    - id: 5
+      method: "S3 GetObject"
+      url: "{DIODE_IMPORT_S3_ENDPOINT}:{DIODE_IMPORT_S3_PORT}/{DIODE_IMPORT_GET_FROM_S3_BUCKET}/{key}"
+      parameters: ["Bucket", "Key"]
+      pagination: none
+      purpose: Download one exported envelope by its key
+      access_pattern: lookup_by_id
+      called_from: ["src/diode_import.py:484-490"]
+      response:
+        format: json
+        description: |
+          Same envelope as endpoint 2 (written by pycti send_to_s3), decoded as
+          UTF-8; connector, applicant_id, bundle and update are read, the
+          bundle is forwarded as is.
+        schema: |
+          {"bundle": {...}, "applicant_id": "string", "connector": {...}, "update": false}
+        existing_model: null
+      data_types:
+        - type: unknown
+          condition: null
+          built_at: ["src/diode_import.py:315-319"]
+    - id: 6
+      method: "S3 DeleteObject"
+      url: "{DIODE_IMPORT_S3_ENDPOINT}:{DIODE_IMPORT_S3_PORT}/{DIODE_IMPORT_GET_FROM_S3_BUCKET}/{key}"
+      parameters: ["Bucket", "Key"]
+      pagination: none
+      purpose: "Acknowledge: delete the object after import (DIODE_IMPORT_DELETE_AFTER_IMPORT) or when invalid, and retention cleanup"
+      access_pattern: auxiliary
+      called_from: ["src/diode_import.py:510", "src/diode_import.py:547"]
+      response:
+        format: other
+        description: No payload read.
+        schema: null
+        existing_model: null
+      data_types: []
+
+data_types:
+  - type: unknown
+    declared: false
+    produced: true
+    endpoints: [2, 5]
+data_types_notes: |
+  The bundles are forwarded as is (src/diode_import.py:315-319) and the code
+  never looks at their objects: any STIX type the exporting connectors
+  produced can come through. The manifest names no type either. Unlike other
+  connectors, no author identity or marking is added: the bundle keeps the
+  identities and markings of the source connector.
+
+state:
+  stored: >-
+    {"last_run_directory": <float epoch seconds, mtime of the last imported file>,
+    "last_run_s3": <float epoch seconds, LastModified of the last imported object>},
+    e.g. {"last_run_directory": 1764756000.123, "last_run_s3": 1764756012.0};
+    the legacy key "last_run" is migrated to last_run_directory and removed.
+    Written after each imported bundle.
+  references: ["src/diode_import.py:324-329", "src/diode_import.py:355-368", "src/diode_import.py:441-443"]
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, float] (per source: last imported modification time, epoch seconds)"
+    rationale: |
+      Keeps the current state shape (last_run_directory / last_run_s3). When
+      DIODE_IMPORT_DELETE_AFTER_IMPORT is true the cursor is only a safety
+      net, the deletion being the real acknowledgement. A set of already
+      imported keys would be more robust than an mtime (see open questions).
+  poll_new_ids:
+    endpoints: [1, 4]
+    id_field: file path (directory) / object key (S3)
+    next_cursor: |
+      Modification time of the last file / object returned, the listing being
+      sorted by modification time ascending; ids are returned in that order.
+  extract:
+    endpoints: [2, 5]
+    description: |
+      Read the file (open) or GetObject(Bucket, Key) and parse the JSON
+      envelope. Deletion (endpoints 3 and 6) must happen only once the bundle
+      is sent, i.e. after extract and transform: it is an acknowledgement step
+      the contract has no hook for.
+  native_data_model: |
+    DiodeEnvelope(bundle: dict (STIX 2.1 bundle), applicant_id: str,
+    connector: DiodeSourceConnector(id, name, type, scope, auto: bool,
+    validate_before_import: bool = False), update: bool = False,
+    source: "directory" | "s3", key: str, modified: float).
+  contract_gaps:
+    - "Delete after import is an acknowledgement after the send: poll_new_ids/extract have no ack step, and deleting in extract would lose the file if the send fails."
+    - "The bundle is forwarded as is with the source connector's identity: the generic connector must not add its author identity or markings, and the transform is the identity."
+    - "Impersonation: each bundle is sent as the source connector (helper.connect_id switched, connector registered through api.connector.register) and as the mapped applicant (src/diode_import.py:284-319); one work per bundle under the source connector. This does not fit a generic connector that sends under its own registration."
+    - "Two sources (directory and S3) in one provider, each with its own cursor."
+    - "Retention cleanup (deleting files older than N days, src/diode_import.py:405-418, 527-554) is a side task outside poll/extract."
+    - "The directory source is a local file system, not a network API."
+
+documentation:
+  urls: []
+  notes: |
+    No documentation URL in the README, manifest or code. The envelope format is
+    defined by pycti send_to_directory / send_to_s3 (the helper builds
+    {"bundle", "applicant_id", "connector", "update"...}), not by an external API.
+
+open_questions:
+  - "Data loss: a failed S3 GetObject is skipped with `continue` (src/diode_import.py:491-495) while later objects still move last_run_s3 past it, so it is never retried."
+  - "Air-gap use: a file copied with its original mtime preserved (cp -p, rsync -t, removable media) and older than last_run_directory is skipped forever (src/diode_import.py:380)."
+  - "In directory mode an exception while sending a bundle is not caught (src/diode_import.py:388-390) and makes the process exit (src/diode_import.py:579-582); in S3 mode it stops the pass (src/diode_import.py:524-525). Intended?"
+  - "Retention cleanup deletes every *.json file older than N days, including files never imported (e.g. skipped downloads or files with an old mtime)."
+  - "An unmapped applicant_id becomes None (src/diode_import.py:308): the bundle is then imported as the connector's own user. Should unmapped bundles be rejected instead?"
+  - "Should the provider keep a set of imported keys instead of an mtime cursor when DIODE_IMPORT_DELETE_AFTER_IMPORT is false?"

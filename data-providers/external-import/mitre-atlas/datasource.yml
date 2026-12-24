@@ -1,0 +1,301 @@
+schema_version: 4
+connector:
+  name: mitre-atlas
+  path: external-import/mitre-atlas
+  data_source: MITRE ATLAS (STIX 2.1 bundle published on GitHub by mitre-atlas)
+  provider_class: MitreAtlasStixDataProvider
+  summary: >-
+    Downloads the whole MITRE ATLAS knowledge base (adversarial ML tactics, techniques,
+    mitigations), published as a single STIX 2.1 bundle in the ATT&CK data model, and
+    forwards it to OpenCTI as is, without parsing it.
+
+manifest:
+  title: MITRE ATLAS
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed, AI Security]
+  declared_data_types:
+    - type: attack-pattern
+      as_stated: AI attack techniques / adversarial machine learning techniques and procedures
+    - type: x-mitre-tactic
+      as_stated: adversary tactics (tactics targeting ML model inference, training manipulation, data poisoning)
+    - type: course-of-action
+      as_stated: mitigations
+    - type: vulnerability
+      as_stated: vulnerabilities specific to machine learning systems
+    - type: unknown
+      as_stated: case studies
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    The whole bundle is re-downloaded on every run, scheduled by
+    CONNECTOR_DURATION_PERIOD (default P7D, src/connector/settings.py:39-42,
+    src/connector/connector.py:106-109). The code never checks whether the file
+    changed: no ETag / Last-Modified handling (src/connector/connector.py:39) and
+    no comparison with the stored state (only a last_run timestamp is stored,
+    src/connector/connector.py:82). The payload is a STIX bundle containing an
+    x-mitre-collection object (type in scope, src/connector/settings.py:34),
+    which in the ATT&CK data model usually carries a version and modified date
+    that could serve as a change marker (not verified in the code). A hash of the
+    payload is the safe alternative. Payload size is unknown (a single JSON file
+    of the whole ATLAS matrix, likely a few hundred KB to a few MB).
+  rationale: |
+    A single GET of a static JSON file on raw.githubusercontent.com
+    (MITRE_ATLAS_URL, src/connector/settings.py:50-53), fetched in full with
+    urllib (src/connector/connector.py:39, 76) and forwarded as is
+    (src/connector/connector.py:77, 113-117). No server-side filter, no paging,
+    no per-object endpoint.
+
+client:
+  library: urllib
+  library_version: "stdlib (urllib.request); urllib3==2.8.0 is listed in src/requirements.txt:2 but not used by the connector code"
+  wrapper: null
+  retries: "none; on URLError/HTTPError/ContentTooShortError the error is logged and None is returned (src/connector/connector.py:43-49), the run continues and send_bundle(None) fails and is only logged (src/connector/connector.py:77, 118-119)"
+  timeouts: "none, urlopen called without timeout (src/connector/connector.py:39)"
+  rate_limiting: none
+  proxy: "none explicit; urllib.request honours the standard HTTP(S)_PROXY environment variables by default"
+  ssl_verification: "always on, ssl.create_default_context() (src/connector/connector.py:39), not configurable"
+  references: ["src/connector/connector.py:23-49", "src/connector/connector.py:76"]
+
+authentication:
+  mechanism: none
+  details: null
+  secret_settings: []
+  references: []
+
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: "Apache License 2.0 on the atlas-navigator-data repository (Copyright 2021-2022 MITRE); atlas-data content stated as 'Approved for Public Release; Distribution Unlimited'"
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; subscription_link "https://atlas.mitre.org"'
+      reference: "__metadata__/connector_manifest.json:14"
+    - source: readme
+      statement: Describes ATLAS as a "globally accessible" knowledge base; no mention of account, key or pricing.
+      reference: "README.md:20-22"
+    - source: settings
+      statement: Only MITRE_ATLAS_URL is specific to the source; no API key or plan setting.
+      reference: "src/connector/settings.py:45-53"
+    - source: code
+      statement: Plain unauthenticated urlopen of a public GitHub raw URL.
+      reference: "src/connector/connector.py:39"
+    - source: vendor_page
+      statement: LICENSE of mitre-atlas/atlas-navigator-data is Apache License, Version 2.0, Copyright 2021-2022 MITRE.
+      reference: https://github.com/mitre-atlas/atlas-navigator-data/blob/main/LICENSE
+    - source: vendor_page
+      statement: atlas-data README states the content is "Approved for Public Release; Distribution Unlimited"; the license file content was not shown.
+      reference: https://github.com/mitre-atlas/atlas-data
+    - source: vendor_page
+      statement: The atlas.mitre.org home page returned only its title; no terms or pricing could be read.
+      reference: https://atlas.mitre.org
+  pricing_url: null
+  terms_url: https://github.com/mitre-atlas/atlas-navigator-data/blob/main/LICENSE
+  rationale: |
+    The manifest says Free, the code downloads a public file without any
+    credential, and the vendor repository is Apache 2.0 licensed. All sources
+    agree: free, open data (like MITRE ATT&CK).
+
+settings:
+  - name: MITRE_ATLAS_URL
+    default: https://raw.githubusercontent.com/mitre-atlas/atlas-navigator-data/main/dist/stix-atlas.json
+    purpose: URL of the ATLAS STIX bundle to download; the download is skipped when empty
+    reference: "src/connector/settings.py:50-53"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: P7D
+    purpose: Interval between two runs (two full downloads)
+    reference: "src/connector/settings.py:39-42"
+  - name: MITRE_ATLAS_INTERVAL
+    default: null
+    purpose: Deprecated interval in days, migrated to CONNECTOR_DURATION_PERIOD when the latter is not set
+    reference: "src/connector/settings.py:66-87"
+  - name: CONNECTOR_SCOPE
+    default: "[identity, attack-pattern, course-of-action, relationship, x-mitre-collection, x-mitre-matrix, x-mitre-tactic]"
+    purpose: Passed as entities_types when sending the bundle; lists the STIX types expected in the payload
+    reference: "src/connector/settings.py:27-38"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{MITRE_ATLAS_URL}"
+      parameters: []
+      pagination: none
+      purpose: Download the whole ATLAS knowledge base as one STIX 2.1 bundle
+      access_pattern: flat_file
+      called_from: ["src/connector/connector.py:39", "src/connector/connector.py:76"]
+      response:
+        format: stix_bundle
+        description: |
+          A STIX 2.1 bundle following the ATT&CK data model (per the vendor
+          repository). The connector reads nothing from it: the body is
+          decoded as UTF-8 (src/connector/connector.py:41) and the raw string is
+          passed to send_stix2_bundle (src/connector/connector.py:113-117).
+        schema: |
+          {"type": "bundle", "id": "bundle--...", "objects": [
+            {"type": "x-mitre-collection" | "x-mitre-matrix" | "x-mitre-tactic" |
+                     "attack-pattern" | "course-of-action" | "relationship" | "identity", ...}
+          ]}
+        existing_model: null
+      data_types:
+        - type: attack-pattern
+          condition: "forwarded as is; expected per CONNECTOR_SCOPE, the code does not inspect the bundle"
+          built_at: ["src/connector/connector.py:113"]
+        - type: course-of-action
+          condition: "forwarded as is; expected per CONNECTOR_SCOPE"
+          built_at: ["src/connector/connector.py:113"]
+        - type: relationship
+          condition: "forwarded as is; expected per CONNECTOR_SCOPE"
+          built_at: ["src/connector/connector.py:113"]
+        - type: identity
+          condition: "forwarded as is; expected per CONNECTOR_SCOPE (MITRE identity inside the bundle)"
+          built_at: ["src/connector/connector.py:113"]
+        - type: x-mitre-collection
+          condition: "forwarded as is; expected per CONNECTOR_SCOPE"
+          built_at: ["src/connector/connector.py:113"]
+        - type: x-mitre-matrix
+          condition: "forwarded as is; expected per CONNECTOR_SCOPE"
+          built_at: ["src/connector/connector.py:113"]
+        - type: x-mitre-tactic
+          condition: "forwarded as is; expected per CONNECTOR_SCOPE"
+          built_at: ["src/connector/connector.py:113"]
+
+data_types:
+  - type: attack-pattern
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: x-mitre-tactic
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: course-of-action
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: vulnerability
+    declared: true
+    produced: false
+    endpoints: []
+  - type: unknown
+    declared: true
+    produced: false
+    endpoints: []
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: x-mitre-collection
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: x-mitre-matrix
+    declared: false
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  The connector builds no STIX object itself: the bundle is forwarded as is
+  (src/connector/connector.py:113-117). "Produced" types are those listed in
+  the default CONNECTOR_SCOPE (src/connector/settings.py:27-38), which is what
+  the code expects in the payload; the actual content of the bundle is not
+  checked by the code.
+  Declared but not expected: "vulnerabilities specific to machine learning
+  systems" (no vulnerability in scope; in ATLAS these are likely techniques,
+  i.e. attack-pattern) and "case studies" (no STIX type in scope; ATLAS case
+  studies may not be in stix-atlas.json at all, or may be published separately
+  as Attack Flow bundles).
+  Expected but not declared: relationship, identity (MITRE as creator of the
+  objects, part of the payload, not the generic connector author),
+  x-mitre-collection, x-mitre-matrix.
+
+state:
+  stored: "{\"last_run\": <int unix timestamp>}, e.g. {\"last_run\": 1733200000}; written after every run, even when the download failed; only logged on read, never used to filter"
+  references: ["src/connector/connector.py:54-65", "src/connector/connector.py:82"]
+
+stix_data_provider:
+  cursor:
+    type: str
+    rationale: |
+      The source has no server-side "since" filter and the code stores only a
+      run timestamp that it does not use. A meaningful cursor is a change
+      marker of the file: the version / modified of the x-mitre-collection
+      object in the bundle when present, otherwise a SHA-256 of the payload.
+      Optionally, a mapping {stix_id: modified} of the objects already emitted,
+      to emit only changed objects.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: "objects[].id (STIX id)"
+    next_cursor: |
+      Download the bundle, compute its change marker (collection version or
+      payload hash). If equal to the cursor, return no ids and the same cursor.
+      Otherwise return the STIX ids of the objects (all, or those whose
+      `modified` changed against the stored map) and the new marker.
+  extract:
+    endpoints: []
+    description: |
+      No per-object endpoint exists. The objects come from the bundle
+      downloaded in poll_new_ids, which must be cached in the provider for the
+      duration of the run; extract(id) returns the cached STIX object.
+  native_data_model: |
+    A STIX object dict (or a stix2 parsed object) as found in the bundle,
+    i.e. AtlasStixObject = dict[str, Any] with at least type, id, modified.
+    The transform step is the identity (plus filtering on CONNECTOR_SCOPE).
+  contract_gaps:
+    - Bulk file re-downloaded in full on every poll; there is no lookup by id, so extract must read from a per-run cache filled by poll_new_ids.
+    - The payload is already STIX; the transform is a pass-through, and objects reference each other (relationships, x-mitre-matrix tactic_refs), so emitting only a subset of ids may break references unless the referenced objects are re-emitted.
+    - The code never detects whether the file changed; a version or hash check has to be added.
+
+documentation:
+  urls:
+    - url: https://atlas.mitre.org
+      found_in: "__metadata__/connector_manifest.json:21"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://raw.githubusercontent.com/mitre-atlas/atlas-navigator-data/main/dist/stix-atlas.json
+      found_in: "src/connector/settings.py:52"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://github.com/mitre-atlas/atlas-navigator-data
+      found_in: "derived from the default MITRE_ATLAS_URL, src/connector/settings.py:52"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://github.com/mitre-atlas/atlas-data
+      found_in: "linked from https://github.com/mitre-atlas/atlas-navigator-data as its successor"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://docs.opencti.io/latest/deployment/connectors/
+      found_in: "README.md:29"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    The atlas-navigator-data repository (source of the default URL) states it is
+    deprecated: its outputs moved to mitre-atlas/atlas-data, where the STIX data
+    is published as release artifacts. atlas-data uses a content version
+    YYYY.MM.N (monthly updates) and a semver format version; it gives no stable
+    "latest" URL for the STIX bundle (only for the YAML data).
+
+open_questions:
+  - The default MITRE_ATLAS_URL points to the deprecated atlas-navigator-data repository; is the file still updated there, and should the provider move to the atlas-data release artifacts (and how to find the latest release URL)?
+  - Does stix-atlas.json contain an x-mitre-collection object with a version / modified usable as a change marker?
+  - Which STIX types are actually in the bundle (case studies, vulnerabilities declared by the manifest are not in CONNECTOR_SCOPE)?
+  - Should a failed download still update last_run (current behaviour, src/connector/connector.py:76-82)?

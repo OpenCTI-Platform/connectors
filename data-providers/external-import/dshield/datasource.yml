@@ -1,0 +1,250 @@
+schema_version: 4
+connector:
+  name: dshield
+  path: external-import/dshield
+  data_source: DShield Recommended Block List (SANS Internet Storm Center, feeds.dshield.org)
+  provider_class: DshieldStixDataProvider
+  summary: >-
+    Downloads the DShield Recommended Block List (a tab-separated text file of
+    the top attacking /24 subnets of the last three days) and turns each subnet
+    into a STIX indicator with an ipv4-addr CIDR pattern.
+
+manifest:
+  title: Dshield
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Infrastructure & Attack Surface Visibility]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: "converting the top attacking Class C (/24) subnets observed over the past three days into STIX 2.1 Indicators"
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    The whole block list is re-downloaded on every run (src/connector/client_api.py:39),
+    scheduled by CONNECTOR_DURATION_PERIOD (src/connector/connector.py:148-151,
+    P1D in docker-compose.yml:14 and README.md:56). The code does not use ETag,
+    Last-Modified nor the "# updated:" comment header of the file (README.md:175
+    shows such a header; comment lines are skipped at src/connector/client_api.py:50).
+    The payload is tiny: about 20 subnet lines (README.md:246). No change detection
+    is needed: the indicators have deterministic ids (Indicator.generate_id(subnet),
+    src/connector/converter_to_stix.py:67), so re-sending them is idempotent.
+  rationale: |
+    One GET on a static text file holding the whole current list, with no
+    server-side "since" filter (src/connector/client_api.py:39-58). Nothing in
+    the code fetches one subnet by id.
+
+client:
+  library: requests
+  library_version: "~=2.33.0 (src/requirements.txt:2)"
+  wrapper: "src/connector/client_api.py:4"
+  retries: none
+  timeouts: "none: requests.get without timeout (src/connector/client_api.py:39)"
+  rate_limiting: none
+  proxy: "none explicit (requests honours HTTP(S)_PROXY environment variables)"
+  ssl_verification: "default requests verification, not configurable (src/connector/client_api.py:39)"
+  references:
+    - "src/connector/client_api.py:39"
+    - "src/connector/client_api.py:12-32 (_request_data, never called and broken: self.session is never defined)"
+
+authentication:
+  mechanism: none
+  details: null
+  secret_settings: []
+  references: []
+
+licensing:
+  model: free
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: |
+    The ISC API page states the data is provided under CC BY-NC-SA 4.0, while
+    also saying it is ok to use it for commercial purposes such as protecting
+    one's own network, and "Do not resell the data". Attribution required,
+    reselling forbidden.
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Only requirement is network access to feeds.dshield.org; no key or account mentioned"
+      reference: "README.md:30-33"
+    - source: settings
+      statement: "No API key or plan setting; only DSHIELD_API_BASE_URL and DSHIELD_TLP_LEVEL"
+      reference: "src/connector/config_loader.py:46-57"
+    - source: vendor_page
+      statement: '"DShield is a free and open service." "Everybody is welcome to use the information collected by us." Footer badge CC BY-NC-SA 4.0'
+      reference: https://www.dshield.org/howto.html
+    - source: vendor_page
+      statement: 'Data under "CC BY-NC-SA 4.0"; "It is ok to use this data for commercial purposes, for example to protect your own company network"; "Do not resell the data"; set a User-Agent with contact information'
+      reference: https://isc.sans.edu/api/
+  pricing_url: null
+  terms_url: https://isc.sans.edu/api/
+  rationale: |
+    The manifest, the README, the settings (no key) and the vendor pages agree:
+    the block list is public and free. The only nuance is the data terms
+    (CC BY-NC-SA 4.0 with a vendor clarification allowing in-house commercial
+    defensive use but forbidding resale).
+
+settings:
+  - name: DSHIELD_API_BASE_URL
+    default: "none in code (sample and README: https://feeds.dshield.org/block.txt; alternative https://isc.sans.edu/block.txt)"
+    purpose: URL of the block list file
+    reference: "src/connector/config_loader.py:46-50"
+  - name: DSHIELD_TLP_LEVEL
+    default: clear
+    purpose: TLP marking applied to the indicators (not a call parameter)
+    reference: "src/connector/config_loader.py:52-57"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: "none in code (P1D in docker-compose.yml:14; PT1D in src/config.yml.sample:11, which is not a valid ISO-8601 duration)"
+    purpose: Interval between two downloads
+    reference: "src/connector/config_loader.py:39-43"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{DSHIELD_API_BASE_URL}"
+      parameters: []
+      pagination: none
+      purpose: Download the whole Recommended Block List
+      access_pattern: flat_file
+      called_from: ["src/connector/client_api.py:39"]
+      response:
+        format: text
+        description: |
+          Tab-separated text. Lines starting with "#" (header, "updated:" date)
+          and empty lines are skipped (src/connector/client_api.py:50). For each
+          line with at least 3 columns, column 0 (start IP of the network) and
+          column 2 (netblock size, e.g. 24) are joined into "ip/prefix"
+          (src/connector/client_api.py:52-56). Other columns (attack count,
+          network name, country, abuse contact, depending on the actual file
+          layout) are ignored. A non-200 status raises, is logged, and the
+          method returns None (src/connector/client_api.py:41-60).
+        schema: null
+        existing_model: null
+      data_types:
+        - type: indicator
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:66-77"]
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  The manifest and the code agree: only indicators are built, with pattern
+  "[ipv4-addr:value = '<ip>/<prefix>']" and x_opencti_main_observable_type
+  IPv4-Addr (src/connector/converter_to_stix.py:66-77). No ipv4-addr
+  observable and no relationship are built by the connector. The author
+  identity (DShield.org) and the TLP marking are added to every bundle
+  (src/connector/connector.py:40-42) and are left out here.
+
+state:
+  stored: |
+    {"last_run": "YYYY-MM-DD HH:MM:SS"} (UTC string). It is only logged and
+    never used to filter the download.
+  references:
+    - "src/connector/connector.py:60-72"
+    - "src/connector/connector.py:108-117"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The file has no server-side filter and is tiny. A datetime cursor (time
+      of the last poll) keeps parity with today's last_run, and is only
+      informational. If change detection is wanted, the "# updated:" date of
+      the file header could be used as the cursor value instead (to be
+      confirmed, see open_questions).
+  poll_new_ids:
+    endpoints: [1]
+    id_field: "\"<start ip>/<prefix>\" (CIDR built from columns 0 and 2)"
+    next_cursor: |
+      Time of the poll (or the "# updated:" header date if adopted). All the
+      subnets of the current file are returned on each poll: the list is a
+      rolling three-day window whose entries must be re-asserted.
+  extract:
+    endpoints: []
+    description: |
+      No per-id endpoint. poll_new_ids downloads and parses the file once and
+      caches the parsed rows; extract(id) returns the cached row for the CIDR.
+  native_data_model: |
+    DshieldBlockListEntry(start_ip: str, prefix: int, cidr: str,
+    raw_columns: list[str]) — optionally with attacks, name, country, email
+    if the real column layout is confirmed; and the file header date.
+  contract_gaps:
+    - Bulk file re-downloaded every run; extract must read from a cache filled by poll_new_ids.
+    - Entries are a rolling window with no per-entry date; "new since cursor" is not meaningful, every current entry is re-emitted.
+    - Removal of a subnet from the list (expiry) is not tracked.
+
+documentation:
+  urls:
+    - url: https://www.dshield.org/
+      found_in: "README.md:9"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://feeds.dshield.org/block.txt
+      found_in: "README.md:20"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://www.dshield.org/howto.html
+      found_in: "README.md:21"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://isc.sans.edu/
+      found_in: "README.md:22"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://isc.sans.edu/block.txt
+      found_in: "README.md:257"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://isc.sans.edu/diary/
+      found_in: "README.md:263"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://www.sans.edu/
+      found_in: "README.md:264"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://feeds.dshield.org/
+      found_in: "src/connector/converter_to_stix.py:33"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://isc.sans.edu/api/
+      found_in: "not in the connector; linked from https://www.dshield.org/howto.html"
+      reachable: true
+      access: public
+      is_api_documentation: true
+  notes: |
+    The feed URLs (block.txt) are endpoints and were not fetched. howto.html is
+    about sensor setup, not about the feed. isc.sans.edu/api/ holds the data
+    terms but does not document block.txt.
+
+open_questions:
+  - "Column layout of block.txt: README.md:164-177 says Start/Attacks/Netmask (netmask in column 2 would then be the 3rd column), but the code reads column 2 as the prefix; confirm the real layout (Start, End, Netblock, Attacks, Name, Country, email?) before modelling the native data."
+  - Is the "# updated:" header line present and reliable enough to serve as a change marker / cursor?
+  - "Bug: _request_data (src/connector/client_api.py:12-32) uses self.session, never defined; it is dead code."
+  - "Bug: when the download fails, get_entities returns None (src/connector/client_api.py:59-60) and the loop at src/connector/connector.py:35 raises TypeError, caught and only logged; the work is left un-processed."
+  - "src/config.yml.sample:11 uses duration_period 'PT1D', which is not a valid ISO-8601 duration (should be P1D)."
+  - The ISC API page asks for a User-Agent with contact information; the connector sends the default requests User-Agent. Should the provider set one?
+  - The data terms (CC BY-NC-SA 4.0 vs "ok for commercial purposes, do not resell") should be confirmed for OpenCTI redistribution scenarios.

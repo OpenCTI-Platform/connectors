@@ -1,0 +1,306 @@
+schema_version: 4
+connector:
+  name: checkfirst-import-connector
+  path: external-import/checkfirst-import-connector
+  data_source: CheckFirst FIMI articles API (Pravda Network / Portal-Kombat tracking)
+  provider_class: CheckfirstImportConnectorStixDataProvider
+  summary: >-
+    Walks the CheckFirst /v1/articles API with keyset pagination on the article
+    _id and maps each article of the Pravda Network influence operation to
+    Channels, Media Content, Domain Names, Infrastructure and Campaigns. On a
+    fresh walk it also sends a static bundle of known Pravda network
+    infrastructure hard-coded in the connector.
+
+manifest:
+  title: CheckFirst
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [FIMI & Disinformation]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: intrusion-set
+      as_stated: Intrusion Sets
+    - type: campaign
+      as_stated: Campaigns
+    - type: infrastructure
+      as_stated: Infrastructure
+    - type: channel
+      as_stated: Channels
+    - type: media-content
+      as_stated: Media Content
+    - type: domain-name
+      as_stated: "Initial infrastructure bundle with known Pravda network domains, subdomains"
+    - type: ipv4-addr
+      as_stated: hosting IPs
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    The single endpoint GET {CHECKFIRST_API_URL}{CHECKFIRST_API_ENDPOINT}
+    (src/checkfirst_client/api_client.py:121) is filtered on the server by
+    after=<_id> (exclusive keyset cursor) and since=<published date>, and paged
+    with pagination.has_next / pagination.next_cursor
+    (src/checkfirst_client/api_client.py:104-150). It returns full article
+    records. No call fetches a single article by id.
+
+client:
+  library: requests
+  library_version: "unknown (not pinned; transitively installed by pycti==7.261127.0, src/requirements.txt:1)"
+  wrapper: "src/checkfirst_client/api_client.py:36"
+  retries: "urllib3 Retry total=3, backoff_factor=5, on 429/500/502/503/504, GET only, honours Retry-After (src/checkfirst_client/api_client.py:91-101)"
+  timeouts: "300 s per request (src/checkfirst_client/api_client.py:14, src/checkfirst_client/api_client.py:124)"
+  rate_limiting: "none beyond Retry-After on 429 (src/checkfirst_client/api_client.py:96)"
+  proxy: "none (requests honours HTTP(S)_PROXY environment variables only)"
+  ssl_verification: "default (verified), not configurable"
+  references: ["src/checkfirst_client/api_client.py:100", "src/checkfirst_client/api_client.py:121"]
+
+authentication:
+  mechanism: api_key_header
+  details: "Header Api-Key: <CHECKFIRST_API_KEY>, plus Accept: application/json (src/checkfirst_client/api_client.py:102)"
+  secret_settings: [CHECKFIRST_API_KEY]
+  references: ["src/checkfirst_client/api_client.py:102", "src/connector/settings.py:51"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "CheckFirst API access; plan name not stated"
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Requirements: Access to the Checkfirst API (URL + API key)"
+      reference: "README.md:58"
+    - source: settings
+      statement: "CHECKFIRST_API_URL and CHECKFIRST_API_KEY are mandatory, no default URL (private API)"
+      reference: "src/connector/settings.py:44"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest declares a Commercial license; the API URL itself is not
+    public (no default, example placeholder only) and an API key is required.
+    No free tier or vendor pricing page is referenced, hence medium confidence.
+
+settings:
+  - name: CHECKFIRST_API_URL
+    default: null
+    purpose: Base URL of the CheckFirst API (mandatory)
+    reference: "src/connector/settings.py:44"
+  - name: CHECKFIRST_API_ENDPOINT
+    default: /v1/articles
+    purpose: Path of the articles listing
+    reference: "src/connector/settings.py:47"
+  - name: CHECKFIRST_API_KEY
+    default: null
+    purpose: API key sent in the Api-Key header
+    reference: "src/connector/settings.py:51"
+  - name: CHECKFIRST_SINCE
+    default: P1Y
+    purpose: "since query parameter: only articles published on or after this date (ISO date or duration relative to startup)"
+    reference: "src/connector/settings.py:54"
+  - name: CHECKFIRST_FORCE_REPROCESS
+    default: "false"
+    purpose: Ignore the saved _id cursor and restart from the beginning (also resends the static infrastructure bundle)
+    reference: "src/connector/settings.py:63"
+  - name: CHECKFIRST_MAX_ROW_BYTES
+    default: null
+    purpose: Client-side skip of rows larger than this approximate size
+    reference: "src/connector/settings.py:75"
+  - name: CHECKFIRST_TLP_LEVEL
+    default: clear
+    purpose: TLP marking of created objects (no effect on calls)
+    reference: "src/connector/settings.py:71"
+  - name: CHECKFIRST_CONVERT_WORKERS
+    default: "1"
+    purpose: Process pool size for conversion (no effect on calls)
+    reference: "src/connector/settings.py:79"
+  - name: CHECKFIRST_CONVERT_BATCH_SIZE
+    default: "32"
+    purpose: Conversion batch size (no effect on calls)
+    reference: "src/connector/settings.py:88"
+  - name: CHECKFIRST_BUNDLE_SIZE
+    default: "10000"
+    purpose: Max unique objects per bundle sent to OpenCTI (no effect on calls)
+    reference: "src/connector/settings.py:96"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: P7D
+    purpose: Interval between two runs
+    reference: "src/connector/settings.py:33"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{CHECKFIRST_API_URL}{CHECKFIRST_API_ENDPOINT}"
+      parameters:
+        - "after: exclusive _id cursor (omitted on a fresh walk)"
+        - "since: ISO 8601 UTC datetime from CHECKFIRST_SINCE"
+      pagination: cursor_token
+      purpose: List articles in ascending _id order, after the saved cursor
+      access_pattern: incremental_listing
+      called_from: ["src/checkfirst_client/api_client.py:121", "src/connector/connector.py:384"]
+      response:
+        format: json
+        description: |
+          {"data": [article...], "pagination": {"has_next": bool, "next_cursor": str}}.
+          The client stops on empty data, has_next false or a missing cursor
+          (falls back to the last item _id). Per article it reads _id, url,
+          source_title, source_url, published_date (required), and title,
+          og_description, alternates_urls[].url (used); canonical_url,
+          description, domain, keywords, language, og_image, scraped_date are
+          parsed but unused.
+        schema: |
+          {
+            "data": [
+              {
+                "_id": "string",
+                "url": "string",
+                "source_title": "string",
+                "source_url": "string",
+                "published_date": "datetime",
+                "title": "string",
+                "og_description": "string",
+                "alternates_urls": [{"url": "string", "language": "string"}]
+              }
+            ],
+            "pagination": {"has_next": true, "next_cursor": "string"}
+          }
+        existing_model: "src/checkfirst_client/api_models.py:23"
+      data_types:
+        - type: domain-name
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:320"]
+        - type: infrastructure
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:327"]
+        - type: channel
+          condition: "two per article: the publishing domain and the source (Telegram or website)"
+          built_at: ["src/connector/converter_to_stix.py:332", "src/connector/converter_to_stix.py:337"]
+        - type: media-content
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:342"]
+        - type: campaign
+          condition: "one per publication year (derived from published_date)"
+          built_at: ["src/connector/converter_to_stix.py:110", "src/connector/connector.py:86"]
+        - type: url
+          condition: "article has alternates_urls"
+          built_at: ["src/connector/converter_to_stix.py:436"]
+        - type: relationship
+          condition: "uses, consists-of, related-to, publishes, attributed-to (campaign -> intrusion-set)"
+          built_at: ["src/connector/converter_to_stix.py:354-400", "src/connector/converter_to_stix.py:221", "src/connector/converter_to_stix.py:427", "src/connector/converter_to_stix.py:437"]
+
+data_types:
+  - type: intrusion-set
+    declared: true
+    produced: true
+    endpoints: []
+  - type: campaign
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: infrastructure
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: channel
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: media-content
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: ipv4-addr
+    declared: true
+    produced: true
+    endpoints: []
+  - type: url
+    declared: false
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  The intrusion-set "Pravda Network" is a fixed object built by the converter
+  (src/connector/converter_to_stix.py:90) and added to every bundle
+  (src/connector/converter_to_stix.py:84). The static infrastructure bundle
+  sent on a fresh walk (src/connector/connector.py:565-566) is built from the
+  hard-coded src/connector/pravda_network.py, not from the API: ipv4-addr
+  178.21.15.85 (src/connector/converter_to_stix.py:247), infrastructure and
+  domain-name per known domain and subdomain, campaign 2023, and relationships
+  (src/connector/converter_to_stix.py:229-304). The ipv4-addr is therefore
+  produced by no endpoint. url (alternate URLs) and relationship are built but
+  not declared. The manifest also states "Page-based progress tracking", but
+  the code uses an _id keyset cursor and ignores the legacy last_page state
+  (src/connector/connector.py:549-561).
+
+state:
+  stored: |
+    {"last_run": "<ISO datetime>", "last_cursor": "<article _id> | null"}
+    (src/connector/connector_state.py:32-35). last_cursor is the exclusive _id
+    watermark, persisted after each successful bundle send
+    (src/connector/connector.py:160-165, src/connector/connector.py:424);
+    last_run is set at the end of each run (src/connector/connector.py:595).
+  references: ["src/connector/connector_state.py:32", "src/connector/connector.py:164", "src/connector/connector.py:595"]
+
+stix_data_provider:
+  cursor:
+    type: "str (article _id watermark)"
+    rationale: |
+      The API pages on _id ascending with an exclusive after parameter, and the
+      connector already persists the last _id seen (skipped rows included). A
+      datetime would not work: the server orders by _id, not by date, and since
+      is only a lower bound on the publication date.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: _id
+    next_cursor: |
+      The last _id seen in the walk (CheckfirstClient.last_seen_id,
+      src/checkfirst_client/api_client.py:192-194), including rows skipped by
+      validation or size, or pagination.next_cursor of the last page.
+  extract:
+    endpoints: []
+    description: |
+      No single-article endpoint is used or defined; the listing returns full
+      articles, so extract must return the Article cached by poll_new_ids.
+  native_data_model: |
+    Article (src/checkfirst_client/api_models.py:23) with AlternateURL
+    (src/checkfirst_client/api_models.py:14); drop the debug-only row_number.
+    A separate fixed "PravdaNetworkInfrastructure" item could carry the static
+    data of src/connector/pravda_network.py.
+  contract_gaps:
+    - No endpoint returns one article by id; extract must serve articles cached during poll_new_ids.
+    - The static Pravda infrastructure bundle (src/connector/connector.py:565) does not come from the API and is sent only on a fresh walk; it needs a synthetic id or a separate provider.
+    - "Per-year campaigns and the fixed intrusion-set are shared across articles; the connector deduplicates them per bundle (src/connector/connector.py:124-158)."
+
+documentation:
+  urls: []
+  notes: |
+    No API documentation URL in the README, manifest or code. The API URL has no
+    default (example placeholder https://api.example.com only).
+
+open_questions:
+  - "What is the production CheckFirst API base URL, and is there public API documentation?"
+  - "Does the API expose GET /v1/articles/{_id}? None is used or defined in the code."
+  - "Is _id monotonic with insertion time? The README (README.md:135) assumes new inserts get higher _ids; otherwise articles inserted with lower _ids are missed."
+  - "Licensing: plan, pricing and redistribution terms of the CheckFirst data are not stated."
+  - "Manifest says 'Page-based progress tracking' (__metadata__/connector_manifest.json:4) but the code uses an _id keyset cursor; manifest is stale."
+  - "Bug: CHECKFIRST_FORCE_REPROCESS stays true across scheduled runs, so every run restarts from the beginning and resends the infrastructure bundle (src/connector/connector.py:554-566)."
+  - "Bug: Article.id is commented as optional but declared without a default (src/checkfirst_client/api_models.py:35-36), so an article without _id is skipped as missing."
+  - "If the API fetch fails mid-walk, the in-flight bundle send is awaited by the executor but its cursor is not persisted (await_in_flight_send is skipped on exception, src/connector/connector.py:384-395); rows are re-fetched next run (harmless thanks to deterministic ids)."

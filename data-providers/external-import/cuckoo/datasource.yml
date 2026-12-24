@@ -1,0 +1,336 @@
+schema_version: 4
+connector:
+  name: cuckoo
+  path: external-import/cuckoo
+  data_source: Cuckoo Sandbox REST API (user's own instance)
+  provider_class: CuckooStixDataProvider
+  summary: >-
+    Lists the tasks of a self-hosted Cuckoo Sandbox, fetches the summary of each
+    reported task newer than the last task id imported, and turns it into a
+    sandbox report with file, network, process, registry and attack-pattern
+    objects.
+
+manifest:
+  title: Cuckoo Feed
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Malware Analysis & Sandbox]
+  declared_data_types:
+    - type: report
+      as_stated: "imports the results into OpenCTI as comprehensive malware analysis reports / STIX 2.1 reports"
+    - type: indicator
+      as_stated: "Optional STIX Indicator creation for observables"
+    - type: file
+      as_stated: "file hashes, dropped files"
+    - type: network-traffic
+      as_stated: "network connections; Supports Network Traffic ... observables (configurable)"
+    - type: windows-registry-key
+      as_stated: "registry keys; Registry Key observables (configurable)"
+    - type: process
+      as_stated: processes
+    - type: attack-pattern
+      as_stated: signatures
+
+access_category:
+  primary: lookup_by_id
+  patterns: [flat_file, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/cuckoo/cuckoo.py:704"
+  refresh: |
+    GET tasks/list is re-downloaded in full every CUCKOO_INTERVAL minutes
+    (main.py:191, default 30) without limit/offset (cuckoo.py:698-702): every
+    task of the instance is returned each run, and the new ones are found on the
+    client side (status "reported", completed_on set, id > state task,
+    main.py:141-148). No ETag / Last-Modified handling. Size grows with the
+    number of tasks of the instance.
+  rationale: |
+    The task list (cuckoo.py:698-702, called at main.py:134) carries no
+    server-side "since" filter and is re-read in full, so it is a flat_file
+    listing of ids. The analysis data itself comes from
+    GET tasks/summary/{id} (cuckoo.py:704-708, called at main.py:149), one task
+    per call: lookup_by_id is the primary pattern. GET tasks/report/{id}
+    (cuckoo.py:710-714) is also defined but never called.
+
+client:
+  library: requests
+  library_version: "unknown (not pinned in src/requirements.txt, comes with pycti)"
+  wrapper: "src/cuckoo/cuckoo.py:692"
+  retries: "up to 5 immediate retries without delay when the response is not ok, then the last response is returned anyway (cuckoo.py:734-758)"
+  timeouts: none (no timeout passed, cuckoo.py:724-756)
+  rate_limiting: none
+  proxy: "none in code (requests honours HTTP(S)_PROXY environment variables)"
+  ssl_verification: "configurable, VERIFY_SSL, main.py:48-50 (passed at cuckoo.py:695, :724-756)"
+  references:
+    - "src/cuckoo/cuckoo.py:692-760"
+    - "src/main.py:74-76"
+
+authentication:
+  mechanism: none
+  details: |
+    No header, token or credential is sent (cuckoo.py:716-756). The API is
+    expected to be reachable without authentication on the user's network.
+  secret_settings: []
+  references: ["src/cuckoo/cuckoo.py:716-756"]
+
+licensing:
+  model: self_hosted
+  requires_account: false
+  requires_api_key: false
+  free_tier: null
+  paid_offer: null
+  data_terms: "unknown (the analysis results belong to the user running the sandbox)"
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"; "Cuckoo Sandbox is an open-source automated malware analysis system"'
+      reference: "__metadata__/connector_manifest.json:4,13"
+    - source: readme
+      statement: "Requires a running Cuckoo Sandbox instance with API enabled; supports Cuckoo Sandbox 2.x and Cuckoo3"
+      reference: "README.md:30,39,267-270"
+    - source: settings
+      statement: "Only the URL of the user's instance (CUCKOO_API_URL), no credential"
+      reference: "src/main.py:27-29"
+    - source: vendor_page
+      statement: "cuckoosandbox.org no longer hosts Cuckoo: the domain now serves an unrelated sports-betting page"
+      reference: https://cuckoosandbox.org/
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The source is the user's own open-source Cuckoo Sandbox instance; no data
+    vendor license is involved. Manifest (Free) and README agree.
+
+settings:
+  - name: CUCKOO_API_URL
+    default: null (mandatory)
+    purpose: Base URL of the Cuckoo REST API (e.g. http://cuckoo:8090)
+    reference: "src/main.py:27"
+  - name: CUCKOO_BASE_URL
+    default: null (mandatory)
+    purpose: Web UI URL used only for the external reference {base}/analysis/{id}/summary (telemetry.py:386), not called
+    reference: "src/main.py:31"
+  - name: CUCKOO_ENABLE_NETWORK_TRAFFIC
+    default: "false"
+    purpose: Build network-traffic objects from tcp/udp/icmp
+    reference: "src/main.py:35"
+  - name: CUCKOO_ENABLE_REGISTRY_KEYS
+    default: "false"
+    purpose: Build windows-registry-key objects from behavior.summary.regkey_written
+    reference: "src/main.py:41"
+  - name: VERIFY_SSL
+    default: "true"
+    purpose: TLS certificate verification
+    reference: "src/main.py:48"
+  - name: CUCKOO_INTERVAL
+    default: "30"
+    purpose: Minutes between two runs (main.py:78-80, :191)
+    reference: "src/main.py:52"
+  - name: CUCKOO_START_TASK_ID
+    default: "0"
+    purpose: Minimum task id to import; overrides the state when higher (main.py:106-108, :128-130)
+    reference: "src/main.py:56"
+  - name: CUCKOO_REPORT_SCORE
+    default: "0"
+    purpose: Minimum Cuckoo score for the report SDO to be created (telemetry.py:490)
+    reference: "src/main.py:60"
+  - name: CUCKOO_CREATE_INDICATORS
+    default: "none (no default, so falsy when unset)"
+    purpose: Build indicators for IPs, domains and dropped files
+    reference: "src/main.py:64"
+  - name: CONNECTOR_UPDATE_EXISTING_DATA
+    default: none
+    purpose: Passed to the converter, unused there
+    reference: "src/main.py:68"
+
+endpoints:
+  count: 2
+  list:
+    - id: 1
+      method: GET
+      url: "{CUCKOO_API_URL}/tasks/list"
+      parameters: []
+      pagination: none
+      purpose: List every task of the instance, to find the reported tasks with an id above the state
+      access_pattern: flat_file
+      called_from: ["src/main.py:134", "src/cuckoo/cuckoo.py:698-702"]
+      response:
+        format: json
+        description: |
+          {"tasks": [...]}; the connector reads id, status ("reported") and
+          completed_on of each task (main.py:141-148).
+        schema: |
+          {"tasks": [{"id": 123, "status": "reported", "completed_on": "2024-01-01 00:00:00", "...": "..."}]}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{CUCKOO_API_URL}/tasks/summary/{task_id}"
+      parameters: []
+      pagination: none
+      purpose: Fetch the analysis summary of one task
+      access_pattern: lookup_by_id
+      called_from: ["src/main.py:149", "src/cuckoo/cuckoo.py:704-708"]
+      response:
+        format: json
+        description: |
+          Cuckoo summary report, parsed into cuckooReport (cuckoo.py:571-614).
+          Read: info (id, score, machine...), target (category url/file/archive,
+          file hashes, name, type), network (hosts, domains[{domain, ip}], tcp,
+          udp, icmp, dns, http), behavior.processtree (pid, command_line,
+          children), behavior.summary (regkey_written...), signatures
+          (name, description, ttp), dropped (hashes, name, size, type),
+          extracted, buffer, strings.
+        schema: |
+          {"info": {"id": 1, "score": 7.2, "...": "..."},
+           "target": {"category": "file", "file": {"md5": "", "sha1": "", "sha256": "", "sha512": "", "ssdeep": "", "name": "", "type": "", "yara": [], "urls": []}},
+           "network": {"hosts": [], "domains": [{"domain": "", "ip": ""}], "tcp": [], "udp": [], "icmp": [], "dns": [], "http": []},
+           "behavior": {"processtree": [], "summary": {}},
+           "signatures": [{"name": "", "description": "", "ttp": {"T1055": {"short": "", "long": ""}}}],
+           "dropped": []}
+        existing_model: "src/cuckoo/cuckoo.py:571"
+      data_types:
+        - type: report
+          condition: "info.score >= CUCKOO_REPORT_SCORE"
+          built_at: ["src/cuckoo/telemetry.py:289", "src/cuckoo/telemetry.py:490-492"]
+        - type: file
+          condition: "always (target file); dropped files whose type matches PE32/script/batch/intel/executable/HTML"
+          built_at: ["src/cuckoo/telemetry.py:217", "src/cuckoo/telemetry.py:256"]
+        - type: indicator
+          condition: "always for the target file SHA-256; CUCKOO_CREATE_INDICATORS for IPs, domains and dropped files"
+          built_at: ["src/cuckoo/telemetry.py:218", "src/cuckoo/telemetry.py:99", "src/cuckoo/telemetry.py:127", "src/cuckoo/telemetry.py:134", "src/cuckoo/telemetry.py:260"]
+        - type: ipv4-addr
+          condition: network.hosts / network.domains present
+          built_at: ["src/cuckoo/telemetry.py:96", "src/cuckoo/telemetry.py:113"]
+        - type: domain-name
+          condition: network.domains present
+          built_at: ["src/cuckoo/telemetry.py:114"]
+        - type: process
+          condition: behavior.processtree present
+          built_at: ["src/cuckoo/telemetry.py:159"]
+        - type: windows-registry-key
+          condition: CUCKOO_ENABLE_REGISTRY_KEYS
+          built_at: ["src/cuckoo/telemetry.py:151"]
+        - type: network-traffic
+          condition: CUCKOO_ENABLE_NETWORK_TRAFFIC
+          built_at: ["src/cuckoo/telemetry.py:169", "src/cuckoo/telemetry.py:181"]
+        - type: attack-pattern
+          condition: signatures present and no matching attack pattern found in OpenCTI (telemetry.py:309-326)
+          built_at: ["src/cuckoo/telemetry.py:328"]
+        - type: relationship
+          condition: "resolves-to (domain to IP), based-on (file to indicator), related-to (target file to every object)"
+          built_at: ["src/cuckoo/telemetry.py:117", "src/cuckoo/telemetry.py:226", "src/cuckoo/telemetry.py:462", "src/cuckoo/telemetry.py:473"]
+
+data_types:
+  - type: report
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: file
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: network-traffic
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: windows-registry-key
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: process
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: attack-pattern
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [2]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2]
+data_types_notes: |
+  The manifest speaks of "network activity" without naming ipv4-addr and
+  domain-name, which the code builds (the README lists them, README.md:161-162).
+  "Signatures" are mapped to attack-pattern (telemetry.py:303-334). The
+  relationships are built between objects of the same summary. The indicator of
+  the target file is always built, whatever CUCKOO_CREATE_INDICATORS
+  (telemetry.py:218). Network-traffic objects reference ipv4-addr objects built
+  at telemetry.py:167-168 and :180-181 that are never added to the bundle. No
+  author identity nor marking is added by this connector.
+
+state:
+  stored: |
+    {"task": <int, id of the last task imported>} (main.py:108, :130, :172).
+    The code also reads "last_run" (main.py:86, :110) but never writes it, so
+    the "first run" branch is always taken.
+  references: ["src/main.py:85-130", "src/main.py:172"]
+
+stix_data_provider:
+  cursor:
+    type: int
+    rationale: |
+      Cuckoo task ids are increasing integers and the connector already stores
+      the last imported one; CUCKOO_START_TASK_ID gives the initial value.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: id (task id)
+    next_cursor: |
+      Max id among the tasks returned that are "reported", have completed_on
+      set and are above the cursor. Tasks still running with a lower id than a
+      finished one would be skipped: the cursor should rather be the highest id
+      below which every task is finished, or a set of ids already polled.
+  extract:
+    endpoints: [2]
+    description: |
+      GET {CUCKOO_API_URL}/tasks/summary/{id} returns the whole analysis of one
+      task.
+  native_data_model: |
+    CuckooTaskSummary Pydantic model replacing the hand-written cuckooReport
+    classes (cuckoo.py:11-689): info, target, network, behavior, signatures,
+    dropped.
+  contract_gaps:
+    - The task list is unpaged and re-read in full every run; Cuckoo's limit/offset variant of tasks/list is not used.
+    - "The transform is not pure today: it calls the OpenCTI API (label.list at telemetry.py:46, attack_pattern.read at telemetry.py:310-324)."
+    - "The report id depends on datetime.now() (telemetry.py:288-290), so every run of the same task creates a new report."
+    - Tasks are imported in the order of the list and the state follows each task, so a task failing after a later one succeeds is never retried.
+
+documentation:
+  urls:
+    - url: https://cuckoosandbox.org/
+      found_in: "README.md:30"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/cuckoo
+      found_in: "__metadata__/connector_manifest.json:21"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    cuckoosandbox.org now serves an unrelated sports-betting page (checked
+    2026-12-03): the domain was lost and the README link should be replaced
+    (Cuckoo 2 docs were at cuckoo.readthedocs.io, Cuckoo3 at
+    github.com/cert-ee/cuckoo3). No API documentation link in the connector.
+
+open_questions:
+  - "BLOCKER: main.py:159-170 calls openCTIInterface with 10 positional arguments (including self.helper.connect_id) while its __init__ takes 9 (telemetry.py:21-32): every task raises TypeError, is logged at main.py:175-178 and the state never advances. Is the connector used at all?"
+  - "Does the target Cuckoo version require an API token (Cuckoo 2.0.7+ supports Authorization: Bearer)? The code sends none."
+  - "Cuckoo3 has a different API (no tasks/summary route); is the README claim of Cuckoo3 support (README.md:270) accurate?"
+  - "URL targets (target.category == url) crash createPrimaryBinary, which reads target.file (telemetry.py:450): should URL analyses be supported?"
+  - "getStixPattern upper-cases the value (telemetry.py:90), so domain indicators get an upper-case pattern that does not match the domain-name observable."
+  - "create_attack_pattern only uses the MITRE id when a signature has more than one TTP (telemetry.py:306); intended?"
+  - "_make_request returns the last non-ok response after 5 retries and HTTPError is never raised (no raise_for_status), so .json() fails on errors (cuckoo.py:734-760)."

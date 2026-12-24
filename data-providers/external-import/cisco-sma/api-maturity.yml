@@ -1,0 +1,74 @@
+schema_version: 1
+connector:
+  name: cisco-sma
+  path: external-import/cisco-sma
+  data_source: Cisco Secure Malware Analytics (Threat Grid) curated feeds
+datasource_hint: data-providers/external-import/cisco-sma/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: domain-feeds
+    main_artefact: indicator
+    stream_signal: "One pipeline: daily feed file per enabled category (CISCO_SMA_* category settings), src/cisco_sma.py:253"
+    enabled_by: CISCO_SMA_RANSOMWARE_DNS
+    extract_endpoints:
+      - method: GET
+        url: "{CISCO_SMA_URL}{category}_{YYYY-MM-DD}.json?api_key={CISCO_SMA_API_KEY}"
+        role: file_download
+        ref: "src/cisco_sma.py:254"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Only yesterday's partitioned daily file per category is downloaded, with a
+        file name computed by the connector (src/cisco_sma.py:209-210, 253).
+        Partitioned files never count as a date filter. No id lookup.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation found or readable (the developer page tried returned 404).
+        Available is set equal to used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: unknown
+      max_lookback: unknown
+
+documentation:
+  - url: https://developer.cisco.com/docs/secure-malware-analytics/
+    found_in: "attempted by the assessor, not referenced by the connector"
+    reachable: false
+    access: unknown
+    is_api_documentation: true
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - "Where is the Cisco SMA feeds API documented, and how many days of daily files does the server keep?"
+  - "Is there a listing of feed files, a date filter or a non-dated latest file?"
+  - "Are daily feed files rewritten after publication (mutability), and does the server send ETag or Last-Modified?"

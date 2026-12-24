@@ -1,0 +1,581 @@
+schema_version: 4
+connector:
+  name: usta
+  path: external-import/usta
+  data_source: PRODAFT USTA Threat Stream API v4
+  provider_class: UstaStixDataProvider
+  summary: >-
+    Imports six USTA Threat Stream v4 feeds (malicious URLs, phishing sites,
+    malware hashes, compromised-credential tickets, credit-card fraud tickets
+    and Deep Sight intelligence tickets) through date-filtered, paginated
+    listings, with a per-feed cursor on the record "created" timestamp. Deep
+    Sight tickets may carry a pre-signed PDF report URL that is downloaded and
+    embedded in the Report.
+
+manifest:
+  title: USTA
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: ["Fraud, Financial Crime & Cryptocurrency Monitoring"]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: url
+      as_stated: malicious URLs, phishing sites
+    - type: file
+      as_stated: malware hashes
+    - type: user-account
+      as_stated: compromised credentials
+    - type: incident
+      as_stated: credit card fraud alerts
+    - type: report
+      as_stated: Deep Sight tickets
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    Every data endpoint is a server-side listing filtered by `start` (ISO
+    datetime) and ordered by `created`, paginated via a `next` URL
+    (src/usta_client/api_client.py:208-246 cursor style, :281-325 page style).
+    Each feed keeps its own `<feed>_last_created` cursor
+    (src/connector/connector.py:71-76, :596-597). The listing returns full
+    records, no detail call is made. The only per-element call is the
+    download of a Deep Sight report PDF from a pre-signed URL found in the
+    record (src/connector/connector.py:381-386), which is auxiliary
+    enrichment. USTA_TICKET_BASE_URL (src/connector/converter_to_stix.py:88)
+    is a portal link used in external references, not an API route.
+
+client:
+  library: requests
+  library_version: ">=2.31.0,<=2.33.0 (src/requirements.txt:6)"
+  wrapper: "src/usta_client/api_client.py:50"
+  retries: "tenacity, 5 attempts, exponential backoff with jitter (initial 2s, max 120s) on connection errors, timeouts, 429 and 5xx (src/usta_client/api_client.py:32-43, :99-103). None on the PDF download (src/connector/connector.py:381)."
+  timeouts: "60 s on API calls (src/usta_client/api_client.py:131) and on the PDF download (src/connector/connector.py:383)"
+  rate_limiting: "limiter.Limiter rate=10/s, capacity=20 around every API call (src/usta_client/api_client.py:93-97, :126)"
+  proxy: none
+  ssl_verification: "default (verified), not configurable"
+  references:
+    - "src/usta_client/api_client.py:83-90"
+    - "src/usta_client/api_client.py:131"
+    - "src/connector/connector.py:381-386"
+
+authentication:
+  mechanism: bearer
+  details: |
+    `Authorization: Bearer <USTA_API_KEY>` set on the requests.Session
+    (src/usta_client/api_client.py:84-90). 401/403 raise UstaClientError
+    (src/usta_client/api_client.py:133-142). The PDF download uses a bare
+    requests.get without the token (pre-signed URL, src/connector/connector.py:381).
+  secret_settings: [USTA_API_KEY]
+  references:
+    - "src/connector/settings.py:64-66"
+    - "src/usta_client/api_client.py:84-90"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: "USTA platform subscription from PRODAFT; subscription requested by mail to integration@prodaft.com"
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link "mailto:integration@prodaft.com"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "Requires a valid USTA API Bearer Token (obtain from USTA platform)"
+      reference: "README.md:101"
+    - source: settings
+      statement: "USTA_API_KEY is mandatory (no default)"
+      reference: "src/connector/settings.py:64-66"
+    - source: code
+      statement: "403 handling mentions per-endpoint permissions of the API key, i.e. feeds depend on the purchased modules"
+      reference: "src/usta_client/api_client.py:138-142"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest states Commercial with a sales contact as subscription link,
+    and the README requires a token from the USTA platform. Tickets are
+    company-specific (compromised credentials, credit cards of the customer's
+    company), which only exists for paying customers. No public pricing page
+    was found in the connector.
+
+settings:
+  - name: USTA_API_BASE_URL
+    default: https://usta.prodaft.com
+    purpose: API base URL, joined with the endpoint paths
+    reference: "src/connector/settings.py:60-63"
+  - name: USTA_API_KEY
+    default: null
+    purpose: Bearer token
+    reference: "src/connector/settings.py:64-66"
+  - name: USTA_IMPORT_START_DATE
+    default: P90D
+    purpose: Look-back duration for the first `start` of each feed when no cursor exists
+    reference: "src/connector/settings.py:67-74"
+  - name: USTA_PAGE_SIZE
+    default: 100
+    purpose: "`size` query parameter (1-500)"
+    reference: "src/connector/settings.py:75-80"
+  - name: USTA_IMPORT_MALICIOUS_URLS
+    default: true
+    purpose: Enables endpoint 1
+    reference: "src/connector/settings.py:81-84"
+  - name: USTA_IMPORT_PHISHING_SITES
+    default: true
+    purpose: Enables endpoint 2
+    reference: "src/connector/settings.py:85-88"
+  - name: USTA_IMPORT_MALWARE_HASHES
+    default: true
+    purpose: Enables endpoint 3
+    reference: "src/connector/settings.py:89-92"
+  - name: USTA_IMPORT_COMPROMISED_CREDENTIALS
+    default: true
+    purpose: Enables endpoint 4
+    reference: "src/connector/settings.py:93-99"
+  - name: USTA_IMPORT_CREDIT_CARDS
+    default: true
+    purpose: Enables endpoint 5
+    reference: "src/connector/settings.py:100-103"
+  - name: USTA_IMPORT_DEEP_SIGHT_TICKETS
+    default: true
+    purpose: Enables endpoints 6 and 7
+    reference: "src/connector/settings.py:104-110"
+  - name: USTA_STORE_CREDENTIAL_PASSWORD
+    default: false
+    purpose: Transform only, stores the raw password in user-account.credential
+    reference: "src/connector/settings.py:111-118"
+  - name: USTA_TLP_LEVEL
+    default: red
+    purpose: Transform only, default TLP marking
+    reference: "src/connector/settings.py:119-122"
+  - name: USTA_CONFIDENCE_LEVEL
+    default: 99
+    purpose: Transform only, confidence and x_opencti_score
+    reference: "src/connector/settings.py:123-128"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT30M
+    purpose: Interval between runs
+    reference: "src/connector/settings.py:49-52"
+
+endpoints:
+  count: 7
+  list:
+    - id: 1
+      method: GET
+      url: "{USTA_API_BASE_URL}/api/threat-stream/v4/security-intelligence/ioc/malicious-urls"
+      parameters: ["ordering=created", "start=<ISO datetime>", "size={USTA_PAGE_SIZE}", "format=json"]
+      pagination: next_link
+      purpose: Malicious URL IOCs (C2, RAT callbacks, stealer panels) created since `start`
+      access_pattern: incremental_listing
+      called_from: ["src/usta_client/api_client.py:345", "src/connector/connector.py:299-306"]
+      response:
+        format: json
+        description: |
+          Cursor-paginated envelope {cursor, next, results[]}; following pages
+          are fetched from the absolute `next` URL with no extra params
+          (src/usta_client/api_client.py:236-246). Fields read per record: id,
+          url, host, is_domain, ip_addresses[], tags[], valid_from, valid_until,
+          created (src/connector/converter_to_stix.py:384-390, src/connector/connector.py:270).
+        schema: |
+          {"cursor": "<opaque>", "next": "<url|null>",
+           "results": [{"id": "uuid", "url": "1.2.3.4:8080", "host": "1.2.3.4",
+                        "is_domain": false, "ip_addresses": ["1.2.3.4"],
+                        "tags": ["Ghost RAT"], "valid_from": "...",
+                        "valid_until": "...", "created": "..."}]}
+        existing_model: null
+      data_types:
+        - type: domain-name
+          condition: is_domain, or host is not an IP
+          built_at: ["src/connector/converter_to_stix.py:401", "src/connector/converter_to_stix.py:424"]
+        - type: ipv4-addr
+          condition: ip_addresses or host is an IPv4
+          built_at: ["src/connector/converter_to_stix.py:414", "src/connector/converter_to_stix.py:420"]
+        - type: ipv6-addr
+          condition: ip_addresses contains an IPv6
+          built_at: ["src/connector/converter_to_stix.py:410"]
+        - type: url
+          condition: url value contains a path or port
+          built_at: ["src/connector/converter_to_stix.py:440"]
+        - type: indicator
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:472"]
+        - type: malware
+          condition: one per tag
+          built_at: ["src/connector/converter_to_stix.py:506"]
+        - type: relationship
+          condition: "based-on indicator->observable; indicates indicator->malware"
+          built_at: ["src/connector/converter_to_stix.py:495", "src/connector/converter_to_stix.py:509"]
+    - id: 2
+      method: GET
+      url: "{USTA_API_BASE_URL}/api/threat-stream/v4/security-intelligence/ioc/phishing-sites"
+      parameters: ["ordering=created", "start=<ISO datetime>", "size={USTA_PAGE_SIZE}", "format=json"]
+      pagination: next_link
+      purpose: Phishing site IOCs created since `start`
+      access_pattern: incremental_listing
+      called_from: ["src/usta_client/api_client.py:363", "src/connector/connector.py:308-315"]
+      response:
+        format: json
+        description: |
+          Page envelope {count, next, previous, results[]}, next pages from the
+          `next` URL (src/usta_client/api_client.py:311-325). Fields read: url,
+          ip_addresses[], created (src/connector/converter_to_stix.py:539-542).
+        schema: |
+          {"count": 1, "next": null, "previous": null,
+           "results": [{"id": 42936, "url": "http://example.test", "host": "",
+                        "is_domain": true, "ip_addresses": [], "country": "",
+                        "created": "2015-06-06T08:36:12.950000Z"}]}
+        existing_model: null
+      data_types:
+        - type: url
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:557"]
+        - type: domain-name
+          condition: host is not an IP
+          built_at: ["src/connector/converter_to_stix.py:565"]
+        - type: ipv4-addr
+          condition: ip_addresses present
+          built_at: ["src/connector/converter_to_stix.py:574"]
+        - type: ipv6-addr
+          condition: ip_addresses contains an IPv6
+          built_at: ["src/connector/converter_to_stix.py:572"]
+        - type: indicator
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:588"]
+        - type: relationship
+          condition: based-on indicator->observables
+          built_at: ["src/connector/converter_to_stix.py:608"]
+    - id: 3
+      method: GET
+      url: "{USTA_API_BASE_URL}/api/threat-stream/v4/security-intelligence/ioc/malware-hashes"
+      parameters: ["ordering=created", "start=<ISO datetime>", "size={USTA_PAGE_SIZE}", "format=json"]
+      pagination: next_link
+      purpose: Malware hash IOCs created since `start`
+      access_pattern: incremental_listing
+      called_from: ["src/usta_client/api_client.py:379", "src/connector/connector.py:317-324"]
+      response:
+        format: json
+        description: |
+          Cursor-paginated envelope as endpoint 1. Fields read: hashes.md5,
+          hashes.sha1, hashes.sha256, tags[], valid_from, valid_until, created
+          (src/connector/converter_to_stix.py:635-641).
+        schema: |
+          {"cursor": "<opaque>", "next": "<url|null>",
+           "results": [{"id": "uuid", "hashes": {"md5": "...", "sha1": "...", "sha256": "..."},
+                        "tags": ["Vidar"], "valid_from": "...", "valid_until": "...",
+                        "created": "..."}]}
+        existing_model: null
+      data_types:
+        - type: file
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:647"]
+        - type: indicator
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:674"]
+        - type: malware
+          condition: one per tag
+          built_at: ["src/connector/converter_to_stix.py:706"]
+        - type: relationship
+          condition: "based-on indicator->file; indicates indicator->malware"
+          built_at: ["src/connector/converter_to_stix.py:695", "src/connector/converter_to_stix.py:709"]
+    - id: 4
+      method: GET
+      url: "{USTA_API_BASE_URL}/api/threat-stream/v4/security-intelligence/account-takeover-prevention/compromised-credentials-tickets"
+      parameters: ["order=created", "start=<ISO datetime>", "size={USTA_PAGE_SIZE}", "format=json"]
+      pagination: next_link
+      purpose: Compromised credentials tickets of the customer's company created since `start`
+      access_pattern: incremental_listing
+      called_from: ["src/usta_client/api_client.py:402-406", "src/connector/connector.py:326-335"]
+      response:
+        format: json
+        description: |
+          Page envelope as endpoint 2. Ordering key is `order`, not `ordering`
+          (src/usta_client/api_client.py:389-390). Fields read: id, created,
+          company.name, content.username, content.password,
+          content.password_complexity, content.url, content.source,
+          content.is_corporate, content.victim_detail (ip, malware,
+          victim_uid, username, country, computer_name, victim_os, cpu,
+          memory, infection_date) (src/connector/converter_to_stix.py:843-854, :975-988).
+        schema: |
+          {"count": 1, "next": null, "previous": null,
+           "results": [{"id": 11185291, "status": "open", "created": "...",
+                        "content_type": "compromised-credentials",
+                        "company": {"id": 73, "name": "..."},
+                        "content": {"username": "...", "password": "...",
+                                    "password_complexity": {"score": "weak", "length": 7},
+                                    "url": "https://login.example.test", "source": "malware",
+                                    "is_corporate": true, "victim_detail": {"ip": "...", "malware": "StealC"}}}]}
+        existing_model: null
+      data_types:
+        - type: user-account
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:870", "src/connector/converter_to_stix.py:786"]
+        - type: url
+          condition: content.url present
+          built_at: ["src/connector/converter_to_stix.py:889"]
+        - type: domain-name
+          condition: URL hostname is not an IP
+          built_at: ["src/connector/converter_to_stix.py:901"]
+        - type: ipv4-addr
+          condition: victim_detail.ip is IPv4
+          built_at: ["src/connector/converter_to_stix.py:913"]
+        - type: ipv6-addr
+          condition: victim_detail.ip is IPv6
+          built_at: ["src/connector/converter_to_stix.py:911"]
+        - type: incident
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:940"]
+        - type: malware
+          condition: victim_detail.malware present
+          built_at: ["src/connector/converter_to_stix.py:967"]
+        - type: note
+          condition: victim_detail present
+          built_at: ["src/connector/converter_to_stix.py:991"]
+        - type: relationship
+          condition: "related-to user-account->url, incident->observables; uses incident->malware"
+          built_at: ["src/connector/converter_to_stix.py:895", "src/connector/converter_to_stix.py:962", "src/connector/converter_to_stix.py:970"]
+    - id: 5
+      method: GET
+      url: "{USTA_API_BASE_URL}/api/threat-stream/v4/fraud-intelligence/credit-card-tickets"
+      parameters: ["ordering=created", "start=<ISO datetime>", "size={USTA_PAGE_SIZE}", "format=json"]
+      pagination: next_link
+      purpose: Credit card fraud tickets created since `start`
+      access_pattern: incremental_listing
+      called_from: ["src/usta_client/api_client.py:422", "src/connector/connector.py:337-344"]
+      response:
+        format: json
+        description: |
+          Page envelope as endpoint 2. Fields read: id, status, created,
+          company.name, content.number, content.expiration_date
+          (src/connector/converter_to_stix.py:1038-1045). Card number masked to
+          BIN + last 4 in the output.
+        schema: |
+          {"count": 1, "next": null, "previous": null,
+           "results": [{"id": 591197, "status": "open", "created": "...",
+                        "content_type": "credit-card",
+                        "company": {"id": 73, "name": "..."},
+                        "content": {"number": "...", "expiration_date": "2019-10-01"}}]}
+        existing_model: null
+      data_types:
+        - type: identity
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:1055"]
+        - type: incident
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:1081"]
+        - type: note
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:1119"]
+        - type: relationship
+          condition: targets incident->identity
+          built_at: ["src/connector/converter_to_stix.py:1102"]
+    - id: 6
+      method: GET
+      url: "{USTA_API_BASE_URL}/api/threat-stream/v4/deep-sight-tickets"
+      parameters: ["ordering=created", "start=<ISO datetime>", "size={USTA_PAGE_SIZE}", "format=json"]
+      pagination: next_link
+      purpose: Deep Sight intelligence tickets (ransomware, leaks, APT activity) created since `start`
+      access_pattern: incremental_listing
+      called_from: ["src/usta_client/api_client.py:438-440", "src/connector/connector.py:363"]
+      response:
+        format: json
+        description: |
+          Page envelope as endpoint 2. Fields read: id, status, created,
+          content.title, content.threat_actors[] (nickname, name,
+          motivations), content.targets[] (name), content.analyst_notes (HTML),
+          content.tlp, content.labels, content.markers, content.report
+          (pre-signed PDF URL or null) (src/connector/converter_to_stix.py:1176-1192, :1267).
+        schema: |
+          {"count": 1, "next": null, "previous": null,
+           "results": [{"id": 11309166, "status": "open", "created": "...",
+                        "content_type": "deep-sight", "company": {"id": 73, "name": "..."},
+                        "content": {"title": "...", "threat_actors": [{"nickname": "...", "motivations": ["ideological"]}],
+                                    "targets": [{"name": "...", "risk_score": "medium"}],
+                                    "analyst_notes": "<p>...</p>", "tlp": "amber",
+                                    "labels": ["ransomware"], "report": null,
+                                    "detected_at": "...", "markers": ["regional"]}}]}
+        existing_model: null
+      data_types:
+        - type: threat-actor
+          condition: one per content.threat_actors entry
+          built_at: ["src/connector/converter_to_stix.py:1222"]
+        - type: identity
+          condition: one per content.targets entry
+          built_at: ["src/connector/converter_to_stix.py:1233"]
+        - type: relationship
+          condition: targets threat-actor->identity (each pair)
+          built_at: ["src/connector/converter_to_stix.py:1248"]
+        - type: report
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:1294"]
+    - id: 7
+      method: GET
+      url: "{content.report} (pre-signed CDN URL from a Deep Sight record, HTTPS only)"
+      parameters: []
+      pagination: none
+      purpose: Download the PDF report attached to a Deep Sight ticket (max 50 MB, no redirects)
+      access_pattern: auxiliary
+      called_from: ["src/connector/connector.py:368-418"]
+      response:
+        format: binary
+        description: |
+          PDF bytes streamed in 64 KiB chunks, capped at 50 MB
+          (src/connector/connector.py:29, :391-398); embedded in the Report as
+          x_opencti_files (src/connector/converter_to_stix.py:1281-1292).
+        schema: null
+        existing_model: null
+      data_types: []
+
+data_types:
+  - type: url
+    declared: true
+    produced: true
+    endpoints: [1, 2, 4]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [1, 2, 4]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [1, 2, 4]
+  - type: ipv6-addr
+    declared: false
+    produced: true
+    endpoints: [1, 2, 4]
+  - type: file
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: indicator
+    declared: false
+    produced: true
+    endpoints: [1, 2, 3]
+  - type: malware
+    declared: false
+    produced: true
+    endpoints: [1, 3, 4]
+  - type: user-account
+    declared: true
+    produced: true
+    endpoints: [4]
+  - type: incident
+    declared: true
+    produced: true
+    endpoints: [4, 5]
+  - type: note
+    declared: false
+    produced: true
+    endpoints: [4, 5]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [5, 6]
+  - type: threat-actor
+    declared: false
+    produced: true
+    endpoints: [6]
+  - type: report
+    declared: true
+    produced: true
+    endpoints: [6]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [1, 2, 3, 4, 5, 6]
+data_types_notes: |
+  The manifest only names the six data families; its mapping to STIX types
+  above is an interpretation ("compromised credentials" -> user-account,
+  "credit card fraud alerts" -> incident, "Deep Sight tickets" -> report).
+  Built but not declared: indicator, domain-name, ipv4-addr, ipv6-addr,
+  malware, note, identity (target organizations and card-issuer companies,
+  besides the author), threat-actor and relationship. All are listed in the
+  README table (README.md:38-45) and CONNECTOR_SCOPE (src/connector/settings.py:36-48).
+  ipv6-addr is built but absent from the README table.
+  The author identity "USTA" (src/connector/converter_to_stix.py:128) and all
+  four TLP markings are added to every batch (src/connector/connector.py:208-214);
+  they are left out here. The user-account id is a uuid5 of the USTA ticket id
+  under a custom namespace (src/connector/converter_to_stix.py:759-774), not
+  the STIX 2.1 deterministic id from account_login.
+
+state:
+  stored: |
+    Dict with last_run_start and last_run_with_data (ISO datetimes) and one
+    cursor per feed holding the raw `created` string of the last successfully
+    converted record: malicious_urls_last_created, phishing_sites_last_created,
+    malware_hashes_last_created, compromised_creds_last_created,
+    credit_cards_last_created, deep_sight_last_created
+    (e.g. {"deep_sight_last_created": "2026-03-05T07:30:03.581281Z"}). A feed
+    cursor is written only after its bundles are sent.
+  references:
+    - "src/connector/connector.py:69-76"
+    - "src/connector/connector.py:129-138"
+    - "src/connector/connector.py:596-597"
+    - "src/connector/connector.py:629"
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, datetime] (one created-timestamp cursor per feed)"
+    rationale: |
+      Each feed is filtered server-side by `start` and ordered by `created`,
+      and today has its own cursor. A per-feed datetime keeps that behaviour
+      and lets one feed fail or be disabled without moving the others.
+      Alternative: one provider instance per feed with a plain datetime cursor.
+  poll_new_ids:
+    endpoints: [1, 2, 3, 4, 5, 6]
+    id_field: "`<feed>:<record.id>` (record ids are uuids for IOC feeds and integers for tickets, so a feed prefix is needed)"
+    next_cursor: |
+      For each enabled feed, the `created` of the last record of the listing
+      (ascending order assumed), falling back to the previous cursor, or now
+      minus USTA_IMPORT_START_DATE on the first run.
+  extract:
+    endpoints: [7]
+    description: |
+      No per-id API route exists in the code: the listing returns full
+      records, so poll_new_ids must keep them (in-memory cache keyed by id)
+      and extract returns the cached record. For Deep Sight records, extract
+      also downloads the PDF from content.report (endpoint 7), so that the
+      transform stays pure.
+  native_data_model: |
+    One Pydantic model per feed: UstaMaliciousUrl, UstaPhishingSite,
+    UstaMalwareHash (IOC records), and UstaCompromisedCredentialTicket,
+    UstaCreditCardTicket, UstaDeepSightTicket (ticket envelope id, status,
+    created, company, content), the last one with an optional
+    report_pdf: bytes and report_filename. A discriminated union on the feed.
+  contract_gaps:
+    - No lookup-by-id endpoint in the code; extract can only return records cached during poll_new_ids.
+    - Six independent listings with six cursors; a single datetime cursor does not fit unless the provider is split per feed.
+    - Records with identical `created` at the cursor boundary; whether `start` is inclusive is unknown (duplicates or losses).
+    - Deep Sight PDF download (pre-signed URL, may expire) must happen in extract, not in the transform.
+
+documentation:
+  urls:
+    - url: https://usta.prodaft.com
+      found_in: "README.md:3"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+    - url: https://prodaft.com
+      found_in: "README.md:3"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No link to the USTA Threat Stream API documentation in the connector.
+    https://usta.prodaft.com is also the API base URL (USTA_API_BASE_URL
+    default), so it was not fetched. The API contract is only known from the
+    docstrings of src/usta_client/api_client.py and src/connector/converter_to_stix.py.
+
+open_questions:
+  - Is the `start` filter inclusive? If so the last record is re-fetched every run (harmless with deterministic ids); if it compares on a truncated precision, records may be lost.
+  - Is `ordering=created` (or `order=created`) ascending? The cursor takes the `created` of the last record iterated (src/connector/connector.py:270-272); a descending order would store the oldest date and re-import everything.
+  - "A record whose conversion fails is skipped and the cursor still advances past it with later records (src/connector/connector.py:262-282): those records are lost permanently."
+  - Does the API expose a per-ticket / per-IOC detail route (e.g. /deep-sight-tickets/{id})?
+  - Does the pre-signed PDF URL expire, and how long after the listing?
+  - What are the terms of use of USTA data within OpenCTI (redistribution, retention)?
+  - Is there public API documentation for Threat Stream v4?

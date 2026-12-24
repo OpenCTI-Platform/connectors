@@ -1,0 +1,128 @@
+schema_version: 1
+connector:
+  name: montysecurity-c2-tracker
+  path: external-import/montysecurity-c2-tracker
+  data_source: MontySecurity C2-Tracker (GitHub repository montysecurity/C2-Tracker, archived, data removed)
+datasource_hint: data-providers/external-import/montysecurity-c2-tracker/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: c2-ips-per-malware
+    main_artefact: malware
+    stream_signal: "single feed: one pipeline _collect_intelligence (src/connector/connector.py:79-117) building one Malware per '<Malware> IPs.txt' file with its IPs; no scope/feed setting, one state key last_run (src/connector/connector.py:187-195)"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{MONTYSECURITY_C2_TRACKER_MALWARE_LIST_URL} (default https://github.com/montysecurity/C2-Tracker/tree/main/data, HTML page scraped by regex)"
+        role: listing
+        ref: "src/montysecurity_c2_tracker_client/api_client.py:67"
+      - method: GET
+        url: "{MONTYSECURITY_C2_TRACKER_MALWARE_IPS_BASE_URL}{quote(<Malware> IPs.txt)} (default https://raw.githubusercontent.com/montysecurity/C2-Tracker/main/data/)"
+        role: lookup_by_id
+        ref: "src/montysecurity_c2_tracker_client/api_client.py:104-105"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "Each file is the current list of C2 IPs of one family, built from Shodan searches for active infrastructure (README.md:48): the file content is rewritten upstream as servers appear and disappear."
+      - "The connector re-downloads every family file in full on every run (src/connector/connector.py:93-97), treating them as changing."
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/montysecurity_c2_tracker_client/api_client.py:104-105"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The connector scrapes the GitHub tree HTML page of the data directory for
+        "<Malware> IPs.txt" file names (src/montysecurity_c2_tracker_client/api_client.py:67-88),
+        with no date filter: a full listing every run. Each family file is then
+        downloaded by its name, a source-given id
+        (src/montysecurity_c2_tracker_client/api_client.py:104-105): one main
+        artefact can be fetched by its id, level 1. The last_run state is only
+        logged, never used as a filter (src/connector/connector.py:139-145).
+    available:
+      level: 3
+      level_description: "Retrieve only ids of elements updated after a given date and retrieve elements by ids: no update is missed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://docs.github.com/en/rest/repos/contents"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: updated
+          ref: "https://docs.github.com/en/rest/commits/commits"
+      filter_complete: true
+      confidence: low
+      rationale: |
+        The repository is hosted on GitHub, whose REST API can list what changed
+        after a date or a position: "List commits" with path=data and since,
+        then "Get a commit" (or "Compare two commits" from the last seen SHA)
+        return the changed file paths, i.e. the ids of the changed family files
+        (https://docs.github.com/en/rest/commits/commits). Any change to a file
+        is a new commit, so the filter is on the update and is complete. Each
+        file is then fetched by its path (raw download, already called, or the
+        contents API, https://docs.github.com/en/rest/repos/contents). Low
+        confidence: this is the generic hosting API, not a documented feed API,
+        and the repository is archived with its data directory removed
+        (DEPRECATION.md:14), so there is no live data to apply it to.
+    gap: |
+      Store the last processed commit SHA (or date) in the state, list the
+      commits touching data/ since then (or compare SHAs) to get the changed
+      "<Malware> IPs.txt" paths, and download only those files by name as today
+      (level 3). This also replaces the fragile HTML scraping of the listing.
+      Moot in practice: the upstream data was removed (DEPRECATION.md:14).
+      Change detection: the GitHub REST API supports conditional requests
+      (ETag / If-None-Match) and returns a blob sha per file, but the connector
+      sends no conditional header and keeps no per-file value
+      (src/montysecurity_c2_tracker_client/api_client.py:28-39).
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection:
+        available: etag
+        used: none
+      result_cap: "listing: none known for the scraped HTML page; GitHub contents API lists at most 1,000 entries per directory (https://docs.github.com/en/rest/repos/contents), compare returns at most 300 files without paging (https://docs.github.com/en/rest/commits/commits)"
+      max_lookback: none
+
+documentation:
+  - url: https://github.com/montysecurity/C2-Tracker
+    found_in: "src/connector/settings.py:56 (repository of the default URL)"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://docs.github.com/en/rest/commits/commits
+    found_in: "not referenced by the connector; GitHub REST API public docs"
+    reachable: not_checked
+    access: public
+    is_api_documentation: true
+  - url: https://docs.github.com/en/rest/repos/contents
+    found_in: "not referenced by the connector; GitHub REST API public docs"
+    reachable: not_checked
+    access: public
+    is_api_documentation: true
+
+summary:
+  min_used_level: 1
+  max_used_level: 1
+  streams_with_gap: [c2-ips-per-malware]
+
+open_questions:
+  - "Is any assessment worth acting on, given the repository is archived and its data directory returns 404 (DEPRECATION.md:14)?"
+  - "Does raw.githubusercontent.com return an ETag usable with If-None-Match for the family files (not checked, data endpoint)?"
+  - "Were family files rewritten in place (IPs removed) or only appended to, i.e. must removed IPs be handled?"

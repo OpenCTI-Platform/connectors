@@ -1,0 +1,530 @@
+schema_version: 4
+connector:
+  name: ctm360-cyberblindspot-feed
+  path: external-import/ctm360-cyberblindspot-feed
+  data_source: CTM360 CyberBlindSpot (cbs.ctm360.com), Digital Risk Protection platform
+  provider_class: Ctm360CyberblindspotFeedStixDataProvider
+  summary: >-
+    Pulls five categories of CTM360 CyberBlindSpot findings (incidents, malware
+    logs, breached credentials, card leaks, domain protection findings) from the
+    CBS REST API v2, filtered by date since the last run; incidents become
+    OpenCTI Case Incidents created through the platform API (with a background
+    thread that polls each incident by id to follow its status), the other
+    categories become STIX observables, indicators, malware, notes and
+    relationships.
+
+manifest:
+  title: CTM360 CyberBlindSpot Connector
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases:
+    - Brand, Digital Risk & Underground Exposure
+    - Fraud, Financial Crime & Cryptocurrency Monitoring
+  solution_categories:
+    - Digital Risk Protection
+    - Threat Intelligence Feed
+  declared_data_types:
+    # The manifest names data categories, not STIX types; the mapping below is
+    # the closest STIX/OpenCTI type for each category.
+    - type: case-incident
+      as_stated: incidents
+    - type: malware
+      as_stated: malware logs
+    - type: user-account
+      as_stated: breached credentials
+    - type: note
+      as_stated: card leaks
+    - type: domain-name
+      as_stated: domain protection findings
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing, lookup_by_id]
+  lookup_by_id: used
+  lookup_by_id_reference: "src/ctm360_cbs_client/api_client.py:193"
+  refresh: null
+  rationale: |
+    Every data category is fetched from a paged JSON listing
+    (page/size query parameters, src/ctm360_cbs_client/api_client.py:101-132)
+    filtered on the server by date_from=<last_run>
+    (src/ctm360_cbs_client/api_client.py:137-191, src/connector/connector.py:116-181);
+    for incidents the filter applies to the "updated" date field
+    (src/ctm360_cbs_client/api_client.py:141). The listings return full records:
+    the converters read them directly with no further call
+    (src/connector/converter_to_stix.py:81-535). The only per-id call,
+    GET /api/v2/incidents/{ticket_id} (src/ctm360_cbs_client/api_client.py:193-210),
+    is used by the background CaseStatusTracker to re-read the status of
+    incidents already imported (src/connector/case_status_tracker.py:102), not to
+    bring new data.
+
+client:
+  library: requests
+  library_version: "2.33.0 (src/requirements.txt:4)"
+  wrapper: "src/ctm360_cbs_client/api_client.py:14"
+  retries: |
+    Up to 3 attempts (src/ctm360_cbs_client/api_client.py:21,42) with linear
+    backoff 5 s x attempt (src/ctm360_cbs_client/api_client.py:22,70,77,82) on
+    HTTP 5xx, connection errors and timeouts; HTTP 429 also consumes one of the
+    3 attempts (src/ctm360_cbs_client/api_client.py:51-61).
+  timeouts: "60 s per request, src/ctm360_cbs_client/api_client.py:48"
+  rate_limiting: |
+    Reactive only: on HTTP 429 sleeps for Retry-After (seconds) or the linear
+    backoff (src/ctm360_cbs_client/api_client.py:24-37,51-61). No client-side
+    throttling.
+  proxy: "none (requests honours the standard HTTP(S)_PROXY environment variables, nothing configured in code)"
+  ssl_verification: "always on, hard-coded, src/ctm360_cbs_client/api_client.py:20"
+  references:
+    - "src/ctm360_cbs_client/api_client.py:18-19"
+    - "src/ctm360_cbs_client/api_client.py:48"
+
+authentication:
+  mechanism: api_key_header
+  details: "Header `api-key: <CTM360_CBS_API_KEY>` set on the requests session (src/ctm360_cbs_client/api_client.py:19)."
+  secret_settings: [CTM360_CBS_API_KEY]
+  references:
+    - "src/ctm360_cbs_client/api_client.py:19"
+    - "src/connector/settings.py:35"
+    - "src/connector/connector.py:21"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: CTM360 CyberBlindSpot (Digital Risk Protection platform) customer account; plan names and prices not stated
+  data_terms: unknown
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"'
+      reference: "__metadata__/connector_manifest.json:15"
+    - source: manifest
+      statement: 'subscription_link is null'
+      reference: "__metadata__/connector_manifest.json:22"
+    - source: readme
+      statement: "A valid CTM360 CyberBlindSpot API key is required. Obtain it from your CyberBlindSpot console."
+      reference: "README.md:93-94"
+    - source: readme
+      statement: "The data is the customer's own DRP findings (incidents, leaks, domain protection for 'your brand')"
+      reference: "README.md:7-10"
+    - source: settings
+      statement: "CTM360_CBS_API_KEY is mandatory (no default)"
+      reference: "src/connector/settings.py:35"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    The manifest declares the license as Commercial, and the README requires an
+    API key obtained from the customer's CyberBlindSpot console: the data are
+    the findings of a commercial DRP service about the customer's own assets.
+    No free tier is mentioned anywhere. No vendor pricing or terms page is
+    linked from the connector, hence medium confidence.
+
+settings:
+  - name: CTM360_CBS_API_BASE_URL
+    default: https://cbs.ctm360.com
+    purpose: Base URL of the CyberBlindSpot API
+    reference: "src/connector/settings.py:31-34"
+  - name: CTM360_CBS_API_KEY
+    default: null
+    purpose: API key sent in the api-key header (secret)
+    reference: "src/connector/settings.py:35"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT24H
+    purpose: Wait between two import cycles (time.sleep in the run loop)
+    reference: "src/connector/settings.py:23-27, src/connector/connector.py:27,90"
+  - name: CTM360_CBS_IMPORT_INTERVAL
+    default: null
+    purpose: Deprecated, migrated to CONNECTOR_DURATION_PERIOD (seconds)
+    reference: "src/connector/settings.py:36-43"
+  - name: CTM360_CBS_IMPORT_INCIDENTS
+    default: true
+    purpose: Enables endpoint 1 (incidents)
+    reference: "src/connector/settings.py:44-47, src/connector/connector.py:113"
+  - name: CTM360_CBS_IMPORT_MALWARE_LOGS
+    default: true
+    purpose: Enables endpoint 2 (malware logs)
+    reference: "src/connector/settings.py:48-51, src/connector/connector.py:129"
+  - name: CTM360_CBS_IMPORT_BREACHED_CREDENTIALS
+    default: true
+    purpose: Enables endpoint 3 (breached credentials)
+    reference: "src/connector/settings.py:52-55, src/connector/connector.py:145"
+  - name: CTM360_CBS_IMPORT_CARD_LEAKS
+    default: true
+    purpose: Enables endpoint 4 (card leaks)
+    reference: "src/connector/settings.py:56-59, src/connector/connector.py:162"
+  - name: CTM360_CBS_IMPORT_DOMAIN_PROTECTION
+    default: true
+    purpose: Enables endpoint 5 (domain protection)
+    reference: "src/connector/settings.py:60-63, src/connector/connector.py:178"
+  - name: CTM360_CBS_ENABLE_STATUS_TRACKING
+    default: true
+    purpose: Starts the background thread polling endpoint 6 for each tracked incident
+    reference: "src/connector/settings.py:69-72, src/connector/connector.py:67-74"
+  - name: CTM360_CBS_STATUS_POLL_INTERVAL
+    default: 3600
+    purpose: Seconds between two status polling cycles of the tracker
+    reference: "src/connector/settings.py:64-68, src/connector/case_status_tracker.py:77"
+
+endpoints:
+  count: 7
+  list:
+    - id: 1
+      method: GET
+      url: "{CTM360_CBS_API_BASE_URL}/api/v2/incidents"
+      parameters:
+        - "date_field=updated (only when date_from is set)"
+        - "date_from=<state.last_run, %Y-%m-%dT%H:%M:%SZ> (omitted on the first run)"
+        - "size=200"
+        - "page=1..n"
+      pagination: page_number
+      purpose: List incidents (phishing, brand impersonation, fraud...) updated since the last run
+      access_pattern: incremental_listing
+      called_from:
+        - "src/ctm360_cbs_client/api_client.py:137-145"
+        - "src/connector/connector.py:116"
+      response:
+        format: json
+        description: |
+          Object with "incident_list" (array) and "count" (total)
+          (src/ctm360_cbs_client/api_client.py:95-96,116). HTTP 204 is treated as
+          an empty list (src/ctm360_cbs_client/api_client.py:49-50). Fields read
+          per incident: id, subject, severity, type, status, coa, source,
+          remarks, brand, created_date (src/connector/converter_to_stix.py:85-97).
+          Incidents without id are skipped (src/connector/converter_to_stix.py:99-104).
+        schema: |
+          {"incident_list": [{"id": "str", "subject": "str", "severity": "str",
+            "type": "str", "status": "str", "coa": "str", "source": "str",
+            "remarks": "str", "brand": "str",
+            "created_date": "DD-MM-YYYY hh:mm:ss AM|PM | ISO | epoch"}],
+           "count": 0}
+        existing_model: null
+      data_types:
+        - type: case-incident
+          condition: CTM360_CBS_IMPORT_INCIDENTS; created through helper.api.case_incident.create, not in the STIX bundle (the converter returns only the author for this category)
+          built_at:
+            - "src/connector/converter_to_stix.py:147-161"
+            - "src/connector/connector.py:289-312"
+    - id: 2
+      method: GET
+      url: "{CTM360_CBS_API_BASE_URL}/api/v2/leaks/malware_logs"
+      parameters:
+        - "date_from=<state.last_run> (omitted on the first run)"
+        - "size=5000"
+        - "page=1..n"
+      pagination: page_number
+      purpose: List infostealer malware logs since the last run
+      access_pattern: incremental_listing
+      called_from:
+        - "src/ctm360_cbs_client/api_client.py:147-156"
+        - "src/connector/connector.py:132"
+      response:
+        format: json
+        description: |
+          Object with "data" (array) and "count" (src/ctm360_cbs_client/api_client.py:97-98,116).
+          Fields read: malware_family, domain, ip, email
+          (src/connector/converter_to_stix.py:174-177). No per-record id is read.
+        schema: |
+          {"data": [{"malware_family": "str", "domain": "str", "ip": "str", "email": "str"}],
+           "count": 0}
+        existing_model: null
+      data_types:
+        - type: malware
+          condition: CTM360_CBS_IMPORT_MALWARE_LOGS and malware_family present and not "Unknown"
+          built_at: ["src/connector/converter_to_stix.py:189"]
+        - type: ipv4-addr
+          condition: ip present and a valid IP address (IPv6 values are also emitted as ipv4-addr)
+          built_at: ["src/connector/converter_to_stix.py:204"]
+        - type: domain-name
+          condition: domain present
+          built_at: ["src/connector/converter_to_stix.py:228"]
+        - type: email-addr
+          condition: email present and contains "@"
+          built_at: ["src/connector/converter_to_stix.py:250"]
+        - type: relationship
+          condition: "malware uses ipv4-addr / domain-name / email-addr, when a malware is built"
+          built_at:
+            - "src/connector/converter_to_stix.py:214"
+            - "src/connector/converter_to_stix.py:238"
+            - "src/connector/converter_to_stix.py:260"
+    - id: 3
+      method: GET
+      url: "{CTM360_CBS_API_BASE_URL}/api/v2/leaks/breached_credentials"
+      parameters:
+        - "date_from=<state.last_run> (omitted on the first run)"
+        - "size=5000"
+        - "page=1..n"
+      pagination: page_number
+      purpose: List breached credentials since the last run
+      access_pattern: incremental_listing
+      called_from:
+        - "src/ctm360_cbs_client/api_client.py:158-169"
+        - "src/connector/connector.py:148"
+      response:
+        format: json
+        description: |
+          Object with "data" (array) and "count". Fields read: id, email,
+          username, domain, breach_source, date
+          (src/connector/converter_to_stix.py:276-285). A deterministic fallback
+          id is computed when id is missing (src/connector/converter_to_stix.py:70-79,283-285).
+        schema: |
+          {"data": [{"id": "str", "email": "str", "username": "str", "domain": "str",
+            "breach_source": "str", "date": "str|epoch"}], "count": 0}
+        existing_model: null
+      data_types:
+        - type: email-addr
+          condition: CTM360_CBS_IMPORT_BREACHED_CREDENTIALS and email contains "@"
+          built_at: ["src/connector/converter_to_stix.py:292"]
+        - type: domain-name
+          condition: domain present
+          built_at: ["src/connector/converter_to_stix.py:303"]
+        - type: user-account
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:314"]
+        - type: indicator
+          condition: email or username present
+          built_at: ["src/connector/converter_to_stix.py:351"]
+        - type: relationship
+          condition: "indicator based-on email-addr / user-account"
+          built_at:
+            - "src/connector/converter_to_stix.py:371"
+            - "src/connector/converter_to_stix.py:384"
+        - type: note
+          condition: null
+          built_at: ["src/connector/converter_to_stix.py:402"]
+    - id: 4
+      method: GET
+      url: "{CTM360_CBS_API_BASE_URL}/api/v2/leaks/card_leaks"
+      parameters:
+        - "date_from=<state.last_run> (omitted on the first run)"
+        - "size=5000"
+        - "page=1..n"
+      pagination: page_number
+      purpose: List payment card leaks since the last run
+      access_pattern: incremental_listing
+      called_from:
+        - "src/ctm360_cbs_client/api_client.py:171-180"
+        - "src/connector/connector.py:165"
+      response:
+        format: json
+        description: |
+          Object with "data" (array) and "count". Fields read: id, bank_name,
+          date (src/connector/converter_to_stix.py:423-428). Card details are not
+          read.
+        schema: |
+          {"data": [{"id": "str", "bank_name": "str", "date": "str|epoch"}], "count": 0}
+        existing_model: null
+      data_types:
+        - type: note
+          condition: CTM360_CBS_IMPORT_CARD_LEAKS
+          built_at: ["src/connector/converter_to_stix.py:434"]
+    - id: 5
+      method: GET
+      url: "{CTM360_CBS_API_BASE_URL}/api/v2/domain_protection"
+      parameters:
+        - "date_from=<state.last_run> (omitted on the first run)"
+        - "size=200"
+        - "page=1..n"
+      pagination: page_number
+      purpose: List domain protection findings (typosquatting, lookalike domains) since the last run
+      access_pattern: incremental_listing
+      called_from:
+        - "src/ctm360_cbs_client/api_client.py:182-191"
+        - "src/connector/connector.py:181"
+      response:
+        format: json
+        description: |
+          Object with "data" (array) and "count". Fields read: id, domain, type,
+          risk_score, finding_status, ip_address, created_date
+          (src/connector/converter_to_stix.py:455-465).
+        schema: |
+          {"data": [{"id": "str", "domain": "str", "type": "str", "risk_score": 0,
+            "finding_status": "str", "ip_address": "str", "created_date": "str|epoch"}],
+           "count": 0}
+        existing_model: null
+      data_types:
+        - type: domain-name
+          condition: CTM360_CBS_IMPORT_DOMAIN_PROTECTION and domain present
+          built_at: ["src/connector/converter_to_stix.py:471"]
+        - type: indicator
+          condition: domain present
+          built_at: ["src/connector/converter_to_stix.py:481"]
+        - type: ipv4-addr
+          condition: ip_address present and a valid IP address (IPv6 values are also emitted as ipv4-addr)
+          built_at: ["src/connector/converter_to_stix.py:512"]
+        - type: relationship
+          condition: "indicator based-on domain-name; domain-name resolves-to ipv4-addr"
+          built_at:
+            - "src/connector/converter_to_stix.py:498"
+            - "src/connector/converter_to_stix.py:522"
+    - id: 6
+      method: GET
+      url: "{CTM360_CBS_API_BASE_URL}/api/v2/incidents/{ticket_id}"
+      parameters: ["ticket_id (path, URL-quoted)"]
+      pagination: none
+      purpose: Read one incident to follow its status (background CaseStatusTracker)
+      access_pattern: lookup_by_id
+      called_from:
+        - "src/ctm360_cbs_client/api_client.py:193-210"
+        - "src/connector/case_status_tracker.py:102"
+      response:
+        format: json
+        description: |
+          The incident under "incident", or the first item of "incident_list",
+          or the incident object itself (src/ctm360_cbs_client/api_client.py:199-210).
+          Only "status" is read (src/connector/case_status_tracker.py:106).
+        schema: |
+          {"incident": {"id": "str", "status": "str", "...": "..."}}
+        existing_model: null
+      data_types: []
+    - id: 7
+      method: GET
+      url: "{CTM360_CBS_API_BASE_URL}/api/v2/incidents"
+      parameters: ["size=1"]
+      pagination: none
+      purpose: Connectivity / API key check at start-up (the connector exits on failure)
+      access_pattern: auxiliary
+      called_from:
+        - "src/ctm360_cbs_client/api_client.py:134-135"
+        - "src/connector/connector.py:52"
+      response:
+        format: json
+        description: Response ignored.
+        schema: null
+        existing_model: null
+      data_types: []
+
+data_types:
+  - type: case-incident
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: malware
+    declared: true
+    produced: true
+    endpoints: [2]
+  - type: user-account
+    declared: true
+    produced: true
+    endpoints: [3]
+  - type: note
+    declared: true
+    produced: true
+    endpoints: [3, 4]
+  - type: domain-name
+    declared: true
+    produced: true
+    endpoints: [2, 3, 5]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [2, 5]
+  - type: email-addr
+    declared: false
+    produced: true
+    endpoints: [2, 3]
+  - type: indicator
+    declared: false
+    produced: true
+    endpoints: [3, 5]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [2, 3, 5]
+data_types_notes: |
+  The manifest only names five data categories ("incidents, malware logs,
+  breached credentials, card leaks, and domain protection findings",
+  __metadata__/connector_manifest.json:4-5), not STIX types; the declared types
+  above are the closest mapping of each category. ipv4-addr, email-addr,
+  indicator and relationship are produced but not named by the manifest (the
+  README tables list them, README.md:42-78, except the indicators built from
+  breached credentials, src/connector/converter_to_stix.py:351).
+  Incidents produce no STIX object in the bundle: incidents_to_stix returns only
+  the author (src/connector/converter_to_stix.py:83,163) and fills
+  incident_case_metadata, from which the connector creates Case Incidents,
+  external references, labels and response_types directly through the OpenCTI
+  API (src/connector/connector.py:240-243,289-352). The status tracker then
+  edits the "status:<value>" label of these cases (src/connector/case_status_tracker.py:137-163).
+  Card-leak notes reference only the author identity (object_refs, src/connector/converter_to_stix.py:443).
+  The author identity (src/connector/converter_to_stix.py:19-26) is excluded.
+
+state:
+  stored: |
+    {"last_run": "2026-01-01T00:00:00Z" (start time of the last successful
+    cycle, %Y-%m-%dT%H:%M:%SZ), "tracked_cases": {"<ticket_id>":
+    {"case_incident_id": "<OpenCTI id>", "last_known_status": "<status>",
+    "registered_at": "<timestamp>"}}}. Both keys are written under a shared
+    threading lock; tracked_cases entries are removed when the status becomes
+    terminal (resolved, closed, completed, rejected, false_positive).
+  references:
+    - "src/connector/connector.py:93-94"
+    - "src/connector/connector.py:256-259"
+    - "src/connector/case_status_tracker.py:56-67"
+    - "src/connector/case_status_tracker.py:124-135"
+
+stix_data_provider:
+  cursor:
+    type: "dict[str, datetime] (one last_run per category: incidents, malware_logs, breached_credentials, card_leaks, domain_protection)"
+    rationale: |
+      All five listings accept date_from on the server, so a datetime cursor
+      fits. Today a single last_run is shared by all categories and advanced
+      even when some categories failed (src/connector/connector.py:247-259),
+      which loses the window of the failed ones; one datetime per category
+      fixes that. The value should be the start time of the poll, as today
+      (src/connector/connector.py:95,258).
+  poll_new_ids:
+    endpoints: [1, 2, 3, 4, 5]
+    id_field: |
+      "id" of each record for incidents, breached credentials, card leaks and
+      domain protection (with the deterministic fallback of
+      src/connector/converter_to_stix.py:70-79 when missing), prefixed with the
+      category; malware logs carry no id read by the code, a content hash of
+      (malware_family, ip, domain, email) is needed.
+    next_cursor: |
+      Start time of the poll, per category, set only for the categories whose
+      listing succeeded completely.
+  extract:
+    endpoints: [6]
+    description: |
+      The listings return full records, so extract can return the record
+      cached during poll_new_ids. For incidents, GET /api/v2/incidents/{id}
+      (endpoint 6) can fetch one record by id; no per-id endpoint is known for
+      the other four categories.
+  native_data_model: |
+    A discriminated union keyed by category: CbsIncident (id, subject,
+    severity, type, status, coa, source, remarks, brand, created_date),
+    CbsMalwareLog (malware_family, ip, domain, email), CbsBreachedCredential
+    (id, email, username, domain, breach_source, date), CbsCardLeak (id,
+    bank_name, date), CbsDomainProtectionFinding (id, domain, type,
+    risk_score, finding_status, ip_address, created_date). No model exists
+    in the code (plain dicts).
+  contract_gaps:
+    - Incidents are turned into Case Incidents through direct OpenCTI API calls (case_incident.create, external_reference.create, add_label, update_field) rather than STIX objects in the bundle (src/connector/connector.py:289-352); a pure transform would have to emit a case-incident STIX object instead.
+    - The CaseStatusTracker background thread polls endpoint 6 for every tracked incident and edits labels on existing cases (src/connector/case_status_tracker.py:69-163); it re-reads already imported elements and has no place in poll_new_ids / extract.
+    - Five independent streams share one cursor today; the state also mixes the cursor with the tracker's tracked_cases map.
+    - Only incidents have a lookup by id; for the other categories extract must return data cached from the listing (no per-id endpoint known).
+    - Malware log records have no id read by the code.
+    - Incidents are filtered on the "updated" date (src/ctm360_cbs_client/api_client.py:141), so the same incident id comes back on every update; the provider must treat it as an update, not a new element.
+
+documentation:
+  urls:
+    - url: https://cbs.ctm360.com
+      found_in: "README.md:4"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+  notes: |
+    The only URL is the platform / API base URL (also the default of
+    CTM360_CBS_API_BASE_URL), so it was not fetched. No public API
+    documentation link is present in the connector.
+
+open_questions:
+  - Where is the CyberBlindSpot API v2 documentation (parameters date_from, date_to, date_field, page, size; response keys incident_list / data / count; date format accepted by date_from)?
+  - "Bug: on the first run (no last_run) no date_from is sent (src/ctm360_cbs_client/api_client.py:140-144, src/connector/connector.py:94), so the whole history is fetched, while the README says the first run fetches the last 24 hours (README.md:300-301). Which one is intended?"
+  - "Bug: last_run is advanced when only some categories failed (src/connector/connector.py:247-259), so the failed categories lose that time window."
+  - "Bug: any valid IP address, including IPv6, is emitted as ipv4-addr (src/connector/converter_to_stix.py:203-204,511-512)."
+  - Is date_from compared to the record creation date or to an ingestion date for the leak and domain protection endpoints? Late-arriving records could be missed.
+  - Do the malware log records carry a stable id the provider could use?
+  - Do the leak and domain protection endpoints offer a lookup by id?
+  - Pagination stops on a short page or when count is reached (src/ctm360_cbs_client/api_client.py:126-129); is page numbering 1-based and is the page size of 5000 accepted for the leak endpoints?
+  - Is there any trial or free tier of CyberBlindSpot API access, and what are the terms of use of the exported data?

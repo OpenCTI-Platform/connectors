@@ -1,0 +1,103 @@
+schema_version: 1
+connector:
+  name: dragos
+  path: external-import/dragos
+  data_source: Dragos WorldView API v1 (portal.dragos.com)
+datasource_hint: data-providers/external-import/dragos/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: report
+    main_artefact: report
+    stream_signal: "Single feed: products (reports) listed by sync_iter_products, src/dragos/adapters/report/dragos_v1.py:236"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{DRAGOS_API_BASE_URL}/api/v1/products"
+        role: listing
+        ref: "src/client_api/v1/product.py:127"
+      - method: GET
+        url: "{DRAGOS_API_BASE_URL}/api/v1/products/{serial}"
+        role: lookup_by_id
+        ref: "src/client_api/v1/product.py:318"
+    enrich_endpoints:
+      - method: GET
+        url: "{DRAGOS_API_BASE_URL}/api/v1/indicators"
+        purpose: indicators (IOCs) of the product, filtered by serial
+        ref: "src/dragos/adapters/report/dragos_v1.py:182"
+      - method: GET
+        url: "{DRAGOS_API_BASE_URL}/api/v1/products/{serial}/report"
+        purpose: PDF attached to the report
+        ref: "src/dragos/adapters/report/dragos_v1.py:196"
+    record_mutability: mutable
+    mutability_evidence:
+      - "payload field updated_at used as the cursor, src/client_api/v1/product.py:25, src/dragos/connector.py:188"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/client_api/v1/product.py:127"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      rationale: |
+        The listing is filtered server side by updated_after (src/client_api/v1/product.py:127-143)
+        with the max updated_at kept in state (src/dragos/connector.py:100, 188). Full product
+        records are returned. The detail endpoint (src/client_api/v1/product.py:318) is never
+        called. The first run starts at DRAGOS_IMPORT_START_DATE, a setting.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/client_api/v1/product.py:318"
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/client_api/v1/product.py:127"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      confidence: low
+      rationale: |
+        The API documentation (https://portal.dragos.com/api/v1/doc/index.html) is rendered
+        client side and could not be read; availability is taken from the client code. A lookup
+        by serial exists in the client, but no ids-only listing is known.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "page_size max 500, paged by page number, src/client_api/v1/product.py:436-473"
+      max_lookback: unknown
+
+documentation:
+  - url: https://portal.dragos.com/api/v1/doc/index.html
+    found_in: "src/client_api/README.md:7"
+    reachable: not_checked
+    access: unknown
+    is_api_documentation: true
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: []
+
+open_questions:
+  - Is the WorldView API documentation public, and does it offer an ids-only listing of products?
+  - Can a product change (for example new indicators) without its updated_at moving?
+  - Does the indicators endpoint accept several serials in one call?

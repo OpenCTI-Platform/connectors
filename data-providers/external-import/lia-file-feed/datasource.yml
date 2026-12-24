@@ -1,0 +1,249 @@
+schema_version: 4
+connector:
+  name: lia-file-feed
+  path: external-import/lia-file-feed
+  data_source: Loader Insight Agency (LIA) File Feed (loaderinsight.agency)
+  provider_class: LiaFileFeedStixDataProvider
+  summary: >-
+    Downloads the LIA File Feed (payloads dropped by malware loaders observed through C2 emulation)
+    and imports, per entry, the loader and detected malware families, the payload file and the
+    download URL as observables and indicators, linked by relationships.
+
+manifest:
+  title: Lia File Feed
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: indicators of compromise (IOCs)
+    - type: malware
+      as_stated: the loader family responsible for downloading a payload / malware family tags
+    - type: file
+      as_stated: payload
+    - type: url
+      as_stated: the URL from which it was downloaded
+    - type: relationship
+      as_stated: establishing relationships between IOCs
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    The single JSON payload is re-downloaded in full on every scheduled run
+    (CONNECTOR_DURATION_PERIOD, PT15M in config.yml.sample:11, PT60M in
+    docker-compose.yml:12). No "since" parameter is sent (src/main.py:61-62); the
+    vendor describes the File Feed as a "real-time rolling feed". The code reads no
+    ETag / Last-Modified / version field, so change detection would need a hash or
+    a client-side set of already-seen sha256 values. Payload size unknown.
+  rationale: |
+    One GET without any query parameter beyond the configured URL
+    (src/main.py:61-62) returns a JSON object whose "results" list is processed in
+    full (src/main.py:89). The stored state "last_run" (src/main.py:280) is never
+    used to filter the request. Hence flat_file (rolling window).
+
+client:
+  library: requests
+  library_version: unknown
+  wrapper: null
+  retries: none
+  timeouts: "none, requests.get without timeout (src/main.py:62)"
+  rate_limiting: none
+  proxy: none
+  ssl_verification: "default (verified), src/main.py:62"
+  references: ["src/main.py:59-74"]
+
+authentication:
+  mechanism: api_key_header
+  details: Raw API key sent as the value of the "Authorization" header, without scheme prefix (src/main.py:61).
+  secret_settings: [LIA_API_KEY]
+  references: ["src/main.py:35-37", "src/main.py:61"]
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: |
+    LIA Enterprise tier (Tier 03), the only tier that includes the File Feed;
+    price on request ("Contact us").
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"; description "Requires a LIA File Feed subscription"'
+      reference: "__metadata__/connector_manifest.json:4"
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link https://loaderinsight.agency'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: '"Requires a LIA File Feed subscription" and "LIA File Feed requires a commercial subscription"'
+      reference: "README.md:37"
+    - source: settings
+      statement: LIA_API_KEY is mandatory
+      reference: "src/main.py:35-37"
+    - source: vendor_page
+      statement: |
+        Basic tier is free (30-day lookback, 10 API requests/month) but the File Feed
+        is listed only in the Enterprise tier, "Contact us" for pricing.
+      reference: https://loaderinsight.agency/?p=threatfeed
+  pricing_url: https://loaderinsight.agency/?p=threatfeed
+  terms_url: null
+  rationale: |
+    Manifest, README and vendor page agree: the File Feed is part of the paid
+    Enterprise tier only. LIA has a free Basic tier, but it does not include the
+    File Feed this connector reads, so the model is subscription, not freemium.
+
+settings:
+  - name: LIA_BASE_API_URL
+    default: "none in code; config.yml.sample suggests https://loaderinsight.agency/api/?ep=filefeed"
+    purpose: Full URL of the File Feed endpoint
+    reference: "src/main.py:32-34"
+  - name: LIA_API_KEY
+    default: null
+    purpose: API key sent in the Authorization header
+    reference: "src/main.py:35-37"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: "none in code (PT15M in config.yml.sample, PT60M in docker-compose.yml)"
+    purpose: Interval between runs (schedule_iso)
+    reference: "src/main.py:39-41"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "{LIA_BASE_API_URL}"
+      parameters: ["ep=filefeed (embedded in the configured URL, config.yml.sample:14)"]
+      pagination: none
+      purpose: Download the File Feed (rolling list of payloads downloaded by loaders)
+      access_pattern: flat_file
+      called_from: ["src/main.py:62"]
+      response:
+        format: json
+        description: |
+          JSON object with a "results" list (src/main.py:89, 269). Fields read per item
+          (src/main.py:90-98): sha256, filetype (MIME type), first_seen (date string,
+          parsed with dateutil), source_family (loader family), source_botnet,
+          size, source_url (download URL), detected_as (payload family or
+          "Unknown"), external_link (LIA payload view URL).
+        schema: |
+          {
+            "results": [
+              {
+                "sha256": "string",
+                "filetype": "string",
+                "first_seen": "date-time string",
+                "source_family": "string",
+                "source_botnet": "string",
+                "size": "integer",
+                "source_url": "string",
+                "detected_as": "string",
+                "external_link": "string"
+              }
+            ]
+          }
+        existing_model: null
+      data_types:
+        - type: malware
+          condition: "source family always; detected family when detected_as != 'Unknown'"
+          built_at: ["src/main.py:103", "src/main.py:119"]
+        - type: file
+          condition: null
+          built_at: ["src/main.py:131"]
+        - type: indicator
+          condition: null
+          built_at: ["src/main.py:143", "src/main.py:166"]
+        - type: url
+          condition: null
+          built_at: ["src/main.py:182"]
+        - type: relationship
+          condition: "indicates and second downloads only when detected_as != 'Unknown'"
+          built_at: ["src/main.py:50", "src/main.py:194-225"]
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: malware
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: file
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: url
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: true
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  No mismatch: the manifest describes IOCs, loader/payload malware families,
+  payloads and download URLs with relationships, and the code builds exactly
+  malware, file, url, indicator and relationship (based-on, downloads,
+  communicates-with, indicates; src/main.py:194-225). The LIA identity is created
+  on the platform via helper.api.identity.create (src/main.py:43-47), not from an
+  endpoint (author, left out). Each Malware gets a fixed LIA external reference
+  (src/main.py:83-87).
+
+state:
+  stored: '{"last_run": <unix timestamp int>}, written at src/main.py:280; read at src/main.py:242 only to log (and the log prints the current time, not the stored value, src/main.py:246)'
+  references: ["src/main.py:242-251", "src/main.py:280"]
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The feed has no server-side filter, so the cursor can only be client-side:
+      the max first_seen seen so far (datetime) lets poll_new_ids drop entries
+      already imported. If first_seen is not monotonic in the rolling window, a
+      set of already-seen sha256 (or sha256+source_url) would be safer.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: sha256
+    next_cursor: |
+      Max first_seen among the returned results (or the previous cursor if the
+      list is empty).
+  extract:
+    endpoints: []
+    description: |
+      No per-id endpoint: the item is taken from the payload downloaded by
+      poll_new_ids (cached in memory and indexed by sha256).
+  native_data_model: |
+    LiaFileFeedItem(sha256: str, filetype: str | None, first_seen: datetime,
+    source_family: str | None, source_botnet: str | None, size: int | None,
+    source_url: str | None, detected_as: str | None, external_link: str | None)
+  contract_gaps:
+    - Whole feed re-downloaded on every poll; extract must read from the poll cache.
+    - sha256 may not be unique in the feed (same payload from several URLs or loaders); the id may need to combine sha256 and source_url.
+
+documentation:
+  urls:
+    - url: https://loaderinsight.agency/
+      found_in: "README.md:30"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://loaderinsight.agency/?p=threatfeed
+      found_in: "vendor site navigation (linked from https://loaderinsight.agency/)"
+      reachable: true
+      access: public
+      is_api_documentation: false
+  notes: |
+    No public API documentation found; the feed format is only known from the code.
+
+open_questions:
+  - "Setting name mismatch: the code reads LIA_BASE_API_URL (src/main.py:33) while README.md:71,97 and docker-compose.yml:13 set LIA_API_BASE_URL, so a Docker deployment following the docs gets api_url=None. Which name is authoritative?"
+  - What window does the rolling feed cover, and does it support a since/date filter or pagination?
+  - Is sha256 unique per entry, or can the same payload appear with several source_url / source_family?
+  - "Robustness: a null detected_as becomes '' and != 'Unknown', so a Malware with an empty name is built (src/main.py:97,117-119); a null source_botnet puts None in labels (src/main.py:150); first_seen null makes parse() fail (src/main.py:100)."
+  - Data terms of use (redistribution, attribution) are not stated publicly.

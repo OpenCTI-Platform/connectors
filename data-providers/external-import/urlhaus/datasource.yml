@@ -1,0 +1,336 @@
+schema_version: 4
+connector:
+  name: urlhaus
+  path: external-import/urlhaus
+  data_source: abuse.ch URLhaus (urlhaus.abuse.ch, operated with Spamhaus)
+  provider_class: UrlhausStixDataProvider
+  summary: >-
+    Downloads the URLhaus "recent" CSV export (URLs added in the last 30 days,
+    about 30 MB) with an abuse.ch Auth-Key, and imports each malicious URL as a
+    URL observable and an indicator linked by a based-on relationship, plus
+    optional indicates / related-to relationships to threats already in OpenCTI
+    whose name matches a URLhaus tag.
+
+manifest:
+  title: URLhaus
+  deprecated: false
+  deprecation_note: null
+  license_type: Free
+  use_cases: [Infrastructure & Attack Surface Visibility]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: url
+      as_stated: URL observables
+    - type: indicator
+      as_stated: indicators
+    - type: relationship
+      as_stated: "their related threats (URL observables/indicators and their related threats)"
+
+access_category:
+  primary: flat_file
+  patterns: [flat_file]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: |
+    The whole export is downloaded again on every run, every
+    CONNECTOR_DURATION_PERIOD (default 3 hours, settings.py:41-44; README:207).
+    It holds the URLs added in the last 30 days (README:206) and weighs about
+    30 MB (src/external_import_connector/client_api.py:10). The code sends no
+    conditional request and reads no ETag / Last-Modified / version header
+    (client_api.py:39); what is new is found on the client side by comparing
+    each row's `dateadded` with the stored `last_processed_entry`
+    (client_api.py:79-93). The vendor API page says the dumps are regenerated
+    every 5 minutes and must not be fetched more often
+    (https://urlhaus.abuse.ch/api/).
+  rationale: |
+    The only call is a GET of one CSV file (`{export_url}` = `.../v2/files/exports/{auth_key}/recent.csv`,
+    src/external_import_connector/settings.py:14-16, 121-130) issued in
+    src/external_import_connector/client_api.py:71 / :39, with no query
+    parameter (params is always None, connector.py:82). The file is a rolling
+    30-day window re-downloaded in full; new rows are selected client-side by
+    `dateadded` (client_api.py:89) and optionally by `url_status`
+    (client_api.py:95). No per-id endpoint is called or defined in the code.
+    The vendor's bulk-query API documents a POST
+    `https://urlhaus-api.abuse.ch/v1/urlid/` lookup (Auth-Key header) that the
+    connector does not use.
+
+client:
+  library: requests
+  library_version: "~=2.33.0 (src/requirements.txt:4)"
+  wrapper: "src/external_import_connector/client_api.py:14"
+  retries: "none: a failed download raises DataRetrievalError (client_api.py:42-61), the work is marked in error and the state is left unchanged so the next scheduled run retries (connector.py:187-194)"
+  timeouts: "300 seconds (REQUEST_TIMEOUT, client_api.py:11, used at client_api.py:39)"
+  rate_limiting: "none in code; only the schedule (CONNECTOR_DURATION_PERIOD, connector.py:207-210)"
+  proxy: "none configured; requests.Session (client_api.py:24) honours the HTTP(S)_PROXY environment variables by default"
+  ssl_verification: "default requests verification (enabled), not configurable (client_api.py:39)"
+  references:
+    - "src/external_import_connector/client_api.py:24"
+    - "src/external_import_connector/client_api.py:39"
+    - "src/external_import_connector/client_api.py:71"
+
+authentication:
+  mechanism: other
+  details: |
+    The abuse.ch Auth-Key is placed in the URL path:
+    https://urlhaus-api.abuse.ch/v2/files/exports/{auth_key}/recent.csv, URL-encoded
+    (settings.py:14-16, 127-130). URLHAUS_CSV_URL, when set and not a retired
+    public `urlhaus.abuse.ch/downloads/...` URL, overrides the whole URL and
+    takes precedence (settings.py:121-126); it is a secret because it contains
+    the key (settings.py:57). One of the two is required (settings.py:91-104).
+    The key is never logged and errors are re-raised `from None` so that the
+    URL does not leak (client_api.py:33-61).
+  secret_settings: [URLHAUS_AUTH_KEY, URLHAUS_CSV_URL]
+  references:
+    - "src/external_import_connector/settings.py:52"
+    - "src/external_import_connector/settings.py:58"
+    - "src/external_import_connector/settings.py:121"
+
+licensing:
+  model: free
+  requires_account: true
+  requires_api_key: true
+  free_tier: |
+    The whole dataset the connector uses (recent CSV export) is free of
+    charge with a free abuse.ch Auth-Key, under fair-use limits on API queries
+    and file exports. The connector works with it.
+  paid_offer: |
+    Commercial / for-profit use (and heavy non-commercial use beyond the fair
+    use limits) "may require a paid subscription, which will be managed by
+    Spamhaus" (enhanced abuse.ch commercial API).
+  data_terms: |
+    abuse.ch Terms of Use: free under fair use principles; commercial use may
+    require a paid Spamhaus subscription; no CC0 for URLhaus (CC0 is stated
+    only for Feodo Tracker, SSL Blacklist and YARAify); using the data to train
+    or improve AI models is forbidden without Spamhaus' prior written consent;
+    no warranty. The connector marks all objects TLP:WHITE
+    (converter_to_stix.py:84, 104, 139).
+  confidence: medium
+  evidence:
+    - source: manifest
+      statement: 'license_type "Free"'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: "An abuse.ch Auth-Key, free from the abuse.ch Authentication Portal"
+      reference: "README.md:40"
+    - source: readme
+      statement: "abuse.ch requires an Auth-Key to download URLhaus exports. Create an account on the abuse.ch Authentication Portal to get one."
+      reference: "README.md:204"
+    - source: settings
+      statement: "URLHAUS_AUTH_KEY required unless URLHAUS_CSV_URL is set; no plan, edition or quota setting"
+      reference: "src/external_import_connector/settings.py:52-104"
+    - source: code
+      statement: "Retired public download (urlhaus.abuse.ch/downloads/) answers 410 Gone and is ignored"
+      reference: "src/external_import_connector/settings.py:17-20"
+    - source: vendor_page
+      statement: "The API is available free of charge under the fair use principles; commercial use may require a paid subscription to the enhanced abuse.ch commercial API"
+      reference: "https://urlhaus.abuse.ch/api/"
+    - source: vendor_page
+      statement: "Platforms provided free of charge subject to fair use; commercial needs may require a paid subscription managed by Spamhaus (section 4.1); no AI training without consent (7.3); CC0 only for other abuse.ch projects (3.4)"
+      reference: "https://abuse.ch/terms-of-use/"
+    - source: vendor_page
+      statement: "Landing page; no pricing, links to Terms of Use and API pages"
+      reference: "https://urlhaus.abuse.ch/"
+  pricing_url: null
+  terms_url: https://abuse.ch/terms-of-use/
+  rationale: |
+    The manifest, the README and the vendor API page agree that the data is
+    free of charge with a free Auth-Key, so the model is `free` (abuse.ch
+    feeds are the reference example of this model). The abuse.ch Terms of Use
+    however state that commercial use may require a paid Spamhaus
+    subscription, which makes the situation of a commercial OpenCTI user less
+    clear-cut than the manifest's "Free": confidence is lowered to medium and
+    an open question is recorded.
+
+settings:
+  - name: URLHAUS_AUTH_KEY
+    default: null
+    purpose: abuse.ch Auth-Key, inserted in the export URL path (secret)
+    reference: "src/external_import_connector/settings.py:52"
+  - name: URLHAUS_CSV_URL
+    default: null
+    purpose: Full override of the export URL (secret, contains the key); ignored when it points to the retired urlhaus.abuse.ch/downloads/ feed
+    reference: "src/external_import_connector/settings.py:58"
+  - name: URLHAUS_IMPORT_OFFLINE
+    default: true
+    purpose: Also import rows whose url_status is "offline" (client-side filter)
+    reference: "src/external_import_connector/settings.py:68"
+  - name: URLHAUS_THREATS_FROM_LABELS
+    default: true
+    purpose: Look up OpenCTI threats named like each tag and create indicates / related-to relationships
+    reference: "src/external_import_connector/settings.py:77"
+  - name: URLHAUS_DEFAULT_X_OPENCTI_SCORE
+    default: 80
+    purpose: x_opencti_score of indicators and observables (transform only)
+    reference: "src/external_import_connector/settings.py:65"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: PT3H
+    purpose: Interval between two runs (full download each time)
+    reference: "src/external_import_connector/settings.py:41"
+  - name: URLHAUS_INTERVAL
+    default: 3
+    purpose: Deprecated polling interval in hours, migrated to CONNECTOR_DURATION_PERIOD
+    reference: "src/external_import_connector/settings.py:72"
+
+endpoints:
+  count: 1
+  list:
+    - id: 1
+      method: GET
+      url: "https://urlhaus-api.abuse.ch/v2/files/exports/{URLHAUS_AUTH_KEY}/recent.csv (or {URLHAUS_CSV_URL})"
+      parameters: []
+      pagination: none
+      purpose: Download the CSV export of the URLs added to URLhaus in the last 30 days
+      access_pattern: flat_file
+      called_from:
+        - "src/external_import_connector/client_api.py:71"
+        - "src/external_import_connector/client_api.py:39"
+      response:
+        format: csv
+        description: |
+          CSV text with comment lines starting with "#" (skipped,
+          client_api.py:73) and the columns
+          id,dateadded,url,url_status,last_online,threat,tags,urlhaus_link,reporter
+          (client_api.py:75-76; README:152-163). Read by position:
+          row[1] dateadded (cursor filter, valid_from / created,
+          client_api.py:79, converter_to_stix.py:66), row[2] url (pattern,
+          name, observable value), row[3] url_status (offline filter
+          client_api.py:95, description), row[5] threat and row[8] reporter
+          (description), row[6] tags (comma-separated labels and threat
+          lookup), row[7] urlhaus_link (external reference,
+          converter_to_stix.py:51). row[0] id and row[4] last_online are not
+          used. Rows are yielded in batches of 1000 (client_api.py:81-85).
+        schema: |
+          "id","dateadded","url","url_status","last_online","threat","tags","urlhaus_link","reporter"
+          "3123456","2026-12-03 10:00:00","http://1.2.3.4/x.sh","online","2026-12-03 10:00:00","malware_download","elf,mirai","https://urlhaus.abuse.ch/url/3123456/","reporter_name"
+        existing_model: null
+      data_types:
+        - type: url
+          condition: null
+          built_at: ["src/external_import_connector/converter_to_stix.py:102"]
+        - type: indicator
+          condition: null
+          built_at: ["src/external_import_connector/converter_to_stix.py:69"]
+        - type: relationship
+          condition: "based-on indicator -> url: always; indicates indicator -> threat and related-to url -> threat: URLHAUS_THREATS_FROM_LABELS and a tag matching the name of an existing Threat-Actor, Intrusion-Set, Malware, Campaign, Incident or Tool in OpenCTI"
+          built_at:
+            - "src/external_import_connector/converter_to_stix.py:131"
+            - "src/external_import_connector/converter_to_stix.py:206"
+            - "src/external_import_connector/converter_to_stix.py:226"
+
+data_types:
+  - type: url
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [1]
+  - type: relationship
+    declared: true
+    produced: true
+    endpoints: [1]
+data_types_notes: |
+  The declared types match the produced ones. The manifest says the connector
+  imports "their related threats": no threat object (malware, threat-actor,
+  intrusion-set...) is built. The connector only creates `indicates` and
+  `related-to` relationships towards threats that already exist in OpenCTI,
+  found by querying the OpenCTI API with each tag
+  (converter_to_stix.py:143-178, called from connector.py:101-107). The
+  target of those relationships therefore comes from the OpenCTI platform, not
+  from the endpoint. The author identity (converter_to_stix.py:28) and
+  TLP:WHITE marking are left out as usual.
+
+state:
+  stored: |
+    {"last_run": "YYYY-MM-DD HH:MM:SS" (local time of the run start, string),
+     "last_processed_entry": float epoch timestamp of the greatest `dateadded`
+     seen in the export, e.g. 1764756000.0}. Only written after a successful
+    run (connector.py:164-174). Rows whose dateadded is strictly older than
+    last_processed_entry are skipped (client_api.py:89), so rows with the same
+    timestamp as the cursor are processed again.
+  references:
+    - "src/external_import_connector/connector.py:126-135"
+    - "src/external_import_connector/connector.py:164-174"
+    - "src/external_import_connector/client_api.py:89-93"
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      The connector already uses the greatest `dateadded` as a high-water
+      mark (client_api.py:89-93, connector.py:173). A datetime cursor keeps
+      this behaviour and the existing state can be migrated from the epoch
+      float `last_processed_entry`.
+  poll_new_ids:
+    endpoints: [1]
+    id_field: "id (CSV column 0, URLhaus URL id)"
+    next_cursor: |
+      Download the export, keep the rows with dateadded >= cursor (and
+      url_status != offline when URLHAUS_IMPORT_OFFLINE is false), return their
+      `id` and the maximum dateadded seen as the next cursor (cursor unchanged
+      when no row is new).
+  extract:
+    endpoints: [1]
+    description: |
+      There is no per-id call in the code. extract(id) must return the CSV row
+      parsed by poll_new_ids, kept in memory for the run (same download),
+      instead of re-downloading the 30 MB export per id. An alternative is the
+      vendor's POST https://urlhaus-api.abuse.ch/v1/urlid/ lookup (Auth-Key
+      header), not used today and with a different JSON payload.
+  native_data_model: |
+    UrlhausEntry (Pydantic): id: str, dateadded: datetime, url: str,
+    url_status: Literal["online", "offline"], last_online: datetime | None,
+    threat: str, tags: list[str], urlhaus_link: str, reporter: str.
+  contract_gaps:
+    - The whole 30 MB export is re-downloaded every run; one download serves both poll_new_ids and every extract, so rows must be cached between the two calls.
+    - No server-side "since" filter and no change detection (ETag / Last-Modified not used); new rows are found client-side by dateadded.
+    - "Status changes (online to offline) of rows already imported are never re-imported, because the cursor is on dateadded only."
+    - "The threat relationships need an OpenCTI API lookup per tag during the conversion (converter_to_stix.py:153), which breaks the pure transform step; it must move to a platform-side resolution or an extra lookup outside the transform."
+    - "Rows whose dateadded equals the cursor are re-imported (comparison is strict, client_api.py:89); harmless because ids are deterministic."
+
+documentation:
+  urls:
+    - url: https://urlhaus.abuse.ch/
+      found_in: "README.md:210"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://urlhaus.abuse.ch/api/
+      found_in: "linked from https://urlhaus.abuse.ch/ (README.md:210)"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://urlhaus-api.abuse.ch/
+      found_in: "linked from https://urlhaus.abuse.ch/ as Bulk API; host of EXPORT_URL_TEMPLATE (settings.py:15)"
+      reachable: true
+      access: public
+      is_api_documentation: true
+    - url: https://auth.abuse.ch
+      found_in: "README.md:40, settings.py:53"
+      reachable: not_checked
+      access: login
+      is_api_documentation: false
+    - url: https://abuse.ch/terms-of-use/
+      found_in: "linked from https://urlhaus.abuse.ch/"
+      reachable: true
+      access: public
+      is_api_documentation: false
+    - url: https://docs.opencti.io/latest/deployment/connectors/
+      found_in: "README.md:47"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    https://urlhaus.abuse.ch/api/ documents the file exports (recent / full /
+    online dumps in CSV or JSON, key in the URL path, regenerated every 5
+    minutes). https://urlhaus-api.abuse.ch/ documents the query API (recent
+    URLs, lookups by url, urlid, host, payload, tag, signature) with an
+    Auth-Key header. The export endpoint itself was not fetched.
+
+open_questions:
+  - "Does an OpenCTI deployment used commercially need a paid Spamhaus subscription to use URLhaus data (abuse.ch Terms of Use section 4.1), despite the manifest's license_type Free?"
+  - "What are the fair-use limits on file exports for a free Auth-Key, and is a 30 MB download every 3 hours within them?"
+  - "Does the export endpoint return ETag / Last-Modified headers that would allow a conditional download?"
+  - "Should status changes (url_status, last_online) of already imported URLs be re-imported? The current cursor on dateadded ignores them."
+  - "Is the JSON variant of the recent export a better native format than the CSV for the provider?"

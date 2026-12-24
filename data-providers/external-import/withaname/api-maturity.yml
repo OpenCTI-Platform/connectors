@@ -1,0 +1,114 @@
+schema_version: 1
+connector:
+  name: withaname
+  path: external-import/withaname
+  data_source: witha.name (DDoSia C2 configuration tracker)
+datasource_hint: data-providers/external-import/withaname/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: configs
+    # The main artefact is a DDoSia configuration snapshot (a target list). It
+    # has no STIX equivalent; the bundle is built around its targeted hosts,
+    # turned into domain-name objects (src/connector/connector.py:127-129).
+    main_artefact: domain-name
+    stream_signal: "single feed: one listing of configuration snapshots (src/connector/connector.py:173-200) and one cursor last_cfg_ts (src/connector/connector.py:67-70, 274-280)"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{WITHANAME_API_BASE_URL}/api/configs?page={page}"
+        role: listing
+        ref: "src/withaname_client/api_client.py:77"
+      - method: GET
+        url: "{WITHANAME_API_BASE_URL}/api/config/{cfg_id}"
+        role: lookup_by_id
+        ref: "src/withaname_client/api_client.py:89"
+    enrich_endpoints: []
+    record_mutability: immutable
+    mutability_evidence:
+      - "Each configuration is a snapshot identified by an id and a timestamp ts (items[].id / items[].ts read at src/connector/connector.py:55, 99-100); a change of the C2 configuration is published as a new configuration (https://witha.name: new configurations are added in near real-time when detected)."
+      - "No last-modified, version or revision field is read from the listing or the snapshot payload (src/connector/connector.py:55, 113)."
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/withaname_client/api_client.py:89"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        GET /api/configs (src/withaname_client/api_client.py:77, called at
+        src/connector/connector.py:177) lists snapshot ids and timestamps with
+        only a page parameter: there is no server-side date filter. New
+        snapshots are selected on the client side by comparing ts with the
+        stored last_cfg_ts (src/connector/connector.py:67-70), relying on a
+        newest-first order assumed by a comment (src/connector/connector.py:185-186).
+        Each selected snapshot is then fetched by its id with GET
+        /api/config/{cfg_id} (src/withaname_client/api_client.py:89, called at
+        src/connector/connector.py:112): level 1. On immutable snapshots, a
+        documented newest-first order would make the id listing behave like an
+        ids-after-D listing (level 3 in practice), but no filter exists and the
+        order is not documented.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/withaname_client/api_client.py:89"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation was found: the https://witha.name home page links
+        an /api/ section and an Atom feed (/feed.atom) but describes no filter,
+        ordering or pagination. The /api/ path was not fetched since it is on
+        the data API. Nothing beyond what the code calls can be shown.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: unknown
+      max_lookback: none
+
+documentation:
+  - url: https://witha.name
+    found_in: "src/connector/settings.py:44"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: "https://witha.name/api/"
+    found_in: "linked as API from the https://witha.name home page"
+    reachable: not_checked
+    access: unknown
+    is_api_documentation: false
+
+summary:
+  min_used_level: 1
+  max_used_level: 1
+  streams_with_gap: []
+
+open_questions:
+  - "Does /api/configs accept a since/ts filter, and is its newest-first order guaranteed (only a code comment says so, src/connector/connector.py:185-186)? A documented order or filter would make the stream level 3 (ids after D + lookup by id)."
+  - "Is a published configuration ever rewritten under the same id, or is every change a new snapshot (immutability assumed from the nature of the data)?"
+  - "What is the page size of /api/configs? With WITHANAME_IMPORT_START_TIMESTAMP unset, only page 1 is read on every run (src/connector/connector.py:197-198), so more new snapshots than one page between two runs are missed."
+  - "Does the Atom feed (https://witha.name/feed.atom) list configurations with an updated date usable as an incremental listing?"

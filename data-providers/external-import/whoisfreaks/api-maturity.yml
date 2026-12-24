@@ -1,0 +1,136 @@
+schema_version: 1
+connector:
+  name: whoisfreaks
+  path: external-import/whoisfreaks
+  data_source: WhoisFreaks stream API (files.whoisfreaks.com)
+datasource_hint: data-providers/external-import/whoisfreaks/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: threat_feed
+    main_artefact: domain-name
+    stream_signal: "WHOISFREAKS_FEED_TYPES (malware, phishing, spam) handled by the threat-feed processor, src/connector/data_processors/threat_feed.py"
+    enabled_by: WHOISFREAKS_FEED_TYPES
+    extract_endpoints:
+      - method: GET
+        url: "{WHOISFREAKS_API_BASE_URL}/threat-feed/{feed_type}?date=YYYY-MM-DD&offset=&limit="
+        role: file_download
+        ref: "src/whoisfreaks_client/api_client.py:139"
+    enrich_endpoints:
+      - method: GET
+        url: "{WHOISFREAKS_STATUS_API_BASE_URL}/v3.4/status"
+        purpose: last_update date of each feed, used to pick the daily partition
+        ref: "src/whoisfreaks_client/status.py:93"
+    record_mutability: unknown
+    mutability_evidence:
+      - "CSV rows carry first_seen / last_seen (datasource.yml endpoint 2) but no documentation on rewriting of a daily file was found"
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        The connector fetches the daily snapshot whose date it takes from the
+        status endpoint (src/whoisfreaks_client/api_client.py:128-133). This is a
+        partitioned file, offset/limit only pages inside one file; no since
+        filter, no lookup by id. Partitioned files never count as a date filter.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation could be read (the documentation page tried
+        returned 404); available is set equal to used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: offset
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: "page size WHOISFREAKS_PAGE_LIMIT (1-100000), src/connector/settings.py:113"
+      max_lookback: unknown
+
+  - name: nrd
+    main_artefact: domain-name
+    stream_signal: "WHOISFREAKS_NRD_FEED_TYPES (gtld/cctld, with/without whois) handled by the NRD processor, src/connector/data_processors/nrd.py"
+    enabled_by: WHOISFREAKS_NRD_FEED_TYPES
+    extract_endpoints:
+      - method: GET
+        url: "{WHOISFREAKS_NRD_BASE_URL}/{feed_type}?whois=&date=YYYY-MM-DD&offset=&limit="
+        role: file_download
+        ref: "src/whoisfreaks_client/nrd_client.py:143"
+    enrich_endpoints:
+      - method: GET
+        url: "{WHOISFREAKS_STATUS_API_BASE_URL}/v3.4/status"
+        purpose: last_update date of each feed, used to pick the daily partition
+        ref: "src/whoisfreaks_client/status.py:93"
+    record_mutability: unknown
+    mutability_evidence: []
+    used:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      rationale: |
+        Daily newly-registered-domain file chosen by a date computed from the
+        status endpoint (src/whoisfreaks_client/nrd_client.py:131-137); paging
+        by offset inside the file only. Partitioned files: level 0.
+    available:
+      level: 0
+      level_description: "Bulk data: the source only gives the whole dataset, with no way to fetch one element by its id or to list what changed after a date"
+      capabilities:
+        lookup_by_id: {present: false, ref: null}
+        incremental_full: {present: false, filter_on: null, ref: null}
+        incremental_ids: {present: false, filter_on: null, ref: null}
+      filter_complete: false
+      confidence: low
+      rationale: |
+        No API documentation could be read; available is set equal to used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: offset
+      natural_id: derived_from_content
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: "page size WHOISFREAKS_PAGE_LIMIT (1-100000), src/connector/settings.py:113"
+      max_lookback: unknown
+
+documentation:
+  - url: https://whoisfreaks.com/pricing
+    found_in: "__metadata__/connector_manifest.json:21"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+  - url: https://whoisfreaks.com/documentation/newly-registered-domains-api
+    found_in: "guessed, not referenced by the connector"
+    reachable: false
+    access: unknown
+    is_api_documentation: true
+
+summary:
+  min_used_level: 0
+  max_used_level: 0
+  streams_with_gap: []
+
+open_questions:
+  - Do the stream APIs offer any since/updated filter or per-domain lookup? No API documentation was found.
+  - Are daily files rewritten after publication, and do they send ETag / Last-Modified?
+  - Can the status last_update skip a day between runs (only the latest day is fetched)?

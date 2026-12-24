@@ -1,0 +1,507 @@
+schema_version: 4
+connector:
+  name: luminar
+  path: external-import/luminar
+  data_source: Cognyte Luminar (TAXII 2.1 server, cyberluminar.com)
+  provider_class: LuminarStixDataProvider
+  summary: >-
+    Reads three TAXII collections of Cognyte Luminar (iocs, leakedrecords, cyberfeeds) with an
+    added_after filter, and rebuilds from the STIX objects received indicators and observables
+    linked to malware / threat actors, leaked-credential incidents with user accounts, and
+    reports with their threat entities and relationships.
+
+manifest:
+  title: Cognyte Luminar
+  deprecated: false
+  deprecation_note: null
+  license_type: Commercial
+  use_cases: [Adversary & Campaign Insights]
+  solution_categories: [Threat Intelligence Feed]
+  declared_data_types:
+    - type: indicator
+      as_stated: "IOC feeds / feeds: IOC"
+    - type: user-account
+      as_stated: leaked records
+  # "Cyber Feeds" / "cyber intelligence" is declared without naming any type.
+
+access_category:
+  primary: incremental_listing
+  patterns: [incremental_listing]
+  lookup_by_id: none_in_code
+  lookup_by_id_reference: null
+  refresh: null
+  rationale: |
+    Each data collection is read through the TAXII objects endpoint with
+    added_after={last_run or LUMINAR_INITIAL_FETCH_DATE} and limit=9999
+    (src/luminar_connector/connector.py:964-967), paged with the TAXII "next" token
+    (src/luminar_connector/connector.py:281-300). The listing returns full STIX
+    objects. The token request and the collection discovery are auxiliary. The
+    TAXII 2.1 protocol defines GET .../objects/{object_id}/, but the code never
+    defines or calls it.
+
+client:
+  library: requests
+  library_version: "unknown (transitive through pycti==7.261127.0; urllib3==2.8.0 pinned, src/requirements.txt:2)"
+  wrapper: null
+  retries: "on 401 only: refresh the OAuth token once and retry, max 3 attempts per page (src/luminar_connector/connector.py:273-332); other errors abort the collection and return what was fetched (src/luminar_connector/connector.py:321-326)"
+  timeouts: "60 s on every request (src/luminar_connector/connector.py:58, 153, 215, 285)"
+  rate_limiting: "none (429 only mapped to a message, src/luminar_connector/connector.py:103)"
+  proxy: none
+  ssl_verification: "default (verified)"
+  references:
+    - "src/luminar_connector/connector.py:150-155"
+    - "src/luminar_connector/connector.py:214-215"
+    - "src/luminar_connector/connector.py:281-286"
+
+authentication:
+  mechanism: oauth2_client_credentials
+  details: |
+    POST {LUMINAR_BASE_URL}/externalApi/v2/realm/{LUMINAR_ACCOUNT_ID}/token, form body
+    client_id, client_secret, grant_type=client_credentials,
+    scope=externalAPI/stix.readonly (src/luminar_connector/connector.py:134-139, 150-154);
+    the access_token is then sent as "Authorization: Bearer <token>"
+    (src/luminar_connector/connector.py:179-181), refreshed on 401
+    (src/luminar_connector/connector.py:302-319).
+  secret_settings: [LUMINAR_CLIENT_ID, LUMINAR_CLIENT_SECRET]
+  references:
+    - "src/luminar_connector/connector.py:143-177"
+    - "src/luminar_connector/config_loader.py:58-63"
+
+licensing:
+  model: subscription
+  requires_account: true
+  requires_api_key: true
+  free_tier: null
+  paid_offer: Cognyte Luminar subscription (external threat intelligence platform)
+  data_terms: unknown
+  confidence: high
+  evidence:
+    - source: manifest
+      statement: 'license_type "Commercial"; short_description "Requires a Luminar subscription"'
+      reference: "__metadata__/connector_manifest.json:5"
+    - source: manifest
+      statement: 'license_type "Commercial", subscription_link https://www.cognyte.com/solutions/external-threat-intelligence/'
+      reference: "__metadata__/connector_manifest.json:13"
+    - source: readme
+      statement: '"Active Cognyte Luminar subscription" and Client ID / Client Secret required'
+      reference: "README.md:53-54"
+    - source: settings
+      statement: LUMINAR_ACCOUNT_ID, LUMINAR_CLIENT_ID, LUMINAR_CLIENT_SECRET are mandatory
+      reference: "src/luminar_connector/config_loader.py:55-63"
+  pricing_url: null
+  terms_url: null
+  rationale: |
+    Manifest (Commercial, "Requires a Luminar subscription") and README agree; the
+    account-scoped OAuth credentials confirm a customer account. No free tier is
+    mentioned anywhere.
+
+settings:
+  - name: LUMINAR_BASE_URL
+    default: https://www.cyberluminar.com
+    purpose: Base URL of the Luminar API / TAXII server
+    reference: "src/luminar_connector/config_loader.py:11, 49-54"
+  - name: LUMINAR_ACCOUNT_ID
+    default: null
+    purpose: Realm in the token URL
+    reference: "src/luminar_connector/config_loader.py:55-57"
+  - name: LUMINAR_CLIENT_ID
+    default: null
+    purpose: OAuth2 client id
+    reference: "src/luminar_connector/config_loader.py:58-60"
+  - name: LUMINAR_CLIENT_SECRET
+    default: null
+    purpose: OAuth2 client secret
+    reference: "src/luminar_connector/config_loader.py:61-63"
+  - name: LUMINAR_INITIAL_FETCH_DATE
+    default: null
+    purpose: "First added_after value (YYYY-MM-DD, suffixed with T00:00:00.000000Z) when no state"
+    reference: "src/luminar_connector/config_loader.py:64-68, src/luminar_connector/connector.py:964"
+  - name: LUMINAR_CREATE_OBSERVABLE
+    default: "none in code (README.md:87 says True)"
+    purpose: Build observables from indicator patterns (no effect on calls)
+    reference: "src/luminar_connector/config_loader.py:69-73"
+  - name: CONNECTOR_DURATION_PERIOD
+    default: "none in code (P1D in config.yml.sample:11)"
+    purpose: Interval between runs (schedule_iso)
+    reference: "src/luminar_connector/config_loader.py:42-46"
+
+endpoints:
+  count: 5
+  list:
+    - id: 1
+      method: POST
+      url: "{LUMINAR_BASE_URL}/externalApi/v2/realm/{LUMINAR_ACCOUNT_ID}/token"
+      parameters: ["client_id (form)", "client_secret (form)", "grant_type=client_credentials (form)", "scope=externalAPI/stix.readonly (form)"]
+      pagination: none
+      purpose: OAuth2 client-credentials token
+      access_pattern: auxiliary
+      called_from: ["src/luminar_connector/connector.py:152", "src/luminar_connector/connector.py:951", "src/luminar_connector/connector.py:189"]
+      response:
+        format: json
+        description: |
+          JSON object; only "access_token" is read (src/luminar_connector/connector.py:171).
+        schema: |
+          {"access_token": "string"}
+        existing_model: null
+      data_types: []
+    - id: 2
+      method: GET
+      url: "{LUMINAR_BASE_URL}/externalApi/taxii/collections/"
+      parameters: []
+      pagination: none
+      purpose: Discover the TAXII collections and map alias -> id
+      access_pattern: auxiliary
+      called_from: ["src/luminar_connector/connector.py:215", "src/luminar_connector/connector.py:958"]
+      response:
+        format: json
+        description: |
+          TAXII collections resource; reads "collections" and, per collection, "alias"
+          and "id" (src/luminar_connector/connector.py:217-224). The aliases "iocs",
+          "leakedrecords" and "cyberfeeds" are required (src/luminar_connector/connector.py:979, 986, 993).
+        schema: |
+          {"collections": [{"id": "string", "alias": "iocs | leakedrecords | cyberfeeds"}]}
+        existing_model: null
+      data_types: []
+    - id: 3
+      method: GET
+      url: "{LUMINAR_BASE_URL}/externalApi/taxii/collections/{collections['iocs']}/objects/"
+      parameters: ["added_after (ISO timestamp)", "limit=9999", "next (TAXII page token)"]
+      pagination: cursor_token
+      purpose: IOC collection (indicators, malware, threat actors, relationships)
+      access_pattern: incremental_listing
+      called_from: ["src/luminar_connector/connector.py:281", "src/luminar_connector/connector.py:978-980"]
+      response:
+        format: taxii_envelope
+        description: |
+          TAXII envelope: "objects" (STIX 2.1 objects) and "next"
+          (src/luminar_connector/connector.py:290-294). Objects are re-filtered on
+          "created" >= from_date (src/luminar_connector/connector.py:425-440). Uses
+          relationship objects (source_ref -> target_ref) to group indicators under
+          a malware or threat-actor parent (src/luminar_connector/connector.py:503-515);
+          reads parent name and extension luminar_threat_score
+          (src/luminar_connector/connector.py:517-519), indicator pattern, name,
+          valid_from/valid_until (src/luminar_connector/connector.py:686-720).
+        schema: |
+          {"next": "string", "objects": [ {"type": "indicator|malware|threat-actor|relationship", "id": "...", "created": "%Y-%m-%dT%H:%M:%S.%fZ", "...": "STIX 2.1"} ]}
+        existing_model: null
+      data_types:
+        - type: malware
+          condition: parent of a relationship with indicator children
+          built_at: ["src/luminar_connector/connector.py:530"]
+        - type: threat-actor
+          condition: parent of a relationship with indicator children
+          built_at: ["src/luminar_connector/connector.py:537"]
+        - type: indicator
+          condition: null
+          built_at: ["src/luminar_connector/connector.py:708"]
+        - type: relationship
+          condition: "indicates always; based-on when LUMINAR_CREATE_OBSERVABLE"
+          built_at: ["src/luminar_connector/connector.py:725", "src/luminar_connector/connector.py:802"]
+        - type: ipv4-addr
+          condition: LUMINAR_CREATE_OBSERVABLE and matching pattern
+          built_at: ["src/luminar_connector/connector.py:769"]
+        - type: ipv6-addr
+          condition: LUMINAR_CREATE_OBSERVABLE and matching pattern
+          built_at: ["src/luminar_connector/connector.py:769"]
+        - type: domain-name
+          condition: LUMINAR_CREATE_OBSERVABLE and matching pattern
+          built_at: ["src/luminar_connector/connector.py:769"]
+        - type: url
+          condition: LUMINAR_CREATE_OBSERVABLE and matching pattern
+          built_at: ["src/luminar_connector/connector.py:769"]
+        - type: email-addr
+          condition: LUMINAR_CREATE_OBSERVABLE and matching pattern
+          built_at: ["src/luminar_connector/connector.py:769"]
+        - type: file
+          condition: LUMINAR_CREATE_OBSERVABLE and file pattern (hashes, name or size)
+          built_at: ["src/luminar_connector/connector.py:777", "src/luminar_connector/connector.py:782", "src/luminar_connector/connector.py:788"]
+        - type: mutex
+          condition: LUMINAR_CREATE_OBSERVABLE and mutex pattern
+          built_at: ["src/luminar_connector/connector.py:794"]
+        - type: directory
+          condition: LUMINAR_CREATE_OBSERVABLE and directory pattern
+          built_at: ["src/luminar_connector/connector.py:798"]
+    - id: 4
+      method: GET
+      url: "{LUMINAR_BASE_URL}/externalApi/taxii/collections/{collections['leakedrecords']}/objects/"
+      parameters: ["added_after (ISO timestamp)", "limit=9999", "next (TAXII page token)"]
+      pagination: cursor_token
+      purpose: Leaked records collection (incidents, compromised user accounts, malware)
+      access_pattern: incremental_listing
+      called_from: ["src/luminar_connector/connector.py:281", "src/luminar_connector/connector.py:985-987"]
+      response:
+        format: taxii_envelope
+        description: |
+          Same envelope. Relationships group malware and user-account children under
+          an incident parent (src/luminar_connector/connector.py:567-575). Reads
+          incident name/created and extension luminar_threat_score; on user-account,
+          extension fields monitoring_plan_terms, source, url, credential_is_fresh
+          (src/luminar_connector/connector.py:625-632).
+        schema: |
+          {"next": "string", "objects": [ {"type": "incident|user-account|malware|relationship", "...": "STIX 2.1 + extension-definition--* properties"} ]}
+        existing_model: null
+      data_types:
+        - type: incident
+          condition: parent of a relationship with children
+          built_at: ["src/luminar_connector/connector.py:586"]
+        - type: malware
+          condition: child of an incident
+          built_at: ["src/luminar_connector/connector.py:605"]
+        - type: user-account
+          condition: child of an incident
+          built_at: ["src/luminar_connector/connector.py:651"]
+        - type: relationship
+          condition: related-to between child and incident
+          built_at: ["src/luminar_connector/connector.py:612", "src/luminar_connector/connector.py:655"]
+    - id: 5
+      method: GET
+      url: "{LUMINAR_BASE_URL}/externalApi/taxii/collections/{collections['cyberfeeds']}/objects/"
+      parameters: ["added_after (ISO timestamp)", "limit=9999", "next (TAXII page token)"]
+      pagination: cursor_token
+      purpose: Cyber feeds collection (reports, threat entities, relationships, indicators)
+      access_pattern: incremental_listing
+      called_from: ["src/luminar_connector/connector.py:281", "src/luminar_connector/connector.py:992-994"]
+      response:
+        format: taxii_envelope
+        description: |
+          Same envelope. Relationships between two objects of a type in
+          LUMINARCYBERFEEDS_X_STIX2 (src/luminar_connector/connector.py:73-83) are
+          rebuilt after stix2-validator checks (src/luminar_connector/connector.py:334-389);
+          reports are rebuilt with their object_refs restricted to those types and
+          indicators (src/luminar_connector/connector.py:895-932).
+        schema: |
+          {"next": "string", "objects": [ {"type": "report|malware|threat-actor|location|vulnerability|identity|campaign|software|tool|attack-pattern|indicator|relationship", "...": "STIX 2.1"} ]}
+        existing_model: null
+      data_types:
+        - type: report
+          condition: report with at least one supported object_ref
+          built_at: ["src/luminar_connector/connector.py:924"]
+        - type: malware
+          condition: endpoint of a relationship or report object_ref
+          built_at: ["src/luminar_connector/connector.py:869", "src/luminar_connector/connector.py:906"]
+        - type: threat-actor
+          condition: endpoint of a relationship or report object_ref
+          built_at: ["src/luminar_connector/connector.py:869", "src/luminar_connector/connector.py:906"]
+        - type: location
+          condition: endpoint of a relationship or report object_ref
+          built_at: ["src/luminar_connector/connector.py:869", "src/luminar_connector/connector.py:906"]
+        - type: vulnerability
+          condition: endpoint of a relationship or report object_ref
+          built_at: ["src/luminar_connector/connector.py:869", "src/luminar_connector/connector.py:906"]
+        - type: identity
+          condition: endpoint of a relationship or report object_ref
+          built_at: ["src/luminar_connector/connector.py:869", "src/luminar_connector/connector.py:906"]
+        - type: campaign
+          condition: endpoint of a relationship or report object_ref
+          built_at: ["src/luminar_connector/connector.py:869", "src/luminar_connector/connector.py:906"]
+        - type: software
+          condition: endpoint of a relationship or report object_ref
+          built_at: ["src/luminar_connector/connector.py:869", "src/luminar_connector/connector.py:906"]
+        - type: tool
+          condition: endpoint of a relationship or report object_ref
+          built_at: ["src/luminar_connector/connector.py:869", "src/luminar_connector/connector.py:906"]
+        - type: attack-pattern
+          condition: endpoint of a relationship or report object_ref
+          built_at: ["src/luminar_connector/connector.py:869", "src/luminar_connector/connector.py:906"]
+        - type: relationship
+          condition: "valid per stix2-validator (else downgraded to related-to); based-on when LUMINAR_CREATE_OBSERVABLE"
+          built_at: ["src/luminar_connector/connector.py:881", "src/luminar_connector/connector.py:802"]
+        - type: indicator
+          condition: indicator in a report's object_refs
+          built_at: ["src/luminar_connector/connector.py:708", "src/luminar_connector/connector.py:915"]
+        - type: ipv4-addr
+          condition: indicator in a report and LUMINAR_CREATE_OBSERVABLE
+          built_at: ["src/luminar_connector/connector.py:769"]
+        - type: ipv6-addr
+          condition: indicator in a report and LUMINAR_CREATE_OBSERVABLE
+          built_at: ["src/luminar_connector/connector.py:769"]
+        - type: domain-name
+          condition: indicator in a report and LUMINAR_CREATE_OBSERVABLE
+          built_at: ["src/luminar_connector/connector.py:769"]
+        - type: url
+          condition: indicator in a report and LUMINAR_CREATE_OBSERVABLE
+          built_at: ["src/luminar_connector/connector.py:769"]
+        - type: email-addr
+          condition: indicator in a report and LUMINAR_CREATE_OBSERVABLE
+          built_at: ["src/luminar_connector/connector.py:769"]
+        - type: file
+          condition: indicator in a report and LUMINAR_CREATE_OBSERVABLE
+          built_at: ["src/luminar_connector/connector.py:777", "src/luminar_connector/connector.py:782", "src/luminar_connector/connector.py:788"]
+        - type: mutex
+          condition: indicator in a report and LUMINAR_CREATE_OBSERVABLE
+          built_at: ["src/luminar_connector/connector.py:794"]
+        - type: directory
+          condition: indicator in a report and LUMINAR_CREATE_OBSERVABLE
+          built_at: ["src/luminar_connector/connector.py:798"]
+
+data_types:
+  - type: indicator
+    declared: true
+    produced: true
+    endpoints: [3, 5]
+  - type: user-account
+    declared: true
+    produced: true
+    endpoints: [4]
+  - type: malware
+    declared: false
+    produced: true
+    endpoints: [3, 4, 5]
+  - type: threat-actor
+    declared: false
+    produced: true
+    endpoints: [3, 5]
+  - type: incident
+    declared: false
+    produced: true
+    endpoints: [4]
+  - type: report
+    declared: false
+    produced: true
+    endpoints: [5]
+  - type: location
+    declared: false
+    produced: true
+    endpoints: [5]
+  - type: vulnerability
+    declared: false
+    produced: true
+    endpoints: [5]
+  - type: identity
+    declared: false
+    produced: true
+    endpoints: [5]
+  - type: campaign
+    declared: false
+    produced: true
+    endpoints: [5]
+  - type: software
+    declared: false
+    produced: true
+    endpoints: [5]
+  - type: tool
+    declared: false
+    produced: true
+    endpoints: [5]
+  - type: attack-pattern
+    declared: false
+    produced: true
+    endpoints: [5]
+  - type: relationship
+    declared: false
+    produced: true
+    endpoints: [3, 4, 5]
+  - type: ipv4-addr
+    declared: false
+    produced: true
+    endpoints: [3, 5]
+  - type: ipv6-addr
+    declared: false
+    produced: true
+    endpoints: [3, 5]
+  - type: domain-name
+    declared: false
+    produced: true
+    endpoints: [3, 5]
+  - type: url
+    declared: false
+    produced: true
+    endpoints: [3, 5]
+  - type: email-addr
+    declared: false
+    produced: true
+    endpoints: [3, 5]
+  - type: file
+    declared: false
+    produced: true
+    endpoints: [3, 5]
+  - type: mutex
+    declared: false
+    produced: true
+    endpoints: [3, 5]
+  - type: directory
+    declared: false
+    produced: true
+    endpoints: [3, 5]
+data_types_notes: |
+  The manifest only names feeds ("IOC, Leaked Records, Cyber Feeds"), not types:
+  indicator (IOC) and user-account (leaked records) are the only types it can be
+  read to declare. Everything else is built but not declared: malware,
+  threat-actor, incident, report, location, vulnerability, identity, campaign,
+  software, tool, attack-pattern, relationship and the observables (README.md:212-246
+  lists most of them). windows-registry-key is in IOC_MAPPING
+  (src/luminar_connector/connector.py:69) but no branch builds it. Indicators of
+  the iocs collection not linked to a malware / threat-actor parent are dropped
+  (src/luminar_connector/connector.py:507-549). The "Cognyte Luminar" author
+  identity (src/luminar_connector/connector.py:124-131) is added to the bundle and
+  left out here. Payloads are STIX, but every object is rebuilt with pycti
+  deterministic ids rather than forwarded as is.
+
+state:
+  stored: '{"last_run": "YYYY-MM-DDTHH:MM:SS.ffffffZ"} = time taken just before the fetch (src/luminar_connector/connector.py:962, 1036); used as added_after (src/luminar_connector/connector.py:964-967)'
+  references: ["src/luminar_connector/connector.py:945-948", "src/luminar_connector/connector.py:962-967", "src/luminar_connector/connector.py:1036"]
+
+stix_data_provider:
+  cursor:
+    type: datetime
+    rationale: |
+      TAXII added_after is a datetime and is what the connector stores today. One
+      cursor per collection (dict alias -> datetime) would let one collection fail
+      without losing the others. The TAXII X-TAXII-Date-Added-Last header (not
+      read today) would give a server-side next cursor instead of the local clock.
+  poll_new_ids:
+    endpoints: [1, 2, 3, 4, 5]
+    id_field: "id of the grouping object: malware/threat-actor (iocs), incident (leakedrecords), report (cyberfeeds); STIX id"
+    next_cursor: |
+      Today: the wall-clock time taken before the fetch. Proposed: the max
+      date_added of the pages read (X-TAXII-Date-Added-Last), per collection.
+  extract:
+    endpoints: []
+    description: |
+      No per-object endpoint is used: the objects of a collection are only
+      meaningful as a graph (relationships grouping indicators, user accounts,
+      report object_refs), so extract must return the sub-graph of one root id
+      from the objects cached by poll_new_ids. TAXII 2.1 GET .../objects/{id}/
+      could fetch the root object but not its graph.
+  native_data_model: |
+    LuminarGroup(root: dict (malware | threat-actor | incident | report),
+    collection: Literal["iocs", "leakedrecords", "cyberfeeds"],
+    related: list[dict] (indicators, user-accounts, malware, referenced SDOs),
+    relationships: list[dict]); raw STIX 2.1 dicts with Luminar
+    extension-definition--* properties (luminar_threat_score,
+    monitoring_plan_terms, source, url, credential_is_fresh).
+  contract_gaps:
+    - The listing returns a graph of STIX objects, not records with ids; the "ids" to poll are roots reconstructed from relationships, and children may arrive in a different page or run than their root.
+    - Three collections polled with one shared cursor.
+    - The cyberfeeds relationships are standalone graph edges with no single root.
+
+documentation:
+  urls:
+    - url: https://www.cognyte.com/
+      found_in: "README.md:334"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+    - url: https://www.cyberluminar.com/
+      found_in: "README.md:335"
+      reachable: not_checked
+      access: unknown
+      is_api_documentation: false
+    - url: https://www.cognyte.com/solutions/external-threat-intelligence/
+      found_in: "__metadata__/connector_manifest.json:20"
+      reachable: not_checked
+      access: public
+      is_api_documentation: false
+  notes: |
+    No API documentation URL in the connector; the API follows TAXII 2.1 under
+    /externalApi/taxii/. cyberluminar.com hosts the API endpoints, so it was not fetched.
+
+open_questions:
+  - "Client-side filter on created >= from_date (src/luminar_connector/connector.py:425-440) on top of added_after drops objects added recently but created earlier (e.g. an existing malware parent), which then drops their indicators: is this intended?"
+  - "LUMINAR_CREATE_OBSERVABLE is read without a boolean cast (src/luminar_connector/config_loader.py:69-73): set through an environment variable, 'false' is a truthy string, so observables are always created."
+  - "In cyberfeeds, get_valid_relationship swaps source_ref/target_ref on obj (src/luminar_connector/connector.py:358-361), but the rebuilt Relationship uses source_stix/target_stix computed before the swap (src/luminar_connector/connector.py:869-889): the swap is lost while the type may be downgraded."
+  - "custom_prop is shared and mutated across user-account children of an incident (src/luminar_connector/connector.py:598-653): labels of one account can leak to the next; malware children after a user-account get the user-account labels (labels reassigned at :633)."
+  - "http_err.response is falsy for error responses (requests.Response.__bool__), so status_code is always 0 in the token error message (src/luminar_connector/connector.py:157)."
+  - Missing one of the aliases iocs / leakedrecords / cyberfeeds raises KeyError and aborts the whole run (src/luminar_connector/connector.py:979-994); does every Luminar subscription expose all three?
+  - Does the Luminar TAXII server honour limit=9999, and does it return the X-TAXII-Date-Added-Last header?
+  - Data terms of use (redistribution of Luminar data) are not stated.

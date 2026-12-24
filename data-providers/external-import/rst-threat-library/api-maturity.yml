@@ -1,0 +1,305 @@
+schema_version: 1
+connector:
+  name: rst-threat-library
+  path: external-import/rst-threat-library
+  data_source: RST Cloud Threat Library API (https://api.rstcloud.net/v1)
+datasource_hint: null
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: intrusion-sets
+    main_artefact: intrusion-set
+    stream_signal: "RST_THREAT_LIBRARY_OBJECT_TYPES contains intrusion-sets: one ThreatObjectImportProcessor per type (src/main.py:33-36), own listing path and own state keys cursor_intrusion-sets / cursor_ids_intrusion-sets (src/connector/connector.py:1209-1210)"
+    enabled_by: RST_THREAT_LIBRARY_OBJECT_TYPES
+    extract_endpoints:
+      - method: GET
+        url: "{RST_THREAT_LIBRARY_BASEURL}/threat-objects/intrusion-sets?limit&offset&orderBy=modified&orderMode"
+        role: listing
+        ref: "src/rst_threat_library_client/api_client.py:85-94"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "Payload carries a modified field, used as the cursor (src/rst_threat_library_client/api_client.py:64, src/connector/connector.py:1270)"
+      - "README.md:3 says objects are kept in sync as upstream objects change"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/rst_threat_library_client/api_client.py:56-79"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      lookup_id_field: null
+      rationale: |
+        The listing is sorted by the modified date (orderBy=modified, default desc,
+        src/rst_threat_library_client/api_client.py:28,88-93). No server-side date
+        parameter is sent: the connector reads pages from the newest and stops
+        client-side when modified < cursor (api_client.py:66-71), with a
+        (modified, standard_id) tie-break at the cursor (api_client.py:72-73).
+        This is a changes feed on the update date returning full records, so no
+        update is missed (graded as complete, but the cutoff is client side, see
+        open questions). No by-id lookup is called: level 2. In asc mode the
+        whole catalogue is paged each run (api_client.py:74-78). The merge/split
+        option additionally re-reads the whole catalogue (iter_all_items,
+        src/connector/connector.py:723).
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/rst_threat_library_client/api_client.py:56-79"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      lookup_id_field: null
+      confidence: low
+      rationale: |
+        The API documentation could not be read (https://api.rstcloud.net/v1/docs
+        returned 403; docs.rstcloud.net did not resolve). Available is set equal
+        to used. A server-side modified filter or a GET by id may exist.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "unknown; connector pages with limit/offset, page_size default 100 (README.md:69). README.md:80 reports 504 / IncompleteRead on deep pagination"
+      max_lookback: unknown
+      need_to_poll_full_payload_to_get_ids: null
+
+  - name: malware
+    main_artefact: malware
+    stream_signal: "RST_THREAT_LIBRARY_OBJECT_TYPES contains malware: one ThreatObjectImportProcessor per type (src/main.py:33-36), own listing path and own state keys cursor_malware / cursor_ids_malware (src/connector/connector.py:1209-1210)"
+    enabled_by: RST_THREAT_LIBRARY_OBJECT_TYPES
+    extract_endpoints:
+      - method: GET
+        url: "{RST_THREAT_LIBRARY_BASEURL}/threat-objects/malware?limit&offset&orderBy=modified&orderMode"
+        role: listing
+        ref: "src/rst_threat_library_client/api_client.py:85-94"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "Payload carries a modified field, used as the cursor (src/rst_threat_library_client/api_client.py:64, src/connector/connector.py:1270)"
+      - "README.md:3 says objects are kept in sync as upstream objects change"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/rst_threat_library_client/api_client.py:56-79"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      lookup_id_field: null
+      rationale: |
+        Same listing logic as intrusion-sets: sorted by modified, client-side
+        stop at the cursor (src/rst_threat_library_client/api_client.py:66-73).
+        Full records, no by-id lookup: level 2.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/rst_threat_library_client/api_client.py:56-79"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      lookup_id_field: null
+      confidence: low
+      rationale: |
+        API documentation not readable (403 / unresolved host). Available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "unknown; page_size default 100 (README.md:69)"
+      max_lookback: unknown
+      need_to_poll_full_payload_to_get_ids: null
+
+  - name: tools
+    main_artefact: tool
+    stream_signal: "RST_THREAT_LIBRARY_OBJECT_TYPES contains tools: one ThreatObjectImportProcessor per type (src/main.py:33-36), own listing path and own state keys cursor_tools / cursor_ids_tools (src/connector/connector.py:1209-1210)"
+    enabled_by: RST_THREAT_LIBRARY_OBJECT_TYPES
+    extract_endpoints:
+      - method: GET
+        url: "{RST_THREAT_LIBRARY_BASEURL}/threat-objects/tools?limit&offset&orderBy=modified&orderMode"
+        role: listing
+        ref: "src/rst_threat_library_client/api_client.py:85-94"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "Payload carries a modified field, used as the cursor (src/rst_threat_library_client/api_client.py:64, src/connector/connector.py:1270)"
+      - "README.md:3 says objects are kept in sync as upstream objects change"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/rst_threat_library_client/api_client.py:56-79"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      lookup_id_field: null
+      rationale: |
+        Same listing logic: sorted by modified, client-side stop at the cursor
+        (src/rst_threat_library_client/api_client.py:66-73). Full records, no
+        by-id lookup: level 2.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/rst_threat_library_client/api_client.py:56-79"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      lookup_id_field: null
+      confidence: low
+      rationale: |
+        API documentation not readable (403 / unresolved host). Available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "unknown; page_size default 100 (README.md:69); deep pagination of tools gives 504 (README.md:80)"
+      max_lookback: unknown
+      need_to_poll_full_payload_to_get_ids: null
+
+  - name: campaigns
+    main_artefact: campaign
+    stream_signal: "RST_THREAT_LIBRARY_OBJECT_TYPES contains campaigns: one ThreatObjectImportProcessor per type (src/main.py:33-36), own listing path and own state keys cursor_campaigns / cursor_ids_campaigns (src/connector/connector.py:1209-1210)"
+    enabled_by: RST_THREAT_LIBRARY_OBJECT_TYPES
+    extract_endpoints:
+      - method: GET
+        url: "{RST_THREAT_LIBRARY_BASEURL}/threat-objects/campaigns?limit&offset&orderBy=modified&orderMode"
+        role: listing
+        ref: "src/rst_threat_library_client/api_client.py:85-94"
+    enrich_endpoints: []
+    record_mutability: mutable
+    mutability_evidence:
+      - "Payload carries a modified field, used as the cursor (src/rst_threat_library_client/api_client.py:64, src/connector/connector.py:1270)"
+      - "README.md:3 says objects are kept in sync as upstream objects change"
+    used:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/rst_threat_library_client/api_client.py:56-79"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      lookup_id_field: null
+      rationale: |
+        Same listing logic: sorted by modified, client-side stop at the cursor
+        (src/rst_threat_library_client/api_client.py:66-73). Full records, no
+        by-id lookup: level 2.
+    available:
+      level: 2
+      level_description: "Retrieve full elements updated after a given date: no update is missed, lookup by id not required"
+      capabilities:
+        lookup_by_id:
+          present: false
+          ref: null
+        incremental_full:
+          present: true
+          filter_on: updated
+          ref: "src/rst_threat_library_client/api_client.py:56-79"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: true
+      lookup_id_field: null
+      confidence: low
+      rationale: |
+        API documentation not readable (403 / unresolved host). Available equals used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection: null
+      result_cap: "unknown; page_size default 100 (README.md:69)"
+      max_lookback: unknown
+      need_to_poll_full_payload_to_get_ids: null
+
+documentation:
+  - url: https://api.rstcloud.net/v1/docs
+    found_in: "not referenced in the connector; guessed from README.md:3 base URL"
+    reachable: false
+    access: unknown
+    is_api_documentation: false
+  - url: https://docs.rstcloud.net
+    found_in: "not referenced in the connector; guessed"
+    reachable: false
+    access: unknown
+    is_api_documentation: false
+
+summary:
+  min_used_level: 2
+  max_used_level: 2
+  streams_with_gap: []
+
+open_questions:
+  - "Does GET /threat-objects/<type> accept a server-side modified/updated-after filter? The connector only sorts and cuts off client side, and in asc mode it pages the whole catalogue each run."
+  - "Is there a GET /threat-objects/<type>/<id> lookup (by standard_id)? If so, with the listing the streams would be level 3 (standard_id is carried by listed records, api_client.py:65). No public documentation could be read."
+  - "Is offset paging stable when records are modified during a run (moving result set sorted by modified), and is the modified timestamp precise enough at the cursor boundary?"

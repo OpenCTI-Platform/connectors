@@ -1,0 +1,125 @@
+schema_version: 1
+connector:
+  name: shadowserver
+  path: external-import/shadowserver
+  data_source: The Shadowserver Foundation Reports API (transform.shadowserver.org/api2 + dl.shadowserver.org)
+datasource_hint: data-providers/external-import/shadowserver/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: reports
+    main_artefact: report
+    stream_signal: "single ShadowserverProcessor, one collect() loop over reports/list then download (src/main.py:13, src/shadowserver/dataprocessor.py:39-100); SHADOWSERVER_REPORT_TYPES / SHADOWSERVER_REPORT_NAMES only narrow the same listing (src/shadowserver/dataprocessor.py:80-82)"
+    enabled_by: null
+    extract_endpoints:
+      - method: POST
+        url: "https://transform.shadowserver.org/api2/reports/list"
+        role: listing
+        ref: "src/shadowserver/api.py:104-110 (POST at src/shadowserver/api.py:68), called at src/shadowserver/dataprocessor.py:80"
+      - method: GET
+        url: "https://dl.shadowserver.org/{id}"
+        role: lookup_by_id
+        ref: "src/shadowserver/api.py:121-124, called at src/shadowserver/api.py:161 from src/shadowserver/dataprocessor.py:71"
+    enrich_endpoints: []
+    record_mutability: unknown
+    mutability_evidence:
+      - "Listing records carry only file, id, report, timestamp (the report day), type, url; no last-modified or version field (tests/fixtures/report_list.json:2-9)"
+      - "The API documentation says nothing about reports being rewritten or published late (https://github.com/The-Shadowserver-Foundation/api_utils/wiki/API:-Reports-Query)"
+      - "The connector re-lists SHADOWSERVER_LOOKBACK extra days every run (src/shadowserver/dataprocessor.py:145-150), which suggests reports can appear late for a past day"
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/shadowserver/api.py:121-124"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: unknown
+          ref: "src/shadowserver/api.py:104-110"
+      filter_complete: false
+      rationale: |
+        The connector calls reports/list once per calendar day of a lookback
+        window, with date=YYYY-MM-DD (src/shadowserver/dataprocessor.py:73-82,
+        src/shadowserver/api.py:104-110). It returns report metadata and ids
+        only; each report CSV is then downloaded by its id from
+        dl.shadowserver.org/{id} (src/shadowserver/api.py:121-124). The `date`
+        filter selects the day the report covers (the records' `timestamp`
+        equals the requested day, tests/fixtures/report_list.json:6), not the
+        date the report was published or changed: its meaning is not
+        documented, so filter_on is unknown and treated as created. Mutability
+        is unknown, so it is graded as mutable, and a report published late
+        for a past day is only caught if it falls inside the re-listed window
+        (SHADOWSERVER_LOOKBACK, src/shadowserver/dataprocessor.py:145-150).
+        Daily reports per day behave like partitioned files: what is listed
+        depends on when the connector asks. The filter is not complete; only
+        the lookup by id counts: level 1.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "https://github.com/The-Shadowserver-Foundation/api_utils/wiki/API:-Reports-Query"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: true
+          filter_on: unknown
+          ref: "https://github.com/The-Shadowserver-Foundation/api_utils/wiki/API:-Reports-Query"
+      filter_complete: false
+      confidence: medium
+      rationale: |
+        The documented reports/list takes a date or a date range
+        (YYYY-MM-DD:YYYY-MM-DD), reports, type and limit, and returns ids to
+        download from https://dl.shadowserver.org/{id}. No filter on a
+        publication, added or modified date is documented; reports/query,
+        reports/stats and reports/types also filter on the report date only,
+        and reports/query returns event records with less detail, not the
+        report itself. The range only saves calls, it does not make the filter
+        complete. Same level as used.
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: date
+      natural_id: vendor_id
+      batch_lookup: false
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: "`limit` per reports/list call, set to 1000 by the connector (src/shadowserver/api.py:84,104), no pagination documented for reports/list (https://github.com/The-Shadowserver-Foundation/api_utils/wiki/API:-Reports-Query)"
+      max_lookback: unknown
+
+documentation:
+  - url: https://github.com/The-Shadowserver-Foundation/api_utils/wiki/API:-Reports-Query
+    found_in: "README.md:36"
+    reachable: true
+    access: public
+    is_api_documentation: true
+  - url: https://interchange.shadowserver.org/schema/reports.json
+    found_in: "README.md:37"
+    reachable: not_checked
+    access: public
+    is_api_documentation: true
+  - url: https://www.shadowserver.org/what-we-do/network-reporting/get-reports/
+    found_in: "README.md:44"
+    reachable: not_checked
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 1
+  max_used_level: 1
+  streams_with_gap: []
+
+open_questions:
+  - "Does the `date` of reports/list filter on the day the report covers or on its publication date, and can a report be published late or regenerated for a past day (how late)?"
+  - "Are reports ever rewritten after publication (same id or new id)? Does dl.shadowserver.org send ETag / Last-Modified for a report?"
+  - "Does reports/list return more than `limit` records or paginate? How long do dl.shadowserver.org ids and past reports stay available (retention)?"

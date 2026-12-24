@@ -1,0 +1,125 @@
+schema_version: 1
+connector:
+  name: beaconbeagle
+  path: external-import/beaconbeagle
+  data_source: BeaconBeagle (beaconbeagle.com) Cobalt Strike C2 tracker API
+datasource_hint: data-providers/external-import/beaconbeagle/datasource.yml
+maturity_scale:
+  reference: data-providers/api-maturity-levels.md
+
+streams:
+  - name: c2
+    main_artefact: ipv4-addr
+    stream_signal: "single feed: one list URL (BEACONBEAGLE_URL, src/settings.py:38-45) fetched once per run (src/BeaconBeagle.py:1974, src/BeaconBeagle.py:310-315); no scope or importer setting"
+    enabled_by: null
+    extract_endpoints:
+      - method: GET
+        url: "{BEACONBEAGLE_URL} (default https://beaconbeagle.com/api/v1/c2?q=&protocol=&port=&min_endpoints=0&first_after=&first_before=&last_after=&last_before=&sort=firsttime&order=desc)"
+        role: listing
+        ref: "src/BeaconBeagle.py:310-315"
+      - method: GET
+        url: "https://beaconbeagle.com/api/v1/c2/{ip}"
+        role: lookup_by_id
+        ref: "src/BeaconBeagle.py:525-537"
+    enrich_endpoints:
+      - method: GET
+        url: "https://beaconbeagle.com/api/v1/configs/{config_hash}"
+        purpose: Decoded beacon configuration (user agent, spawnto, version) of a beacon seen on the C2
+        ref: "src/BeaconBeagle.py:570-580"
+      - method: GET
+        url: "https://beaconbeagle.com/data/{beacon_ip}-{beacon_port}_{arch}config.json"
+        purpose: Fallback static file of one beacon configuration when the configs call fails
+        ref: "src/BeaconBeagle.py:622-633"
+      - method: WHOIS
+        url: "whois -h bgp.tools -v {ip}"
+        purpose: ASN, AS name and country of the C2 IP when missing (BEACONBEAGLE_SEARCH_BGPAS)
+        ref: "src/BeaconBeagle.py:757-760"
+    record_mutability: mutable
+    mutability_evidence:
+      - "each C2 item carries a lasttime (last seen) epoch, read at src/BeaconBeagle.py:436-438, which moves while the C2 stays active"
+      - "the C2 detail lists the beacons seen on it (Endpoints.seen_in, src/BeaconBeagle.py:551-555), a set that grows over time"
+      - "the connector detects any change of the whole payload by a SHA-256 hash and reprocesses it (src/BeaconBeagle.py:334-343)"
+    used:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/BeaconBeagle.py:525-537"
+        incremental_full:
+          present: false
+          filter_on: null
+          ref: null
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      rationale: |
+        The C2 list is downloaded in full at every run with all date
+        parameters left empty in the default URL (src/settings.py:38-45,
+        src/BeaconBeagle.py:310-315); change is detected client-side by a hash
+        of the whole payload (src/BeaconBeagle.py:334-343), then every item is
+        reprocessed. Each C2 can be fetched by its IP from /api/v1/c2/{ip}
+        (src/BeaconBeagle.py:525-537): level 1. That lookup is only called when
+        BEACONBEAGLE_ADD_URLS is true (default false, src/settings.py:46-49);
+        with the default settings the connector behaves as level 0.
+    available:
+      level: 1
+      level_description: "Retrieve single elements: one element can be fetched by its id, but what changed after a date cannot be listed"
+      capabilities:
+        lookup_by_id:
+          present: true
+          ref: "src/BeaconBeagle.py:527"
+        incremental_full:
+          present: false
+          filter_on: unknown
+          ref: "src/settings.py:41-43"
+        incremental_ids:
+          present: false
+          filter_on: null
+          ref: null
+      filter_complete: false
+      confidence: low
+      rationale: |
+        The default list URL exposes first_after / first_before / last_after /
+        last_before parameters (src/settings.py:41-43), which suggests a
+        server-side filter on first seen or last seen time. No documentation
+        tells whether they filter server-side, nor whether lasttime moves when
+        a C2 record changes (new beacon, new URL, new config): https://beaconbeagle.com/api/
+        only shows a title. The filter is therefore unknown, treated as created,
+        and does not count. Pagination and truncation of the list are also
+        unknown. Level stays 1 (lookup by IP).
+    gap: null
+    qualifiers:
+      stateful_workaround: false
+      cursor_kind: none
+      natural_id: vendor_id
+      batch_lookup: unknown
+      change_detection:
+        available: unknown
+        used: none
+      result_cap: unknown
+      max_lookback: unknown
+
+documentation:
+  - url: https://beaconbeagle.com/
+    found_in: "README.md:5"
+    reachable: true
+    access: public
+    is_api_documentation: false
+  - url: https://beaconbeagle.com/api/
+    found_in: "linked from https://beaconbeagle.com/ (datasource.yml hint), not from the connector"
+    reachable: true
+    access: public
+    is_api_documentation: false
+
+summary:
+  min_used_level: 1
+  max_used_level: 1
+  streams_with_gap: []
+
+open_questions:
+  - "Do last_after / first_after filter /api/v1/c2 server-side, and does lasttime move whenever a C2 record changes (new beacon, URL or config)? If so, last_after would be a complete updated filter (level 2, or 3 with the existing /api/v1/c2/{ip} lookup)."
+  - "Is the /api/v1/c2 list paginated or truncated server-side (the code reads only items, src/BeaconBeagle.py:360)?"
+  - "Does the list endpoint send ETag / Last-Modified, allowing a conditional request instead of downloading and hashing the whole payload?"
