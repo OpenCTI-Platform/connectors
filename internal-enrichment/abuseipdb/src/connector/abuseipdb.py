@@ -1,5 +1,5 @@
-from collections import defaultdict
 from copy import deepcopy
+from datetime import timezone
 from typing import Dict
 
 import requests
@@ -8,9 +8,11 @@ from connectors_sdk import InternalEnrichmentConnector
 from dateutil.parser import parse
 from pycti import (
     STIX_EXT_OCTI_SCO,
+    Identity,
     Location,
     OpenCTIConnectorHelper,
     OpenCTIStix2,
+    StixCoreRelationship,
     StixSightingRelationship,
 )
 from src.connector.models import ConfigLoader
@@ -28,6 +30,23 @@ class ConnectorAbuseIPDB:
             raise ValueError(
                 "The whitelist label could not be created. If your connector does not have the permission to create labels, please create it manually before launching"
             )
+        self.author = stix2.Identity(
+            id=Identity.generate_id("AbuseIPDB", "organization"),
+            name="AbuseIPDB",
+            identity_class="organization",
+        )
+
+    @staticmethod
+    def _build_country(code: str) -> stix2.Location:
+        return stix2.Location(
+            id=Location.generate_id(code, "Country"),
+            name=code,
+            country=code,
+            custom_properties={
+                "x_opencti_location_type": "Country",
+                "x_opencti_aliases": [code],
+            },
+        )
 
     @staticmethod
     def extract_abuse_ipdb_category(category_number):
@@ -109,6 +128,7 @@ class ConnectorAbuseIPDB:
         data = r.json()
         data = data["data"]
 
+        locations = {}
         if data["isWhitelisted"]:
             OpenCTIStix2.put_attribute_in_extension(
                 stix_entity, STIX_EXT_OCTI_SCO, "score", data["abuseConfidenceScore"]
@@ -138,17 +158,8 @@ class ConnectorAbuseIPDB:
                 stix_entity, STIX_EXT_OCTI_SCO, "score", data["abuseConfidenceScore"]
             )
             found = []
-            cl = defaultdict(dict)
+            cl = {}
             for report in data["reports"]:
-                countryN = report.get("reporterCountryCode")
-                if countryN in cl:
-                    cl[countryN]["count"] += 1
-                    cl[countryN]["firstseen"] = report["reportedAt"]
-                else:
-                    cl[countryN]["count"] = 1
-                    cl[countryN]["firstseen"] = report["reportedAt"]
-                    cl[countryN]["lastseen"] = report["reportedAt"]
-
                 for category in report["categories"]:
                     if category not in found:
                         found.append(category)
@@ -161,36 +172,71 @@ class ConnectorAbuseIPDB:
                             True,
                         )
 
-            for ckey in list(cl.keys()):
-                if ckey is None:
+                country_code = report.get("reporterCountryCode")
+                if not country_code:
                     continue
-                country_location = stix2.Location(
-                    id=Location.generate_id(ckey, "Country"),
-                    name=ckey,
-                    country=ckey,
-                    custom_properties={
-                        "x_opencti_location_type": "Country",
-                        "x_opencti_aliases": [ckey],
-                    },
-                )
-                stix_objects.append(country_location)
+                reported_at = parse(report["reportedAt"])
+                if reported_at.tzinfo is None:
+                    reported_at = reported_at.replace(tzinfo=timezone.utc)
+                reported_at = reported_at.astimezone(timezone.utc)
+                if country_code in cl:
+                    cl[country_code]["count"] += 1
+                    cl[country_code]["firstseen"] = min(
+                        cl[country_code]["firstseen"], reported_at
+                    )
+                    cl[country_code]["lastseen"] = max(
+                        cl[country_code]["lastseen"], reported_at
+                    )
+                else:
+                    cl[country_code] = {
+                        "count": 1,
+                        "firstseen": reported_at,
+                        "lastseen": reported_at,
+                    }
+
+            for ckey in sorted(cl.keys()):
+                country_location = locations.get(ckey)
+                if country_location is None:
+                    country_location = self._build_country(ckey)
+                    locations[ckey] = country_location
+                    stix_objects.append(country_location)
                 sighting = stix2.Sighting(
                     id=StixSightingRelationship.generate_id(
                         stix_entity["id"],
                         country_location.id,
-                        parse(cl[ckey]["firstseen"]),
-                        parse(cl[ckey]["lastseen"]),
+                        cl[ckey]["firstseen"],
+                        cl[ckey]["lastseen"],
                     ),
                     where_sighted_refs=[country_location.id],
                     count=cl[ckey]["count"],
-                    first_seen=parse(cl[ckey]["firstseen"]),
-                    last_seen=parse(cl[ckey]["lastseen"]),
+                    first_seen=cl[ckey]["firstseen"],
+                    last_seen=cl[ckey]["lastseen"],
                     # As SDO are not supported in official STIX, we use a fake ID in ref
                     # Worker will use custom_properties instead
                     sighting_of_ref="indicator--c1034564-a9fb-429b-a1c1-c80116cc8e1e",  # Fake
                     custom_properties={"x_opencti_sighting_of_ref": stix_entity["id"]},
                 )
                 stix_objects.append(sighting)
+
+        # Geolocation of the IP itself, whatever the branch above
+        ip_country_code = data.get("countryCode")
+        if ip_country_code:
+            country_location = locations.get(ip_country_code)
+            if country_location is None:
+                country_location = self._build_country(ip_country_code)
+                locations[ip_country_code] = country_location
+                stix_objects.append(country_location)
+            located_at = stix2.Relationship(
+                id=StixCoreRelationship.generate_id(
+                    "located-at", stix_entity["id"], country_location.id
+                ),
+                relationship_type="located-at",
+                source_ref=stix_entity["id"],
+                target_ref=country_location.id,
+                created_by_ref=self.author.id,
+            )
+            stix_objects.append(self.author)
+            stix_objects.append(located_at)
 
     # Start the main loop
     def run(self):
