@@ -45,7 +45,7 @@ class CrowdSecImporter:
 
     Best practices
         - `self.helper.api.work.initiate_work(...)` is used to initiate a new work
-        - `self.helper.schedule_process()` is used to encapsulate the main process in a scheduler
+        - `self.helper.schedule_iso()` is used to encapsulate the main process in a scheduler
         - `self.helper.connector_logger.[info/debug/warning/error]` is used when logging a message
         - `self.helper.stix2_create_bundle(stix_objects)` is used when creating a bundle
         - `self.helper.send_stix2_bundle(stix_objects_bundle)` is used to send the bundle to RabbitMQ
@@ -518,7 +518,7 @@ class CrowdSecImporter:
         Example: `CONNECTOR_DURATION_PERIOD=PT5M` => Will run the process every 5 minutes
         :return: None
         """
-        self.helper.schedule_process(
+        self.helper.schedule_iso(
             message_callback=self.process_message,
-            duration_period=int(self.config.connector.duration_period.total_seconds()),
+            duration_period=self.config.connector.duration_period,
         )

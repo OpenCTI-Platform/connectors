@@ -1,8 +1,11 @@
+from datetime import timedelta
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+import requests
 from crowdsec import CrowdSecImporter
+from crowdsec.client_api import CrowdSecClient
 from crowdsec.settings import ConnectorSettings
 from pycti import OpenCTIConnectorHelper
 
@@ -109,21 +112,62 @@ def test_connector_is_instantiated(mock_opencti_connector_helper):
 
 
 @pytest.mark.parametrize(
-    "duration_period, expected_seconds",
-    [("PT24H", 86400), ("PT0S", 0)],
+    "duration_period, expected",
+    [("PT24H", timedelta(hours=24)), ("PT0S", timedelta(0))],
 )
-def test_run_schedules_the_process_with_the_duration_period_in_seconds(
-    mock_opencti_connector_helper, monkeypatch, duration_period, expected_seconds
+def test_run_schedules_the_process_with_the_duration_period_timedelta(
+    mock_opencti_connector_helper, monkeypatch, duration_period, expected
 ):
     monkeypatch.setattr(f"{__name__}.DURATION_PERIOD", duration_period)
     settings = StubConnectorSettings()
     helper = OpenCTIConnectorHelper(config=settings.to_helper_config())
-    helper.schedule_process = MagicMock()
+    helper.schedule_iso = MagicMock()
     connector = CrowdSecImporter(config=settings, helper=helper)
 
     connector.run()
 
-    helper.schedule_process.assert_called_once_with(
+    helper.schedule_iso.assert_called_once_with(
         message_callback=connector.process_message,
-        duration_period=expected_seconds,
+        duration_period=expected,
     )
+
+
+def _client_with_pages(pages):
+    """Build a `CrowdSecClient` whose HTTP session returns the given JSON pages."""
+    settings = StubConnectorSettings()
+    client = CrowdSecClient(helper=MagicMock(), config=settings)
+    responses = []
+    for page in pages:
+        response = MagicMock()
+        response.json.return_value = page
+        responses.append(response)
+    client.session = MagicMock()
+    client.session.get.side_effect = responses
+    return client
+
+
+def test_get_entities_follows_pagination():
+    client = _client_with_pages(
+        [
+            {
+                "items": [{"ip": "1.1.1.1"}],
+                "_links": {"next": {"href": "/v2/smoke/search?page=2"}},
+            },
+            {"items": [{"ip": "2.2.2.2"}]},
+        ]
+    )
+
+    entities = client.get_entities()
+
+    assert set(entities) == {"1.1.1.1", "2.2.2.2"}
+    assert client.session.get.call_count == 2
+    assert client.session.get.call_args_list[1].args[0] == (
+        "https://cti.api.crowdsec.net/v2/smoke/search?page=2"
+    )
+
+
+def test_get_entities_returns_empty_dict_on_request_failure():
+    client = _client_with_pages([])
+    client.session.get.side_effect = requests.RequestException("boom")
+
+    assert client.get_entities() == {}
