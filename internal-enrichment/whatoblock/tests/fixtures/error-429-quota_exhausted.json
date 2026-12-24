@@ -1,0 +1,12 @@
+{
+ "status": 429,
+ "headers": {
+  "content-type": "application/json",
+  "retry-after": "52487"
+ },
+ "body": {
+  "error": "quota_exhausted",
+  "code": "quota_exhausted",
+  "message": "The lookup allowance is used up. It resets at 2026-12-16T00:00:00Z."
+ }
+}

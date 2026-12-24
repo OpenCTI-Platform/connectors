@@ -1,0 +1,21 @@
+version: '3'
+services:
+  connector-whatoblock:
+    image: opencti/connector-whatoblock:latest
+    environment:
+      # Generic parameters (connection with OpenCTI)
+      - OPENCTI_URL=http://localhost
+      - OPENCTI_TOKEN=ChangeMe
+      # Common parameters for connectors of type INTERNAL_ENRICHMENT
+      # - CONNECTOR_ID=5960aa56-dbe4-4a6e-8d50-c6923028db9a
+      # - CONNECTOR_NAME=whatoblock IP Intelligence
+      # - CONNECTOR_SCOPE=IPv4-Addr,IPv6-Addr
+      # - CONNECTOR_LOG_LEVEL=error
+      # - CONNECTOR_AUTO=false # Each enrichment is one lookup, counted against the daily allowance of the key
+      # - CONNECTOR_MAX_TLP=amber # Available values: clear, white, green, amber, amber+strict, red
+      # Custom parameters for connector-whatoblock
+      - WHATOBLOCK_API_KEY=ChangeMe
+      # - WHATOBLOCK_API_BASE_URL=https://api.whatoblock.com
+      # - WHATOBLOCK_SUSPICIOUS_INDICATORS=false
+      # - WHATOBLOCK_UPDATE_EARLIER_RESULTS=true
+    restart: always

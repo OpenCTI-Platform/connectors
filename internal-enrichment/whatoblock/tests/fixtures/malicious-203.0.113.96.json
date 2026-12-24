@@ -1,0 +1,222 @@
+{
+ "status": 200,
+ "headers": {
+  "content-type": "application/json"
+ },
+ "body": {
+  "ip": "203.0.113.96",
+  "seen": true,
+  "verdict": "malicious",
+  "score": 88,
+  "reasons": [
+   "c2_server",
+   "malicious_behaviour",
+   "scanning"
+  ],
+  "earlier_reasons": [],
+  "spoofable": false,
+  "shared_exit": false,
+  "window": {
+   "hours": 744,
+   "from": "2026-11-16T10:00:00Z",
+   "to": "2026-12-17T10:00:00Z",
+   "basis": "cti"
+  },
+  "first_seen": "2026-12-06T00:00:00Z",
+  "last_seen": "2026-12-07T03:00:00Z",
+  "valid_until": "2027-01-05T02:00:00Z",
+  "observations": {
+   "scanner": {
+    "tcp": 50,
+    "udp": 0
+   },
+   "heartbeat": 0,
+   "c2_client": 0,
+   "c2_server": 33,
+   "active_hours": 3
+  },
+  "known_scanner": false,
+  "ai_crawler": false,
+  "web_crawler": false,
+  "country": "CN",
+  "asn": {
+   "number": 64496,
+   "name": "Example Broadband A"
+  },
+  "hostname": "203-0-113-96.example.net",
+  "usage": {
+   "type": "isp",
+   "confidence": "high"
+  },
+  "known_networks": [],
+  "vpn": null,
+  "known_bots": [],
+  "c2": {
+   "role": "server",
+   "downloads_from": [],
+   "botnet_ids": [
+    "02c3adbf-1c28-5909-8f6d-b5252ae52e82"
+   ],
+   "botnet_ids_total": 1,
+   "samples": [
+    {
+     "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+     "md5": "0123456789abcdef0123456789abcdef",
+     "sha1": "0123456789abcdef0123456789abcdef01234567",
+     "c2_ip": "203.0.113.96",
+     "botnet_id": "02c3adbf-1c28-5909-8f6d-b5252ae52e82",
+     "events": 33,
+     "last_seen": "2026-12-06T01:00:00Z"
+    }
+   ]
+  },
+  "ports": [
+   {
+    "port": 23,
+    "transport": "tcp",
+    "events": 50,
+    "last_seen": "2026-12-07T03:00:00Z"
+   }
+  ],
+  "cves": [],
+  "tags": [
+   {
+    "name": "busybox_dropper",
+    "intent": "malicious",
+    "category": "malware",
+    "events": 25,
+    "last_seen": "2026-12-07T03:00:00Z"
+   },
+   {
+    "name": "family_mozi",
+    "intent": "malicious",
+    "category": "malware",
+    "events": 25,
+    "last_seen": "2026-12-07T03:00:00Z"
+   },
+   {
+    "name": "login_bruteforce",
+    "intent": "malicious",
+    "category": "credential",
+    "events": 25,
+    "last_seen": "2026-12-07T03:00:00Z"
+   },
+   {
+    "name": "telnet_login_attempt",
+    "intent": "malicious",
+    "category": "credential",
+    "events": 25,
+    "last_seen": "2026-12-07T03:00:00Z"
+   }
+  ],
+  "sent": {
+   "paths": [],
+   "user_agents": [],
+   "usernames": [
+    {
+     "value": "admin",
+     "events": 25,
+     "last_seen": "2026-12-07T03:00:00Z"
+    }
+   ],
+   "commands": [
+    {
+     "value": "/bin/busybox cat /bin/ls|more",
+     "events": 25,
+     "last_seen": "2026-12-07T03:00:00Z"
+    },
+    {
+     "value": ">/var/run/.x&&cd /var/run;>/mnt/.x&&cd /mnt;>/usr/.x&&cd /usr;>/dev/.x&&cd /dev;>/dev/shm/.x&&cd /dev/shm;>/tmp/.x&&cd /tmp;>/var/.x&&cd /var;/bin/busybox echo -e '\\x5a\\x52\\x4f\\x43\\x4d\\x45'",
+     "events": 25,
+     "last_seen": "2026-12-07T03:00:00Z"
+    },
+    {
+     "value": "config terminal",
+     "events": 25,
+     "last_seen": "2026-12-07T03:00:00Z"
+    },
+    {
+     "value": "dd bs=52 count=1 if=/bin/ls || cat /bin/ls || while read i; do echo $i; done < /bin/ls || while read i; do echo $i; done < /bin/busybox",
+     "events": 25,
+     "last_seen": "2026-12-07T03:00:00Z"
+    },
+    {
+     "value": "linuxshell",
+     "events": 25,
+     "last_seen": "2026-12-07T03:00:00Z"
+    },
+    {
+     "value": "sh",
+     "events": 25,
+     "last_seen": "2026-12-07T03:00:00Z"
+    },
+    {
+     "value": "shell",
+     "events": 25,
+     "last_seen": "2026-12-07T03:00:00Z"
+    },
+    {
+     "value": "start",
+     "events": 25,
+     "last_seen": "2026-12-07T03:00:00Z"
+    },
+    {
+     "value": "su",
+     "events": 25,
+     "last_seen": "2026-12-07T03:00:00Z"
+    },
+    {
+     "value": "system",
+     "events": 25,
+     "last_seen": "2026-12-07T03:00:00Z"
+    }
+   ]
+  },
+  "fingerprints": {
+   "ja4": [],
+   "hassh": []
+  },
+  "protocols": [
+   {
+    "name": "telnet",
+    "events": 50,
+    "last_seen": "2026-12-07T03:00:00Z"
+   }
+  ],
+  "scanner_projects": [],
+  "oast_callback": [],
+  "targets": {
+   "countries": [
+    {
+     "country": "NL",
+     "events": 50
+    }
+   ],
+   "industries": [
+    {
+     "industry": "iot",
+     "events": 50
+    },
+    {
+     "industry": "ot_ics",
+     "events": 50
+    },
+    {
+     "industry": "telecom",
+     "events": 50
+    }
+   ]
+  },
+  "evidence_url": "https://whatoblock.com/tcp-udp-scanner/ip?q=203.0.113.96",
+  "as_of": {
+   "lookup_snapshot": "2026-12-17T10:00:00Z",
+   "feed_generation": {
+    "snapshot_at": "2026-12-17T10:00:00Z",
+    "sequence": 2112
+   }
+  },
+  "counted": true,
+  "in_your_feeds": [],
+  "feeds_unavailable": []
+ }
+}

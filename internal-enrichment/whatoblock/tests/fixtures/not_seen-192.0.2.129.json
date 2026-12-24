@@ -1,0 +1,83 @@
+{
+ "status": 200,
+ "headers": {
+  "content-type": "application/json"
+ },
+ "body": {
+  "ip": "192.0.2.129",
+  "seen": false,
+  "verdict": "not_seen",
+  "score": 0,
+  "reasons": [],
+  "earlier_reasons": [],
+  "spoofable": false,
+  "shared_exit": false,
+  "window": {
+   "hours": 744,
+   "from": "2026-11-16T10:00:00Z",
+   "to": "2026-12-17T10:00:00Z",
+   "basis": "cti"
+  },
+  "first_seen": null,
+  "last_seen": null,
+  "valid_until": null,
+  "observations": {
+   "scanner": {
+    "tcp": 0,
+    "udp": 0
+   },
+   "heartbeat": 0,
+   "c2_client": 0,
+   "c2_server": 0,
+   "active_hours": 0
+  },
+  "known_scanner": false,
+  "ai_crawler": false,
+  "web_crawler": false,
+  "country": "NL",
+  "asn": {
+   "number": 64498,
+   "name": "Example Registry"
+  },
+  "hostname": "ns.example.net",
+  "usage": {
+   "type": "hosting",
+   "confidence": "high"
+  },
+  "known_networks": [],
+  "vpn": null,
+  "known_bots": [],
+  "c2": null,
+  "ports": [],
+  "cves": [],
+  "tags": [],
+  "sent": {
+   "paths": [],
+   "user_agents": [],
+   "usernames": [],
+   "commands": []
+  },
+  "fingerprints": {
+   "ja4": [],
+   "hassh": []
+  },
+  "protocols": [],
+  "scanner_projects": [],
+  "oast_callback": [],
+  "targets": {
+   "countries": [],
+   "industries": []
+  },
+  "evidence_url": "https://whatoblock.com/tcp-udp-scanner/ip?q=192.0.2.129",
+  "as_of": {
+   "lookup_snapshot": "2026-12-17T10:00:00Z",
+   "feed_generation": {
+    "snapshot_at": "2026-12-17T10:00:00Z",
+    "sequence": 2112
+   }
+  },
+  "counted": true,
+  "in_your_feeds": [],
+  "feeds_unavailable": []
+ }
+}

@@ -1,0 +1,112 @@
+{
+ "status": 200,
+ "headers": {
+  "content-type": "application/json"
+ },
+ "body": {
+  "ip": "192.0.2.53",
+  "seen": true,
+  "verdict": "known_service",
+  "score": 0,
+  "reasons": [
+   "scanning_udp",
+   "spoofable_only",
+   "allowlisted"
+  ],
+  "earlier_reasons": [],
+  "spoofable": true,
+  "shared_exit": false,
+  "window": {
+   "hours": 744,
+   "from": "2026-11-16T10:00:00Z",
+   "to": "2026-12-17T10:00:00Z",
+   "basis": "cti"
+  },
+  "first_seen": "2026-11-18T16:00:00Z",
+  "last_seen": "2026-11-30T12:00:00Z",
+  "valid_until": null,
+  "observations": {
+   "scanner": {
+    "tcp": 0,
+    "udp": 16
+   },
+   "heartbeat": 0,
+   "c2_client": 0,
+   "c2_server": 0,
+   "active_hours": 4
+  },
+  "known_scanner": false,
+  "ai_crawler": false,
+  "web_crawler": false,
+  "country": "AU",
+  "asn": {
+   "number": 64497,
+   "name": "Example DNS Provider"
+  },
+  "hostname": "dns.example.net",
+  "usage": {
+   "type": "hosting",
+   "confidence": "high"
+  },
+  "known_networks": [
+   {
+    "kind": "allowlist",
+    "provider": "cloudflare_dns",
+    "label": "Cloudflare DNS"
+   }
+  ],
+  "vpn": null,
+  "known_bots": [],
+  "c2": null,
+  "ports": [
+   {
+    "port": 4090,
+    "transport": "udp",
+    "events": 8,
+    "last_seen": "2026-11-25T15:00:00Z"
+   },
+   {
+    "port": 4172,
+    "transport": "udp",
+    "events": 4,
+    "last_seen": "2026-11-30T12:00:00Z"
+   },
+   {
+    "port": 64740,
+    "transport": "udp",
+    "events": 4,
+    "last_seen": "2026-11-18T16:00:00Z"
+   }
+  ],
+  "cves": [],
+  "tags": [],
+  "sent": {
+   "paths": [],
+   "user_agents": [],
+   "usernames": [],
+   "commands": []
+  },
+  "fingerprints": {
+   "ja4": [],
+   "hassh": []
+  },
+  "protocols": [],
+  "scanner_projects": [],
+  "oast_callback": [],
+  "targets": {
+   "countries": [],
+   "industries": []
+  },
+  "evidence_url": "https://whatoblock.com/tcp-udp-scanner/ip?q=192.0.2.53",
+  "as_of": {
+   "lookup_snapshot": "2026-12-17T10:00:00Z",
+   "feed_generation": {
+    "snapshot_at": "2026-12-17T10:00:00Z",
+    "sequence": 2112
+   }
+  },
+  "counted": true,
+  "in_your_feeds": [],
+  "feeds_unavailable": []
+ }
+}
