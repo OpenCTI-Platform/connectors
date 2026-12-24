@@ -13,9 +13,6 @@ The Harfanglab Incidents connector imports security alerts and threats from Harf
     - [Installation](#installation)
         - [Requirements](#requirements)
     - [Configuration variables](#configuration-variables)
-        - [OpenCTI environment variables](#opencti-environment-variables)
-        - [Base connector environment variables](#base-connector-environment-variables)
-        - [Connector extra parameters environment variables](#connector-extra-parameters-environment-variables)
     - [Deployment](#deployment)
         - [Docker Deployment](#docker-deployment)
         - [Manual Deployment](#manual-deployment)
@@ -109,43 +106,7 @@ flowchart LR
 There are a number of configuration options, which are set either in `docker-compose.yml` (for Docker) or
 in `config.yml` (for manual deployment).
 
-### OpenCTI environment variables
-
-Below are the parameters you'll need to set for OpenCTI:
-
-| Parameter     | config.yml `opencti` | Docker environment variable | Default | Mandatory | Description                                          |
-|---------------|----------------------|-----------------------------|---------|-----------|------------------------------------------------------|
-| OpenCTI URL   | url                  | `OPENCTI_URL`               | /       | Yes       | The URL of the OpenCTI platform.                     |
-| OpenCTI Token | token                | `OPENCTI_TOKEN`             | /       | Yes       | The default admin token set in the OpenCTI platform. |
-
-### Base connector environment variables
-
-Below are the parameters you'll need to set for running the connector properly:
-
-| Parameter       | config.yml `connector` | Docker environment variable | Default         | Mandatory | Description                                                                              |
-|-----------------|------------------------|-----------------------------|-----------------|-----------|------------------------------------------------------------------------------------------|
-| Connector ID    | id                     | `CONNECTOR_ID`              | /               | Yes       | A unique `UUIDv4` identifier for this connector instance.                                |
-| Connector Type  | type                   | `CONNECTOR_TYPE`            | EXTERNAL_IMPORT | Yes       | Should always be set to `EXTERNAL_IMPORT` for this connector.                            |
-| Connector Name  | name                   | `CONNECTOR_NAME`            |                 | Yes       | Name of the connector.                                                                   |
-| Connector Scope | scope                  | `CONNECTOR_SCOPE`           | harfanglab      | Yes       | The scope or type of data the connector is importing, either a MIME type or Stix Object. |
-| Log Level       | log_level              | `CONNECTOR_LOG_LEVEL`       | info            | Yes       | Determines the verbosity of the logs. Options are `debug`, `info`, `warn`, or `error`.   |
-| Duration Period | duration_period        | `CONNECTOR_DURATION_PERIOD` | /               | Yes       | The period of time to wait between two connector's runs (in ISO-8601 format).            |
-
-### Connector extra parameters environment variables
-
-Below are the parameters you'll need to set for the connector:
-
-| Parameter                                    | config.yml `harfanglab_incidents`         | Docker environment variable                 | Default      | Mandatory | Description                                                                                                                        |
-|----------------------------------------------|-------------------------------------------|---------------------------------------------|--------------|-----------|------------------------------------------------------------------------------------------------------------------------------------|
-| HarfangLab URL                               | `url`                                     | `HARFANGLAB_INCIDENTS_URL`                  | /            | Yes       | The HarfangLab instance URL                                                                                                        |
-| HarfangLab SSL Verify                        | `ssl_verify`                              | `HARFANGLAB_INCIDENTS_SSL_VERIFY`           | /            | Yes       | Enable the SSL certificate check                                                                                                   |
-| HarfangLab Token                             | `token`                                   | `HARFANGLAB_INCIDENTS_TOKEN`                | /            | Yes       | The token of the HarfangLab user                                                                                                   |
-| HarfangLab Import Threats as Case Incidents  | `import_threats`                          | `HARFANGLAB_INCIDENTS_IMPORT_THREATS`       | False        | No        | Import threats as case incidents, from HarfangLab to OpenCTI.                                                                      |
-| HarfangLab Security Events Filters by Status | `alert_statuses`                          | `HARFANGLAB_INCIDENTS_ALERT_STATUSES`       | /            | Yes       | Filters available: `new`, `investigating`, `false_positive`, `closed` - example: `new, investigating`                              |
-| HarfangLab Import Filters by Alert Type      | `alert_types`                             | `HARFANGLAB_INCIDENTS_ALERT_TYPES`          | /            | Yes       | Filters available: `yara`, `sigma`, `ioc` - example: `sigma, ioc`                                                                  |
-| HarfangLab Default Marking                   | `default_marking`                         | `HARFANGLAB_INCIDENTS_DEFAULT_MARKING`      | TLP:CLEAR    | No        | Choose one marking by default. Markings available: `TLP:CLEAR`, `TLP:GREEN`, `TLP:AMBER`, `TLP:RED`                                |
-| HarfangLab Default Score                     | `default_score`                           | `HARFANGLAB_INCIDENTS_DEFAULT_SCORE`        | /            | No        | Default score allows you to add a default score for an indicator and its observable (a number between 1 and 100).                  |
-| HarfangLab Import Start Date                 | `import_start_date`                       | `HARFANGLAB_INCIDENTS_IMPORT_START_DATE`    | 1970-01-01   | No        | Date to start import from (in ISO-8601 format) if connector's state doesn't contain last imported incident/case incident datetime. |
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
 ## Deployment
 
@@ -185,7 +146,7 @@ Install the required python dependencies (preferably in a virtual environment):
 pip3 install -r requirements.txt
 ```
 
-Then, start the connector from recorded-future/src:
+Then, start the connector from harfanglab-incidents/src:
 
 ```shell
 python3 main.py
