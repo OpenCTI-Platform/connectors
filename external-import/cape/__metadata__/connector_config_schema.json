@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://www.filigran.io/connectors/cape_config.schema.json",
+  "type": "object",
+  "properties": {
+    "OPENCTI_URL": {
+      "description": "The base URL of the OpenCTI instance.",
+      "format": "uri",
+      "maxLength": 2083,
+      "minLength": 1,
+      "type": "string"
+    },
+    "OPENCTI_TOKEN": {
+      "description": "The API token to connect to OpenCTI.",
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
+    },
+    "CONNECTOR_NAME": {
+      "default": "CAPE",
+      "description": "The name of the connector.",
+      "type": "string"
+    },
+    "CONNECTOR_SCOPE": {
+      "default": [
+        "cape"
+      ],
+      "description": "The scope of the connector.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "CONNECTOR_LOG_LEVEL": {
+      "default": "error",
+      "description": "The minimum level of logs to display.",
+      "enum": [
+        "debug",
+        "info",
+        "warn",
+        "warning",
+        "error"
+      ],
+      "type": "string"
+    },
+    "CONNECTOR_TYPE": {
+      "const": "EXTERNAL_IMPORT",
+      "default": "EXTERNAL_IMPORT",
+      "type": "string"
+    },
+    "CONNECTOR_DURATION_PERIOD": {
+      "default": "PT30M",
+      "description": "The period of time to await between two runs of the connector, as an ISO-8601 duration (e.g. `PT30M`). It must be at least one second: a zero period is rejected.",
+      "format": "duration",
+      "type": "string"
+    },
+    "CAPE_API_URL": {
+      "description": "The CAPE API endpoint, an http(s) URL (e.g. `https://cape.example.com/apiv2/`).",
+      "type": "string"
+    },
+    "CAPE_BASE_URL": {
+      "description": "The CAPE web interface URL, an http(s) URL (e.g. `https://cape.example.com/`).",
+      "type": "string"
+    },
+    "CAPE_CREATE_INDICATORS": {
+      "default": false,
+      "description": "Create indicators from the observables.",
+      "type": "boolean"
+    },
+    "CAPE_ENABLE_NETWORK_TRAFFIC": {
+      "default": false,
+      "description": "Create network traffic observables (very verbose).",
+      "type": "boolean"
+    },
+    "CAPE_ENABLE_REGISTRY_KEYS": {
+      "default": false,
+      "description": "Create registry key observables (very verbose).",
+      "type": "boolean"
+    },
+    "CAPE_START_TASK_ID": {
+      "default": 0,
+      "description": "The first CAPE task ID to synchronize from.",
+      "type": "integer"
+    },
+    "CAPE_REPORT_SCORE": {
+      "default": 0,
+      "description": "The minimum CAPE malscore required to create a report. A report is created when the integer part of the task malscore is greater than or equal to this value. Accepted values range from 0 to 10, the CAPE malscore scale. The default of 0 creates a report for every task.",
+      "maximum": 10,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "CAPE_VERIFY_SSL": {
+      "default": true,
+      "description": "Require SSL/TLS verification for the CAPE API connections.",
+      "type": "boolean"
+    },
+    "CAPE_INTERVAL": {
+      "default": null,
+      "deprecated": true,
+      "type": "integer",
+      "description": "Use CONNECTOR_DURATION_PERIOD instead."
+    },
+    "VERIFY_SSL": {
+      "default": null,
+      "deprecated": true,
+      "type": "boolean",
+      "description": "Use CAPE_VERIFY_SSL instead."
+    }
+  },
+  "required": [
+    "OPENCTI_URL",
+    "OPENCTI_TOKEN",
+    "CAPE_API_URL",
+    "CAPE_BASE_URL"
+  ],
+  "additionalProperties": true
+}
