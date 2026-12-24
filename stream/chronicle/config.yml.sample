@@ -1,0 +1,35 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  id: 'ChangeMe'
+  live_stream_id: 'ChangeMe' # ID of the live stream created in the OpenCTI UI
+  # live_stream_listen_delete: true
+  # live_stream_no_dependencies: true
+  # live_stream_start_timestamp: # epoch milliseconds (13 digits), first run only (default: none)
+  # live_stream_recover: true # first run only
+  # live_stream_recover_iso_date: # ISO 8601 date, first run only (default: none)
+  # name: 'Chronicle'
+  # scope: 'chronicle'
+  # log_level: 'error'
+  # consumer_count: 10 # number of consumer threads used to push data to Chronicle
+
+chronicle:
+  url: 'ChangeMe' # e.g. https://backstory.googleapis.com
+  list_name: 'ChangeMe' # e.g. opencti_indicators
+  project_id: 'ChangeMe'
+  private_key_id: 'ChangeMe'
+  private_key: 'ChangeMe'
+  client_email: 'ChangeMe'
+  client_id: 'ChangeMe'
+  auth_uri: 'ChangeMe' # e.g. https://accounts.google.com/o/oauth2/auth
+  token_uri: 'ChangeMe' # e.g. https://oauth2.googleapis.com/token
+  auth_provider_cert: 'ChangeMe' # e.g. https://www.googleapis.com/oauth2/v1/certs
+  client_cert_url: 'ChangeMe'
+  # ignore_types: 'relationship,marking-definition'
+
+# metrics:
+#   enable: false # set to true to expose prometheus metrics
+#   port: 9113 # port on which metrics should be exposed
+#   addr: '0.0.0.0' # ip on which metrics should be exposed

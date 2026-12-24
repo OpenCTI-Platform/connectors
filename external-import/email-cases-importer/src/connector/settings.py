@@ -3,8 +3,8 @@ from typing import Any, Literal
 
 from connectors_sdk import (
     BaseConfigModel,
-    BaseConnectorSettings,
     BaseExternalImportConnectorConfig,
+    BaseExternalImportConnectorSettings,
     DatetimeFromIsoString,
     ListFromString,
 )
@@ -235,7 +235,7 @@ class EmailCasesConfig(BaseConfigModel):
         return rules
 
 
-class ConnectorSettings(BaseConnectorSettings):
+class ConnectorSettings(BaseExternalImportConnectorSettings):
     connector: ExternalImportConnectorConfig = Field(
         default_factory=ExternalImportConnectorConfig
     )

@@ -4,8 +4,20 @@ import sys
 from unittest.mock import MagicMock
 
 import pytest
+from connectors_sdk import ErrorStore
 
 sys.path.append(os.path.join(os.path.dirname(__file__), "..", "src"))
+
+
+@pytest.fixture(autouse=True)
+def recording_error_store():
+    """The ErrorStore is shared by the whole process: start each test empty.
+
+    The errors are kept only while the store is recording, as during a run.
+    """
+    ErrorStore().start_recording()
+    yield
+    ErrorStore().stop_recording()
 
 
 @pytest.fixture

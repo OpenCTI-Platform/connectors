@@ -2,8 +2,10 @@ import json
 from unittest.mock import MagicMock, Mock
 
 import pytest
+from azure.core.exceptions import HttpResponseError
 from filigran_sseclient.sseclient import Event
 from microsoft_sentinel_intel import ConnectorClient
+from microsoft_sentinel_intel.errors import ConnectorClientError
 from microsoft_sentinel_intel.settings import ConnectorSettings
 from pycti import OpenCTIConnectorHelper
 from pytest_mock import MockerFixture
@@ -96,7 +98,7 @@ def test_handle_event_create(
 ) -> None:
     mocked_send_request = mocker.patch(
         "microsoft_sentinel_intel.client.PipelineClient.send_request",
-        return_value=Mock(status_code=200),
+        return_value=Mock(status_code=200, body=lambda: b""),
     )
     connector._handle_event(
         Event(event="create", data=json.dumps({"data": event_data_indicator}))
@@ -130,7 +132,7 @@ def test_handle_event_create_should_send_score_as_confidence_when_enabled(
 ) -> None:
     mocked_send_request = mocker.patch(
         "microsoft_sentinel_intel.client.PipelineClient.send_request",
-        return_value=Mock(status_code=200),
+        return_value=Mock(status_code=200, body=lambda: b""),
     )
     event_data_indicator["extensions"][OPENCTI_EXTENSION_ID]["score"] = score
 
@@ -152,7 +154,7 @@ def test_handle_event_create_should_drop_confidence_when_enabled_and_no_score(
 ) -> None:
     mocked_send_request = mocker.patch(
         "microsoft_sentinel_intel.client.PipelineClient.send_request",
-        return_value=Mock(status_code=200),
+        return_value=Mock(status_code=200, body=lambda: b""),
     )
     event_data_indicator["extensions"][OPENCTI_EXTENSION_ID].pop("score")
     event_data_indicator["confidence"] = 42
@@ -177,7 +179,7 @@ def test_handle_event_create_should_send_score_as_confidence_when_extensions_kep
 ) -> None:
     mocked_send_request = mocker.patch(
         "microsoft_sentinel_intel.client.PipelineClient.send_request",
-        return_value=Mock(status_code=200),
+        return_value=Mock(status_code=200, body=lambda: b""),
     )
 
     score_as_confidence_keep_extensions_connector._handle_event(
@@ -211,7 +213,7 @@ def test_handle_event_delete(
                 }
             ),
         ),
-        Mock(status_code=200),
+        Mock(status_code=200, body=lambda: b""),
     ]
     connector._handle_event(
         Event(event="delete", data=json.dumps({"data": event_data_indicator}))
@@ -289,7 +291,7 @@ def test_handle_event_delete_uses_stixindicators_resource_id(
                 }
             ),
         ),
-        Mock(status_code=200),
+        Mock(status_code=200, body=lambda: b""),
     ]
 
     connector._handle_event(
@@ -358,7 +360,7 @@ def test_handle_event_delete_multi_indicator_partial_failure(
         # First delete fails
         HttpResponseError(message="API error"),
         # Second delete succeeds
-        Mock(status_code=200),
+        Mock(status_code=200, body=lambda: b""),
     ]
     with pytest.raises(ConnectorClientError) as exc_info:
         connector._handle_event(
@@ -426,7 +428,7 @@ def test_process_batch_uploads_all(
 ) -> None:
     mocked_send_request = mocker.patch(
         "microsoft_sentinel_intel.client.PipelineClient.send_request",
-        return_value=Mock(status_code=200),
+        return_value=Mock(status_code=200, body=lambda: b""),
     )
 
     batch_data = _make_batch_data(
@@ -450,7 +452,7 @@ def test_process_batch_deduplicates(
 ) -> None:
     mocked_send_request = mocker.patch(
         "microsoft_sentinel_intel.client.PipelineClient.send_request",
-        return_value=Mock(status_code=200),
+        return_value=Mock(status_code=200, body=lambda: b""),
     )
 
     batch_data = _make_batch_data(
@@ -494,7 +496,7 @@ def test_process_batch_handles_delete_inline(
                 }
             ),
         ),
-        Mock(status_code=200),
+        Mock(status_code=200, body=lambda: b""),
     ]
 
     batch_data = _make_batch_data(
@@ -537,7 +539,7 @@ def test_process_batch_prepare_applied(
 ) -> None:
     mocked_send_request = mocker.patch(
         "microsoft_sentinel_intel.client.PipelineClient.send_request",
-        return_value=Mock(status_code=200),
+        return_value=Mock(status_code=200, body=lambda: b""),
     )
 
     batch_data = _make_batch_data(
@@ -565,7 +567,7 @@ def test_process_batch_should_send_score_as_confidence_when_enabled(
 ) -> None:
     mocked_send_request = mocker.patch(
         "microsoft_sentinel_intel.client.PipelineClient.send_request",
-        return_value=Mock(status_code=200),
+        return_value=Mock(status_code=200, body=lambda: b""),
     )
     batch_data = _make_batch_data(
         [
@@ -587,7 +589,7 @@ def test_process_batch_empty_events(
 ) -> None:
     mocked_send_request = mocker.patch(
         "microsoft_sentinel_intel.client.PipelineClient.send_request",
-        return_value=Mock(status_code=200),
+        return_value=Mock(status_code=200, body=lambda: b""),
     )
 
     batch_connector.process_batch({"events": []})
@@ -601,7 +603,7 @@ def test_process_batch_skips_no_data_events(
 ) -> None:
     mocked_send_request = mocker.patch(
         "microsoft_sentinel_intel.client.PipelineClient.send_request",
-        return_value=Mock(status_code=200),
+        return_value=Mock(status_code=200, body=lambda: b""),
     )
 
     batch_data = _make_batch_data(
@@ -642,7 +644,7 @@ def test_realtime_mode_unchanged(
 ) -> None:
     mocked_send_request = mocker.patch(
         "microsoft_sentinel_intel.client.PipelineClient.send_request",
-        return_value=Mock(status_code=200),
+        return_value=Mock(status_code=200, body=lambda: b""),
     )
     connector._handle_event(
         Event(event="create", data=json.dumps({"data": event_data_indicator}))
@@ -663,7 +665,7 @@ def test_event_types_filters_delete(
     """Connector with event_types=create,update should ignore delete events."""
     mocked_send_request = mocker.patch(
         "microsoft_sentinel_intel.client.PipelineClient.send_request",
-        return_value=Mock(status_code=200),
+        return_value=Mock(status_code=200, body=lambda: b""),
     )
     create_update_only_connector._handle_event(
         Event(event="delete", data=json.dumps({"data": event_data_indicator}))
@@ -678,7 +680,7 @@ def test_event_types_filters_create_update(
     """Connector with event_types=delete should ignore create/update events."""
     mocked_send_request = mocker.patch(
         "microsoft_sentinel_intel.client.PipelineClient.send_request",
-        return_value=Mock(status_code=200),
+        return_value=Mock(status_code=200, body=lambda: b""),
     )
     delete_only_connector._handle_event(
         Event(event="create", data=json.dumps({"data": event_data_indicator}))
@@ -696,7 +698,7 @@ def test_process_batch_event_types_filter(
     """Batch connector with event_types=create should skip update events."""
     mocked_send_request = mocker.patch(
         "microsoft_sentinel_intel.client.PipelineClient.send_request",
-        return_value=Mock(status_code=200),
+        return_value=Mock(status_code=200, body=lambda: b""),
     )
 
     batch_data = _make_batch_data(
@@ -721,7 +723,7 @@ def test_process_batch_malformed_json(
     """Batch should skip malformed JSON events and process remaining valid ones."""
     mocked_send_request = mocker.patch(
         "microsoft_sentinel_intel.client.PipelineClient.send_request",
-        return_value=Mock(status_code=200),
+        return_value=Mock(status_code=200, body=lambda: b""),
     )
 
     batch_data = _make_batch_data(
@@ -745,7 +747,7 @@ def test_process_batch_non_indicator_stix_types(
     """Batch should skip non-indicator STIX objects."""
     mocked_send_request = mocker.patch(
         "microsoft_sentinel_intel.client.PipelineClient.send_request",
-        return_value=Mock(status_code=200),
+        return_value=Mock(status_code=200, body=lambda: b""),
     )
 
     non_indicator = {
@@ -789,7 +791,7 @@ def test_process_batch_delete_wins_over_create(
                 }
             ),
         ),
-        Mock(status_code=200),
+        Mock(status_code=200, body=lambda: b""),
     ]
 
     batch_data = _make_batch_data(
@@ -813,7 +815,7 @@ def test_process_batch_create_wins_over_delete(
     """When same indicator has delete then create, only the upload runs."""
     mocked_send_request = mocker.patch(
         "microsoft_sentinel_intel.client.PipelineClient.send_request",
-        return_value=Mock(status_code=200),
+        return_value=Mock(status_code=200, body=lambda: b""),
     )
 
     batch_data = _make_batch_data(
@@ -842,7 +844,7 @@ def test_process_batch_mixed_creates_and_deletes(
     )
     mocked_send_request.side_effect = [
         # Upload call for creates
-        Mock(status_code=200),
+        Mock(status_code=200, body=lambda: b""),
         # Query call for delete
         Mock(
             status_code=200,
@@ -858,7 +860,7 @@ def test_process_batch_mixed_creates_and_deletes(
             ),
         ),
         # Delete call
-        Mock(status_code=200),
+        Mock(status_code=200, body=lambda: b""),
     ]
 
     batch_data = _make_batch_data(
@@ -904,7 +906,7 @@ def test_process_batch_only_deletes(
                 }
             ),
         ),
-        Mock(status_code=200),
+        Mock(status_code=200, body=lambda: b""),
         # Delete 2: query + delete
         Mock(
             status_code=200,
@@ -919,7 +921,7 @@ def test_process_batch_only_deletes(
                 }
             ),
         ),
-        Mock(status_code=200),
+        Mock(status_code=200, body=lambda: b""),
     ]
 
     batch_data = _make_batch_data(
@@ -966,7 +968,7 @@ def test_process_batch_delete_filtered_by_event_types(
     """Delete events are filtered out when event_types does not include 'delete'."""
     mocked_send_request = mocker.patch(
         "microsoft_sentinel_intel.client.PipelineClient.send_request",
-        return_value=Mock(status_code=200),
+        return_value=Mock(status_code=200, body=lambda: b""),
     )
 
     batch_data = _make_batch_data(
@@ -1021,7 +1023,7 @@ def test_process_batch_delete_error_continues(
                 }
             ),
         ),
-        Mock(status_code=200),
+        Mock(status_code=200, body=lambda: b""),
     ]
 
     batch_data = _make_batch_data(
@@ -1097,7 +1099,7 @@ def test_handle_event_identity_processed_when_enabled(
     """When publish_identities is enabled, Identity objects are uploaded."""
     mocked_send_request = mocker.patch(
         "microsoft_sentinel_intel.client.PipelineClient.send_request",
-        return_value=Mock(status_code=200),
+        return_value=Mock(status_code=200, body=lambda: b""),
     )
     connector._handle_event(
         Event(event="create", data=json.dumps({"data": event_data_identity}))
@@ -1131,7 +1133,7 @@ def test_process_batch_identity_skipped_by_default(
     """In batch mode, Identity objects are skipped when publish_identities is disabled."""
     mocked_send_request = mocker.patch(
         "microsoft_sentinel_intel.client.PipelineClient.send_request",
-        return_value=Mock(status_code=200),
+        return_value=Mock(status_code=200, body=lambda: b""),
     )
     batch_data = _make_batch_data(
         [
@@ -1157,7 +1159,7 @@ def test_process_batch_identity_processed_when_enabled(
     """In batch mode, Identity objects are uploaded alongside Indicators when enabled."""
     mocked_send_request = mocker.patch(
         "microsoft_sentinel_intel.client.PipelineClient.send_request",
-        return_value=Mock(status_code=200),
+        return_value=Mock(status_code=200, body=lambda: b""),
     )
     batch_data = _make_batch_data(
         [
@@ -1184,7 +1186,7 @@ def test_process_batch_identity_delete_skipped_when_enabled(
     """Identity delete events are filtered out in batch mode."""
     mocked_send_request = mocker.patch(
         "microsoft_sentinel_intel.client.PipelineClient.send_request",
-        return_value=Mock(status_code=200),
+        return_value=Mock(status_code=200, body=lambda: b""),
     )
     batch_data = _make_batch_data(
         [
@@ -1199,3 +1201,343 @@ def test_process_batch_identity_delete_skipped_when_enabled(
     body = json.loads(request.body)
     assert len(body["stixobjects"]) == 1
     assert body["stixobjects"][0]["type"] == "indicator"
+
+
+def _http_error(status_code: int, reason: str) -> HttpResponseError:
+    return HttpResponseError(
+        response=Mock(status_code=status_code, reason=reason, text=lambda **_: "")
+    )
+
+
+def _rejected_objects_response(record_index: int, error_message: str) -> Mock:
+    body = {
+        "errors": [
+            {"recordIndex": record_index, "validationErrorMessages": [error_message]}
+        ]
+    }
+    return Mock(status_code=200, body=lambda: json.dumps(body))
+
+
+@pytest.mark.usefixtures("mock_microsoft_sentinel_intel_config")
+def test_process_message_should_raise_with_the_reason_when_the_upload_fails(
+    mocker: MockerFixture, connector: Connector, event_data_indicator: dict
+) -> None:
+    mocker.patch(
+        "microsoft_sentinel_intel.client.PipelineClient.send_request",
+        side_effect=_http_error(401, "Unauthorized"),
+    )
+    event = Event(event="create", data=json.dumps({"data": event_data_indicator}))
+
+    with pytest.raises(ConnectorClientError) as exc_info:
+        connector.process_message(event)
+
+    assert "Unauthorized" in str(exc_info.value)
+    assert exc_info.value.metadata["status_code"] == 401
+    assert isinstance(exc_info.value.__cause__, HttpResponseError)
+
+
+@pytest.mark.usefixtures("mock_microsoft_sentinel_intel_config")
+def test_process_message_should_raise_when_a_delete_fails(
+    mocker: MockerFixture, connector: Connector, event_data_indicator: dict
+) -> None:
+    mocker.patch(
+        "microsoft_sentinel_intel.client.PipelineClient.send_request",
+        side_effect=_http_error(404, "Not Found"),
+    )
+    event = Event(event="delete", data=json.dumps({"data": event_data_indicator}))
+
+    with pytest.raises(ConnectorClientError) as exc_info:
+        connector.process_message(event)
+
+    assert exc_info.value.metadata["status_code"] == 404
+
+
+@pytest.mark.usefixtures("mock_microsoft_sentinel_intel_config")
+def test_process_message_should_raise_when_an_unexpected_error_occurs(
+    mocker: MockerFixture, connector: Connector, event_data_indicator: dict
+) -> None:
+    mocker.patch(
+        "microsoft_sentinel_intel.client.PipelineClient.send_request",
+        side_effect=RuntimeError("network down"),
+    )
+    event = Event(event="create", data=json.dumps({"data": event_data_indicator}))
+
+    with pytest.raises(RuntimeError, match="network down"):
+        connector.process_message(event)
+
+
+@pytest.mark.usefixtures("mock_microsoft_sentinel_intel_config")
+def test_process_message_should_skip_the_event_when_its_data_is_not_json(
+    mocker: MockerFixture, connector: Connector
+) -> None:
+    mocked_send_request = mocker.patch(
+        "microsoft_sentinel_intel.client.PipelineClient.send_request"
+    )
+
+    connector.process_message(Event(event="create", data="not valid json"))
+
+    mocked_send_request.assert_not_called()
+
+
+@pytest.mark.usefixtures("mock_microsoft_sentinel_intel_config")
+def test_handle_event_delete_should_chain_the_cause_when_the_query_body_is_not_json(
+    mocker: MockerFixture, connector: Connector, event_data_indicator: dict
+) -> None:
+    mocker.patch(
+        "microsoft_sentinel_intel.client.PipelineClient.send_request",
+        return_value=Mock(status_code=200, body=lambda: "not json"),
+    )
+    event = Event(event="delete", data=json.dumps({"data": event_data_indicator}))
+
+    with pytest.raises(ConnectorClientError) as exc_info:
+        connector._handle_event(event)
+
+    assert isinstance(exc_info.value.__cause__, json.JSONDecodeError)
+
+
+@pytest.mark.usefixtures("mock_microsoft_sentinel_intel_config")
+def test_process_message_should_log_a_warning_when_sentinel_rejects_the_object(
+    mocker: MockerFixture, connector: Connector, event_data_indicator: dict
+) -> None:
+    mocker.patch(
+        "microsoft_sentinel_intel.client.PipelineClient.send_request",
+        return_value=_rejected_objects_response(0, "Required property is missing"),
+    )
+    mocked_warning = mocker.patch.object(connector.helper.connector_logger, "warning")
+    event = Event(event="create", data=json.dumps({"data": event_data_indicator}))
+
+    connector.process_message(event)
+
+    mocked_warning.assert_called_once_with(
+        "[API] Sentinel rejected a STIX object",
+        meta={
+            "stix_id": "indicator--uuid",
+            "errors": ["Required property is missing"],
+        },
+    )
+
+
+@pytest.mark.usefixtures("mock_microsoft_sentinel_intel_batch_config")
+def test_process_batch_should_report_the_error_to_opencti_when_the_upload_fails(
+    mocker: MockerFixture, batch_connector: Connector
+) -> None:
+    mocker.patch(
+        "microsoft_sentinel_intel.client.PipelineClient.send_request",
+        side_effect=_http_error(401, "Unauthorized"),
+    )
+    batch_data = _make_batch_data([_make_batch_event("create", "indicator--1")])
+
+    batch_connector.process_batch(batch_data)
+
+    [error] = batch_connector.helper.connector_info.errors
+    assert error["code"] == "other.unknown"
+    assert error["criticity"] == 50
+    assert "Unauthorized" in error["message"]
+
+
+@pytest.mark.usefixtures("mock_microsoft_sentinel_intel_batch_config")
+def test_process_batch_should_report_the_error_to_opencti_when_a_delete_fails(
+    mocker: MockerFixture, batch_connector: Connector
+) -> None:
+    mocker.patch(
+        "microsoft_sentinel_intel.client.PipelineClient.send_request",
+        side_effect=_http_error(403, "Forbidden"),
+    )
+    batch_data = _make_batch_data([_make_batch_event("delete", "indicator--1")])
+
+    batch_connector.process_batch(batch_data)
+
+    [error] = batch_connector.helper.connector_info.errors
+    assert "Forbidden" in error["message"]
+
+
+@pytest.mark.usefixtures("mock_microsoft_sentinel_intel_batch_config")
+def test_process_batch_should_log_a_warning_when_sentinel_rejects_an_object(
+    mocker: MockerFixture, batch_connector: Connector
+) -> None:
+    mocker.patch(
+        "microsoft_sentinel_intel.client.PipelineClient.send_request",
+        return_value=_rejected_objects_response(1, "Invalid identifier"),
+    )
+    mocked_warning = mocker.patch.object(
+        batch_connector.helper.connector_logger, "warning"
+    )
+    batch_data = _make_batch_data(
+        [
+            _make_batch_event("create", "indicator--1", "1.1.1.1"),
+            _make_batch_event("create", "indicator--2", "2.2.2.2"),
+        ]
+    )
+
+    batch_connector.process_batch(batch_data)
+
+    mocked_warning.assert_called_once_with(
+        "[API] Sentinel rejected a STIX object",
+        meta={"stix_id": "indicator--2", "errors": ["Invalid identifier"]},
+    )
+    assert batch_connector.helper.connector_info.errors == []
+
+
+@pytest.mark.usefixtures("mock_microsoft_sentinel_intel_config")
+def test_process_message_should_report_the_error_to_opencti_before_raising(
+    mocker: MockerFixture, connector: Connector, event_data_indicator: dict
+) -> None:
+    mocker.patch(
+        "microsoft_sentinel_intel.client.PipelineClient.send_request",
+        side_effect=_http_error(401, "Unauthorized"),
+    )
+    mocked_force_ping = mocker.patch.object(connector.helper, "force_ping")
+    event = Event(event="create", data=json.dumps({"data": event_data_indicator}))
+
+    with pytest.raises(ConnectorClientError):
+        connector.process_message(event)
+
+    [error] = connector.helper.connector_info.errors
+    assert error["code"] == "other.unknown"
+    assert error["criticity"] == 50
+    assert "Unauthorized" in error["message"]
+    mocked_force_ping.assert_called_once_with()
+
+
+@pytest.mark.usefixtures("mock_microsoft_sentinel_intel_config")
+def test_process_message_should_report_an_unexpected_error_to_opencti_before_raising(
+    mocker: MockerFixture, connector: Connector, event_data_indicator: dict
+) -> None:
+    mocker.patch(
+        "microsoft_sentinel_intel.client.PipelineClient.send_request",
+        side_effect=RuntimeError("network down"),
+    )
+    mocked_force_ping = mocker.patch.object(connector.helper, "force_ping")
+    event = Event(event="create", data=json.dumps({"data": event_data_indicator}))
+
+    with pytest.raises(RuntimeError):
+        connector.process_message(event)
+
+    [error] = connector.helper.connector_info.errors
+    assert error["message"] == "Unexpected error: network down"
+    mocked_force_ping.assert_called_once_with()
+
+
+@pytest.mark.usefixtures("mock_microsoft_sentinel_intel_batch_config")
+def test_process_batch_should_report_an_unexpected_error_to_opencti(
+    mocker: MockerFixture, batch_connector: Connector
+) -> None:
+    mocker.patch(
+        "microsoft_sentinel_intel.client.PipelineClient.send_request",
+        side_effect=RuntimeError("network down"),
+    )
+    batch_data = _make_batch_data([_make_batch_event("create", "indicator--1")])
+
+    batch_connector.process_batch(batch_data)
+
+    [error] = batch_connector.helper.connector_info.errors
+    assert error["message"] == "[BATCH] Unexpected error: network down"
+
+
+@pytest.mark.usefixtures("mock_microsoft_sentinel_intel_config")
+def test_process_message_should_not_name_an_object_when_the_record_index_is_out_of_range(
+    mocker: MockerFixture, connector: Connector, event_data_indicator: dict
+) -> None:
+    mocker.patch(
+        "microsoft_sentinel_intel.client.PipelineClient.send_request",
+        return_value=_rejected_objects_response(5, "Invalid identifier"),
+    )
+    mocked_warning = mocker.patch.object(connector.helper.connector_logger, "warning")
+    event = Event(event="create", data=json.dumps({"data": event_data_indicator}))
+
+    connector.process_message(event)
+
+    mocked_warning.assert_called_once_with(
+        "[API] Sentinel rejected a STIX object",
+        meta={"stix_id": None, "errors": ["Invalid identifier"]},
+    )
+
+
+@pytest.mark.parametrize("body", ["not json", "[]", '{"errors": "oops"}'])
+@pytest.mark.usefixtures("mock_microsoft_sentinel_intel_config")
+def test_process_message_should_log_a_warning_when_the_upload_response_is_unreadable(
+    mocker: MockerFixture, connector: Connector, event_data_indicator: dict, body: str
+) -> None:
+    mocker.patch(
+        "microsoft_sentinel_intel.client.PipelineClient.send_request",
+        return_value=Mock(status_code=200, body=lambda: body),
+    )
+    mocked_warning = mocker.patch.object(connector.helper.connector_logger, "warning")
+    event = Event(event="create", data=json.dumps({"data": event_data_indicator}))
+
+    connector.process_message(event)
+
+    mocked_warning.assert_called_once_with(
+        "[API] Unreadable upload response", meta={"body": body}
+    )
+
+
+@pytest.mark.usefixtures("mock_microsoft_sentinel_intel_batch_config")
+def test_process_batch_should_keep_only_the_latest_error_when_batches_keep_failing(
+    mocker: MockerFixture, batch_connector: Connector
+) -> None:
+    mocker.patch(
+        "microsoft_sentinel_intel.client.PipelineClient.send_request",
+        side_effect=[
+            _http_error(503, "Service Unavailable"),
+            _http_error(429, "Too Many Requests"),
+        ],
+    )
+
+    batch_connector.process_batch(
+        _make_batch_data([_make_batch_event("create", "indicator--1")])
+    )
+    batch_connector.process_batch(
+        _make_batch_data([_make_batch_event("create", "indicator--2")])
+    )
+
+    [error] = batch_connector.helper.connector_info.errors
+    assert "Too Many Requests" in error["message"]
+
+
+@pytest.mark.usefixtures("mock_microsoft_sentinel_intel_config")
+def test_process_message_should_report_the_reason_when_a_delete_fails_after_the_query(
+    mocker: MockerFixture, connector: Connector, event_data_indicator: dict
+) -> None:
+    query_response = Mock(
+        status_code=200,
+        body=lambda: json.dumps(
+            {"value": [{"id": f"{BASE_API_URL}/SentinelId1", "name": "SentinelId1"}]}
+        ),
+    )
+    mocker.patch(
+        "microsoft_sentinel_intel.client.PipelineClient.send_request",
+        side_effect=[query_response, _http_error(403, "Forbidden")],
+    )
+    mocker.patch.object(connector.helper, "force_ping")
+    event = Event(event="delete", data=json.dumps({"data": event_data_indicator}))
+
+    with pytest.raises(ConnectorClientError) as exc_info:
+        connector.process_message(event)
+
+    assert "Forbidden" in str(exc_info.value)
+    [error] = connector.helper.connector_info.errors
+    assert "Forbidden" in error["message"]
+
+
+@pytest.mark.usefixtures("mock_microsoft_sentinel_intel_config")
+def test_process_message_should_skip_the_event_when_the_delete_gets_a_404_after_the_query(
+    mocker: MockerFixture, connector: Connector, event_data_indicator: dict
+) -> None:
+    query_response = Mock(
+        status_code=200,
+        body=lambda: json.dumps(
+            {"value": [{"id": f"{BASE_API_URL}/SentinelId1", "name": "SentinelId1"}]}
+        ),
+    )
+    mocker.patch(
+        "microsoft_sentinel_intel.client.PipelineClient.send_request",
+        side_effect=[query_response, _http_error(404, "Not Found")],
+    )
+    warning = mocker.patch.object(connector.helper.connector_logger, "warning")
+    event = Event(event="delete", data=json.dumps({"data": event_data_indicator}))
+
+    connector.process_message(event)
+
+    assert connector.helper.connector_info.errors == []
+    assert warning.call_args.kwargs["meta"]["status_code"] == 404

@@ -5,17 +5,16 @@ services:
     environment:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
-      - CONNECTOR_ID=d2d7a7e3-4cb4-4f58-94c2-7bb6d2f8f643
-      - CONNECTOR_NAME=Modat Enrichment
-      - CONNECTOR_SCOPE=ipv4-addr
-      - CONNECTOR_TYPE=INTERNAL_ENRICHMENT
-      - CONNECTOR_AUTO=false
-      - CONNECTOR_LOG_LEVEL=info
-      - CONNECTOR_MAX_TLP=TLP:AMBER
-      - MODAT_API_BASE_URL=https://api.magnify.modat.io
+      - CONNECTOR_ID=ChangeMe
+      #- CONNECTOR_NAME=Modat Enrichment # Optional (default: 'Modat Enrichment')
+      #- CONNECTOR_SCOPE=ipv4-addr # Optional (default: ['ipv4-addr'])
+      #- CONNECTOR_AUTO=false # Optional (default: false)
+      #- CONNECTOR_LOG_LEVEL=error # Optional (default: 'error')
+      #- CONNECTOR_MAX_TLP=TLP:AMBER # Optional (default: 'TLP:AMBER')
       - MODAT_API_KEY=ChangeMe
-      - MODAT_DEFAULT_SCORE=50
-      - MODAT_CREATE_NOTE=true
-      - MODAT_INCLUDE_CVES=false
-      - MODAT_MAX_SERVICES_IN_SUMMARY=25
+      #- MODAT_API_BASE_URL=https://api.magnify.modat.io # Optional (default: 'https://api.magnify.modat.io')
+      #- MODAT_DEFAULT_SCORE=50 # Optional (default: 50)
+      #- MODAT_CREATE_NOTE=true # Optional (default: true)
+      #- MODAT_INCLUDE_CVES=false # Optional (default: false)
+      #- MODAT_MAX_SERVICES_IN_SUMMARY=25 # Optional (default: 25)
     restart: always

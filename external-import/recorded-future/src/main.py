@@ -21,6 +21,7 @@ from rflib import (
     RecordedFuturePlaybookAlertConnector,
     RFClient,
     RiskList,
+    RiskListType,
     ThreatMap,
 )
 
@@ -54,6 +55,14 @@ class BaseRFConnector:
         self.risk_as_score = self.config.recorded_future.risk_as_score
         self.risk_threshold = self.config.recorded_future.risk_threshold
         self.risk_list_threshold = self.config.recorded_future.risk_list_threshold
+        # None falls back to risk_list_threshold
+        self.risk_list_thresholds = {
+            RiskListType.IP: self.config.recorded_future.risk_list_threshold_ip,
+            RiskListType.DOMAIN: self.config.recorded_future.risk_list_threshold_domain,
+            RiskListType.URL: self.config.recorded_future.risk_list_threshold_url,
+            RiskListType.HASH: self.config.recorded_future.risk_list_threshold_hash,
+            RiskListType.VULN: self.config.recorded_future.risk_list_threshold_vulnerability,
+        }
         self.analyst_notes_guess_relationships = (
             self.config.recorded_future.analyst_notes_guess_relationships
         )
@@ -71,6 +80,9 @@ class BaseRFConnector:
         # self.helper.config['uri'] = self.helper.config['uri'].replace('rabbitmq', '172.19.0.6')
 
         self.rf_pull_threat_maps = self.config.recorded_future.pull_threat_maps
+        self.rf_threat_maps_links_sources = (
+            self.config.recorded_future.threat_maps_links_sources
+        )
 
         # Handle risk list related entities
         if self.config.recorded_future.risklist_related_entities is None:
@@ -85,9 +97,6 @@ class BaseRFConnector:
             )
 
         self.rf_pull_analyst_notes = self.config.recorded_future.pull_analyst_notes
-        self.last_published_notes_interval = (
-            self.config.recorded_future.last_published_notes
-        )
         self.duration_period = self.config.connector.duration_period
         self.rf_interval = self.config.recorded_future.interval
         self.priority_alerts_only = self.config.alert.priority_alerts_only
@@ -116,6 +125,9 @@ class BaseRFConnector:
         )
         self.severity_threshold_cyber_vulnerability = (
             self.config.playbook_alert.severity_threshold_cyber_vulnerability
+        )
+        self.severity_threshold_third_party_risk = (
+            self.config.playbook_alert.severity_threshold_third_party_risk
         )
         self.debug_var = self.config.playbook_alert.debug
 
@@ -159,6 +171,7 @@ class RFConnector:
                     self.RF.severity_threshold_identity_novel_exposures,
                     self.RF.severity_threshold_code_repo_leakage,
                     self.RF.severity_threshold_cyber_vulnerability,
+                    self.RF.severity_threshold_third_party_risk,
                     self.RF.debug_var,
                     self.RF.tlp,
                 )
@@ -179,6 +192,7 @@ class RFConnector:
                     self.RF.risklist_related_entities,
                     self.RF.rf_riskrules_as_label,
                     self.RF.ta_to_intrusion_set,
+                    self.RF.risk_list_thresholds,
                 )
                 self.risk_list.start()
                 threads.append(self.risk_list)
@@ -193,7 +207,7 @@ class RFConnector:
                     self.RF.helper,
                     self.RF.rfapi,
                     self.RF.tlp,
-                    self.RF.risk_list_threshold,
+                    self.RF.rf_threat_maps_links_sources,
                 )
                 self.threat_maps.start()
                 threads.append(self.threat_maps)
@@ -207,7 +221,6 @@ class RFConnector:
                 self.analyst_notes = AnalystNote(
                     self.RF.helper,
                     self.RF.rfapi,
-                    self.RF.last_published_notes_interval,
                     self.RF.rf_initial_lookback,
                     self.RF.rf_pull_signatures,
                     self.RF.rf_insikt_only,

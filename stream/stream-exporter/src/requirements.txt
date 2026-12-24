@@ -1,2 +1,4 @@
-minio==7.2.18
-pycti==7.261119.0
+minio==7.2.20
+pycti==7.261223.0
+pydantic >=2.8.2, <3
+connectors-sdk @ git+https://github.com/OpenCTI-Platform/connectors.git@master#subdirectory=connectors-sdk

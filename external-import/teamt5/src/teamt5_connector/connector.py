@@ -3,6 +3,11 @@ from datetime import datetime, timezone
 from typing import Optional
 
 import stix2
+from connectors_sdk import (
+    OctiUnreachableError,
+    ProviderApiError,
+    report_connector_errors,
+)
 from pycti import Identity as pyctiIdentity
 from pycti import MarkingDefinition, OpenCTIConnectorHelper
 from stix2 import Identity
@@ -38,8 +43,36 @@ class TeamT5Connector:
             self.client, helper, config, self.author, self.tlp_ref
         )
 
-    def process_message(self) -> None:
+    def _close_work_in_error(self, work_id: Optional[str], err: Exception) -> None:
+        """Close the Work left open by a failed run, marking it ``in_error``.
 
+        Without it, a crash mid-run leaves the Work stuck in the "running" state in
+        the OpenCTI UI.
+
+        :param work_id: The id of the Work left open, or ``None`` if none is open.
+        :param err: The error that stopped the run.
+        :raises OctiUnreachableError: The Work cannot be closed.
+        """
+        if work_id is None:
+            return
+        try:
+            self.helper.api.work.to_processed(
+                work_id,
+                f"Unhandled exception: {err}",
+                in_error=True,
+            )
+        except Exception as close_err:  # noqa: BLE001
+            raise OctiUnreachableError(
+                f"Failed to mark work {work_id} as in_error: {close_err}"
+            ) from close_err
+
+    @report_connector_errors
+    def process_message(self) -> None:
+        """Run one scheduled import of TeamT5 reports and indicator bundles.
+
+        report_connector_errors reports to OpenCTI the errors created during the
+        run, including the error that stopped it, re-raised here.
+        """
         self.helper.connector_logger.info(f"{self.config.connector.name}: Starting Run")
 
         # ``work_id`` is created lazily inside the handler loop (one per handler).
@@ -70,7 +103,7 @@ class TeamT5Connector:
                 )
 
             # ``last_run`` is only advanced when every handler completes
-            # without partial failure (no ``_MAX_PAGE_FAILURES`` bail-out
+            # without partial failure (no failed listing
             # AND every retrieved bundle was successfully pushed). Holding
             # the cursor at its previous value on partial failure lets the
             # next scheduled run retry the unprocessed tail — advancing
@@ -85,14 +118,29 @@ class TeamT5Connector:
                 self.helper.connector_logger.info(
                     f"Retrieving {handler.name} references from after: {datetime.fromtimestamp(last_run_timestamp)}"
                 )
-                retrieved_bundle_refs = handler.retrieve_bundle_references(
-                    last_run_timestamp
-                )
-
-                if handler.aborted:
-                    # ``_MAX_PAGE_FAILURES`` bail-out — the listing did
-                    # not complete, so the cursor stays where it is.
+                # The references of the pages retrieved before a failure are kept
+                retrieved_bundle_refs = []
+                listing_failed = False
+                try:
+                    for bundle_ref in handler.retrieve_bundle_references(
+                        last_run_timestamp
+                    ):
+                        retrieved_bundle_refs.append(bundle_ref)
+                except ProviderApiError as err:
+                    # The client already retried the failed request (see
+                    # ``RetryingAdapter``): a listing that still fails did not
+                    # complete, so the cursor stays where it is — advancing it
+                    # would silently skip every bundle that was published after
+                    # ``last_run`` but before the page that failed. The
+                    # references retrieved so far are still pushed, and the next
+                    # handler still runs.
+                    self.helper.connector_logger.warning(
+                        "Error while retrieving the listing, going on with what was "
+                        "retrieved",
+                        meta={"handler": handler.name, "error": str(err)},
+                    )
                     had_partial_failure = True
+                    listing_failed = True
 
                 if retrieved_bundle_refs:
 
@@ -117,24 +165,7 @@ class TeamT5Connector:
                         had_partial_failure = True
                     work_id = None
 
-                elif handler.aborted:
-                    # Distinct log line when the listing bailed out after
-                    # ``_MAX_PAGE_FAILURES`` consecutive failed pages —
-                    # the run actually FAILED to retrieve the upstream
-                    # listing and the next scheduled cycle will retry,
-                    # so logging "No new ... found" here would lie to
-                    # the operator about why no objects were imported.
-                    # ``had_partial_failure`` is already set above when
-                    # the abort flag flipped, so the cursor is also held
-                    # at its previous value.
-                    self.helper.connector_logger.warning(
-                        f"{handler.name} retrieval aborted after consecutive "
-                        f"failed pages; no objects were imported and "
-                        f"last_run will be held at its previous value so "
-                        f"the next scheduled run retries."
-                    )
-
-                else:
+                elif not listing_failed:
                     self.helper.connector_logger.info(f"No new {handler.name}s found")
 
             current_state = self.helper.get_state() or {}
@@ -164,29 +195,19 @@ class TeamT5Connector:
             )
             sys.exit(0)
         except Exception as err:
-            # Structured ``meta`` + ``exc_info=True`` so the traceback survives
-            # in the connector log and the failing call is actually actionable.
-            # If a Work was open when the exception fired, close it with
-            # ``in_error=True`` so it does not stay stuck in the "running"
-            # state in the OpenCTI UI; the close call is itself wrapped in a
-            # defensive ``try`` so a platform partition that caused the
-            # original failure cannot also crash this handler.
             self.helper.connector_logger.error(
-                "[CONNECTOR] Unhandled exception during run",
+                "Unexpected error during the run",
                 meta={"error": str(err)},
             )
-            if work_id is not None:
-                try:
-                    self.helper.api.work.to_processed(
-                        work_id,
-                        f"Unhandled exception: {err}",
-                        in_error=True,
-                    )
-                except Exception as close_err:  # noqa: BLE001
-                    self.helper.connector_logger.error(
-                        "[CONNECTOR] Failed to mark work as in_error",
-                        meta={"work_id": work_id, "error": str(close_err)},
-                    )
+            # A platform partition that caused the failure must not also hide it
+            try:
+                self._close_work_in_error(work_id, err)
+            except OctiUnreachableError as close_err:
+                self.helper.connector_logger.warning(
+                    "Error while marking the work as in_error",
+                    meta={"work_id": work_id, "error": str(close_err)},
+                )
+            raise
 
     def _create_tlp_marking(self, level: str) -> stix2.MarkingDefinition:
         """

@@ -1,7 +1,6 @@
 """Tests for the export-file-csv connector column-filtering logic.
 
-The connector module file name is hyphenated (`export-file-csv.py`) and is not
-importable as a normal package, so it is loaded by path via importlib.
+The connector module (`src/main.py`) is loaded by path via importlib.
 """
 
 import csv
@@ -12,12 +11,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
-_SRC = os.path.abspath(
-    os.path.join(os.path.dirname(__file__), "..", "src", "export-file-csv.py")
-)
+_SRC = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src", "main.py"))
 _spec = importlib.util.spec_from_file_location("export_file_csv", _SRC)
 if _spec is None or _spec.loader is None:
-    raise ImportError(f"Could not load export-file-csv module from {_SRC}")
+    raise ImportError(f"Could not load main module from {_SRC}")
 export_file_csv = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(export_file_csv)
 ExportFileCsv = export_file_csv.ExportFileCsv
@@ -208,6 +205,156 @@ class TestExportDictListToCsv:
         # row-generation logic actually populates it (regression test).
         assert "hashes_MD5" in headers
         assert rows[1][headers.index("hashes_MD5")] == "abc"
+
+    def test_external_references_export_their_url(self):
+        connector = _make_connector()
+        data = [
+            {
+                "name": "report",
+                "externalReferences": [
+                    {
+                        "id": "ref-1",
+                        "source_name": "blog",
+                        "url": "https://example.com/a",
+                        "external_id": None,
+                    },
+                    {
+                        "id": "ref-2",
+                        "source_name": "mitre-attack",
+                        "url": None,
+                        "external_id": "T1059",
+                    },
+                    {
+                        "id": "ref-3",
+                        "source_name": "internal",
+                        "url": None,
+                        "external_id": None,
+                    },
+                ],
+            }
+        ]
+        rows = list(
+            csv.reader(
+                io.StringIO(connector.export_dict_list_to_csv(data)),
+                delimiter=";",
+            )
+        )
+        headers = rows[0]
+        assert (
+            rows[1][headers.index("externalReferences")]
+            == "https://example.com/a,T1059,internal"
+        )
+
+
+class TestRenderValue:
+    @pytest.mark.parametrize(
+        "value, expected",
+        [
+            ("text", "text"),
+            (3, "3"),
+            (1.5, "1.5"),
+            (["a", "b"], "a,b"),
+            ([{"name": "n1"}, {"name": None}], "n1,"),
+            ([{"definition": "TLP:RED"}, {"definition": None}], "TLP:RED,"),
+            ([{"value": "v1"}, {"value": None}], "v1,"),
+            ([{"observable_value": "1.2.3.4"}, {"observable_value": None}], "1.2.3.4,"),
+            ([{"source_name": None}], ""),
+            ([], ""),
+            ([1, 2], ""),
+            ({"name": "n"}, "n"),
+            ({"value": "v"}, "v"),
+            ({"observable_value": "o"}, "o"),
+            ({"other": "x"}, ""),
+            (None, ""),
+        ],
+    )
+    def test_render_value(self, value, expected):
+        assert ExportFileCsv._render_value(value) == expected
+
+
+class TestSanitizeCell:
+    @pytest.mark.parametrize(
+        "text, expected",
+        [
+            ("=cmd|' /C calc'!A0", "'=cmd|' /C calc'!A0"),
+            ("+1+1", "'+1+1"),
+            ("-1+1", "'-1+1"),
+            ("@SUM(A1)", "'@SUM(A1)"),
+            ('=HYPERLINK("http://x")', '\'=HYPERLINK("http://x")'),
+            ("-inf", "'-inf"),
+            ("+nan", "'+nan"),
+            ("-1_0", "'-1_0"),
+            ("-.", "'-."),
+            ("+33 6 12", "'+33 6 12"),
+        ],
+    )
+    def test_should_prefix_quote_when_cell_starts_with_a_special_character(
+        self, text, expected
+    ):
+        assert ExportFileCsv._sanitize_cell(text) == expected
+
+    @pytest.mark.parametrize(
+        "text, expected",
+        [("\t=1+1", "'=1+1"), ("\r\n@x", "'@x"), ("\n\n- item", "'- item")],
+    )
+    def test_should_drop_leading_control_chars_when_a_special_character_follows(
+        self, text, expected
+    ):
+        assert ExportFileCsv._sanitize_cell(text) == expected
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "-5",
+            "+1.5",
+            "-.5",
+            "+.5",
+            "-5.",
+            "-1e5",
+            "",
+            "plain = text",
+            "a\tb",
+            "\thello",
+            "\n\ntext",
+        ],
+    )
+    def test_should_leave_cell_unchanged_when_it_is_safe(self, text):
+        assert ExportFileCsv._sanitize_cell(text) == text
+
+    @pytest.mark.parametrize("value, expected", [(5, "5"), (-3, "-3")])
+    def test_should_coerce_non_string_input_when_given_a_number(self, value, expected):
+        assert ExportFileCsv._sanitize_cell(value) == expected
+
+
+class TestExportDictListToCsvSanitization:
+    @staticmethod
+    def _export_row(entity):
+        out = _make_connector().export_dict_list_to_csv([entity])
+        rows = list(csv.reader(io.StringIO(out), delimiter=";"))
+        return dict(zip(rows[0], rows[1]))
+
+    def test_should_neutralise_name_when_it_starts_with_a_special_character(self):
+        assert self._export_row({"name": "=1+1"})["name"] == "'=1+1"
+
+    def test_should_neutralise_joined_list_when_first_item_starts_with_a_special_character(
+        self,
+    ):
+        row = self._export_row({"labels": ["=2+2", "ok"]})
+        assert row["labels"] == "'=2+2,ok"
+
+    def test_should_neutralise_external_reference_url_when_it_starts_with_a_special_character(
+        self,
+    ):
+        row = self._export_row(
+            {"externalReferences": [{"source_name": "s", "url": "@evil"}]}
+        )
+        assert row["externalReferences"] == "'@evil"
+
+    def test_should_neutralise_expanded_hash_column_when_it_starts_with_a_special_character(
+        self,
+    ):
+        row = self._export_row({"hashes": [{"algorithm": "MD5", "hash": "+x"}]})
+        assert row["hashes_MD5"] == "'+x"
 
 
 class TestExportDictListToCsvBom:

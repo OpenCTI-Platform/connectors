@@ -3,20 +3,26 @@ opencti:
   token: 'ChangeMe'
 
 connector:
-  type: 'STREAM'
   id: 'ChangeMe'
   live_stream_id: 'ChangeMe' # ID of the live stream created in the OpenCTI UI
-  live_stream_listen_delete: true
-  live_stream_no_dependencies: false
-  name: 'StreamExporterConnector'
-  scope: 'stream-exporter' # Reserved
-  log_level: 'debug'
+  # live_stream_listen_delete: true
+  # live_stream_no_dependencies: false
+  # name: 'StreamExporterConnector'
+  # scope: 'stream-exporter' # Reserved
+  # log_level: 'error'
+
+# queue:
+#   size: 1000
 
 minio:
   endpoint: 'localhost'
-  port: 443
+  port: 9000
   bucket: 'opencti-export'
   folder: 'opencti-stream'
   access_key: 'ChangeMe'
   secret_key: 'ChangeMe'
-  secure: true
+  # secure: false
+  # cert_check: true
+
+# write:
+#   every_sec: 900

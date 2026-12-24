@@ -34,7 +34,7 @@ To develop and test your connector, you need a running OpenCTI instance with the
 
 ### Docker Environment
 
-Assuming that OpenCTI is deployed using Docker using the steps on the following documentation: [OpenCTI Docker Deployment](https://docs.opencti.io/latest/deployment/installation/#using-docker),
+Assuming that OpenCTI is deployed using Docker using the steps on the following documentation: [OpenCTI Docker Deployment](https://filigran.io/docs/deploy/install/docker-compose/),
 
 Since the deployment of OpenCTI connectors uses `docker-compose.yml` files, it is considered that this approach is the best option to be consistent with the deployment.
 
@@ -90,7 +90,7 @@ networks:
 
 ### Local environment
 
-Assuming that OpenCTI is deployed locally following those instructions from documentation: [Manual Installation](https://docs.opencti.io/latest/deployment/installation/#manual-installation)
+Assuming that an OpenCTI instance is available, deployed following the [OpenCTI deployment guide](https://filigran.io/docs/deploy/install/docker-compose/)
 
 For development purpose, simply run the python script locally until everything works as it should
 
@@ -474,12 +474,28 @@ The connector's manifest must contain the info below (all fields are required):
   "subscription_link": null, # Link to subscribe to the external service
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/template",
   "manager_supported": false, # DO NOT CHANGE - FOR INTERNAL USE ONLY
+  "error_observability": false, # `true` once the connector reports its run errors to OpenCTI (see "Error observability" below)
   "container_version": "rolling",
   "container_image": "opencti/connector-template", # Docker image name
   "container_type": "EXTERNAL_IMPORT" # Type of the connector
 }
 
 ```
+
+#### Error observability
+
+`error_observability` tells the catalog whether the connector reports its run errors to OpenCTI. Every manifest must declare it. Keep it `false` until the connector does, and set it to `true` in the pull request that makes it report them. The README of a connector that sets it to `true` also declares the level in its status table, with the date of the change:
+
+```markdown
+| Status | Date | Comment |
+|--------|------|---------|
+| Error Observability | 2026-12-01 | Partial |
+```
+
+| Comment   | Meaning                                                          |
+| --------- | ---------------------------------------------------------------- |
+| `Partial` | The connector only reports its errors to OpenCTI (they are displayed at least as an unknown error). |
+| `Total`   | The connector reports the standard OpenCTI errors (SDK standard connector errors, `connectors_sdk.exceptions.connector_errors`). |
 
 Accepted values:
 
@@ -530,6 +546,6 @@ _For fields not listed below with specific allowed values, any value is accepted
 
 ## Useful Resources
 
-- [Connector Development Documentation](https://docs.opencti.io/latest/development/connectors/)
-- [Deployment and setup](https://docs.opencti.io/latest/deployment/overview/)
-- [Connectors Ecosystem](https://docs.opencti.io/latest/deployment/connectors/)
+- [Connector Development Documentation](https://filigran.io/docs/develop/build/connector/)
+- [Deployment and setup](https://filigran.io/docs/opencti/concepts/architecture/)
+- [Connectors Ecosystem](https://filigran.io/docs/deploy/integrations/how-they-run/)

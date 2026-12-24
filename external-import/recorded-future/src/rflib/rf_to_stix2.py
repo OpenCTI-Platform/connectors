@@ -10,7 +10,6 @@
 """
 
 import base64
-import ipaddress
 import json
 from collections import OrderedDict
 from datetime import datetime
@@ -20,6 +19,8 @@ import requests
 import stix2
 from stix2 import Report
 from stix2.properties import ListProperty, ReferenceProperty
+
+from .utils import is_ip_v4_address, is_ip_v6_address
 
 TLP_MAP = {
     "white": stix2.TLP_WHITE,
@@ -295,20 +296,12 @@ class IPAddress(Indicator):
     """Converts IP address to IP indicator and observable"""
 
     def is_ipv6(self):
-        """Determine whether the provided IP string is IPv6."""
-        try:
-            ipaddress.IPv6Address(self.name)
-            return True
-        except ipaddress.AddressValueError:
-            return False
+        """Determine whether the provided IP string is an IPv6 address or range."""
+        return is_ip_v6_address(self.name)
 
     def is_ipv4(self):
-        """Determine whether the provided IP string is IPv4."""
-        try:
-            ipaddress.IPv4Address(self.name)
-            return True
-        except ipaddress.AddressValueError:
-            return False
+        """Determine whether the provided IP string is an IPv4 address or range."""
+        return is_ip_v4_address(self.name)
 
     def _create_pattern(self):
         if self.is_ipv6() is True:
@@ -317,7 +310,7 @@ class IPAddress(Indicator):
             return f"[ipv4-addr:value = '{self.name}']"
         else:
             raise ValueError(
-                f"'This pattern value {self.name}' is not a valid IPv4 or IPv6 address."
+                f"'This pattern value {self.name}' is not a valid IPv4 or IPv6 address or range."
             )
 
     def _create_obs(self):
@@ -335,7 +328,7 @@ class IPAddress(Indicator):
             )
         else:
             raise ValueError(
-                f"This observable value '{self.name}' is not a valid IPv4 or IPv6 address."
+                f"This observable value '{self.name}' is not a valid IPv4 or IPv6 address or range."
             )
 
     def to_stix_bundle(self):
@@ -581,6 +574,8 @@ class IntrusionSet(RFStixEntity):
                 "InternetDomainName",
                 "Hash",
                 "URL",
+                "Organization",
+                "Person",
             ]
 
             for related_entity in related_entities_links:
@@ -606,6 +601,24 @@ class IntrusionSet(RFStixEntity):
                                 related_element.risk_score = risk_attribute["value"]
                                 stix_objs = related_element.to_stix_objects()
                                 self.related_entities.extend(stix_objs)
+                        continue
+                    elif _type in ["Person", "Organization"]:
+                        """
+                        Only non Threat Actor Organizations and Persons are
+                        victims, imported as Identity targeted by the Intrusion Set
+                        """
+                        for risk_attribute in _risk_attributes:
+                            if (
+                                risk_attribute["id"] == "threat_actor"
+                                and risk_attribute["value"] is False
+                            ):
+                                related_element = ENTITY_TYPE_MAPPER[_type](
+                                    _name, _type, self.author, tlp
+                                )
+                                self.related_entities.extend(
+                                    related_element.to_stix_objects()
+                                )
+                                break
                         continue
                     elif _type in ["MitreAttackIdentifier"]:
                         for risk_attribute in _risk_attributes:
@@ -662,6 +675,10 @@ class IntrusionSet(RFStixEntity):
                     self._create_rel(self.stix_obj.id, "uses", entity.id)
                 )
             if entity["type"] in ["vulnerability"]:
+                relationships.append(
+                    self._create_rel(self.stix_obj.id, "targets", entity.id)
+                )
+            if entity["type"] in ["identity"]:
                 relationships.append(
                     self._create_rel(self.stix_obj.id, "targets", entity.id)
                 )

@@ -14,9 +14,6 @@ The QRadar connector streams OpenCTI threat intelligence to IBM QRadar reference
   - [Installation](#installation)
     - [Requirements](#requirements)
   - [Configuration variables](#configuration-variables)
-    - [OpenCTI environment variables](#opencti-environment-variables)
-    - [Base connector environment variables](#base-connector-environment-variables)
-    - [Connector extra parameters environment variables](#connector-extra-parameters-environment-variables)
   - [Deployment](#deployment)
     - [Docker Deployment](#docker-deployment)
     - [Manual Deployment](#manual-deployment)
@@ -32,8 +29,6 @@ This connector enables organizations to feed QRadar reference sets with OpenCTI 
 Key features:
 - Real-time streaming of indicators to QRadar reference sets
 - Automatic reference set creation per observable type
-- Multi-threaded consumer architecture
-- Entity type filtering
 - Support for create, update, and delete operations
 
 ## Installation
@@ -48,36 +43,7 @@ Key features:
 
 There are a number of configuration options, which are set either in `docker-compose.yml` (for Docker) or in `config.yml` (for manual deployment).
 
-### OpenCTI environment variables
-
-| Parameter     | config.yml | Docker environment variable | Mandatory | Description                                          |
-|---------------|------------|-----------------------------|-----------|------------------------------------------------------|
-| OpenCTI URL   | url        | `OPENCTI_URL`               | Yes       | The URL of the OpenCTI platform.                     |
-| OpenCTI Token | token      | `OPENCTI_TOKEN`             | Yes       | The default admin token set in the OpenCTI platform. |
-
-### Base connector environment variables
-
-| Parameter                      | config.yml                | Docker environment variable             | Default | Mandatory | Description                                                                    |
-|--------------------------------|---------------------------|-----------------------------------------|---------|-----------|--------------------------------------------------------------------------------|
-| Connector ID                   | id                        | `CONNECTOR_ID`                          |         | Yes       | A unique `UUIDv4` identifier for this connector instance.                      |
-| Connector Name                 | name                      | `CONNECTOR_NAME`                        | QRadar  | No        | Name of the connector.                                                         |
-| Connector Scope                | scope                     | `CONNECTOR_SCOPE`                       | qradar  | Yes       | The scope of the connector.                                                    |
-| Live Stream ID                 | live_stream_id            | `CONNECTOR_LIVE_STREAM_ID`              |         | Yes       | The Live Stream ID of the stream created in the OpenCTI interface.             |
-| Live Stream Listen Delete      | live_stream_listen_delete | `CONNECTOR_LIVE_STREAM_LISTEN_DELETE`   | true    | No        | Listen to delete events.                                                       |
-| Live Stream No Dependencies    | live_stream_no_dependencies| `CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES`| true    | No        | Set to `true` unless synchronizing between OpenCTI platforms.                  |
-| Live Stream Start Timestamp    | live_stream_start_timestamp| `CONNECTOR_LIVE_STREAM_START_TIMESTAMP`|         | No        | Start timestamp used on connector first start.                                 |
-| Consumer Count                 | consumer_count            | `CONNECTOR_CONSUMER_COUNT`              | 10      | No        | Number of consumer/worker threads.                                             |
-| Log Level                      | log_level                 | `CONNECTOR_LOG_LEVEL`                   | error   | No        | Determines the verbosity of the logs.                                          |
-
-### Connector extra parameters environment variables
-
-| Parameter            | config.yml             | Docker environment variable | Default                            | Mandatory | Description                                                |
-|----------------------|------------------------|-----------------------------|------------------------------------|-----------|-----------------------------------------------------------|
-| QRadar URL           | qradar.url             | `QRADAR_URL`                |                                    | Yes       | QRadar REST API URL.                                       |
-| QRadar SSL Verify    | qradar.ssl_verify      | `QRADAR_SSL_VERIFY`         | true                               | No        | Verify SSL certificates.                                   |
-| QRadar Token         | qradar.token           | `QRADAR_TOKEN`              |                                    | Yes       | QRadar API token.                                          |
-| QRadar Reference Name| qradar.reference_name  | `QRADAR_REFERENCE_NAME`     |                                    | Yes       | Base name for reference sets (e.g., `OpenCTI`).            |
-| QRadar Ignore Types  | qradar.ignore_types    | `QRADAR_IGNORE_TYPES`       | label,marking-definition,identity  | No        | Comma-separated list of entity types to ignore.            |
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
 ## Deployment
 
@@ -98,14 +64,16 @@ Configure the connector in `docker-compose.yml`:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
       - CONNECTOR_ID=ChangeMe
-      - CONNECTOR_NAME=QRadar
-      - CONNECTOR_SCOPE=qradar
-      - CONNECTOR_LOG_LEVEL=info
-      - CONNECTOR_LIVE_STREAM_ID=ChangeMe
-      - QRADAR_URL=https://qradar.example.com
-      - QRADAR_SSL_VERIFY=true
+      - CONNECTOR_LIVE_STREAM_ID=ChangeMe # ID of the live stream created in the OpenCTI UI
+      # - CONNECTOR_LIVE_STREAM_LISTEN_DELETE=true
+      # - CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES=true
+      # - CONNECTOR_NAME=QRadar
+      # - CONNECTOR_SCOPE=qradar
+      # - CONNECTOR_LOG_LEVEL=error
+      - QRADAR_URL=https://qradar1.changeme.com
+      # - QRADAR_SSL_VERIFY=true
       - QRADAR_TOKEN=ChangeMe
-      - QRADAR_REFERENCE_NAME=OpenCTI
+      # - QRADAR_REFERENCE_NAME=OpenCTI
     restart: always
 ```
 
@@ -182,13 +150,21 @@ graph LR
 
 ### Reference Set Naming
 
-Reference sets are created per observable type using the format: `{base_name}_{type}`
+Reference sets are created at startup (if missing) per observable type, named `{base_name} - {label}`.
+The base name comes from `QRADAR_REFERENCE_NAME` (default `OpenCTI`):
 
-| Base Name | Observable Type | Reference Set Name  |
-|-----------|-----------------|---------------------|
-| OpenCTI   | IPv4-Addr       | OpenCTI_IPv4-Addr   |
-| OpenCTI   | Domain-Name     | OpenCTI_Domain-Name |
-| OpenCTI   | URL             | OpenCTI_URL         |
+| Observable Type | Reference Set Name (default base name) | QRadar Entry Type |
+|-----------------|----------------------------------------|-------------------|
+| IPv4-Addr       | OpenCTI - IPv4 Addresses               | IP                |
+| IPv6-Addr       | OpenCTI - IPv6 Addresses               | ALNIC             |
+| Domain-Name     | OpenCTI - Domain Names                 | ALNIC             |
+| Hostname        | OpenCTI - Hostnames                    | ALNIC             |
+| URL             | OpenCTI - URLs                         | ALNIC             |
+| Email-Addr      | OpenCTI - Email Addresses              | ALNIC             |
+| MD5 hash        | OpenCTI - MD5 File Hashes              | ALNIC             |
+| SHA-1 hash      | OpenCTI - SHA1 File Hashes             | ALNIC             |
+| SHA-256 hash    | OpenCTI - SHA256 File Hashes           | ALNIC             |
+| SHA-512 hash    | OpenCTI - SHA512 File Hashes           | ALNIC             |
 
 ## Debugging
 
@@ -210,6 +186,4 @@ CONNECTOR_LOG_LEVEL=debug
 ## Additional information
 
 - **Reference Set Per Type**: Separate reference sets are created for each observable type
-- **Multi-threading**: Adjust `CONNECTOR_CONSUMER_COUNT` based on throughput requirements
-- **Ignore Types**: Common types to ignore: `label`, `marking-definition`, `identity`
 - **QRadar Rules**: Reference sets can be used in QRadar rules for threat detection

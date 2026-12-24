@@ -9,12 +9,14 @@ about.
 
 import base64
 import json
+from types import MethodType
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
 from opencti_stream.connector import OpenCTIStream
-from pycti import STIX_EXT_OCTI
+from pycti import STIX_EXT_OCTI, OpenCTIConnectorHelper
+from pycti.connector import opencti_connector_helper
 from pydantic import HttpUrl, SecretStr
 from requests import HTTPError
 
@@ -415,3 +417,52 @@ def test_on_event_ignores_objects_without_downloadable_files(
 
     connector.helper.api.session.get.assert_not_called()
     connector.helper.send_stix2_bundle.assert_called_once()
+
+
+class _DeadListenStream:
+    """Stand-in for pycti's `ListenStream` thread that dies right after it starts."""
+
+    def __init__(self, *args):
+        pass
+
+    def start(self):
+        pass
+
+    def is_alive(self):
+        return False
+
+
+def test_process_message_restarts_a_dead_sse_consumer(monkeypatch):
+    """Regression test for #8642.
+
+    pycti's `listen_stream()` replaces itself on the helper with the thread it
+    starts, so the watchdog used to fail with "'ListenStream' object is not
+    callable" when it restarted a dead SSE consumer.
+    """
+    monkeypatch.setattr(opencti_connector_helper, "ListenStream", _DeadListenStream)
+    helper = MagicMock()
+    helper.opencti_url = "http://source-opencti:8080"
+    helper.opencti_token = "connector-token"
+    helper.opencti_ssl_verify = False
+    helper.connect_live_stream_id = None
+    helper.connect_live_stream_listen_delete = None
+    helper.connect_live_stream_no_dependencies = None
+    helper.connect_live_stream_with_inferences = None
+    helper.connect_live_stream_start_timestamp = None
+    helper.connect_live_stream_recover_iso_date = None
+    # Use pycti's real `listen_stream()`, which is what replaces itself on the helper.
+    helper.listen_stream = MethodType(OpenCTIConnectorHelper.listen_stream, helper)
+    config = MagicMock()
+    config.connector.live_stream_opencti_url = None
+    config.connector.live_stream_opencti_token = None
+    connector = OpenCTIStream(config=config, helper=helper)
+
+    connector.process_message()
+    first_stream_thread = connector._stream_thread
+    connector.process_message()
+    second_stream_thread = connector._stream_thread
+
+    assert isinstance(first_stream_thread, _DeadListenStream)
+    assert isinstance(second_stream_thread, _DeadListenStream)
+    assert second_stream_thread is not first_stream_thread
+    helper.connector_logger.error.assert_not_called()

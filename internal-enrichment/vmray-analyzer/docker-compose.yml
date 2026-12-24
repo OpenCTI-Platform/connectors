@@ -5,19 +5,18 @@ services:
     environment:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
-      - CONNECTOR_ID=VMRay_Analyzer
-      - "CONNECTOR_NAME=VMRay Analyzer"
-      - CONNECTOR_SCOPE=Artifact
-      - CONNECTOR_AUTO=false # Enable/disable auto-enrichment of observables
-      - CONNECTOR_CONFIDENCE_LEVEL=50 # From 0 (Unknown) to 100 (Fully trusted)
-      - CONNECTOR_LOG_LEVEL=error
-      - VMRAY_ANALYZER_SERVER=https://us.cloud.vmray.com
       - VMRAY_ANALYZER_API_KEY=ChangeMe
-      - VMRAY_ANALYZER_SHAREABLE=false # Sample can be shared with public/VirusTotal
-      - VMRAY_ANALYZER_REANALYZE=true # Reanalyze sample if analyses already exist
-      - VMRAY_ANALYZER_DEFAULT_COLOR=#54483b # Default label color
-      - VMRAY_ANALYZER_CLASSIFICATIONS_COLOR=#54483b # Label color for classifications
-      - VMRAY_ANALYZER_THREAT_NAMES_COLOR=#0059f7 # Label color for threat namess
-      - VMRAY_ANALYZER_DEFAULT_TLP=TLP:CLEAR
-      - VMRAY_ANALYZER_MAX_TLP=TLP:AMBER
+      #- CONNECTOR_ID=6aa5275f-e1dc-4e9e-9a32-de603e192bcd # Optional (default: '6aa5275f-e1dc-4e9e-9a32-de603e192bcd')
+      #- "CONNECTOR_NAME=VMRay Analyzer" # Optional (default: 'VMRay Analyzer')
+      #- CONNECTOR_SCOPE=Artifact # Optional (default: ['Artifact'])
+      #- CONNECTOR_AUTO=false # Optional (default: false), enable/disable auto-enrichment of observables
+      #- CONNECTOR_LOG_LEVEL=error # Optional (default: 'error')
+      #- CONNECTOR_MAX_TLP=TLP:AMBER # Optional (default: 'TLP:AMBER')
+      #- VMRAY_ANALYZER_SERVER=https://us.cloud.vmray.com # Optional (default: 'https://us.cloud.vmray.com')
+      #- VMRAY_ANALYZER_SHAREABLE=false # Optional (default: false), sample can be shared with public/VirusTotal
+      #- VMRAY_ANALYZER_REANALYZE=true # Optional (default: true), reanalyze sample if analyses already exist
+      #- VMRAY_ANALYZER_DEFAULT_COLOR=#54483b # Optional (default: '#54483b'), default label color
+      #- VMRAY_ANALYZER_CLASSIFICATIONS_COLOR=#54483b # Optional (default: '#54483b'), label color for classifications
+      #- VMRAY_ANALYZER_THREAT_NAMES_COLOR=#0059f7 # Optional (default: '#0059f7'), label color for threat names
+      #- VMRAY_ANALYZER_DEFAULT_TLP=TLP:CLEAR # Optional (default: 'TLP:CLEAR')
     restart: always

@@ -1,0 +1,181 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://www.filigran.io/connectors/chronicle_config.schema.json",
+  "type": "object",
+  "properties": {
+    "OPENCTI_URL": {
+      "description": "The base URL of the OpenCTI instance.",
+      "format": "uri",
+      "maxLength": 2083,
+      "minLength": 1,
+      "type": "string"
+    },
+    "OPENCTI_TOKEN": {
+      "description": "The API token to connect to OpenCTI.",
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
+    },
+    "CONNECTOR_NAME": {
+      "default": "Chronicle",
+      "description": "The name of the connector.",
+      "type": "string"
+    },
+    "CONNECTOR_SCOPE": {
+      "default": [
+        "chronicle"
+      ],
+      "description": "Not used by this stream connector. The events to process are selected by the live stream (`CONNECTOR_LIVE_STREAM_ID`).",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "CONNECTOR_LOG_LEVEL": {
+      "default": "error",
+      "description": "The minimum level of logs to display.",
+      "enum": [
+        "debug",
+        "info",
+        "warn",
+        "warning",
+        "error"
+      ],
+      "type": "string"
+    },
+    "CONNECTOR_TYPE": {
+      "const": "STREAM",
+      "default": "STREAM",
+      "type": "string"
+    },
+    "CONNECTOR_LIVE_STREAM_ID": {
+      "description": "The ID of the live stream to connect to.",
+      "type": "string"
+    },
+    "CONNECTOR_LIVE_STREAM_LISTEN_DELETE": {
+      "default": true,
+      "description": "Whether to listen for delete events on the live stream.",
+      "type": "boolean"
+    },
+    "CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES": {
+      "default": true,
+      "description": "Whether to ignore dependencies when processing events from the live stream.",
+      "type": "boolean"
+    },
+    "CONNECTOR_LIVE_STREAM_START_TIMESTAMP": {
+      "default": null,
+      "description": "Stream position to start from, as epoch milliseconds (13 digits). Only applied on the connector's first run (no existing state).",
+      "type": "integer"
+    },
+    "CONNECTOR_LIVE_STREAM_RECOVER": {
+      "default": true,
+      "description": "Whether to replay historical events from the database on first start (recover/backfill). Enabled by default: on its first run the connector replays all existing data (up to 'live_stream_recover_iso_date' if set) before switching to live events. Set to false to only process new events from now on. Only applied on the connector's first run (no existing state).",
+      "type": "boolean"
+    },
+    "CONNECTOR_LIVE_STREAM_RECOVER_ISO_DATE": {
+      "default": null,
+      "description": "ISO 8601 date up to which historical events are replayed when recover is enabled. Leave empty to replay all existing data. Ignored when recover is disabled. Only applied on the connector's first run (no existing state).",
+      "format": "date-time",
+      "type": "string"
+    },
+    "CONNECTOR_CONSUMER_COUNT": {
+      "default": 10,
+      "description": "Number of consumer threads used to push data to Chronicle.",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "CHRONICLE_URL": {
+      "description": "The Chronicle API URL (e.g. https://backstory.googleapis.com).",
+      "type": "string"
+    },
+    "CHRONICLE_LIST_NAME": {
+      "description": "The name of the Chronicle reference list to populate.",
+      "type": "string"
+    },
+    "CHRONICLE_PROJECT_ID": {
+      "description": "The `project_id` from the Google service account JSON.",
+      "type": "string"
+    },
+    "CHRONICLE_PRIVATE_KEY_ID": {
+      "description": "The `private_key_id` from the Google service account JSON.",
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
+    },
+    "CHRONICLE_PRIVATE_KEY": {
+      "description": "The `private_key` from the Google service account JSON.",
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
+    },
+    "CHRONICLE_CLIENT_EMAIL": {
+      "description": "The `client_email` from the Google service account JSON.",
+      "type": "string"
+    },
+    "CHRONICLE_CLIENT_ID": {
+      "description": "The `client_id` from the Google service account JSON.",
+      "type": "string"
+    },
+    "CHRONICLE_AUTH_URI": {
+      "description": "The `auth_uri` from the Google service account JSON.",
+      "type": "string"
+    },
+    "CHRONICLE_TOKEN_URI": {
+      "description": "The `token_uri` from the Google service account JSON.",
+      "type": "string"
+    },
+    "CHRONICLE_AUTH_PROVIDER_CERT": {
+      "description": "The `auth_provider_x509_cert_url` from the Google service account JSON.",
+      "type": "string"
+    },
+    "CHRONICLE_CLIENT_CERT_URL": {
+      "description": "The `client_x509_cert_url` from the Google service account JSON.",
+      "type": "string"
+    },
+    "CHRONICLE_IGNORE_TYPES": {
+      "default": [
+        "relationship",
+        "marking-definition"
+      ],
+      "description": "Comma-separated list of STIX `type` values of the stream payload to ignore (e.g. `relationship`, `marking-definition`). Events whose `type` is in this list are skipped.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "METRICS_ENABLE": {
+      "default": false,
+      "description": "Whether to expose Prometheus metrics.",
+      "type": "boolean"
+    },
+    "METRICS_PORT": {
+      "default": 9113,
+      "description": "Port on which metrics should be exposed.",
+      "maximum": 65535,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "METRICS_ADDR": {
+      "default": "0.0.0.0",
+      "description": "IP address on which metrics should be exposed.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "OPENCTI_URL",
+    "OPENCTI_TOKEN",
+    "CONNECTOR_LIVE_STREAM_ID",
+    "CHRONICLE_URL",
+    "CHRONICLE_LIST_NAME",
+    "CHRONICLE_PROJECT_ID",
+    "CHRONICLE_PRIVATE_KEY_ID",
+    "CHRONICLE_PRIVATE_KEY",
+    "CHRONICLE_CLIENT_EMAIL",
+    "CHRONICLE_CLIENT_ID",
+    "CHRONICLE_AUTH_URI",
+    "CHRONICLE_TOKEN_URI",
+    "CHRONICLE_AUTH_PROVIDER_CERT",
+    "CHRONICLE_CLIENT_CERT_URL"
+  ],
+  "additionalProperties": true
+}

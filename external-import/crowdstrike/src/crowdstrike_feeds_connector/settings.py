@@ -197,6 +197,8 @@ class CrowdstrikeConfig(BaseConfigModel):
             "hash_ion",
             "hash_md5",
             "hash_sha1",
+            "hash_sha256",
+            "hash_sha512",
             "password",
             "username",
         ],

@@ -14,9 +14,6 @@ The HarfangLab Intel connector streams OpenCTI indicators to HarfangLab EDR plat
   - [Installation](#installation)
     - [Requirements](#requirements)
   - [Configuration variables](#configuration-variables)
-    - [OpenCTI environment variables](#opencti-environment-variables)
-    - [Base connector environment variables](#base-connector-environment-variables)
-    - [Connector extra parameters environment variables](#connector-extra-parameters-environment-variables)
   - [Deployment](#deployment)
     - [Docker Deployment](#docker-deployment)
     - [Manual Deployment](#manual-deployment)
@@ -41,7 +38,7 @@ Key features:
 
 ### Requirements
 
-- Python 3.11.x (not compatible with 3.12 and above)
+- Python 3.12.x
 - OpenCTI Platform >= 6.4.x
 - HarfangLab Threat Response >= 2.x.x
 - pycti >= 6.4.x
@@ -50,36 +47,9 @@ Key features:
 
 There are a number of configuration options, which are set either in `docker-compose.yml` (for Docker) or in `config.yml` (for manual deployment).
 
-### OpenCTI environment variables
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-| Parameter     | config.yml | Docker environment variable | Mandatory | Description                                          |
-|---------------|------------|-----------------------------|-----------|------------------------------------------------------|
-| OpenCTI URL   | url        | `OPENCTI_URL`               | Yes       | The URL of the OpenCTI platform.                     |
-| OpenCTI Token | token      | `OPENCTI_TOKEN`             | Yes       | The default admin token set in the OpenCTI platform. |
-
-### Base connector environment variables
-
-| Parameter                      | config.yml                | Docker environment variable             | Default | Mandatory | Description                                                                    |
-|--------------------------------|---------------------------|-----------------------------------------|---------|-----------|--------------------------------------------------------------------------------|
-| Connector ID                   | id                        | `CONNECTOR_ID`                          |         | Yes       | A unique `UUIDv4` identifier for this connector instance.                      |
-| Connector Type                 | type                      | `CONNECTOR_TYPE`                        | STREAM  | Yes       | Should always be set to `STREAM` for this connector.                           |
-| Connector Name                 | name                      | `CONNECTOR_NAME`                        |         | Yes       | Name of the connector.                                                         |
-| Connector Scope                | scope                     | `CONNECTOR_SCOPE`                       |         | Yes       | The scope of the connector (e.g., `harfanglab`).                               |
-| Live Stream ID                 | live_stream_id            | `CONNECTOR_LIVE_STREAM_ID`              |         | Yes       | The Live Stream ID of the stream created in the OpenCTI interface.             |
-| Live Stream Listen Delete      | live_stream_listen_delete | `CONNECTOR_LIVE_STREAM_LISTEN_DELETE`   | true    | Yes       | Listen to delete events for the entity.                                        |
-| Live Stream No Dependencies    | live_stream_no_dependencies| `CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES`| true    | Yes       | Set to `true` unless synchronizing between OpenCTI platforms.                  |
-| Log Level                      | log_level                 | `CONNECTOR_LOG_LEVEL`                   | info    | No        | Determines the verbosity of the logs: `debug`, `info`, `warn`, or `error`.     |
-
-### Connector extra parameters environment variables
-
-| Parameter                  | config.yml                    | Docker environment variable         | Default      | Mandatory | Description                                                |
-|----------------------------|-------------------------------|-------------------------------------|--------------|-----------|------------------------------------------------------------|
-| HarfangLab URL             | harfanglab.url                | `HARFANGLAB_INTEL_URL`              |              | Yes       | The HarfangLab instance URL.                               |
-| HarfangLab SSL Verify      | harfanglab.ssl_verify         | `HARFANGLAB_INTEL_SSL_VERIFY`       | true         | No        | Enable SSL certificate verification.                       |
-| HarfangLab Token           | harfanglab.token              | `HARFANGLAB_INTEL_TOKEN`            |              | Yes       | The HarfangLab API token for authentication.               |
-| HarfangLab Source List Name| harfanglab.source_list_name   | `HARFANGLAB_INTEL_SOURCE_LIST_NAME` | from_OpenCTI | Yes       | Must be `from_OpenCTI`.                                    |
-| HarfangLab Remove Indicator| harfanglab.remove_indicator   | `HARFANGLAB_INTEL_REMOVE_INDICATOR` | false        | No        | Permanent deletion (true) or deactivation (false) of indicators. |
-| HarfangLab Rule Maturity   | harfanglab.rule_maturity      | `HARFANGLAB_INTEL_RULE_MATURITY`    |              | Yes       | Rule status: `stable` or `testing`.                        |
+> **Stream start point.** With `CONNECTOR_LIVE_STREAM_RECOVER=true` (default), the connector first receives the current matching data from the OpenCTI database (up to `CONNECTOR_LIVE_STREAM_RECOVER_ISO_DATE` if set) as an initial snapshot, then live events. With `false`, there is no database snapshot: without `CONNECTOR_LIVE_STREAM_START_TIMESTAMP` it reads from the oldest event still kept in the platform stream (limited by the platform's `redis:trimming` setting, about one month by default), so older data that did not change since is never sent. To start from a point in time, set `CONNECTOR_LIVE_STREAM_START_TIMESTAMP` to an epoch in milliseconds (13 digits). These settings only apply on the first run, when the connector has no state yet.
 
 ## Deployment
 
@@ -99,21 +69,24 @@ Configure the connector in `docker-compose.yml`:
   connector-harfanglab-intel:
     image: opencti/connector-harfanglab-intel:latest
     environment:
+      # Connector's generic execution parameters
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
+      # Connector's definition parameters REQUIRED
       - CONNECTOR_ID=ChangeMe
-      - CONNECTOR_NAME=HarfangLab Intel
-      - CONNECTOR_SCOPE=harfanglab
-      - CONNECTOR_LOG_LEVEL=info
-      - CONNECTOR_LIVE_STREAM_ID=ChangeMe
-      - CONNECTOR_LIVE_STREAM_LISTEN_DELETE=true
-      - CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES=true
-      - HARFANGLAB_INTEL_URL=https://harfanglab.example.com
-      - HARFANGLAB_INTEL_SSL_VERIFY=true
+      # - CONNECTOR_NAME=HarfangLab Intel
+      # - CONNECTOR_SCOPE=harfanglab
+      # - CONNECTOR_LOG_LEVEL=error
+      - CONNECTOR_LIVE_STREAM_ID=ChangeMe # ID of the live stream created in the OpenCTI UI
+      # - CONNECTOR_LIVE_STREAM_LISTEN_DELETE=true
+      # - CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES=true
+      # Connector's custom execution parameters
+      - HARFANGLAB_INTEL_URL=ChangeMe
+      # - HARFANGLAB_INTEL_SSL_VERIFY=true
       - HARFANGLAB_INTEL_TOKEN=ChangeMe
-      - HARFANGLAB_INTEL_SOURCE_LIST_NAME=from_OpenCTI
-      - HARFANGLAB_INTEL_REMOVE_INDICATOR=false
-      - HARFANGLAB_INTEL_RULE_MATURITY=stable
+      - HARFANGLAB_INTEL_SOURCE_LIST_NAME=ChangeMe # Name of the HarfangLab source list the rules are stored in
+      # - HARFANGLAB_INTEL_REMOVE_INDICATOR=false # Removed (true) or disabled (false) rule in HarfangLab
+      - HARFANGLAB_INTEL_RULE_MATURITY=stable # Available: stable or testing
     restart: always
 ```
 
@@ -260,4 +233,4 @@ Log output includes:
 ### Resources
 
 - [HarfangLab Documentation](https://docs.harfanglab.io/)
-- [OpenCTI Connectors Documentation](https://docs.opencti.io/latest/deployment/connectors/)
+- [OpenCTI Connectors Documentation](https://filigran.io/docs/deploy/integrations/how-they-run/)

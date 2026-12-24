@@ -3,6 +3,7 @@
 | Status | Date | Comment |
 |--------|------|---------|
 | Filigran Verified | -    | -       |
+| Error Observability | 2026-12-01 | Partial |
 
 The AbuseIPDB connector enriches IP address observables in OpenCTI with abuse reports, confidence scores, and category labels from AbuseIPDB's community-driven database.
 
@@ -53,10 +54,10 @@ There are a number of configuration options, which are set either in `docker-com
 
 | Parameter       | config.yml | Docker environment variable | Default             | Mandatory | Description                                                                                         |
 |-----------------|------------|-----------------------------|---------------------|-----------|-----------------------------------------------------------------------------------------------------|
-| Connector ID    | id         | `CONNECTOR_ID`              |                     | Yes       | A unique `UUIDv4` identifier for this connector instance.                                           |
-| Connector Name  | name       | `CONNECTOR_NAME`            |                     | Yes       | Name of the connector.                                                                              |
-| Connector Scope | scope      | `CONNECTOR_SCOPE`           | IPv4-Addr,IPv6-Addr | Yes       | The scope of observables the connector will enrich.                                                 |
-| Connector Type  | type       | `CONNECTOR_TYPE`            | INTERNAL_ENRICHMENT | Yes       | Should always be `INTERNAL_ENRICHMENT` for this connector.                                          |
+| Connector ID    | id         | `CONNECTOR_ID`              | `abuseipdb--829f7f84-37d9-4c5a-a8f7-4d5cc60a4d6b` | No | A unique identifier for this connector instance. Keep the same value across restarts and upgrades. |
+| Connector Name  | name       | `CONNECTOR_NAME`            | AbuseIPDB           | No        | Name of the connector.                                                                              |
+| Connector Scope | scope      | `CONNECTOR_SCOPE`           | IPv4-Addr,IPv6-Addr | No        | The scope of observables the connector will enrich.                                                 |
+| Connector Type  | type       | `CONNECTOR_TYPE`            | INTERNAL_ENRICHMENT | No        | Should always be `INTERNAL_ENRICHMENT` for this connector.                                          |
 | Log Level       | log_level  | `CONNECTOR_LOG_LEVEL`       | error               | No        | Determines the verbosity of the logs: `debug`, `info`, `warn`, or `error`.                          |
 | Auto Mode       | auto       | `CONNECTOR_AUTO`            | true                | No        | Enables or disables automatic enrichment of observables.                                            |
 
