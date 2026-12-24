@@ -278,7 +278,10 @@ class QRadarConnector:
                     if self.qradar_trim_url_scheme:
                         if result["attribute"] in ["url:value"]:
                             stix_value = re.sub(
-                                r"^[a-z0-9\-]+:/?/?", "", result["value"]
+                                r"^[a-z][a-z0-9+.-]*:/?/?",
+                                "",
+                                result["value"],
+                                flags=re.IGNORECASE,
                             )
                         else:
                             stix_value = result["value"]
