@@ -139,8 +139,10 @@ class IndicatorImporter(BaseImporter):
         self._pending_objects = {}
         self._pending_indicators = 0
 
-        fetch_timestamp = state.get(
-            self._LATEST_INDICATOR_TIMESTAMP, self.default_latest_timestamp
+        # A stored ``0`` was written by a run that imported nothing, so the
+        # configured start timestamp applies again.
+        fetch_timestamp = (
+            state.get(self._LATEST_INDICATOR_TIMESTAMP) or self.default_latest_timestamp
         )
         # Optional - older state shapes (pre-marker-resume) won't carry
         # this key and the fetch falls back to the timestamp-based
@@ -202,9 +204,8 @@ class IndicatorImporter(BaseImporter):
     # connector aggregates every page into a single list before
     # ``_process_indicators`` runs (so a single 5000-record response
     # would otherwise pin ~5x the per-request memory) - and to keep
-    # individual request times short enough that a transient
-    # 5xx / timeout loses one round-trip of progress rather than a
-    # large one. Smaller pages also produce more frequent
+    # individual request times short, because an API error fails the
+    # whole run. Smaller pages also produce more frequent
     # "Fetched indicator batch" log lines, which is useful for
     # progress visibility on a long sweep.
     _PAGE_LIMIT = 1000
@@ -234,7 +235,7 @@ class IndicatorImporter(BaseImporter):
             fetch_marker=fetch_marker,
         )
 
-    def _build_fql_filter(self, marker: str) -> str:
+    def _build_fql_filter(self, marker: str) -> Optional[str]:
         """Build the FQL filter used for a single indicator API call.
 
         The base clause is ``_marker:>='<marker>'`` — CrowdStrike's
@@ -252,10 +253,17 @@ class IndicatorImporter(BaseImporter):
         exact boundary indicator instead of all indicators that share
         the same second.
         """
-        fql_filter = f"_marker:>='{marker}'"
+        clauses = []
+        # ``indicator_start_timestamp=0`` means "import everything". The
+        # ``_marker`` values are 10+ character strings, and the API rejects
+        # ``_marker:>='0'`` (HTTP 400): leave the clause out and let the
+        # first page start from the beginning of ``_marker.asc``.
+        if marker != "0":
+            clauses.append(f"_marker:>='{marker}'")
         if self.exclude_types:
-            fql_filter = f"{fql_filter}+type:!{self.exclude_types}"
-        return fql_filter
+            clauses.append(f"type:!{self.exclude_types}")
+        # ``None`` (no ``filter`` parameter at all) rather than an empty string.
+        return "+".join(clauses) or None
 
     def _paginated_query_indicators(
         self,
@@ -288,6 +296,10 @@ class IndicatorImporter(BaseImporter):
         sliced down to the remaining quota — so the aggregated batch
         contains at most ``max_records_per_run`` records and we never
         yield a record beyond the cap.
+
+        An API error is not an empty page: it raises
+        ``CrowdStrikeAPIError``, so the state is not updated and the
+        next run starts again from the same cursor.
 
         NOTE: The previous implementation tried to paginate via a
         ``Next-Page`` HTTP header / ``next_page`` continuation token,
@@ -323,7 +335,10 @@ class IndicatorImporter(BaseImporter):
             fql_filter = self._build_fql_filter(current_marker)
 
             response = self.indicators_api_cs.get_combined_indicator_entities(
-                limit=limit, sort=sort, fql_filter=fql_filter
+                limit=limit,
+                sort=sort,
+                fql_filter=fql_filter,
+                raise_on_error=True,
             )
 
             page_resources = response.get("resources") or []

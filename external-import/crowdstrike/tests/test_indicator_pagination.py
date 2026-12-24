@@ -631,3 +631,141 @@ def test_run_keeps_previous_marker_when_last_indicator_lacks_marker():
     )
 
     assert new_state["latest_indicator_marker"] == persisted_marker
+
+
+@pytest.mark.parametrize(
+    ("exclude_types", "expected_filter"),
+    [
+        ([], None),
+        (["hash_md5", "hash_sha1"], "type:!['hash_md5', 'hash_sha1']"),
+    ],
+)
+def test_fql_filter_omits_marker_clause_when_start_timestamp_is_zero(
+    exclude_types, expected_filter
+):
+    """``indicator_start_timestamp=0`` means ALL indicators: no ``_marker`` clause.
+
+    The API rejects ``_marker:>='0'`` (the markers are 10+ character
+    strings), so the first request must not carry it; with nothing left
+    to filter on, no filter is sent at all.
+    The cursor clause is added again once the first page has advanced it.
+    """
+    importer = _build_importer(exclude_types=exclude_types)
+    indicators = [_fake_indicator(0), _fake_indicator(1)]
+    importer.indicators_api_cs.get_combined_indicator_entities.side_effect = [
+        _make_page(indicators, total=2),
+        _make_page([], total=0),
+    ]
+
+    fetched = importer._paginated_query_indicators(limit=1000, fetch_timestamp=0)
+
+    assert fetched == indicators
+    calls = importer.indicators_api_cs.get_combined_indicator_entities.call_args_list
+    assert calls[0].kwargs["fql_filter"] == expected_filter
+    assert (
+        calls[1]
+        .kwargs["fql_filter"]
+        .startswith(f"_marker:>='{indicators[-1]['_marker']}'")
+    )
+
+
+@pytest.mark.parametrize(
+    ("fql_filter", "expected_kwargs"),
+    [
+        (None, {"limit": 10, "sort": "_marker.asc"}),
+        (
+            "_marker:>='1'",
+            {"limit": 10, "sort": "_marker.asc", "filter": "_marker:>='1'"},
+        ),
+    ],
+)
+def test_client_omits_filter_parameter_when_none(fql_filter, expected_kwargs):
+    from crowdstrike_feeds_services.client.indicators import IndicatorsAPI
+
+    client = IndicatorsAPI.__new__(IndicatorsAPI)
+    client.cs_intel = MagicMock()
+    client.cs_intel.query_indicator_entities.return_value = {"body": {}}
+    client.helper = MagicMock()
+    client.handle_api_error = MagicMock()
+
+    client.get_combined_indicator_entities(
+        limit=10, sort="_marker.asc", fql_filter=fql_filter
+    )
+
+    client.cs_intel.query_indicator_entities.assert_called_once_with(**expected_kwargs)
+
+
+def _api_with_responses(*responses):
+    """Real ``IndicatorsAPI`` on top of a fake FalconPy client."""
+    from crowdstrike_feeds_services.client.indicators import IndicatorsAPI
+
+    client = IndicatorsAPI.__new__(IndicatorsAPI)
+    client.helper = MagicMock()
+    client.cs_intel = MagicMock()
+    client.cs_intel.query_indicator_entities.side_effect = responses
+    return client
+
+
+def _error_response(status_code, message):
+    return {
+        "status_code": status_code,
+        "body": {
+            "errors": [{"code": status_code, "message": message}],
+            "resources": [],
+        },
+    }
+
+
+def test_run_raises_when_a_later_page_returns_an_api_error():
+    """An error in the middle of the pagination is not read as the last page."""
+    from crowdstrike_feeds_services.utils import CrowdStrikeAPIError
+
+    importer = _build_importer()
+    importer._process_indicators = MagicMock()
+    importer.indicators_api_cs = _api_with_responses(
+        {"status_code": 200, "body": _make_page([_fake_indicator(0)], total=2)},
+        _error_response(500, "Server error"),
+    )
+
+    with pytest.raises(CrowdStrikeAPIError, match=r"^Server error \(500\)$"):
+        importer.run({})
+
+    importer._process_indicators.assert_not_called()
+
+
+def test_failed_indicator_query_fails_the_work_and_stores_no_indicator_state():
+    from crowdstrike_feeds_connector.connector import CrowdStrike
+
+    importer = _build_importer()
+    importer.indicators_api_cs = _api_with_responses(
+        _error_response(400, "invalid filter")
+    )
+    connector = CrowdStrike.__new__(CrowdStrike)
+    connector.helper = MagicMock()
+    connector._current_unix_timestamp = MagicMock(return_value=1234567890)
+    connector._load_state = MagicMock(return_value={})
+    connector._initiate_work = MagicMock(return_value="work-1")
+    connector.importers = [importer]
+
+    with pytest.raises(RuntimeError, match=r"Indicator: invalid filter \(400\)"):
+        connector.process_message()
+
+    connector.helper.api.work.to_processed.assert_called_once_with(
+        "work-1", "invalid filter (400)", in_error=True
+    )
+    connector.helper.set_state.assert_called_once_with({"last_run": 1234567890})
+
+
+def test_run_uses_configured_start_timestamp_when_stored_timestamp_is_zero():
+    """A ``0`` left in the state by a failed run does not hide the setting."""
+    importer = _build_importer()
+    importer.default_latest_timestamp = 1700000000
+    importer.indicators_api_cs.get_combined_indicator_entities.return_value = (
+        _make_page([], total=0)
+    )
+
+    new_state = importer.run({"latest_indicator_timestamp": 0})
+
+    call = importer.indicators_api_cs.get_combined_indicator_entities.call_args
+    assert call.kwargs["fql_filter"] == "_marker:>='1700000000'"
+    assert new_state == {"latest_indicator_timestamp": 1700000000}
