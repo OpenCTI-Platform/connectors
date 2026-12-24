@@ -464,3 +464,51 @@ class CrowdSecBuilderTest(unittest.TestCase):
             builder.bundle_objects[9]["description"],
             "CrowdSec CTI sighting for country: JP",
         )
+
+    def test_handle_labels(self):
+        builder = CrowdSecBuilder(
+            helper=self.helper,
+            config=self.config,
+            cti_data=self.cti_data,
+            organisation=self.helper.api.stix_domain_object.get_by_stix_id_or_name(
+                name="CrowdSec"
+            ),
+        )
+        labels = builder.handle_labels()
+
+        values = [label["value"] for label in labels]
+        # No duplicates
+        self.assertEqual(len(values), len(set(values)))
+        # MITRE techniques, then upper-cased CVEs
+        self.assertEqual(values[0], "T1110")
+        self.assertIn({"value": "T1110", "color": "#000080"}, labels)
+        self.assertIn({"value": "CVE-2021-41773", "color": "#800080"}, labels)
+        # Scenario names (CVE scenarios are filtered out), scenario labels disabled
+        self.assertIn(
+            {"value": "crowdsecurity/http-probing", "color": "#2E2A14"}, labels
+        )
+        self.assertNotIn("crowdsecurity/CVE-2022-26134", values)
+        self.assertNotIn("HTTP Probing", values)
+        # Behaviors disabled
+        self.assertNotIn("http:scan", values)
+
+    def test_handle_labels_with_behaviors_and_scenario_labels(self):
+        config = self.config.model_copy(
+            update={
+                "crowdsec": self.config.crowdsec.model_copy(
+                    update={"labels_behavior": True, "labels_scenario_label": True}
+                )
+            }
+        )
+        builder = CrowdSecBuilder(
+            helper=self.helper,
+            config=config,
+            cti_data=self.cti_data,
+            organisation=self.helper.api.stix_domain_object.get_by_stix_id_or_name(
+                name="CrowdSec"
+            ),
+        )
+        labels = builder.handle_labels()
+
+        self.assertIn({"value": "http:scan", "color": "#808000"}, labels)
+        self.assertIn({"value": "HTTP Probing", "color": "#2E2A14"}, labels)
