@@ -126,6 +126,9 @@ class BaseRFConnector:
         self.severity_threshold_cyber_vulnerability = (
             self.config.playbook_alert.severity_threshold_cyber_vulnerability
         )
+        self.severity_threshold_third_party_risk = (
+            self.config.playbook_alert.severity_threshold_third_party_risk
+        )
         self.debug_var = self.config.playbook_alert.debug
 
 
@@ -168,6 +171,7 @@ class RFConnector:
                     self.RF.severity_threshold_identity_novel_exposures,
                     self.RF.severity_threshold_code_repo_leakage,
                     self.RF.severity_threshold_cyber_vulnerability,
+                    self.RF.severity_threshold_third_party_risk,
                     self.RF.debug_var,
                     self.RF.tlp,
                 )
