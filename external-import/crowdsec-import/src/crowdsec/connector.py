@@ -8,8 +8,8 @@ import stix2
 from pycti import Identity, MarkingDefinition, OpenCTIConnectorHelper
 
 from .client_api import CrowdSecClient
-from .config_loader import CrowdSecConfig
 from .converter_to_stix import CrowdSecBuilder
+from .settings import ConnectorSettings
 from .utils import (
     get_ip_version,
     handle_none_cti_value,
@@ -30,7 +30,7 @@ class CrowdSecImporter:
     ---
 
     Attributes
-        - `config (CrowdSecConfig())`:
+        - `config (ConnectorSettings())`:
             Initialize the connector with necessary configuration environment variables
 
         - `helper (OpenCTIConnectorHelper(config))`:
@@ -56,7 +56,7 @@ class CrowdSecImporter:
     BATCH_SIZE = 100
     CTI_URL = "https://app.crowdsec.net/cti/"
 
-    def __init__(self, config: CrowdSecConfig, helper: OpenCTIConnectorHelper):
+    def __init__(self, config: ConnectorSettings, helper: OpenCTIConnectorHelper):
         """
         Initialize the Connector with necessary configurations
         """
@@ -65,7 +65,9 @@ class CrowdSecImporter:
         self.config = config
         self.helper = helper
         self.client = CrowdSecClient(self.helper, self.config)
-        self.tlp_marking = self._create_tlp_marking(level=self.config.tlp_level.lower())
+        self.tlp_marking = self._create_tlp_marking(
+            level=self.config.crowdsec.tlp_level.lower()
+        )
         # Initialize CrowdSec entity
         self.crowdsec_ent = None
         self.crowdsec_ent_name = "CrowdSec"
@@ -173,10 +175,12 @@ class CrowdSecImporter:
                 if marking_definition["definition_type"] == "TLP":
                     tlp = marking_definition["definition"]
 
-            if not OpenCTIConnectorHelper.check_max_tlp(tlp, self.config.max_tlp):
+            if not OpenCTIConnectorHelper.check_max_tlp(
+                tlp, self.config.crowdsec.max_tlp
+            ):
                 self.helper.log_info(
                     f"Skipping enrichment for IP {ip}: "
-                    f"Observable TLP ({tlp}) is greater than MAX TLP ({self.config.max_tlp})"
+                    f"Observable TLP ({tlp}) is greater than MAX TLP ({self.config.crowdsec.max_tlp})"
                 )
                 return False
         ip_timestamp = int(time.time())
@@ -184,7 +188,7 @@ class CrowdSecImporter:
             ip_timestamp, database_observable
         )
         time_since_last_enrichment = handle_description["time_since_last_enrichment"]
-        min_delay = self.config.min_delay_between_enrichments
+        min_delay = self.config.crowdsec.min_delay_between_enrichments
         if time_since_last_enrichment != -1 and time_since_last_enrichment < min_delay:
             message = (
                 f"Last enrichment was less than {min_delay} seconds ago, "
@@ -195,7 +199,7 @@ class CrowdSecImporter:
             return False
 
         description = None
-        if self.config.last_enrichment_date_in_description:
+        if self.config.crowdsec.last_enrichment_date_in_description:
             description = handle_description["description"]
 
         # Retrieve specific data from CTI
@@ -239,7 +243,7 @@ class CrowdSecImporter:
         # Initialize external reference for sightings
         sighting_ext_refs = [cti_external_reference]
         # Handle reputation
-        if reputation in self.config.indicator_create_from:
+        if reputation in self.config.crowdsec.indicator_create_from:
             pattern = (
                 f"[ipv4-addr:value = '{ip}']"
                 if ip_version == 4
@@ -259,7 +263,7 @@ class CrowdSecImporter:
             )
             sighting_ext_refs.append(mitre_external_reference)
             # Create attack pattern
-            if self.config.attack_pattern_create_from_mitre:
+            if self.config.crowdsec.attack_pattern_create_from_mitre:
                 attack_pattern = builder.add_attack_pattern_for_mitre(
                     mitre_technique=mitre_technique,
                     markings=[self.tlp_marking] if self.tlp_marking else None,
@@ -269,7 +273,7 @@ class CrowdSecImporter:
                 )
                 attack_patterns.append(attack_pattern.id)
         # Handle CVEs
-        if self.config.vulnerability_create_from_cve:
+        if self.config.crowdsec.vulnerability_create_from_cve:
             for cve in cves:
                 # Create vulnerability
                 builder.add_vulnerability_from_cve(
@@ -283,19 +287,19 @@ class CrowdSecImporter:
             markings=[self.tlp_marking] if self.tlp_marking else None,
             observable_id=(
                 observable_id
-                if self.config.create_targeted_countries_sightings
+                if self.config.crowdsec.create_targeted_countries_sightings
                 else None
             ),
             indicator_id=(indicator.id if indicator else None),
         )
         # Add note
-        if self.config.create_note:
+        if self.config.crowdsec.create_note:
             builder.add_note(
                 observable_id=stix_observable.id,
                 markings=[self.tlp_marking] if self.tlp_marking else None,
             )
         # Create sightings relationship between CrowdSec organisation and observable
-        if self.config.create_sighting:
+        if self.config.crowdsec.create_sighting:
             builder.add_sighting(
                 observable_id=stix_observable.id,
                 markings=[self.tlp_marking] if self.tlp_marking else None,
@@ -359,7 +363,7 @@ class CrowdSecImporter:
             start_enrichment_time = time.time()
 
             enrichments_count = 0
-            enrichment_threshold = self.config.enrichment_threshold_per_import
+            enrichment_threshold = self.config.crowdsec.enrichment_threshold_per_import
             exit_batch_loop = False
             # Loop through the IPs and send it as STIX objects bundle in batches
             for i in range(0, ip_count, self.BATCH_SIZE):
@@ -456,7 +460,6 @@ class CrowdSecImporter:
                         # Sending the bundle
                         self.helper.send_stix2_bundle(
                             stix_objects_bundle,
-                            update=self.config.update_existing_data,
                             work_id=work_id,
                             cleanup_inconsistent_bundle=True,
                         )
@@ -517,5 +520,5 @@ class CrowdSecImporter:
         """
         self.helper.schedule_iso(
             message_callback=self.process_message,
-            duration_period=self.config.duration_period,
+            duration_period=self.config.connector.duration_period,
         )
