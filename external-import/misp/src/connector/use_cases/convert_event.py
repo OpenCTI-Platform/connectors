@@ -1,6 +1,6 @@
 from copy import deepcopy
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pycti
 import stix2
@@ -49,6 +49,13 @@ def event_threat_level_to_opencti_score(
     return score_by_level.get(str(threat_level), score_by_level["4"])
 
 
+def _matches_filter(attribute_value: Any, filter_value: str) -> bool:
+    """Check an attribute's field against a filter value, which is always a string."""
+    if isinstance(attribute_value, bool):
+        return str(attribute_value).lower() == filter_value.lower()
+    return attribute_value == filter_value
+
+
 def find_event_attribute(
     event: EventRestSearchListItem, filters: dict
 ) -> ExtendedAttributeItem | None:
@@ -58,7 +65,8 @@ def find_event_attribute(
 
     for attribute in event.Event.Attribute:
         if all(
-            getattr(attribute, key, None) == value for key, value in filters.items()
+            _matches_filter(getattr(attribute, key, None), value)
+            for key, value in filters.items()
         ):
             return attribute
 

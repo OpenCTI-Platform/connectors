@@ -3,6 +3,7 @@ from unittest.mock import MagicMock
 import pytest
 import stix2.exceptions
 from api_client.models import EventRestSearchListItem
+from connector.settings import MispConfig
 from connector.use_cases import convert_event
 from connector.use_cases.convert_event import (
     DEFAULT_THREAT_LEVEL_SCORE_MAPPING,
@@ -203,3 +204,84 @@ def test_process_raises_a_data_conversion_error_naming_the_event(monkeypatch):
     # Then a DataConversionError names the event and keeps the cause
     with pytest.raises(DataConversionError, match="MISP event 1 cannot be converted"):
         converter.process(event)
+
+
+@pytest.mark.parametrize(
+    "raw_filter, expected_description",
+    [
+        pytest.param(
+            "type=comment,category=Internal reference",
+            "Analyst summary",
+            id="category_with_space",
+        ),
+        pytest.param("comment=ticket=42", "Ticket summary", id="value_with_equal_sign"),
+        pytest.param("type=comment,to_ids=true", "Detection note", id="to_ids_true"),
+        pytest.param("type=comment,to_ids=False", "Analyst summary", id="to_ids_false"),
+        pytest.param("category=Payload delivery", "Test event", id="no_match"),
+    ],
+)
+def test_report_description_comes_from_the_attribute_matching_the_filter(
+    raw_filter, expected_description
+):
+    """The filter, as written in the configuration, selects the attribute used as
+    report description. The event's info is used only when nothing matches.
+    """
+    # Given a filter parsed by the settings, and an event with several attributes
+    filters = MispConfig(
+        url="http://test.com",
+        key="test-api-key",
+        report_description_attribute_filter=raw_filter,
+    ).report_description_attribute_filters
+    event = EventRestSearchListItem.model_validate(
+        {
+            "Event": {
+                "id": "1",
+                "uuid": "00000000-0000-0000-0000-000000000001",
+                "info": "Test event",
+                "date": "2026-01-15",
+                "timestamp": "1768521600",
+                "threat_level_id": "2",
+                "Orgc": {"name": "TestOrg"},
+                "Attribute": [
+                    {
+                        "type": "comment",
+                        "category": "Other",
+                        "value": "Detection note",
+                        "to_ids": True,
+                    },
+                    {
+                        "type": "comment",
+                        "category": "Internal reference",
+                        "value": "Analyst summary",
+                        "to_ids": False,
+                    },
+                    {
+                        "type": "text",
+                        "category": "Internal reference",
+                        "value": "Ticket summary",
+                        "comment": "ticket=42",
+                        "to_ids": False,
+                    },
+                ],
+            }
+        }
+    )
+    converter = EventConverter(
+        logger=MagicMock(),
+        external_reference_base_url="http://test.com",
+        report_description_attribute_filters=filters,
+    )
+
+    # When creating the report of the event
+    report = converter.create_report(
+        event=event,
+        labels=[],
+        object_refs=[converter.create_author(event)],
+        author=converter.create_author(event),
+        markings=[],
+        external_references=[],
+        associated_files=[],
+    )
+
+    # Then its description is the value of the first matching attribute
+    assert report.description == expected_description
