@@ -1,0 +1,228 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://www.filigran.io/connectors/crowdstrike-logscale-hunt_config.schema.json",
+  "type": "object",
+  "properties": {
+    "OPENCTI_URL": {
+      "description": "The base URL of the OpenCTI instance.",
+      "format": "uri",
+      "maxLength": 2083,
+      "minLength": 1,
+      "type": "string"
+    },
+    "OPENCTI_TOKEN": {
+      "description": "The API token to connect to OpenCTI.",
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
+    },
+    "CONNECTOR_NAME": {
+      "default": "CrowdStrike LogScale",
+      "description": "The name of the source, as analysts see it when they launch a hunt.",
+      "type": "string"
+    },
+    "CONNECTOR_SCOPE": {
+      "default": [
+        "ipv4",
+        "ipv6",
+        "domain",
+        "md5",
+        "sha256",
+        "sigma",
+        "logscale"
+      ],
+      "description": "What the connector searches: ipv4, ipv6, domain, url, md5, sha1, sha256, sigma, logscale. The Falcon sensor records no URL and no SHA-1: add `url` and `sha1` only if you also ingest logs that hold them, else they would be reported as not seen.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "CONNECTOR_LOG_LEVEL": {
+      "default": "error",
+      "description": "The minimum level of logs to display.",
+      "enum": [
+        "debug",
+        "info",
+        "warn",
+        "warning",
+        "error"
+      ],
+      "type": "string"
+    },
+    "CONNECTOR_TYPE": {
+      "const": "INTERNAL_HUNT",
+      "default": "INTERNAL_HUNT",
+      "type": "string"
+    },
+    "CROWDSTRIKE_LOGSCALE_HUNT_RETENTION_DAYS": {
+      "description": "How many days of events the platform keeps: the shortest retention of the data searched. A hunt over a longer period is reported as incomplete, never as not seen.",
+      "exclusiveMinimum": 0,
+      "type": "integer"
+    },
+    "CROWDSTRIKE_LOGSCALE_HUNT_SIGMA_MAPPING": {
+      "default": null,
+      "description": "Path of a pySigma pipeline (YAML) that maps Sigma fields to yours. It is applied after the default pipeline of the platform.",
+      "format": "path",
+      "type": "string"
+    },
+    "CROWDSTRIKE_LOGSCALE_HUNT_DEPLOYMENT": {
+      "default": "falcon",
+      "description": "`falcon` for Falcon Next-Gen SIEM, through the CrowdStrike API. `logscale` for a LogScale cluster, self-hosted or cloud.",
+      "enum": [
+        "falcon",
+        "logscale"
+      ],
+      "type": "string"
+    },
+    "CROWDSTRIKE_LOGSCALE_HUNT_BASE_URL": {
+      "description": "URL of the CrowdStrike API of your cloud, e.g. https://api.us-2.crowdstrike.com, or of the LogScale cluster.",
+      "format": "uri",
+      "maxLength": 2083,
+      "minLength": 1,
+      "type": "string"
+    },
+    "CROWDSTRIKE_LOGSCALE_HUNT_CLIENT_ID": {
+      "default": null,
+      "description": "Client ID of the CrowdStrike API (deployment `falcon`).",
+      "type": "string"
+    },
+    "CROWDSTRIKE_LOGSCALE_HUNT_CLIENT_SECRET": {
+      "default": null,
+      "description": "Client secret of the CrowdStrike API (deployment `falcon`).",
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
+    },
+    "CROWDSTRIKE_LOGSCALE_HUNT_API_TOKEN": {
+      "default": null,
+      "description": "API token of the LogScale cluster (deployment `logscale`).",
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
+    },
+    "CROWDSTRIKE_LOGSCALE_HUNT_REPOSITORY": {
+      "default": "search-all",
+      "description": "The repository or view to search. On Falcon, `search-all` holds the sensor events and the third-party logs.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "CROWDSTRIKE_LOGSCALE_HUNT_VERIFY_SSL": {
+      "default": true,
+      "description": "Verify the TLS certificate.",
+      "type": "boolean"
+    },
+    "CROWDSTRIKE_LOGSCALE_HUNT_SIGMA_PIPELINE": {
+      "default": "crowdstrike_falcon",
+      "description": "The default pySigma pipeline: `crowdstrike_falcon` for the events of the Falcon sensor, `crowdstrike_fdr` for Falcon Data Replicator, `none` to use only your own mapping.",
+      "enum": [
+        "crowdstrike_falcon",
+        "crowdstrike_fdr",
+        "none"
+      ],
+      "type": "string"
+    },
+    "CROWDSTRIKE_LOGSCALE_HUNT_HOST_FIELDS": {
+      "default": [
+        "ComputerName",
+        "host.name",
+        "host.hostname"
+      ],
+      "description": "The fields holding the host of an event, the first one present is used.",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "type": "array"
+    },
+    "CROWDSTRIKE_LOGSCALE_HUNT_IPV4_FIELDS": {
+      "default": [
+        "RemoteAddressIP4",
+        "source.ip",
+        "destination.ip"
+      ],
+      "description": "The fields searched for an IPv4 address.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "CROWDSTRIKE_LOGSCALE_HUNT_IPV6_FIELDS": {
+      "default": [
+        "RemoteAddressIP6",
+        "source.ip",
+        "destination.ip"
+      ],
+      "description": "The fields searched for an IPv6 address.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "CROWDSTRIKE_LOGSCALE_HUNT_DOMAIN_FIELDS": {
+      "default": [
+        "DomainName",
+        "dns.question.name",
+        "destination.domain",
+        "url.domain"
+      ],
+      "description": "The fields searched for a domain name.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "CROWDSTRIKE_LOGSCALE_HUNT_URL_FIELDS": {
+      "default": [
+        "url.full",
+        "url.original"
+      ],
+      "description": "The fields searched for a URL.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "CROWDSTRIKE_LOGSCALE_HUNT_MD5_FIELDS": {
+      "default": [
+        "MD5HashData",
+        "file.hash.md5",
+        "process.hash.md5"
+      ],
+      "description": "The fields searched for an MD5 hash.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "CROWDSTRIKE_LOGSCALE_HUNT_SHA1_FIELDS": {
+      "default": [
+        "file.hash.sha1",
+        "process.hash.sha1"
+      ],
+      "description": "The fields searched for a SHA-1 hash.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "CROWDSTRIKE_LOGSCALE_HUNT_SHA256_FIELDS": {
+      "default": [
+        "SHA256HashData",
+        "file.hash.sha256",
+        "process.hash.sha256"
+      ],
+      "description": "The fields searched for a SHA-256 hash.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "OPENCTI_URL",
+    "OPENCTI_TOKEN",
+    "CROWDSTRIKE_LOGSCALE_HUNT_RETENTION_DAYS",
+    "CROWDSTRIKE_LOGSCALE_HUNT_BASE_URL"
+  ],
+  "additionalProperties": true
+}
