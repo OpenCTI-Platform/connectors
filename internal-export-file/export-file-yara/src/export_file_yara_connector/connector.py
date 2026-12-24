@@ -1,8 +1,7 @@
 from os.path import splitext
 
+from export_file_yara_connector.settings import ConnectorSettings
 from pycti import OpenCTIConnectorHelper
-
-from .settings import ConnectorSettings
 
 
 class ConnectorExportFileYARA:
