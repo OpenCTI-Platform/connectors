@@ -27,6 +27,21 @@ from pycti import (
     StixCoreRelationship,
     Vulnerability,
 )
+from stix2.exceptions import InvalidValueError
+
+
+def _value_pattern(object_path: str, value: str) -> str:
+    """Build the STIX pattern comparing an object path to a value.
+
+    stix2 escapes the value, backslashes first and single quotes second. A
+    value placed as is between single quotes gives an invalid pattern as soon
+    as it contains a quote.
+    """
+    comparison = stix2.EqualityComparisonExpression(
+        stix2.ObjectPath.make_object_path(object_path),
+        stix2.StringConstant(value),
+    )
+    return f"[{comparison}]"
 
 
 class Silobreaker:
@@ -161,6 +176,37 @@ class Silobreaker:
         content_md = content_md.replace("hxxps", "https")
         content_md = content_md.replace("](//", "](https://")
         return content_md
+
+    def _create_indicator(self, object_path, value, score, main_observable_type):
+        """Create the indicator matching the value of an observable.
+
+        Returns None when stix2 rejects the pattern, so that only this
+        indicator is skipped.
+        """
+        pattern = _value_pattern(object_path, value)
+        try:
+            return stix2.Indicator(
+                id=Indicator.generate_id(pattern),
+                name=value,
+                pattern_type="stix",
+                pattern=pattern,
+                object_marking_refs=[stix2.TLP_GREEN.get("id")],
+                created_by_ref=self.identity.id,
+                custom_properties={
+                    "x_opencti_score": score,
+                    "x_opencti_main_observable_type": main_observable_type,
+                },
+            )
+        except InvalidValueError as err:
+            if err.prop_name != "pattern":
+                raise
+            # InvalidValueError is not a ValueError: without this, one bad
+            # value stops the whole run.
+            self.helper.connector_logger.warning(
+                "Invalid STIX pattern, indicator skipped",
+                {"pattern": pattern, "error": str(err)},
+            )
+            return None
 
     def _process_items(self, data, work_id):
         for item in data["Items"]:
@@ -341,34 +387,26 @@ class Silobreaker:
                             )
                             objects.append(domain_stix)
                             observables.append(domain_stix)
-                            pattern = (
-                                "[domain-name:value = '" + entity["Description"] + "']"
+                            indicator_stix = self._create_indicator(
+                                "domain-name:value",
+                                entity["Description"],
+                                score,
+                                "Domain-Name",
                             )
-                            indicator_stix = stix2.Indicator(
-                                id=Indicator.generate_id(pattern),
-                                name=entity["Description"],
-                                pattern_type="stix",
-                                pattern=pattern,
-                                object_marking_refs=[stix2.TLP_GREEN.get("id")],
-                                created_by_ref=self.identity.id,
-                                custom_properties={
-                                    "x_opencti_score": score,
-                                    "x_opencti_main_observable_type": "Domain-Name",
-                                },
-                            )
-                            objects.append(indicator_stix)
-                            indicators.append(indicator_stix)
-                            based_on_stix = stix2.Relationship(
-                                id=StixCoreRelationship.generate_id(
-                                    "based-on",
-                                    indicator_stix.get("id"),
-                                    domain_stix.get("id"),
-                                ),
-                                relationship_type="based-on",
-                                source_ref=indicator_stix.get("id"),
-                                target_ref=domain_stix.get("id"),
-                            )
-                            objects.append(based_on_stix)
+                            if indicator_stix is not None:
+                                objects.append(indicator_stix)
+                                indicators.append(indicator_stix)
+                                based_on_stix = stix2.Relationship(
+                                    id=StixCoreRelationship.generate_id(
+                                        "based-on",
+                                        indicator_stix.get("id"),
+                                        domain_stix.get("id"),
+                                    ),
+                                    relationship_type="based-on",
+                                    source_ref=indicator_stix.get("id"),
+                                    target_ref=domain_stix.get("id"),
+                                )
+                                objects.append(based_on_stix)
                         if entity["Type"] == "IPv4":
                             ip_stix = stix2.IPv4Address(
                                 value=entity["Description"],
@@ -378,34 +416,26 @@ class Silobreaker:
                             )
                             objects.append(ip_stix)
                             observables.append(ip_stix)
-                            pattern = (
-                                "[ipv4-addr:value = '" + entity["Description"] + "']"
+                            indicator_stix = self._create_indicator(
+                                "ipv4-addr:value",
+                                entity["Description"],
+                                score,
+                                "IPv4-Addr",
                             )
-                            indicator_stix = stix2.Indicator(
-                                id=Indicator.generate_id(pattern),
-                                name=entity["Description"],
-                                pattern_type="stix",
-                                pattern=pattern,
-                                object_marking_refs=[stix2.TLP_GREEN.get("id")],
-                                created_by_ref=self.identity.id,
-                                custom_properties={
-                                    "x_opencti_score": score,
-                                    "x_opencti_main_observable_type": "IPv4-Addr",
-                                },
-                            )
-                            objects.append(indicator_stix)
-                            indicators.append(indicator_stix)
-                            based_on_stix = stix2.Relationship(
-                                id=StixCoreRelationship.generate_id(
-                                    "based-on",
-                                    indicator_stix.get("id"),
-                                    ip_stix.get("id"),
-                                ),
-                                relationship_type="based-on",
-                                source_ref=indicator_stix.get("id"),
-                                target_ref=ip_stix.get("id"),
-                            )
-                            objects.append(based_on_stix)
+                            if indicator_stix is not None:
+                                objects.append(indicator_stix)
+                                indicators.append(indicator_stix)
+                                based_on_stix = stix2.Relationship(
+                                    id=StixCoreRelationship.generate_id(
+                                        "based-on",
+                                        indicator_stix.get("id"),
+                                        ip_stix.get("id"),
+                                    ),
+                                    relationship_type="based-on",
+                                    source_ref=indicator_stix.get("id"),
+                                    target_ref=ip_stix.get("id"),
+                                )
+                                objects.append(based_on_stix)
                         if entity["Type"] == "Subdomain":
                             hostname_stix = CustomObservableHostname(
                                 value=entity["Description"],
@@ -415,34 +445,26 @@ class Silobreaker:
                             )
                             objects.append(hostname_stix)
                             observables.append(hostname_stix)
-                            pattern = (
-                                "[hostname:value = '" + entity["Description"] + "']"
+                            indicator_stix = self._create_indicator(
+                                "hostname:value",
+                                entity["Description"],
+                                score,
+                                "Hostname",
                             )
-                            indicator_stix = stix2.Indicator(
-                                id=Indicator.generate_id(pattern),
-                                name=entity["Description"],
-                                pattern_type="stix",
-                                pattern=pattern,
-                                object_marking_refs=[stix2.TLP_GREEN.get("id")],
-                                created_by_ref=self.identity.id,
-                                custom_properties={
-                                    "x_opencti_score": score,
-                                    "x_opencti_main_observable_type": "Hostname",
-                                },
-                            )
-                            objects.append(indicator_stix)
-                            indicators.append(indicator_stix)
-                            based_on_stix = stix2.Relationship(
-                                id=StixCoreRelationship.generate_id(
-                                    "based-on",
-                                    indicator_stix.get("id"),
-                                    hostname_stix.get("id"),
-                                ),
-                                relationship_type="based-on",
-                                source_ref=indicator_stix.get("id"),
-                                target_ref=hostname_stix.get("id"),
-                            )
-                            objects.append(based_on_stix)
+                            if indicator_stix is not None:
+                                objects.append(indicator_stix)
+                                indicators.append(indicator_stix)
+                                based_on_stix = stix2.Relationship(
+                                    id=StixCoreRelationship.generate_id(
+                                        "based-on",
+                                        indicator_stix.get("id"),
+                                        hostname_stix.get("id"),
+                                    ),
+                                    relationship_type="based-on",
+                                    source_ref=indicator_stix.get("id"),
+                                    target_ref=hostname_stix.get("id"),
+                                )
+                                objects.append(based_on_stix)
                         if entity["Type"] == "Email":
                             email_stix = stix2.EmailAddress(
                                 value=entity["Description"],
@@ -452,36 +474,26 @@ class Silobreaker:
                             )
                             objects.append(email_stix)
                             observables.append(email_stix)
-                            pattern = (
-                                "[email-address:value = '"
-                                + entity["Description"]
-                                + "']"
+                            indicator_stix = self._create_indicator(
+                                "email-address:value",
+                                entity["Description"],
+                                score,
+                                "Hostname",
                             )
-                            indicator_stix = stix2.Indicator(
-                                id=Indicator.generate_id(pattern),
-                                name=entity["Description"],
-                                pattern_type="stix",
-                                pattern=pattern,
-                                object_marking_refs=[stix2.TLP_GREEN.get("id")],
-                                created_by_ref=self.identity.id,
-                                custom_properties={
-                                    "x_opencti_score": score,
-                                    "x_opencti_main_observable_type": "Hostname",
-                                },
-                            )
-                            objects.append(indicator_stix)
-                            indicators.append(indicator_stix)
-                            based_on_stix = stix2.Relationship(
-                                id=StixCoreRelationship.generate_id(
-                                    "based-on",
-                                    indicator_stix.get("id"),
-                                    email_stix.get("id"),
-                                ),
-                                relationship_type="based-on",
-                                source_ref=indicator_stix.get("id"),
-                                target_ref=email_stix.get("id"),
-                            )
-                            objects.append(based_on_stix)
+                            if indicator_stix is not None:
+                                objects.append(indicator_stix)
+                                indicators.append(indicator_stix)
+                                based_on_stix = stix2.Relationship(
+                                    id=StixCoreRelationship.generate_id(
+                                        "based-on",
+                                        indicator_stix.get("id"),
+                                        email_stix.get("id"),
+                                    ),
+                                    relationship_type="based-on",
+                                    source_ref=indicator_stix.get("id"),
+                                    target_ref=email_stix.get("id"),
+                                )
+                                objects.append(based_on_stix)
                 if len(threats) > 0 and len(victims) > 0:
                     for threat in threats:
                         for victim in victims:
