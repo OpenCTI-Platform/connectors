@@ -1,6 +1,7 @@
 FROM python:3.12-alpine
 
 # Copy the worker
+COPY requirements.txt /opt/opencti-connector-shadowtrackr/requirements.txt
 COPY src /opt/opencti-connector-shadowtrackr
 WORKDIR /opt/opencti-connector-shadowtrackr
 

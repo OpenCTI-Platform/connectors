@@ -1,6 +1,7 @@
 FROM python:3.12-alpine
 
 # Copy the connector
+COPY requirements.txt /opt/greynoise-feed/requirements.txt
 COPY src /opt/greynoise-feed
 
 # Install Python modules

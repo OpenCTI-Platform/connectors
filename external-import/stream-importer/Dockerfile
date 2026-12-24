@@ -2,6 +2,7 @@ FROM python:3.12-alpine
 ENV CONNECTOR_TYPE=EXTERNAL_IMPORT
 
 # Copy the connector
+COPY requirements.txt /opt/connector-stream-importer/requirements.txt
 COPY src /opt/connector-stream-importer
 
 # Install Python modules

@@ -1,6 +1,7 @@
 FROM python:3.12-alpine
 
 # Copy the connector
+COPY requirements.txt /opt/connector-stream-exporter/requirements.txt
 COPY src /opt/connector-stream-exporter
 WORKDIR /opt/connector-stream-exporter
 

@@ -8,7 +8,7 @@ FROM python:3.12-alpine
 # unnecessary. Matches the established
 # ``internal-enrichment/joe-sandbox/Dockerfile`` pattern referenced in
 # the ``apk`` rationale below.
-COPY src/requirements.txt /opt/opencti-connector-assemblyline/requirements.txt
+COPY requirements.txt /opt/opencti-connector-assemblyline/requirements.txt
 
 # Install Python modules.
 # ``assemblyline-client==4.9.9`` pulls ``pycryptodome``, ``python-baseconv``,

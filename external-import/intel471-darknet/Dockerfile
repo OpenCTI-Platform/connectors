@@ -1,6 +1,7 @@
 FROM python:3.12-alpine
 
 # Copy the connector source.
+COPY requirements.txt /opt/opencti-connector-intel471-darknet/requirements.txt
 COPY src /opt/opencti-connector-intel471-darknet
 
 # Install the Python modules required at runtime. The compiler toolchain

@@ -30,7 +30,7 @@ Replace every `Template`/`template` reference, generate a UUIDv4 for the connect
 fill in `__metadata__/connector_manifest.json`. Keep `"playbook_supported": true`: a connector built
 on the base class supports playbooks on every code path.
 
-`src/requirements.txt` holds `connectors-sdk` and `pycti`: keep `pycti` at the exact version
+`requirements.txt` holds `connectors-sdk` and `pycti`: keep `pycti` at the exact version
 `connectors-sdk` pins, otherwise dependency resolution fails.
 
 ## 2. Define the settings
