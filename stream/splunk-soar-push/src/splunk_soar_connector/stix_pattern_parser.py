@@ -61,11 +61,11 @@ def parse_single_pattern(pattern: str) -> Optional[Dict]:
     # or object_type:property.subproperty = 'value'
 
     # Match pattern like: file:hashes.MD5 = 'hash_value'
-    match = re.match(r"(\w+[-\w]*):([.\w'\"]+)\s*=\s*['\"]?([^'\"]+)['\"]?", pattern)
+    match = re.match(r"(\w+[-\w]*):([.\w'\"-]+)\s*=\s*['\"]?([^'\"]+)['\"]?", pattern)
 
     if not match:
         # Try to match patterns with special characters
-        match = re.match(r"(\w+[-\w]*):([.\w'\"]+)\s*=\s*(.+)", pattern)
+        match = re.match(r"(\w+[-\w]*):([.\w'\"-]+)\s*=\s*(.+)", pattern)
 
     if match:
         obj_type = match.group(1)
@@ -83,12 +83,16 @@ def parse_single_pattern(pattern: str) -> Optional[Dict]:
                     hash_type = "MD5"
                 elif "SHA-256" in property_path or "sha256" in property_path:
                     hash_type = "SHA-256"
+                elif "SHA-512" in property_path or "sha512" in property_path:
+                    hash_type = "SHA-512"
                 elif "SHA-1" in property_path or "sha1" in property_path:
                     hash_type = "SHA-1"
                 elif "SHA256" in property_path:
                     hash_type = "SHA-256"
                 elif "SHA1" in property_path:
                     hash_type = "SHA-1"
+                elif "SHA512" in property_path:
+                    hash_type = "SHA-512"
                 else:
                     # Try to extract hash type from property path
                     # Pattern might be: hashes.'SHA-256' or hashes["SHA-256"]
