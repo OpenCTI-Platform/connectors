@@ -35,6 +35,17 @@ def content_type_by_stix_version(version: str) -> str:
         return f"application/vnd.oasis.stix+json; version={version}"
 
 
+def content_type_by_taxii_version(taxii_version: str, stix_version: str) -> str:
+    """Return the Content-Type of a POST to the collection objects endpoint.
+
+    TAXII 2.1 posts an envelope, typed with the TAXII media type. TAXII 2.0
+    posts a STIX bundle, typed with the STIX media type.
+    """
+    if parse_version(taxii_version) >= (2, 1, 0):
+        return accept_header_by_taxii_version(taxii_version)
+    return content_type_by_stix_version(stix_version)
+
+
 def remap_identity_ids(stix_object: dict, identity_id_mapping: dict) -> dict:
     """
     Replaces the mapped identity IDs from the identity_id_mapping connector variable in place in the parsed object, returning
@@ -94,7 +105,9 @@ class TaxiiPostConnector:
             + "/objects/"
         )
         headers = {
-            "Content-Type": content_type_by_stix_version(self.config.stix_version),
+            "Content-Type": content_type_by_taxii_version(
+                self.config.version, self.config.stix_version
+            ),
             "Accept": accept_header_by_taxii_version(self.config.version),
         }
         try:

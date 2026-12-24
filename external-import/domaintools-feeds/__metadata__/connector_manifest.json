@@ -1,8 +1,8 @@
 {
   "title": "DomainTools Feeds",
   "slug": "domaintools-feeds",
-  "description": "Import DomainTools Feeds",
-  "short_description": "Import DomainTools Feeds",
+  "description": "Threat Feeds deliver real-time intelligence directly to your security tools, enabling you to block threats before they cause harm. Instead of waiting to react to an attack, you can integrate this data into systems like firewalls, proxies, and SIEMs to automatically defend against threats that leverage new or high-risk domains.",
+  "short_description": "Proactive cybersecurity through curated lists of malicious and suspicious infrastructure indicators.",
   "logo": "external-import/domaintools-feeds/__metadata__/logo.png",
   "use_cases": ["Infrastructure & Attack Surface Visibility", "Detection & Response Enablement"],
   "solution_categories": ["Threat Intelligence Feed"],
