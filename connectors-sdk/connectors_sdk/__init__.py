@@ -30,6 +30,9 @@ from connectors_sdk.connectors.internal_enrichment.enrichment_message import (
 from connectors_sdk.connectors.internal_enrichment.internal_enrichment_connector import (
     InternalEnrichmentConnector,
 )
+from connectors_sdk.connectors.internal_hunt.internal_hunt_connector import (
+    InternalHuntConnector,
+)
 from connectors_sdk.exceptions.connector_errors import (
     ConnectorError,
     Criticity,
@@ -69,6 +72,9 @@ from connectors_sdk.settings.base_settings import (
     BaseInternalEnrichmentConnectorSettings,
     BaseInternalExportFileConnectorConfig,
     BaseInternalExportFileConnectorSettings,
+    BaseInternalHuntConnectorConfig,
+    BaseInternalHuntConnectorSettings,
+    BaseInternalHuntPlatformConfig,
     BaseInternalImportFileConnectorConfig,
     BaseInternalImportFileConnectorSettings,
     BaseStreamConnectorConfig,
@@ -123,6 +129,7 @@ __all__ = [
     "BaseInternalEnrichmentConnectorSettings",
     "BaseInternalExportFileConnectorSettings",
     "BaseInternalImportFileConnectorSettings",
+    "BaseInternalHuntConnectorSettings",
     "BaseStreamConnectorSettings",
     # Base Configs
     "BaseConfigModel",
@@ -130,6 +137,8 @@ __all__ = [
     "BaseInternalEnrichmentConnectorConfig",
     "BaseInternalExportFileConnectorConfig",
     "BaseInternalImportFileConnectorConfig",
+    "BaseInternalHuntConnectorConfig",
+    "BaseInternalHuntPlatformConfig",
     "BaseStreamConnectorConfig",
     # Exceptions
     "ConfigError",
@@ -168,6 +177,7 @@ __all__ = [
     "InternalEnrichmentConnector",
     "BaseEnrichmentProcessor",
     "EnrichmentMessage",
+    "InternalHuntConnector",
     # Connector decorators
     "report_connector_errors",
 ]

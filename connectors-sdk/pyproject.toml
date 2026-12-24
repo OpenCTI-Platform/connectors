@@ -50,6 +50,7 @@ test = [
     "pytest>=9.0.3,<10",
     "pytest-cov>=7,<8",
     "pydocstyle>=6.3.0,<7",
+    "pysigma>=1.5.1,<2", # Optional at runtime: only for the hunt connectors that translate Sigma
     "mypy>=1.15.0,<2",
     "ruff>=0.14.0,<1",
 ]
