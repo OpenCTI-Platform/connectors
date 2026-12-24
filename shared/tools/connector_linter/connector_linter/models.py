@@ -16,6 +16,7 @@ class ConnectorType(StrEnum):
     INTERNAL_ENRICHMENT = "INTERNAL_ENRICHMENT"
     INTERNAL_EXPORT_FILE = "INTERNAL_EXPORT_FILE"
     INTERNAL_IMPORT_FILE = "INTERNAL_IMPORT_FILE"
+    INTERNAL_HUNT = "INTERNAL_HUNT"
     STREAM = "STREAM"
 
     @property
@@ -99,6 +100,7 @@ _DIR_TO_CONNECTOR_TYPE: dict[str, ConnectorType] = {
     "internal-enrichment": ConnectorType.INTERNAL_ENRICHMENT,
     "internal-export-file": ConnectorType.INTERNAL_EXPORT_FILE,
     "internal-import-file": ConnectorType.INTERNAL_IMPORT_FILE,
+    "internal-hunt": ConnectorType.INTERNAL_HUNT,
     "stream": ConnectorType.STREAM,
 }
 
