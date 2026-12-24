@@ -252,8 +252,9 @@ class _ConfigLoaderPlaybookAlert(ConfigBaseSettings):
     categories: Optional[ListFromString] = Field(
         default=["domain_abuse", "identity_novel_exposures", "code_repo_leakage"],
         description=(
-            "Comma-separated list of Playbook Alert categories to import. Leave blank to fetch all categories available to your licence."
-            "Supported values: 'domain_abuse', 'identity_novel_exposures', 'code_repo_leakage'."
+            "Comma-separated list of Playbook Alert categories to import. Leave blank to fetch all categories available to your licence, except 'third_party_risk'. "
+            "Supported values: 'domain_abuse', 'identity_novel_exposures', 'code_repo_leakage', 'cyber_vulnerability', "
+            "'third_party_risk' (requires the Third-Party Intelligence module)."
         ),
     )
     severity_threshold_domain_abuse: Literal["Informational", "Moderate", "High"] = (
@@ -279,6 +280,12 @@ class _ConfigLoaderPlaybookAlert(ConfigBaseSettings):
     ] = Field(
         default="Informational",
         description="Minimum severity threshold for cyber vulnerabilities playbook alerts.",
+    )
+    severity_threshold_third_party_risk: Literal[
+        "Informational", "Moderate", "High"
+    ] = Field(
+        default="Informational",
+        description="Minimum severity threshold for third-party risk playbook alerts.",
     )
     debug: bool = Field(
         default=False,
