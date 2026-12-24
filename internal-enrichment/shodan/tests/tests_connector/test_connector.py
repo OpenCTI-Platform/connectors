@@ -314,3 +314,27 @@ def test_process_message_does_not_resend_original_bundle_when_send_stix2_bundle_
         conn.process_message(_indicator_payload())
 
     assert conn.helper.send_stix2_bundle.call_count == 1
+
+
+@pytest.mark.parametrize("event_type", ["create", None])
+def test_indicator_with_unsupported_pattern_type_is_skipped(event_type):
+    """Only shodan patterns can be searched: other indicators (stix, yara...)
+    are skipped, and a playbook still gets its original bundle back."""
+    conn = _make_indicator_connector()
+    payload = _indicator_payload()
+    payload["stix_entity"]["pattern_type"] = "stix"
+    payload["stix_entity"]["pattern"] = "[ipv4-addr:value = '1.2.3.4']"
+    payload["event_type"] = event_type
+
+    result = conn.process_message(payload)
+
+    assert "stix" in result
+    conn.shodanAPI.count.assert_not_called()
+    conn.helper.connector_logger.error.assert_not_called()
+    if event_type:
+        conn.helper.send_stix2_bundle.assert_not_called()
+    else:
+        sent_objects = json.loads(conn.helper.send_stix2_bundle.call_args.args[0])[
+            "objects"
+        ]
+        assert sent_objects == payload["stix_objects"]
