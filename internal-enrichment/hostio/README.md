@@ -42,7 +42,7 @@ This internal enrichment connector enriches IP addresses and domain names using 
 
 ### Requirements
 
-- OpenCTI Platform >= 7.261223.0
+- OpenCTI Platform >= 7.261224.0
 - Host.io/IPinfo API token
 - Network access to Host.io and IPinfo APIs
 
