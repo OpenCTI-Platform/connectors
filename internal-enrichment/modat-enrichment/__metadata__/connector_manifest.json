@@ -1,8 +1,8 @@
 {
   "title": "Modat Enrichment",
   "slug": "modat-enrichment",
-  "description": "Internal enrichment connector querying the Modat Magnify host-details API for IPv4 observables.",
-  "short_description": "Enriches IPv4 observables with Modat host intelligence.",
+  "description": "Integrating Modat with OpenCTI brings this exposure intelligence directly into analyst workflows. Each IPv4 observable can be enriched manually, automatically or from a playbook with its autonomous system, network owner, geolocation, resolving domains, exposed services and TLS certificates, and optionally with host-attributed CVEs. Results are created as STIX 2.1 objects and relationships that deduplicate with data from other connectors, and Modat fingerprint tags become OpenCTI labels for easy filtering.",
+  "short_description": "Modat is a European internet intelligence company whose Magnify platform profiles internet hosts, devices and exposed services, telling security teams who owns an IP address, what runs on it and how it connects to other infrastructure.",
   "logo": "internal-enrichment/modat-enrichment/__metadata__/logo.png",
   "use_cases": [
     "Infrastructure & Attack Surface Visibility"

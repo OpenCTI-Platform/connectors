@@ -1,2 +1,4 @@
 pycti==7.261223.0
 stix2-slider==4.0.1
+pydantic >=2.8.2, <3
+connectors-sdk @ git+https://github.com/OpenCTI-Platform/connectors.git@master#subdirectory=connectors-sdk
