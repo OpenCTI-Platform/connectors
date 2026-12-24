@@ -8379,11 +8379,190 @@
       "support_version": ">=6.2.8",
       "subscription_link": null,
       "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/cisco-sma",
-      "manager_supported": false,
+      "manager_supported": true,
       "error_observability": false,
       "container_version": "rolling",
       "container_image": "opencti/connector-cisco-sma",
-      "container_type": "EXTERNAL_IMPORT"
+      "container_type": "EXTERNAL_IMPORT",
+      "config_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://www.filigran.io/connectors/cisco-sma_config.schema.json",
+        "type": "object",
+        "properties": {
+          "OPENCTI_URL": {
+            "description": "The base URL of the OpenCTI instance.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "OPENCTI_TOKEN": {
+            "description": "The API token to connect to OpenCTI.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "CONNECTOR_NAME": {
+            "default": "CISCO-SMA",
+            "description": "The name of the connector.",
+            "type": "string"
+          },
+          "CONNECTOR_SCOPE": {
+            "default": [
+              "Cisco sma"
+            ],
+            "description": "The scope of the connector.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "CONNECTOR_LOG_LEVEL": {
+            "default": "error",
+            "description": "The minimum level of logs to display.",
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "warning",
+              "error"
+            ],
+            "type": "string"
+          },
+          "CONNECTOR_TYPE": {
+            "const": "EXTERNAL_IMPORT",
+            "default": "EXTERNAL_IMPORT",
+            "type": "string"
+          },
+          "CONNECTOR_DURATION_PERIOD": {
+            "default": "P1D",
+            "description": "The period of time to await between two runs of the connector.",
+            "format": "duration",
+            "type": "string"
+          },
+          "CISCO_SMA_API_KEY": {
+            "description": "Your Cisco SMA API key.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "CISCO_SMA_URL": {
+            "default": "https://panacea.threatgrid.eu/api/v3/feeds/",
+            "description": "Base URL for the Cisco SMA feeds.",
+            "type": "string"
+          },
+          "CISCO_SMA_INTERVAL": {
+            "default": null,
+            "deprecated": true,
+            "description": "Use CONNECTOR_DURATION_PERIOD instead.",
+            "type": "integer"
+          },
+          "CISCO_SMA_IOC_SCORE": {
+            "default": 50,
+            "description": "The score to be set on Indicators and Observables (0 to 100).",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "CISCO_SMA_MARKING": {
+            "default": "TLP:AMBER+STRICT",
+            "description": "TLP marking of the created entities. Available values: `TLP:WHITE`, `TLP:CLEAR`, `TLP:GREEN`, `TLP:AMBER`, `TLP:AMBER+STRICT`, `TLP:RED`.",
+            "type": "string"
+          },
+          "CISCO_SMA_MARKING_DEFINITION": {
+            "default": null,
+            "deprecated": true,
+            "description": "Use CISCO_SMA_MARKING instead.",
+            "type": "string"
+          },
+          "CISCO_SMA_AUTORUN_REGISTRY": {
+            "default": false,
+            "description": "Registry entry data derived from querying registry changes known for persistence.",
+            "type": "boolean"
+          },
+          "CISCO_SMA_BANKING_DNS": {
+            "default": false,
+            "description": "Banking Trojan Network Communications.",
+            "type": "boolean"
+          },
+          "CISCO_SMA_DGA_DNS": {
+            "default": false,
+            "description": "DGA Domains with pseudo-randomly generated names.",
+            "type": "boolean"
+          },
+          "CISCO_SMA_DLL_HIJACKING_DNS": {
+            "default": false,
+            "description": "Domains communicated to by samples leveraging DLL Sideloading and/or hijacking techniques.",
+            "type": "boolean"
+          },
+          "CISCO_SMA_DOC_NET_COM_DNS": {
+            "default": false,
+            "description": "Document (PDF, Office) Network Communications.",
+            "type": "boolean"
+          },
+          "CISCO_SMA_DOWNLOADED_PE_DNS": {
+            "default": false,
+            "description": "Samples Downloading Executables Network Communications.",
+            "type": "boolean"
+          },
+          "CISCO_SMA_DYNAMIC_DNS": {
+            "default": false,
+            "description": "Samples Leveraging Dynamic DNS Providers.",
+            "type": "boolean"
+          },
+          "CISCO_SMA_IRC_DNS": {
+            "default": false,
+            "description": "Internet Relay Chat (IRC) Network Communications.",
+            "type": "boolean"
+          },
+          "CISCO_SMA_MODIFIED_HOSTS_DNS": {
+            "default": false,
+            "description": "Modified Windows Hosts File Network Communications.",
+            "type": "boolean"
+          },
+          "CISCO_SMA_PARKED_DNS": {
+            "default": false,
+            "description": "Parked Domains resolving to RFC1918, Localhost and Broadcast Addresses.",
+            "type": "boolean"
+          },
+          "CISCO_SMA_PUBLIC_IP_CHECK_DNS": {
+            "default": false,
+            "description": "Check For Public IP Address Network Communications.",
+            "type": "boolean"
+          },
+          "CISCO_SMA_RANSOMWARE_DNS": {
+            "default": true,
+            "description": "Samples Communicating with Ransomware Servers.",
+            "type": "boolean"
+          },
+          "CISCO_SMA_RAT_DNS": {
+            "default": true,
+            "description": "Remote Access Trojan (RAT) Network Communications.",
+            "type": "boolean"
+          },
+          "CISCO_SMA_SCHEDULED_TASKS": {
+            "default": false,
+            "description": "Scheduled task data observed during sample execution.",
+            "type": "boolean"
+          },
+          "CISCO_SMA_SINKHOLED_IP_DNS": {
+            "default": false,
+            "description": "DNS entries for samples communicating with a known dns sinkhole.",
+            "type": "boolean"
+          },
+          "CISCO_SMA_STOLEN_CERT_DNS": {
+            "default": false,
+            "description": "DNS Entries observed from samples signed with a stolen certificate.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "OPENCTI_URL",
+          "OPENCTI_TOKEN",
+          "CISCO_SMA_API_KEY"
+        ],
+        "additionalProperties": true
+      }
     },
     {
       "title": "ESET",
@@ -16963,11 +17142,110 @@
       "support_version": ">=6.2.0",
       "subscription_link": null,
       "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/fortinet-ti",
-      "manager_supported": false,
+      "manager_supported": true,
       "error_observability": false,
       "container_version": "rolling",
       "container_image": "opencti/connector-fortinet-ti",
-      "container_type": "EXTERNAL_IMPORT"
+      "container_type": "EXTERNAL_IMPORT",
+      "config_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://www.filigran.io/connectors/fortinet-ti_config.schema.json",
+        "type": "object",
+        "properties": {
+          "OPENCTI_URL": {
+            "description": "The base URL of the OpenCTI instance.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "OPENCTI_TOKEN": {
+            "description": "The API token to connect to OpenCTI.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "CONNECTOR_NAME": {
+            "default": "FORTINET-TI",
+            "description": "The name of the connector.",
+            "type": "string"
+          },
+          "CONNECTOR_SCOPE": {
+            "default": [
+              "Fortinet"
+            ],
+            "description": "The scope of the connector.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "CONNECTOR_LOG_LEVEL": {
+            "default": "error",
+            "description": "The minimum level of logs to display.",
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "warning",
+              "error"
+            ],
+            "type": "string"
+          },
+          "CONNECTOR_TYPE": {
+            "const": "EXTERNAL_IMPORT",
+            "default": "EXTERNAL_IMPORT",
+            "type": "string"
+          },
+          "CONNECTOR_DURATION_PERIOD": {
+            "default": "P1D",
+            "description": "The period of time to await between two runs of the connector.",
+            "format": "duration",
+            "type": "string"
+          },
+          "FORTINET_API_KEY": {
+            "description": "The Fortinet FortiGuard API key (premium subscription required).",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "FORTINET_URL": {
+            "default": "https://premiumapi.fortinet.com/v1/cti/feed/stix2?cc=all",
+            "description": "The Fortinet FortiGuard threat feed URL.",
+            "type": "string"
+          },
+          "FORTINET_IOC_SCORE": {
+            "default": 50,
+            "description": "The score (0 to 100) set on the imported Indicators and Observables (`x_opencti_score`).",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "FORTINET_MARKING": {
+            "default": "TLP:AMBER+STRICT",
+            "description": "The TLP marking applied to imported data: `TLP:CLEAR`, `TLP:WHITE`, `TLP:GREEN`, `TLP:AMBER`, `TLP:AMBER+STRICT` or `TLP:RED`.",
+            "type": "string"
+          },
+          "FORTINET_MARKING_DEFINITION": {
+            "default": null,
+            "deprecated": true,
+            "type": "string",
+            "description": "Use FORTINET_MARKING instead."
+          },
+          "FORTINET_INTERVAL": {
+            "default": null,
+            "deprecated": true,
+            "type": "integer",
+            "description": "Use CONNECTOR_DURATION_PERIOD instead."
+          }
+        },
+        "required": [
+          "OPENCTI_URL",
+          "OPENCTI_TOKEN",
+          "FORTINET_API_KEY"
+        ],
+        "additionalProperties": true
+      }
     },
     {
       "title": "SentinelOne Incidents",
@@ -43759,11 +44037,151 @@
       "support_version": ">=6.4.0",
       "subscription_link": null,
       "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/stream/tanium-intel",
-      "manager_supported": false,
+      "manager_supported": true,
       "error_observability": false,
       "container_version": "rolling",
       "container_image": "opencti/connector-tanium-intel",
-      "container_type": "STREAM"
+      "container_type": "STREAM",
+      "config_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://www.filigran.io/connectors/tanium-intel_config.schema.json",
+        "type": "object",
+        "properties": {
+          "OPENCTI_URL": {
+            "description": "The base URL of the OpenCTI instance.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "OPENCTI_TOKEN": {
+            "description": "The API token to connect to OpenCTI.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "CONNECTOR_NAME": {
+            "default": "Tanium Threat Response Intel",
+            "description": "The name of the connector.",
+            "type": "string"
+          },
+          "CONNECTOR_SCOPE": {
+            "default": [
+              "tanium"
+            ],
+            "description": "The scope of the connector.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "CONNECTOR_LOG_LEVEL": {
+            "default": "error",
+            "description": "The minimum level of logs to display.",
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "warning",
+              "error"
+            ],
+            "type": "string"
+          },
+          "CONNECTOR_TYPE": {
+            "const": "STREAM",
+            "default": "STREAM",
+            "type": "string"
+          },
+          "CONNECTOR_LIVE_STREAM_ID": {
+            "description": "The ID of the live stream to connect to.",
+            "type": "string"
+          },
+          "CONNECTOR_LIVE_STREAM_LISTEN_DELETE": {
+            "default": true,
+            "description": "Whether to listen for delete events on the live stream.",
+            "type": "boolean"
+          },
+          "CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES": {
+            "default": true,
+            "description": "Whether to ignore dependencies when processing events from the live stream.",
+            "type": "boolean"
+          },
+          "CONNECTOR_LIVE_STREAM_START_TIMESTAMP": {
+            "default": null,
+            "description": "Stream position to start from, as epoch milliseconds (13 digits). Only applied on the connector's first run (no existing state).",
+            "type": "integer"
+          },
+          "CONNECTOR_LIVE_STREAM_RECOVER": {
+            "default": true,
+            "description": "Whether to replay historical events from the database on first start (recover/backfill). Enabled by default: on its first run the connector replays all existing data (up to 'live_stream_recover_iso_date' if set) before switching to live events. Set to false to only process new events from now on. Only applied on the connector's first run (no existing state).",
+            "type": "boolean"
+          },
+          "CONNECTOR_LIVE_STREAM_RECOVER_ISO_DATE": {
+            "default": null,
+            "description": "ISO 8601 date up to which historical events are replayed when recover is enabled. Leave empty to replay all existing data. Ignored when recover is disabled. Only applied on the connector's first run (no existing state).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "TANIUM_INTEL_URL": {
+            "description": "Tanium instance API URL.",
+            "type": "string"
+          },
+          "TANIUM_INTEL_URL_CONSOLE": {
+            "default": null,
+            "description": "Tanium instance console URL.",
+            "type": "string"
+          },
+          "TANIUM_INTEL_SSL_VERIFY": {
+            "default": true,
+            "description": "Enable SSL certificate verification.",
+            "type": "boolean"
+          },
+          "TANIUM_INTEL_TOKEN": {
+            "description": "Tanium API token.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "TANIUM_INTEL_HASHES_IN_REPUTATION": {
+            "default": true,
+            "description": "Put hashes in the Reputation shared service.",
+            "type": "boolean"
+          },
+          "TANIUM_INTEL_NO_HASHES_IN_INTELS": {
+            "default": true,
+            "description": "Do not insert hashes in intel documents.",
+            "type": "boolean"
+          },
+          "TANIUM_INTEL_AUTO_ONDEMAND_SCAN": {
+            "default": true,
+            "description": "Trigger a quick scan for each inserted intel.",
+            "type": "boolean"
+          },
+          "TANIUM_INTEL_COMPUTER_GROUPS": {
+            "default": [
+              "1"
+            ],
+            "description": "Computer group IDs targeted by the auto quick scan (separated by ',').",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "TANIUM_INTEL_DEPLOY_INTEL": {
+            "default": true,
+            "description": "Deploy the intel in Tanium.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "OPENCTI_URL",
+          "OPENCTI_TOKEN",
+          "CONNECTOR_LIVE_STREAM_ID",
+          "TANIUM_INTEL_URL",
+          "TANIUM_INTEL_TOKEN"
+        ],
+        "additionalProperties": true
+      }
     },
     {
       "title": "Sekoia.io Intel Stream",
@@ -45747,11 +46165,153 @@
       "support_version": ">=6.4.1",
       "subscription_link": null,
       "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/stream/stream-exporter",
-      "manager_supported": false,
+      "manager_supported": true,
       "error_observability": false,
       "container_version": "rolling",
       "container_image": "opencti/connector-stream-exporter",
-      "container_type": "STREAM"
+      "container_type": "STREAM",
+      "config_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://www.filigran.io/connectors/stream-exporter_config.schema.json",
+        "type": "object",
+        "properties": {
+          "OPENCTI_URL": {
+            "description": "The base URL of the OpenCTI instance.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "OPENCTI_TOKEN": {
+            "description": "The API token to connect to OpenCTI.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "CONNECTOR_NAME": {
+            "default": "StreamExporterConnector",
+            "description": "The name of the connector.",
+            "type": "string"
+          },
+          "CONNECTOR_SCOPE": {
+            "default": [
+              "stream-exporter"
+            ],
+            "description": "The scope of the connector.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "CONNECTOR_LOG_LEVEL": {
+            "default": "error",
+            "description": "The minimum level of logs to display.",
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "warning",
+              "error"
+            ],
+            "type": "string"
+          },
+          "CONNECTOR_TYPE": {
+            "const": "STREAM",
+            "default": "STREAM",
+            "type": "string"
+          },
+          "CONNECTOR_LIVE_STREAM_ID": {
+            "description": "The ID of the live stream to connect to.",
+            "type": "string"
+          },
+          "CONNECTOR_LIVE_STREAM_LISTEN_DELETE": {
+            "default": true,
+            "description": "Whether to listen for delete events on the live stream.",
+            "type": "boolean"
+          },
+          "CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES": {
+            "default": false,
+            "description": "Whether to ignore dependencies when processing events from the live stream.",
+            "type": "boolean"
+          },
+          "CONNECTOR_LIVE_STREAM_START_TIMESTAMP": {
+            "default": null,
+            "description": "Stream position to start from, as epoch milliseconds (13 digits). Only applied on the connector's first run (no existing state).",
+            "type": "integer"
+          },
+          "CONNECTOR_LIVE_STREAM_RECOVER": {
+            "default": true,
+            "description": "Whether to replay historical events from the database on first start (recover/backfill). Enabled by default: on its first run the connector replays all existing data (up to 'live_stream_recover_iso_date' if set) before switching to live events. Set to false to only process new events from now on. Only applied on the connector's first run (no existing state).",
+            "type": "boolean"
+          },
+          "CONNECTOR_LIVE_STREAM_RECOVER_ISO_DATE": {
+            "default": null,
+            "description": "ISO 8601 date up to which historical events are replayed when recover is enabled. Leave empty to replay all existing data. Ignored when recover is disabled. Only applied on the connector's first run (no existing state).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "QUEUE_SIZE": {
+            "default": 1000,
+            "description": "Maximum number of stream events waiting in the queue.",
+            "type": "integer"
+          },
+          "MINIO_ENDPOINT": {
+            "description": "MinIO server endpoint (host name).",
+            "type": "string"
+          },
+          "MINIO_PORT": {
+            "description": "MinIO server port.",
+            "type": "integer"
+          },
+          "MINIO_BUCKET": {
+            "description": "MinIO bucket name (created if it does not exist).",
+            "type": "string"
+          },
+          "MINIO_FOLDER": {
+            "description": "Folder within the bucket where events are stored.",
+            "type": "string"
+          },
+          "MINIO_ACCESS_KEY": {
+            "description": "MinIO access key.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "MINIO_SECRET_KEY": {
+            "description": "MinIO secret key.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "MINIO_SECURE": {
+            "default": false,
+            "description": "Whether to use SSL.",
+            "type": "boolean"
+          },
+          "MINIO_CERT_CHECK": {
+            "default": true,
+            "description": "Whether to verify the SSL certificate.",
+            "type": "boolean"
+          },
+          "WRITE_EVERY_SEC": {
+            "default": 900,
+            "description": "Number of seconds between two writes to MinIO.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "OPENCTI_URL",
+          "OPENCTI_TOKEN",
+          "CONNECTOR_LIVE_STREAM_ID",
+          "MINIO_ENDPOINT",
+          "MINIO_PORT",
+          "MINIO_BUCKET",
+          "MINIO_FOLDER",
+          "MINIO_ACCESS_KEY",
+          "MINIO_SECRET_KEY"
+        ],
+        "additionalProperties": true
+      }
     },
     {
       "title": "Pan Cortex XSOAR Intel",
@@ -47795,11 +48355,135 @@
       "support_version": ">=6.4.0",
       "subscription_link": "https://harfanglab.io",
       "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/stream/harfanglab-intel",
-      "manager_supported": false,
+      "manager_supported": true,
       "error_observability": false,
       "container_version": "rolling",
       "container_image": "opencti/connector-harfanglab-intel",
-      "container_type": "STREAM"
+      "container_type": "STREAM",
+      "config_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://www.filigran.io/connectors/harfanglab-intel_config.schema.json",
+        "type": "object",
+        "properties": {
+          "OPENCTI_URL": {
+            "description": "The base URL of the OpenCTI instance.",
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "type": "string"
+          },
+          "OPENCTI_TOKEN": {
+            "description": "The API token to connect to OpenCTI.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "CONNECTOR_NAME": {
+            "default": "HarfangLab Intel",
+            "description": "The name of the connector, as displayed in OpenCTI.",
+            "type": "string"
+          },
+          "CONNECTOR_SCOPE": {
+            "default": [
+              "harfanglab"
+            ],
+            "description": "The scope of the connector, as a comma-separated list of labels (for example `harfanglab`).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "CONNECTOR_LOG_LEVEL": {
+            "default": "error",
+            "description": "The minimum level of logs to display.",
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "warning",
+              "error"
+            ],
+            "type": "string"
+          },
+          "CONNECTOR_TYPE": {
+            "const": "STREAM",
+            "default": "STREAM",
+            "type": "string"
+          },
+          "CONNECTOR_LIVE_STREAM_ID": {
+            "description": "The ID of the live stream to connect to.",
+            "type": "string"
+          },
+          "CONNECTOR_LIVE_STREAM_LISTEN_DELETE": {
+            "default": true,
+            "description": "Whether to listen for delete events on the live stream.",
+            "type": "boolean"
+          },
+          "CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES": {
+            "default": true,
+            "description": "Whether to ignore dependencies when processing events from the live stream.",
+            "type": "boolean"
+          },
+          "CONNECTOR_LIVE_STREAM_START_TIMESTAMP": {
+            "default": null,
+            "description": "Stream position to start from, as epoch milliseconds (13 digits). Only applied on the connector's first run (no existing state).",
+            "type": "integer"
+          },
+          "CONNECTOR_LIVE_STREAM_RECOVER": {
+            "default": true,
+            "description": "Where the connector starts reading the live stream on its first run (no existing state). When `true`, it sends the current matching data from the OpenCTI database (up to `live_stream_recover_iso_date` if set) as an initial snapshot, then live events. When `false`, there is no database snapshot: without `live_stream_start_timestamp` it reads from the oldest event still kept in the platform stream (limited by the platform's `redis:trimming` setting, about one month by default), so older data that did not change since is never sent. Set `live_stream_start_timestamp` (epoch in milliseconds) to start from a point in time.",
+            "type": "boolean"
+          },
+          "CONNECTOR_LIVE_STREAM_RECOVER_ISO_DATE": {
+            "default": null,
+            "description": "ISO 8601 date up to which historical events are replayed when recover is enabled. Leave empty to replay all existing data. Ignored when recover is disabled. Only applied on the connector's first run (no existing state).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "HARFANGLAB_INTEL_URL": {
+            "description": "The base URL of the HarfangLab instance the rules are pushed to (for example `https://harfanglab.example.com`).",
+            "type": "string"
+          },
+          "HARFANGLAB_INTEL_SSL_VERIFY": {
+            "default": true,
+            "description": "Whether to verify the SSL certificate of the HarfangLab instance. Set to `false` only for instances with a self-signed certificate.",
+            "type": "boolean"
+          },
+          "HARFANGLAB_INTEL_TOKEN": {
+            "description": "The HarfangLab API token used to authenticate against the instance. It must be allowed to read and write threat intelligence sources and rules.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "HARFANGLAB_INTEL_SOURCE_LIST_NAME": {
+            "description": "The name of the HarfangLab source list the rules are stored in. The list is looked up by exact name and created when it does not exist (for example `from_OpenCTI`).",
+            "type": "string"
+          },
+          "HARFANGLAB_INTEL_REMOVE_INDICATOR": {
+            "default": false,
+            "description": "How to handle an indicator deleted in OpenCTI. When `true`, its rule is permanently deleted from HarfangLab. When `false`, the rule is only disabled and stays in HarfangLab.",
+            "type": "boolean"
+          },
+          "HARFANGLAB_INTEL_RULE_MATURITY": {
+            "description": "The status given to the rules created in HarfangLab. Accepted values are `stable` and `testing`.",
+            "enum": [
+              "stable",
+              "testing"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "OPENCTI_URL",
+          "OPENCTI_TOKEN",
+          "CONNECTOR_LIVE_STREAM_ID",
+          "HARFANGLAB_INTEL_URL",
+          "HARFANGLAB_INTEL_TOKEN",
+          "HARFANGLAB_INTEL_SOURCE_LIST_NAME",
+          "HARFANGLAB_INTEL_RULE_MATURITY"
+        ],
+        "additionalProperties": true
+      }
     },
     {
       "title": "ClickHouse",
