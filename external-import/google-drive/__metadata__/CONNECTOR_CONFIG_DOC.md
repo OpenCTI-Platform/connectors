@@ -17,6 +17,7 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | CONNECTOR_LOG_LEVEL | `string` |  | `debug` `info` `warn` `warning` `error` |  | `"error"` | The minimum level of logs to display. |
 | CONNECTOR_TYPE | `const` |  | `EXTERNAL_IMPORT` |  | `"EXTERNAL_IMPORT"` |  |
 | CONNECTOR_DURATION_PERIOD | `string` |  | Format: [`duration`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) |  | `"PT5M"` | Period of time to await between two runs of the connector, as an ISO-8601 duration of at least one second (for example 'PT5M' for 5 minutes). |
+| CONNECTOR_RUN_AND_TERMINATE | `boolean` |  | boolean |  | `false` | If `true`, the connector runs a single import pass and then exits. If `false`, it keeps running every `duration_period`. |
 | GOOGLE_DRIVE_PROJECT_ID | `string` |  | string |  | `null` | Project ID of the Google service account (optional). |
 | GOOGLE_DRIVE_PRIVATE_KEY_ID | `string` |  | Format: [`password`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) |  | `null` | Private key ID of the Google service account (optional). |
 | GOOGLE_DRIVE_CLIENT_ID | `string` |  | string |  | `null` | Client ID of the Google service account (optional). |

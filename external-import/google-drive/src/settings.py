@@ -40,6 +40,13 @@ class GoogleDriveConnectorConfig(BaseExternalImportConnectorConfig):
         default=timedelta(minutes=5),
         ge=timedelta(seconds=1),
     )
+    run_and_terminate: bool = Field(
+        description=(
+            "If `true`, the connector runs a single import pass and then exits. "
+            "If `false`, it keeps running every `duration_period`."
+        ),
+        default=False,
+    )
 
     @field_validator("log_level", mode="before")
     @classmethod

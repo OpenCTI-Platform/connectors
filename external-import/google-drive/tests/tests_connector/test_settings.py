@@ -75,6 +75,7 @@ def test_settings_should_apply_defaults():
     assert settings.connector.name == "Google Drive"
     assert settings.connector.scope == ["google-drive"]
     assert settings.connector.duration_period.total_seconds() == 300
+    assert settings.connector.run_and_terminate is False
     assert settings.google_drive.types == [
         "application/pdf",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -209,6 +210,18 @@ def test_settings_should_reject_duration_period_below_one_second(duration):
         _settings_from(
             {**MINIMAL_VALID_SETTINGS_DICT, "connector": {"duration_period": duration}}
         )
+
+
+def test_settings_should_reach_helper_config_with_run_and_terminate():
+    settings = _settings_from(
+        {
+            **MINIMAL_VALID_SETTINGS_DICT,
+            "connector": {"run_and_terminate": True},
+        }
+    )
+
+    assert settings.connector.run_and_terminate is True
+    assert settings.to_helper_config()["connector"]["run_and_terminate"] is True
 
 
 def test_settings_should_accept_one_second_duration_period():

@@ -10,6 +10,7 @@ services:
       # - CONNECTOR_SCOPE=google-drive
       # - CONNECTOR_LOG_LEVEL=error
       # - CONNECTOR_DURATION_PERIOD=PT5M # ISO-8601 duration between two runs
+      # - CONNECTOR_RUN_AND_TERMINATE=false
       # - GOOGLE_DRIVE_PROJECT_ID=ChangeMe
       # - GOOGLE_DRIVE_PRIVATE_KEY_ID=ChangeMe
       - GOOGLE_DRIVE_PRIVATE_KEY=ChangeMe

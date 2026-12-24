@@ -8,6 +8,7 @@ connector:
   # scope: 'google-drive'
   # log_level: 'error'
   # duration_period: 'PT5M' # ISO-8601 duration between two runs, at least 1 second
+  # run_and_terminate: false
 
 google_drive:
   # project_id: 'ChangeMe'
