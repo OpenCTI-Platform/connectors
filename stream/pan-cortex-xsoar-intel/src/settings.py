@@ -6,7 +6,7 @@ from connectors_sdk import (
     BaseStreamConnectorSettings,
     ListFromString,
 )
-from pydantic import Field, SecretStr
+from pydantic import ConfigDict, Field, SecretStr
 
 
 class XSoarStreamConnectorConfig(BaseStreamConnectorConfig):
@@ -84,6 +84,10 @@ class MetricsConfig(BaseConfigModel):
 
 class ConnectorSettings(BaseStreamConnectorSettings):
     """Settings of the PAN Cortex XSOAR Intel connector."""
+
+    # Set on the root model: pydantic reads it there, not on nested models.
+    # Keeps the API keys out of validation errors (the entry point prints them).
+    model_config = ConfigDict(hide_input_in_errors=True)
 
     connector: XSoarStreamConnectorConfig = Field(
         default_factory=XSoarStreamConnectorConfig

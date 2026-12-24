@@ -127,3 +127,18 @@ def test_settings_should_default_connector_id():
 def test_settings_should_raise_when_invalid_input(settings_dict):
     with pytest.raises(ConfigValidationError, match="Error validating configuration"):
         _build_settings(settings_dict)
+
+
+def test_settings_should_not_leak_secrets_in_validation_errors():
+    settings_dict = _without("xsoar.url")
+    settings_dict["xsoar"] = {
+        "key_id": "super-secret-key-id",
+        "key": "super-secret-key-value",
+    }
+
+    with pytest.raises(ConfigValidationError) as exc_info:
+        _build_settings(settings_dict)
+
+    for text in (str(exc_info.value), str(exc_info.value.__cause__)):
+        assert "super-secret-key-id" not in text
+        assert "super-secret-key-value" not in text
