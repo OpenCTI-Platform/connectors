@@ -14,9 +14,6 @@ The Fortinet connector imports threat intelligence indicators from the Fortinet 
   - [Installation](#installation)
     - [Requirements](#requirements)
   - [Configuration variables](#configuration-variables)
-    - [OpenCTI environment variables](#opencti-environment-variables)
-    - [Base connector environment variables](#base-connector-environment-variables)
-    - [Connector extra parameters environment variables](#connector-extra-parameters-environment-variables)
   - [Deployment](#deployment)
     - [Docker Deployment](#docker-deployment)
     - [Manual Deployment](#manual-deployment)
@@ -42,33 +39,7 @@ This connector retrieves the FortiGuard threat feed and imports new indicators i
 
 ## Configuration variables
 
-There are a number of configuration options, which are set either in `docker-compose.yml` (for Docker) or in `config.yml` (for manual deployment).
-
-### OpenCTI environment variables
-
-| Parameter     | config.yml | Docker environment variable | Mandatory | Description                                          |
-|---------------|------------|-----------------------------|-----------|------------------------------------------------------|
-| OpenCTI URL   | url        | `OPENCTI_URL`               | Yes       | The URL of the OpenCTI platform.                     |
-| OpenCTI Token | token      | `OPENCTI_TOKEN`             | Yes       | The default admin token set in the OpenCTI platform. |
-
-### Base connector environment variables
-
-| Parameter        | config.yml | Docker environment variable | Default      | Mandatory | Description                                                              |
-|------------------|------------|-----------------------------|--------------|-----------|--------------------------------------------------------------------------|
-| Connector ID     | id         | `CONNECTOR_ID`              |              | Yes       | A unique `UUIDv4` identifier for this connector instance.                |
-| Connector Name   | name       | `CONNECTOR_NAME`            | FORTINET-TI  | Yes       | Name of the connector.                                                   |
-| Connector Scope  | scope      | `CONNECTOR_SCOPE`           |              | Yes       | The scope or type of data the connector is importing.                    |
-| Log Level        | log_level  | `CONNECTOR_LOG_LEVEL`       | info         | No        | Determines the verbosity of logs: `debug`, `info`, `warn`, or `error`.   |
-
-### Connector extra parameters environment variables
-
-| Parameter          | config.yml                 | Docker environment variable | Default                                                      | Mandatory | Description                                                                 |
-|--------------------|----------------------------|------------------------------|--------------------------------------------------------------|-----------|-----------------------------------------------------------------------------|
-| API Key            | fortinet.api_key           | `FORTINET_API_KEY`           |                                                              | Yes       | Your Fortinet FortiGuard API key.                                           |
-| URL                | fortinet.url               | `FORTINET_URL`               | https://premiumapi.fortinet.com/v1/cti/feed/stix2?cc=all     | No        | Fortinet FortiGuard threat feed URL.                                        |
-| Interval           | fortinet.interval          | `FORTINET_INTERVAL`          | 24                                                           | No        | Polling interval in hours (recommended: 24).                                |
-| IOC Score          | fortinet.ioc_score         | `FORTINET_IOC_SCORE`         | 50                                                           | No        | Score to assign to indicators and observables (0-100).                      |
-| Marking Definition | fortinet.marking_definition| `FORTINET_MARKING`           | TLP:AMBER+STRICT                                             | No        | TLP marking for imported data (`TLP:CLEAR`, `TLP:GREEN`, `TLP:AMBER`, `TLP:AMBER+STRICT`, `TLP:RED`). |
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
 ## Deployment
 
@@ -94,7 +65,7 @@ Configure the connector in `docker-compose.yml`:
       - CONNECTOR_LOG_LEVEL=info
       - FORTINET_API_KEY=ChangeMe
       - FORTINET_URL=https://premiumapi.fortinet.com/v1/cti/feed/stix2?cc=all
-      - FORTINET_INTERVAL=24
+      - CONNECTOR_DURATION_PERIOD=PT24H
       - FORTINET_IOC_SCORE=50
       - FORTINET_MARKING=TLP:AMBER+STRICT
     restart: always
@@ -124,7 +95,7 @@ python3 fortinet.py
 
 ## Usage
 
-The connector runs automatically at the interval defined by `FORTINET_INTERVAL`. To force an immediate run:
+The connector runs automatically at the interval defined by `CONNECTOR_DURATION_PERIOD`. To force an immediate run:
 
 **Data Management → Ingestion → Connectors**
 
@@ -191,7 +162,7 @@ The connector uses a unique differential processing approach:
 - **First Run**: No entities are imported on the first run because there's no previous day's file to compare against
 - **Second Run Onwards**: New indicators are imported starting from the second run (next day)
 - **Container Restart**: If the connector restarts and loses the state file (unless on a persistent volume), one day's data may be skipped
-- **Interval Setting**: Setting `FORTINET_INTERVAL` to anything other than 24 hours is not recommended
+- **Interval Setting**: Setting `CONNECTOR_DURATION_PERIOD` to anything other than 24 hours (`PT24H`) is not recommended
 
 #### File Management
 

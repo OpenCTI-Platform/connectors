@@ -8,7 +8,7 @@ from logrhythm import LogrhythmConnector, LogrhythmList, Metrics
 from pycti import OpenCTIConnectorHelper
 from settings import ConnectorSettings
 
-ENTRY_POINT_PATH = Path(__file__).parent.parent / "src" / "logrhythm.py"
+ENTRY_POINT_PATH = Path(__file__).parent.parent / "src" / "main.py"
 
 
 @pytest.fixture
@@ -94,12 +94,13 @@ def test_connector_is_instantiated(mock_opencti_connector_helper, monkeypatch):
     # Do not listen to the stream nor start the consumer threads
     listen_stream = MagicMock()
     monkeypatch.setattr(OpenCTIConnectorHelper, "listen_stream", listen_stream)
-    monkeypatch.setattr("concurrent.futures.ThreadPoolExecutor", MagicMock())
+    # Patch the names bound in the logrhythm module: main.py imports it, it is not re-executed
+    monkeypatch.setattr("logrhythm.ThreadPoolExecutor", MagicMock())
     # Do not start the metrics server nor register metrics in the global registry
     start_http_server = MagicMock()
-    monkeypatch.setattr("prometheus_client.start_http_server", start_http_server)
-    monkeypatch.setattr("prometheus_client.Counter", MagicMock())
-    monkeypatch.setattr("prometheus_client.Gauge", MagicMock())
+    monkeypatch.setattr("logrhythm.start_http_server", start_http_server)
+    monkeypatch.setattr("logrhythm.Counter", MagicMock())
+    monkeypatch.setattr("logrhythm.Gauge", MagicMock())
 
     entry_point = runpy.run_path(str(ENTRY_POINT_PATH), run_name="__main__")
 
