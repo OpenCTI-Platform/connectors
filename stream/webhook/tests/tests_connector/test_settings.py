@@ -74,6 +74,15 @@ def test_settings_should_accept_valid_input(settings_dict):
     assert isinstance(settings.connector, BaseConfigModel) is True
     assert isinstance(settings.webhook, BaseConfigModel) is True
     assert isinstance(settings.metrics, BaseConfigModel) is True
+    expected = settings_dict
+    assert settings.connector.consumer_count == expected["connector"].get(
+        "consumer_count", 10
+    )
+    assert settings.metrics.port == expected.get("metrics", {}).get("port", 9113)
+    token = settings.webhook.token
+    assert (token.get_secret_value() if token else None) == expected["webhook"].get(
+        "token"
+    )
 
 
 def test_settings_should_apply_defaults():

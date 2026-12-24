@@ -1,13 +1,11 @@
 import runpy
 from pathlib import Path
-from queue import Queue
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
 from pycti import OpenCTIConnectorHelper
 from settings import ConnectorSettings
-from webhook import Metrics, WebhookConnector, WebhookReference
 
 WEBHOOK_SCRIPT = Path(__file__).parent.parent / "src" / "webhook.py"
 
@@ -76,31 +74,6 @@ def test_opencti_connector_helper_is_instantiated(mock_opencti_connector_helper)
     assert helper.connect_live_stream_id == "live"
     assert helper.connect_live_stream_listen_delete is True
     assert helper.connect_live_stream_no_dependencies is True
-
-
-def test_connector_is_instantiated(mock_opencti_connector_helper):
-    settings = StubConnectorSettings()
-    helper = OpenCTIConnectorHelper(config=settings.to_helper_config())
-    reference = WebhookReference(
-        url=settings.webhook.url,
-        header=settings.webhook.header,
-        auth_type=settings.webhook.auth_type,
-        token=None,
-        dest_type=settings.webhook.type,
-    )
-    metrics = MagicMock(spec=Metrics)
-
-    connector = WebhookConnector(
-        helper,
-        webhook_reference=reference,
-        queue=Queue(),
-        consumer_count=settings.connector.consumer_count,
-        metrics=metrics,
-    )
-
-    assert connector.helper == helper
-    assert connector.webhook_reference == reference
-    assert connector.consumer_count == 3
 
 
 def test_main_wires_settings_and_unwraps_the_token(
