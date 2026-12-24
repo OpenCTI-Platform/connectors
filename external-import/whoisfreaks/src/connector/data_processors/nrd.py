@@ -9,6 +9,7 @@ from typing import Any
 import stix2
 from connector.author import AUTHOR_ID as _AUTHOR_ID
 from connector.author import SHARED_AUTHOR as _SHARED_AUTHOR
+from connector.patterns import domain_pattern as _domain_pattern
 from connectors_sdk import BaseDataProcessor
 from connectors_sdk.models import TLPMarking
 from pycti import Indicator, Note, StixCoreRelationship
@@ -549,12 +550,7 @@ class NRDProcessor(BaseDataProcessor):
     ) -> list[Any]:
         domain = record.domain_name.lower().rstrip(".")
 
-        escaped_domain = domain.replace(
-            chr(39),
-            chr(92) + chr(39),
-        )
-
-        pattern = f"[domain-name:value = '{escaped_domain}']"
+        pattern = _domain_pattern(domain)
 
         labels = [
             "whoisfreaks",
