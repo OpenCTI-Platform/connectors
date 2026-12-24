@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://www.filigran.io/connectors/bitdefender-feeds_config.schema.json",
+  "type": "object",
+  "properties": {
+    "OPENCTI_URL": {
+      "description": "The base URL of the OpenCTI instance.",
+      "format": "uri",
+      "maxLength": 2083,
+      "minLength": 1,
+      "type": "string"
+    },
+    "OPENCTI_TOKEN": {
+      "description": "The API token to connect to OpenCTI.",
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
+    },
+    "CONNECTOR_NAME": {
+      "default": "Bitdefender",
+      "description": "The name of the connector.",
+      "type": "string"
+    },
+    "CONNECTOR_SCOPE": {
+      "default": [
+        "Bitdefender"
+      ],
+      "description": "The scope of the connector.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "CONNECTOR_LOG_LEVEL": {
+      "default": "error",
+      "description": "The minimum level of logs to display.",
+      "enum": [
+        "debug",
+        "info",
+        "warn",
+        "warning",
+        "error"
+      ],
+      "type": "string"
+    },
+    "CONNECTOR_TYPE": {
+      "const": "EXTERNAL_IMPORT",
+      "default": "EXTERNAL_IMPORT",
+      "type": "string"
+    },
+    "CONNECTOR_DURATION_PERIOD": {
+      "default": "PT1H",
+      "description": "The time to await between next run.",
+      "format": "duration",
+      "type": "string"
+    },
+    "BITDEFENDER_API_KEY": {
+      "description": "Bitdefender Threat Intelligence API key.",
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
+    },
+    "BITDEFENDER_HTTP_TIMEOUT_SECONDS": {
+      "default": 600,
+      "description": "HTTP timeout in seconds for requesting feeds.",
+      "type": "integer"
+    },
+    "BITDEFENDER_VERIFY_TLS": {
+      "default": true,
+      "description": "Whether to verify the TLS certificate when downloading the feeds.",
+      "type": "boolean"
+    },
+    "BITDEFENDER_FEEDS": {
+      "default": [],
+      "description": "Comma-separated list of feeds to download and import.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "BITDEFENDER_MIN_CONFIDENCE": {
+      "default": 75,
+      "description": "Minimum confidence value for the feed entry to be imported (1-99).",
+      "maximum": 99,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "BITDEFENDER_MIN_SEVERITY": {
+      "default": 1,
+      "description": "Minimum severity value for the feed entry to be imported (1-99).",
+      "maximum": 99,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "BITDEFENDER_MAX_LOOKBACK_INTERVAL": {
+      "default": 86400,
+      "description": "Maximum lookback interval in seconds for feed retrieval (60-86400).",
+      "maximum": 86400,
+      "minimum": 60,
+      "type": "integer"
+    },
+    "BITDEFENDER_EXCLUDE_RELATED_INDICATORS": {
+      "default": false,
+      "description": "Whether to exclude related indicators from import.",
+      "type": "boolean"
+    },
+    "BITDEFENDER_EXCLUDE_SIMILAR_FILES": {
+      "default": false,
+      "description": "Whether to exclude similar files indicators from import (only for file feed).",
+      "type": "boolean"
+    },
+    "BITDEFENDER_INCLUDE_SUSPICIOUS": {
+      "default": "false",
+      "description": "Whether to import suspicious entries from a file feed (true - yes, false - no, only - only suspicious).",
+      "enum": [
+        "true",
+        "false",
+        "only"
+      ],
+      "type": "string"
+    },
+    "BITDEFENDER_INCLUDE_REVOKED": {
+      "default": "false",
+      "description": "Whether to import revoked indicators (true - import, false - do not import, only - import only revoked).",
+      "enum": [
+        "true",
+        "false",
+        "only"
+      ],
+      "type": "string"
+    },
+    "BITDEFENDER_DETECTION": {
+      "default": false,
+      "description": "Value to pass for x_opencti_detection value.",
+      "type": "boolean"
+    },
+    "BITDEFENDER_CREATE_MALWARE_OBJECTS": {
+      "default": true,
+      "description": "Create Malware object for each malware indicator (True) or only for malware families (False).",
+      "type": "boolean"
+    },
+    "BITDEFENDER_TLP_LEVEL": {
+      "default": "amber+strict",
+      "description": "Default TLP level of the imported entities.",
+      "enum": [
+        "clear",
+        "white",
+        "green",
+        "amber",
+        "amber+strict",
+        "red"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "OPENCTI_URL",
+    "OPENCTI_TOKEN",
+    "BITDEFENDER_API_KEY"
+  ],
+  "additionalProperties": true
+}
