@@ -18,7 +18,7 @@ services:
       # - DIODE_IMPORT_GET_FROM_S3_FOLDER=connectors
       # - DIODE_IMPORT_GET_FROM_S3_RETENTION=7
       # - DIODE_IMPORT_S3_ENDPOINT=
-      # - DIODE_IMPORT_S3_PORT=
+      # - DIODE_IMPORT_S3_PORT=9000 # Example: if unset, the OpenCTI S3 port is used
       # - DIODE_IMPORT_S3_ACCESS_KEY=ChangeMe
       # - DIODE_IMPORT_S3_SECRET_KEY=ChangeMe
       # - DIODE_IMPORT_S3_USE_SSL=true
