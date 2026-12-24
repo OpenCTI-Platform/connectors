@@ -204,6 +204,9 @@ keeps what it had. A failed lookup is never written as clean.
   the API counts a retried lookup once.
 - `429 quota_exhausted` is not retried: its `Retry-After` runs to the next reset, often hours away.
   The message names the reset time.
+- Your plan also limits the addresses per hour, see the
+  [API documentation](https://whatoblock.com/documentation/ip-lookup-api). Past it lookups fail with
+  `429 rate_limited` and a long `Retry-After`. Enrich the rest later.
 - An answer the connector cannot read (no JSON, no verdict, a field of an unexpected type, a sample
   hash that is not a hex digest, a `valid_until` that is not after `last_seen`) fails the work
   before anything is written. The whole bundle is built before a label comes off or an indicator
@@ -215,9 +218,10 @@ keeps what it had. A failed lookup is never written as clean.
   network stored as `IPv4-Addr` or an IPv6 address with a zone id (`fe80::1%eth0`), are skipped
   without a lookup.
 - Refused key: after `401` the connector sends no request with that key for 5 minutes, and after
-  `429 quota_exhausted` none until the reset, at most 15 minutes. Lookups in that time fail with the
-  earlier error and `no request sent`. Repeated refused keys can block the client address for a
-  while, and automatic enrichment sends one lookup per new address. A changed key is used at once.
+  `429 quota_exhausted`, or a `429 rate_limited` that asks to wait more than 60 seconds, none for as
+  long as the API asks, at most 15 minutes. Lookups in that time fail with the earlier error and
+  `no request sent`. Repeated refused keys can block the client address for a while, and automatic
+  enrichment sends one lookup per new address. A changed key is used at once.
 
 In a playbook the connector always passes the bundle on, also when it skips an observable or the
 lookup fails. The observable in the bundle it returns carries only the `whatoblock:` labels of the new

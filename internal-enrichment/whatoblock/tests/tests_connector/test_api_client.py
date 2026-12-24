@@ -601,6 +601,25 @@ def test_quota_exhausted_with_a_near_reset_is_held_until_then():
     assert client.lookup("192.0.2.129").verdict == "not_seen"
 
 
+@pytest.mark.parametrize("wait,hold", [(120, 120), (3540, HOLD_QUOTA_MAX)])
+def test_hourly_limit_holds_the_key(wait, hold):
+    clock = Clock()
+    limited = {
+        "status": 429,
+        "headers": {"retry-after": str(wait)},
+        "body": {"code": "rate_limited", "message": "Too many requests."},
+    }
+    client, api = held_client(clock, limited, "not_seen-192.0.2.129.json")
+    with pytest.raises(WhatoblockError):
+        client.lookup("192.0.2.129")
+    clock.now += hold - 1
+    with pytest.raises(WhatoblockError, match="rate_limited.*no request sent"):
+        client.lookup("192.0.2.129")
+    assert len(api.paths) == 1
+    clock.now += 2
+    assert client.lookup("192.0.2.129").verdict == "not_seen"
+
+
 @pytest.mark.parametrize(
     "answers",
     [

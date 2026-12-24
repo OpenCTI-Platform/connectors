@@ -24,8 +24,9 @@ MAX_RETRY_WAIT = 60
 MAX_BODY_BYTES = 1024 * 1024
 # After a refused key no request is sent with it for a while (seconds): repeated
 # refused keys can block the client address for a while, and automatic
-# enrichment sends one lookup per new address. A `quota_exhausted` is held until
-# its reset, at most 15 minutes, so a raised allowance is seen soon.
+# enrichment sends one lookup per new address. A `quota_exhausted`, and a
+# `rate_limited` with a Retry-After over MAX_RETRY_WAIT (the hourly limit), are
+# held for that long, at most 15 minutes, so a raised limit is seen soon.
 HOLD_UNAUTHORIZED = 300
 HOLD_QUOTA_MAX = 900
 # For the whole process, by SHA-256 of the key: (monotonic time until which no
@@ -166,10 +167,13 @@ class WhatoblockClient(BaseClientApi):
             )
 
     def _hold(self, error: WhatoblockError, retry_after: int) -> None:
-        """Hold the key after a `401`, or a `429 quota_exhausted` until its reset."""
+        """Hold the key after a `401`, or a `429` that asks for a long wait."""
         if error.status == 401:
             hold = HOLD_UNAUTHORIZED
-        elif error.status == 429 and error.code == "quota_exhausted":
+        elif error.status == 429 and (
+            error.code == "quota_exhausted"
+            or (error.code == "rate_limited" and retry_after > MAX_RETRY_WAIT)
+        ):
             hold = min(retry_after, HOLD_QUOTA_MAX)
         else:
             return
