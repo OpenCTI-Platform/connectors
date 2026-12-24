@@ -77,7 +77,7 @@ class ConverterToStix:
             external_references=[
                 {
                     "source_name": "Tanium Threat Response",
-                    "url": self.config.tanium_url_console
+                    "url": self.config.tanium_incidents.url_console.rstrip("/")
                     + "/ui/threatresponse/alerts?guid="
                     + alert["guid"],
                     "external_id": alert["guid"],
