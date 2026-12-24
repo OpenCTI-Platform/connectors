@@ -333,6 +333,17 @@ class PolySwarmConnector:
                     return h.get("hash")
         return None
 
+    @staticmethod
+    def _without_file_contents(obj: dict[str, Any]) -> dict[str, Any]:
+        """Return a copy of obj without the file payload fields, keeping its id.
+
+        The file is already stored in OpenCTI, so re-sending it is wasteful.
+        """
+        clean = dict(obj)
+        clean.pop("payload_bin", None)
+        clean.pop("x_opencti_files", None)
+        return clean
+
     def _send_error_note(
         self,
         entity: dict[str, Any],
@@ -352,9 +363,14 @@ class PolySwarmConnector:
                 error_detail=error_detail,
                 recommendations=recommendations,
             )
-            # Build a minimal bundle with just the author identity + error note
+            # Minimal bundle: author, the enriched entity and the error note. The
+            # entity must be in the bundle: cleanup_inconsistent_bundle drops refs
+            # to objects missing from it, which left the note attached to nothing.
             author = self.stix_builder._create_author()
-            bundle = self.helper.stix2_create_bundle([author, error_note])
+            objects = [author, error_note]
+            if isinstance(entity, dict) and entity.get("id"):
+                objects.insert(1, self._without_file_contents(entity))
+            bundle = self.helper.stix2_create_bundle(objects)
             self.helper.send_stix2_bundle(
                 bundle, update=True, cleanup_inconsistent_bundle=True
             )
@@ -1138,10 +1154,7 @@ class PolySwarmConnector:
         final_objects: list[dict[str, Any]] = []
         if stix_objects:
             for obj in stix_objects:
-                clean_obj = dict(obj)
-                clean_obj.pop("payload_bin", None)
-                clean_obj.pop("x_opencti_files", None)
-                final_objects.append(clean_obj)
+                final_objects.append(self._without_file_contents(obj))
 
         # Update existing observable
         observable_updated = False
@@ -1169,10 +1182,7 @@ class PolySwarmConnector:
         # #40: Playbook compat — original observable MUST be in bundle
         obs_ids = {obj.get("id") for obj in final_objects}
         if entity.get("id") and entity["id"] not in obs_ids:
-            clean_entity = dict(entity)
-            clean_entity.pop("payload_bin", None)
-            clean_entity.pop("x_opencti_files", None)
-            final_objects.insert(0, clean_entity)
+            final_objects.insert(0, self._without_file_contents(entity))
 
         # Sort by STIX dependency order: identities first, relationships last.
         # This prevents OpenCTI from rejecting refs to objects it hasn't seen yet.
