@@ -1,4 +1,5 @@
 FROM python:3.12-alpine
+LABEL org.opencontainers.image.description="[DEPRECATED] FIRST EPSS Bulk connector, use internal-enrichment/first-epss"
 ENV CONNECTOR_TYPE=EXTERNAL_IMPORT
 
 # Copy the connector
