@@ -5,4 +5,4 @@ google-api-python-client==2.202.0
 google-auth-httplib2==0.4.4
 googleapis-common-protos==1.76.0
 pydantic >=2.8.2, <3
-connectors-sdk @ git+https://github.com/OpenCTI-Platform/connectors.git@master#subdirectory=connectors-sdk
+connectors-sdk @ git+https://github.com/OpenCTI-Platform/connectors.git@7.261224.0#subdirectory=connectors-sdk

@@ -8,4 +8,4 @@ dateparser==1.5.1
 chardet==5.2.0
 python-docx==1.2.0
 pyahocorasick==2.3.1
-connectors-sdk @ git+https://github.com/OpenCTI-Platform/connectors.git@master#subdirectory=connectors-sdk
+connectors-sdk @ git+https://github.com/OpenCTI-Platform/connectors.git@7.261224.0#subdirectory=connectors-sdk
