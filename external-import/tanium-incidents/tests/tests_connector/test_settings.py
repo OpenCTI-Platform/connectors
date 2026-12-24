@@ -27,7 +27,7 @@ def build_settings(settings_dict: dict[str, Any]) -> ConnectorSettings:
 
 
 @pytest.mark.parametrize(
-    "settings_dict",
+    "settings_dict, expected_duration, expected_ssl_verify, expected_import_alerts, expected_start_date",
     [
         pytest.param(
             {
@@ -48,13 +48,35 @@ def build_settings(settings_dict: dict[str, Any]) -> ConnectorSettings:
                     "import_start_date": "2024-01-01",
                 },
             },
+            timedelta(minutes=5),
+            False,
+            False,
+            datetime(2024, 1, 1, tzinfo=timezone.utc),
             id="full_valid_settings_dict",
         ),
-        pytest.param(MINIMAL_VALID_SETTINGS_DICT, id="minimal_valid_settings_dict"),
+        pytest.param(
+            MINIMAL_VALID_SETTINGS_DICT,
+            timedelta(hours=12),
+            True,
+            True,
+            None,
+            id="minimal_valid_settings_dict",
+        ),
     ],
 )
-def test_settings_should_accept_valid_input(settings_dict):
+def test_settings_should_accept_valid_input(
+    settings_dict,
+    expected_duration,
+    expected_ssl_verify,
+    expected_import_alerts,
+    expected_start_date,
+):
     settings = build_settings(settings_dict)
+
+    assert settings.connector.duration_period == expected_duration
+    assert settings.tanium_incidents.ssl_verify is expected_ssl_verify
+    assert settings.tanium_incidents.import_alerts is expected_import_alerts
+    assert settings.tanium_incidents.import_start_date == expected_start_date
 
     assert settings.tanium_incidents.url == settings_dict["tanium_incidents"]["url"]
     assert (
