@@ -31,7 +31,6 @@ Key features:
 - Real-time synchronization of STIX indicators to Google SecOps SIEM
 - Conversion to Unified Data Model (UDM) format
 - Support for multiple observable types (IP, Domain, URL, File)
-- Delete event handling for indicator lifecycle management
 - Includes dashboard template for visualization
 
 ## Installation
@@ -253,7 +252,7 @@ graph LR
 |------------|---------------------------------------------------------------|
 | create     | Creates UDM entity in Google SecOps SIEM                      |
 | update     | Updates UDM entity in Google SecOps SIEM                      |
-| delete     | Removes UDM entity from Google SecOps SIEM                    |
+| delete     | Ignored: the UDM entity stays in Google SecOps SIEM           |
 
 ### Entity Mapping
 
@@ -268,21 +267,42 @@ graph LR
 
 ### UDM Field Mapping
 
-| Google SecOps UDM Field             | OpenCTI Source                                   |
-|-------------------------------------|--------------------------------------------------|
-| metadata.vendor_name                | `FILIGRAN`                                       |
-| metadata.product_name               | `OPENCTI`                                        |
-| metadata.collected_timestamp        | UTC timestamp when indicator is submitted        |
-| metadata.product_entity_id          | Indicator `identifier` value                     |
-| metadata.description                | Indicator `description` value                    |
-| metadata.interval.start_time        | Indicator `valid_from` value                     |
-| metadata.interval.end_time          | Indicator `valid_until` value (omitted if unset) |
-| metadata.entity_type                | Mapped from observable type                      |
-| metadata.threat.confidence_details  | Indicator `confidence` value                     |
-| metadata.threat.confidence_score    | Indicator `confidence` value                     |
-| metadata.threat.risk_score          | Indicator `score` value                          |
-| metadata.threat.category_details    | Indicator associated labels                      |
-| metadata.threat.url_back_to_product | OpenCTI URL link to the indicator                |
+| Google SecOps UDM Field             | OpenCTI Source                                                  |
+|-------------------------------------|-----------------------------------------------------------------|
+| metadata.vendor_name                | `FILIGRAN`                                                      |
+| metadata.product_name               | `OPENCTI`                                                       |
+| metadata.collected_timestamp        | UTC timestamp when indicator is submitted                       |
+| metadata.product_entity_id          | Indicator `identifier` value                                    |
+| metadata.description                | Indicator `description` value                                   |
+| metadata.source_type                | `ENTITY_CONTEXT`                                                |
+| metadata.interval.start_time        | Indicator `valid_from` value                                    |
+| metadata.interval.end_time          | Indicator `valid_until` value (`9999-12-31T23:59:59Z` if unset) |
+| metadata.entity_type                | Mapped from observable type                                     |
+| metadata.threat.threat_name         | Indicator `name` value                                          |
+| metadata.threat.threat_feed_name    | `OpenCTI`                                                       |
+| metadata.threat.confidence          | Band of the indicator `confidence` (see below)                  |
+| metadata.threat.severity            | Band of the indicator `score` (see below)                       |
+| metadata.threat.confidence_details  | Indicator `confidence` value                                    |
+| metadata.threat.confidence_score    | Indicator `confidence` value                                    |
+| metadata.threat.risk_score          | Indicator `score` value                                         |
+| metadata.threat.category_details    | Indicator associated labels                                     |
+| metadata.threat.url_back_to_product | OpenCTI URL link to the indicator                               |
+
+| Score  | Severity        |
+|--------|-----------------|
+| 0-19   | `INFORMATIONAL` |
+| 20-39  | `LOW`           |
+| 40-59  | `MEDIUM`        |
+| 60-79  | `HIGH`          |
+| 80-100 | `CRITICAL`      |
+
+| Confidence | UDM confidence      |
+|------------|---------------------|
+| 1-29       | `LOW_CONFIDENCE`    |
+| 30-69      | `MEDIUM_CONFIDENCE` |
+| 70-100     | `HIGH_CONFIDENCE`   |
+
+A field is omitted when the indicator has no score or no confidence.
 
 ## Debugging
 
@@ -307,6 +327,8 @@ Log output includes:
 | Authentication errors      | Verify service account credentials                         |
 | Stream stopped on an API error | Authentication, configuration (HTTP 400, 401, 403, 404), rate limit after retries (429), server (5xx) and network errors stop the stream; after a restart it resumes no later than the failed message (the stream position is saved with the connector ping, so the messages of the last ~40 seconds may be sent again). Fix the cause shown in the logs, or in OpenCTI with a pycti version that reports stream errors |
 | Message skipped            | A message that cannot be parsed or converted, or whose entities SecOps rejects (HTTP 413, 422), is logged as a warning and skipped; the stream goes on |
+| Indicator ingested but no match | After 24 hours, check that the stored entity has `source_type`, `threat` and `interval.end_time` as in the UDM Field Mapping, then contact support |
+| Deleted indicator still matching | The connector does not remove entities: remove the entity in Google SecOps |
 
 ## Additional information
 
