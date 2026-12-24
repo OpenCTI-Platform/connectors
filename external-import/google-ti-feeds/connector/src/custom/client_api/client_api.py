@@ -207,7 +207,11 @@ class ClientAPI:
             yield campaign_data
 
     async def fetch_subentities(
-        self, entity_name: str, entity_id: str, subentity_types: list[str]
+        self,
+        entity_name: str,
+        entity_id: str,
+        subentity_types: list[str],
+        collection_type: str | None = None,
     ) -> dict[str, list[Any]]:
         """Fetch related subentities with full payloads from the API.
 
@@ -215,13 +219,15 @@ class ClientAPI:
             entity_name (str): The name of the entity.
             entity_id (str): The ID of the entity.
             subentity_types (list[str]): The type of subentities to fetch.
+            collection_type (str | None): The entity's collection type, used to
+                remember the relationships GTI refuses for it.
 
         Returns:
             dict[str, list[Any]]: The fetched related subentities.
 
         """
         return await self.shared_client.fetch_subentities(
-            entity_name, entity_id, subentity_types
+            entity_name, entity_id, subentity_types, collection_type
         )
 
     async def fetch_ioc_delta_package(
