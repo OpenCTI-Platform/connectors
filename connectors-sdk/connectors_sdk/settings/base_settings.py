@@ -8,6 +8,7 @@ These models can be extended to create specific configurations for different typ
 
 from abc import ABC
 from datetime import timedelta
+from pathlib import Path
 from types import UnionType
 from typing import Any, ClassVar, Literal, Self, Union, cast, get_args, get_origin
 
@@ -33,6 +34,7 @@ from pydantic import (
     FieldSerializationInfo,
     HttpUrl,
     ModelWrapValidatorHandler,
+    PositiveInt,
     SecretStr,
     SerializerFunctionWrapHandler,
     ValidationError,
@@ -568,6 +570,40 @@ class BaseInternalImportFileConnectorConfig(_BaseConnectorConfig):
     )
 
 
+class BaseInternalHuntConnectorConfig(_BaseConnectorConfig):
+    """Settings class for internal hunt connectors.
+
+    A hunt connector searches a security platform (SIEM, EDR) for the values that OpenCTI
+    hunts send it, and reports what it found. Its `scope` lists the kinds of value it can
+    search, e.g. 'ipv4,domain,sha256'.
+
+    Attributes:
+        type (str): The type of the connector, set to "INTERNAL_HUNT" for internal hunt connectors.
+    """
+
+    type: Literal["INTERNAL_HUNT"] = "INTERNAL_HUNT"
+
+
+class BaseInternalHuntPlatformConfig(BaseConfigModel):
+    """Settings every hunt connector asks about the platform it searches.
+
+    Attributes:
+        retention_days (int): How many days of events the platform keeps. Required: without it,
+            a value older than the retention would wrongly be reported as not seen.
+        sigma_mapping (Path): A pySigma pipeline applied after the one of the platform.
+    """
+
+    retention_days: PositiveInt = Field(
+        description="How many days of events the platform keeps: the shortest retention of the data searched. "
+        "A hunt over a longer period is reported as incomplete, never as not seen.",
+    )
+    sigma_mapping: Path | None = Field(
+        description="Path of a pySigma pipeline (YAML) that maps Sigma fields to yours. "
+        "It is applied after the default pipeline of the platform.",
+        default=None,
+    )
+
+
 # Per-type settings classes.
 # `BaseConnectorSettings.connector` is typed `_BaseConnectorConfig`, so a type variable
 # bound to `BaseConnectorSettings` cannot see type-specific fields such as
@@ -649,5 +685,20 @@ class BaseInternalImportFileConnectorSettings(BaseConnectorSettings):
 
     connector: BaseInternalImportFileConnectorConfig = Field(
         default_factory=BaseInternalImportFileConnectorConfig,  # type: ignore[arg-type]
+        description="Connector configurations.",
+    )
+
+
+class BaseInternalHuntConnectorSettings(BaseConnectorSettings):
+    """Settings class for internal hunt connectors.
+
+    Narrows `connector` to `BaseInternalHuntConnectorConfig`.
+
+    Attributes:
+        connector (BaseInternalHuntConnectorConfig): Connector configuration.
+    """
+
+    connector: BaseInternalHuntConnectorConfig = Field(
+        default_factory=BaseInternalHuntConnectorConfig,  # type: ignore[arg-type]
         description="Connector configurations.",
     )
