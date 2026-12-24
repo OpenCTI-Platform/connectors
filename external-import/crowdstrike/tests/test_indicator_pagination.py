@@ -95,7 +95,9 @@ def _crowdstrike_env(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv(key, value)
 
 
-def _build_importer(*, max_records_per_run=None, exclude_types=None):
+def _build_importer(
+    *, max_records_per_run=None, exclude_types=None, include_actors=None
+):
     """Build an ``IndicatorImporter`` whose API client is a ``MagicMock``.
 
     The :class:`IndicatorsAPI` / :class:`RelatedActorImporter` /
@@ -145,6 +147,7 @@ def _build_importer(*, max_records_per_run=None, exclude_types=None):
         scopes={"indicator"},
         attack_lookup=None,
         max_records_per_run=max_records_per_run,
+        include_actors=include_actors,
     )
 
     with patch(
@@ -380,6 +383,92 @@ def test_fql_filter_includes_exclude_types_clause():
         first_call_kwargs["fql_filter"]
         == "_marker:>='1700000000'+type:!['hash_md5', 'hash_sha1']"
     )
+
+
+@pytest.mark.parametrize("include_actors", [None, []])
+@pytest.mark.parametrize(
+    "exclude_types, expected",
+    [
+        ([], "_marker:>='1700000000'"),
+        (
+            ["hash_md5", "hash_sha1"],
+            "_marker:>='1700000000'+type:!['hash_md5', 'hash_sha1']",
+        ),
+    ],
+)
+def test_fql_filter_is_unchanged_without_include_actors(
+    include_actors, exclude_types, expected
+):
+    """An unset or empty ``include_actors`` must not add any clause."""
+    importer = _build_importer(
+        exclude_types=exclude_types, include_actors=include_actors
+    )
+
+    assert importer._build_fql_filter("1700000000") == expected
+
+
+@pytest.mark.parametrize(
+    "include_actors, expected_clause",
+    [
+        pytest.param(["FANCYBEAR"], "actors:['FANCYBEAR']", id="single_actor"),
+        pytest.param(
+            ["FANCYBEAR", "COZYBEAR"],
+            "actors:['FANCYBEAR','COZYBEAR']",
+            id="multiple_actors",
+        ),
+        pytest.param(
+            ["FANCY BEAR", "COZY-BEAR_2"],
+            "actors:['FANCY BEAR','COZY-BEAR_2']",
+            id="spaces_and_punctuation",
+        ),
+        pytest.param(["O'BEAR"], r"actors:['O\'BEAR']", id="single_quote_escaped"),
+        pytest.param(["BACK\\BEAR"], r"actors:['BACK\\BEAR']", id="backslash_escaped"),
+    ],
+)
+def test_fql_filter_appends_include_actors_clause(include_actors, expected_clause):
+    """``include_actors`` must be appended as a quoted FQL list via ``+``."""
+    importer = _build_importer(include_actors=include_actors)
+
+    assert (
+        importer._build_fql_filter("1700000000")
+        == f"_marker:>='1700000000'+{expected_clause}"
+    )
+
+
+def test_fql_filter_combines_marker_exclude_types_and_include_actors():
+    importer = _build_importer(
+        exclude_types=["hash_md5", "hash_sha1"],
+        include_actors=["FANCY BEAR", "COZY BEAR"],
+    )
+
+    assert (
+        importer._build_fql_filter("1700000005aaa0042")
+        == "_marker:>='1700000005aaa0042'+type:!['hash_md5', 'hash_sha1']"
+        "+actors:['FANCY BEAR','COZY BEAR']"
+    )
+
+
+def test_pagination_sends_include_actors_clause_on_every_page():
+    """The actor clause must follow the marker cursor across pages."""
+    importer = _build_importer(include_actors=["FANCY BEAR"])
+    indicators = [_fake_indicator(0)]
+    importer.indicators_api_cs.get_combined_indicator_entities.side_effect = [
+        _make_page(indicators, total=1),
+        _make_page([], total=0),
+    ]
+
+    importer._paginated_query_indicators(limit=1000, fetch_timestamp=1_700_000_000)
+
+    sent_filters = [
+        call.kwargs["fql_filter"]
+        for call in (
+            importer.indicators_api_cs.get_combined_indicator_entities.call_args_list
+        )
+    ]
+    assert sent_filters == [
+        "_marker:>='1700000000'+actors:['FANCY BEAR']",
+        "_marker:>='1700000000aaa0000'+actors:['FANCY BEAR']",
+    ]
 
 
 def test_pagination_prefers_fetch_marker_over_timestamp_when_provided():

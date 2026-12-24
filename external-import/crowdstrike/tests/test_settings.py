@@ -344,6 +344,38 @@ def test_indicator_exclude_types_defaults_to_all_hash_types():
     ]
 
 
+def test_indicator_include_actors_defaults_to_empty_list():
+    config = CrowdstrikeConfig(client_id="cid", client_secret="csecret")
+
+    assert config.indicator_include_actors == []
+
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        pytest.param("", [], id="empty_string"),
+        pytest.param(" , ", [], id="blank_entries_only"),
+        pytest.param("FANCY BEAR", ["FANCY BEAR"], id="single_actor"),
+        pytest.param(
+            " FANCY BEAR , , COZY BEAR ",
+            ["FANCY BEAR", "COZY BEAR"],
+            id="comma_separated_with_whitespace",
+        ),
+        pytest.param(
+            ["FANCY BEAR", " ", "", " COZY BEAR "],
+            ["FANCY BEAR", "COZY BEAR"],
+            id="list_with_blank_entries",
+        ),
+    ],
+)
+def test_indicator_include_actors_drops_blank_entries(raw, expected):
+    config = CrowdstrikeConfig(
+        client_id="cid", client_secret="csecret", indicator_include_actors=raw
+    )
+
+    assert config.indicator_include_actors == expected
+
+
 @pytest.mark.parametrize("tlp", ["clear", "CLEAR", "TLP:CLEAR"])
 def test_tlp_accepts_clear_in_any_case(tlp):
     config = CrowdstrikeConfig(client_id="cid", client_secret="csecret", tlp=tlp)
