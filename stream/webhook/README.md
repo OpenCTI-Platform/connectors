@@ -14,9 +14,6 @@ The Webhook connector streams OpenCTI events to external systems via HTTP POST r
   - [Installation](#installation)
     - [Requirements](#requirements)
   - [Configuration variables](#configuration-variables)
-    - [OpenCTI environment variables](#opencti-environment-variables)
-    - [Base connector environment variables](#base-connector-environment-variables)
-    - [Connector extra parameters environment variables](#connector-extra-parameters-environment-variables)
   - [Deployment](#deployment)
     - [Docker Deployment](#docker-deployment)
     - [Manual Deployment](#manual-deployment)
@@ -48,38 +45,9 @@ Key features:
 
 ## Configuration variables
 
-There are a number of configuration options, which are set either in `docker-compose.yml` (for Docker) or in `config.yml` (for manual deployment).
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-### OpenCTI environment variables
-
-| Parameter     | config.yml | Docker environment variable | Mandatory | Description                                          |
-|---------------|------------|-----------------------------|-----------|------------------------------------------------------|
-| OpenCTI URL   | url        | `OPENCTI_URL`               | Yes       | The URL of the OpenCTI platform.                     |
-| OpenCTI Token | token      | `OPENCTI_TOKEN`             | Yes       | The default admin token set in the OpenCTI platform. |
-
-### Base connector environment variables
-
-| Parameter                     | config.yml                 | Docker environment variable             | Default | Mandatory | Description                                                                   |
-|-------------------------------|----------------------------|-----------------------------------------|---------|-----------|-------------------------------------------------------------------------------|
-| Connector ID                  | id                         | `CONNECTOR_ID`                          |         | Yes       | A unique `UUIDv4` identifier for this connector instance.                     |
-| Connector Name                | name                       | `CONNECTOR_NAME`                        |         | Yes       | Name of the webhook instance, to identify multiple webhook connectors.        |
-| Connector Scope               | scope                      | `CONNECTOR_SCOPE`                       | webhook | Yes       | Must be `webhook`, not used in this connector.                                |
-| Log Level                     | log_level                  | `CONNECTOR_LOG_LEVEL`                   | info    | No        | Determines the verbosity of the logs: `debug`, `info`, `warn`, or `error`.    |
-| Consumer Count                | consumer_count             | `CONNECTOR_CONSUMER_COUNT`              | 10      | No        | Number of consumer/worker threads that will push data to webhook.             |
-| Live Stream Start Timestamp   | live_stream_start_timestamp | `CONNECTOR_LIVE_STREAM_START_TIMESTAMP` |         | No        | Start timestamp used on connector first start.                                |
-
-### Connector extra parameters environment variables
-
-| Parameter        | config.yml       | Docker environment variable | Default | Mandatory | Description                                                    |
-|------------------|------------------|------------------------------|---------|-----------|----------------------------------------------------------------|
-| Webhook Type     | webhook.type     | `WEBHOOK_TYPE`               |         | Yes       | The type of webhook integration (only `URL` supported now).    |
-| Webhook URL      | webhook.url      | `WEBHOOK_URL`                |         | Yes       | The destination URL for webhook POST requests.                 |
-| Webhook Token    | webhook.token    | `WEBHOOK_TOKEN`              |         | No        | The authentication token value.                                |
-| Webhook Header   | webhook.header   | `WEBHOOK_HEADER`             |         | No        | Header name for the token (when `AUTH_TYPE=TOKEN`).            |
-| Auth Type        | webhook.auth_type| `WEBHOOK_AUTH_TYPE`          | NONE    | No        | Authentication type: `NONE` or `TOKEN`.                        |
-| Metrics Enable   | metrics.enable   | `METRICS_ENABLE`             | false   | No        | Whether to enable Prometheus metrics.                          |
-| Metrics Address  | metrics.addr     | `METRICS_ADDR`               | 0.0.0.0 | No        | Bind IP address for the metrics endpoint.                      |
-| Metrics Port     | metrics.port     | `METRICS_PORT`               | 9113    | No        | Port for the metrics endpoint.                                 |
+> **Stream start point.** With `CONNECTOR_LIVE_STREAM_RECOVER=true` (default), the connector first receives the current matching data from the OpenCTI database (up to `CONNECTOR_LIVE_STREAM_RECOVER_ISO_DATE` if set) as an initial snapshot, then live events. With `false`, there is no database snapshot: without `CONNECTOR_LIVE_STREAM_START_TIMESTAMP` it reads from the oldest event still kept in the platform stream (limited by the platform's `redis:trimming` setting, about one month by default), so older data that did not change since is never sent. To start from a point in time, set `CONNECTOR_LIVE_STREAM_START_TIMESTAMP` to an epoch in milliseconds (13 digits). These settings only apply on the first run, when the connector has no state yet.
 
 ## Deployment
 
@@ -100,9 +68,6 @@ Configure the connector in `docker-compose.yml`:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
       - CONNECTOR_ID=ChangeMe
-      - CONNECTOR_NAME=Webhook
-      - CONNECTOR_SCOPE=webhook
-      - CONNECTOR_LOG_LEVEL=info
       - CONNECTOR_CONSUMER_COUNT=10
       - WEBHOOK_TYPE=URL
       - WEBHOOK_URL=https://your-endpoint.com/webhook
@@ -121,7 +86,7 @@ docker compose up -d
 
 ### Manual Deployment
 
-1. Create `config.yml` based on `config.yml.sample`.
+1. Create a `.env` file based on `.env.sample`.
 
 2. Install dependencies:
 

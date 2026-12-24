@@ -6,15 +6,14 @@ import json
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 from queue import Queue
 from typing import Literal, Optional
 
 import requests
-import yaml
 from prometheus_client import Counter, Gauge, start_http_server
-from pycti import OpenCTIConnectorHelper, get_config_variable
+from pycti import OpenCTIConnectorHelper
 from pydantic import BaseModel, HttpUrl
+from settings import ConnectorSettings
 
 
 class WebhookReference(BaseModel):
@@ -135,17 +134,6 @@ class WebhookConnector:
         self.start_consumers()
 
 
-def load_config_file() -> dict:
-    config_file = Path(__file__).parent / "config.yml"
-
-    if not config_file.is_file():
-        return {}
-
-    config_content = config_file.read_text()
-    config = yaml.safe_load(config_content)
-    return config
-
-
 def check_helper(helper: OpenCTIConnectorHelper) -> None:
     if (
         helper.connect_live_stream_id is None
@@ -158,54 +146,32 @@ def check_helper(helper: OpenCTIConnectorHelper) -> None:
 if __name__ == "__main__":
 
     # load and check config
-    config = load_config_file()
+    settings = ConnectorSettings()
 
     # create opencti helper
-    helper = OpenCTIConnectorHelper(config)
+    helper = OpenCTIConnectorHelper(config=settings.to_helper_config())
 
     helper.log_info("connector helper initialized")
 
     check_helper(helper)
 
     # read config
-    webhook_type = get_config_variable("WEBHOOK_TYPE", ["webhook", "type"], config)
-    webhook_url = get_config_variable("WEBHOOK_URL", ["webhook", "url"], config)
-    webhook_token = get_config_variable("WEBHOOK_TOKEN", ["webhook", "token"], config)
-    webhook_header = get_config_variable(
-        "WEBHOOK_HEADER", ["webhook", "header"], config
-    )
-    webhook_auth_type = get_config_variable(
-        "WEBHOOK_AUTH_TYPE", ["webhook", "auth_type"], config
-    )
-
-    # additional connector conf
-    consumer_count: int = get_config_variable(
-        "CONNECTOR_CONSUMER_COUNT",
-        ["connector", "consumer_count"],
-        config,
-        isNumber=True,
-        default=10,
-    )
+    webhook_token = settings.webhook.token
+    consumer_count: int = settings.connector.consumer_count
 
     # metrics conf
-    enable_prom_metrics: bool = get_config_variable(
-        "METRICS_ENABLE", ["metrics", "enable"], config, default=False
-    )
-    metrics_port: int = get_config_variable(
-        "METRICS_PORT", ["metrics", "port"], config, isNumber=True, default=9113
-    )
-    metrics_addr: str = get_config_variable(
-        "METRICS_ADDR", ["metrics", "addr"], config, default="0.0.0.0"
-    )
+    enable_prom_metrics: bool = settings.metrics.enable
+    metrics_port: int = settings.metrics.port
+    metrics_addr: str = settings.metrics.addr
 
     # create reference_set instance
 
     webhook_reference = WebhookReference(
-        url=webhook_url,
-        header=webhook_header,
-        auth_type=webhook_auth_type,
-        token=webhook_token,
-        dest_type=webhook_type,
+        url=settings.webhook.url,
+        header=settings.webhook.header,
+        auth_type=settings.webhook.auth_type,
+        token=webhook_token.get_secret_value() if webhook_token else None,
+        dest_type=settings.webhook.type,
     )
 
     # create queue
