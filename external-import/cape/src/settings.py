@@ -41,8 +41,13 @@ class CapeConnectorConfig(BaseExternalImportConnectorConfig):
         default=["cape"],
     )
     duration_period: timedelta = Field(
-        description="The period of time to await between two runs of the connector.",
+        description=(
+            "The period of time to await between two runs of the connector, as an "
+            "ISO-8601 duration (e.g. `PT30M`). It must be at least one second: "
+            "a zero period is rejected."
+        ),
         default=timedelta(minutes=30),
+        ge=timedelta(seconds=1),
     )
 
 

@@ -14,7 +14,7 @@ Below is an exhaustive enumeration of all configurable parameters available, eac
 | CONNECTOR_SCOPE | `array` |  | string |  | `["cape"]` | The scope of the connector. |
 | CONNECTOR_LOG_LEVEL | `string` |  | `debug` `info` `warn` `warning` `error` |  | `"error"` | The minimum level of logs to display. |
 | CONNECTOR_TYPE | `const` |  | `EXTERNAL_IMPORT` |  | `"EXTERNAL_IMPORT"` |  |
-| CONNECTOR_DURATION_PERIOD | `string` |  | Format: [`duration`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) |  | `"PT30M"` | The period of time to await between two runs of the connector. |
+| CONNECTOR_DURATION_PERIOD | `string` |  | Format: [`duration`](https://json-schema.org/understanding-json-schema/reference/string#built-in-formats) |  | `"PT30M"` | The period of time to await between two runs of the connector, as an ISO-8601 duration (e.g. `PT30M`). It must be at least one second: a zero period is rejected. |
 | CAPE_CREATE_INDICATORS | `boolean` |  | boolean |  | `false` | Create indicators from the observables. |
 | CAPE_ENABLE_NETWORK_TRAFFIC | `boolean` |  | boolean |  | `false` | Create network traffic observables (very verbose). |
 | CAPE_ENABLE_REGISTRY_KEYS | `boolean` |  | boolean |  | `false` | Create registry key observables (very verbose). |

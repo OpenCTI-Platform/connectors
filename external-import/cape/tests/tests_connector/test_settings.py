@@ -222,3 +222,36 @@ def test_settings_should_reject_non_http_urls(field, url):
     with pytest.raises(ConfigValidationError) as err:
         build_settings(settings_dict)
     assert "must be an http(s) URL with a host" in str(err.value.__cause__)
+
+
+@pytest.mark.parametrize("duration_period", ["PT0S", "PT0.5S"])
+def test_settings_should_reject_duration_period_under_one_second(duration_period):
+    settings_dict = {
+        **MINIMAL_VALID_SETTINGS_DICT,
+        "connector": {"id": "connector-id", "duration_period": duration_period},
+    }
+
+    with pytest.raises(ConfigValidationError):
+        build_settings(settings_dict)
+
+
+def test_settings_should_accept_one_second_duration_period():
+    settings_dict = {
+        **MINIMAL_VALID_SETTINGS_DICT,
+        "connector": {"id": "connector-id", "duration_period": "PT1S"},
+    }
+
+    assert build_settings(settings_dict).connector.duration_period == timedelta(
+        seconds=1
+    )
+
+
+def test_settings_should_reject_deprecated_interval_of_zero():
+    settings_dict = {
+        **MINIMAL_VALID_SETTINGS_DICT,
+        "cape": {**MINIMAL_VALID_SETTINGS_DICT["cape"], "interval": 0},
+    }
+
+    with pytest.warns(UserWarning, match="cape.interval"):
+        with pytest.raises(ConfigValidationError):
+            build_settings(settings_dict)
