@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
+import stix2
 from virustotal.builder import VirusTotalBuilder
 from virustotal.client import VirusTotalQuotaExceededError
 
@@ -92,6 +93,24 @@ class EntityProcessor(ABC):
         if self.helper.work_id:
             self.helper.api.work.to_received(self.helper.work_id, message)
         self.helper.log_debug(message)
+
+    def _observable_pattern(self, object_path: str) -> str:
+        """Build the STIX pattern matching the value of the enriched observable.
+
+        stix2 escapes the value, backslashes first and single quotes second.
+        A value placed as is between single quotes gives an invalid pattern
+        as soon as it contains a quote, which a URL can.
+
+        Parameters
+        ----------
+        object_path : str
+            STIX object path compared to the value, e.g. ``url:value``.
+        """
+        comparison = stix2.EqualityComparisonExpression(
+            stix2.ObjectPath.make_object_path(object_path),
+            stix2.StringConstant(self.opencti_entity["observable_value"]),
+        )
+        return f"[{comparison}]"
 
     def _gti_identifier(self) -> str:
         """Return the identifier to use for GTI relationship lookups.

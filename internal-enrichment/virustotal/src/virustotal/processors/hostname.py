@@ -30,7 +30,7 @@ class HostnameProcessor(EntityProcessor):
         if not self.is_indicator:
             builder.create_indicator_based_on(
                 self.connector.domain_indicator_config,
-                f"""[domain-name:value = '{self.opencti_entity["observable_value"]}']""",
+                self._observable_pattern("domain-name:value"),
             )
 
         builder.create_notes()
