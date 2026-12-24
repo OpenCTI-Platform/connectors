@@ -87,7 +87,10 @@ services:
 
 1. Clone the repository
 2. Copy `config.yml.sample` to `config.yml` and configure
-3. Install dependencies: `pip install -r requirements.txt`
+3. Install dependencies: `pip install -r requirements.txt`, then, in `src`,
+   `npm ci` (installs [autoconsent](https://github.com/duckduckgo/autoconsent),
+   which handles cookie and consent popups; without it the connector logs a
+   warning and leaves them in the pages)
 4. Install wkhtmltopdf for PDF generation
 5. Run the connector
 
@@ -127,7 +130,11 @@ flowchart LR
 ### Processing Details
 
 1. **URL Caching**: Uses LRU cache to prevent fetching the same URL repeatedly
-2. **Browser Rendering**: Uses headless browser to render JavaScript-heavy pages
+2. **Browser Rendering**: Uses headless browser to render JavaScript-heavy pages.
+   [DuckDuckGo autoconsent](https://github.com/duckduckgo/autoconsent) answers
+   the cookie and consent popups it recognizes: it refuses consent when the
+   popup offers it. Popups with no way to refuse (accept-only walls) stay
+   visible, and it never clicks anything else in the page
 3. **PDF Generation**: Converts web pages to PDF using wkhtmltopdf
 4. **Markdown Conversion**: Extracts text content and formats as Markdown
 5. **File Timestamping**: Optional timestamping to prevent file overwrites
