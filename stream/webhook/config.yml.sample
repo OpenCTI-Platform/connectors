@@ -1,0 +1,27 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  id: 'ChangeMe'
+  live_stream_id: 'ChangeMe' # ID of the live stream created in the OpenCTI UI
+  # live_stream_listen_delete: true
+  # live_stream_no_dependencies: true
+  # live_stream_recover: true
+  # live_stream_start_timestamp:
+  # name: 'OpenCTI Webhook Stream Connector'
+  # scope: 'webhook'
+  # log_level: 'error'
+  # consumer_count: 10
+
+webhook:
+  type: 'URL'
+  url: 'https://webhook.changeme.com'
+  # auth_type: 'NONE'
+  # header: 'Authorization'
+  # token: 'ChangeMe'
+
+# metrics:
+#   enable: false
+#   addr: '0.0.0.0'
+#   port: 9113
