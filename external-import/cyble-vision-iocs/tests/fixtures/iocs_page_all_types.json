@@ -1,0 +1,246 @@
+{
+  "data": {
+    "iocs": [
+      {
+        "first_seen": 1796000000,
+        "last_seen": 1796300000,
+        "risk_score": 85,
+        "sources": [
+          "Synthetic test feed"
+        ],
+        "behaviour_tags": [
+          "Malicious"
+        ],
+        "confidence_rating": "Medium",
+        "target_countries": [],
+        "target_regions": [],
+        "target_industries": [],
+        "related_malware": null,
+        "related_threat_actors": null,
+        "is_whitelisted": false,
+        "ioc": "198.51.100.7",
+        "ioc_type": "IPv4"
+      },
+      {
+        "first_seen": 1796000000,
+        "last_seen": 1796300000,
+        "risk_score": 85,
+        "sources": [
+          "Synthetic test feed"
+        ],
+        "behaviour_tags": [
+          "Malicious"
+        ],
+        "confidence_rating": "Medium",
+        "target_countries": [],
+        "target_regions": [],
+        "target_industries": [],
+        "related_malware": null,
+        "related_threat_actors": null,
+        "is_whitelisted": false,
+        "ioc": "2001:db8::7",
+        "ioc_type": "IPv6"
+      },
+      {
+        "first_seen": 1796000000,
+        "last_seen": 1796300000,
+        "risk_score": 85,
+        "sources": [
+          "Synthetic test feed"
+        ],
+        "behaviour_tags": [
+          "Malicious"
+        ],
+        "confidence_rating": "Medium",
+        "target_countries": [],
+        "target_regions": [],
+        "target_industries": [],
+        "related_malware": null,
+        "related_threat_actors": null,
+        "is_whitelisted": false,
+        "ioc": "http://malicious.example/payload.exe",
+        "ioc_type": "URL"
+      },
+      {
+        "first_seen": 1796000000,
+        "last_seen": 1796300000,
+        "risk_score": 85,
+        "sources": [
+          "Synthetic test feed"
+        ],
+        "behaviour_tags": [
+          "Malicious"
+        ],
+        "confidence_rating": "Medium",
+        "target_countries": [],
+        "target_regions": [],
+        "target_industries": [],
+        "related_malware": null,
+        "related_threat_actors": null,
+        "is_whitelisted": false,
+        "ioc": "0123456789abcdef0123456789abcdef",
+        "ioc_type": "FileHash-MD5"
+      },
+      {
+        "first_seen": 1796000000,
+        "last_seen": 1796300000,
+        "risk_score": 85,
+        "sources": [
+          "Synthetic test feed"
+        ],
+        "behaviour_tags": [
+          "Malicious"
+        ],
+        "confidence_rating": "Medium",
+        "target_countries": [],
+        "target_regions": [],
+        "target_industries": [],
+        "related_malware": null,
+        "related_threat_actors": null,
+        "is_whitelisted": false,
+        "ioc": "0123456789abcdef0123456789abcdef01234567",
+        "ioc_type": "FileHash-SHA1"
+      },
+      {
+        "first_seen": 1796000000,
+        "last_seen": 1796300000,
+        "risk_score": 85,
+        "sources": [
+          "Synthetic test feed"
+        ],
+        "behaviour_tags": [
+          "Malicious"
+        ],
+        "confidence_rating": "Medium",
+        "target_countries": [],
+        "target_regions": [],
+        "target_industries": [],
+        "related_malware": null,
+        "related_threat_actors": null,
+        "is_whitelisted": false,
+        "ioc": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "ioc_type": "FileHash-SHA256"
+      },
+      {
+        "first_seen": 1796000000,
+        "last_seen": 1796300000,
+        "risk_score": 85,
+        "sources": [
+          "Synthetic test feed"
+        ],
+        "behaviour_tags": [
+          "Malicious"
+        ],
+        "confidence_rating": "Medium",
+        "target_countries": [],
+        "target_regions": [],
+        "target_industries": [],
+        "related_malware": null,
+        "related_threat_actors": null,
+        "is_whitelisted": false,
+        "ioc": "phisher@malicious.example",
+        "ioc_type": "Email"
+      },
+      {
+        "first_seen": 1796000000,
+        "last_seen": 1796300000,
+        "risk_score": 85,
+        "sources": [
+          "Synthetic test feed"
+        ],
+        "behaviour_tags": [
+          "Malicious"
+        ],
+        "confidence_rating": "Medium",
+        "target_countries": [],
+        "target_regions": [],
+        "target_industries": [],
+        "related_malware": null,
+        "related_threat_actors": null,
+        "is_whitelisted": false,
+        "ioc": "bc1qexampleexampleexampleexample0000000",
+        "ioc_type": "Wallet-Address"
+      },
+      {
+        "first_seen": 1796000000,
+        "last_seen": 1796300000,
+        "risk_score": 85,
+        "sources": [
+          "Synthetic test feed"
+        ],
+        "behaviour_tags": [
+          "Malicious"
+        ],
+        "confidence_rating": "High",
+        "target_countries": [
+          "IN",
+          "US"
+        ],
+        "target_regions": [
+          "Europe & UK"
+        ],
+        "target_industries": [
+          "BFSI"
+        ],
+        "related_malware": [
+          {
+            "key": "examplestealer",
+            "name": " Example Stealer "
+          }
+        ],
+        "related_threat_actors": [
+          "Example Actor"
+        ],
+        "is_whitelisted": false,
+        "ioc": "actor-infra.example",
+        "ioc_type": "Domain"
+      },
+      {
+        "first_seen": 1796000000,
+        "last_seen": 1796300000,
+        "risk_score": 85,
+        "sources": [
+          "Synthetic test feed"
+        ],
+        "behaviour_tags": [
+          "Malicious"
+        ],
+        "confidence_rating": "Medium",
+        "target_countries": [],
+        "target_regions": [],
+        "target_industries": [],
+        "related_malware": null,
+        "related_threat_actors": null,
+        "is_whitelisted": true,
+        "ioc": "whitelisted.example",
+        "ioc_type": "Domain"
+      },
+      {
+        "first_seen": 1796000000,
+        "last_seen": 1796300000,
+        "risk_score": 85,
+        "sources": [
+          "Synthetic test feed"
+        ],
+        "behaviour_tags": [
+          "Malicious"
+        ],
+        "confidence_rating": "Medium",
+        "target_countries": [],
+        "target_regions": [],
+        "target_industries": [],
+        "related_malware": null,
+        "related_threat_actors": null,
+        "is_whitelisted": false,
+        "ioc": "203.0.113.9:443",
+        "ioc_type": "TCP_MISS"
+      }
+    ],
+    "pagination": {
+      "next": false,
+      "limit": 100,
+      "page": 1
+    }
+  },
+  "success": true
+}
