@@ -363,6 +363,27 @@ class TestCommercialImport:
         warnings = connector.helper.connector_logger.warning.call_args_list
         assert len(warnings) == 3
 
+    @pytest.mark.parametrize("ioc_type", ["ip:port", "domain", "url", "sha256_hash"])
+    @pytest.mark.parametrize("bad_value", [None, 123])
+    def test_an_ioc_that_is_not_a_string_is_skipped_without_failing_the_run(
+        self, connector, ioc_type, bad_value
+    ):
+        connector.spamhaus_client = FakeSpamhausClient(
+            pages=[
+                [
+                    api_ioc(id=1, ioc=bad_value, ioc_type=ioc_type),
+                    api_ioc(id=2, ioc="good.example.com"),
+                ]
+            ]
+        )
+
+        assert run(connector) is True
+
+        values = [o["value"] for o in sent_bundle_objects(connector) if "value" in o]
+        assert values == ["good.example.com"]
+        connector.helper.connector_logger.warning.assert_called_once()
+        connector.helper.set_state.assert_called_once()
+
     def test_ioc_type_filter_applies(self, connector):
         connector.ioc_to_import = ["url"]
         connector.spamhaus_client = FakeSpamhausClient(
