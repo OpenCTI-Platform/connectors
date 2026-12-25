@@ -53,6 +53,8 @@ class BaseConfigModel(BaseModel, ABC):
         extra="allow",
         frozen=True,
         validate_default=True,
+        # Pydantic errors include the raw input, i.e. secrets in plain text
+        hide_input_in_errors=True,
     )
 
     _model_deprecated_fields: ClassVar[dict[str, FieldInfo]] = {}
