@@ -1,5 +1,6 @@
 import logging
 import sys
+import traceback
 from pathlib import Path
 from typing import Annotated
 from unittest.mock import patch
@@ -23,7 +24,7 @@ from connectors_sdk.settings.base_settings import (
 )
 from connectors_sdk.settings.deprecations import Deprecate, DeprecatedField
 from connectors_sdk.settings.exceptions import ConfigValidationError
-from pydantic import Field, HttpUrl, SecretStr, ValidationError
+from pydantic import ConfigDict, Field, HttpUrl, SecretStr, ValidationError
 
 
 def test_base_config_model_should_retrieve_deprecated_fields():
@@ -512,6 +513,64 @@ def test_base_connector_settings_should_raise_when_missing_mandatory_env_vars():
     # Then: A ConfigValidationError is raised
     with pytest.raises(ConfigValidationError):
         BaseConnectorSettings()
+
+
+@pytest.mark.parametrize(
+    "missing_env_var, secret",
+    [
+        pytest.param("OPENCTI_URL", "opencti-secret", id="opencti_token"),
+        pytest.param("MY_API_URL", "my-api-secret", id="connector_token"),
+    ],
+)
+def test_base_connector_settings_should_not_expose_secrets_in_validation_errors(
+    mock_main_path, mock_environment, monkeypatch, missing_env_var, secret
+):
+    """
+    Test that a missing variable does not expose the secrets set next to it.
+    Pydantic reports the whole section as the input of a "missing" error, before any
+    `SecretStr` is built, so the secrets would end up in connectors' logs.
+    """
+
+    # Given: A section with its secret set, but another mandatory variable missing
+    class MyAPIConfig(BaseConfigModel):
+        url: HttpUrl
+        token: SecretStr
+
+    class MyConnectorSettings(BaseExternalImportConnectorSettings):
+        my_api: MyAPIConfig = Field(default_factory=MyAPIConfig)
+
+    monkeypatch.setenv("OPENCTI_TOKEN", "opencti-secret")
+    monkeypatch.setenv("MY_API_URL", "http://my-api.test")
+    monkeypatch.setenv("MY_API_TOKEN", "my-api-secret")
+    monkeypatch.delenv(missing_env_var)
+
+    # When: The settings are loaded
+    with pytest.raises(ConfigValidationError) as exc_info:
+        MyConnectorSettings()
+
+    # Then: The traceback still names the invalid variable, without any secret
+    logged_traceback = "".join(traceback.format_exception(exc_info.value))
+    assert "Field required" in logged_traceback
+    assert secret not in logged_traceback
+
+
+def test_base_config_model_should_not_expose_secrets_in_validation_errors():
+    """Test that a `BaseConfigModel` built on its own does not expose secrets in its errors."""
+
+    # Given: A config model overriding `model_config` (merged with the parent's one)
+    class MyAPIConfig(BaseConfigModel):
+        model_config = ConfigDict(extra="ignore")
+
+        url: HttpUrl
+        token: SecretStr
+
+    # When: The model is built without a mandatory field
+    with pytest.raises(ValidationError) as exc_info:
+        MyAPIConfig(token="my-api-secret")
+
+    # Then: The error names the missing field, without the secret
+    assert "url" in str(exc_info.value)
+    assert "my-api-secret" not in str(exc_info.value)
 
 
 def test_base_connector_settings_should_provide_helper_config(
