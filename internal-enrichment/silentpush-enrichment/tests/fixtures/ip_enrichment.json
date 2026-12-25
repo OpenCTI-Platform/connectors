@@ -1,0 +1,40 @@
+{
+  "ip2asn": [
+    {
+      "asn": 64500,
+      "asname": "EXAMPLE-AS",
+      "asn_reputation_score": 10,
+      "benign_info": {
+        "actor": "Example",
+        "known_benign": true,
+        "tags": [
+          "Example DNS"
+        ]
+      },
+      "ip": "192.0.2.10",
+      "ip_flags": {
+        "is_proxy": false,
+        "is_sinkhole": false,
+        "is_vpn": true,
+        "proxy_tags": [],
+        "vpn_tags": []
+      },
+      "ip_has_expired_certificate": false,
+      "ip_has_open_directory": false,
+      "ip_is_dsl_dynamic": false,
+      "ip_is_ipfs_node": false,
+      "ip_is_tor_exit_node": false,
+      "ip_location": {
+        "no_data": "no location data for this ip"
+      },
+      "ip_ptr": "host.example.com",
+      "sinkhole_info": {
+        "known_sinkhole_ip": false,
+        "tags": []
+      },
+      "sp_risk_score": 12,
+      "subnet": "192.0.2.0/24",
+      "subnet_reputation_score": 3
+    }
+  ]
+}
