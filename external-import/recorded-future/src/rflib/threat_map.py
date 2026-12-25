@@ -15,6 +15,7 @@ class ThreatMap(threading.Thread):
         self.links_sources = links_sources
 
     def run(self):
+        work_id = None
         try:
             # Get the current state
             now = datetime.now()
@@ -151,3 +152,13 @@ class ThreatMap(threading.Thread):
 
         except Exception as err:
             self.helper.connector_logger.error(str(err))
+            # The state is not saved on failure, so the checkpoint is kept
+            if work_id is not None:
+                try:
+                    self.helper.api.work.to_processed(work_id, str(err), in_error=True)
+                except Exception as close_err:
+                    # Keep the original error as the reported one
+                    self.helper.connector_logger.warning(
+                        "[THREAT MAPS] Work could not be closed in error",
+                        meta={"work_id": work_id, "error": str(close_err)},
+                    )

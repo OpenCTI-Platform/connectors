@@ -18,7 +18,9 @@ Find all the configuration variables available here: [Connector Configurations](
 _The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
 For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://filigran.io/docs/deploy/integrations/how-they-run/)._
 
-The API key is issued from the isMalicious dashboard (Account → Team Management) and sent as the `X-API-KEY` header (see [API Authentication](#api-authentication)).
+Set `ISMALICIOUS_API_KEY` to the X-API-KEY value shown under API credentials on your isMalicious account page, the Base64 of `apiKey:apiSecret`. Or set it to the API key alone and `ISMALICIOUS_API_SECRET` to its secret: the connector then builds the Base64 itself. Either way the value is sent as the `X-API-KEY` header (see [API Authentication](#api-authentication)).
+
+An `ISMALICIOUS_API_KEY` that holds the API key without its secret (and no `ISMALICIOUS_API_SECRET`) stops the connector at startup with an explicit error, before any call: the API refuses it on every request.
 
 ## Deployment
 
@@ -51,9 +53,9 @@ When an observable is enriched, the connector adds:
 | Data                | Description                                                                                                          |
 | ------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | Score               | Risk score (0-100) returned by the API in `riskScore.score`                                                          |
-| Labels              | Threat categories: `malicious`, `phishing`, `malware`, `command-and-control`, `botnet`, `ransomware`, `spam`, `scam` |
+| Labels              | Verdict (`malicious` or `suspicious`) and threat categories: `phishing`, `malware`, `command-and-control`, `botnet`, `ransomware`, `spam`, `scam` |
 | External References | Links to isMalicious report and original detection sources                                                           |
-| Description         | Summary of findings: detection count, categories, infrastructure attributes and reputation breakdown                 |
+| Description         | Summary of findings: verdict, recommended action, detection count, categories, infrastructure attributes and reputation breakdown |
 | Location + Sighting | Geographic information when available                                                                                |
 
 Each source listing returned by the API carries a `threatClass`. Only `threat`
@@ -71,9 +73,25 @@ threshold cannot be evaluated. At the default threshold of zero, its context
 is still reported without writing a score. A valid numeric score of zero is
 preserved.
 
-`malicious=false` is reported as "not flagged as malicious", not "clean" or
-"safe". Missing verdicts are reported as unknown. An absence of detections
-is not proof of safety.
+The verdict comes from the action the API recommends for the observable,
+`evidence.recommendedAction` (see the
+[API reference](https://ismalicious.com/api-docs)):
+
+| Recommended action | Status in the description | Verdict label |
+| ------------------ | ------------------------- | ------------- |
+| `block`            | Malicious                 | `malicious`   |
+| `escalate`         | High risk                 | `malicious`   |
+| `review`           | Suspicious                | `suspicious`  |
+| `monitor`          | Low risk                  | none          |
+| `allow`            | Not flagged as malicious  | none          |
+
+The `malicious` flag alone is not the verdict: for an IP address it is only
+set when scanners flag it, so a high-risk IP can carry `malicious=false`.
+Without a recommended action, the connector reads `malicious=true` as
+malicious, then a `critical` or `high` risk level as high risk and `medium` as
+suspicious. Otherwise `malicious=false` is reported as "not flagged as
+malicious", not "clean" or "safe", and a missing verdict as unknown. An
+absence of detections is not proof of safety.
 
 ## Supported Observable Types
 
@@ -87,18 +105,18 @@ The enrichment API expects:
 
 - **Base URL:** `https://api.ismalicious.com`
 - **Endpoint:** `GET /check?query=<value>&enrichment=standard`
-- **Authentication:** `X-API-KEY: <your-api-key>` header
+- **Authentication:** `X-API-KEY: <base64(apiKey:apiSecret)>` header
 - **User-Agent:** `ismalicious-opencti/<version> (+https://ismalicious.com)`
 
 API keys are issued from the isMalicious dashboard; a free plan with a monthly
-lookup quota is available. A rejected key (HTTP 401) or an exhausted quota
-(HTTP 429) is reported in the connector logs and the observable is left
-unchanged.
+lookup quota is available. A rejected key (HTTP 401, with the API's
+explanation) or an exhausted quota (HTTP 429) is reported in the connector
+logs and the observable is left unchanged.
 
 Example:
 
 ```bash
-curl -H "X-API-KEY: <your-api-key>" \
+curl -H "X-API-KEY: <base64(apiKey:apiSecret)>" \
   "https://api.ismalicious.com/check?query=8.8.8.8&enrichment=standard"
 ```
 

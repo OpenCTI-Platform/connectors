@@ -74,49 +74,16 @@ back:
 
 ## Configuration variables
 
-There are a number of configuration options, set through the
-`config.yml` file (manual deployment) or through environment
-variables in `docker-compose.yml` (Docker deployment).
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-### OpenCTI environment variables
+They can be set through the `config.yml` file (manual deployment), a `.env` file or
+environment variables in `docker-compose.yml` (Docker deployment). Environment
+variables take precedence.
 
-| Parameter     | config.yml | Docker environment variable | Mandatory | Description                                          |
-|---------------|------------|-----------------------------|-----------|------------------------------------------------------|
-| OpenCTI URL   | `url`      | `OPENCTI_URL`               | Yes       | The URL of the OpenCTI platform.                     |
-| OpenCTI Token | `token`    | `OPENCTI_TOKEN`             | Yes       | The default admin token set in the OpenCTI platform. |
-
-### Base connector environment variables
-
-| Parameter           | config.yml         | Docker environment variable    | Default                   | Mandatory | Description                                                                |
-|---------------------|--------------------|--------------------------------|---------------------------|-----------|----------------------------------------------------------------------------|
-| Connector ID        | `id`               | `CONNECTOR_ID`                 |                           | Yes       | A unique `UUIDv4` identifier for this connector instance.                  |
-| Connector Type      | `type`             | `CONNECTOR_TYPE`               | `INTERNAL_ENRICHMENT`     | No        | Must be `INTERNAL_ENRICHMENT`.                                             |
-| Connector Name      | `name`             | `CONNECTOR_NAME`               | `AssemblyLine`            | No        | Name of the connector as displayed in the OpenCTI UI.                      |
-| Connector Scope     | `scope`            | `CONNECTOR_SCOPE`              | `Artifact,StixFile`       | No        | Comma-separated list of observable types this connector enriches.          |
-| Connector Auto      | `auto`             | `CONNECTOR_AUTO`               | `true`                    | No        | Whether the connector auto-enriches newly created in-scope observables.    |
-| Confidence Level    | `confidence_level` | `CONNECTOR_CONFIDENCE_LEVEL`   | `80`                      | No        | Default confidence (0 – 100) used on created STIX objects.                 |
-| Log Level           | `log_level`        | `CONNECTOR_LOG_LEVEL`          | `info`                    | No        | One of `debug`, `info`, `warn`, `warning`, `error` — `warn` and `warning` are accepted aliases.    |
-
-### Connector extra parameters environment variables
-
-| Parameter                      | config.yml                  | Docker environment variable             | Default                  | Mandatory | Description                                                                                                                                                              |
-|--------------------------------|-----------------------------|-----------------------------------------|--------------------------|-----------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| AssemblyLine URL               | `url`                       | `ASSEMBLYLINE_URL`                      |                          | Yes       | Base URL of the AssemblyLine 4 deployment, e.g. `https://assemblyline.example.com`.                                                                                      |
-| AssemblyLine User              | `user`                      | `ASSEMBLYLINE_USER`                     |                          | Yes       | AssemblyLine API user name.                                                                                                                                              |
-| AssemblyLine API Key           | `apikey`                    | `ASSEMBLYLINE_APIKEY`                   |                          | Yes       | AssemblyLine API key associated with `user`.                                                                                                                             |
-| Verify SSL                     | `verify_ssl`                | `ASSEMBLYLINE_VERIFY_SSL`               | `true`                   | No        | Set to `false` to disable TLS verification (self-signed AssemblyLine deployments).                                                                                       |
-| Submission Profile             | `submission_profile`        | `ASSEMBLYLINE_SUBMISSION_PROFILE`       | `static_with_dynamic`    | No        | AssemblyLine submission profile. One of `static`, `dynamic`, `static_with_dynamic`.                                                                                      |
-| Submission Classification      | `classification`            | `ASSEMBLYLINE_CLASSIFICATION`           | `TLP:C`                  | No        | AssemblyLine classification marker attached to every submission.                                                                                                         |
-| Submission Timeout (s)         | `timeout`                   | `ASSEMBLYLINE_TIMEOUT`                  | `600`                    | No        | Maximum number of seconds to wait for a submission to complete before giving up.                                                                                         |
-| Force Resubmit                 | `force_resubmit`            | `ASSEMBLYLINE_FORCE_RESUBMIT`           | `false`                  | No        | When `true`, every enrichment re-submits the file even if AssemblyLine already has results for it.                                                                       |
-| Max File Size (MB)             | `max_file_size_mb`          | `ASSEMBLYLINE_MAX_FILE_SIZE_MB`         | `1`                      | No        | Files larger than this size are skipped (the AssemblyLine API would reject them anyway).                                                                                 |
-| Include Suspicious IOCs        | `include_suspicious`        | `ASSEMBLYLINE_INCLUDE_SUSPICIOUS`       | `false`                  | No        | When `true`, suspicious-rated IOCs are imported alongside malicious-rated ones.                                                                                          |
-| Create Attack Patterns         | `create_attack_patterns`    | `ASSEMBLYLINE_CREATE_ATTACK_PATTERNS`   | `true`                   | No        | When `true`, MITRE ATT&CK techniques observed by AssemblyLine become `Attack-Pattern` SDOs in OpenCTI.                                                                   |
-| Create Malware Analysis        | `create_malware_analysis`   | `ASSEMBLYLINE_CREATE_MALWARE_ANALYSIS`  | `true`                   | No        | When `true`, the connector emits a `Malware-Analysis` SDO that surfaces in the *Malware Analysis* section of the observable.                                             |
-| Create Observables             | `create_observables`        | `ASSEMBLYLINE_CREATE_OBSERVABLES`       | `true`                   | No        | When `true`, an `Observable` is created next to each generated `Indicator` and linked through a `based-on` relationship.                                                 |
-| Sequential Mode                | `sequential_mode`           | `ASSEMBLYLINE_SEQUENTIAL_MODE`          | `true`                   | No        | When `true`, the connector waits for AssemblyLine to be idle (no in-flight submission) before sending a new one — this prevents overloading the platform. The wait is capped by `ASSEMBLYLINE_TIMEOUT`.|
-| Sequential Poll Interval (s)   | `poll_interval`             | `ASSEMBLYLINE_POLL_INTERVAL`            | `30`                     | No        | Seconds between idle-checks when `sequential_mode` is enabled.                                                                                                            |
-| Max TLP                        | `max_tlp`                   | `ASSEMBLYLINE_MAX_TLP`                  | `TLP:AMBER`              | No        | Observables marked above this TLP are skipped — the connector will not submit their file content to the external AssemblyLine deployment.                                |
+> **Note:** `ASSEMBLYLINE_MAX_TLP` is deprecated. Use the standard
+> `CONNECTOR_MAX_TLP` instead (default `TLP:AMBER`): observables marked above
+> this TLP are skipped, so their file content is never sent to the external
+> AssemblyLine deployment.
 
 ## Deployment
 
@@ -132,8 +99,8 @@ docker compose up -d
 ### Manual Deployment
 
 ```bash
-cp src/config.yml.sample src/config.yml
-# edit src/config.yml and fill in opencti.token, assemblyline.url,
+cp config.yml.sample config.yml
+# edit config.yml and fill in opencti.token, assemblyline.url,
 # assemblyline.user, assemblyline.apikey, ...
 pip3 install -r src/requirements.txt
 python3 src/main.py

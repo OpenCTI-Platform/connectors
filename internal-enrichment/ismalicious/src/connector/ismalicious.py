@@ -4,8 +4,10 @@ isMalicious OpenCTI Internal Enrichment Connector
 Enriches IP addresses and domains with threat intelligence from isMalicious.com
 """
 
+import base64
+import binascii
 from math import isfinite
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 import stix2
@@ -22,7 +24,7 @@ from .settings import ConnectorSettings
 
 # Identifies the connector to the isMalicious API, which attributes usage by
 # User-Agent prefix (the requests default would read as a generic script).
-CONNECTOR_VERSION = "1.0.1"
+CONNECTOR_VERSION = "1.0.2"
 USER_AGENT = f"ismalicious-opencti/{CONNECTOR_VERSION} (+https://ismalicious.com)"
 
 # Threat category mapping to OpenCTI labels
@@ -41,12 +43,94 @@ THREAT_CATEGORY_LABELS = {
     "suspicious": "suspicious",
 }
 
+# The API's decision for the observable, `evidence.recommendedAction`, mapped
+# to (status used in the description and the result, verdict label). The
+# `malicious` flag alone is not the verdict: for an IP it is only set when
+# scanners flag it, so a high-risk IP with many threat listings can carry
+# malicious=false.
+ACTION_STATUS = {
+    "block": ("malicious", "malicious"),
+    "escalate": ("high risk", "malicious"),
+    "review": ("suspicious", "suspicious"),
+    "monitor": ("low risk", None),
+    "allow": ("not flagged as malicious", None),
+}
+
+# Fallback on the API risk level when the answer has no recommended action
+RISK_LEVEL_STATUS = {
+    "critical": ("high risk", "malicious"),
+    "high": ("high risk", "malicious"),
+    "medium": ("suspicious", "suspicious"),
+}
+
 # Hints logged for the HTTP errors an operator can act on
 HTTP_ERROR_HINTS = {
-    401: "API key rejected, check ISMALICIOUS_API_KEY",
+    401: "API key rejected, check ISMALICIOUS_API_KEY and ISMALICIOUS_API_SECRET",
     403: "API key not allowed to call this endpoint",
     429: "rate limit or request quota reached, retry later",
 }
+
+
+KEY_WITHOUT_SECRET = (
+    "ISMALICIOUS_API_KEY looks like an API key without its secret: set it to the "
+    "X-API-KEY value from your isMalicious account page, or set ISMALICIOUS_API_SECRET"
+)
+
+
+def decoded_pair(value: str) -> Optional[tuple[str, str]]:
+    """Return the (key, secret) a standard Base64 value encodes, or None."""
+    try:
+        decoded = base64.b64decode(value, validate=True).decode("utf-8")
+    except (binascii.Error, UnicodeDecodeError, ValueError):
+        return None
+    key, sep, secret = decoded.partition(":")
+    if sep and key.strip() and secret.strip():
+        return key, secret
+    return None
+
+
+def build_credential(api_key: str, api_secret: Optional[str] = None) -> str:
+    """Return the X-API-KEY value, Base64 of apiKey:apiSecret, from the configuration.
+
+    `api_key` is either that value as shown on the isMalicious account page, or
+    the API key alone with its secret in `api_secret`. A `key:secret` pair typed
+    in clear in `api_key` is encoded too. Raises ValueError for an API key
+    without its secret: the API refuses it on every call.
+    """
+    api_key = (api_key or "").strip()
+    api_secret = (api_secret or "").strip()
+    if decoded_pair(api_key):
+        return api_key
+    if api_secret:
+        if not api_key:
+            raise ValueError(
+                "ISMALICIOUS_API_KEY is empty: set it to the API key that goes "
+                "with ISMALICIOUS_API_SECRET"
+            )
+        if ":" in api_key:
+            raise ValueError(
+                "ISMALICIOUS_API_KEY must be the API key alone when "
+                "ISMALICIOUS_API_SECRET is set"
+            )
+        pair = f"{api_key}:{api_secret}"
+    else:
+        key, sep, secret = api_key.partition(":")
+        if not (sep and key.strip() and secret.strip()):
+            raise ValueError(KEY_WITHOUT_SECRET)
+        pair = api_key
+    return base64.b64encode(pair.encode("utf-8")).decode("ascii")
+
+
+def refusal_message(response: Optional[requests.Response]) -> Optional[str]:
+    """Return the API's own explanation of a refusal (its JSON `message`), if any."""
+    if response is None:
+        return None
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    message = body.get("message") if isinstance(body, dict) else None
+    return message.strip() if isinstance(message, str) and message.strip() else None
 
 
 def is_threat_source(source: Any) -> bool:
@@ -67,6 +151,30 @@ def threat_sources(data: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [source for source in data.get("sources") or [] if is_threat_source(source)]
 
 
+def verdict_of(data: Dict[str, Any]) -> Tuple[str, Optional[str], Optional[str]]:
+    """Return (status, verdict label, recommended action) of a /check response.
+
+    Reads `evidence.recommendedAction` first, then `malicious`, then the risk
+    level. A high or critical risk is never reported as "not flagged".
+    """
+    evidence = data.get("evidence")
+    action = evidence.get("recommendedAction") if isinstance(evidence, dict) else None
+    if action in ACTION_STATUS:
+        status, label = ACTION_STATUS[action]
+        return status, label, action
+    malicious = data.get("malicious")
+    if malicious is True:
+        return "malicious", "malicious", None
+    risk = data.get("riskScore")
+    level = risk.get("level") if isinstance(risk, dict) else None
+    if level in RISK_LEVEL_STATUS:
+        status, label = RISK_LEVEL_STATUS[level]
+        return status, label, None
+    if malicious is False:
+        return "not flagged as malicious", None, None
+    return "unknown", None, None
+
+
 class IsMaliciousConnector:
     """OpenCTI connector for isMalicious threat intelligence."""
 
@@ -74,7 +182,13 @@ class IsMaliciousConnector:
         self.config = config
         self.helper = helper
         self.api_url = config.ismalicious.api_url.rstrip("/")
-        self.api_key = config.ismalicious.api_key.get_secret_value()
+        api_secret = config.ismalicious.api_secret
+        # The X-API-KEY value. An API key without its secret fails here, at
+        # startup, before any call.
+        self.api_key = build_credential(
+            config.ismalicious.api_key.get_secret_value(),
+            api_secret.get_secret_value() if api_secret else None,
+        )
 
         # Create labels for threat categories
         self._ensure_labels()
@@ -119,6 +233,9 @@ class IsMaliciousConnector:
         except requests.exceptions.HTTPError as e:
             status = e.response.status_code if e.response is not None else None
             hint = HTTP_ERROR_HINTS.get(status, str(e))
+            if status == 401:
+                # The API says what is wrong with the credential, never echoing it.
+                hint = refusal_message(e.response) or hint
             self.helper.log_error(f"API call failed for {observable_value}: {hint}")
             return None
         except requests.exceptions.RequestException as e:
@@ -146,9 +263,11 @@ class IsMaliciousConnector:
         """Extract labels from isMalicious response."""
         labels = []
 
-        # Add malicious label if applicable
-        if data.get("malicious", False):
-            labels.append("malicious")
+        # Verdict label ("malicious" or "suspicious") from the API's
+        # recommended action rather than the bare `malicious` flag
+        _status, verdict_label, _action = verdict_of(data)
+        if verdict_label:
+            labels.append(verdict_label)
 
         # Category labels come from the detection rows only: an ad-blocking
         # list or a cloud range carries a category but is not a detection
@@ -324,7 +443,6 @@ class IsMaliciousConnector:
             )
 
         # Add description with summary
-        malicious = api_data.get("malicious")
         detections = threat_sources(api_data)
         sources_count = len(detections)
         categories = []
@@ -333,20 +451,31 @@ class IsMaliciousConnector:
             if category and category not in categories:
                 categories.append(category)
 
+        status, _label, action = verdict_of(api_data)
         description_parts = []
-        if malicious is True:
-            status = "malicious"
+        if status == "malicious":
             description_parts.append(
                 f"**Malicious** - Detected by {sources_count} source(s)"
             )
-        elif malicious is False:
-            status = "not flagged as malicious"
+        elif status == "high risk":
+            description_parts.append(
+                f"**High risk** - Detected by {sources_count} source(s)"
+            )
+        elif status == "suspicious":
+            description_parts.append(
+                f"**Suspicious** - Detected by {sources_count} source(s)"
+            )
+        elif status == "low risk":
+            description_parts.append("Low risk; this is not proof of safety.")
+        elif status == "not flagged as malicious":
             description_parts.append(
                 "Not flagged as malicious by isMalicious; this is not proof of safety."
             )
         else:
-            status = "unknown"
             description_parts.append("No malicious verdict available from isMalicious.")
+        # Only an action the API returned, never one inferred from the fallback
+        if action:
+            description_parts.append(f"Recommended action: {action}")
         if score is None:
             description_parts.append(
                 "Risk score unavailable; existing OpenCTI score left unchanged."

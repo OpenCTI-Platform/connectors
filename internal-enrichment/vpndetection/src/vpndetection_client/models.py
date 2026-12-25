@@ -63,6 +63,9 @@ class IPAnswer(BaseModel):
     is_dcproxy: bool | None = Field(
         description="A datacenter proxy's exit (paid key).", default=None
     )
+    is_ispproxy: bool | None = Field(
+        description="An ISP proxy's exit (paid key).", default=None
+    )
     is_mobproxy: bool | None = Field(
         description="A mobile proxy's exit (paid key).", default=None
     )
@@ -81,6 +84,7 @@ class IPAnswer(BaseModel):
     tor: Detection | None = None
     resproxy: Detection | None = None
     dcproxy: Detection | None = None
+    ispproxy: Detection | None = None
     mobproxy: Detection | None = None
     pubproxy: Detection | None = None
     hosting: Detection | None = None
