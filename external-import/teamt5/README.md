@@ -157,7 +157,7 @@ This connector ingests two types of data from the TeamT5 API: **Reports** and **
 When the STIX bundle of a Report or an Indicator Bundle cannot be retrieved (API error, or a bundle with no objects), the connector skips it and goes on:
 
 - The bundle is saved in the connector state, under `failed_bundles`, with its number of failed attempts. `last_run` still advances, so the next run only collects new data and retries the saved bundles.
-- After `TEAMT5_BUNDLE_MAX_RETRIES` failed attempts, the connector gives up on the bundle: it is removed from the state, and an error naming it is logged and reported to OpenCTI.
+- After `TEAMT5_BUNDLE_MAX_RETRIES` failed attempts, the connector gives up on the bundle: it is not retried anymore, and an error naming it is logged and reported to OpenCTI. It is removed from the state as soon as `last_run` advances.
 - When the listing itself fails, `last_run` is not advanced and the next run retries the same period. The saved bundles are not retried during that run, so an API outage does not use up their attempts.
 
 Resetting the connector state also clears the saved bundles.

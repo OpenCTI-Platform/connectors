@@ -78,13 +78,16 @@ class TeamT5Connector:
 
         A bundle that was pushed leaves the list, a bundle that failed enters it or has
         its number of attempts increased. A bundle that failed
-        ``teamt5.bundle_max_retries`` times is given up: it leaves the list too, and an
-        error naming it is reported to OpenCTI.
+        ``teamt5.bundle_max_retries`` times is given up: an error naming it is reported
+        to OpenCTI, and its entry is marked ``given_up``. The entry is kept as long as
+        ``last_run`` is held: the next listing returns the bundle again, and without the
+        entry it would be retried as a new one.
 
         :param handler: The handler that has just pushed ``attempted_refs``.
         :param tracked: The failed bundles of the previous runs, by bundle key.
         :param attempted_refs: The bundle references given to ``handler.push_objects``.
-        :return: The entries to save: ``{"attempts": <int>, "ref": <bundle reference>}``.
+        :return: The entries to save: ``{"attempts": <int>, "ref": <bundle reference>}``,
+            with ``"given_up": True`` for a bundle that must not be retried.
         """
         attempted_keys = {bundle_ref_key(ref) for ref in attempted_refs}
         # A tracked bundle that was not attempted in this run stays as it is
@@ -94,9 +97,10 @@ class TeamT5Connector:
         for ref in handler.failed_refs:
             key = bundle_ref_key(ref)
             attempts = tracked.get(key, {}).get("attempts", 0) + 1
+            failed[key] = {"attempts": attempts, "ref": ref}
             if attempts < self.config.teamt5.bundle_max_retries:
-                failed[key] = {"attempts": attempts, "ref": ref}
                 continue
+            failed[key]["given_up"] = True
             # Creating the error reports it to OpenCTI (see ``connectors_sdk``). The
             # URL stays out of the message: it may be signed.
             ref_id = ref.get("id") or ref.get("alias")
@@ -184,29 +188,39 @@ class TeamT5Connector:
                     had_failed_listing = True
                     listing_failed = True
 
-                # The bundles that failed on the previous runs are retried, unless
-                # the listing returned them again. After a failed listing the API is
-                # likely down: they wait for the next run, so that an outage does
-                # not use up their attempts.
+                # The bundles that failed on the previous runs are retried, with
+                # the listed reference when the listing returned them again with a
+                # URL (the saved one may have expired). After a failed listing the
+                # API is likely down: they all wait for the next run, the ones of
+                # the retrieved pages included, so that an outage does not use up
+                # their attempts.
                 tracked = {
                     bundle_ref_key(entry["ref"]): entry
                     for entry in previous_failed_bundles.get(handler.name, [])
                 }
-                bundle_refs = list(retrieved_bundle_refs)
+                new_refs = []
+                relisted_refs = {}
+                for ref in retrieved_bundle_refs:
+                    key = bundle_ref_key(ref)
+                    if key not in tracked:
+                        new_refs.append(ref)
+                    elif ref.get("stix_url") is not None:
+                        relisted_refs[key] = ref
+                retry_refs = []
                 if not listing_failed:
-                    listed_keys = {bundle_ref_key(ref) for ref in retrieved_bundle_refs}
-                    bundle_refs += [
-                        entry["ref"]
+                    retry_refs = [
+                        relisted_refs.get(key, entry["ref"])
                         for key, entry in tracked.items()
-                        if key not in listed_keys
+                        if not entry.get("given_up")
                     ]
+                bundle_refs = new_refs + retry_refs
                 still_failed = list(tracked.values())
 
                 if bundle_refs:
 
                     self.helper.connector_logger.info(
-                        f"Retrieval complete. {len(retrieved_bundle_refs)} new {handler.name} references found, "
-                        f"{len(bundle_refs) - len(retrieved_bundle_refs)} failed ones to retry."
+                        f"Retrieval complete. {len(new_refs)} new {handler.name} references found, "
+                        f"{len(retry_refs)} failed ones to retry."
                     )
                     work_name = f"Creating {handler.name}s from TeamT5"
                     work_id = self.helper.api.work.initiate_work(
@@ -232,6 +246,15 @@ class TeamT5Connector:
 
                 if still_failed:
                     failed_bundles[handler.name] = still_failed
+
+            if not had_failed_listing:
+                # The next listings start after this run: they will not return the
+                # bundles that were given up, which can now be forgotten
+                failed_bundles = {
+                    name: pending
+                    for name, entries in failed_bundles.items()
+                    if (pending := [e for e in entries if not e.get("given_up")])
+                }
 
             current_state = self.helper.get_state() or {}
             current_state_datetime = now.isoformat(timespec="seconds")

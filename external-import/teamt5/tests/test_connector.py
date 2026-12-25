@@ -290,8 +290,8 @@ def _ref(alias):
     return {"alias": alias, "created_at": 0, "stix_url": f"https://t5.invalid/{alias}"}
 
 
-def _entry(alias, attempts):
-    return {"attempts": attempts, "ref": _ref(alias)}
+def _entry(alias, attempts, **fields):
+    return {"attempts": attempts, "ref": _ref(alias), **fields}
 
 
 class TestFailedBundles:
@@ -417,6 +417,99 @@ class TestFailedBundles:
         helper.set_state.assert_called_once_with(
             {"last_run": LAST_RUN, "failed_bundles": {"Report": [_entry("a", 1)]}}
         )
+
+    def test_saved_bundle_of_a_partial_listing_is_not_attempted(
+        self, run_through_pycti
+    ):
+        """The page listing the saved bundle again is retrieved, the next one fails."""
+        connector, helper, report_handler, _ = self._connector(
+            failing=["old"], saved=[_entry("old", 2)]
+        )
+
+        def references_then_failure(last_run_timestamp):
+            yield _ref("old")
+            yield _ref("new")
+            raise ProviderApiServerError("Report listing failed")
+
+        report_handler.retrieve_bundle_references.side_effect = references_then_failure
+
+        _run(connector, run_through_pycti)
+
+        report_handler.push_objects.assert_called_once_with("work--abc", [_ref("new")])
+        # The saved bundle keeps its number of attempts: nothing to save
+        helper.set_state.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "failing, saved_after", [([], None), (["old"], [_entry("old", 2)])]
+    )
+    def test_saved_bundle_listed_again_without_url_is_retried_with_the_saved_one(
+        self, failing, saved_after
+    ):
+        connector, helper, report_handler, _ = self._connector(
+            failing=failing, saved=[_entry("old", 1)]
+        )
+        report_handler.retrieve_bundle_references.return_value = [
+            {**_ref("old"), "stix_url": None}
+        ]
+
+        _call(connector)
+
+        report_handler.push_objects.assert_called_once_with("work--abc", [_ref("old")])
+        new_state = helper.set_state.call_args.args[0]
+        assert new_state.get("failed_bundles", {}).get("Report") == saved_after
+
+    def test_saved_bundle_listed_again_is_retried_with_the_listed_reference(self):
+        """The listed URL is the most recent one: the saved one may have expired."""
+        connector, _, report_handler, _ = self._connector(saved=[_entry("old", 1)])
+        listed_ref = {**_ref("old"), "stix_url": "https://t5.invalid/old?signature=2"}
+        report_handler.retrieve_bundle_references.return_value = [listed_ref]
+
+        _call(connector)
+
+        report_handler.push_objects.assert_called_once_with("work--abc", [listed_ref])
+
+    def test_given_up_bundle_is_not_attempted_again_while_the_cursor_is_held(
+        self, run_through_pycti
+    ):
+        """The other listing keeps failing, so the report is listed at every run."""
+        connector, helper, report_handler, indicator_handler = self._connector(
+            listed=["bad"], failing=["bad"]
+        )
+        state = {"last_run": LAST_RUN}
+        helper.get_state.side_effect = lambda: dict(state)
+        helper.set_state.side_effect = state.update
+
+        def failed_listing(last_run_timestamp):
+            raise ProviderApiServerError("Indicator Bundle listing failed")
+
+        indicator_handler.retrieve_bundle_references.side_effect = failed_listing
+
+        errors = [_run(connector, run_through_pycti) for _ in range(5)]
+
+        # 3 attempts, and the bundle is reported as given up only once
+        assert report_handler.push_objects.call_count == 3
+        assert [[error["code"] for error in run] for run in errors] == [
+            ["api.server"],
+            ["api.server"],
+            ["data.not_found", "api.server"],
+            ["api.server"],
+            ["api.server"],
+        ]
+        assert state == {
+            "last_run": LAST_RUN,
+            "failed_bundles": {"Report": [_entry("bad", 3, given_up=True)]},
+        }
+
+    def test_given_up_bundle_leaves_the_state_once_the_cursor_advances(self):
+        connector, helper, report_handler, _ = self._connector(
+            listed=["bad"], saved=[_entry("bad", 3, given_up=True)]
+        )
+
+        _call(connector)
+
+        # Still listed in this run, but not in the next ones: they start after it
+        report_handler.push_objects.assert_not_called()
+        helper.set_state.assert_called_once_with({"last_run": NEW_LAST_RUN})
 
 
 class TestCloseWorkInError:
