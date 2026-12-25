@@ -110,6 +110,17 @@ class TestEmptySecretsAreTreatedAsMissing:
         assert cfg.api_key.get_secret_value() == "real-key"
 
 
+class TestBundleMaxRetries:
+    def test_default(self):
+        assert TeamT5Config(api_key=SecretStr("key")).bundle_max_retries == 5
+
+    def test_one_is_the_minimum(self):
+        config = TeamT5Config(api_key=SecretStr("key"), bundle_max_retries=1)
+        assert config.bundle_max_retries == 1
+        with pytest.raises(ValidationError):
+            TeamT5Config(api_key=SecretStr("key"), bundle_max_retries=0)
+
+
 class TestConnectorSettingsValidInput:
     """Pins VC325: settings must accept valid input."""
 

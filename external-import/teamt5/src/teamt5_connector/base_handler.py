@@ -36,6 +36,21 @@ _STIX_SCO_TYPES = frozenset(
 )
 
 
+def bundle_ref_key(bundle_ref: dict) -> str:
+    """
+    Returns the identifier of a mapped bundle reference, unique within its Handler.
+
+    Report references carry an ``alias``, IOC bundle references an ``id``. The STIX url is
+    only the last resort: it may be signed, so it can change from one listing to the next.
+
+    :param bundle_ref: A dictionary of the mapped bundle reference.
+    :return: The identifier of the bundle reference.
+    """
+    return str(
+        bundle_ref.get("id") or bundle_ref.get("alias") or bundle_ref.get("stix_url")
+    )
+
+
 class BaseHandler(ABC):
 
     # The name of the handler, for use in logging.
@@ -59,13 +74,14 @@ class BaseHandler(ABC):
         self.config = config
         self.author = author
         self.tlp_ref = tlp_ref
-        # Per-run success flag consumed by ``TeamT5Connector.process_message``
-        # to decide whether the persisted ``last_run`` cursor can be safely
-        # advanced. ``partial_push`` flips to ``True`` when ``push_objects``
-        # failed to push every retrieved bundle (e.g. one of the per-bundle
-        # STIX downloads failed / contained no objects / had no ``stix_url``).
-        # It resets to ``False`` at the start of each push pass so a
-        # previous-cycle failure does not stick.
+        # Outcome of the last ``push_objects`` pass, consumed by
+        # ``TeamT5Connector.process_message``. ``failed_refs`` holds the
+        # references whose STIX bundle could not be downloaded or had no
+        # objects: they are saved in the connector state and retried on the
+        # next runs. ``partial_push`` is ``True`` when there is at least one,
+        # and closes the Work in error. Both are reset at the start of each
+        # pass so a previous-cycle failure does not stick.
+        self.failed_refs: list[dict] = []
         self.partial_push: bool = False
 
     @abstractmethod
@@ -159,27 +175,12 @@ class BaseHandler(ABC):
         :return: The number of bundles successfully pushed to OpenCTI.
         """
 
-        # Reset the per-run flag so a previous-cycle partial-failure does
+        # Reset the outcome so a previous-cycle partial-failure does
         # not leak into the current pass (the handler is re-used across
         # ``schedule_iso`` invocations).
+        self.failed_refs = []
         self.partial_push = False
         num_bundles_pushed = 0
-        # Count refs the connector actually attempted to push — i.e.
-        # those carrying a ``stix_url`` we can dereference. References
-        # that the upstream TeamT5 listing returns without a
-        # ``stix_url`` are intentionally non-pushable (the listing
-        # surfaces them for visibility but ``BaseHandler.push_objects``
-        # has nothing to download), so they MUST be excluded from the
-        # ``partial_push`` denominator below: counting them as
-        # failures would treat every cycle that sees a non-pushable
-        # ref as a partial failure, freeze the persisted ``last_run``
-        # cursor in place forever, and re-process the same bundles on
-        # every subsequent run. Transport / decode failures on a
-        # ``stix_url`` we DID attempt to download are still counted as
-        # partial failures — those bundles can be retried on the next
-        # cycle and the cursor should hold so they are not silently
-        # skipped.
-        pushable_refs = 0
 
         for bundle_ref in bundle_refs:
 
@@ -187,6 +188,9 @@ class BaseHandler(ABC):
                 f"Processing {self.name} from: {datetime.fromtimestamp(bundle_ref.get('created_at')).strftime('%H:%M %d/%m/%Y')}"
             )
 
+            # References that the upstream TeamT5 listing returns without a
+            # ``stix_url`` are intentionally non-pushable (there is nothing to
+            # download): they are not failures, and are not retried.
             bundle_url = bundle_ref.get("stix_url")
             if bundle_url is None:
                 self.helper.connector_logger.warning(
@@ -194,15 +198,14 @@ class BaseHandler(ABC):
                 )
                 continue
 
-            pushable_refs += 1
             # Report references carry an ``alias``, IOC bundle references an ``id``.
             # The URL stays out of the error message: it may be signed.
             ref_id = bundle_ref.get("id") or bundle_ref.get("alias")
 
             # Retrieve the STIX Bundle corresponding to the bundle reference. It is
             # sent once, not retried: during an outage, retrying every bundle of a
-            # run would block it for hours. A skipped bundle counts as a partial
-            # push, which holds ``last_run``: the next run downloads it again.
+            # run would block it for hours. A skipped bundle is kept in
+            # ``failed_refs``: the next run downloads it again.
             try:
                 stix_bundle = self.client.request_data(bundle_url, max_attempts=1)
                 stix_content = stix_bundle.get("objects")
@@ -215,6 +218,7 @@ class BaseHandler(ABC):
                     "Error while retrieving the STIX bundle, skipping it",
                     {"url": bundle_url, "error": str(err)},
                 )
+                self.failed_refs.append(bundle_ref)
                 continue
 
             # Append author and TLP Marking to objects in the bundle
@@ -235,19 +239,7 @@ class BaseHandler(ABC):
             )
             num_bundles_pushed += 1
 
-        # Signal partial failure to the caller (consumed by
-        # ``TeamT5Connector.process_message`` to decide whether the
-        # persisted ``last_run`` cursor can be advanced). The
-        # denominator is ``pushable_refs`` (refs with a ``stix_url``),
-        # NOT ``len(bundle_refs)`` — references the upstream listing
-        # surfaced without a ``stix_url`` are intentionally
-        # non-pushable and must not freeze the cursor. Refs that DID
-        # carry a ``stix_url`` but fell through a download / decode /
-        # empty-body ``continue`` branch above ARE counted as
-        # failures so the next scheduled cycle retries them.
-        if num_bundles_pushed < pushable_refs:
-            self.partial_push = True
-
+        self.partial_push = bool(self.failed_refs)
         return num_bundles_pushed
 
     def _append_author_and_tlp(self, stix_object: dict) -> dict:

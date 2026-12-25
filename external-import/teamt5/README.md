@@ -21,6 +21,7 @@
     - [Manual Deployment](#manual-deployment)
   - [Usage](#usage)
   - [Behavior](#behavior)
+    - [Failed bundles](#failed-bundles)
   - [Debugging](#debugging)
   - [Additional information](#additional-information)
 
@@ -71,6 +72,7 @@ There are a number of configuration options, which are set either in `docker-com
 | API key      | teamt5.api_key      | `TEAMT5_API_KEY`        |         | **Deprecated.** Pre-obtained Bearer token. Use `client_id`/`client_secret` instead. |
 | TLP Level    | teamt5.tlp_level    | `TEAMT5_TLP_LEVEL`      | clear   | The TLP marking to be set for ingested entities. Options: clear, white, green, amber, amber+strict, red. |
 | First Run Retrieval Timestamp | teamt5.first_run_retrieval_timestamp | `TEAMT5_FIRST_RUN_RETRIEVAL_TIMESTAMP` | `0`     | Unix timestamp indicating the earliest point in time from which intel should be retrieved from the TeamT5 API. Used only on the connector's first run to import previously published data. Defaults to `0` (the full TeamT5 catalogue). |
+| Bundle Max Retries | teamt5.bundle_max_retries | `TEAMT5_BUNDLE_MAX_RETRIES` | `5`     | Number of failed attempts, one per run, after which the connector gives up on a STIX bundle that cannot be retrieved. Minimum `1` (never retried). See [Failed bundles](#failed-bundles). |
 
 ### Authentication
 
@@ -150,6 +152,15 @@ This connector ingests two types of data from the TeamT5 API: **Reports** and **
 - IPv4 Addresses
 - Relationships
 
+### Failed bundles
+
+When the STIX bundle of a Report or an Indicator Bundle cannot be retrieved (API error, or a bundle with no objects), the connector skips it and goes on:
+
+- The bundle is saved in the connector state, under `failed_bundles`, with its number of failed attempts. `last_run` still advances, so the next run only collects new data and retries the saved bundles.
+- After `TEAMT5_BUNDLE_MAX_RETRIES` failed attempts, the connector gives up on the bundle: it is not retried anymore, and an error naming it is logged and reported to OpenCTI. It is removed from the state as soon as `last_run` advances.
+- When the listing itself fails, `last_run` is not advanced and the next run retries the same period. The saved bundles are not retried during that run, so an API outage does not use up their attempts.
+
+Resetting the connector state also clears the saved bundles.
 
 ## Debugging
 
