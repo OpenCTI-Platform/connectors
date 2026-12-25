@@ -125,8 +125,15 @@ class MalpediaConverter:
         :return: stix2.Indicator
         """
 
+        # OpenCTI derives the ID of an indicator from its pattern. YARA rules keep
+        # the ID derived from their name.
+        id_source = (
+            prepared_data.pattern
+            if prepared_data.pattern_type == "stix"
+            else prepared_data.name
+        )
         return stix2.Indicator(
-            id=Indicator.generate_id(prepared_data.name),
+            id=Indicator.generate_id(id_source),
             name=prepared_data.name,
             description=prepared_data.description,
             pattern=prepared_data.pattern,
