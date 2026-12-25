@@ -172,10 +172,12 @@ class GoogleDNSConnector:
         return objects
 
     def _process_message(self, data: Dict) -> str:
+        is_playbook = self.helper.playbook is not None
         sent_bundle = False
         try:
             domain = data["enrichment_entity"]
             errors = []
+            playbook_objects = []
 
             for record_type, get_records, build_objects in (
                 ("NS", self.dns_client.ns, self._build_nameservers),
@@ -200,9 +202,24 @@ class GoogleDNSConnector:
                     continue
                 if any(records):
                     objects = build_objects(domain, records)
+                    if is_playbook:
+                        playbook_objects.extend(objects)
+                        continue
                     bundle = Bundle(objects=objects).serialize()
                     sent_bundle = True
                     self.helper.send_stix2_bundle(bundle)
+
+            if is_playbook:
+                # Each bundle runs the next playbook step: send only one, also
+                # without results. The first object of an ID is kept, so a record
+                # that points to the domain does not replace the original object.
+                bundle = self.helper.stix2_create_bundle(
+                    self.helper.stix2_deduplicate_objects(
+                        data["stix_objects"] + playbook_objects
+                    )
+                )
+                sent_bundle = True
+                self.helper.send_stix2_bundle(bundle)
 
             if errors:
                 raise errors[0]
@@ -210,7 +227,7 @@ class GoogleDNSConnector:
             return "Done"
         except Exception:
             # A playbook waits for a bundle: send the original objects back
-            if not sent_bundle and self.helper.playbook is not None:
+            if not sent_bundle and is_playbook:
                 bundle = self.helper.stix2_create_bundle(data["stix_objects"])
                 self.helper.send_stix2_bundle(bundle)
             # pycti catches the error and reports it to OpenCTI
