@@ -1,5 +1,6 @@
 """Unit tests for the error handling of ``teamt5_connector.connector.TeamT5Connector``."""
 
+import json
 from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock, call, patch
@@ -41,6 +42,7 @@ def config():
         teamt5=SimpleNamespace(
             tlp_level="clear",
             first_run_retrieval_timestamp=0,
+            bundle_max_retries=5,
             api_base_url="https://api.threatvision.org/",
             api_key=SecretStr("test-key"),
             client_id=None,
@@ -107,6 +109,7 @@ def _mock_handler(handler_class):
     handler = MagicMock(spec=handler_class)
     handler.name = handler_class.name
     handler.partial_push = False
+    handler.failed_refs = []
     handler.retrieve_bundle_references.return_value = []
     return handler
 
@@ -297,65 +300,67 @@ REF_1 = {"id": "1", "created_at": 0, "stix_url": "https://example.org/1.stix"}
 REF_2 = {"id": "2", "created_at": 0, "stix_url": "https://example.org/2.stix"}
 
 
-def _handler_outcome(refs=(), pushed=None, partial_push=False):
-    """What a mocked handler does in a run: the references it retrieves, how many
-    bundles it pushes (all of them by default), and its failure flag."""
+def _handler_outcome(refs=(), failed_refs=()):
+    """What a mocked handler does in a run: the references it retrieves, and the
+    ones whose bundle it fails to push (none by default)."""
     return SimpleNamespace(
         refs=list(refs),
-        pushed=len(refs) if pushed is None else pushed,
-        partial_push=partial_push,
+        pushed=len(refs) - len(failed_refs),
+        failed_refs=list(failed_refs),
+        partial_push=bool(failed_refs),
     )
 
 
 def _set_outcome(handler, outcome):
     handler.retrieve_bundle_references.return_value = outcome.refs
     handler.push_objects.return_value = outcome.pushed
+    handler.failed_refs = outcome.failed_refs
     handler.partial_push = outcome.partial_push
 
 
 @pytest.mark.parametrize(
-    "state, report, indicator_bundle, cursor_advanced",
+    "state, report, indicator_bundle, failed_bundles",
     [
         pytest.param(
             {"last_run": LAST_RUN},
             _handler_outcome([REF_1]),
             _handler_outcome(),
-            True,
+            None,
             id="new-reports-only",
         ),
         pytest.param(
             {"last_run": LAST_RUN},
             _handler_outcome([REF_1]),
             _handler_outcome([REF_1, REF_2]),
-            True,
+            None,
             id="new-objects-for-both-handlers",
         ),
         pytest.param(
             {"last_run": LAST_RUN},
             _handler_outcome(),
             _handler_outcome(),
-            True,
+            None,
             id="nothing-new",
         ),
         pytest.param(
             None,
             _handler_outcome([REF_1]),
             _handler_outcome([REF_2]),
-            True,
+            None,
             id="first-run-without-state",
         ),
         pytest.param(
             {},
             _handler_outcome(),
             _handler_outcome([REF_2]),
-            True,
+            None,
             id="first-run-with-state-without-last-run",
         ),
         pytest.param(
             {"last_run": LAST_RUN},
-            _handler_outcome([REF_1, REF_2], pushed=1, partial_push=True),
+            _handler_outcome([REF_1, REF_2], failed_refs=[REF_2]),
             _handler_outcome(),
-            False,
+            {"Report": [{"attempts": 1, "ref": REF_2}]},
             id="partial-push",
         ),
     ],
@@ -366,7 +371,7 @@ def test_run_ok(
     state,
     report,
     indicator_bundle,
-    cursor_advanced,
+    failed_bundles,
     run_through_pycti,
 ):
     connector = connector_with_mock_handler
@@ -417,15 +422,85 @@ def test_run_ok(
     assert helper.api.work.initiate_work.call_args_list == expected_initiate_calls
     assert helper.api.work.to_processed.call_args_list == expected_to_processed_calls
 
-    # last_run is advanced only when every handler completed without failure
-    if cursor_advanced:
-        helper.set_state.assert_called_once()
-        new_state = helper.set_state.call_args.args[0]
-        assert datetime.fromisoformat(new_state["last_run"]) > datetime.fromisoformat(
-            LAST_RUN
-        )
-    else:
-        helper.set_state.assert_not_called()
+    # Every listing completed: last_run is advanced, and the bundles that failed
+    # are saved to be retried
+    helper.set_state.assert_called_once()
+    new_state = helper.set_state.call_args.args[0]
+    assert datetime.fromisoformat(new_state["last_run"]) > datetime.fromisoformat(
+        LAST_RUN
+    )
+    assert new_state.get("failed_bundles") == failed_bundles
+
+
+def test_bundle_that_always_fails_does_not_hold_last_run(
+    connector_with_mock_client, helper, teamt5_client, run_through_pycti
+):
+    """Several runs with the real handlers, against an API that always answers a
+    server error for the bundle of one report: ``last_run`` advances at each run,
+    only the failing bundle is downloaded again, and it is given up in the end."""
+    connector = connector_with_mock_client
+    connector.config.teamt5.bundle_max_retries = 3
+    downloads = []
+    saved_states = []
+    listing_starts = []
+
+    def request_data(url, params=None, throttle=False, max_attempts=5):
+        if url.endswith("/ioc_bundles"):
+            return {"success": True, "ioc_bundles": []}
+        if url.endswith("/reports"):
+            if params["offset"] == 0:
+                listing_starts.append(params["date[from]"])
+            # Only the listing of the whole history returns the two reports
+            is_first_page = params["date[from]"] == 0 and params["offset"] == 0
+            aliases = ["good", "bad"] if is_first_page else []
+            return {
+                "success": True,
+                "reports": [
+                    {"alias": alias, "title": alias, "date": 1700000000}
+                    for alias in aliases
+                ],
+            }
+        downloads.append(url.rsplit("/", 1)[-1])
+        if url.endswith("/bad.stix"):
+            raise ProviderApiServerError("Failed request to the TeamT5 API: HTTP 500")
+        return {
+            "objects": [
+                {
+                    "type": "malware",
+                    "id": "malware--5f0c1a52-9a4b-4d4e-8a55-0f6b2f1f7a11",
+                }
+            ]
+        }
+
+    teamt5_client.request_data.side_effect = request_data
+    helper.api.work.initiate_work.return_value = "work-1"
+    # The state goes through JSON, as pycti sends it to OpenCTI
+    helper.set_state.side_effect = lambda state: saved_states.append(json.dumps(state))
+    helper.get_state.side_effect = lambda: (
+        json.loads(saved_states[-1]) if saved_states else None
+    )
+
+    errors = [run_through_pycti(connector.process_message) for _ in range(4)]
+
+    states = [json.loads(state) for state in saved_states]
+    assert all("last_run" in state for state in states)
+    assert [
+        [
+            entry["attempts"]
+            for entry in state.get("failed_bundles", {}).get("Report", [])
+        ]
+        for state in states
+    ] == [[1], [2], [], []]
+    # The whole history is listed once, and the good report is not imported again
+    assert listing_starts[0] == 0
+    assert all(start > 0 for start in listing_starts[1:])
+    assert downloads == ["good.stix", "bad.stix", "bad.stix", "bad.stix"]
+    assert [[error["code"] for error in run] for run in errors] == [
+        ["api.server"],
+        ["api.server"],
+        ["api.server", "data.not_found"],
+        [],
+    ]
 
 
 @pytest.mark.parametrize(

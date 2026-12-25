@@ -95,6 +95,12 @@
       "default": 0,
       "description": "Unix timestamp indicating the earliest point in time from which intel should be retrieved from the TeamT5 API. Used only on the connector's first run to import previously published data. Defaults to 0 (i.e. the full TeamT5 catalogue) so existing deployments that never set this variable continue to start.",
       "type": "integer"
+    },
+    "TEAMT5_BUNDLE_MAX_RETRIES": {
+      "default": 5,
+      "description": "Number of failed attempts, one per run, after which the connector gives up on a STIX bundle that cannot be retrieved.",
+      "minimum": 1,
+      "type": "integer"
     }
   },
   "required": [
