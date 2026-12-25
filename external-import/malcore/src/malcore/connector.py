@@ -6,6 +6,7 @@ import sys
 import time
 import urllib
 from datetime import datetime, timezone
+from typing import Any
 from urllib import parse
 
 import stix2
@@ -17,6 +18,21 @@ from pycti import (
     OpenCTIConnectorHelper,
     StixCoreRelationship,
 )
+from stix2.exceptions import InvalidValueError
+
+
+def _sha256_pattern(hash_value: str) -> str:
+    """Build the STIX pattern that matches a SHA-256.
+
+    stix2 escapes the value, backslashes first and single quotes second. A raw
+    value placed between single quotes gives an invalid pattern, or a pattern
+    that matches another value, when it holds one of them.
+    """
+    comparison = stix2.EqualityComparisonExpression(
+        stix2.ObjectPath.make_object_path("file:hashes.'SHA-256'"),
+        stix2.StringConstant(hash_value),
+    )
+    return f"[{comparison}]"
 
 
 class Malcore:
@@ -44,6 +60,39 @@ class Malcore:
 
     def get_interval(self):
         return int(self.config.connector.duration_period.total_seconds())
+
+    def _is_string_hash(self, hash_value: Any) -> bool:
+        """Log a warning when the feed gives a hash that is missing or not a string."""
+        if isinstance(hash_value, str):
+            return True
+        self.helper.connector_logger.warning(
+            "Hash is missing or not a string, item skipped", {"hash": hash_value}
+        )
+        return False
+
+    def _create_indicator(
+        self, hash_value: str, **properties
+    ) -> stix2.Indicator | None:
+        """Create the indicator of a hash, or return None when stix2 rejects its pattern."""
+        pattern = _sha256_pattern(hash_value)
+        try:
+            return stix2.Indicator(
+                id=Indicator.generate_id(pattern),
+                pattern_type="stix",
+                pattern=pattern,
+                object_marking_refs=[stix2.TLP_WHITE],
+                custom_properties={"x_opencti_main_observable_type": "StixFile"},
+                **properties,
+            )
+        except InvalidValueError as err:
+            if err.prop_name != "pattern":
+                raise
+            # InvalidValueError is not a ValueError. Skip only the indicator.
+            self.helper.connector_logger.warning(
+                "Invalid STIX pattern, indicator skipped",
+                {"pattern": pattern, "error": str(err)},
+            )
+            return None
 
     def run_feed_ioc(self, timestamp):
         try:
@@ -148,22 +197,18 @@ class Malcore:
             relationships = []
             labels = ["threat"]
             for item in data_json["data"]["data"]:
-                hash_value = item["hash"]
+                hash_value = item.get("hash")
+                if not self._is_string_hash(hash_value):
+                    continue
                 score = item["score"]
-                pattern = "[file:hashes.'SHA-256' = '" + hash_value + "']"
-                stix_indicator = stix2.Indicator(
-                    id=Indicator.generate_id(pattern),
+                stix_indicator = self._create_indicator(
+                    hash_value,
                     name="Indicator: {}".format(hash_value),
                     description="Hash: {}".format(hash_value),
-                    pattern_type="stix",
                     labels=labels,
-                    pattern=pattern,
                     created_by_ref=malcore_org_id,
                     external_references=[external_reference],
-                    object_marking_refs=[stix2.TLP_WHITE],
-                    custom_properties={"x_opencti_main_observable_type": "StixFile"},
                 )
-                indicators.append(stix_indicator)
                 stix_malware = stix2.Malware(
                     id=Malware.generate_id(hash_value),
                     name="Malware: {}".format(hash_value),
@@ -174,6 +219,9 @@ class Malcore:
                     object_marking_refs=[stix2.TLP_WHITE],
                 )
                 malware_objects.append(stix_malware)
+                if stix_indicator is None:
+                    continue
+                indicators.append(stix_indicator)
                 relationship = stix2.Relationship(
                     id=StixCoreRelationship.generate_id(
                         "indicates", stix_indicator.id, stix_malware.id
@@ -234,18 +282,16 @@ class Malcore:
             )
             indicators = []
             for item in data_json["data"]["data"]:
-                hash_value = item["hash"]
-                pattern = "[file:hashes.'SHA-256' = '" + hash_value + "']"
-                stix_indicator = stix2.Indicator(
-                    id=Indicator.generate_id(hash_value),
-                    pattern_type="stix",
-                    pattern=pattern,
+                hash_value = item.get("hash")
+                if not self._is_string_hash(hash_value):
+                    continue
+                stix_indicator = self._create_indicator(
+                    hash_value,
                     created_by_ref=malcore_org_id,
                     external_references=[external_reference],
-                    object_marking_refs=[stix2.TLP_WHITE],
-                    custom_properties={"x_opencti_main_observable_type": "StixFile"},
                 )
-                indicators.append(stix_indicator)
+                if stix_indicator is not None:
+                    indicators.append(stix_indicator)
             bundle_objects.append(identity)
             bundle_objects.extend(indicators)
             bundle = stix2.Bundle(objects=bundle_objects, allow_custom=True)
