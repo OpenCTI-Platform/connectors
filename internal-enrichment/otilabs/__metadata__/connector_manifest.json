@@ -1,0 +1,28 @@
+{
+  "title": "OTI Labs",
+  "slug": "otilabs",
+  "description": "Enrich domain names and hostnames on demand with OTI Labs. Each enrichment links the name to the IPv4 and IPv6 addresses it resolves to and each address to its autonomous system, and attaches a note with the registration (registrar, dates, status, nameservers), the mail servers, the certificate, the number of subdomains found, and the SPF and DMARC policy. An API key is required; a free key gives 1,000 lookups a month.",
+  "short_description": "Enrich domain names and hostnames with OTI Labs: registration, DNS records and the networks behind them, certificate, subdomain count, SPF and DMARC. A free API key gives 1,000 lookups a month.",
+  "logo": "internal-enrichment/otilabs/__metadata__/logo.png",
+  "use_cases": [
+    "Infrastructure & Attack Surface Visibility"
+  ],
+  "solution_categories": [
+    "Enrichment & Reputation",
+    "Network Security"
+  ],
+  "license_type": "Commercial",
+  "contact": "support@oti-labs.com",
+  "verified": false,
+  "last_verified_date": null,
+  "playbook_supported": true,
+  "max_confidence_level": 50,
+  "support_version": ">=6.8.12",
+  "subscription_link": "https://oti-labs.com/domain-intelligence-api#pricing",
+  "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/otilabs",
+  "manager_supported": false,
+  "error_observability": false,
+  "container_version": "rolling",
+  "container_image": "opencti/connector-otilabs",
+  "container_type": "INTERNAL_ENRICHMENT"
+}
