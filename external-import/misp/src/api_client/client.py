@@ -214,6 +214,7 @@ class MISPClient:
         with_attachments: bool,
         limit: int,
         page: int = 1,
+        published: bool | None = None,
     ) -> Generator[EventRestSearchListItem, None, None]:
         """
         Search for events in MISP with the given parameters.
@@ -267,6 +268,7 @@ class MISPClient:
                         # https://www.circl.lu/doc/misp/automation/#:~:text=Example-,Search,-Events%20management
                         order=order,
                         **{date_field_filter: value},
+                        **({"published": published} if published is not None else {}),
                     )
                     if isinstance(results, dict) and results.get("errors"):
                         raise _to_response_error(results["errors"])

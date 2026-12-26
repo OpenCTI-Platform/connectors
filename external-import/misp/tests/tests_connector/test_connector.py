@@ -55,6 +55,28 @@ def fake_misp_connector(config_dict: dict) -> Misp:
     return Misp(config=settings, helper=helper)
 
 
+@pytest.mark.parametrize("only_published", [True, False])
+def test_process_events_forwards_published_filter(
+    mock_opencti_connector_helper, mock_py_misp, only_published
+):
+    config = deepcopy(minimal_config_dict)
+    config["misp"]["import_only_published"] = only_published
+    connector = fake_misp_connector(config)
+    with (
+        patch.object(connector, "client_api") as client,
+        patch.object(connector, "helper") as helper,
+        patch.object(connector, "work_manager"),
+        patch.object(connector, "batch_processor"),
+    ):
+        helper.get_state.return_value = {}
+        client.search_events.return_value = iter([])
+
+        connector.process_events()
+
+    params = client.search_events.call_args.kwargs
+    assert params.get("published") is (True if only_published else None)
+
+
 def _make_identity(name: str, description: str | None = None) -> stix2.Identity:
     return stix2.Identity(
         id=pycti.Identity.generate_id(name=name, identity_class="organization"),

@@ -672,6 +672,8 @@ class Misp:
             "with_attachments": self.config.misp.import_with_attachments,
             "limit": self.config.misp.search_limit,
         }
+        if self.config.misp.import_only_published:
+            filter_params["published"] = True
 
         # Attribute-level timestamp filtering (client-side only).
         # We separate the *filter threshold* (stable for the entire run)
