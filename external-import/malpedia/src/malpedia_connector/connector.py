@@ -1,6 +1,7 @@
 """OpenCTI Malpedia Knowledge importer module."""
 
 import sys
+from copy import deepcopy
 from datetime import datetime, timezone
 from typing import Any, Callable
 
@@ -83,6 +84,7 @@ class MalpediaConnector:
         self.work_id = None
         self.stix_objects = []
         self.stix_relationships = []
+        self._actor_cache = {}
 
     def _check_api_key(self, api_key: str | None) -> None:
         """Check that Malpedia accepts the API key.
@@ -199,7 +201,19 @@ class MalpediaConnector:
             sys.exit(1)
         self.helper.metric.state("idle")
 
+    def _get_actor_cached(self, actor_id: str) -> Any:
+        """Reuse successful actor metadata within a cycle, isolating mutations."""
+        if actor_id in self._actor_cache:
+            return deepcopy(self._actor_cache[actor_id])
+
+        response = self.api_client.get_actor(actor_id)
+        if isinstance(response, dict) and response.get("value"):
+            self._actor_cache[actor_id] = deepcopy(response)
+        return deepcopy(response)
+
     def _run_malpedia_process(self):
+        self._actor_cache.clear()
+
         malpedia_identity = self.converter.generate_malpedia_stix_identity()
         self.stix_objects.append(malpedia_identity)
         self._process_families()
@@ -514,7 +528,7 @@ class MalpediaConnector:
                 {"family_name": data_family.malpedia_name, "actor": actor},
             )
             try:
-                actor_json = self.api_client.get_actor(actor.lower().replace(" ", "_"))
+                actor_json = self._get_actor_cached(actor.lower().replace(" ", "_"))
             except ApiNotFoundError:
                 self.helper.connector_logger.warning(
                     "[API] No Actor matches the given query, skipping it",
