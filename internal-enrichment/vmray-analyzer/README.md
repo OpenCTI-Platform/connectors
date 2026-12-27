@@ -86,7 +86,7 @@ services:
 
 1. Clone the repository
 2. Copy `config.yml.sample` (at the root of the connector) to `config.yml` and configure it, or `.env.sample` to `.env`
-3. Install dependencies: `pip3 install -r src/requirements.txt`
+3. Install dependencies: `pip3 install -r requirements.txt`
 4. Run the connector: `python3 src/main.py`
 
 ---

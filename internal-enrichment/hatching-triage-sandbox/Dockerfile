@@ -1,6 +1,7 @@
 FROM python:3.12-alpine
 ENV CONNECTOR_TYPE=INTERNAL_ENRICHMENT
 
+COPY requirements.txt /opt/opencti-connector-hatching-triage-sandbox/requirements.txt
 COPY src /opt/opencti-connector-hatching-triage-sandbox
 
 RUN apk --no-cache upgrade && \

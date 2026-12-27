@@ -482,6 +482,7 @@ FROM python:3.12-alpine
 ENV CONNECTOR_TYPE=EXTERNAL_IMPORT
 
 # Copy the connector
+COPY requirements.txt /opt/opencti-connector-cisa-known-exploited-vulnerabilities/requirements.txt
 COPY src /opt/opencti-connector-cisa-known-exploited-vulnerabilities
 WORKDIR /opt/opencti-connector-cisa-known-exploited-vulnerabilities
 
@@ -502,6 +503,7 @@ FROM python:3.12-alpine
 ENV CONNECTOR_TYPE=EXTERNAL_IMPORT
 
 # Copy the connector
+COPY requirements.txt /opt/opencti-connector-template/requirements.txt
 COPY src /opt/opencti-connector-template
 
 # Install Python modules
@@ -645,8 +647,8 @@ docker compose up -d
 \```bash
 python3 -m venv venv
 source venv/bin/activate
-cd src
 pip install -r requirements.txt
+cd src
 python main.py
 \```
 

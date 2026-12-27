@@ -5,6 +5,7 @@ RUN apk --no-cache upgrade && \
     apk --no-cache add git build-base libffi-dev
 
 # Copy the connector
+COPY requirements.txt /opt/opencti-connector-valhalla/requirements.txt
 COPY src /opt/opencti-connector-valhalla
 WORKDIR /opt/opencti-connector-valhalla
 

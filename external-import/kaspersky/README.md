@@ -99,7 +99,7 @@ cd external-import/kaspersky
 ```bash
 python3 -m venv venv
 source venv/bin/activate
-pip3 install -r src/requirements.txt
+pip3 install -r requirements.txt
 ```
 
 4. Create `src/config.yml` from `src/config.yml.sample` and configure variables

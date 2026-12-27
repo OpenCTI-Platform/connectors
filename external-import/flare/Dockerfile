@@ -8,7 +8,7 @@ RUN apk --no-cache upgrade && \
 
 # Copy requirements.txt
 WORKDIR /opt/opencti-connector-flare
-COPY src/requirements.txt /opt/opencti-connector-flare
+COPY requirements.txt /opt/opencti-connector-flare
 RUN pip install --no-cache-dir -r requirements.txt && \
     apk del git build-base libffi-dev libxml2-dev libxslt-dev
 

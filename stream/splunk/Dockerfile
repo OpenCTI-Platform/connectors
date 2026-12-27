@@ -2,6 +2,7 @@ FROM python:3.12-alpine
 ENV CONNECTOR_TYPE=STREAM
 
 # Copy the worker
+COPY requirements.txt /opt/opencti-connector-splunk/requirements.txt
 COPY src /opt/opencti-connector-splunk
 
 # Install Python modules

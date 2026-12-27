@@ -76,7 +76,7 @@ Install the Python dependencies (preferably in a virtual environment), then
 start the connector from the `src` directory:
 
 ```shell
-pip3 install -r requirements.txt
+pip3 install -r ../requirements.txt
 python3 main.py
 ```
 

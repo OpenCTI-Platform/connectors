@@ -4,6 +4,7 @@ ENV CONNECTOR_TYPE=INTERNAL_ENRICHMENT
 ENV PYTHONUNBUFFERED=1
 
 # Copy the connector
+COPY requirements.txt /opt/opencti-connector-whisper/requirements.txt
 COPY src /opt/opencti-connector-whisper
 
 # Install Python modules

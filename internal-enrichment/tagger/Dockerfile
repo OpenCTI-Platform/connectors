@@ -1,6 +1,7 @@
 FROM python:3.12-alpine
 
 # Copy the worker
+COPY requirements.txt /opt/opencti-connector-tagger/requirements.txt
 COPY src /opt/opencti-connector-tagger
 WORKDIR /opt/opencti-connector-tagger
 

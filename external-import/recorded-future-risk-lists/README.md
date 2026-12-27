@@ -120,5 +120,5 @@ docker build . -t opencti/connector-recorded-future-risk-lists:latest
 docker compose up -d
 ```
 
-Or locally: `pip install -r src/requirements.txt`, fill `config.yml` from
+Or locally: `pip install -r requirements.txt`, fill `config.yml` from
 `config.yml.sample`, then `python src/main.py`.

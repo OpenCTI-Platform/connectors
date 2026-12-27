@@ -2,6 +2,7 @@ FROM python:3.12-alpine
 ENV CONNECTOR_TYPE=EXTERNAL_IMPORT
 
 # Copy the connector
+COPY requirements.txt /opt/criminalip-c2-daily-feed/requirements.txt
 COPY src /opt/criminalip-c2-daily-feed
 
 # Install Python modules

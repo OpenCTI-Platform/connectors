@@ -3,6 +3,7 @@ ENV CONNECTOR_TYPE=EXTERNAL_IMPORT
 
 # Copy the connector
 WORKDIR /opt/opencti-connector-thehive
+COPY requirements.txt /opt/opencti-connector-thehive/requirements.txt
 COPY src /opt/opencti-connector-thehive
 
 # Install Python modules

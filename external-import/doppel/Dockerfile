@@ -2,6 +2,7 @@ FROM python:3.12-alpine
 ENV CONNECTOR_TYPE=EXTERNAL_IMPORT
 
 # Set working directory and copy code
+COPY requirements.txt /opt/opencti-connector-doppel/requirements.txt
 COPY src /opt/opencti-connector-doppel
 WORKDIR /opt/opencti-connector-doppel
 

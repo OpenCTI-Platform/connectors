@@ -3,6 +3,7 @@ FROM python:3.12-alpine
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 
+COPY requirements.txt /opt/opencti-connector-metras-stream/requirements.txt
 COPY src /opt/opencti-connector-metras-stream
 
 RUN apk --no-cache upgrade && \

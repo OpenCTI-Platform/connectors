@@ -2,6 +2,8 @@ FROM python:3.12-alpine
 ENV CONNECTOR_TYPE=EXTERNAL_IMPORT
 
 # Copy the connector
+COPY requirements.txt /opt/opencti-connector-email-intel-imap/requirements.txt
+COPY src/base_connector/requirements.txt /opt/opencti-connector-email-intel-imap/src/base_connector/requirements.txt
 COPY src /opt/opencti-connector-email-intel-imap
 
 # Install Python modules

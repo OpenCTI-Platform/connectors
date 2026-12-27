@@ -5,6 +5,7 @@ services:
       dockerfile: Dockerfile-dev
     volumes:
       - ../cs-opencti-internal-enrichment-connector/src:/opt/opencti-crowdsec
+      - ../cs-opencti-internal-enrichment-connector/requirements.txt:/opt/opencti-crowdsec/requirements.txt
     environment:
       - OPENCTI_URL=http://opencti:8080
       - OPENCTI_TOKEN=${OPENCTI_ADMIN_TOKEN}

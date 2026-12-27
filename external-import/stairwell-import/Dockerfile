@@ -7,7 +7,7 @@ RUN apk --no-cache upgrade && \
     apk --no-cache add git build-base libffi-dev libxml2-dev libxslt-dev
 
 WORKDIR /opt/opencti-connector-stairwell-import
-COPY src/requirements.txt /opt/opencti-connector-stairwell-import
+COPY requirements.txt /opt/opencti-connector-stairwell-import
 RUN pip install --no-cache-dir -r requirements.txt && \
     apk del git build-base libffi-dev libxml2-dev libxslt-dev
 
