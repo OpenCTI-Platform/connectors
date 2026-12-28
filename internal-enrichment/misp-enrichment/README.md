@@ -173,8 +173,9 @@ graph LR
 - **Reports** (optional): one per matched event, named after the event and containing the entity. Its ID is computed
   like the one of the MISP import connector, so both connectors converge on the same report.
 
-An entity whose TLP is above `CONNECTOR_MAX_TLP`, or that has no MISP match, is left unchanged.
-In a playbook, it is sent back as is, so that the playbook goes on.
+An entity out of the connector scope, whose TLP is above `CONNECTOR_MAX_TLP`, or that has no MISP match, is left
+unchanged: it is never sent to MISP in the first two cases, and its work completes with the reason. In a playbook, it
+is sent back as is, so that the playbook goes on.
 
 ## Debugging
 

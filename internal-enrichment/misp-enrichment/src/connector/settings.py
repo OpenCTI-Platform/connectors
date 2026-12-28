@@ -2,8 +2,8 @@ import re
 
 from connectors_sdk import (
     BaseConfigModel,
-    BaseConnectorSettings,
     BaseInternalEnrichmentConnectorConfig,
+    BaseInternalEnrichmentConnectorSettings,
     ListFromString,
 )
 from connectors_sdk.models.enums import TLPLevel
@@ -47,7 +47,7 @@ class InternalEnrichmentConnectorConfig(BaseInternalEnrichmentConnectorConfig):
 
 class MispConfig(BaseConfigModel):
     """
-    Define parameters and/or defaults for the configuration specific to the `MispEnrichmentConnector`.
+    Define parameters and/or defaults for the configuration specific to the MISP enrichment processor.
     """
 
     url: HttpUrl = Field(description="Base URL of the MISP instance.")
@@ -113,9 +113,9 @@ class MispConfig(BaseConfigModel):
         return value or None
 
 
-class ConnectorSettings(BaseConnectorSettings):
+class ConnectorSettings(BaseInternalEnrichmentConnectorSettings):
     """
-    Override `BaseConnectorSettings` to include `InternalEnrichmentConnectorConfig` and `MispConfig`.
+    Override `BaseInternalEnrichmentConnectorSettings` to include `InternalEnrichmentConnectorConfig` and `MispConfig`.
     """
 
     connector: InternalEnrichmentConnectorConfig = Field(

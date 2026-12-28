@@ -1,22 +1,44 @@
-"""Convert MISP matches into STIX 2.1 objects."""
+"""Convert MISP matches into connectors-sdk models."""
 
 import re
 from datetime import datetime, timezone
 from typing import Any
 
-import stix2
 from connector.misp_client import MispMatch
-from pycti import Identity, Note, Report
+from connectors_sdk.models import (
+    URL,
+    BaseIdentifiedEntity,
+    DomainName,
+    EmailAddress,
+    ExternalReference,
+    File,
+    Indicator,
+    IPV4Address,
+    IPV6Address,
+    Note,
+    OrganizationAuthor,
+    Reference,
+    Report,
+)
 
 _THREAT_LEVELS = {"1": "High", "2": "Medium", "3": "Low", "4": "Undefined"}
 
+# Models of the observables identified by their value, by OpenCTI entity type
+_VALUE_OBSERVABLE_MODELS: dict[str, type[BaseIdentifiedEntity]] = {
+    "ipv4-addr": IPV4Address,
+    "ipv6-addr": IPV6Address,
+    "domain-name": DomainName,
+    "url": URL,
+    "email-addr": EmailAddress,
+}
+
 
 class ConverterToStix:
-    """
-    Provides methods for converting MISP matches into STIX 2.1 objects.
+    """Build the connectors-sdk models of an enrichment from MISP matches.
 
-    REQUIREMENTS:
-        - `generate_id()` methods from `pycti` library MUST be used to generate the `id` of each entity (except observables).
+    The models compute deterministic ids: the enriched entity keeps the id of the
+    entity received, the Notes do not depend on a date, and the Reports get the id
+    the MISP import connector computes for the same event.
     """
 
     def __init__(
@@ -31,17 +53,15 @@ class ConverterToStix:
         self.author = self.create_author()
 
     @staticmethod
-    def create_author() -> stix2.Identity:
-        return stix2.Identity(
-            id=Identity.generate_id(name="MISP", identity_class="organization"),
+    def create_author() -> OrganizationAuthor:
+        return OrganizationAuthor(
             name="MISP",
-            identity_class="organization",
             description=(
                 "MISP (Malware Information Sharing Platform) is an open-source threat intelligence "
                 "platform for sharing, storing and correlating Indicators of Compromise."
             ),
             external_references=[
-                stix2.ExternalReference(
+                ExternalReference(
                     source_name="MISP Project",
                     url="https://www.misp-project.org/",
                 )
@@ -55,37 +75,61 @@ class ConverterToStix:
     # Enriched entity: external references and labels
     # ------------------------------------------------------------------
 
-    def create_external_reference(self, match: MispMatch) -> dict[str, str]:
-        return {
-            "source_name": f"MISP Event #{match.event_id}",
-            "url": self.event_url(match.event_id),
-            "description": match.event.get("info") or f"MISP event {match.event_id}",
-        }
+    def create_external_reference(self, match: MispMatch) -> ExternalReference:
+        return ExternalReference(
+            source_name=f"MISP Event #{match.event_id}",
+            url=self.event_url(match.event_id),
+            description=match.event.get("info") or f"MISP event {match.event_id}",
+        )
 
     def enrich_entity(
-        self, stix_entity: dict, matches: list[MispMatch], labels: list[str]
-    ) -> dict:
-        """
-        Return a copy of the STIX entity with one external reference per matched event
-        and the given labels, merged with the existing ones.
-        """
-        enriched = dict(stix_entity)
+        self,
+        entity_type: str,
+        stix_entity: Any,
+        matches: list[MispMatch],
+        labels: list[str],
+    ) -> BaseIdentifiedEntity | None:
+        """Rebuild the entity with one external reference per event and the labels.
 
-        external_references = list(enriched.get("external_references", []))
-        known_urls = {reference.get("url") for reference in external_references}
-        for match in matches:
-            reference = self.create_external_reference(match)
-            if reference["url"] not in known_urls:
-                external_references.append(reference)
-                known_urls.add(reference["url"])
-        enriched["external_references"] = external_references
+        The entity is built from the values that identify it, so that it keeps its
+        id, with only the new properties and without author or markings: OpenCTI
+        merges it with the entity it holds.
 
-        if labels:
-            existing_labels = list(enriched.get("labels", []))
-            enriched["labels"] = existing_labels + [
-                label for label in labels if label not in existing_labels
-            ]
-        return enriched
+        Args:
+            entity_type: The OpenCTI type of the entity (e.g. `IPv4-Addr`).
+            stix_entity: The entity received, as a STIX object.
+            matches: The MISP events retained for the entity.
+            labels: The labels to add.
+
+        Returns:
+            The enriched entity, or `None` for an entity type it cannot rebuild.
+        """
+        properties: dict[str, Any] = {
+            "external_references": list(
+                {
+                    reference.url: reference
+                    for reference in map(self.create_external_reference, matches)
+                }.values()
+            ),
+            "labels": labels or None,
+        }
+        entity_type = entity_type.lower()
+        if entity_type in _VALUE_OBSERVABLE_MODELS:
+            return _VALUE_OBSERVABLE_MODELS[entity_type](
+                value=stix_entity.value, **properties
+            )
+        if entity_type == "stixfile":
+            return File(hashes=stix_entity.hashes, **properties)
+        if entity_type == "indicator":
+            return Indicator(
+                name=stix_entity.name,
+                pattern=stix_entity.pattern,
+                pattern_type=stix_entity.pattern_type,
+                # Kept as received, so that OpenCTI does not move it to now
+                valid_from=getattr(stix_entity, "valid_from", None),
+                **properties,
+            )
+        return None
 
     # ------------------------------------------------------------------
     # Note: one per matched event
@@ -95,20 +139,17 @@ class ConverterToStix:
         self,
         match: MispMatch,
         matched_values: list[str],
-        entity_id: str,
-        markings: list[str],
-    ) -> stix2.Note:
+        entity: Reference,
+        markings: list[Reference],
+    ) -> Note:
         event = match.event
         name = event.get("info") or "N/A"
-        content = self._note_content(match)
-        return stix2.Note(
-            id=Note.generate_id(content=content, created=None),
+        return Note(
             abstract=f'MISP match: {", ".join(matched_values)} in "{name}"',
-            content=content,
-            created=self._parse_date(event.get("date")),
-            created_by_ref=self.author["id"],
-            object_refs=[entity_id],
-            object_marking_refs=markings,
+            content=self._note_content(match),
+            objects=[entity],
+            author=self.author,
+            markings=markings or None,
         )
 
     def _note_content(self, match: MispMatch) -> str:
@@ -172,8 +213,8 @@ class ConverterToStix:
     # ------------------------------------------------------------------
 
     def create_report(
-        self, match: MispMatch, entity_id: str, markings: list[str]
-    ) -> stix2.Report:
+        self, match: MispMatch, entity: Reference, markings: list[Reference]
+    ) -> Report:
         """
         One Report per MISP event, containing the enriched entity.
         Its ID is computed like the MISP import connector does, so both converge on the same Report.
@@ -182,17 +223,16 @@ class ConverterToStix:
         name = event.get("info") or f"MISP event {match.event_id}"
         # MISP always sets the event date: the fallback only guards against malformed events
         published = self._parse_date(event.get("date")) or datetime.now(tz=timezone.utc)
-        return stix2.Report(
-            id=Report.generate_id(name=name, published=published),
+        return Report(
             name=name,
             description=f"MISP event #{match.event_id}.",
-            published=published,
+            publication_date=published,
             report_types=["threat-report"],
-            created_by_ref=self.author["id"],
-            object_refs=[entity_id],
+            objects=[entity],
             labels=tag_names(event.get("Tag")) or None,
             external_references=[self.create_external_reference(match)],
-            object_marking_refs=markings,
+            author=self.author,
+            markings=markings or None,
         )
 
     @staticmethod
