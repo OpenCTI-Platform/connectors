@@ -1,0 +1,27 @@
+{
+  "title": "Aikido Security (POC)",
+  "slug": "aikido-security",
+  "description": "Proof of concept. Imports the Aikido Security malware package feed (Aikido Intel): malicious open source packages, extensions and AI models detected by Aikido across npm, PyPI, Hugging Face, browser and VS Code extensions and more. Requires an Aikido API client with the `research:read` scope.",
+  "short_description": "Proof of concept. Imports malicious open source packages from the Aikido Security malware feed.",
+  "logo": null,
+  "use_cases": [
+    "Third-Party & Supply Chain Oversight"
+  ],
+  "solution_categories": [
+    "Threat Intelligence Feed"
+  ],
+  "license_type": "Commercial",
+  "contact": null,
+  "verified": false,
+  "last_verified_date": null,
+  "playbook_supported": false,
+  "max_confidence_level": 50,
+  "support_version": ">=6.8.12",
+  "subscription_link": null,
+  "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/aikido-security",
+  "manager_supported": true,
+  "error_observability": false,
+  "container_version": "rolling",
+  "container_image": "opencti/connector-aikido-security",
+  "container_type": "EXTERNAL_IMPORT"
+}

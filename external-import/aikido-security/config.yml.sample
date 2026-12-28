@@ -1,0 +1,16 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  id: 'ChangeMe'
+  name: 'Aikido Security' # optional (default: 'Aikido Security')
+  scope: 'Software,Indicator' # optional
+  log_level: 'error' # optional (default: 'error')
+  duration_period: 'PT6H' # optional, ISO 8601 interval between two runs (default: 'PT6H')
+
+aikido_security:
+  client_id: 'ChangeMe'
+  client_secret: 'ChangeMe'
+  api_base_url: 'https://app.aikido.dev' # optional, region host (default: EU)
+  import_start_date: 'P30D' # optional, start of the first import (default: 30 days ago)
