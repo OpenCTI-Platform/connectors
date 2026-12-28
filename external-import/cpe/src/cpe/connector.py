@@ -139,6 +139,61 @@ class CPEConnector:
         else:
             return f"{self.base_url}?startIndex={start_index}&lastModStartDate={start_date}&lastModEndDate={end_date}"
 
+    @staticmethod
+    def _split_cpe(cpe: str) -> list[str]:
+        """
+        Splits a CPE 2.3 formatted string on its unescaped ":" separators
+
+        A colon inside a field is escaped as "\\:" and must not split the field.
+        The escapes are kept in the returned fields, see `_unescape_cpe_field`.
+
+        Args:
+            cpe (str): The CPE 2.3 formatted string
+
+        Returns:
+            list[str]: The raw fields of the CPE
+        """
+        fields = []
+        current = []
+        escaped = False
+        for char in cpe:
+            if escaped:
+                current.append(char)
+                escaped = False
+            elif char == "\\":
+                current.append(char)
+                escaped = True
+            elif char == ":":
+                fields.append("".join(current))
+                current = []
+            else:
+                current.append(char)
+        fields.append("".join(current))
+        return fields
+
+    @staticmethod
+    def _unescape_cpe_field(field: str) -> str:
+        """
+        Removes the backslash escapes of a CPE 2.3 field
+
+        Args:
+            field (str): A raw CPE field
+
+        Returns:
+            str: The field without escapes, e.g. "a\\:b" becomes "a:b"
+        """
+        result = []
+        escaped = False
+        for char in field:
+            if escaped:
+                result.append(char)
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            else:
+                result.append(char)
+        return "".join(result)
+
     def _get_cpe_infos(self, cpe: str) -> dict:
         """
         Returns the vendor, name, version and language of a CPE
@@ -149,27 +204,27 @@ class CPEConnector:
         Returns:
             dict: A dictionary containing the vendor, name, version and language of the CPE
         """
-        if cpe.split(":")[2] == "h":
-            is_hardware = True
-        else:
-            is_hardware = False
-        if cpe.split(":")[3] == "*":
+        fields = self._split_cpe(cpe)
+        is_hardware = fields[2] == "h"
+        if fields[3] == "*":
             vendor = ""
         else:
-            vendor = cpe.split(":")[3]
-        if cpe.split(":")[4] == "*":
+            vendor = self._unescape_cpe_field(fields[3])
+        if fields[4] == "*":
             name = ""
         else:
-            name = cpe.split(":")[4].replace("_", " ")
-        if cpe.split(":")[5] == "*":
+            name = self._unescape_cpe_field(fields[4]).replace("_", " ")
+        if fields[5] == "*":
             version = ""
         else:
-            version = cpe.split(":")[5]
-        if cpe.split(":")[8] == "*":
+            version = self._unescape_cpe_field(fields[5])
+        if fields[8] == "*":
             language = ""
         else:
             try:
-                language = langcodes.standardize_tag(cpe.split(":")[8], "ietf")
+                language = langcodes.standardize_tag(
+                    self._unescape_cpe_field(fields[8]), "ietf"
+                )
             except Exception as e:
                 language = ""
                 self.helper.log_error(f"Error while getting language. {str(e)}")
