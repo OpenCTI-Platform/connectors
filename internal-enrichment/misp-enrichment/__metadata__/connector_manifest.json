@@ -22,6 +22,7 @@
   "subscription_link": "https://www.misp-project.org",
   "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/internal-enrichment/misp-enrichment",
   "manager_supported": true,
+  "error_observability": false,
   "container_version": "rolling",
   "container_image": "opencti/connector-misp-enrichment",
   "container_type": "INTERNAL_ENRICHMENT"
