@@ -21,5 +21,9 @@ WORKDIR /opt/opencti-connector-tajapps-android-c2
 RUN pip3 install --no-cache-dir -r requirements.txt && \
     apk del git build-base libffi-dev libxml2-dev libxslt-dev
 
+# Run as an unprivileged user (the connector needs no write access to its folder)
+RUN adduser -D -H -s /sbin/nologin connector
+USER connector
+
 # Expose and entrypoint
 ENTRYPOINT ["python", "main.py"]
