@@ -3,9 +3,9 @@ import json
 from pycti import OpenCTIConnectorHelper
 
 from .api_client import HarfanglabClient
-from .config_variables import ConfigConnector
 from .cti_converter import CTIConverter
 from .models import opencti
+from .settings import ConnectorSettings
 from .utils import get_context_former_value
 
 
@@ -21,10 +21,10 @@ class HarfanglabIntelConnector:
     ---
 
     Attributes
-        - `config (ConfigConnector())`:
+        - `config (ConnectorSettings())`:
             Initialize the connector with necessary configuration environment variables
 
-        - `helper (OpenCTIConnectorHelper(config))`:
+        - `helper (OpenCTIConnectorHelper(config=config.to_helper_config()))`:
             This is the helper to use.
             ALL connectors have to instantiate the connector helper with configurations.
             Doing this will do a lot of operations behind the scene.
@@ -41,8 +41,8 @@ class HarfanglabIntelConnector:
         Initialize the Connector with necessary configurations
         """
 
-        self.config = ConfigConnector()
-        self.helper = OpenCTIConnectorHelper(self.config.load)
+        self.config = ConnectorSettings()
+        self.helper = OpenCTIConnectorHelper(config=self.config.to_helper_config())
         self.stix_converter = CTIConverter(self.config)
         self.api_client = HarfanglabClient(self.helper, self.config)
 
@@ -183,7 +183,7 @@ class HarfanglabIntelConnector:
                 ioc_rule.type, ioc_rule.value
             )
             if existing_ioc_rule:
-                if self.config.harfanglab_remove_indicator:
+                if self.config.harfanglab_intel.remove_indicator:
                     self.api_client.delete_ioc_rule(existing_ioc_rule)
                 else:
                     existing_ioc_rule.enabled = False
@@ -196,7 +196,7 @@ class HarfanglabIntelConnector:
         """
         existing_sigma_rule = self.api_client.get_sigma_rule(indicator.name)
         if existing_sigma_rule:
-            if self.config.harfanglab_remove_indicator:
+            if self.config.harfanglab_intel.remove_indicator:
                 self.api_client.delete_sigma_rule(existing_sigma_rule)
             else:
                 existing_sigma_rule.enabled = False
@@ -209,7 +209,7 @@ class HarfanglabIntelConnector:
         """
         existing_yara_file = self.api_client.get_yara_file(indicator.name)
         if existing_yara_file:
-            if self.config.harfanglab_remove_indicator:
+            if self.config.harfanglab_intel.remove_indicator:
                 self.api_client.delete_yara_file(existing_yara_file)
             else:
                 existing_yara_file.enabled = False

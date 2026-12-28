@@ -1,4 +1,5 @@
 import datetime
+import re
 import threading
 
 import pycti
@@ -8,12 +9,16 @@ import stix2
 from pycti import StixCoreRelationship
 
 from .constants import (
+    OPT_IN_PLAYBOOK_ALERT_CATEGORIES,
     PLAYBOOK_ALERT_PRIORITIES,
     SUPPORTED_PLAYBOOK_ALERT_CATEGORIES,
     TLP_MAP,
 )
 from .rf_client import is_permanent_error
 from .utils import make_markdown_table
+
+# Recorded Future marks entities in free text as <e id=ip:1.2.3.4>1.2.3.4</e>
+ENTITY_TAG = re.compile(r"<e\b[^>]*>(.*?)</e>", re.S)
 
 
 class OpenCTILookupError(Exception):
@@ -30,6 +35,7 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
         severity_threshold_identity_novel_exposures,
         severity_threshold_code_repo_leakage,
         severity_threshold_cyber_vulnerability,
+        severity_threshold_third_party_risk,
         debug,
         tlp,
     ):
@@ -51,6 +57,7 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
         )
         self.threshold_code_repo_leakage = severity_threshold_code_repo_leakage
         self.threshold_cyber_vulnerability = severity_threshold_cyber_vulnerability
+        self.threshold_third_party_risk = severity_threshold_third_party_risk
         self.debug_var = debug
 
         self.playbook_alert_priority_threshold = {
@@ -58,6 +65,7 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
             "domain_abuse": self.threshold_domain_abuse,
             "code_repo_leakage": self.threshold_code_repo_leakage,
             "cyber_vulnerability": self.threshold_cyber_vulnerability,
+            "third_party_risk": self.threshold_third_party_risk,
         }
 
         self.api_recorded_future = rf_alerts_api
@@ -68,9 +76,14 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
             "Informational": "low",
         }
 
-        # option categories is empty means all supported categories
+        # option categories is empty means all supported categories, except the
+        # opt-in ones that need an extra Recorded Future module
         if not categories:
-            self.playbook_categories = SUPPORTED_PLAYBOOK_ALERT_CATEGORIES
+            self.playbook_categories = [
+                category
+                for category in SUPPORTED_PLAYBOOK_ALERT_CATEGORIES
+                if category not in OPT_IN_PLAYBOOK_ALERT_CATEGORIES
+            ]
         else:
             for category in categories:
                 if category in SUPPORTED_PLAYBOOK_ALERT_CATEGORIES:
@@ -140,7 +153,10 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
                     )
                     if playbook_alert is None:
                         raise ValueError("Playbook alert could not be retrieved")
-                    if playbook_alert["data"]["panel_status"]["status"] != "Dismissed":
+                    if (
+                        playbook_alert["data"]["panel_status"]["status"] != "Dismissed"
+                        or plb_alert.category == "third_party_risk"
+                    ):
                         if plb_alert.category == "identity_novel_exposures":
                             self.create_incident_from_playbook_alert_identity_novel_exposures(
                                 playbook_alert
@@ -155,6 +171,10 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
                             )
                         elif plb_alert.category == "cyber_vulnerability":
                             self.create_incident_from_playbook_alert_cyber_vulnerability(
+                                playbook_alert
+                            )
+                        elif plb_alert.category == "third_party_risk":
+                            self.create_incident_from_playbook_alert_third_party_risk(
                                 playbook_alert
                             )
                     else:
@@ -217,11 +237,13 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
         threshold = self.playbook_alert_priority_threshold[category]
         if priority in PLAYBOOK_ALERT_PRIORITIES[threshold]:
             return False
+        return not self._incident_exists(incident_id)
+
+    def _incident_exists(self, incident_id):
         try:
-            existing = self.helper.api.incident.read(id=incident_id)
+            return self.helper.api.incident.read(id=incident_id) is not None
         except Exception as err:
             raise OpenCTILookupError(str(err)) from err
-        return existing is None
 
     def update_state(self, playbook_type, timestamp):
         current_state = self.helper.get_state() or {}
@@ -950,3 +972,164 @@ class RecordedFuturePlaybookAlertConnector(threading.Thread):
 
         bundle = stix2.Bundle(objects=bundle_objects, allow_custom=True).serialize()
         self.helper.send_stix2_bundle(bundle, update=True, work_id=self.work_id)
+
+    @staticmethod
+    def _table_cell(value):
+        """Keep a free text on one line so it cannot break a markdown table."""
+        return " ".join(ENTITY_TAG.sub(r"\1", str(value)).replace("|", "/").split())
+
+    def _third_party_risk_description(self, panel_status, assessments):
+        description = make_markdown_table(
+            [
+                ["Attribute", "Value"],
+                ["Priority", panel_status["priority"]],
+                ["Status", panel_status["status"]],
+                ["Company risk score", str(panel_status["risk_score"])],
+                ["Company criticality", str(panel_status["entity_criticality"])],
+                [
+                    "Risk rules triggered",
+                    self._table_cell(
+                        ", ".join(t["name"] for t in panel_status["targets"]) or "None"
+                    ),
+                ],
+            ]
+        )
+        if assessments:
+            rows = [["Risk rule", "Level", "Evidence", "Added"]]
+            for assessment in assessments:
+                rows.append(
+                    [
+                        self._table_cell(assessment["risk_rule"]),
+                        str(assessment["level"]),
+                        self._table_cell(
+                            (assessment.get("evidence") or {}).get("summary")
+                            # some evidence comes without a summary: describe the rule
+                            or (assessment.get("metadata") or {}).get(
+                                "assessment_description"
+                            )
+                            or ""
+                        ),
+                        str(assessment["added"]),
+                    ]
+                )
+            description += "\n### Current evidence\n" + make_markdown_table(rows)
+        return description
+
+    @staticmethod
+    def _third_party_risk_log_lines(entry):
+        lines = []
+        for change in entry["changes"]:
+            if change["type"] == "priority_change":
+                lines.append(
+                    f"Priority changed from {change['old']} to {change['new']}"
+                )
+            elif change["type"] == "assessment_change":
+                for action in ("added", "removed"):
+                    evidence = change.get(action)
+                    if evidence:
+                        text = (
+                            f"Evidence {action}: {change.get('risk_attribute', '')} "
+                            f"(level {evidence.get('level', '')}) "
+                            f"{evidence.get('evidence_string', '')}"
+                        )
+                        # one line, so the text stays inside its bullet
+                        lines.append(" ".join(ENTITY_TAG.sub(r"\1", text).split()))
+        return lines
+
+    def create_incident_from_playbook_alert_third_party_risk(self, playbook_alert):
+        """One Incident per alert, targeting the supplier Organization."""
+        data = playbook_alert["data"]
+        panel_status = data["panel_status"]
+        supplier = panel_status["entity_name"]
+        name = "[Third-Party Risk] " + supplier
+        incident_id = pycti.Incident.generate_id(name, panel_status["created"])
+
+        if panel_status["status"] == "Dismissed":
+            # Closed at Recorded Future: only update an Incident already imported
+            if not self._incident_exists(incident_id):
+                return
+        elif self._is_new_below_threshold(
+            playbook_alert, incident_id, "third_party_risk"
+        ):
+            return
+
+        organization = stix2.Identity(
+            id=pycti.Identity.generate_id(supplier, "organization"),
+            name=supplier,
+            identity_class="organization",
+            created_by_ref=self.author["id"],
+            # no marking: the supplier is a shared entity, a TLP would restrict it
+            external_references=[
+                stix2.ExternalReference(
+                    source_name="Recorded Future",
+                    external_id=panel_status["entity_id"],
+                    url="https://app.recordedfuture.com/live/sc/entity/"
+                    + panel_status["entity_id"],
+                )
+            ],
+        )
+        incident = stix2.Incident(
+            id=incident_id,
+            name=name,
+            description=self._third_party_risk_description(
+                panel_status, data["panel_evidence_summary"]["assessments"]
+            ),
+            created=panel_status["created"],
+            modified=panel_status["updated"],
+            allow_custom=True,
+            severity=self.severity_links[panel_status["priority"]],
+            incident_type="third-party-risk",
+            labels=["Third-Party Risk"],
+            external_references=[
+                stix2.ExternalReference(
+                    source_name="Recorded Future",
+                    url="https://app.recordedfuture.com/portal/alerts/"
+                    + data["playbook_alert_id"],
+                )
+            ],
+            created_by_ref=self.author["id"],
+            object_marking_refs=self.tlp,
+        )
+        targets = stix2.Relationship(
+            id=StixCoreRelationship.generate_id(
+                "targets", incident.id, organization.id
+            ),
+            relationship_type="targets",
+            source_ref=incident.id,
+            target_ref=organization.id,
+            created_by_ref=self.author["id"],
+            object_marking_refs=self.tlp,
+        )
+        # the marking travels in the bundle, otherwise cleanup_inconsistent_bundle
+        # drops it from every object as a missing reference
+        bundle_objects = [self.author, organization, incident, targets]
+        if self.tlp:
+            bundle_objects.append(self.tlp)
+
+        for entry in data["panel_log_v2"]:
+            lines = self._third_party_risk_log_lines(entry)
+            if not lines:
+                continue
+            # The entry id is in the content: the Note id stays stable on re-import
+            content = f"Log entry {entry['id']} ({entry['created']})\n\n" + "\n".join(
+                f"- {line}" for line in lines
+            )
+            bundle_objects.append(
+                stix2.Note(
+                    id=pycti.Note.generate_id(created=None, content=content),
+                    abstract="Third-Party Risk history",
+                    content=content,
+                    created=entry["created"],
+                    object_refs=[incident.id],
+                    created_by_ref=self.author["id"],
+                    object_marking_refs=self.tlp,
+                )
+            )
+
+        bundle = stix2.Bundle(objects=bundle_objects, allow_custom=True).serialize()
+        self.helper.send_stix2_bundle(
+            bundle,
+            update=True,
+            work_id=self.work_id,
+            cleanup_inconsistent_bundle=True,
+        )

@@ -5,8 +5,9 @@ import stix2
 from pycti import OpenCTIConnectorHelper
 
 from .client import ConnectorClient
-from .config_variables import ConfigConnector
 from .converter_to_stix import ConverterToStix
+from .settings import ConnectorSettings
+from .utils import SUPPORTED_COLLECTIONS
 
 
 class ConnectorBambenek:
@@ -19,8 +20,14 @@ class ConnectorBambenek:
         Initialize the Connector with necessary configurations
         """
         # Load configuration file and connection helper
-        self.config = ConfigConnector()
-        self.helper = OpenCTIConnectorHelper(self.config.load)
+        self.config = ConnectorSettings()
+        self.helper = OpenCTIConnectorHelper(config=self.config.to_helper_config())
+        # Filter out unsupported collections
+        self.collections = [
+            collection
+            for collection in self.config.bambenek.collections
+            if collection in SUPPORTED_COLLECTIONS
+        ]
         self.client = ConnectorClient(self.helper, self.config)
         self.converter_to_stix = ConverterToStix(self.helper)
 
@@ -31,13 +38,13 @@ class ConnectorBambenek:
         """
 
         self.helper.connector_logger.debug(
-            f"Collections configured: {self.config.bambenek_collections}"
+            f"Collections configured: {self.collections}"
         )
 
         # init list and add the author in the stix bundle
         stix_objects = [self.converter_to_stix.author]
 
-        for collection in self.config.bambenek_collections:
+        for collection in self.collections:
             self.helper.connector_logger.info(
                 f"[CONNECTOR] to process collection: {collection}"
             )
@@ -148,5 +155,5 @@ class ConnectorBambenek:
         """
         self.helper.schedule_iso(
             message_callback=self.process_message,
-            duration_period=self.config.duration_period,
+            duration_period=self.config.connector.duration_period,
         )

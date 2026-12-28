@@ -8,6 +8,7 @@ from taxii_post_connector.connector import (
     TaxiiPostConnector,
     accept_header_by_taxii_version,
     content_type_by_stix_version,
+    content_type_by_taxii_version,
     remap_identity_ids,
 )
 
@@ -45,6 +46,24 @@ def test_content_type_by_stix_version(stix_version, expected_result):
     # When we call content_type_by_stix_version function
     result = content_type_by_stix_version(stix_version)
     # Then the custom properties are correctly formatted
+    assert result == expected_result
+
+
+# Scenario: the POST Content-Type follows the TAXII version (#7499)
+@pytest.mark.parametrize(
+    "taxii_version, stix_version, expected_result",
+    [
+        # TAXII 2.1 posts an envelope: TAXII media type
+        ("2.1", "2.1", "application/taxii+json; version=2.1"),
+        ("2.1", "2.0", "application/taxii+json; version=2.1"),
+        # TAXII 2.0 posts a STIX bundle: STIX media type (#6428)
+        ("2.0", "2.0", "application/vnd.oasis.stix+json; version=2.0"),
+    ],
+)
+def test_content_type_by_taxii_version(taxii_version, stix_version, expected_result):
+    # When we call content_type_by_taxii_version function
+    result = content_type_by_taxii_version(taxii_version, stix_version)
+    # Then the media type matches what the TAXII version expects
     assert result == expected_result
 
 
@@ -134,6 +153,40 @@ def test_valid_token_uses_bearer_auth(mock_post):
     headers = call_kwargs.kwargs.get("headers", {})
     assert headers.get("Authorization") == "Bearer my-secret-token"
     assert "auth" not in call_kwargs.kwargs
+
+
+@pytest.mark.parametrize(
+    "taxii_version, stix_version, expected_content_type, expected_accept",
+    [
+        (
+            "2.1",
+            "2.1",
+            "application/taxii+json; version=2.1",
+            "application/taxii+json; version=2.1",
+        ),
+        (
+            "2.0",
+            "2.0",
+            "application/vnd.oasis.stix+json; version=2.0",
+            "application/vnd.oasis.taxii+json; version=2.0",
+        ),
+    ],
+)
+@patch("taxii_post_connector.connector.requests.post")
+def test_process_message_sends_taxii_compliant_headers(
+    mock_post, taxii_version, stix_version, expected_content_type, expected_accept
+):
+    """The POST headers follow the TAXII specification of each version (#7499)."""
+    mock_post.return_value = MagicMock(status_code=200, content=b"ok")
+    connector = _make_connector(
+        _make_taxii_config(version=taxii_version, stix_version=stix_version)
+    )
+
+    connector._process_message(_make_stream_msg())
+
+    headers = mock_post.call_args.kwargs["headers"]
+    assert headers["Content-Type"] == expected_content_type
+    assert headers["Accept"] == expected_accept
 
 
 # ----------------------------

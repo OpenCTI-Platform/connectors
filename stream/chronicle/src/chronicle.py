@@ -5,14 +5,13 @@
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 from queue import Queue
 
-import yaml
 from google.oauth2 import service_account
 from googleapiclient import _auth
 from prometheus_client import Counter, Gauge, start_http_server
-from pycti import OpenCTIConnectorHelper, get_config_variable
+from pycti import OpenCTIConnectorHelper
+from settings import ConnectorSettings
 
 SCOPES = ["https://www.googleapis.com/auth/chronicle-backstory"]
 BASE_URL = "https://backstory.googleapis.com"
@@ -207,15 +206,6 @@ class ChronicleConnector:
         self.start_consumers()
 
 
-def load_config_file() -> dict:
-    config_file = Path(__file__).parent / "config.yml"
-    if not config_file.is_file():
-        return {}
-    config_content = config_file.read_text()
-    config = yaml.safe_load(config_content)
-    return config
-
-
 def check_helper(helper: OpenCTIConnectorHelper) -> None:
     if (
         helper.connect_live_stream_id is None
@@ -227,75 +217,41 @@ def check_helper(helper: OpenCTIConnectorHelper) -> None:
 
 if __name__ == "__main__":
     # load and check config
-    config = load_config_file()
+    settings = ConnectorSettings()
     # create opencti helper
-    helper = OpenCTIConnectorHelper(config)
+    helper = OpenCTIConnectorHelper(config=settings.to_helper_config())
     helper.log_info("connector helper initialized")
 
     check_helper(helper)
 
     helper.log_info("connector checked")
 
-    ignore_types = get_config_variable(
-        "CHRONICLE_IGNORE_TYPES", ["chronicle", "ignore_types"], config
-    ).split(",")
+    ignore_types = settings.chronicle.ignore_types
 
     helper.log_info(f"Ignored type {ignore_types}")
 
-    chronicle_url = get_config_variable("CHRONICLE_URL", ["chronicle", "url"], config)
-    list_name = get_config_variable(
-        "CHRONICLE_LIST_NAME", ["chronicle", "list_name"], config
-    )
-    chronicle_project_id = get_config_variable(
-        "CHRONICLE_PROJECT_ID", ["chronicle", "project_id"], config
-    )
-    chronicle_private_key = get_config_variable(
-        "CHRONICLE_PRIVATE_KEY", ["chronicle", "private_key"], config
-    )
+    chronicle_url = settings.chronicle.url
+    list_name = settings.chronicle.list_name
+    chronicle_project_id = settings.chronicle.project_id
+    chronicle_private_key = settings.chronicle.private_key.get_secret_value()
     chronicle_private_key = chronicle_private_key.replace("\\n", "\n")
 
-    chronicle_private_key_id = get_config_variable(
-        "CHRONICLE_PRIVATE_KEY_ID", ["chronicle", "private_key_id"], config
-    )
-    chronicle_client_email = get_config_variable(
-        "CHRONICLE_CLIENT_EMAIL", ["chronicle", "client_email"], config
-    )
-    chronicle_client_id = get_config_variable(
-        "CHRONICLE_CLIENT_ID", ["chronicle", "client_id"], config
-    )
-    chronicle_auth_uri = get_config_variable(
-        "CHRONICLE_AUTH_URI", ["chronicle", "auth_uri"], config
-    )
-    chronicle_token_uri = get_config_variable(
-        "CHRONICLE_TOKEN_URI", ["chronicle", "token_uri"], config
-    )
-    chronicle_auth_provider_cert = get_config_variable(
-        "CHRONICLE_AUTH_PROVIDER_CERT", ["chronicle", "auth_provider_cert"], config
-    )
-    chronicle_client_cert_url = get_config_variable(
-        "CHRONICLE_CLIENT_CERT_URL", ["chronicle", "client_cert_url"], config
-    )
+    chronicle_private_key_id = settings.chronicle.private_key_id.get_secret_value()
+    chronicle_client_email = settings.chronicle.client_email
+    chronicle_client_id = settings.chronicle.client_id
+    chronicle_auth_uri = settings.chronicle.auth_uri
+    chronicle_token_uri = settings.chronicle.token_uri
+    chronicle_auth_provider_cert = settings.chronicle.auth_provider_cert
+    chronicle_client_cert_url = settings.chronicle.client_cert_url
 
     helper.log_info("after chronicle env vars")
 
     # additional connector conf
-    consumer_count: int = get_config_variable(
-        "CONNECTOR_CONSUMER_COUNT",
-        ["connector", "consumer_count"],
-        config,
-        isNumber=True,
-        default=10,
-    )
+    consumer_count: int = settings.connector.consumer_count
     # metrics conf
-    enable_prom_metrics: bool = get_config_variable(
-        "METRICS_ENABLE", ["metrics", "enable"], config, default=False
-    )
-    metrics_port: int = get_config_variable(
-        "METRICS_PORT", ["metrics", "port"], config, isNumber=True, default=9113
-    )
-    metrics_addr: str = get_config_variable(
-        "METRICS_ADDR", ["metrics", "addr"], config, default="0.0.0.0"
-    )
+    enable_prom_metrics: bool = settings.metrics.enable
+    metrics_port: int = settings.metrics.port
+    metrics_addr: str = settings.metrics.addr
 
     info = {
         "type": "service_account",
