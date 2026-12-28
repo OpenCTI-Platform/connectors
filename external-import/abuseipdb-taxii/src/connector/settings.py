@@ -84,7 +84,7 @@ class AbuseIPDBTaxiiConfig(BaseConfigModel):
     @field_validator("url")
     @classmethod
     def _require_https(cls, value: HttpUrl) -> HttpUrl:
-        if value.scheme != "https":
+        if HttpUrl(value).scheme != "https":
             raise ValueError("ABUSEIPDB_TAXII_URL must be an HTTPS URL")
         return value
 
