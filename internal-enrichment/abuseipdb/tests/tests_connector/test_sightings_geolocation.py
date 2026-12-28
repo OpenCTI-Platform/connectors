@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
@@ -273,6 +274,30 @@ def test_same_input_twice_gives_identical_ids(connector, helper):
     second = enrich(connector, helper, api_data(reports, countryCode="DE"))
 
     assert sorted(obj["id"] for obj in first) == sorted(obj["id"] for obj in second)
+
+
+def test_objects_already_in_playbook_bundle_are_not_duplicated(connector, helper):
+    reports = [report("US", "2024-01-03T10:00:00+00:00")]
+    data = api_data(reports, countryCode="FR")
+    first = enrich(connector, helper, data)
+    produced = [obj for obj in first if obj["id"] != IPV4_ID]
+    assert {obj["type"] for obj in produced} == {
+        "location",
+        "identity",
+        "relationship",
+        "sighting",
+    }
+
+    helper.reset_mock()
+    message = make_message()
+    message["event_type"] = None
+    message["stix_objects"].extend(json.loads(obj.serialize()) for obj in produced)
+    bundle = enrich(connector, helper, data, message)
+
+    ids = [obj["id"] for obj in bundle]
+    assert len(ids) == len(set(ids))
+    assert {obj["id"] for obj in produced} <= set(ids)
+    assert sorted(ids) == sorted(obj["id"] for obj in first)
 
 
 def test_all_references_resolve(connector, helper):

@@ -128,6 +128,15 @@ class ConnectorAbuseIPDB:
         data = r.json()
         data = data["data"]
 
+        # A playbook can hand over objects already produced by an earlier step:
+        # never append an id twice.
+        seen_ids = {obj["id"] for obj in stix_objects if "id" in obj}
+
+        def add_object(obj) -> None:
+            if obj["id"] not in seen_ids:
+                seen_ids.add(obj["id"])
+                stix_objects.append(obj)
+
         locations = {}
         if data["isWhitelisted"]:
             OpenCTIStix2.put_attribute_in_extension(
@@ -199,7 +208,7 @@ class ConnectorAbuseIPDB:
                 if country_location is None:
                     country_location = self._build_country(ckey)
                     locations[ckey] = country_location
-                    stix_objects.append(country_location)
+                    add_object(country_location)
                 sighting = stix2.Sighting(
                     id=StixSightingRelationship.generate_id(
                         stix_entity["id"],
@@ -216,7 +225,7 @@ class ConnectorAbuseIPDB:
                     sighting_of_ref="indicator--c1034564-a9fb-429b-a1c1-c80116cc8e1e",  # Fake
                     custom_properties={"x_opencti_sighting_of_ref": stix_entity["id"]},
                 )
-                stix_objects.append(sighting)
+                add_object(sighting)
 
         # Geolocation of the IP itself, whatever the branch above
         ip_country_code = data.get("countryCode")
@@ -225,7 +234,7 @@ class ConnectorAbuseIPDB:
             if country_location is None:
                 country_location = self._build_country(ip_country_code)
                 locations[ip_country_code] = country_location
-                stix_objects.append(country_location)
+                add_object(country_location)
             located_at = stix2.Relationship(
                 id=StixCoreRelationship.generate_id(
                     "located-at", stix_entity["id"], country_location.id
@@ -235,8 +244,8 @@ class ConnectorAbuseIPDB:
                 target_ref=country_location.id,
                 created_by_ref=self.author.id,
             )
-            stix_objects.append(self.author)
-            stix_objects.append(located_at)
+            add_object(self.author)
+            add_object(located_at)
 
     # Start the main loop
     def run(self):
