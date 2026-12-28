@@ -56,7 +56,7 @@ class HuntLimits(_RequestModel):
     query_seconds: int = Field(default=600, gt=0)
     run_seconds: int = Field(default=3600, gt=0)
     events_per_query: int = Field(default=10000, gt=0)
-    examples_per_item: int = Field(default=10, ge=0)
+    examples_per_item: int = Field(default=3, ge=0)
 
 
 class HuntRequest(_RequestModel):
@@ -98,7 +98,7 @@ class HuntFinding:
     Attributes:
         query: The query of this item alone, that an analyst can run by hand.
         events_count: How many events match. 0 means not seen.
-        host_events: How many of them on each host.
+        host_events: How many of them on each host: the report names the busiest hosts first.
         incomplete: Why the search did not read everything, None when it did.
             An item that was not seen is then incomplete, never "not seen".
     """
@@ -143,9 +143,6 @@ class HuntFinding:
             "events_count": self.events_count,
             "hosts_count": len(hosts),
             "hosts": [host for host, _ in hosts[:MAX_HOSTS]],
-            "host_events": [
-                {"host": host, "count": count} for host, count in hosts[:MAX_HOSTS]
-            ],
             "first_seen": _iso(self.first_seen),
             "last_seen": _iso(self.last_seen),
             "examples": [example.to_input() for example in self.examples],

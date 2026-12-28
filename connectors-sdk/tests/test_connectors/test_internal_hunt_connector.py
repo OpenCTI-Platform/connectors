@@ -104,7 +104,7 @@ def request(values: Any = (), rules: Any = (), mode: str = "run") -> dict[str, A
             "query_seconds": 600,
             "run_seconds": 3600,
             "events_per_query": 10000,
-            "examples_per_item": 10,
+            "examples_per_item": 3,
         },
     }
 
@@ -359,7 +359,8 @@ def test_finding_merges_hosts_whatever_their_case() -> None:
     finding.add(1, None)
     answer = finding.to_input()
     assert answer["events_count"] == 4
-    assert answer["host_events"] == [{"host": "Host", "count": 3}]
+    assert answer["hosts"] == ["Host"]
+    assert answer["hosts_count"] == 1
     assert (answer["status"], answer["error"]) == ("limit_reached", "cut")
 
 
