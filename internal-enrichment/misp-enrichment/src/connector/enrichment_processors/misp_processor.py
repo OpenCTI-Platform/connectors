@@ -3,13 +3,19 @@
 from dataclasses import dataclass, field
 from typing import Any
 
-from connector.converter_to_stix import ConverterToStix, tag_names
+from connector.converter_to_stix import (
+    ConverterToStix,
+    label_names,
+    misp_tlp,
+    tlp_rank,
+)
 from connector.event_filter import EventFilter
 from connector.misp_client import MispClient, MispMatch
 from connector.pattern_extractor import extract_values_from_pattern
 from connector.settings import ConnectorSettings
 from connectors_sdk import BaseEnrichmentProcessor, EnrichmentMessage
-from connectors_sdk.models import BaseIdentifiedObject, Reference
+from connectors_sdk.models import BaseIdentifiedObject, Reference, TLPMarking
+from connectors_sdk.models.enums import TLPLevel
 
 # STIX file hashes looked up in MISP, in this order
 _HASH_ALGORITHMS = ("SHA-256", "SHA-1", "MD5", "SHA-512")
@@ -109,43 +115,80 @@ class MispProcessor(BaseEnrichmentProcessor[ConnectorSettings]):
             return []
 
         misp_config = self.settings.misp
-        labels: list[str] = []
-        for match in data.matches:
-            if misp_config.import_attribute_tags_as_labels:
-                for attribute in match.attributes:
-                    labels.extend(tag_names(attribute.get("Tag")))
-            if misp_config.import_associated_events_tags_as_labels:
-                labels.extend(tag_names(match.event.get("Tag")))
-        labels = list(dict.fromkeys(labels))
-
         entity = Reference(id=message.stix_entity.id)
-        # The Notes and the Reports get the markings of the entity
-        markings = [
+        # The markings of the entity go on the Notes and the Reports
+        entity_markings = [
             Reference(id=marking_id)
             for marking_id in getattr(message.stix_entity, "object_marking_refs", None)
             or []
         ]
+        entity_tlp_levels = message.enrichment_entity.tlp_levels
+        entity_tlp_rank = max(map(tlp_rank, entity_tlp_levels), default=0)
+        entity_tlp_ids = self._tlp_marking_ids(entity_tlp_levels)
 
-        objects: list[BaseIdentifiedObject] = [self.converter_to_stix.author]
-        enriched_entity = self.converter_to_stix.enrich_entity(
-            message.enrichment_entity.entity_type,
-            message.stix_entity,
-            data.matches,
-            labels,
-        )
-        if enriched_entity is not None:
-            objects.append(enriched_entity)
+        labels: list[str] = []
+        external_references = []
+        tlp_markings: dict[str, TLPMarking] = {}
+        notes_and_reports: list[BaseIdentifiedObject] = []
         for match in data.matches:
-            objects.append(
+            event_tlp = misp_tlp(match)
+            # An event more restricted than the entity adds neither its name nor its
+            # tags to the entity: they stay in its Note and Report, marked with its TLP
+            restricted = tlp_rank(event_tlp) > entity_tlp_rank
+            external_references.append(
+                self.converter_to_stix.create_external_reference(match, restricted)
+            )
+            if not restricted:
+                if misp_config.import_attribute_tags_as_labels:
+                    for attribute in match.attributes:
+                        labels.extend(label_names(attribute.get("Tag")))
+                if misp_config.import_associated_events_tags_as_labels:
+                    labels.extend(label_names(match.event.get("Tag")))
+
+            # One TLP on the Note and the Report: the event's when it is more
+            # restrictive than the entity's, which it then replaces
+            markings: list[TLPMarking | Reference] = list(entity_markings)
+            if restricted and event_tlp is not None:
+                tlp_marking = tlp_markings.setdefault(
+                    event_tlp, TLPMarking(level=event_tlp)
+                )
+                markings = [
+                    marking for marking in markings if marking.id not in entity_tlp_ids
+                ] + [tlp_marking]
+            notes_and_reports.append(
                 self.converter_to_stix.create_note(
                     match, self._matched_values(match, data.values), entity, markings
                 )
             )
             if misp_config.import_events:
-                objects.append(
+                notes_and_reports.append(
                     self.converter_to_stix.create_report(match, entity, markings)
                 )
-        return objects
+
+        objects: list[BaseIdentifiedObject] = [
+            self.converter_to_stix.author,
+            *tlp_markings.values(),
+        ]
+        enriched_entity = self.converter_to_stix.enrich_entity(
+            message.enrichment_entity.entity_type,
+            message.stix_entity,
+            external_references,
+            list(dict.fromkeys(labels)),
+        )
+        if enriched_entity is not None:
+            objects.append(enriched_entity)
+        return objects + notes_and_reports
+
+    @staticmethod
+    def _tlp_marking_ids(tlp_levels: list[str]) -> set[str]:
+        """The ids of the TLP markings of the entity (custom TLP markings are left out)."""
+        ids = set()
+        for level in tlp_levels:
+            try:
+                ids.add(TLPMarking(level=TLPLevel(level)).id)
+            except ValueError:
+                continue
+        return ids
 
     @staticmethod
     def _matched_values(match: MispMatch, values: list[str]) -> list[str]:

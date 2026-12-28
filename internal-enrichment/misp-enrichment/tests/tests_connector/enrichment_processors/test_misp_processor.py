@@ -13,9 +13,13 @@ from connectors_sdk.models import (
     Note,
     OrganizationAuthor,
     Report,
+    TLPMarking,
 )
 
 MARKING_ID = "marking-definition--613f2e26-407d-48c7-9eca-b8e91df99dc9"
+TLP_GREEN = TLPMarking(level="green")
+TLP_RED = TLPMarking(level="red")
+PAP_ID = "marking-definition--4a3b2c1d-0e9f-5a8b-9c7d-6e5f4a3b2c1d"
 IPV4 = IPV4Address(value="1.2.3.4")
 
 
@@ -23,7 +27,9 @@ def _ipv4(**extra: Any) -> dict[str, Any]:
     return {"id": IPV4.id, "type": "ipv4-addr", "value": "1.2.3.4", **extra}
 
 
-def _match(event_id: str, value: str, org: str = "CIRCL") -> MispMatch:
+def _match(
+    event_id: str, value: str, org: str = "CIRCL", event_tags: tuple[str, ...] = ()
+) -> MispMatch:
     return MispMatch(
         event={
             "id": event_id,
@@ -32,7 +38,8 @@ def _match(event_id: str, value: str, org: str = "CIRCL") -> MispMatch:
             "threat_level_id": "2",
             "Orgc": {"name": org},
             "Org": {"name": org},
-            "Tag": [{"name": f"event-tag-{event_id}"}],
+            "Tag": [{"name": f"event-tag-{event_id}"}]
+            + [{"name": tag} for tag in event_tags],
         },
         attributes=[
             {
@@ -221,3 +228,72 @@ def test_misp_error_fails_the_enrichment():
 
     with pytest.raises(DataRetrievalError):
         processor.collect(build_message(_ipv4(), "IPv4-Addr"))
+
+
+def _tlp(level: str) -> dict:
+    return {"definition_type": "TLP", "definition": f"TLP:{level.upper()}"}
+
+
+def test_tlp_tags_are_never_labels():
+    processor = _processor(
+        [_match("10", "1.2.3.4", event_tags=("tlp:clear", "pap:green"))],
+        import_associated_events_tags_as_labels=True,
+    )
+
+    objects = _process(processor, build_message(_ipv4(), "IPv4-Addr"))
+
+    [entity] = _of_type(objects, IPV4Address)
+    assert entity.labels == ["attribute-tag-10", "event-tag-10"]
+    [note] = _of_type(objects, Note)
+    assert note.markings is None
+
+
+def test_event_more_restricted_than_the_entity_is_marked_and_stripped():
+    processor = _processor(
+        [_match("10", "1.2.3.4", event_tags=("tlp:amber",))],
+        import_associated_events_tags_as_labels=True,
+        import_events=True,
+    )
+
+    objects = _process(processor, build_message(_ipv4(), "IPv4-Addr"))
+
+    [entity] = _of_type(objects, IPV4Address)
+    assert entity.labels is None
+    [reference] = entity.external_references
+    assert reference.description == "MISP event 10"
+    [tlp_amber] = _of_type(objects, TLPMarking)
+    assert tlp_amber.level == "amber"
+    for note_or_report in _of_type(objects, Note) + _of_type(objects, Report):
+        assert note_or_report.markings == [tlp_amber]
+
+
+def test_event_tlp_replaces_only_the_tlp_of_the_entity():
+    processor = _processor([_match("10", "1.2.3.4", event_tags=("tlp:red",))])
+    message = build_message(
+        _ipv4(object_marking_refs=[TLP_GREEN.id, PAP_ID]),
+        "IPv4-Addr",
+        object_marking=[_tlp("green"), {"definition_type": "PAP"}],
+    )
+
+    objects = _process(processor, message)
+
+    [note] = _of_type(objects, Note)
+    assert [marking.id for marking in note.markings] == [PAP_ID, TLP_RED.id]
+
+
+def test_event_less_restricted_than_the_entity_keeps_the_entity_markings():
+    processor = _processor([_match("10", "1.2.3.4", event_tags=("tlp:amber",))])
+    message = build_message(
+        _ipv4(object_marking_refs=[TLP_RED.id]),
+        "IPv4-Addr",
+        object_marking=[_tlp("red")],
+    )
+
+    objects = _process(processor, message)
+
+    [entity] = _of_type(objects, IPV4Address)
+    assert entity.labels == ["attribute-tag-10"]
+    assert entity.external_references[0].description == "Event 10"
+    assert _of_type(objects, TLPMarking) == []
+    [note] = _of_type(objects, Note)
+    assert [marking.id for marking in note.markings] == [TLP_RED.id]

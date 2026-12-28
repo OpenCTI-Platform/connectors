@@ -19,9 +19,15 @@ from connectors_sdk.models import (
     OrganizationAuthor,
     Reference,
     Report,
+    TLPMarking,
 )
 
 _THREAT_LEVELS = {"1": "High", "2": "Medium", "3": "Low", "4": "Undefined"}
+
+# TLP levels from the least to the most restrictive. MISP `tlp:white` is TLP:CLEAR.
+_TLP_LEVELS = ["clear", "green", "amber", "amber+strict", "red"]
+# MISP tags that are markings, never labels (as in the MISP import connector)
+_MARKING_TAG_PREFIXES = ("tlp:", "pap:")
 
 # Models of the observables identified by their value, by OpenCTI entity type
 _VALUE_OBSERVABLE_MODELS: dict[str, type[BaseIdentifiedEntity]] = {
@@ -75,21 +81,31 @@ class ConverterToStix:
     # Enriched entity: external references and labels
     # ------------------------------------------------------------------
 
-    def create_external_reference(self, match: MispMatch) -> ExternalReference:
+    def create_external_reference(
+        self, match: MispMatch, restricted: bool = False
+    ) -> ExternalReference:
+        """The reference to the MISP event of a match.
+
+        Args:
+            match: The MISP event and its matched attributes.
+            restricted: Whether the event is more restricted than the entity the
+                reference goes on: its name is then left out.
+        """
+        description = None if restricted else match.event.get("info")
         return ExternalReference(
             source_name=f"MISP Event #{match.event_id}",
             url=self.event_url(match.event_id),
-            description=match.event.get("info") or f"MISP event {match.event_id}",
+            description=description or f"MISP event {match.event_id}",
         )
 
     def enrich_entity(
         self,
         entity_type: str,
         stix_entity: Any,
-        matches: list[MispMatch],
+        external_references: list[ExternalReference],
         labels: list[str],
     ) -> BaseIdentifiedEntity | None:
-        """Rebuild the entity with one external reference per event and the labels.
+        """Rebuild the entity with the external references and the labels.
 
         The entity is built from the values that identify it, so that it keeps its
         id, with only the new properties and without author or markings: OpenCTI
@@ -98,7 +114,7 @@ class ConverterToStix:
         Args:
             entity_type: The OpenCTI type of the entity (e.g. `IPv4-Addr`).
             stix_entity: The entity received, as a STIX object.
-            matches: The MISP events retained for the entity.
+            external_references: The references to the MISP events.
             labels: The labels to add.
 
         Returns:
@@ -106,11 +122,9 @@ class ConverterToStix:
         """
         properties: dict[str, Any] = {
             "external_references": list(
-                {
-                    reference.url: reference
-                    for reference in map(self.create_external_reference, matches)
-                }.values()
-            ),
+                {reference.url: reference for reference in external_references}.values()
+            )
+            or None,
             "labels": labels or None,
         }
         entity_type = entity_type.lower()
@@ -119,7 +133,12 @@ class ConverterToStix:
                 value=stix_entity.value, **properties
             )
         if entity_type == "stixfile":
-            return File(hashes=stix_entity.hashes, **properties)
+            # The name is part of the id of a file: keep it
+            return File(
+                hashes=stix_entity.hashes,
+                name=getattr(stix_entity, "name", None),
+                **properties,
+            )
         if entity_type == "indicator":
             return Indicator(
                 name=stix_entity.name,
@@ -140,7 +159,7 @@ class ConverterToStix:
         match: MispMatch,
         matched_values: list[str],
         entity: Reference,
-        markings: list[Reference],
+        markings: list[TLPMarking | Reference],
     ) -> Note:
         event = match.event
         name = event.get("info") or "N/A"
@@ -213,7 +232,10 @@ class ConverterToStix:
     # ------------------------------------------------------------------
 
     def create_report(
-        self, match: MispMatch, entity: Reference, markings: list[Reference]
+        self,
+        match: MispMatch,
+        entity: Reference,
+        markings: list[TLPMarking | Reference],
     ) -> Report:
         """
         One Report per MISP event, containing the enriched entity.
@@ -229,7 +251,7 @@ class ConverterToStix:
             publication_date=published,
             report_types=["threat-report"],
             objects=[entity],
-            labels=tag_names(event.get("Tag")) or None,
+            labels=label_names(event.get("Tag")) or None,
             external_references=[self.create_external_reference(match)],
             author=self.author,
             markings=markings or None,
@@ -253,3 +275,43 @@ def tag_names(tags: list[dict] | None) -> list[str]:
         if name and name not in names:
             names.append(name)
     return names
+
+
+def label_names(tags: list[dict] | None) -> list[str]:
+    """The names of the MISP tags to use as labels: every tag but the markings."""
+    return [
+        name
+        for name in tag_names(tags)
+        if not name.lower().startswith(_MARKING_TAG_PREFIXES)
+    ]
+
+
+def tlp_rank(level: str | None) -> int:
+    """The rank of a TLP level (`TLP:AMBER`, `tlp:amber`, `amber`...) in `_TLP_LEVELS`.
+
+    `white` is `clear`. No TLP, or an unknown one, ranks as `clear`.
+    """
+    level = (level or "").strip().lower().removeprefix("tlp:")
+    level = "clear" if level == "white" else level
+    return _TLP_LEVELS.index(level) if level in _TLP_LEVELS else 0
+
+
+def misp_tlp(match: MispMatch) -> str | None:
+    """The most restrictive TLP of the tags of the event and of the matched attributes.
+
+    Returns:
+        The TLP level (e.g. `amber+strict`), or `None` when no tag is a TLP.
+    """
+    tags = tag_names(match.event.get("Tag"))
+    for attribute in match.attributes:
+        tags.extend(tag_names(attribute.get("Tag")))
+    levels = [
+        "clear" if level == "white" else level
+        for level in (
+            tag.lower().removeprefix("tlp:")
+            for tag in tags
+            if tag.lower().startswith("tlp:")
+        )
+        if level in _TLP_LEVELS or level == "white"
+    ]
+    return max(levels, key=tlp_rank) if levels else None
