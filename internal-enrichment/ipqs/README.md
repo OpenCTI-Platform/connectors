@@ -9,10 +9,7 @@
 - [Introduction](#introduction)
 - [Installation](#installation)
   - [Requirements](#requirements)
-- [Configuration](#configuration)
-  - [OpenCTI Configuration](#opencti-configuration)
-  - [Base Connector Configuration](#base-connector-configuration)
-  - [IPQS Configuration](#ipqs-configuration)
+- [Configuration variables](#configuration-variables)
 - [Deployment](#deployment)
   - [Docker Deployment](#docker-deployment)
   - [Manual Deployment](#manual-deployment)
@@ -57,36 +54,14 @@ Key features:
 
 ---
 
-## Configuration
+## Configuration variables
 
-### OpenCTI Configuration
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-| Parameter | Docker envvar | Mandatory | Description |
-|-----------|---------------|-----------|-------------|
-| `opencti_url` | `OPENCTI_URL` | Yes | The URL of the OpenCTI platform |
-| `opencti_token` | `OPENCTI_TOKEN` | Yes | The default admin token configured in the OpenCTI platform |
+_The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
+For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
 
-### Base Connector Configuration
-
-| Parameter | Docker envvar | Mandatory | Description |
-|-----------|---------------|-----------|-------------|
-| `connector_id` | `CONNECTOR_ID` | Yes | A valid arbitrary `UUIDv4` unique for this connector |
-| `connector_name` | `CONNECTOR_NAME` | Yes | The name of the connector instance |
-| `connector_scope` | `CONNECTOR_SCOPE` | Yes | Supported: `Domain-Name`, `IPv4-Addr`, `Email-Addr`, `Url`, `Phone-Number`, `User-Account`, `Artifact` |
-| `connector_auto` | `CONNECTOR_AUTO` | Yes | Enable/disable auto-enrichment |
-| `connector_confidence_level` | `CONNECTOR_CONFIDENCE_LEVEL` | Yes | Default confidence level (0-100) |
-| `connector_log_level` | `CONNECTOR_LOG_LEVEL` | Yes | Log level (`debug`, `info`, `warn`, `error`) |
-
-### IPQS Configuration
-
-| Parameter | Docker envvar | Mandatory | Default | Description |
-|-----------|---------------|-----------|---------|-------------|
-| `private_key` | `IPQS_PRIVATE_KEY` | Yes | | IPQualityScore API key (used for both API families) |
-| `base_url` | `IPQS_BASE_URL` | No | `https://ipqualityscore.com/api/json` | IPQS API base URL |
-| `ip_add_relationships` | `IPQS_IP_ADD_RELATIONSHIPS` | No | `false` | Add ASN relationships for IPs |
-| `domain_add_relationships` | `IPQS_DOMAIN_ADD_RELATIONSHIPS` | No | `false` | Add IP resolution relationships for domains |
-| `default_tlp` | `IPQS_DEFAULT_TLP` | No | `TLP:CLEAR` | TLP marking applied to STIX objects emitted by the malware-file-scanner branch when the observable carries none. Supports `TLP:CLEAR` / `TLP:WHITE`, `TLP:GREEN`, `TLP:AMBER`, `TLP:AMBER+STRICT`, `TLP:RED`. |
-| `max_tlp` | `IPQS_MAX_TLP` | No | `TLP:AMBER` | Maximum TLP for which the connector will submit data to IPQS; observables with a higher marking are skipped. Enforced **on every enrichment branch** (IP / Email / URL / Phone / User-Account / Artifact). |
+`IPQS_MAX_TLP` is deprecated: use `CONNECTOR_MAX_TLP` instead (default: `TLP:AMBER`). It is enforced **on every enrichment branch** (IP / Email / URL / Phone / User-Account / Artifact).
 
 ---
 
@@ -106,27 +81,22 @@ services:
     environment:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
-      - CONNECTOR_ID=ChangeMe
-      - CONNECTOR_NAME=IPQS Fraud and Risk Scoring
       - CONNECTOR_SCOPE=Domain-Name,IPv4-Addr,Email-Addr,Url,Phone-Number,User-Account,Artifact
       - CONNECTOR_AUTO=true
-      - CONNECTOR_CONFIDENCE_LEVEL=15
-      - CONNECTOR_LOG_LEVEL=error
+      - CONNECTOR_MAX_TLP=TLP:AMBER
       - IPQS_PRIVATE_KEY=ChangeMe
-      - IPQS_BASE_URL=https://ipqualityscore.com/api/json
       - IPQS_IP_ADD_RELATIONSHIPS=true
       - IPQS_DOMAIN_ADD_RELATIONSHIPS=true
       - IPQS_DEFAULT_TLP=TLP:CLEAR
-      - IPQS_MAX_TLP=TLP:AMBER
     restart: always
 ```
 
 ### Manual Deployment
 
 1. Clone the repository
-2. Copy `config.yml.sample` to `config.yml` and configure
-3. Install dependencies: `pip install -r requirements.txt`
-4. Run: `python main.py`
+2. Copy `config.yml.sample` to `config.yml` and configure it
+3. Install dependencies: `pip install -r src/requirements.txt`
+4. Run: `python src/main.py`
 
 ---
 

@@ -1,9 +1,10 @@
 from abc import ABC, abstractmethod
+from collections.abc import Iterator
 from datetime import datetime
 
 from connectors_sdk import (
     DataNotFoundError,
-    ErrorStore,
+    ProviderApiError,
     ProviderApiInvalidResponseError,
 )
 
@@ -58,17 +59,13 @@ class BaseHandler(ABC):
         self.config = config
         self.author = author
         self.tlp_ref = tlp_ref
-        # Per-run success flags consumed by ``TeamT5Connector.process_message``
+        # Per-run success flag consumed by ``TeamT5Connector.process_message``
         # to decide whether the persisted ``last_run`` cursor can be safely
-        # advanced. ``aborted`` flips to ``True`` when
-        # ``retrieve_bundle_references`` stops on a page that failed after
-        # the client's retries; ``partial_push``
-        # flips to ``True`` when ``push_objects`` failed to push every
-        # retrieved bundle (e.g. one of the per-bundle STIX downloads
-        # returned ``None`` / contained no objects / had no ``stix_url``).
-        # Both reset to ``False`` at the start of each retrieval /
-        # push pass so a previous-cycle failure does not stick.
-        self.aborted: bool = False
+        # advanced. ``partial_push`` flips to ``True`` when ``push_objects``
+        # failed to push every retrieved bundle (e.g. one of the per-bundle
+        # STIX downloads failed / contained no objects / had no ``stix_url``).
+        # It resets to ``False`` at the start of each push pass so a
+        # previous-cycle failure does not stick.
         self.partial_push: bool = False
 
     @abstractmethod
@@ -95,17 +92,20 @@ class BaseHandler(ABC):
         """
         pass
 
-    def retrieve_bundle_references(self, last_run_timestamp: int) -> list:
+    def retrieve_bundle_references(self, last_run_timestamp: int) -> Iterator[dict]:
         """
         Retrieves all bundle references from the TeamT5 API after the desired timestamp, of the type
-        corresponding to the calling Handler.
+        corresponding to the calling Handler, one page after the other.
 
         Bundle references are structures defined by the API that provide information about their
         contents as well as an endpoint URL to download their corresponding STIX bundle, for example,
         an IndicatorBundle reference.
 
         :param last_run_timestamp: The timestamp from which bundle references should be retrieved.
-        :return: A list containing all bundle references published to the API since the last run timestamp.
+        :return: The bundle references published to the API since the last run timestamp. The
+            references of a page are yielded before the next page is requested, so the pages
+            retrieved before a failure are not lost.
+        :raises ProviderApiError: A page request failed, or a page answered without ``success``.
         """
 
         # Build the listing URL from the user-configured base URL so the
@@ -115,17 +115,12 @@ class BaseHandler(ABC):
         # ``TEAMT5_API_BASE_URL`` / ``teamt5.api_base_url`` for pagination
         # even though token exchange already honours it.
         url = f"{self.config.teamt5.api_base_url.rstrip('/')}{self.url_suffix}"
-        retrieved_bundle_refs = []
-        # Reset success flags at the top of each retrieval pass so a
-        # previous-cycle failure does not stick to the handler instance
-        # (the connector instantiates each handler once and re-uses it
-        # across scheduled runs).
-        self.aborted = False
+        num_retrieved = 0
 
         while True:
 
             params = {
-                "offset": len(retrieved_bundle_refs),
+                "offset": num_retrieved,
                 "date[from]": last_run_timestamp,
             }
 
@@ -135,29 +130,10 @@ class BaseHandler(ABC):
             # downloads in ``push_objects`` — see
             # ``Teamt5Client.request_data`` docstring for the rationale.
             data = self.client.request_data(url, params, throttle=True)
-            if data is None or not data.get("success"):
-                # The client already retried the failed request (see
-                # ``RetryingAdapter``): a page that still fails
-                # stops the listing. Signal partial-failure to the caller so
-                # the connector's persisted ``last_run`` cursor is NOT
-                # advanced past the unprocessed listing tail — advancing it
-                # would silently skip every bundle that was published after
-                # ``last_run`` but before the page that failed.
-                self.helper.connector_logger.error(
-                    f"Giving up on {self.name} retrieval: response from server was "
-                    "unsuccessful; the next scheduled run will retry."
+            if not data.get("success"):
+                raise ProviderApiInvalidResponseError(
+                    f"{self.name} listing answered without success"
                 )
-                self.aborted = True
-                # ``None`` is a failure the client recorded. A payload without
-                # ``success`` raised nothing, so it is recorded here. The run
-                # continues with the next handler: recorded, not raised.
-                if data is not None:
-                    ErrorStore().record_error(
-                        ProviderApiInvalidResponseError(
-                            f"{self.name} listing answered without success"
-                        )
-                    )
-                break
 
             # Using template method, map each bundle reference based on the retrieved data.
             bundle_refs = [
@@ -168,11 +144,10 @@ class BaseHandler(ABC):
             self.helper.connector_logger.debug(
                 f"Found {len(bundle_refs)} {self.name} references."
             )
-            retrieved_bundle_refs.extend(bundle_refs)
+            yield from bundle_refs
+            num_retrieved += len(bundle_refs)
             if len(bundle_refs) == 0:
                 break
-
-        return retrieved_bundle_refs
 
     def push_objects(self, work_id: str, bundle_refs: list) -> int:
         """
@@ -224,31 +199,21 @@ class BaseHandler(ABC):
             # The URL stays out of the error message: it may be signed.
             ref_id = bundle_ref.get("id") or bundle_ref.get("alias")
 
-            # A skipped bundle counts as a partial push, which holds ``last_run``:
-            # it is recorded as a data error, so the run reports why. The cause of
-            # a failed download is recorded by the client.
-
             # Retrieve the STIX Bundle corresponding to the bundle reference. It is
             # sent once, not retried: during an outage, retrying every bundle of a
-            # run would block it for hours. A failed bundle holds ``last_run``, so
-            # the next run downloads it again.
-            stix_bundle = self.client.request_data(bundle_url, max_attempts=1)
-            if stix_bundle is None:
-                ErrorStore().record_error(
-                    DataNotFoundError(
-                        f"{self.name} {ref_id} skipped: its STIX bundle could not "
-                        "be downloaded"
-                    )
-                )
-                continue
-
-            stix_content = stix_bundle.get("objects")
-            if stix_content is None or len(stix_content) == 0:
-                self.helper.connector_logger.info("API Returned bundle with no items.")
-                ErrorStore().record_error(
-                    DataNotFoundError(
+            # run would block it for hours. A skipped bundle counts as a partial
+            # push, which holds ``last_run``: the next run downloads it again.
+            try:
+                stix_bundle = self.client.request_data(bundle_url, max_attempts=1)
+                stix_content = stix_bundle.get("objects")
+                if not stix_content:
+                    raise DataNotFoundError(
                         f"{self.name} {ref_id} skipped: its STIX bundle has no objects"
                     )
+            except (ProviderApiError, DataNotFoundError) as err:
+                self.helper.connector_logger.warning(
+                    "Error while retrieving the STIX bundle, skipping it",
+                    {"url": bundle_url, "error": str(err)},
                 )
                 continue
 

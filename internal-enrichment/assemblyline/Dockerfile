@@ -1,5 +1,4 @@
 FROM python:3.12-alpine
-ENV CONNECTOR_TYPE=INTERNAL_ENRICHMENT
 
 # Copy ONLY the requirements file first so the ``pip install`` layer
 # can be cached across rebuilds whenever the connector source changes

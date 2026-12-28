@@ -4,19 +4,21 @@
   "type": "object",
   "properties": {
     "OPENCTI_URL": {
-      "description": "The OpenCTI platform URL.",
+      "description": "The base URL of the OpenCTI instance.",
       "format": "uri",
       "maxLength": 2083,
       "minLength": 1,
       "type": "string"
     },
     "OPENCTI_TOKEN": {
-      "description": "The token of the user who represents the connector in the OpenCTI platform.",
-      "type": "string"
+      "description": "The API token to connect to OpenCTI.",
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
     },
     "CONNECTOR_NAME": {
       "default": "AssemblyLine",
-      "description": "Name of the connector.",
+      "description": "The name of the connector.",
       "type": "string"
     },
     "CONNECTOR_SCOPE": {
@@ -24,33 +26,15 @@
         "Artifact",
         "StixFile"
       ],
-      "description": "The scope or type of data the connector is importing, either a MIME type or Stix Object (for information only).",
+      "description": "The scope of the connector.",
       "items": {
         "type": "string"
       },
       "type": "array"
     },
-    "CONNECTOR_TYPE": {
-      "const": "INTERNAL_ENRICHMENT",
-      "default": "INTERNAL_ENRICHMENT",
-      "description": "Should always be set to INTERNAL_ENRICHMENT for this connector.",
-      "type": "string"
-    },
-    "CONNECTOR_AUTO": {
-      "default": true,
-      "description": "Enables or disables automatic enrichment of observables for OpenCTI.",
-      "type": "boolean"
-    },
-    "CONNECTOR_CONFIDENCE_LEVEL": {
-      "default": 80,
-      "description": "Default confidence level (0-100) attached to STIX objects created by the connector.",
-      "maximum": 100,
-      "minimum": 0,
-      "type": "integer"
-    },
     "CONNECTOR_LOG_LEVEL": {
-      "default": "info",
-      "description": "Determines the verbosity of the logs.",
+      "default": "error",
+      "description": "The minimum level of logs to display.",
       "enum": [
         "debug",
         "info",
@@ -60,29 +44,54 @@
       ],
       "type": "string"
     },
+    "CONNECTOR_TYPE": {
+      "const": "INTERNAL_ENRICHMENT",
+      "default": "INTERNAL_ENRICHMENT",
+      "type": "string"
+    },
+    "CONNECTOR_AUTO": {
+      "default": false,
+      "description": "Whether the connector should run automatically when an entity is created or updated.",
+      "type": "boolean"
+    },
+    "CONNECTOR_MAX_TLP": {
+      "description": "The highest TLP of the entities the connector is allowed to enrich. Entities marked with a higher TLP are skipped and never sent to the external source.",
+      "enum": [
+        "clear",
+        "white",
+        "green",
+        "amber",
+        "amber+strict",
+        "red"
+      ],
+      "type": "string",
+      "default": "amber"
+    },
     "ASSEMBLYLINE_URL": {
-      "description": "Base URL of the AssemblyLine 4 deployment (e.g. https://assemblyline.example.com).",
+      "description": "Base URL of the AssemblyLine 4 instance.",
       "format": "uri",
+      "maxLength": 2083,
+      "minLength": 1,
       "type": "string"
     },
     "ASSEMBLYLINE_USER": {
-      "description": "AssemblyLine API user name.",
+      "description": "AssemblyLine user name owning the API key.",
       "type": "string"
     },
     "ASSEMBLYLINE_APIKEY": {
-      "description": "AssemblyLine API key associated with the configured user.",
+      "description": "AssemblyLine API key.",
       "format": "password",
       "type": "string",
       "writeOnly": true
     },
     "ASSEMBLYLINE_VERIFY_SSL": {
       "default": true,
-      "description": "Set to false to disable TLS verification (self-signed AssemblyLine deployments).",
+      "description": "Verify the AssemblyLine TLS certificate (set to false for self-signed certificates).",
       "type": "boolean"
     },
     "ASSEMBLYLINE_SUBMISSION_PROFILE": {
       "default": "static_with_dynamic",
-      "description": "AssemblyLine submission profile.",
+      "description": "AssemblyLine submission profile used for every submission.",
       "enum": [
         "static",
         "dynamic",
@@ -97,63 +106,56 @@
     },
     "ASSEMBLYLINE_TIMEOUT": {
       "default": 600,
-      "description": "Maximum number of seconds to wait for a submission to complete before giving up.",
+      "description": "Maximum wait time for an AssemblyLine analysis, in seconds.",
       "minimum": 1,
       "type": "integer"
     },
     "ASSEMBLYLINE_FORCE_RESUBMIT": {
       "default": false,
-      "description": "When true, every enrichment re-submits the file even if AssemblyLine already has results for it.",
+      "description": "Force a new analysis even if the file was already analyzed.",
       "type": "boolean"
     },
     "ASSEMBLYLINE_MAX_FILE_SIZE_MB": {
       "default": 1,
-      "description": "Files larger than this size (in MB) are skipped (the AssemblyLine API would reject them anyway).",
+      "description": "Skip files larger than this size, in MB.",
       "minimum": 0,
       "type": "number"
     },
     "ASSEMBLYLINE_INCLUDE_SUSPICIOUS": {
       "default": false,
-      "description": "When true, suspicious-rated IOCs are imported alongside malicious-rated ones.",
+      "description": "Include suspicious IOCs (not only malicious ones).",
       "type": "boolean"
     },
     "ASSEMBLYLINE_CREATE_ATTACK_PATTERNS": {
       "default": true,
-      "description": "When true, MITRE ATT&CK techniques observed by AssemblyLine become Attack-Pattern SDOs in OpenCTI.",
+      "description": "Create MITRE ATT&CK Attack Patterns observed during the analysis.",
       "type": "boolean"
     },
     "ASSEMBLYLINE_CREATE_MALWARE_ANALYSIS": {
       "default": true,
-      "description": "When true, the connector emits a Malware-Analysis SDO that surfaces in the Malware Analysis section of the observable.",
+      "description": "Create a Malware-Analysis SDO for each analysis.",
       "type": "boolean"
     },
     "ASSEMBLYLINE_CREATE_OBSERVABLES": {
       "default": true,
-      "description": "When true, an Observable is created next to each generated Indicator and linked through a based-on relationship.",
+      "description": "Create observables from the extracted indicators.",
       "type": "boolean"
     },
     "ASSEMBLYLINE_SEQUENTIAL_MODE": {
       "default": true,
-      "description": "When true, the connector waits for AssemblyLine to be idle (no in-flight submission) before sending a new one. The wait is capped by ASSEMBLYLINE_TIMEOUT.",
+      "description": "Wait for AssemblyLine to be idle before submitting (bounded by `ASSEMBLYLINE_TIMEOUT`).",
       "type": "boolean"
     },
     "ASSEMBLYLINE_POLL_INTERVAL": {
       "default": 30,
-      "description": "Seconds between idle-checks when ASSEMBLYLINE_SEQUENTIAL_MODE is enabled.",
+      "description": "Seconds between checks when AssemblyLine is busy (sequential mode).",
       "minimum": 1,
       "type": "integer"
     },
     "ASSEMBLYLINE_MAX_TLP": {
-      "default": "TLP:AMBER",
-      "description": "Observables marked above this TLP are skipped. The connector will not submit their file content to the external AssemblyLine deployment.",
-      "enum": [
-        "TLP:CLEAR",
-        "TLP:WHITE",
-        "TLP:GREEN",
-        "TLP:AMBER",
-        "TLP:AMBER+STRICT",
-        "TLP:RED"
-      ],
+      "default": null,
+      "deprecated": true,
+      "description": "Use CONNECTOR_MAX_TLP instead.",
       "type": "string"
     }
   },

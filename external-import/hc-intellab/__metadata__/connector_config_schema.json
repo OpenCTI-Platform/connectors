@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://www.filigran.io/connectors/hc-intellab_config.schema.json",
+  "type": "object",
+  "properties": {
+    "OPENCTI_URL": {
+      "description": "The base URL of the OpenCTI instance.",
+      "format": "uri",
+      "maxLength": 2083,
+      "minLength": 1,
+      "type": "string"
+    },
+    "OPENCTI_TOKEN": {
+      "description": "The API token to connect to OpenCTI.",
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
+    },
+    "CONNECTOR_NAME": {
+      "default": "HC IntelLab",
+      "description": "The name of the connector.",
+      "type": "string"
+    },
+    "CONNECTOR_SCOPE": {
+      "default": [
+        "Threat-Actor",
+        "Intrusion-Set",
+        "Malware",
+        "Tool",
+        "Infrastructure",
+        "Identity",
+        "Attack-Pattern",
+        "Note",
+        "Stix-Cyber-Observable"
+      ],
+      "description": "The scope of the connector e.g., the type of entities the connector imports.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "CONNECTOR_LOG_LEVEL": {
+      "default": "error",
+      "description": "The minimum level of logs to display.",
+      "enum": [
+        "debug",
+        "info",
+        "warn",
+        "warning",
+        "error"
+      ],
+      "type": "string"
+    },
+    "CONNECTOR_TYPE": {
+      "const": "EXTERNAL_IMPORT",
+      "default": "EXTERNAL_IMPORT",
+      "type": "string"
+    },
+    "CONNECTOR_DURATION_PERIOD": {
+      "default": "PT1H",
+      "description": "Time to wait between two runs of the connector, as an ISO 8601 duration (e.g. `PT1H` for one hour)",
+      "format": "duration",
+      "type": "string"
+    },
+    "HC_INTELLAB_API_URL": {
+      "description": "The Data API URL shown in HC IntelLab, e.g. `https://kong.hellocyberlab.io/v1/data-api/<api-id>`. The Data API's format must be STIX 2.1.",
+      "format": "uri",
+      "maxLength": 2083,
+      "minLength": 1,
+      "type": "string"
+    },
+    "HC_INTELLAB_EXPORT_KEY": {
+      "description": "The Data API's auth code (sent in the `X-Export-Key` header).",
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
+    },
+    "HC_INTELLAB_PAGE_SIZE": {
+      "default": 100,
+      "description": "Entities read per request (1 to 500).",
+      "maximum": 500,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "HC_INTELLAB_FULL_SYNC_PERIOD": {
+      "default": "P7D",
+      "description": "How often to read every entity again instead of only what changed, as an ISO 8601 duration. It catches anything an incremental sync could miss.",
+      "format": "duration",
+      "type": "string"
+    },
+    "HC_INTELLAB_DELETIONS": {
+      "default": "ignore",
+      "description": "What to do in OpenCTI when an entity is deleted in HC IntelLab: `ignore` (keep it), `revoke` (mark it revoked) or `delete` (delete it).",
+      "enum": [
+        "ignore",
+        "revoke",
+        "delete"
+      ],
+      "type": "string"
+    },
+    "HC_INTELLAB_AUTHOR_NAME": {
+      "default": "HC IntelLab",
+      "description": "Name of the organization set as author of the imported objects.",
+      "type": "string"
+    },
+    "HC_INTELLAB_TLP_LEVEL": {
+      "description": "TLP marking applied to the imported objects (not to MITRE ATT&CK objects).",
+      "enum": [
+        "clear",
+        "white",
+        "green",
+        "amber",
+        "amber+strict",
+        "red"
+      ],
+      "type": "string",
+      "default": "amber"
+    }
+  },
+  "required": [
+    "OPENCTI_URL",
+    "OPENCTI_TOKEN",
+    "HC_INTELLAB_API_URL",
+    "HC_INTELLAB_EXPORT_KEY"
+  ],
+  "additionalProperties": true
+}

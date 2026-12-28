@@ -574,6 +574,8 @@ class IntrusionSet(RFStixEntity):
                 "InternetDomainName",
                 "Hash",
                 "URL",
+                "Organization",
+                "Person",
             ]
 
             for related_entity in related_entities_links:
@@ -599,6 +601,24 @@ class IntrusionSet(RFStixEntity):
                                 related_element.risk_score = risk_attribute["value"]
                                 stix_objs = related_element.to_stix_objects()
                                 self.related_entities.extend(stix_objs)
+                        continue
+                    elif _type in ["Person", "Organization"]:
+                        """
+                        Only non Threat Actor Organizations and Persons are
+                        victims, imported as Identity targeted by the Intrusion Set
+                        """
+                        for risk_attribute in _risk_attributes:
+                            if (
+                                risk_attribute["id"] == "threat_actor"
+                                and risk_attribute["value"] is False
+                            ):
+                                related_element = ENTITY_TYPE_MAPPER[_type](
+                                    _name, _type, self.author, tlp
+                                )
+                                self.related_entities.extend(
+                                    related_element.to_stix_objects()
+                                )
+                                break
                         continue
                     elif _type in ["MitreAttackIdentifier"]:
                         for risk_attribute in _risk_attributes:
@@ -655,6 +675,10 @@ class IntrusionSet(RFStixEntity):
                     self._create_rel(self.stix_obj.id, "uses", entity.id)
                 )
             if entity["type"] in ["vulnerability"]:
+                relationships.append(
+                    self._create_rel(self.stix_obj.id, "targets", entity.id)
+                )
+            if entity["type"] in ["identity"]:
                 relationships.append(
                     self._create_rel(self.stix_obj.id, "targets", entity.id)
                 )

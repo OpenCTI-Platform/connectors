@@ -63,10 +63,10 @@ There are a number of configuration options, which are set either in `docker-com
 | Parameter                               | config.yml                                     | Docker environment variable                               | Default             | Mandatory | Description                                                                 |
 |-----------------------------------------|------------------------------------------------|-----------------------------------------------------------|---------------------|-----------|-----------------------------------------------------------------------------|
 | Token                                   | recorded_future.token                          | `RECORDED_FUTURE_TOKEN`                                   |                     | Yes       | Recorded Future API token.                                                  |
-| Initial Lookback                        | recorded_future.initial_lookback               | `RECORDED_FUTURE_INITIAL_LOOKBACK`                        | 240                 | Yes       | Hours to look back on initial run.                                          |
+| Initial Lookback                        | recorded_future.initial_lookback               | `RECORDED_FUTURE_INITIAL_LOOKBACK`                        | 240                 | Yes       | Hours to look back on initial run (alerts and analyst notes).               |
 | TLP                                     | recorded_future.tlp                            | `RECORDED_FUTURE_TLP`                                     | amber+strict        | Yes       | TLP marking for imported data.                                              |
 | Pull Analyst Notes                      | recorded_future.pull_analyst_notes             | `RECORDED_FUTURE_PULL_ANALYST_NOTES`                      | true                | No        | Import analyst notes.                                                       |
-| Last Published Notes                    | recorded_future.last_published_notes           | `RECORDED_FUTURE_LAST_PUBLISHED_NOTES`                    | 24                  | Yes       | Hours of recent notes to fetch.                                             |
+| Last Published Notes                    | recorded_future.last_published_notes           | `RECORDED_FUTURE_LAST_PUBLISHED_NOTES`                    | 24                  | No        | Deprecated, ignored: see Analyst notes checkpoint below.                    |
 | Topic                                   | recorded_future.topic                          | `RECORDED_FUTURE_TOPIC`                                   |                     | No        | Filter notes by topic.                                                      |
 | Insikt Only                             | recorded_future.insikt_only                    | `RECORDED_FUTURE_INSIKT_ONLY`                             | true                | No        | Only import Insikt Group notes.                                             |
 | Pull Signatures                         | recorded_future.pull_signatures                | `RECORDED_FUTURE_PULL_SIGNATURES`                         | false               | No        | Import detection signatures.                                                |
@@ -96,6 +96,7 @@ There are a number of configuration options, which are set either in `docker-com
 | Domain Abuse Threshold                  | playbook_alert.domain_abuse_threshold          | `PLAYBOOK_ALERT_SEVERITY_THRESHOLD_DOMAIN_ABUSE`          | Informational       | No        | Severity threshold for domain abuse.                                        |
 | Identity Novel Exposures Threshold      | playbook_alert.identity_threshold              | `PLAYBOOK_ALERT_SEVERITY_THRESHOLD_IDENTITY_NOVEL_EXPOSURES` | Informational    | No        | Severity threshold for identity exposures.                                  |
 | Code Repo Leakage Threshold             | playbook_alert.code_repo_threshold             | `PLAYBOOK_ALERT_SEVERITY_THRESHOLD_CODE_REPO_LEAKAGE`     | Informational       | No        | Severity threshold for code repo leakage.                                   |
+| Third-Party Risk Threshold              | playbook_alert.severity_threshold_third_party_risk | `PLAYBOOK_ALERT_SEVERITY_THRESHOLD_THIRD_PARTY_RISK` | Informational | No        | Severity threshold for third-party risk.                                    |
 | Playbook Alert Debug                    | playbook_alert.debug                           | `PLAYBOOK_ALERT_DEBUG`                                    | false               | No        | Enable debug mode for playbook alerts.                                      |
 
 ## Deployment
@@ -206,6 +207,35 @@ Analyst Notes are notes which include analysis and insights from Insikt Group re
 
 For the first run of the connector, the connector will import Analyst Notes from Recorded Future's [Insikt Group research](https://www.recordedfuture.com/research).
 
+#### Analyst notes checkpoint
+
+The first run fetches the notes published in the last `initial_lookback` hours. The connector
+then stores the most recent `published` date of the notes it processed (`last_analyst_notes_published`
+in the connector state), and each following run fetches the notes published since that date
+minus one hour, whatever the time elapsed between runs. The hour of overlap catches a note that
+Recorded Future makes available after its `published` date; the notes of that hour are processed
+again, and report IDs are deterministic, so this creates no duplicate.
+
+A note published after the checkpoint but before the previous run started, which that run did
+not return, was made available late: it is logged at `warning` level ("Note indexed after its
+published date"). A note made available more than one hour late, with a `published` date before
+the checkpoint, is not fetched. Adding a topic or disabling `insikt_only` also logs this warning
+for the notes of the new scope published in that interval, which are imported normally.
+
+- A run that fails (Recorded Future API error, bundle not sent) does not move the checkpoint:
+  the next run fetches the same notes again.
+- A note that fails to convert to STIX, or has no valid `published` date, is skipped, logged at
+  `warning` level and not fetched again once the checkpoint has moved past it.
+- A note whose lookup, PDF or detection rule returns a client error (4xx other than 408 or 429)
+  is imported without its events, its PDF or its rule, with a `warning` log. A server error, a
+  timeout or a rate limit, there or on a risk score request, fails the run, which is retried.
+- A first run that fails keeps its start date, so the retry covers the same range.
+- A note modified after its publication keeps its `published` date and is not fetched again.
+- The checkpoint is shared by all topics: a topic added to `topic` later only gets the notes
+  published after the checkpoint.
+- A deployment upgraded from a version without this checkpoint starts from its last analyst
+  notes run.
+
 Example of connector logs:
 
 _TLP: green_
@@ -265,9 +295,8 @@ For Note entities, the following Recorded Future Entity types are supported:
 > - An indicator whose risk score is below the threshold, or which has no risk score in Recorded
 >   Future (unknown to the risk API), is not imported. As a result, a Report created in OpenCTI
 >   may contain fewer indicators than the same note shows in the Recorded Future portal.
-> - The risk score is read each time the note is processed, that is on every run while the note
->   is within the `last_published_notes` hours window (the first run uses the initial lookback).
->   After that the note is not processed again, so a later change of the score is not picked up:
+> - The risk score is read when the note is processed, which happens once (see the analyst notes
+>   checkpoint below). After that the note is not processed again, so a later change of the score is not picked up:
 >   an indicator skipped at that time is not imported afterwards from that note (see the
 >   Recorded Future
 >   [Risk History API](https://support.recordedfuture.com/hc/en-us/articles/37383892573459-Risk-History-API)
@@ -492,6 +521,18 @@ The connector will import all Playbook Alerts from the following alerting rules 
 - Identity Exposure (identity_novel_exposures)
 - Data Leakage on Code Repository (code_repo_leakage)
 - Cyber Vulnerability (cyber_vulnerability)
+- Third-Party Risk (third_party_risk), opt-in: it requires the Third-Party Intelligence module, is not in the default categories and is not loaded when the categories option is blank
+
+#### Third-Party Risk
+
+Each Third-Party Risk alert becomes one Incident named `[Third-Party Risk] <supplier>` that targets the supplier Organization. The Organization gets no TLP marking, so a supplier already in OpenCTI keeps its own markings. It is kept up to date as Recorded Future updates the alert:
+
+- the Incident severity follows the alert priority (High, Moderate, Informational to high, medium, low) and its description lists the current evidence, the company risk score and the alert status;
+- one Note per history entry records the evidence added or removed and the priority changes. Recorded Future returns only the last 20 history entries, so the first import of an older alert does not get its earlier history;
+- a dismissed alert only updates an Incident that was already imported, and the description then shows the Dismissed status;
+- the supplier must be in the Third-Parties watch list of the Recorded Future account. Recorded Future only raises an alert when a risk rule triggers on a monitored supplier.
+
+To keep these Incidents out of your own incident dashboards, filter out `incident_type` = `third-party-risk`.
 
 #### Prerequisites
 

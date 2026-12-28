@@ -139,6 +139,8 @@ class BaseConnectorState(_ClassLoggerMixin, BaseModel, ABC):
     def load(self, force: bool = False) -> None:
         """Load the state from OpenCTI.
         This will overwrite the instance's fields with the connector's state stored on OpenCTI.
+        The fields that the stored state does not hold go back to their default (e.g. after
+        a state reset from the OpenCTI UI).
         If the state instance has potential unsaved changes, a warning will be raised and
         the state will NOT be loaded, to prevent unintentional data loss.
 
@@ -160,14 +162,22 @@ class BaseConnectorState(_ClassLoggerMixin, BaseModel, ABC):
             )
             return
 
-        raw_state = self._client.load_state()
-        for key, value in raw_state.items():
-            # Prevent potential conflicts with private attributes
-            # (not likely but possible)
-            if key in ("_client", "_can_be_loaded"):
-                continue
-
-            setattr(self, key, value)
+        # Prevent potential conflicts with private attributes
+        # (not likely but possible)
+        raw_state = {
+            key: value
+            for key, value in self._client.load_state().items()
+            if key not in ("_client", "_can_be_loaded")
+        }
+        # Rebuild the whole state from what OpenCTI holds: missing fields take their
+        # default (e.g. after a state reset from the UI), and an invalid value raises
+        # before this instance is modified. Private attributes are kept.
+        loaded = type(self).model_validate(raw_state)
+        object.__setattr__(self, "__dict__", loaded.__dict__)
+        object.__setattr__(self, "__pydantic_extra__", loaded.__pydantic_extra__)
+        object.__setattr__(
+            self, "__pydantic_fields_set__", loaded.__pydantic_fields_set__
+        )
 
         # Prevent loading the state again before `save` is called
         # (to avoid overwriting potential unsaved changes)

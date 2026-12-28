@@ -13,3 +13,4 @@ connector:
 # import_document:
 #   create_indicator: false
 #   mode: 'import' # Set to 'analysis' for the content mapping mode ("Ask new mapping")
+#   entity_cache_ttl: 'PT1H' # How long the entities to look for are kept before listing them all again

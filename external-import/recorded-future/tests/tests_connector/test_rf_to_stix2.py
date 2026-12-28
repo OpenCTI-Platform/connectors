@@ -424,6 +424,70 @@ def test_intrusion_set_maps_recorded_future_aliases():
     assert stix_obj.aliases == ["Everest", "Everest Locker"]
 
 
+# Scenario: An Intrusion Set targeting an Organization creates a "targets" relationship (issue #6132)
+def test_intrusion_set_creates_targets_relationship_for_related_organization():
+    # Given a valid author identity and TLP marking
+    author = _given_author()
+    tlp = _given_tlp()
+
+    # And an Intrusion Set linked to a victim Organization that is not a Threat Actor
+    intrusion_set = RFIntrusionSet("APT-Test", "Organization", author, tlp)
+    intrusion_set.to_stix_objects()
+    actor = {
+        "links": [
+            {
+                "type": "type:Organization",
+                "name": "Victim Corp",
+                "attributes": [{"id": "threat_actor", "value": False}],
+            }
+        ]
+    }
+
+    # When the related entities are mapped and the bundle is built
+    intrusion_set.map_data(actor, tlp)
+    intrusion_set.build_bundle(intrusion_set)
+
+    # Then the victim is an Identity targeted by the Intrusion Set
+    identities = [o for o in intrusion_set.objects if o["type"] == "identity"]
+    victim = [i for i in identities if i.name == "Victim Corp"]
+    assert len(victim) == 1
+    targets = [
+        o
+        for o in intrusion_set.objects
+        if o["type"] == "relationship"
+        and o.relationship_type == "targets"
+        and o.source_ref == intrusion_set.stix_obj.id
+        and o.target_ref == victim[0].id
+    ]
+    assert len(targets) == 1
+
+
+# Scenario: An Intrusion Set ignores related Organizations flagged as Threat Actors (issue #6132)
+def test_intrusion_set_skips_related_organization_flagged_as_threat_actor():
+    # Given an Intrusion Set linked to an Organization that is itself a Threat Actor
+    author = _given_author()
+    tlp = _given_tlp()
+    intrusion_set = RFIntrusionSet("APT-Test", "Organization", author, tlp)
+    intrusion_set.to_stix_objects()
+    actor = {
+        "links": [
+            {
+                "type": "type:Organization",
+                "name": "Other Actor",
+                "attributes": [{"id": "threat_actor", "value": True}],
+            }
+        ]
+    }
+
+    # When the related entities are mapped and the bundle is built
+    intrusion_set.map_data(actor, tlp)
+    intrusion_set.build_bundle(intrusion_set)
+
+    # Then no identity and no targets relationship is created
+    assert not [o for o in intrusion_set.objects if o["type"] == "identity"]
+    assert not [o for o in intrusion_set.objects if o["type"] == "relationship"]
+
+
 # Scenario: A Threat Actor without alias data omits the STIX aliases property (issue #7118)
 def test_threat_actor_without_aliases_omits_property():
     # Given a valid author identity and TLP marking

@@ -1,0 +1,7 @@
+# Filigran Flow - product repository. Specifications (PRDs, RFCs, ADRs, FDRs, TMRs) do not live here: they are
+# in the private central repository, and RFCs name this repository in their `repos` field.
+version: 1
+product: OCTI                         # product code from the central registry/products.yaml
+visibility: public                    # public repositories never receive unsanitized specifications
+specs_repo: XTM-Flow/filigran-flow       # the private central repository
+specs_path: ../filigran-flow          # local clone, added to Claude Code with --add-dir

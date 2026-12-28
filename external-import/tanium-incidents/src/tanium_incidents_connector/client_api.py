@@ -9,13 +9,9 @@ class ConnectorAPI:
         self.helper = helper
         self.config = config
 
-        self.url = (
-            config.tanium_url.rstrip("/")
-            if isinstance(config.tanium_url, str)
-            else config.tanium_url
-        )
-        self.token = config.tanium_token
-        self.ssl_verify = config.tanium_ssl_verify
+        self.url = config.tanium_incidents.url.rstrip("/")
+        self.token = config.tanium_incidents.token.get_secret_value()
+        self.ssl_verify = config.tanium_incidents.ssl_verify
 
         # Define headers in session and update when needed
         headers = {"session": self.token, "content-type": "application/json"}

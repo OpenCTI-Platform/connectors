@@ -40,6 +40,7 @@ MINIMAL_VALID_SETTINGS_DICT: dict[str, Any] = {
                 "ismalicious": {
                     "api_url": "https://api.example.com",
                     "api_key": "test-api-key",
+                    "api_secret": "test-api-secret",
                     "enrich_ipv4": False,
                     "enrich_ipv6": False,
                     "enrich_domain": False,
@@ -89,6 +90,7 @@ def test_settings_should_apply_defaults():
     assert settings.connector.auto is False
     assert settings.ismalicious.api_url == "https://api.ismalicious.com"
     assert settings.ismalicious.api_key.get_secret_value() == "test-api-key"
+    assert settings.ismalicious.api_secret is None
     assert settings.connector.max_tlp == TLPLevel.AMBER
     assert settings.ismalicious.enrich_ipv4 is True
     assert settings.ismalicious.enrich_ipv6 is True

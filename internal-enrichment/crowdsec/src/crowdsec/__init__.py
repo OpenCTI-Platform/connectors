@@ -2,5 +2,6 @@
 """CrowdSec internal enrichment connector module."""
 
 from .enrichment import CrowdSecEnrichment
+from .settings import ConnectorSettings
 
-__all__ = ["CrowdSecEnrichment"]
+__all__ = ["ConnectorSettings", "CrowdSecEnrichment"]

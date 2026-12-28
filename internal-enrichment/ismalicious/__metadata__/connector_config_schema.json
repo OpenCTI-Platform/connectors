@@ -74,7 +74,14 @@
       "type": "string"
     },
     "ISMALICIOUS_API_KEY": {
-      "description": "The isMalicious API key.",
+      "description": "The X-API-KEY value shown under API credentials on your isMalicious account page (Base64 of apiKey:apiSecret). Or the API key alone, with its secret in ISMALICIOUS_API_SECRET.",
+      "format": "password",
+      "type": "string",
+      "writeOnly": true
+    },
+    "ISMALICIOUS_API_SECRET": {
+      "default": null,
+      "description": "The isMalicious API secret. Only when ISMALICIOUS_API_KEY holds the API key alone; leave unset when it holds the X-API-KEY value.",
       "format": "password",
       "type": "string",
       "writeOnly": true

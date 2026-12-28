@@ -3,13 +3,26 @@ services:
   connector-ivre:
     image: opencti/connector-ivre:latest
     environment:
+      # Generic parameters (connection with OpenCTI)
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
+      # Common parameters for connectors of type INTERNAL_ENRICHMENT
       - CONNECTOR_ID=ChangeMe
-      - CONNECTOR_NAME=ivre
-      - CONNECTOR_SCOPE=autonomous-system,domain-name,ipv4-addr,ipv6-addr,mac-addr,x509-certificate
-      - CONNECTOR_AUTO=true
-      - CONNECTOR_CONFIDENCE_LEVEL=100 # From 0 (Unknown) to 100 (Fully trusted)
-      - CONNECTOR_LOG_LEVEL=error
-      - IVRE_MAX_TLP=TLP:AMBER
+      # - CONNECTOR_NAME=IVRE # optional (default: 'IVRE'), also the name of the IVRE instance Organization
+      # - CONNECTOR_SCOPE=autonomous-system,domain-name,ipv4-addr,ipv6-addr,mac-addr,x509-certificate # optional (default: all of them)
+      # - CONNECTOR_LOG_LEVEL=error # optional (default: 'error')
+      # - CONNECTOR_AUTO=false # optional (default: false)
+      # - CONNECTOR_MAX_TLP=amber # optional (default: 'amber')
+      # Custom parameters for connector-ivre
+      # - IVRE_DB_URL=mongodb://host/ivre # optional (default: DB of the IVRE configuration)
+      # - IVRE_DB_URL_DATA=maxmind:///usr/share/ivre/geoip # optional (default: DB_DATA of the IVRE configuration)
+      # - IVRE_DB_URL_PASSIVE=mongodb://host/ivre # optional (default: DB_PASSIVE of the IVRE configuration)
+      # - IVRE_DB_URL_SCANS=mongodb://host/ivre # optional (default: DB_NMAP of the IVRE configuration)
+      # - IVRE_USE_DATA=true # optional (default: true)
+      # - IVRE_USE_PASSIVE=true # optional (default: true)
+      # - IVRE_USE_PASSIVE_AS=true # optional (default: true)
+      # - IVRE_USE_PASSIVE_DOMAIN=true # optional (default: true)
+      # - IVRE_USE_SCANS=true # optional (default: true)
+      # - IVRE_USE_SCANS_AS=false # optional (default: false)
+      # - IVRE_USE_SCANS_DOMAIN=false # optional (default: false)
     restart: always

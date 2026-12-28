@@ -1,0 +1,21 @@
+opencti:
+  url: 'http://localhost'
+  token: 'ChangeMe'
+
+connector:
+  #id: '6aa5275f-e1dc-4e9e-9a32-de603e192bcd' # Optional (default: '6aa5275f-e1dc-4e9e-9a32-de603e192bcd')
+  name: 'VMRay Analyzer' # Optional (default: 'VMRay Analyzer')
+  #scope: 'Artifact' # Optional (default: ['Artifact'])
+  #auto: false # Optional (default: false), enable/disable auto-enrichment of observables
+  #log_level: 'error' # Optional (default: 'error')
+  #max_tlp: 'TLP:AMBER' # Optional (default: 'TLP:AMBER'), max TLP of the artifacts to submit
+
+vmray_analyzer:
+  api_key: 'ChangeMe'
+  #server: 'https://us.cloud.vmray.com' # Optional (default: 'https://us.cloud.vmray.com')
+  #shareable: false # Optional (default: false), sample can be shared with public/VirusTotal
+  #reanalyze: true # Optional (default: true), reanalyze sample if analyses already exist
+  #default_color: '#54483b' # Optional (default: '#54483b'), default label color
+  #classifications_color: '#54483b' # Optional (default: '#54483b'), label color for classifications
+  #threat_names_color: '#0059f7' # Optional (default: '#0059f7'), label color for threat names
+  #default_tlp: 'TLP:CLEAR' # Optional (default: 'TLP:CLEAR')

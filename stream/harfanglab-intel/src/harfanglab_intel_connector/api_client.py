@@ -20,14 +20,15 @@ class HarfanglabClient:
 
         # Define headers in session and update when needed
         headers = {
-            "Authorization": "Token " + self.config.harfanglab_token,
+            "Authorization": "Token "
+            + self.config.harfanglab_intel.token.get_secret_value(),
             "Content-Type": "application/json",
             "Accept": "application/json",
         }
         self.session = requests.Session()
         self.session.headers.update(headers)
 
-        self.api_base_url = str(self.config.harfanglab_url).rstrip("/")
+        self.api_base_url = str(self.config.harfanglab_intel.url).rstrip("/")
         self._set_source_lists_ids()
 
     def _set_source_lists_ids(self):
@@ -86,7 +87,7 @@ class HarfanglabClient:
         """
         url = f"{self.api_base_url}/api/data/threat_intelligence/{source_type}"
         body = {
-            "name": self.config.harfanglab_source_list_name,
+            "name": self.config.harfanglab_intel.source_list_name,
             "description": "Cyber Threat Intelligence knowledge imported from OpenCTI, and any changes must be made only to it.",
             "enabled": True,
         }
@@ -106,7 +107,7 @@ class HarfanglabClient:
         :return: Found source data
         """
         url = f"{self.api_base_url}/api/data/threat_intelligence/{source_type}"
-        params = {"name__exact": self.config.harfanglab_source_list_name}
+        params = {"name__exact": self.config.harfanglab_intel.source_list_name}
 
         data = self._send_request(
             method="get",

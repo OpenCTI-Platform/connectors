@@ -1,18 +1,16 @@
 """IPQS enrichment module."""
 
 import datetime as _dt
-from os import path
-from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import pycti
 import stix2
+from connector.settings import ConnectorSettings
 from connectors_sdk import InternalEnrichmentConnector
 from pycti import MarkingDefinition as PyctiMarkingDefinition
 from pycti import Note as PyctiNote
-from pycti import OpenCTIConnectorHelper, get_config_variable
+from pycti import OpenCTIConnectorHelper
 from stix2 import Identity
-from yaml import FullLoader, load
 
 from .builder import IPQSBuilder
 from .client import IPQSClient
@@ -35,7 +33,6 @@ def _stix_quote(value: str) -> str:
 
 _DEFAULT_FILE_SCORE = 50
 _MALICIOUS_FILE_SCORE = 100
-_DEFAULT_IPQS_BASE_URL = "https://ipqualityscore.com/api/json"
 
 
 def _make_tlp_marking(definition: str) -> stix2.MarkingDefinition:
@@ -175,25 +172,15 @@ class IPQSConnector:
       connector serves every IPQS use case (issue #6199).
     """
 
-    def __init__(self) -> None:
-        """Instantiate the connector helper from config."""
-        config_file_path = Path(__file__).parent / "config.yml"
-        if path.isfile(config_file_path):
-            with open(config_file_path, encoding="utf-8") as fh:
-                config = load(fh, Loader=FullLoader) or {}
-        else:
-            config = {}
-        self.helper = OpenCTIConnectorHelper(config)
+    def __init__(
+        self, config: ConnectorSettings, helper: OpenCTIConnectorHelper
+    ) -> None:
+        """Instantiate the connector from the validated connector settings."""
+        self.config = config
+        self.helper = helper
 
-        self.api_key = get_config_variable(
-            "IPQS_PRIVATE_KEY", ["ipqs", "private_key"], config
-        )
-        self.base_url = get_config_variable(
-            "IPQS_BASE_URL",
-            ["ipqs", "base_url"],
-            config,
-            default=_DEFAULT_IPQS_BASE_URL,
-        )
+        self.api_key = self.config.ipqs.private_key.get_secret_value()
+        self.base_url = self.config.ipqs.base_url
 
         # Used by the Artifact branch to download the file content from
         # OpenCTI's object storage (``/storage/get/<id>``). ``.rstrip("/")``
@@ -201,12 +188,7 @@ class IPQSConnector:
         # mirrors the convention applied repo-wide by [all] Fix url to
         # avoid double slash (#6394) and required by the
         # ``tests/test_url_construction.py`` guard.
-        self.octi_api_url = (
-            get_config_variable(
-                "OPENCTI_URL", ["opencti", "url"], config, required=True
-            )
-            or ""
-        ).rstrip("/")
+        self.octi_api_url = str(self.config.opencti.url).rstrip("/")
 
         self.author = Identity(
             id=pycti.Identity.generate_id(SOURCE_NAME, "organization"),
@@ -219,58 +201,31 @@ class IPQSConnector:
         self.client = IPQSClient(self.helper, self.base_url, self.api_key)
 
         # IP specific settings
-        self.ip_add_relationships = get_config_variable(
-            "IPQS_IP_ADD_RELATIONSHIPS",
-            ["ipqs", "ip_add_relationships"],
-            config,
-        )
+        self.ip_add_relationships = self.config.ipqs.ip_add_relationships
 
         # Domain specific settings
-        self.domain_add_relationships = get_config_variable(
-            "IPQS_DOMAIN_ADD_RELATIONSHIPS",
-            ["ipqs", "domain_add_relationships"],
-            config,
-        )
+        self.domain_add_relationships = self.config.ipqs.domain_add_relationships
 
         # TLP handling.
         #
         # ``IPQS_DEFAULT_TLP`` (default ``TLP:CLEAR``) is the marking
         # applied to STIX objects emitted by the new Artifact /
         # failure-note branches when the source observable carries no
-        # marking of its own. ``IPQS_MAX_TLP`` (default ``TLP:AMBER``)
-        # gates EVERY enrichment branch (IP / Email / URL / Phone /
-        # User-Account / Artifact) through ``_check_max_tlp``:
-        # observables marked above this threshold are skipped with an
-        # explicit message. Operators running the previous version with
-        # TLP:RED observables must set ``IPQS_MAX_TLP=TLP:RED`` to keep
-        # the existing behaviour. Both values are resolved through
-        # ``_resolve_tlp`` which raises ValueError on a mistyped /
+        # marking of its own. ``CONNECTOR_MAX_TLP`` (default ``TLP:AMBER``,
+        # formerly ``IPQS_MAX_TLP``) gates EVERY enrichment branch (IP /
+        # Email / URL / Phone / User-Account / Artifact) through
+        # ``_check_max_tlp``: observables marked above this threshold are
+        # skipped with an explicit message. ``IPQS_DEFAULT_TLP`` is resolved
+        # through ``_resolve_tlp`` which raises ValueError on a mistyped /
         # unknown TLP alias instead of silently falling back to
-        # ``TLP:WHITE``.
-        self.default_tlp_string = _normalize_tlp(
-            get_config_variable(
-                "IPQS_DEFAULT_TLP",
-                ["ipqs", "default_tlp"],
-                config,
-                default="TLP:CLEAR",
-            )
-        )
+        # ``TLP:WHITE``; ``CONNECTOR_MAX_TLP`` is validated by the settings.
+        self.default_tlp_string = _normalize_tlp(self.config.ipqs.default_tlp)
         self.default_tlp_marking: stix2.MarkingDefinition = _resolve_tlp(
             "IPQS_DEFAULT_TLP", self.default_tlp_string
         )
         self.default_tlp_id: str = self.default_tlp_marking.id
 
-        self.max_tlp = _normalize_tlp(
-            get_config_variable(
-                "IPQS_MAX_TLP",
-                ["ipqs", "max_tlp"],
-                config,
-                default="TLP:AMBER",
-            )
-        )
-        # Validate ``IPQS_MAX_TLP`` at startup so a typo fails fast
-        # instead of letting the gate silently pass everything.
-        _resolve_tlp("IPQS_MAX_TLP", self.max_tlp)
+        self.max_tlp = f"TLP:{self.config.connector.max_tlp.value.upper()}"
 
     # ------------------------------------------------------------------
     # Helpers shared with the Artifact / failure-note branches
@@ -935,7 +890,7 @@ class IPQSConnector:
         if not self._check_max_tlp(observable):
             raise ValueError(
                 "Do not send any data, TLP of the observable is greater than "
-                "the configured IPQS_MAX_TLP."
+                "the configured CONNECTOR_MAX_TLP."
             )
 
         match observable["entity_type"]:

@@ -3,7 +3,6 @@ from typing import Optional
 
 import requests
 from connectors_sdk import (
-    ErrorStore,
     ProviderApiAuthenticationError,
     ProviderApiAuthorizationError,
     ProviderApiConnectionError,
@@ -177,7 +176,7 @@ class Teamt5Client:
         params=None,
         throttle: bool = False,
         max_attempts: int = _MAX_ATTEMPTS,
-    ) -> Optional[dict]:
+    ) -> dict:
         """
         Make a GET request to a TeamT5 API URL and return the decoded JSON body.
 
@@ -194,7 +193,11 @@ class Teamt5Client:
             wall-clock time of every cycle.
         :param max_attempts: The number of attempts of the request, the first one
             included (see ``RetryingAdapter``): ``1`` sends it once.
-        :return: The decoded JSON object of the response on success, or ``None`` on failure (HTTP error, network error, or a body that is not a JSON object), recorded in the ``ErrorStore`` as the matching standardized error. A request fails only once its retries are exhausted (see ``RetryingAdapter``).
+        :return: The decoded JSON object of the response.
+        :raises ProviderApiError: The request failed (HTTP error, network error, failed
+            OAuth token request, or a body that is not a JSON object), with the
+            standardized error matching its cause. A request fails only once its
+            retries are exhausted (see ``RetryingAdapter``).
         """
         timeout = 15
 
@@ -205,20 +208,13 @@ class Teamt5Client:
                 response = self.session.get(url, params=params, timeout=timeout)
             response.raise_for_status()  # Raises only HTTPError, which is a RequestException subclass, on 4xx/5xx responses
             payload = response.json()
-            if not isinstance(payload, dict):
-                # A ``null`` body or a JSON array: ``None`` then always means a
-                # failure already recorded here
-                error_msg = "Invalid response from the TeamT5 API: the body is not a JSON object"
-                ErrorStore().record_error(ProviderApiInvalidResponseError(error_msg))
-                self.helper.connector_logger.warning(error_msg, meta={"url": url})
-                return None
-            # Only the pagination caller opts into the throttle (see the
-            # ``throttle`` argument docstring above) — bundle downloads
-            # do NOT pay this cost.
-            if throttle:
-                time.sleep(1)
-            return payload
 
+        # The OAuth token request failed. The error matches its cause.
+        except TokenRequestError as err:
+            cause = err.__cause__
+            raise _token_error_class(cause)(
+                f"Failed to obtain OAuth token from TeamT5: {cause}"
+            ) from cause
         # ``requests.RequestException`` is the root of the requests
         # exception hierarchy and covers ``HTTPError`` /
         # ``ConnectionError`` / ``ConnectTimeout`` / ``ReadTimeout``
@@ -226,40 +222,25 @@ class Teamt5Client:
         # / ``ChunkedEncodingError`` / ``ContentDecodingError`` /
         # ``ProxyError`` / ``MissingSchema`` shapes that the previous
         # narrow tuple let bubble up and crash the run. Catching the
-        # root keeps the contract — "transport errors return ``None``,
-        # callers handle the failure" — consistent across every
-        # ``requests`` exception class current and future.
+        # root keeps the contract consistent across every ``requests``
+        # exception class current and future.
         #
-        # The failure is recorded in the ``ErrorStore`` as the matching
-        # standardized error, without being raised, so the run reports it.
+        # The error message has no URL (see ``_failure_summary``): it may be signed.
         # A body that is not JSON lands here too: ``requests``'
         # ``JSONDecodeError`` is a ``RequestException``.
-        # The OAuth token request failed. It is recorded like any failed request,
-        # as the standardized error matching its cause, and ``None`` stops the
-        # caller: the run continues with the next handler, whose requests may
-        # succeed. The original exception is kept as the error's cause.
-        except TokenRequestError as err:
-            cause = err.__cause__
-            error = _token_error_class(cause)(
-                f"Failed to obtain OAuth token from TeamT5: {cause}"
-            )
-            error.__cause__ = cause
-            ErrorStore().record_error(error)
-            self.helper.connector_logger.error(
-                "TeamT5 OAuth token exchange failed",
-                meta={"token_url": self.session.auth.token_url, "error": str(cause)},
-            )
-        # The log has a static message, with the URL and the full error in its
-        # ``meta``; the recorded error has no URL (see ``_failure_summary``), and
-        # keeps the original exception as its cause.
         except requests.RequestException as err:
-            error = _request_error_class(err)(
+            raise _request_error_class(err)(
                 f"Failed request to the TeamT5 API: {_failure_summary(err)}"
+            ) from err
+
+        if not isinstance(payload, dict):
+            # A ``null`` body or a JSON array
+            raise ProviderApiInvalidResponseError(
+                "Invalid response from the TeamT5 API: the body is not a JSON object"
             )
-            error.__cause__ = err
-            ErrorStore().record_error(error)
-            self.helper.connector_logger.warning(
-                "Failed request to the TeamT5 API",
-                meta={"url": url, "error": str(err)},
-            )
-        return None
+        # Only the pagination caller opts into the throttle (see the
+        # ``throttle`` argument docstring above) — bundle downloads
+        # do NOT pay this cost.
+        if throttle:
+            time.sleep(1)
+        return payload

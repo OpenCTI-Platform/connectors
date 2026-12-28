@@ -5,8 +5,8 @@ Handles communication with all six USTA Threat Stream v4 endpoints:
   - .../security-intelligence/ioc/malicious-urls                                          (cursor-based pagination)
   - .../security-intelligence/ioc/phishing-sites                                          (page-based pagination)
   - .../security-intelligence/ioc/malware-hashes                                          (cursor-based pagination)
-  - .../security-intelligence/account-takeover-prevention/compromised-credentials-tickets (page-based, order param)
-  - .../fraud-intelligence/credit-card-tickets                                            (page-based, ordering param)
+  - .../security-intelligence/account-takeover-prevention/compromised-credentials-tickets (page-based pagination)
+  - .../fraud-intelligence/credit-card-tickets                                            (page-based pagination)
   - .../deep-sight-tickets                                                                (page-based pagination)
 
 Implements rate limiting (via limiter) and retry logic (via tenacity)
@@ -254,7 +254,6 @@ class UstaClient:
         endpoint: str,
         start: str | None = None,
         ordering: str = "created",
-        order_param_name: str = "ordering",
     ) -> Generator[list[dict], None, None]:
         """
         Generator that yields pages from a standard page-number-paginated
@@ -272,14 +271,12 @@ class UstaClient:
             endpoint: Relative API path.
             start: ISO-8601 datetime string.
             ordering: Value for the ordering field (e.g. 'created').
-            order_param_name: Query parameter key name. Most endpoints use
-                'ordering', but compromised-credentials uses 'order'.
 
         Yields:
             Lists of result dictionaries per page.
         """
         params: dict[str, Any] = {
-            order_param_name: ordering,
+            "ordering": ordering,
             "size": self.page_size,
             "format": "json",
         }
@@ -386,9 +383,6 @@ class UstaClient:
         """
         Fetch compromised credentials tickets created since `start`.
 
-        NOTE: This endpoint uses the query parameter ``order`` (not
-        ``ordering``) based on the observed API contract.
-
         Args:
             start: ISO-8601 datetime string.
 
@@ -400,9 +394,7 @@ class UstaClient:
             {"start": start, "page_size": self.page_size},
         )
         yield from self._fetch_page_paginated(
-            self.ENDPOINT_COMPROMISED_CREDENTIALS,
-            start=start,
-            order_param_name="order",
+            self.ENDPOINT_COMPROMISED_CREDENTIALS, start=start
         )
 
     def get_credit_card_tickets(self, start: str) -> Generator[list[dict], None, None]:

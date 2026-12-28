@@ -4,7 +4,7 @@
 |--------|------|---------|
 | Community | - | - |
 
-This connector enriches IPv4 and IPv6 observables with [VPNDetection](https://vpndetection.io): whether the address is a VPN, a privacy relay such as iCloud Private Relay, a Tor node, a residential, datacenter, mobile or public proxy, a hosting or CDN address or a known bot, with the provider behind each where one is known.
+This connector enriches IPv4 and IPv6 observables with [VPNDetection](https://vpndetection.io): whether the address is a VPN, a privacy relay such as iCloud Private Relay, a Tor node, a residential, datacenter, ISP, mobile or public proxy, a hosting or CDN address or a known bot, with the provider behind each where one is known.
 
 ## Table of Contents
 
@@ -17,7 +17,7 @@ This connector enriches IPv4 and IPv6 observables with [VPNDetection](https://vp
 
 ## Introduction
 
-It works without an API key, unlimited ([terms](https://vpndetection.io/terms), [privacy](https://vpndetection.io/privacy)), though the VPN flag then goes after your first lookups. A free key keeps it, and a [paid key](https://vpndetection.io/pricing) adds the proxy, hosting, CDN and bot flags, the providers, the city and the organization the address is registered to. The key goes in the `Authorization` header, never in the URL.
+It works without an API key ([terms](https://vpndetection.io/terms?utm_source=github&utm_medium=referral&utm_campaign=integration-connectors), [privacy](https://vpndetection.io/privacy?utm_source=github&utm_medium=referral&utm_campaign=integration-connectors)), though the VPN flag then goes after your first lookups. A free key keeps it, and a [paid key](https://vpndetection.io/pricing?utm_source=github&utm_medium=referral&utm_campaign=integration-connectors) adds the proxy, hosting, CDN and bot flags, the providers, the city and the organization the address is registered to. The key goes in the `Authorization` header, never in the URL.
 
 ## Installation
 
@@ -28,13 +28,12 @@ It works without an API key, unlimited ([terms](https://vpndetection.io/terms), 
 
 ## Configuration variables
 
-The `opencti` and `connector` options are the same as for any other connector ([OpenCTI's documentation](https://docs.opencti.io/latest/deployment/connectors/)). The connector's defaults are `CONNECTOR_SCOPE=IPv4-Addr,IPv6-Addr`, `CONNECTOR_AUTO=false` and `CONNECTOR_MAX_TLP=green`: an entity marked above it is never sent to VPNDetection.
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-| Parameter | config.yml | Docker environment variable | Default | Mandatory | Description |
-|---|---|---|---|---|---|
-| API key | `vpndetection.api_key` | `VPNDETECTION_API_KEY` | | No | Your VPNDetection API key |
-| API base URL | `vpndetection.api_base_url` | `VPNDETECTION_API_BASE_URL` | `https://api.vpndetection.io` | No | The API's base URL |
-| TLP level | `vpndetection.tlp_level` | `VPNDETECTION_TLP_LEVEL` | `clear` | No | The TLP marking of the objects the connector creates |
+_The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
+For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
+
+The connector's defaults are `CONNECTOR_SCOPE=IPv4-Addr,IPv6-Addr`, `CONNECTOR_AUTO=false` and `CONNECTOR_MAX_TLP=green`: an entity marked above it is never sent to VPNDetection. No VPNDetection option is mandatory: the API key is optional (see [Introduction](#introduction)).
 
 ## Deployment
 
@@ -49,7 +48,7 @@ docker compose up -d
 
 ### Manual Deployment
 
-Copy `config.yml.sample` to `src/config.yml` and set it, then:
+Copy `config.yml.sample` to `config.yml` (in the connector's root directory) and set it, then:
 
 ```shell
 cd src
@@ -61,7 +60,7 @@ python3 main.py
 
 Each enrichment is one lookup of the address. It adds:
 
-- labels on the address, one per detection: `vpn`, `privacy-relay`, `tor`, `residential-proxy`, `datacenter-proxy`, `mobile-proxy`, `public-proxy`, `hosting`, `cdn` and `bot`, and an external reference to its page on vpndetection.io
+- labels on the address, one per detection: `vpn`, `privacy-relay`, `tor`, `residential-proxy`, `datacenter-proxy`, `isp-proxy`, `mobile-proxy`, `public-proxy`, `hosting`, `cdn` and `bot`, and an external reference to its page on vpndetection.io
 - an `anonymization` Infrastructure for each VPN, relay or proxy provider named, which `consists-of` the address
 - the autonomous system (`belongs-to`) and the country (`located-at`)
 - a note listing every detection as yes, no or not checked, with its provider, confidence and the date the address was last seen as such, then the ASN, the prefix, the organization, the location and the hostname

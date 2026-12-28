@@ -1,25 +1,19 @@
 # coding: utf-8
 
-import os
-import sys
 import time
-from typing import Dict
+from typing import TYPE_CHECKING, Dict
 
-import yaml
 from intezer_api import IntezerApi
-from pycti import OpenCTIConnectorHelper, get_config_variable
+from pycti import OpenCTIConnectorHelper
+
+if TYPE_CHECKING:
+    from internal_enrichment_connector.settings import ConnectorSettings
 
 
 class IntezerSandboxConnector:
-    def __init__(self):
-        # Instantiate the connector helper from config
-        config_file_path = os.path.dirname(os.path.abspath(__file__)) + "/config.yml"
-        config = (
-            yaml.load(open(config_file_path), Loader=yaml.FullLoader)
-            if os.path.isfile(config_file_path)
-            else {}
-        )
-        self.helper = OpenCTIConnectorHelper(config)
+    def __init__(self, config: "ConnectorSettings", helper: OpenCTIConnectorHelper):
+        self.config = config
+        self.helper = helper
 
         self.identity = self.helper.api.identity.create(
             type="Organization",
@@ -27,51 +21,20 @@ class IntezerSandboxConnector:
             description="Intezer Sandbox",
         )["standard_id"]
 
-        self.octi_api_url = get_config_variable(
-            "OPENCTI_URL", ["opencti", "url"], config
-        )
-        if isinstance(self.octi_api_url, str):
-            self.octi_api_url = self.octi_api_url.rstrip("/")
+        self.octi_api_url = str(self.config.opencti.url).rstrip("/")
 
         # Get api key from config, use to instantiate the client
-        api_key = get_config_variable(
-            "INTEZER_SANDBOX_API_KEY",
-            ["intezer_sandbox", "api_key"],
-            config,
+        self.intezer_client = IntezerApi(
+            api_key=self.config.intezer_sandbox.api_key.get_secret_value()
         )
-        self.intezer_client = IntezerApi(api_key=api_key)
 
         # Other config settings
-        self.family_color = get_config_variable(
-            "INTEZER_SANDBOX_FAMILY_COLOR",
-            ["intezer_sandbox", "family_color"],
-            config,
-        )
-        self.malicious_color = get_config_variable(
-            "INTEZER_SANDBOX_MALICIOUS_COLOR",
-            ["intezer_sandbox", "malicious_color"],
-            config,
-        )
-        self.trusted_color = get_config_variable(
-            "INTEZER_SANDBOX_TRUSTED_COLOR",
-            ["intezer_sandbox", "trusted_color"],
-            config,
-        )
-        self.unknown_color = get_config_variable(
-            "INTEZER_SANDBOX_UNKNOWN_COLOR",
-            ["intezer_sandbox", "unknown_color"],
-            config,
-        )
-        self.suspicious_color = get_config_variable(
-            "INTEZER_SANDBOX_SUSPICIOUS_COLOR",
-            ["intezer_sandbox", "suspicious_color"],
-            config,
-        )
-        self.max_tlp = get_config_variable(
-            "INTEZER_SANDBOX_MAX_TLP",
-            ["intezer_sandbox", "max_tlp"],
-            config,
-        )
+        self.family_color = self.config.intezer_sandbox.family_color
+        self.malicious_color = self.config.intezer_sandbox.malicious_color
+        self.trusted_color = self.config.intezer_sandbox.trusted_color
+        self.unknown_color = self.config.intezer_sandbox.unknown_color
+        self.suspicious_color = self.config.intezer_sandbox.suspicious_color
+        self.max_tlp = f"TLP:{self.config.connector.max_tlp.upper()}"
 
     def _process_report(self, observable, report):
         self.helper.log_info(report)
@@ -180,13 +143,3 @@ class IntezerSandboxConnector:
     # Start the main loop
     def start(self):
         self.helper.listen(message_callback=self._process_message)
-
-
-if __name__ == "__main__":
-    try:
-        intezer_sandbox = IntezerSandboxConnector()
-        intezer_sandbox.start()
-    except Exception as e:
-        print(e)
-        time.sleep(10)
-        sys.exit(0)

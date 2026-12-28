@@ -21,3 +21,4 @@ sekoia:
   # Default: use the confidence of each item
   # confidence_score:
   # send_confidence: true
+  # max_external_references: 50

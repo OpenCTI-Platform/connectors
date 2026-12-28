@@ -595,7 +595,8 @@ class MispFeed:
             return opencti_tags
 
         for tag in tags:
-            if tag["name"] not in {
+            if tag["name"].lower() not in {
+                "tlp:clear",
                 "tlp:white",
                 "tlp:green",
                 "tlp:amber",

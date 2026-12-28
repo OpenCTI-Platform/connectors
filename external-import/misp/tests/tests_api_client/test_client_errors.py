@@ -7,7 +7,6 @@ import pytest
 import requests
 from api_client.client import MISPClient
 from connectors_sdk import (
-    DataConversionError,
     ErrorStore,
     ProviderApiAuthenticationError,
     ProviderApiAuthorizationError,
@@ -174,7 +173,7 @@ def test_search_should_not_retry_an_ssl_error(mock_pymisp) -> None:
 
 
 @patch("api_client.client.PyMISP")
-def test_search_should_skip_and_record_a_malformed_event(mock_pymisp) -> None:
+def test_search_should_raise_on_an_event_with_an_unexpected_format(mock_pymisp) -> None:
     mock_pymisp.return_value.search.side_effect = [
         [
             {"Event": {"id": "1", "Attribute": "not a list"}},
@@ -183,10 +182,9 @@ def test_search_should_skip_and_record_a_malformed_event(mock_pymisp) -> None:
         [],
     ]
 
-    events = _search(_client())
+    with pytest.raises(
+        ProviderApiInvalidResponseError, match="MISP event 1 has an unexpected format"
+    ):
+        _search(_client())
 
-    assert [event.Event.id for event in events] == ["2"]
-    errors = ErrorStore().get_errors()
-    assert len(errors) == 1
-    assert isinstance(errors[0], DataConversionError)
-    assert "MISP event 1" in str(errors[0])
+    assert len(ErrorStore().get_errors()) == 1

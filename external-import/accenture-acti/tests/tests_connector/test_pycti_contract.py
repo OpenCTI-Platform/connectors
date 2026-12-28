@@ -11,18 +11,10 @@ from unittest.mock import MagicMock, create_autospec
 
 import pytest
 from accenture_connector import ConnectorAccenture
-from connectors_sdk import Criticity, ErrorStore, ProviderApiAuthenticationError
+from connectors_sdk import Criticity, ProviderApiAuthenticationError
 from pycti import OpenCTIConnectorHelper
 from pycti.connector.opencti_connector_helper import ConnectorInfo
 from pycti.utils.opencti_logger import logger
-
-
-@pytest.fixture(autouse=True)
-def empty_error_store():
-    """ErrorStore is a singleton: each test starts and ends with an empty store."""
-    ErrorStore().clear()
-    yield
-    ErrorStore().clear()
 
 
 @pytest.fixture
@@ -59,7 +51,7 @@ def test_pycti_reports_the_error_that_stopped_the_run(connector):
     assert connector.helper.connector_info.errors == [
         {
             "code": "api.authentication",
-            "message": "bad credentials",
+            "message": "ProviderApiAuthenticationError: bad credentials",
             "criticity": int(Criticity.CRITICAL),
         }
     ]

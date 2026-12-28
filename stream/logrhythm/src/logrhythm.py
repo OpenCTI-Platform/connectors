@@ -13,7 +13,6 @@ from queue import Queue
 import requests
 from prometheus_client import Counter, Gauge, start_http_server
 from pycti import OpenCTIConnectorHelper
-from settings import ConnectorSettings
 
 
 class LogrhythmList:
@@ -45,6 +44,15 @@ class LogrhythmList:
 
     def init(self) -> bool:
         return True
+
+    def _send(self, send, url: str, **kwargs):
+        try:
+            return send(url, verify=self.logrhythm_ssl_verify, **kwargs)
+        except requests.exceptions.SSLError as err:
+            raise requests.exceptions.SSLError(
+                f"TLS certificate of {url} was rejected: if the LogRhythm API uses a "
+                "self-signed or internal CA certificate, set LOGRHYTHM_SSL_VERIFY=false"
+            ) from err
 
     def get_owner_id(self):
         """get the owner id from the LR token (API user id)"""
@@ -94,15 +102,17 @@ class LogrhythmList:
         )
         get_headers = {"name": name}
         get_headers.update(self.headers)
-        req = requests.get(
-            self.logrhythm_url + "/lists/", headers=get_headers, verify=False
+        req = self._send(
+            requests.get,
+            self.logrhythm_url + "/lists/",
+            headers=get_headers,
         )
         if req.status_code != 200 or len(req.text) <= 2:
-            reqP = requests.post(
+            reqP = self._send(
+                requests.post,
                 self.logrhythm_url + "/lists/",
                 headers=self.headers,
                 json=json.loads(post_body),
-                verify=False,
             )
             return reqP.json()[0].get("guid")
         else:
@@ -129,8 +139,11 @@ class LogrhythmList:
             str(payload.get("name")),
         )
         url = self.logrhythm_url + f"/lists/{GUID}/items/"
-        r = requests.post(
-            url, headers=self.headers, json=json.loads(item_post), verify=False
+        r = self._send(
+            requests.post,
+            url,
+            headers=self.headers,
+            json=json.loads(item_post),
         )
         print("Items Results", r.status_code)
         if r.status_code == 404:
@@ -167,7 +180,12 @@ class LogrhythmList:
         )
 
         url = self.logrhythm_url + f"/lists/{GUID}/items/"
-        r = requests.delete(url, headers=self.headers, json=item_post)
+        r = self._send(
+            requests.delete,
+            url,
+            headers=self.headers,
+            json=item_post,
+        )
 
         if r.status_code == 404:
             id = self.check_create_list(self.get_type(payload))
@@ -261,7 +279,9 @@ class LogrhythmConnector:
         self.queue.put(msg)
 
     def start_consumers(self):
-        self.helper.log_info(f"starting {self.consumer_count} consumer threads")
+        self.helper.connector_logger.info(
+            f"starting {self.consumer_count} consumer threads"
+        )
         with ThreadPoolExecutor() as executor:
             for _ in range(self.consumer_count):
                 executor.submit(self.consume)
@@ -272,8 +292,10 @@ class LogrhythmConnector:
         try:
             self._consume()
         except Exception as e:
-            self.helper.log_error("an error occurred while consuming messages")
-            self.helper.log_error(e)
+            self.helper.connector_logger.error(
+                "an error occurred while consuming messages"
+            )
+            self.helper.connector_logger.error(e)
             os._exit(1)  # exit the current process, killing all threads
 
     def _consume(self):
@@ -283,23 +305,29 @@ class LogrhythmConnector:
             payload = json.loads(msg.data)["data"]
             id = OpenCTIConnectorHelper.get_attribute_in_extension("id", payload)
 
-            self.helper.log_debug(f"processing message with id {id}")
+            self.helper.connector_logger.debug(f"processing message with id {id}")
 
             if self.is_filtered(payload):
-                self.helper.log_debug(f"item with id {id} is filtered")
+                self.helper.connector_logger.debug(f"item with id {id} is filtered")
                 continue
 
             match msg.event:
                 case "create":
                     self.logrhythm_list.create(id, payload)
-                    self.helper.log_debug(f"lr_list item with id {id} created")
+                    self.helper.connector_logger.debug(
+                        f"lr_list item with id {id} created"
+                    )
 
                 case "update":
                     self.logrhythm_list.update(id, payload)
-                    self.helper.log_debug(f"lr_list item with id {id} updated")
+                    self.helper.connector_logger.debug(
+                        f"lr_list item with id {id} updated"
+                    )
 
                 case "delete":
-                    self.helper.log_debug(f"lr_list item with id {id} deleted")
+                    self.helper.connector_logger.debug(
+                        f"lr_list item with id {id} deleted"
+                    )
                     self.logrhythm_list.delete(id, payload)
 
             if self.metrics is not None:
@@ -308,9 +336,9 @@ class LogrhythmConnector:
 
     def start(self):
         if self.logrhythm_list.init():
-            self.helper.log_info("lr_list created")
+            self.helper.connector_logger.info("lr_list created")
         else:
-            self.helper.log_warning("unable to create lr_list")
+            self.helper.connector_logger.warning("unable to create lr_list")
 
         self.register_producer()
         self.start_consumers()
@@ -333,63 +361,5 @@ def check_helper(helper: OpenCTIConnectorHelper) -> None:
         helper.connect_live_stream_id is None
         or helper.connect_live_stream_id == "ChangeMe"
     ):
-        helper.log_error("missing Live Stream ID")
+        helper.connector_logger.error("missing Live Stream ID")
         exit(1)
-
-
-if __name__ == "__main__":
-    # fix loggers
-    fix_loggers()
-
-    # load and check config
-    config = ConnectorSettings()
-    # create opencti helper
-    helper = OpenCTIConnectorHelper(config=config.to_helper_config())
-    helper.log_info("connector helper initialized")
-    check_helper(helper)
-
-    # read config
-    ignore_types = config.logrhythm.ignore_types
-    logrhythm_url = config.logrhythm.url
-    logrhythm_token = config.logrhythm.token.get_secret_value()
-    logrhythm_entity = config.logrhythm.entity
-    logrhythm_ssl_verify = config.logrhythm.ssl_verify
-    logrhythm_list_name = config.logrhythm.list_name
-
-    # additional connector conf
-    consumer_count: int = config.connector.consumer_count
-
-    # metrics conf
-    enable_prom_metrics: bool = config.metrics.enable
-    metrics_port: int = config.metrics.port
-    metrics_addr: str = config.metrics.addr
-
-    # create lr_list instance
-    lr_list = LogrhythmList(
-        logrhythm_url,
-        logrhythm_token,
-        logrhythm_entity,
-        logrhythm_list_name,
-        logrhythm_ssl_verify,
-    )
-
-    # create queue
-    queue = Queue(maxsize=2 * consumer_count)
-
-    # create prom metrics
-    if enable_prom_metrics:
-        metrics = Metrics(helper.connect_name, metrics_addr, metrics_port)
-        helper.log_info(f"starting metrics server on {metrics_addr}:{metrics_port}")
-        metrics.start_server()
-    else:
-        metrics = None
-
-    # create connector and start
-    LogrhythmConnector(
-        helper,
-        lr_list,
-        queue,
-        ignore_types,
-        consumer_count,
-        metrics=metrics,
-    ).start()

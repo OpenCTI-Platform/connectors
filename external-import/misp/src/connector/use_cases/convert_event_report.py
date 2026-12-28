@@ -5,13 +5,10 @@ import pycti
 import stix2
 import stix2.exceptions
 from api_client.models import EventReportItem
+from connectors_sdk import DataConversionError
 
-from .common import ConverterConfig, ConverterError
+from .common import ConverterConfig
 from .utils import find_type_by_uuid
-
-
-class EventReportConverterError(ConverterError):
-    """Custom exception for event's reports conversion errors."""
 
 
 class EventReportConverter:
@@ -87,8 +84,8 @@ class EventReportConverter:
             if note:
                 stix_objects.append(note)
         except stix2.exceptions.STIXError as err:
-            raise EventReportConverterError(
-                "Error while converting event's report"
+            raise DataConversionError(
+                f"MISP event report {event_report.uuid} cannot be converted: {err}"
             ) from err
 
         return stix_objects

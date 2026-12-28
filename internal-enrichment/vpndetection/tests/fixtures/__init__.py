@@ -32,6 +32,7 @@ PAID_TOR = {
     "is_bot": False,
     "is_resproxy": True,
     "is_dcproxy": False,
+    "is_ispproxy": False,
     "is_mobproxy": False,
     "is_pubproxy": True,
     "is_anycast": False,
@@ -58,6 +59,7 @@ PAID_TOR = {
         "last_seen": "2026-11-21",
     },
     "dcproxy": {},
+    "ispproxy": {},
     "mobproxy": {},
     "pubproxy": {
         "exit": True,

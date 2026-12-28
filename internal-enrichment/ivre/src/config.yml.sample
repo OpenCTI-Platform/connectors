@@ -3,24 +3,22 @@ opencti:
   token: 'ChangeMe'
 
 connector:
-  type: 'INTERNAL_ENRICHMENT'
   id: 'ChangeMe'
-  name: 'IVRE-ChangeMeInstanceName'
-  auto: true
-  scope: 'autonomous-system,domain-name,ipv4-addr,ipv6-addr,mac-addr,x509-certificate'
-  confidence_level: 100 # From 0 (Unknown) to 100 (Fully trusted)
-  log_level: 'info'
+  #name: 'IVRE' # Optional (default: 'IVRE'), also the name of the IVRE instance Organization
+  #scope: 'autonomous-system,domain-name,ipv4-addr,ipv6-addr,mac-addr,x509-certificate' # Optional (default: all of them)
+  #log_level: 'error' # Optional (default: 'error')
+  #auto: false # Optional (default: false), enable/disable auto-enrichment of OpenCTI entities
+  #max_tlp: 'amber' # Optional (default: 'amber'), entities with a higher TLP are skipped
 
 ivre:
-  db_url: # mongodb://host/ivre or http://user:password@host/cgi
-  db_url_data: # maxmind:///usr/share/ivre/geoip or http://user:password@host/cgi
-  db_url_passive: # mongodb://host/ivre or http://user:password@host/cgi
-  db_url_scans: # mongodb://host/ivre or http://user:password@host/cgi
-  max_tlp: 'TLP:RED'
-  use_data: # true or false
-  use_passive: # true or false
-  use_passive_as: # true or false
-  use_passive_domain: # true or false
-  use_scans: # true or false
-  use_scans_as: # true or false
-  use_scans_domain: # true or false
+  #db_url: 'mongodb://host/ivre' # Optional (default: DB of the IVRE configuration), or 'http://user:password@host/cgi'
+  #db_url_data: 'maxmind:///usr/share/ivre/geoip' # Optional (default: DB_DATA of the IVRE configuration)
+  #db_url_passive: 'mongodb://host/ivre' # Optional (default: DB_PASSIVE of the IVRE configuration)
+  #db_url_scans: 'mongodb://host/ivre' # Optional (default: DB_NMAP of the IVRE configuration)
+  use_data: true # Optional (default: true)
+  #use_passive: true # Optional (default: true)
+  #use_passive_as: true # Optional (default: true)
+  #use_passive_domain: true # Optional (default: true)
+  #use_scans: true # Optional (default: true)
+  #use_scans_as: false # Optional (default: false)
+  #use_scans_domain: false # Optional (default: false)

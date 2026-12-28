@@ -71,5 +71,5 @@ Provider-specific code shared by several connectors goes into `connectors_sdk/sh
 
 - `connectors-sdk/connectors_sdk/shared/spamhaus/`
 - `connectors-sdk/docs/HOW-TO-Use-the-Spamhaus-client.md`
-- [Error handling in connectors](../docs/HOW-TO-Handle-errors-in-connectors.md)
+- [Error handling in connectors](../docs/HOW_TO_Handle_errors_in_connectors.md)
 - Pull request [#8529](https://github.com/OpenCTI-Platform/connectors/pull/8529)

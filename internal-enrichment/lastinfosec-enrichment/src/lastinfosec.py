@@ -1,36 +1,25 @@
 # coding: utf-8
 
 import json
-import os
 import sys
 import time
 from typing import Dict
 
 import requests
-import yaml
-from pycti import OpenCTIConnectorHelper, get_config_variable
+from connectors_sdk import InternalEnrichmentConnector
+from pycti import OpenCTIConnectorHelper
+from settings import ConnectorSettings
 
 
 class LastInfoSecEnrichment:
     def __init__(self):
-        # Instantiate the connector helper from config
-        config_file_path = os.path.dirname(os.path.abspath(__file__)) + "/config.yml"
-        config = (
-            yaml.load(open(config_file_path), Loader=yaml.FullLoader)
-            if os.path.isfile(config_file_path)
-            else {}
-        )
-        self.helper = OpenCTIConnectorHelper(config)
+        # Instantiate the connector helper from the connector settings
+        self.config = ConnectorSettings()
+        self.helper = OpenCTIConnectorHelper(config=self.config.to_helper_config())
         self.api_url = "https://api.client.lastinfosec.com/v2"
-        self.lastinfosec_apikey = get_config_variable(
-            "CONFIG_LIS_APIKEY_CTI", ["lastinfosec", "api_key_cti"], config
-        )
-        self.proxy_http = get_config_variable(
-            "PROXY_HTTP", ["opencti", "proxy_http"], config
-        )
-        self.proxy_https = get_config_variable(
-            "PROXY_HTTPS", ["opencti", "proxy_https"], config
-        )
+        self.lastinfosec_apikey = self.config.lastinfosec.api_key_cti.get_secret_value()
+        self.proxy_http = self.config.proxy.http
+        self.proxy_https = self.config.proxy.https
 
     def _send_knowledge(self, observable, report, value):
         # Create external reference
@@ -53,6 +42,18 @@ class LastInfoSecEnrichment:
     def _process_message(self, data: Dict):
         observable = data["enrichment_entity"]
         value = observable["observable_value"]
+
+        # Skip the entities marked with a TLP higher than the allowed one
+        tlps = [
+            marking_definition["definition"]
+            for marking_definition in observable.get("objectMarking", [])
+            if marking_definition["definition_type"] == "TLP"
+        ]
+        if not InternalEnrichmentConnector.is_entity_tlp_allowed(
+            tlps, self.config.connector.max_tlp
+        ):
+            return "Do not send any data, TLP of the observable is greater than MAX TLP"
+
         proxy_dic = {}
         if self.proxy_http is not None:
             proxy_dic["http"] = self.proxy_http

@@ -1,0 +1,29 @@
+{
+  "title": "HC IntelLab",
+  "slug": "hc-intellab",
+  "description": "Imports a team's threat intelligence from HC IntelLab into OpenCTI: adversaries, malware, tools, infrastructure and identities, with their observables (IPs, domains, URLs, emails, file hashes), analyst notes with their sources, and the MITRE ATT&CK groups, software and techniques they are linked to. Data comes from an HC IntelLab Data API in STIX 2.1. ATT&CK objects keep MITRE's identifiers, so they merge with the data of the MITRE ATT&CK connector. Later runs import only what changed, and deletions in HC IntelLab can be ignored, revoked or deleted in OpenCTI.",
+  "short_description": "Import your team's HC IntelLab threat actors, observables, notes and ATT&CK links into OpenCTI.",
+  "logo": "external-import/hc-intellab/__metadata__/logo.png",
+  "use_cases": [
+    "Adversary & Campaign Insights",
+    "Detection & Response Enablement"
+  ],
+  "solution_categories": [
+    "Threat Intelligence Feed",
+    "Import, Export & Sharing"
+  ],
+  "license_type": "Commercial",
+  "contact": "intel@hellocyberlab.io",
+  "verified": false,
+  "last_verified_date": null,
+  "playbook_supported": false,
+  "max_confidence_level": 50,
+  "support_version": ">=6.8.12",
+  "subscription_link": "https://hellocyberlab.io/#plans",
+  "source_code": "https://github.com/OpenCTI-Platform/connectors/tree/master/external-import/hc-intellab",
+  "manager_supported": true,
+  "error_observability": false,
+  "container_version": "rolling",
+  "container_image": "opencti/connector-hc-intellab",
+  "container_type": "EXTERNAL_IMPORT"
+}

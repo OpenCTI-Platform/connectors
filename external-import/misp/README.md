@@ -228,7 +228,7 @@ Example - importing High-severity MISP events with the platform's "high" score:
 
 ### Error Reporting
 
-Each run reports its errors to OpenCTI with the standard connector error codes. A failed run is marked as failed, and the next run starts again from the last checkpoint, so no event is skipped.
+Each run reports its errors to OpenCTI with the standard connector error codes. A failed run is marked as failed, and the next run starts again from the last checkpoint, so no event is skipped, apart from an event that cannot be converted (see below).
 
 | Failure | Code | Effect |
 |---------|------|--------|
@@ -237,10 +237,13 @@ Each run reports its errors to OpenCTI with the standard connector error codes. 
 | MISP does not answer in time (`MISP_REQUEST_TIMEOUT`, 300 s by default) | `api.timeout` | Run fails |
 | MISP unreachable, TLS error, response cut off | `api.connection` | Run fails |
 | 404, 429, 5xx, unexpected answer | `api.not_found`, `api.rate_limit`, `api.server`, `api.invalid_response` | Run fails |
+| Event in an unexpected format | `api.invalid_response` | Run fails |
 | Request rejected for another reason, for example a filter | `api.unknown` | Run fails |
 | Batch not sent to OpenCTI | `octi.unreachable` | Run fails |
-| Malformed event, or event that cannot be converted | `data.conversion` | Event skipped, run continues |
+| Event that cannot be converted | `data.conversion` | Event skipped, run continues |
 | Any other failure | `other.unknown` | Run fails |
+
+An event in an unexpected format fails every run, and the cursor never moves past it, until the event is fixed in MISP or excluded with `MISP_IMPORT_TAGS_NOT`.
 
 A page fetch cut off mid-response, timed out or disconnected is retried 3 times (after 1, 2 and 4 seconds) before the run fails.
 

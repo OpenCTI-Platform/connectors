@@ -1,0 +1,21 @@
+services:
+  connector-hc-intellab:
+    image: opencti/connector-hc-intellab:latest
+    environment:
+      # Connection with OpenCTI
+      - OPENCTI_URL=http://localhost
+      - OPENCTI_TOKEN=ChangeMe # token of an OpenCTI service account
+      # Common EXTERNAL_IMPORT parameters
+      - CONNECTOR_ID=ChangeMe # a UUIDv4 of your choice
+      # - CONNECTOR_NAME=HC IntelLab
+      # - CONNECTOR_LOG_LEVEL=error
+      # - CONNECTOR_DURATION_PERIOD=PT1H # time between two syncs
+      # HC IntelLab parameters
+      - HC_INTELLAB_API_URL=ChangeMe # the Data API URL shown in HC IntelLab
+      - HC_INTELLAB_EXPORT_KEY=ChangeMe # the Data API's auth code
+      # - HC_INTELLAB_PAGE_SIZE=100 # 1 to 500
+      # - HC_INTELLAB_FULL_SYNC_PERIOD=P7D # how often to read everything again
+      # - HC_INTELLAB_DELETIONS=ignore # ignore, revoke or delete
+      # - HC_INTELLAB_AUTHOR_NAME=HC IntelLab
+      # - HC_INTELLAB_TLP_LEVEL=amber # clear, green, amber, amber+strict, red
+    restart: always

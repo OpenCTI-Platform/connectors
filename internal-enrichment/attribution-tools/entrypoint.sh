@@ -4,4 +4,4 @@
 cd /opt/opencti-connector-attribution-tools
 
 # Start the connector
-python3 attributiontools.py
+python3 main.py

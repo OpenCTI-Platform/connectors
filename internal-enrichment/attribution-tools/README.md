@@ -14,9 +14,6 @@ The Attribution Tools connector developed by WithSecure provides ML-based incide
   - [Installation](#installation)
     - [Requirements](#requirements)
   - [Configuration variables](#configuration-variables)
-    - [OpenCTI environment variables](#opencti-environment-variables)
-    - [Base connector environment variables](#base-connector-environment-variables)
-    - [Connector extra parameters environment variables](#connector-extra-parameters-environment-variables)
   - [Deployment](#deployment)
     - [Docker Deployment](#docker-deployment)
     - [Manual Deployment](#manual-deployment)
@@ -49,36 +46,13 @@ For more details on the attribution methodology: https://www.preprints.org/manus
 
 ## Configuration variables
 
-There are a number of configuration options, which are set either in `docker-compose.yml` (for Docker) or in `config.yml` (for manual deployment).
+Find all the configuration variables available here: [Connector Configurations](./__metadata__/CONNECTOR_CONFIG_DOC.md)
 
-### OpenCTI environment variables
+_The `opencti` and `connector` options in the `docker-compose.yml` and `config.yml` are the same as for any other connector.
+For more information regarding variables, please refer to [OpenCTI's documentation on connectors](https://docs.opencti.io/latest/deployment/connectors/)._
 
-| Parameter     | config.yml | Docker environment variable | Mandatory | Description                                          |
-|---------------|------------|-----------------------------|-----------|------------------------------------------------------|
-| OpenCTI URL   | url        | `OPENCTI_URL`               | Yes       | The URL of the OpenCTI platform.                     |
-| OpenCTI Token | token      | `OPENCTI_TOKEN`             | Yes       | The default admin token set in the OpenCTI platform. |
-
-### Base connector environment variables
-
-| Parameter       | config.yml | Docker environment variable | Default   | Mandatory | Description                                                                 |
-|-----------------|------------|-----------------------------|-----------|-----------|-----------------------------------------------------------------------------|
-| Connector ID    | id         | `CONNECTOR_ID`              |           | Yes       | A unique `UUIDv4` identifier for this connector instance.                   |
-| Connector Name  | name       | `CONNECTOR_NAME`            |           | Yes       | Name of the connector.                                                      |
-| Connector Scope | scope      | `CONNECTOR_SCOPE`           | Incident  | Yes       | Must be `Incident` for this connector.                                      |
-| Connector Type  | type       | `CONNECTOR_TYPE`            | INTERNAL_ENRICHMENT | Yes | Should always be `INTERNAL_ENRICHMENT` for this connector.                  |
-| Log Level       | log_level  | `CONNECTOR_LOG_LEVEL`       | info      | No        | Determines the verbosity of the logs: `debug`, `info`, `warn`, or `error`.  |
-| Auto Mode       | auto       | `CONNECTOR_AUTO`            | false     | No        | Enables or disables automatic enrichment of incidents.                      |
-
-### Connector extra parameters environment variables
-
-| Parameter                        | config.yml                                  | Docker environment variable                           | Default    | Mandatory | Description                                                                                     |
-|----------------------------------|---------------------------------------------|-------------------------------------------------------|------------|-----------|-------------------------------------------------------------------------------------------------|
-| Model Training Cron              | attributiontools.model_training_cron_utc    | `ATTRIBUTIONTOOLS_MODEL_TRAINING_CRON_UTC`            | 0 0 * * *  | Yes       | Cron expression for model retraining schedule (UTC timezone).                                   |
-| Training Query Threads           | attributiontools.n_training_query_threads   | `ATTRIBUTIONTOOLS_N_TRAINING_QUERY_THREADS`           | 4          | Yes       | Number of threads for fetching training data in parallel. Must be > 0.                          |
-| Default Relation Confidence      | attributiontools.default_relation_confidence| `ATTRIBUTIONTOOLS_DEFAULT_RELATION_CONFIDENCE`        | 50         | Yes       | Confidence level (0-100) for automatically created relationships.                               |
-| Automatic Relation Creation      | attributiontools.automatic_relation_creation| `ATTRIBUTIONTOOLS_AUTOMATIC_RELATION_CREATION`        | false      | Yes       | Enable automatic creation of `attributed-to` relationships.                                     |
-| Relation Creation Threshold      | attributiontools.relation_creation_probability_treshold | `ATTRIBUTIONTOOLS_RELATION_CREATION_PROBABILITY_TRESHOLD` | 0.95 | Yes | Minimum prediction probability (0.0-1.0) required for automatic relationship creation.          |
-| Creator Identity ID              | attributiontools.creator_org_identity_id    | `ATTRIBUTIONTOOLS_CREATOR_ORG_IDENTITY_ID`            |            | Yes       | STIX standard_id of the Identity object to set as creator for generated objects.                |
+Only `OPENCTI_URL` and `OPENCTI_TOKEN` are required, every other variable has a default value.
+`CONNECTOR_MAX_TLP` (default: `TLP:RED`) sets the highest TLP of the incidents the connector is allowed to enrich.
 
 ## Deployment
 
@@ -98,17 +72,8 @@ Configure the connector in `docker-compose.yml`:
     environment:
       - OPENCTI_URL=http://localhost
       - OPENCTI_TOKEN=ChangeMe
-      - CONNECTOR_ID=ChangeMe_UUID4
-      - CONNECTOR_NAME=Attribution Tools
-      - CONNECTOR_SCOPE=Incident
       - CONNECTOR_LOG_LEVEL=info
-      - CONNECTOR_AUTO=false
-      - ATTRIBUTIONTOOLS_MODEL_TRAINING_CRON_UTC=0 0 * * *
-      - ATTRIBUTIONTOOLS_N_TRAINING_QUERY_THREADS=4
-      - ATTRIBUTIONTOOLS_DEFAULT_RELATION_CONFIDENCE=50
       - ATTRIBUTIONTOOLS_AUTOMATIC_RELATION_CREATION=false
-      - ATTRIBUTIONTOOLS_RELATION_CREATION_PROBABILITY_TRESHOLD=0.95
-      - ATTRIBUTIONTOOLS_CREATOR_ORG_IDENTITY_ID=identity--ChangeMe
     volumes:
       - attribution_tools_data:/opt/opencti-connector-attribution-tools/data/training_data
     restart: always
@@ -125,18 +90,18 @@ docker compose up -d
 
 ### Manual Deployment
 
-1. Copy and configure `config.yml` from the provided `config.yml.sample`.
+1. Copy and configure `config.yml` from the provided `config.yml.sample` (at the root of the connector).
 
 2. Install dependencies:
 
 ```bash
-pip3 install -r requirements.txt
+pip3 install -r src/requirements.txt
 ```
 
-3. Start the connector from the `src` directory:
+3. Start the connector:
 
 ```bash
-python3 attributiontools.py
+python3 src/main.py
 ```
 
 ## Usage

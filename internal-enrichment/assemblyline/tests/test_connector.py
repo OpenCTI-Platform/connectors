@@ -11,21 +11,12 @@ still calling the real production code.
 from __future__ import annotations
 
 import json
-import os
-import sys
 from typing import Any, Dict
 from unittest.mock import MagicMock
 
 import pytest
-
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-
-import stix2  # noqa: E402
-from main import (  # noqa: E402
-    AssemblyLineConnector,
-    AssemblyLineTerminalError,
-    _coerce_bool,
-)
+import stix2
+from connector.connector import AssemblyLineConnector, AssemblyLineTerminalError
 
 
 def _make_connector(**overrides: Any) -> AssemblyLineConnector:
@@ -56,34 +47,6 @@ def _make_connector(**overrides: Any) -> AssemblyLineConnector:
     for key, value in overrides.items():
         setattr(connector, key, value)
     return connector
-
-
-class TestCoerceBool:
-    """Boolean coercion for environment-variable config values."""
-
-    @pytest.mark.parametrize(
-        "value, default, expected",
-        [
-            (True, False, True),
-            (False, True, False),
-            (1, False, True),
-            (0, True, False),
-            ("true", False, True),
-            ("TRUE", False, True),
-            ("False", True, False),
-            ("0", True, False),
-            ("1", False, True),
-            ("yes", False, True),
-            ("no", True, False),
-            ("on", False, True),
-            ("off", True, False),
-            ("", True, True),
-            ("bogus", False, False),
-            (None, True, True),
-        ],
-    )
-    def test_coerce_bool(self, value: Any, default: bool, expected: bool) -> None:
-        assert _coerce_bool(value, default=default) is expected
 
 
 class TestMaliciousIOCExtraction:
@@ -483,7 +446,7 @@ class TestApiIndicatorAndObservableInheritSourceMarkings:
         # Consistent with ``_check_tlp`` (which treats an unmarked
         # observable as ``TLP:CLEAR``) and with the platform's
         # canonical custom marking — not the deprecated TLP:WHITE.
-        from main import _TLP_CLEAR_MARKING_ID
+        from connector.connector import _TLP_CLEAR_MARKING_ID
 
         connector = self._connector(create_observables=False)
         connector._create_indicators(
@@ -757,61 +720,6 @@ class TestResolveSubmissionClassification:
         assert connector._resolve_submission_classification(observable) == "TLP:C"
 
 
-class TestConfigYamlSafeLoad:
-    """Config parsing rejects YAML tags that could instantiate Python objects.
-
-    Pins the config-loading security contract end-to-end through the
-    connector's actual code path: parsing the ``config.yml`` MUST go
-    through ``yaml.safe_load`` so a tampered file cannot instantiate
-    arbitrary Python objects (the loader the connector previously
-    used — ``yaml.FullLoader`` — would happily execute
-    ``!!python/object/apply:os.system`` tags at load time).
-
-    The first test exercises the connector's ``_load_config_file``
-    helper directly so a regression to ``yaml.load(..., FullLoader)``
-    in the connector's own code (rather than in ``yaml.safe_load``
-    itself) would fail the assertion. The second test pins the
-    happy-path behaviour: a valid ``config.yml`` parses cleanly to
-    its dict shape, and a missing file resolves to an empty dict so
-    the connector runs entirely off environment variables in
-    containerised deployments.
-    """
-
-    def test_load_config_file_rejects_python_object_tag(self, tmp_path) -> None:
-        import yaml
-
-        config_path = tmp_path / "config.yml"
-        config_path.write_text(
-            "key: !!python/object/apply:os.system ['echo pwned']\n",
-            encoding="utf-8",
-        )
-        with pytest.raises(yaml.YAMLError):
-            AssemblyLineConnector._load_config_file(str(config_path))
-
-    def test_load_config_file_parses_valid_yaml(self, tmp_path) -> None:
-        config_path = tmp_path / "config.yml"
-        config_path.write_text(
-            "opencti:\n  url: https://opencti.example.com\n  token: t\n",
-            encoding="utf-8",
-        )
-        assert AssemblyLineConnector._load_config_file(str(config_path)) == {
-            "opencti": {"url": "https://opencti.example.com", "token": "t"},
-        }
-
-    def test_load_config_file_returns_empty_dict_when_missing(self, tmp_path) -> None:
-        missing_path = str(tmp_path / "does-not-exist.yml")
-        assert AssemblyLineConnector._load_config_file(missing_path) == {}
-
-    def test_load_config_file_returns_empty_dict_when_empty(self, tmp_path) -> None:
-        # ``yaml.safe_load`` of an empty file returns ``None``. The helper
-        # coerces that to ``{}`` so ``OpenCTIConnectorHelper(config)``
-        # downstream never receives ``None`` (which would raise on
-        # subscript access in ``get_config_variable``).
-        config_path = tmp_path / "config.yml"
-        config_path.write_text("", encoding="utf-8")
-        assert AssemblyLineConnector._load_config_file(str(config_path)) == {}
-
-
 class TestUnsupportedEntityType:
     """``_process_message`` short-circuits unsupported entity types."""
 
@@ -938,13 +846,13 @@ class TestSourceMarkingRefs:
         # OpenCTI custom ``TLP:CLEAR`` marking — matching ``_check_tlp``,
         # which treats an unmarked observable as ``TLP:CLEAR`` — rather
         # than the deprecated ``stix2.TLP_WHITE`` constant.
-        from main import _TLP_CLEAR_MARKING_ID
+        from connector.connector import _TLP_CLEAR_MARKING_ID
 
         refs = AssemblyLineConnector._source_marking_refs({"objectMarking": []})
         assert refs == [_TLP_CLEAR_MARKING_ID]
 
     def test_falls_back_when_object_marking_is_missing(self) -> None:
-        from main import _TLP_CLEAR_MARKING_ID
+        from connector.connector import _TLP_CLEAR_MARKING_ID
 
         refs = AssemblyLineConnector._source_marking_refs({})
         assert refs == [_TLP_CLEAR_MARKING_ID]
@@ -954,7 +862,7 @@ class TestSourceMarkingRefs:
         # so a raw test stub may omit ``standard_id``. The marking-refs
         # helper must fall back gracefully (and not emit ``None``) in that
         # case.
-        from main import _TLP_CLEAR_MARKING_ID
+        from connector.connector import _TLP_CLEAR_MARKING_ID
 
         observable = {
             "objectMarking": [
@@ -1256,7 +1164,7 @@ class TestSummaryNoteInheritsSourceMarking:
             "objectMarking": [],
         }
         kwargs = self._captured_note(observable)
-        from main import _TLP_CLEAR_MARKING_ID
+        from connector.connector import _TLP_CLEAR_MARKING_ID
 
         assert kwargs.get("objectMarking") == [_TLP_CLEAR_MARKING_ID], (
             "Unmarked source should fall back to OpenCTI's TLP:CLEAR (not WHITE), got: "
@@ -1323,11 +1231,11 @@ class TestTerminalAssemblyLineStates:
         connector._resolve_submission_classification = MagicMock(return_value="TLP:C")
         connector._source_tlp = MagicMock(return_value="TLP:C")
 
-        # Stub the submit POST. ``main.requests.post`` is the call site;
+        # Stub the submit POST. ``connector.requests.post`` is the call site;
         # we do not need to fake the full ``requests.Response`` shape,
         # just ``status_code`` and ``json()`` so ``_process_file`` can
         # extract the ``sid`` and enter the polling loop.
-        from main import requests as main_requests
+        from connector.connector import requests as main_requests
 
         fake_post_response = MagicMock()
         fake_post_response.status_code = 200
@@ -1930,7 +1838,7 @@ class TestMalwareFamilyInheritsSourceMarkings:
         assert malware_rel_kwargs.get("objectMarking") == [stix2.TLP_AMBER["id"]]
 
     def test_unmarked_source_falls_back_to_tlp_clear(self) -> None:
-        from main import _TLP_CLEAR_MARKING_ID
+        from connector.connector import _TLP_CLEAR_MARKING_ID
 
         connector = self._connector()
         connector._create_indicators(
@@ -2263,7 +2171,7 @@ class TestForceResubmitWiresAssemblyLineIgnoreCache:
         import requests as _requests
 
         # Patch the symbol that ``_process_file`` reaches through.
-        from main import requests as _main_requests
+        from connector.connector import requests as _main_requests
 
         monkey_post = MagicMock(side_effect=_fake_post)
         original_post = _main_requests.post

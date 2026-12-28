@@ -10,6 +10,7 @@ from unittest.mock import MagicMock
 import stix2
 from crowdsec.builder import CrowdSecBuilder
 from crowdsec.constants import FAKE_INDICATOR_ID
+from crowdsec.settings import ConnectorSettings
 from dateutil.parser import parse
 
 
@@ -18,6 +19,22 @@ def load_file(filename: str):
     filepath = os.path.join(os.path.dirname(__file__), "resources", filename)
     with open(filepath, encoding="utf-8") as json_file:
         return json.load(json_file)
+
+
+def load_settings() -> ConnectorSettings:
+    """Build connector settings with only the required values set."""
+
+    class FakeConnectorSettings(ConnectorSettings):
+        @classmethod
+        def _load_config_dict(cls, _, handler):
+            return handler(
+                {
+                    "opencti": {"url": "http://localhost:8080", "token": "test"},
+                    "crowdsec": {"key": "test-api-key"},
+                }
+            )
+
+    return FakeConnectorSettings()
 
 
 class CrowdSecBuilderTest(unittest.TestCase):
@@ -41,6 +58,7 @@ class CrowdSecBuilderTest(unittest.TestCase):
         )
         cls.helper.api.stix2.format_date.return_value = datetime.datetime.utcnow()
         cls.cti_data = load_file("malicious_ip.json")
+        cls.config = load_settings()
         cls.indicator = stix2.Indicator(
             id="indicator--94c598e8-9174-58e0-9731-316e18f26916",
             pattern="[ipv4-addr:value = '1.2.3.4']",
@@ -64,7 +82,7 @@ class CrowdSecBuilderTest(unittest.TestCase):
     def test_init_builder(self):
         builder = CrowdSecBuilder(
             helper=self.helper,
-            config={},
+            config=self.config,
             cti_data=self.cti_data,
         )
         self.assertEqual(len(builder.bundle_objects), 0)
@@ -110,7 +128,7 @@ class CrowdSecBuilderTest(unittest.TestCase):
     def test_add_to_bundle(self):
         builder = CrowdSecBuilder(
             helper=self.helper,
-            config={},
+            config=self.config,
             cti_data=self.cti_data,
         )
         observable = stix2.IPv4Address(
@@ -131,7 +149,7 @@ class CrowdSecBuilderTest(unittest.TestCase):
     def test_add_external_reference_to_observable(self):
         builder = CrowdSecBuilder(
             helper=self.helper,
-            config={},
+            config=self.config,
             cti_data=self.cti_data,
         )
         stix_observable = load_file("stix_observable.json")
@@ -152,7 +170,7 @@ class CrowdSecBuilderTest(unittest.TestCase):
     def test_get_or_create_crowdsec_entity(self):
         builder = CrowdSecBuilder(
             helper=self.helper,
-            config={},
+            config=self.config,
             cti_data=self.cti_data,
         )
         entity = builder.get_or_create_crowdsec_ent()
@@ -164,7 +182,7 @@ class CrowdSecBuilderTest(unittest.TestCase):
     def test_add_indicator_based_on(self):
         builder = CrowdSecBuilder(
             helper=self.helper,
-            config={},
+            config=self.config,
             cti_data=self.cti_data,
         )
 
@@ -198,7 +216,7 @@ class CrowdSecBuilderTest(unittest.TestCase):
     def test_add_attack_pattern_for_mitre(self):
         builder = CrowdSecBuilder(
             helper=self.helper,
-            config={},
+            config=self.config,
             cti_data=self.cti_data,
         )
 
@@ -230,7 +248,7 @@ class CrowdSecBuilderTest(unittest.TestCase):
     def test_add_attack_pattern_for_mitre_with_observable_relation(self):
         builder = CrowdSecBuilder(
             helper=self.helper,
-            config={},
+            config=self.config,
             cti_data=self.cti_data,
         )
         observable_id = load_file("observable.json")["standard_id"]
@@ -261,7 +279,7 @@ class CrowdSecBuilderTest(unittest.TestCase):
     def test_add_note(self):
         builder = CrowdSecBuilder(
             helper=self.helper,
-            config={},
+            config=self.config,
             cti_data=self.cti_data,
         )
         observable = load_file("observable.json")
@@ -280,7 +298,7 @@ class CrowdSecBuilderTest(unittest.TestCase):
     def test_add_sighting(self):
         builder = CrowdSecBuilder(
             helper=self.helper,
-            config={},
+            config=self.config,
             cti_data=self.cti_data,
         )
 
@@ -323,7 +341,7 @@ class CrowdSecBuilderTest(unittest.TestCase):
     def test_handle_target_countries(self):
         builder = CrowdSecBuilder(
             helper=self.helper,
-            config={},
+            config=self.config,
             cti_data=self.cti_data,
         )
         indicator = self.indicator
@@ -362,7 +380,7 @@ class CrowdSecBuilderTest(unittest.TestCase):
     def test_handle_target_countries_without_observable(self):
         builder = CrowdSecBuilder(
             helper=self.helper,
-            config={},
+            config=self.config,
             cti_data=self.cti_data,
         )
         indicator = self.indicator
@@ -392,7 +410,7 @@ class CrowdSecBuilderTest(unittest.TestCase):
     def test_handle_target_countries_without_attack_patterns(self):
         builder = CrowdSecBuilder(
             helper=self.helper,
-            config={},
+            config=self.config,
             cti_data=self.cti_data,
         )
         indicator = self.indicator

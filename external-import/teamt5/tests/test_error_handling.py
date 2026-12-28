@@ -9,6 +9,7 @@ import requests
 from connectors_sdk import (
     Criticity,
     DataConversionError,
+    OctiUnreachableError,
     ProviderApiAuthenticationError,
     ProviderApiAuthorizationError,
     ProviderApiConnectionError,
@@ -105,7 +106,6 @@ def _mock_handler(handler_class):
     creates in ``__init__`` set explicitly, since ``spec`` cannot see them."""
     handler = MagicMock(spec=handler_class)
     handler.name = handler_class.name
-    handler.aborted = False
     handler.partial_push = False
     handler.retrieve_bundle_references.return_value = []
     return handler
@@ -202,12 +202,18 @@ def _http_error(status_code):
     ],
 )
 def test_request_exception_returns_errors(
-    connector, helper, request_session, exception, message, expected_error
+    connector,
+    helper,
+    request_session,
+    exception,
+    message,
+    expected_error,
+    run_through_pycti,
 ):
     helper.get_state.return_value = None
     request_session.get.side_effect = exception
 
-    errors = connector.process_message()
+    errors = run_through_pycti(connector.process_message)
 
     # Every listing page fails: each handler stops at its first page, whose
     # failure is reported once, by the client, with its cause
@@ -233,17 +239,17 @@ def _response(payload):
     "exception, expected_code, expected_criticity, expected_message",
     [
         pytest.param(
-            ProviderApiAuthenticationError("Invalid API key"),
-            "api.authentication",
-            Criticity.CRITICAL,
-            "Invalid API key",
-            id="critical-connector-error",
+            OctiUnreachableError("Platform unreachable"),
+            "octi.unreachable",
+            Criticity.ERROR,
+            "OctiUnreachableError: Platform unreachable",
+            id="error-connector-error",
         ),
         pytest.param(
             DataConversionError("Invalid API key"),
             "data.conversion",
             Criticity.WARNING,
-            "Invalid API key",
+            "DataConversionError: Invalid API key",
             id="warning-connector-error",
         ),
         pytest.param(
@@ -263,11 +269,12 @@ def test_error_stopping_the_run_is_returned(
     expected_code,
     expected_criticity,
     expected_message,
+    run_through_pycti,
 ):
     helper.get_state.return_value = None
     teamt5_client.request_data.side_effect = exception
 
-    errors = connector_with_mock_client.process_message()
+    errors = run_through_pycti(connector_with_mock_client.process_message)
 
     # A connector error is reported with its own code, criticity and message,
     # any other exception as an UnknownError whose message names its type
@@ -290,13 +297,12 @@ REF_1 = {"id": "1", "created_at": 0, "stix_url": "https://example.org/1.stix"}
 REF_2 = {"id": "2", "created_at": 0, "stix_url": "https://example.org/2.stix"}
 
 
-def _handler_outcome(refs=(), pushed=None, aborted=False, partial_push=False):
+def _handler_outcome(refs=(), pushed=None, partial_push=False):
     """What a mocked handler does in a run: the references it retrieves, how many
-    bundles it pushes (all of them by default), and its failure flags."""
+    bundles it pushes (all of them by default), and its failure flag."""
     return SimpleNamespace(
         refs=list(refs),
         pushed=len(refs) if pushed is None else pushed,
-        aborted=aborted,
         partial_push=partial_push,
     )
 
@@ -304,7 +310,6 @@ def _handler_outcome(refs=(), pushed=None, aborted=False, partial_push=False):
 def _set_outcome(handler, outcome):
     handler.retrieve_bundle_references.return_value = outcome.refs
     handler.push_objects.return_value = outcome.pushed
-    handler.aborted = outcome.aborted
     handler.partial_push = outcome.partial_push
 
 
@@ -353,20 +358,6 @@ def _set_outcome(handler, outcome):
             False,
             id="partial-push",
         ),
-        pytest.param(
-            {"last_run": LAST_RUN},
-            _handler_outcome(),
-            _handler_outcome(aborted=True),
-            False,
-            id="listing-aborted-without-references",
-        ),
-        pytest.param(
-            {"last_run": LAST_RUN},
-            _handler_outcome([REF_1], aborted=True),
-            _handler_outcome(),
-            False,
-            id="listing-aborted-with-references",
-        ),
     ],
 )
 def test_run_ok(
@@ -376,6 +367,7 @@ def test_run_ok(
     report,
     indicator_bundle,
     cursor_advanced,
+    run_through_pycti,
 ):
     connector = connector_with_mock_handler
     handlers = [
@@ -388,7 +380,7 @@ def test_run_ok(
     # One work per handler that retrieved references, in the handlers' order
     helper.api.work.initiate_work.side_effect = ["work-1", "work-2"]
 
-    errors = connector.process_message()
+    errors = run_through_pycti(connector.process_message)
 
     # Nothing failed in a way that stops the run: no error is reported
     assert errors == []
@@ -437,12 +429,42 @@ def test_run_ok(
 
 
 @pytest.mark.parametrize(
+    "failing_handler", ["report_handler", "indicator_bundle_handler"]
+)
+def test_failed_listing_does_not_stop_the_other_handler(
+    connector_with_mock_handler, helper, failing_handler, run_through_pycti
+):
+    connector = connector_with_mock_handler
+    helper.get_state.return_value = {"last_run": LAST_RUN}
+    handlers = [connector.report_handler, connector.indicator_bundle_handler]
+    failing = getattr(connector, failing_handler)
+    other = next(handler for handler in handlers if handler is not failing)
+    other.retrieve_bundle_references.return_value = [REF_1]
+    other.push_objects.return_value = 1
+    helper.api.work.initiate_work.return_value = "work-1"
+
+    def fail(last_run_timestamp):
+        # Raised during the run, like the client does once its retries are exhausted
+        raise ProviderApiServerError("Listing failed")
+
+    failing.retrieve_bundle_references.side_effect = fail
+
+    errors = run_through_pycti(connector.process_message)
+
+    # The error is reported once, and the other handler imported its references
+    assert [error["code"] for error in errors] == ["api.server"]
+    other.push_objects.assert_called_once_with("work-1", [REF_1])
+    # The cursor is held: the next run retries the failed listing
+    helper.set_state.assert_not_called()
+
+
+@pytest.mark.parametrize(
     "exception, expected_code, expected_message",
     [
         pytest.param(
             ProviderApiServerError("Bundle download failed"),
             "api.server",
-            "Bundle download failed",
+            "ProviderApiServerError: Bundle download failed",
             id="connector-error",
         ),
         pytest.param(
@@ -454,7 +476,12 @@ def test_run_ok(
     ],
 )
 def test_push_failure_closes_work_in_error(
-    connector_with_mock_handler, helper, exception, expected_code, expected_message
+    connector_with_mock_handler,
+    helper,
+    exception,
+    expected_code,
+    expected_message,
+    run_through_pycti,
 ):
     connector = connector_with_mock_handler
     connector.report_handler.retrieve_bundle_references.return_value = [REF_1]
@@ -462,7 +489,7 @@ def test_push_failure_closes_work_in_error(
     helper.get_state.return_value = {"last_run": LAST_RUN}
     helper.api.work.initiate_work.return_value = "work-1"
 
-    errors = connector.process_message()
+    errors = run_through_pycti(connector.process_message)
 
     # The work opened for the push is closed in error, with the failure
     connector.report_handler.push_objects.assert_called_once_with("work-1", [REF_1])
@@ -477,7 +504,9 @@ def test_push_failure_closes_work_in_error(
     helper.set_state.assert_not_called()
 
 
-def test_work_close_failure_is_reported(connector_with_mock_handler, helper):
+def test_work_close_failure_is_reported(
+    connector_with_mock_handler, helper, run_through_pycti
+):
     connector = connector_with_mock_handler
     connector.report_handler.retrieve_bundle_references.return_value = [REF_1]
     connector.report_handler.push_objects.side_effect = RuntimeError(
@@ -487,7 +516,7 @@ def test_work_close_failure_is_reported(connector_with_mock_handler, helper):
     helper.api.work.initiate_work.return_value = "work-1"
     helper.api.work.to_processed.side_effect = RuntimeError("OpenCTI unreachable")
 
-    errors = connector.process_message()
+    errors = run_through_pycti(connector.process_message)
 
     # The close was attempted; its failure is reported before the error that
     # stopped the run, instead of crashing the error handling
@@ -496,5 +525,13 @@ def test_work_close_failure_is_reported(connector_with_mock_handler, helper):
     )
     assert [error["code"] for error in errors] == ["octi.unreachable", "other.unknown"]
     assert errors[0]["message"] == (
+        "OctiUnreachableError: "
         "Failed to mark work work-1 as in_error: OpenCTI unreachable"
+    )
+    helper.connector_logger.warning.assert_called_once_with(
+        "Error while marking the work as in_error",
+        meta={
+            "work_id": "work-1",
+            "error": "Failed to mark work work-1 as in_error: OpenCTI unreachable",
+        },
     )

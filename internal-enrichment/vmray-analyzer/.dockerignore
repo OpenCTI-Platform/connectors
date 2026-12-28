@@ -1,0 +1,6 @@
+.env
+__metadata__
+**/__pycache__
+**/.venv
+**/config.yml
+.pytest_cache
